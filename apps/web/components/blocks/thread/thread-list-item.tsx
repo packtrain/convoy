@@ -262,7 +262,7 @@ function CompactThreadBranchPopover({
         {trigger}
       </HoverCardTrigger>
       <HoverCardContent side="right" align="start" sideOffset={8} className="w-80 max-w-[calc(100vw-2rem)] p-3">
-        <p className="mb-3 line-clamp-3 break-words border-b border-border pb-3 text-sm font-medium leading-5 text-foreground">
+        <p className="-mx-3 mb-3 line-clamp-3 break-words border-b border-border px-3 pb-3 text-sm font-medium leading-5 text-foreground">
           {title}
         </p>
         <div className="space-y-2">
@@ -301,7 +301,7 @@ function CompactThreadBranchPopover({
             <PullRequestPopoverRow key={pullRequest.url} pullRequest={pullRequest} />
           ))}
           {agent ? (
-            <div className="border-t border-border pt-2">
+            <div className="-mx-3 border-t border-border px-3 pt-2">
               <ThreadPopoverValueRow
                 icon={
                   <span aria-hidden>
@@ -326,7 +326,7 @@ function CompactThreadBranchPopover({
             </div>
           ) : null}
         </div>
-        <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-t border-border pt-3 text-xs">
+        <dl className="-mx-3 mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-t border-border px-3 pt-3 text-xs">
           <dt className="text-muted-foreground">Changes</dt>
           <dd className="justify-self-end">
             <ThreadDiffStat added={linesAdded} removed={linesRemoved} />
