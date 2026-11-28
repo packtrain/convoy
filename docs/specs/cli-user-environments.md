@@ -294,7 +294,10 @@ already use.
 ## Settings
 
 Environments are a section of the user settings dialog, between CLI profiles
-and API keys. They belong to a user, not an organization, so the section shows
+and API keys. Until the feature ships, the section shows only with the
+`User environments` developer toggle on
+([Developer section](user-settings-developer-section.md#user-environments)).
+The CLI commands work without it. They belong to a user, not an organization, so the section shows
 the user's environments across all organizations.
 
 Each row shows name, mode, hostname, online or last seen, and how many projects
