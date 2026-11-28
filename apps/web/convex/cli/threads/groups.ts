@@ -7,6 +7,7 @@ import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { cliThreadStatusValidator } from "../../lib/contracts/validators";
+import { attachedPullRequestValidator } from "../../lib/contracts/github";
 import { getViewableThread } from "../lib/permissions";
 import { getCliProfileById } from "../lib/cliProfilesRepo";
 import {
@@ -114,6 +115,8 @@ const cliGroupChildValidator = v.object({
   // Derived here, not from `readAt` on the client, so that rule lives in one place.
   // For a settled tab it is the only thing the indicator can show.
   hasUnread: v.boolean(),
+  // Every tab shows its thread's `#number`, not only the active one.
+  attachedPullRequest: v.optional(attachedPullRequestValidator),
 });
 
 type CliGroupChild = Infer<typeof cliGroupChildValidator>;
@@ -143,6 +146,7 @@ function toGroupChild(child: Doc<"cliThreads">): CliGroupChild {
     requiresAttention: requiresThreadAttention(child),
     pullRequestChecksRunning: child.pullRequestChecksRunning === true,
     hasUnread: hasUnreadThreadActivity(child),
+    attachedPullRequest: child.attachedPullRequest,
   };
 }
 

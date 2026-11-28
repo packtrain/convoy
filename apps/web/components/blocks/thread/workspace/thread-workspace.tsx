@@ -115,7 +115,7 @@ import {
   type CliRunDiffSummaryPreview,
 } from "@/convex/lib/contracts/validators";
 import { ThreadTaskRefLink } from "@/components/blocks/thread/thread-task-link";
-import { ThreadAttachedPrRefLink } from "@/components/blocks/thread/thread-pr-badge";
+import { ThreadAttachedPrRef, ThreadAttachedPrRefLink } from "@/components/blocks/thread/thread-pr-badge";
 import { repoScopedPullRequests, threadPullRequests } from "@/lib/threads/pull-request";
 import { ThreadStatusIndicator } from "@/components/blocks/thread/thread-status-indicator";
 import {
@@ -1527,6 +1527,7 @@ function ThreadWorkspaceBody({
     const task = tabTaskByThreadId.get(childId);
     const isActiveTab = childId === threadId;
     const statusInput = tabStatusByThreadId.get(childId);
+    const childPullRequest = isActiveTab ? undefined : group?.children.find((child) => child._id === childId)?.attachedPullRequest;
     return {
       // Folded through the shared helper, so a tab says "working" on exactly
       // the same terms as the thread list. No checkmark on a done tab and no
@@ -1557,15 +1558,20 @@ function ThreadWorkspaceBody({
             {attachedPrRefLink}
           </span>
         ) : undefined
-      ) : task ? (
-        <TaskRefWithType
-          refId={task.refId}
-          taskType={task.taskType}
-          refInteractive={false}
-          className="gap-1.5"
-          refClassName="text-xs font-medium text-muted-foreground"
-          typeClassName="shrink-0"
-        />
+      ) : task || childPullRequest ? (
+        <span className="flex items-center gap-2">
+          {task ? (
+            <TaskRefWithType
+              refId={task.refId}
+              taskType={task.taskType}
+              refInteractive={false}
+              className="gap-1.5"
+              refClassName="text-xs font-medium text-muted-foreground"
+              typeClassName="shrink-0"
+            />
+          ) : null}
+          {childPullRequest ? <ThreadAttachedPrRef attached={childPullRequest} /> : null}
+        </span>
       ) : undefined,
       // No menu for the round trip after a tab switch: it can't be made inert
       // the way the header cluster is, and the row it would render is the

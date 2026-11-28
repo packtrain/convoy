@@ -1061,12 +1061,29 @@ describe("getGroup (OS-1477)", () => {
       hasPendingInteraction: false,
       requiresAttention: false,
       pullRequestChecksRunning: false,
+      attachedPullRequest: undefined,
       // Never opened, so the tab's dot is what says there is output to read.
       hasUnread: true,
     });
     // The strip sorts done tabs to its end by `doneAt` (OS-1478), so both
     // the derived flag and its sort key ride along.
     expect(group?.children[2]).toMatchObject({ isDone: true, doneAt: third.doneAt });
+  });
+
+  test("children carry their Attached pull request, so every tab shows its #number", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const container = await ctx.cliThread(user._id, project._id, profile._id, { kind: "group", status: "completed" });
+    const attachedPullRequest = { owner: "acme", name: "web", number: 10, ref: "acme/web#10" };
+    const child = await ctx.cliThread(user._id, project._id, profile._id, {
+      status: "completed",
+      parentThreadId: container._id,
+      attachedPullRequest,
+    });
+
+    const group = await asUser.query(api.cli.threads.groups.getGroup, { containerId: container._id });
+    expect(group?.children.find((row) => row._id === child._id)?.attachedPullRequest).toEqual(attachedPullRequest);
   });
 
   test("children carry the status inputs a tab's indicator folds (OS-1618)", async () => {

@@ -108,6 +108,19 @@ export function ThreadAttachedPrRefLink({ attached, onOpen }: { attached: Attach
   );
 }
 
+/** The same `#number` as plain decoration, for an inactive thread tab whose own click selects it. */
+export function ThreadAttachedPrRef({ attached }: { attached: AttachedPullRequest }) {
+  return (
+    <span
+      title={`Attached pull request ${attachedPullRequestName(attached)}`}
+      className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground"
+    >
+      <GitPullRequest aria-hidden className="size-3.5" />
+      <span className="tabular-nums">#{attached.number}</span>
+    </span>
+  );
+}
+
 /** The Attached pull request's `#number` on thread rows, muted like the task ref; hidden when it is a Branch pull request (OS-2193). */
 export function ThreadAttachedPrBadge({ attached, branchPullRequests }: { attached: AttachedPullRequest; branchPullRequests: ThreadPullRequest[] }) {
   if (branchPullRequests.some((pullRequest) => parseAttachedPullRequest(pullRequest.url)?.ref === attached.ref)) return null;

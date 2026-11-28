@@ -105,6 +105,7 @@ let groupQueryResult:
         hasPendingInteraction?: boolean;
         requiresAttention?: boolean;
         hasUnread?: boolean;
+        attachedPullRequest?: { owner: string; name: string; number: number; ref: string };
       }>;
       totalRowCount: number;
     }
@@ -3978,6 +3979,18 @@ describe("ThreadWorkspace", () => {
       // The chip rides inside the Group child's own tab, not the active one.
       const tabs = screen.getByTestId("thread-header-tabs");
       expect(within(tabs).getByText("OS-77")).toBeDefined();
+    });
+
+    test("an inactive tab shows its thread's Attached pull request, from the strip's subscription", () => {
+      useGroupChildThread();
+      groupQueryResult!.children[1].attachedPullRequest = { owner: "acme", name: "web", number: 10, ref: "acme/web#10" };
+
+      renderWorkspace();
+
+      const tabs = screen.getByTestId("thread-header-tabs");
+      expect(within(tabs).getByText("#10")).toBeDefined();
+      // Decoration only: a link here would fire alongside the tab switch.
+      expect(within(tabs).queryByRole("link", { name: "Attached pull request acme/web#10" })).toBeNull();
     });
 
     test("holds the strip's shape with one placeholder per known child", () => {

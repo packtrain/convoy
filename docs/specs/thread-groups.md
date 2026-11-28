@@ -441,6 +441,9 @@ strip retains the source and draft tabs while a newly formed group loads.
     set is tasks + projects, so it recomputes only when a task changes. The
     active tab's own ref still comes from the thread's `get` (already
     loaded, and the only source before a group exists).
+  - Every tab also shows its thread's Attached pull request `#number` after
+    the task ref. It is a plain field on the child row, so `getGroup` carries
+    it with no extra read; like the task ref, only the active tab's is a link.
   - Because that ref query starts only once `getGroup` lands, the tabs stay
     hidden until both resolve and then appear together: tabs rendered without
     their refs resize when the refs arrive, and tabs rendered before the group
