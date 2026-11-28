@@ -22,6 +22,10 @@ vi.mock("./api-keys", () => ({
   ApiKeysSection: () => <div>API keys content</div>,
 }));
 
+vi.mock("./environments", () => ({
+  EnvironmentsSection: () => <div>Environments content</div>,
+}));
+
 vi.mock("./profiles-section", () => ({
   ProfilesSection: () => <div>Profiles content</div>,
 }));
@@ -87,6 +91,20 @@ describe("UserSettingsDialog", () => {
 
     expect(screen.queryByRole("button", { name: "Account" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Danger zone" })).toBeNull();
+  });
+
+  test("Environments stays hidden until its developer toggle is on", () => {
+    const { rerender } = render(
+      <UserSettingsDialog open onOpenChange={vi.fn()} section="environments" onSectionChange={vi.fn()} />
+    );
+    expect(screen.queryByRole("button", { name: "Environments" })).toBeNull();
+    expect(screen.queryByText("Environments content")).toBeNull();
+
+    window.localStorage.setItem(DEV_SETTINGS.userEnvironments.storageKey, DEV_SETTING_ENABLED_VALUE);
+    rerender(<UserSettingsDialog open onOpenChange={vi.fn()} section="general" onSectionChange={vi.fn()} />);
+    rerender(<UserSettingsDialog open onOpenChange={vi.fn()} section="environments" onSectionChange={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Environments" })).toBeTruthy();
+    expect(screen.getByText("Environments content")).toBeTruthy();
   });
 
   test("shows the Profiles section and renders it when active", () => {

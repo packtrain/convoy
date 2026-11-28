@@ -8,6 +8,7 @@ const DEV_SETTINGS_ALL_DISABLED: DevSettingsSnapshot = {
   taskListShowRank: false,
   showUnfinishedItems: false,
   toolCallDebug: false,
+  userEnvironments: false,
 };
 
 const FUTURE_IDS = ["workflows", "task-templates", "project-templates"];

@@ -14,7 +14,7 @@ This document defines the `Developer` section inside the user settings dialog.
 - Developer settings are owned by one shared client-side developer-settings subsystem.
 - The subsystem exposes one generic typed hook for reading a setting plus convenience hooks for frequently used toggles.
 - All public developer-settings hooks live in one file so the access surface stays easy to maintain.
-- The shipped settings cover task-list diagnostics, gated project settings areas, unfinished placeholders, and the tool call debug copy.
+- The shipped settings cover task-list diagnostics, gated project settings areas, unfinished placeholders, user environments, and the tool call debug copy.
 
 ## Current Toggles
 
@@ -26,7 +26,14 @@ This document defines the `Developer` section inside the user settings dialog.
   - `Extra Project settings`
   - `Task list: Show rank`
   - `Show unfinished items`
+  - `User environments`
   - `Threads: Tool call debug`
+
+## User Environments
+
+- `User environments` (off by default) shows the Environments section of user
+  settings ([User environments](cli-user-environments.md#settings)). Off: the
+  sidebar has no Environments entry and the section doesn't render.
 
 ## Tool Call Debug
 
