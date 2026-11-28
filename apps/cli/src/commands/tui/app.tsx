@@ -87,7 +87,7 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
     : row.scope.addProject && loadingProjects(row.scope.connection) ? [row, null, { ...row, scope: { ...row.scope, addProject: false }, text: "  Loading projects…", busy: true, loading: true }] : [row]);
   const selectedSidebarLine = Math.max(0, sidebarLines.findIndex(row => row && isSelected(row)));
   const selectedRow = Math.max(0, state.rows.findIndex(row => rowId(row) === selectedId));
-  const lines = detailLines(state, target.endpoint, clientVersion, target.mode);
+  const lines = detailLines(state, target.endpoint, clientVersion, target.mode, target.enrollCommand);
   // The endpoint line shows only while the connection fails; Details lists it otherwise.
   const failing = observation.health === "reconnecting" || observation.health === "incompatible";
   const header = failing ? 2 : 1;

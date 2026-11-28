@@ -9,6 +9,14 @@ import { EnvironmentController, loadEnvironment, runEnvironment } from "./workfl
 import { setTargetEnvironment } from "./resolution.js";
 import { containerName, type Environment } from "./validators.js";
 import type { LoginRuntime } from "../project/validators.js";
+import { enrollLocal, enrollManaged, enrollmentHint, enrollmentSummaries, receiveEnrollment, unenrollLocal, unenrollManaged } from "./enroll.js";
+import { enrollmentSchema } from "./validators.js";
+
+async function readStdin(limit = 64 * 1024) {
+  let input = "";
+  for await (const chunk of process.stdin) { input += chunk; if (input.length > limit) throw new Error("Enrollment input is too large."); }
+  return input;
+}
 
 async function report(action: () => Promise<void>) {
   try { await action(); }
@@ -52,12 +60,33 @@ export function registerEnvironmentCommands(program: Command) {
     .action(options => report(async () => {
       const environment = await runEnvironment(options.environment, { deployment: options.deployment, domains: options.domains, mode: options.mode, mounts: options.mount, localPackage: options.package });
       console.error(`Environment ${environment.name} ready. Use project add --target ${environment.name}.`);
+      await enrollmentHint(environment);
       if (options.attach) {
         configureServiceTransport(() => bridge(environment));
         await attachCommand.parseAsync([...(options.json ? ["--json"] : [])], { from: "user" });
       } else console.log(JSON.stringify(await new EnvironmentController().operation(environment, "status")));
     })));
-  const command = program.command("environment").alias("env").description("Manage a Convoy-owned local Docker environment");
+  const command = program.command("environment").alias("env").description("Enroll this machine, or manage a Convoy-owned local Docker environment");
+  command.command("enroll").description("Enroll this machine, or a managed environment with --env, so it is offered in every project")
+    .option("--env, --environment <name>", "Managed environment to enroll from this host")
+    .option("--url <url>", "Convoy backend URL")
+    .action(options => report(async () => {
+      if (options.environment) await enrollManaged(await loadEnvironment(options.environment), options);
+      else await enrollLocal(options);
+    }));
+  command.command("unenroll").description("Delete this machine's environment, or a managed one with --env, from a Convoy backend")
+    .option("--env, --environment <name>", "Managed environment to unenroll from this host")
+    .option("--url <url>", "Convoy backend URL; needed when enrolled on more than one")
+    .action(options => report(async () => {
+      if (options.environment) await unenrollManaged(await loadEnvironment(options.environment), options);
+      else await unenrollLocal(options);
+    }));
+  // The host's `enroll --env` reads and writes the container's enrollment through this.
+  command.command("enrollment", { hidden: true }).option("--json", "Print enrollments without keys").option("--receive", "Save an enrollment read from stdin")
+    .action(options => report(async () => {
+      if (options.receive) await receiveEnrollment(enrollmentSchema.parse(JSON.parse(await readStdin())));
+      else console.log(JSON.stringify(enrollmentSummaries()));
+    }));
   for (const operation of ["status", "stop", "restart", "update", "rebuild"] as const) {
     const sub = command.command(operation).requiredOption("--env, --environment <name>", "Managed environment name").option("--json", "Print JSON");
     if (["restart", "update", "rebuild"].includes(operation)) sub.option("--interrupt", "Allow stopping connections and active agent work");

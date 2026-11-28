@@ -169,7 +169,10 @@ export async function runService(
         if (worker.state.paused) worker.state.auth = undefined;
         continue;
       }
-      if (worker.child && worker.state.profile !== interruptProfile) { worker.state.pending = true; continue; }
+      // A key-only change (enroll adopting the registration) restarts the worker once it is idle.
+      const idleKeyChange = next && !worker.state.activeRuns && JSON.stringify(next.auth) === JSON.stringify(worker.entry.auth) && next.path === worker.entry.path &&
+        JSON.stringify({ ...next.config, profileKey: undefined, apiKey: undefined }) === JSON.stringify({ ...worker.entry.config, profileKey: undefined, apiKey: undefined });
+      if (worker.child && worker.state.profile !== interruptProfile && !management.revoked?.(worker.entry) && !idleKeyChange) { worker.state.pending = true; continue; }
       await halt(worker); workers.delete(identity);
     }
     for (const entry of desired) {
@@ -233,7 +236,7 @@ export async function runService(
     return { applied: await reconcile(request.interrupt ? request.profile : undefined) };
   }
 
-  const status = () => ({ pid: process.pid, stopping, profiles: states(), configurationError, mode: management?.mode });
+  const status = () => ({ pid: process.pid, stopping, profiles: states(), configurationError, mode: management?.mode, enrollments: management?.enrollments?.() });
   const control = serviceServer(
     status,
     async request => {

@@ -9,7 +9,7 @@ import { Clickable, Dialog, editText } from "../dialog/index.js";
 import { parseConcurrency } from "../../project/validators.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../../agent/app/runtime-config.js";
 
-const labels: Record<Action, string> = { status: "Service status", logs: "Saved service JSON logs", start: "Start shared service", stop: "Stop shared service", pause: "Pause project", reload: "Reload project", shell: "Private project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run" };
+const labels: Record<Action, string> = { status: "Service status", logs: "Saved service JSON logs", start: "Start shared service", stop: "Stop shared service", pause: "Pause project", reload: "Reload project", shell: "Private project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Enroll environment" };
 export function ActionDialog({ state, browser, width, height, inline = false }: { state: BrowseState; browser: Browser; width: number; height: number; inline?: boolean }) {
   const action = state.action;
   if (!action || action.entries || Boolean(action.pending) === inline) return null;
@@ -46,6 +46,7 @@ const service: Control[] = [
   { type: "action", kind: "logs", key: "l", label: labels.logs, section: "Service" },
   { type: "action", kind: "start", key: "b", label: labels.start, section: "Service" },
   { type: "action", kind: "stop", key: "x", label: labels.stop, section: "Service" },
+  { type: "action", kind: "enroll", key: "e", label: labels.enroll, section: "Service" },
 ];
 const maintenance: Control[] = [
   { type: "environment", environment: "restart", key: "t", label: "Restart service", section: "Service" },

@@ -1,0 +1,110 @@
+import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { Doc, Id } from "../../_generated/dataModel";
+import type { EnvironmentMode } from "../../lib/contracts/validators";
+
+type Ctx = QueryCtx | MutationCtx;
+
+/** An unbounded profile/session fan-out is capped by the 128-worker limit; this leaves headroom. */
+const MAX_ENVIRONMENT_FANOUT = 512;
+
+export async function getEnvironmentById(ctx: Ctx, environmentId: Id<"environments">): Promise<Doc<"environments"> | null> {
+  return ctx.db.get("environments", environmentId);
+}
+
+export function normalizeEnvironmentId(ctx: Ctx, id: string): Id<"environments"> | null {
+  return ctx.db.normalizeId("environments", id);
+}
+
+/** The live environment whose key this is, or null. */
+export async function findEnvironmentByApiKeyId(ctx: Ctx, apiKeyId: Id<"apiKeys">): Promise<Doc<"environments"> | null> {
+  const environment = await ctx.db
+    .query("environments")
+    .withIndex("by_apiKeyId", (q) => q.eq("apiKeyId", apiKeyId))
+    .unique();
+  return environment && !environment.isDeleted ? environment : null;
+}
+
+export async function listActiveEnvironmentsByUser(ctx: Ctx, userId: Id<"users">): Promise<Doc<"environments">[]> {
+  return ctx.db
+    .query("environments")
+    .withIndex("by_userId_and_isDeleted", (q) => q.eq("userId", userId).eq("isDeleted", false))
+    .take(MAX_ENVIRONMENT_FANOUT);
+}
+
+export async function listActiveProfilesByEnvironment(ctx: Ctx, environmentId: Id<"environments">): Promise<Doc<"cliProfiles">[]> {
+  return ctx.db
+    .query("cliProfiles")
+    .withIndex("by_environmentId_and_isDeleted", (q) => q.eq("environmentId", environmentId).eq("isDeleted", false))
+    .take(MAX_ENVIRONMENT_FANOUT);
+}
+
+export async function listSessionsByEnvironment(ctx: Ctx, environmentId: Id<"environments">): Promise<Doc<"cliSessions">[]> {
+  return ctx.db
+    .query("cliSessions")
+    .withIndex("by_environmentId", (q) => q.eq("environmentId", environmentId))
+    .take(MAX_ENVIRONMENT_FANOUT);
+}
+
+export async function insertEnvironment(
+  ctx: MutationCtx,
+  props: { userId: Id<"users">; name: string; hostname?: string; mode: EnvironmentMode; apiKeyId: Id<"apiKeys"> }
+): Promise<Id<"environments">> {
+  return ctx.db.insert("environments", {
+    ...props,
+    scope: "user",
+    availability: "all",
+    createdAt: Date.now(),
+    isDeleted: false,
+  });
+}
+
+export async function patchEnvironment(
+  ctx: MutationCtx,
+  environmentId: Id<"environments">,
+  patch: Partial<Pick<Doc<"environments">, "name" | "hostname" | "apiKeyId" | "serviceInstanceId">>
+): Promise<void> {
+  await ctx.db.patch("environments", environmentId, patch);
+}
+
+export async function softDeleteEnvironment(ctx: MutationCtx, environmentId: Id<"environments">): Promise<void> {
+  const heartbeat = await getEnvironmentHeartbeat(ctx, environmentId);
+  if (heartbeat) await ctx.db.delete("environmentHeartbeats", heartbeat._id);
+  await ctx.db.patch("environments", environmentId, { isDeleted: true, deletedAt: Date.now(), isOnline: false });
+}
+
+export async function getEnvironmentHeartbeat(ctx: Ctx, environmentId: Id<"environments">): Promise<Doc<"environmentHeartbeats"> | null> {
+  return ctx.db
+    .query("environmentHeartbeats")
+    .withIndex("by_environmentId", (q) => q.eq("environmentId", environmentId))
+    .unique();
+}
+
+/**
+ * Stamp the heartbeat row; the environment row is written only to go online or change holder,
+ * so a healthy heartbeat re-runs no subscription (OS-2549).
+ */
+export async function touchEnvironmentHeartbeat(ctx: MutationCtx, environment: Doc<"environments">, heartbeat: Doc<"environmentHeartbeats"> | null, instanceId: string): Promise<void> {
+  const now = Date.now();
+  if (heartbeat) {
+    await ctx.db.patch("environmentHeartbeats", heartbeat._id, { lastHeartbeatAt: now });
+  } else {
+    await ctx.db.insert("environmentHeartbeats", { environmentId: environment._id, lastHeartbeatAt: now });
+  }
+  if (environment.isOnline !== true || environment.serviceInstanceId !== instanceId) {
+    await ctx.db.patch("environments", environment._id, { isOnline: true, serviceInstanceId: instanceId });
+  }
+}
+
+/** The offline sweep's flip for environments silent since `before`. */
+export async function sweepOfflineEnvironments(ctx: MutationCtx, before: number, limit: number): Promise<void> {
+  const stale = await ctx.db
+    .query("environmentHeartbeats")
+    .withIndex("by_lastHeartbeatAt", (q) => q.lt("lastHeartbeatAt", before))
+    .take(limit);
+  for (const heartbeat of stale) {
+    await ctx.db.delete("environmentHeartbeats", heartbeat._id);
+    if (await ctx.db.get("environments", heartbeat.environmentId)) {
+      await ctx.db.patch("environments", heartbeat.environmentId, { isOnline: false, lastSeenAt: heartbeat.lastHeartbeatAt });
+    }
+  }
+}

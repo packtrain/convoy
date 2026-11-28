@@ -39,6 +39,7 @@ import {
   updateSessionOnReconnect,
 } from "./lib/cliSessionsRepo";
 import { disconnectSession } from "./lib/disconnectSession";
+import { findEnvironmentByApiKeyId, sweepOfflineEnvironments } from "./lib/environmentsRepo";
 
 // Validator for path entries in the paths array (shared contract includes
 // synced worktree fields)
@@ -143,6 +144,9 @@ export const register = internalMutation({
 
     // Model catalogs go to their own table; the hot rows keep `{ type, version,
     // provider }` (OS-1721).
+    // An environment key stamps its environment on the profile and session.
+    const environmentId = (await findEnvironmentByApiKeyId(ctx, apiKeyId))?._id;
+
     const advertised = args.availableClis ?? [];
     const { runtimes: availableClis, catalogs } = splitAdvertisedCatalogs(advertised);
 
@@ -156,6 +160,7 @@ export const register = internalMutation({
       name: args.name,
       incomingPaths: args.paths,
       availableClis,
+      environmentId,
     });
 
     // An empty detection (fixture/stream mode) advertises nothing and must not
@@ -185,6 +190,7 @@ export const register = internalMutation({
         supportsInteractiveApprovals,
         supportsSteering,
         steeringCliTypes,
+        environmentId,
       });
       return { sessionId: existingByInstance._id, profileId };
     }
@@ -220,6 +226,7 @@ export const register = internalMutation({
       supportsInteractiveApprovals,
       supportsSteering,
       steeringCliTypes,
+      environmentId,
     });
     return { sessionId, profileId };
   },
@@ -394,6 +401,8 @@ export const sweepOfflineSessions = internalMutation({
     for (const session of await listSessionsOfflineSince(ctx, now - VISIBLE_THRESHOLD_MS, OFFLINE_SWEEP_BATCH)) {
       await disconnectSession(ctx, session._id, STREAM_DISCONNECT_REASON);
     }
+    // Environments ride this cron rather than adding a second one.
+    await sweepOfflineEnvironments(ctx, now - ONLINE_THRESHOLD_MS, OFFLINE_SWEEP_BATCH);
     return null;
   },
 });

@@ -29,7 +29,7 @@ export function confirmationLines(state: BrowseState, target: string, width?: nu
     case "cancel": question = `Cancel run ${action.row?.run?.runId} in thread ${action.row?.thread.threadId}? All clients observe this cancellation.`; break;
     case "stop": question = "Stop this shared service? All project connections and active work stop for every attached client. Files and saved logs remain."; break;
     case "start": question = "Start this shared service? Registered projects resume for all clients."; break;
-    case "status": case "logs": case "check": return [];
+    case "status": case "logs": case "check": case "enroll": return [];
     default: { const unhandled: never = action.kind; throw new Error(`Unknown action: ${unhandled}`); }
   }
   return [

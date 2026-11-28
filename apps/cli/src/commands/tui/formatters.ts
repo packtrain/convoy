@@ -2,7 +2,7 @@ import chalk from "chalk";
 import stringWidth from "string-width";
 import { stripVTControlCharacters } from "node:util";
 import type { BrowseState, Health, Observation, Row } from "./validators.js";
-import type { WorkerState } from "../service/validators.js";
+import type { ServiceResponse, WorkerState } from "../service/validators.js";
 import { guidance } from "../project/formatters.js";
 import { LOGIN_LABELS, runtimeRows, type RuntimeRow } from "../service/formatters.js";
 import { loginRuntimeLabels, loginRuntimeSchema, type LoginRuntime } from "../project/validators.js";
@@ -125,7 +125,23 @@ function runtimeSection(profiles: WorkerState[], shared: boolean): DetailLine[] 
 }
 
 /** `mode`: the target's own record, used until the service reports one. */
-export function detailLines(state: BrowseState, endpoint: string, clientVersion: string, mode?: EnvironmentMode): DetailLine[] {
+/** The Enrollment field, one per backend. Spec: docs/specs/cli-user-environments.md#deleting */
+function enrollmentFields(snapshot: ServiceResponse | undefined, enroll?: string): [string, string][] {
+  if (!snapshot || snapshot.mode !== "shared" || !enroll) return [];
+  const enrollments = snapshot.enrollments ?? [];
+  if (!enrollments.length) return [["Enrollment", `not enrolled. Run ${enroll} to offer it in every project.`]];
+  return enrollments.map(item => {
+    const label = `${item.name ?? item.environmentId} (${new URL(item.url).host})`;
+    switch (item.state) {
+      case "online": return ["Enrollment", `${label} · online`];
+      case "connecting": return ["Enrollment", `${label} · connecting`];
+      case "conflict": return ["Enrollment", `${label} · connected from ${item.hostname ?? "another machine"}. Stop the service there, or run ${enroll} to take over.`];
+      case "deleted": return ["Enrollment", `${label} · deleted in Convoy, projects stopped. Run ${enroll} to enroll again.`];
+    }
+  });
+}
+
+export function detailLines(state: BrowseState, endpoint: string, clientVersion: string, mode?: EnvironmentMode, enroll?: string): DetailLine[] {
   const observation = state.observations[state.scope.connection];
   const snapshot = state.stale && observation.environmentStatus ? undefined : observation.snapshot;
   const { inspection, environmentStatus: status } = observation;
@@ -141,6 +157,7 @@ export function detailLines(state: BrowseState, endpoint: string, clientVersion:
   const environment = fields([
     ["Connection", `${observation.health}${state.stale ? " (stale)" : ""}`],
     ...shown ? [["Mode", MODE_LABELS[shown]] as [string, string]] : [],
+    ...enrollmentFields(snapshot, enroll),
     ["Version", `client ${clientVersion}${version}`, older ? "warning" : undefined],
     ["Service", service],
     ...typeof status?.state === "string" ? [["Container", status.state] as [string, string]] : [],

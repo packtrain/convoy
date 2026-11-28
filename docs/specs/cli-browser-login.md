@@ -66,6 +66,7 @@ CLI                          Backend (Convex HTTP)              Web app (signed-
 | `status` | `pending` → `approved` \| `denied` |
 | `hostname` | shown on the approve page |
 | `approvedByUserId` | set at approve; poll mints the key for this user |
+| `purpose`, `mode`, `environmentId` | enrollment only: poll creates an environment and its key instead of a login key. See [user environments](cli-user-environments.md#enrollment) |
 | `expiresAt` | createdAt + 10 min (single TTL constant everywhere) |
 
 **The plaintext API key is never stored.** `poll` mints it inside the
@@ -86,7 +87,8 @@ HTTP (Convex router, unauthenticated by design — the CLI has no key yet):
   Rejects malformed `verifierHash` (must be 64 hex chars) with 400.
 - `POST /api/cli/login/poll` `{challengeId, verifier}` → 200 with
   `{status: "pending" | "denied" | "expired" | "not_found"}` or
-  `{status: "approved", apiKey, email}`. A verifier mismatch always reads as
+  `{status: "approved", apiKey, email}`, plus `environmentId` and
+  `environmentName` for an enrollment. A verifier mismatch always reads as
   `not_found` (no state leaks). Mint failures (e.g. active-key limit) → 400
   `{error}`.
 

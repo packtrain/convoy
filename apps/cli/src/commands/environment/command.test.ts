@@ -33,7 +33,8 @@ it("accepts both option spellings on run and every target command", () => {
     }
     registerEnvironmentCommands(program);
     const visit = (command: Command) => {
-      if (command.name() !== "environment") {
+      // `enrollment` runs inside the container, which has no environments of its own.
+      if (command.name() !== "environment" && command.name() !== "enrollment") {
         expect(command.parseOptions([flag, "demo"]).unknown).toEqual([]);
         expect(command.opts().environment).toBe("demo");
         expect(command.opts()).not.toHaveProperty("env");

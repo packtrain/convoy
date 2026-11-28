@@ -73,6 +73,12 @@ export function toServiceInspection(entries: ServiceProfile[], mode?: Environmen
     concurrency: config.concurrency, isolated: config.isolated, streaming: config.partialStreaming,
   })) };
 }
+/** One backend's enrollment as the service sees it. Spec: docs/specs/cli-user-environments.md#deleting */
+export const enrollmentStatusSchema = z.object({
+  url: z.string().max(512), environmentId: z.string().max(100), name: z.string().max(100).optional(),
+  state: z.enum(["connecting", "online", "conflict", "deleted"]), hostname: z.string().max(100).optional(),
+});
+export type EnrollmentStatus = z.infer<typeof enrollmentStatusSchema>;
 export const responseSchema = z.object({
   v: z.literal(1), id: z.string().min(1).max(80), ok: z.boolean(), error: z.string().max(512).optional(),
   code: z.string().max(80).optional(), epoch: z.string().uuid().optional(),
@@ -85,6 +91,7 @@ export const responseSchema = z.object({
   pid: z.number().int().positive().optional(), stopping: z.boolean().optional(),
   mode: environmentModeSchema.optional(),
   profiles: z.array(workerStateSchema).max(128).optional(),
+  enrollments: z.array(enrollmentStatusSchema).max(16).optional(),
   entries: z.array(logSchema).max(100).optional(), cursor: z.number().int().nonnegative().optional(), gap: z.boolean().optional(),
 });
 export type ServiceResponse = z.infer<typeof responseSchema>;
@@ -114,4 +121,8 @@ export interface ServiceManagement {
   remove?(profile: string, identity: string): void;
   /** Writes `profiles.<key>.concurrency`; null clears it. */
   configure?(profile: string, concurrency: number | null): void | Promise<void>;
+  /** Reported by status and subscribe. */
+  enrollments?(): EnrollmentStatus[];
+  /** A worker whose environment was deleted or is in use elsewhere stops now, not when idle. */
+  revoked?(entry: ServiceProfile): boolean;
 }

@@ -75,3 +75,12 @@ test("keeps the header and skeletons the key list while the first page loads", (
   expect(screen.getByLabelText("Loading API keys").querySelector('[data-slot="skeleton"]')).not.toBeNull();
   expect(screen.queryByText(/Loading/)).toBeNull();
 });
+
+test("keeps loading past a page holding only hidden environment keys instead of claiming there are none (OS-2297)", () => {
+  const loadMore = vi.fn();
+  paginated.current = { results: [], status: "CanLoadMore", loadMore };
+  render(<ApiKeysSection />);
+  expect(loadMore).toHaveBeenCalledWith(100);
+  expect(screen.queryByText("No API keys yet")).toBeNull();
+  expect(screen.getByLabelText("Loading API keys")).toBeDefined();
+});

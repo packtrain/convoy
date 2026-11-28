@@ -1,6 +1,7 @@
 import { authDescriptor, assertCredentialNames, launchCapabilities, launchPayload } from "../../lib/config/credentials/resolution.js";
 import type { CredentialData } from "../../lib/config/credentials/validators.js";
 import { ServiceStartupError } from "./errors.js";
+import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolve, dirname, isAbsolute } from "node:path";
 import type { ConfigFile } from "../../lib/config/types.js";
 import type { ServiceProfile } from "./validators.js";
@@ -39,7 +40,8 @@ export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironm
 }
 
 /** Shared mode: registrations the service runs as this account. Spec: docs/specs/cli-shared-environments.md#execution */
-export function sharedServiceSnapshot(config: ConfigFile, credentials?: CredentialData): ServiceProfile[] {
+/** `keys`: backend URL → environment key; null keeps that backend's registrations stopped. */
+export function sharedServiceSnapshot(config: ConfigFile, credentials?: CredentialData, keys = new Map<string, string | null>()): ServiceProfile[] {
   if (credentials) assertCredentialNames(credentials, config.keys);
   if (Object.values(config.profiles).some(profile => profile.project_isolation)) {
     throw new ServiceStartupError("This environment is shared, but config.toml holds isolated registrations. They need the project launcher; it never runs them unsandboxed. Remove them with convoy project remove.");
@@ -53,6 +55,8 @@ export function sharedServiceSnapshot(config: ConfigFile, credentials?: Credenti
         profile.provider_key || profile.codex_provider_key || Buffer.byteLength(JSON.stringify(profile)) > 32768) {
       throw new ServiceStartupError("Invalid service registration snapshot. Check project list and re-register mismatched profiles.");
     }
+    const enrolled = keys.get(normalizeConvexUrl(profile.url));
+    if (enrolled === null) return [];
     const identity = projectIdentity(profile.url, organization, profile.project_id);
     if (seen.has(identity)) {
       if (seen.get(identity) !== path) throw new ServiceStartupError("Invalid service registration snapshot. Aliases of one project must use the same folder; re-register the mismatched profile.");
@@ -62,7 +66,7 @@ export function sharedServiceSnapshot(config: ConfigFile, credentials?: Credenti
     seen.set(identity, path);
     const auth = credentials ? authDescriptor(credentials, identity) : undefined;
     return [{ key, displayName: displayName(profile), identity, path, ...(auth ? { auth } : {}), config: {
-      convexUrl: profile.url, apiKey: profile.api_key, projectId: profile.project_id,
+      convexUrl: profile.url, apiKey: enrolled ?? profile.api_key, projectId: profile.project_id,
       organizationId: organization, profileKey: key,
       concurrency: profile.concurrency, partialStreaming: profile.streaming,
       isolated: profile.isolated, jsonEvents: true, mode: "shared" as const,

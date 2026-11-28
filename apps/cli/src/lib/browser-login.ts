@@ -28,7 +28,7 @@ export interface StartResponse {
 
 export type PollResponse =
   | { status: "pending" }
-  | { status: "approved"; apiKey: string; email: string }
+  | { status: "approved"; apiKey: string; email: string; environmentId?: string; environmentName?: string }
   | { status: "denied" }
   | { status: "expired" }
   | { status: "not_found" };
@@ -73,7 +73,9 @@ export function parsePollResponse(data: unknown): PollResponse | null {
     case "approved":
       if (typeof record.apiKey !== "string" || !record.apiKey) return null;
       if (typeof record.email !== "string") return null;
-      return { status: "approved", apiKey: record.apiKey, email: record.email };
+      return { status: "approved", apiKey: record.apiKey, email: record.email,
+        ...(typeof record.environmentId === "string" ? { environmentId: record.environmentId } : {}),
+        ...(typeof record.environmentName === "string" ? { environmentName: record.environmentName } : {}) };
     default:
       return null;
   }
@@ -159,11 +161,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Enrollment turns the login into `purpose: "environment"`. Spec: docs/specs/cli-user-environments.md#enrollment */
+export interface EnrollmentRequest { mode: "shared" | "isolated"; environmentId?: string; hostname?: string }
+
 /**
  * Run the full browser login against a Convex deployment URL.
  * Returns the freshly minted API key (never persisted by the server).
  */
-export async function runBrowserLogin(convexUrl: string): Promise<{ apiKey: string; email: string }> {
+export async function runBrowserLogin(convexUrl: string, enrollment?: EnrollmentRequest): Promise<{ apiKey: string; email: string; environmentId?: string; environmentName?: string }> {
   const httpBaseUrl = await resolveConvexSiteUrl(convexUrl);
 
   const verifier = crypto.randomBytes(32).toString("hex");
@@ -173,7 +178,8 @@ export async function runBrowserLogin(convexUrl: string): Promise<{ apiKey: stri
   try {
     const raw = await postJson(`${httpBaseUrl}/api/cli/login/start`, {
       verifierHash,
-      hostname: os.hostname(),
+      hostname: enrollment?.hostname ?? os.hostname(),
+      ...(enrollment ? { purpose: "environment", mode: enrollment.mode, environmentId: enrollment.environmentId } : {}),
     });
     const parsed = parseStartResponse(raw);
     if (!parsed) {
@@ -185,7 +191,7 @@ export async function runBrowserLogin(convexUrl: string): Promise<{ apiKey: stri
     throw new LoginStartError(error instanceof Error ? error.message : String(error));
   }
 
-  console.log(chalk.bold("\nOpening browser to authorize this device") + chalk.dim(` (host: ${os.hostname()})`));
+  console.log(chalk.bold(enrollment ? "\nOpening browser to enroll this environment" : "\nOpening browser to authorize this device") + chalk.dim(` (host: ${enrollment?.hostname ?? os.hostname()})`));
   console.log();
   console.log(`  1. Open:  ${chalk.cyan(start.loginUrl)}`);
   console.log(chalk.dim("     (opened automatically if a browser is available)"));
@@ -222,8 +228,9 @@ export async function runBrowserLogin(convexUrl: string): Promise<{ apiKey: stri
     if (result.status === "pending") continue;
 
     if (result.status === "approved") {
-      spinner.succeed(`Logged in as ${result.email}`);
-      return { apiKey: result.apiKey, email: result.email };
+      spinner.succeed(enrollment ? `Enrolled ${result.environmentName ?? "environment"} for ${result.email}` : `Logged in as ${result.email}`);
+      const { status: _status, ...approved } = result;
+      return approved;
     }
 
     if (result.status === "denied") {

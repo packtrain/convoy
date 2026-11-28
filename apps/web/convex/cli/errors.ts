@@ -15,6 +15,10 @@ export const errors = {
   bootstrapChunksExceeded: (max: number) => `Assistant message bootstrap exceeds ${max} chunks`,
   SESSION_CONFLICT: "Another CLI session is already active for this project.",
   PROFILE_NOT_FOUND: "Profile not found",
+  ENVIRONMENT_NOT_FOUND: "Environment not found",
+  ENVIRONMENT_NAME_REQUIRED: "Enter a name.",
+  ENVIRONMENT_NAME_TOO_LONG: "Environment name is too long: at most 100 characters.",
+  ENVIRONMENT_INSTANCE_ID_INVALID: "instanceId must be 1 to 100 characters",
   PROFILE_NOT_AUTHORIZED: "Not authorized",
   PROFILE_RENAME_NO_FALLBACK: "Hostname and profile key unavailable. Enter a name.",
   // cliMessages

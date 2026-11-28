@@ -45,6 +45,7 @@ import {
   cliWorktreeOpStatusValidator,
   cliLoginRequestStatusValidator,
   apiKeyKindValidator,
+  environmentModeValidator,
   threadSortByValidator,
   sectionHeaderStyleValidator,
   sectionColorStyleValidator,
@@ -837,6 +838,37 @@ export default defineSchema({
     .index("by_kind_and_expiresAt", ["kind", "expiresAt"]) // Expiry sweep
     .index("by_sourceKeyId", ["sourceKeyId"]), // Worker cleanup on source deletion
 
+  // Enrolled environments: a machine as its own principal (docs/specs/cli-user-environments.md).
+  environments: defineTable({
+    userId: v.id("users"),
+    scope: v.literal("user"),
+    name: v.string(),
+    hostname: v.optional(v.string()),
+    mode: environmentModeValidator,
+    apiKeyId: v.id("apiKeys"),
+    // Changes only on the first accepted heartbeat and the offline sweep, like `cliSessions.isOnline`.
+    isOnline: v.optional(v.boolean()),
+    // Last heartbeat, stamped by the offline sweep.
+    lastSeenAt: v.optional(v.number()),
+    // The service process holding the environment; a different live one is a conflict.
+    serviceInstanceId: v.optional(v.string()),
+    availability: v.literal("all"),
+    createdAt: v.number(),
+    isDeleted: v.boolean(),
+    deletedAt: v.optional(v.number()),
+  })
+    .index("by_apiKeyId", ["apiKeyId"])
+    .index("by_userId_and_isDeleted", ["userId", "isDeleted"]),
+
+  // The service's 30 s environment heartbeat, one row per online environment. Only the
+  // conflict check and the offline sweep read it, as with `cliSessionHeartbeats` (OS-2549).
+  environmentHeartbeats: defineTable({
+    environmentId: v.id("environments"),
+    lastHeartbeatAt: v.number(),
+  })
+    .index("by_environmentId", ["environmentId"])
+    .index("by_lastHeartbeatAt", ["lastHeartbeatAt"]),
+
   // CLI Profiles (persistent connection identity - one per user per project per profileKey)
   cliProfiles: defineTable({
     userId: v.id("users"),
@@ -863,10 +895,13 @@ export default defineSchema({
     // composers can offer runtime/model options while the CLI is offline.
     // A live session's availableClis always wins over this snapshot.
     lastKnownClis: v.optional(v.array(availableCliValidator)),
+    // Set when the profile registered on an environment key (cli-user-environments.md).
+    environmentId: v.optional(v.id("environments")),
     isDeleted: v.boolean(),
     deletedAt: v.optional(v.number()),
     deletedBy: v.optional(v.id("users")),
   })
+    .index("by_environmentId_and_isDeleted", ["environmentId", "isDeleted"])
     .index("by_user_project_profileKey_and_isDeleted", ["userId", "projectId", "profileKey", "isDeleted"])
     .index("by_user_project_and_isDeleted_and_createdAt", ["userId", "projectId", "isDeleted", "createdAt"])
     .index("by_user_and_isDeleted_and_createdAt", ["userId", "isDeleted", "createdAt"]),
@@ -898,6 +933,8 @@ export default defineSchema({
     // connection can steer (codex only over the app-server transport). Absent
     // on older sessions, where `supportsSteering` meant Claude Code only.
     steeringCliTypes: v.optional(v.array(v.string())),
+    // Set when the session registered on an environment key.
+    environmentId: v.optional(v.id("environments")),
     startedAt: v.number(),
     // Changes only on connect, disconnect and the offline sweep, never on a heartbeat (OS-2549).
     // Absent on legacy rows, which read as offline until their CLI heartbeats again.
@@ -907,6 +944,7 @@ export default defineSchema({
     // Legacy, no longer written: heartbeats live in `cliSessionHeartbeats` (OS-2549).
     lastHeartbeatAt: v.optional(v.number()),
   })
+    .index("by_environmentId", ["environmentId"])
     .index("by_profile_and_isOnline", ["profileId", "isOnline"])
     .index("by_user_and_isOnline", ["userId", "isOnline"])
     .index("by_isOnline_and_offlineAt", ["isOnline", "offlineAt"])
@@ -1434,6 +1472,11 @@ export default defineSchema({
     verifierHash: v.string(), // SHA-256 hex of the CLI-held verifier
     status: cliLoginRequestStatusValidator,
     hostname: v.optional(v.string()), // shown on the approve page
+    // Enrollment: the poll creates an environment instead of a login key.
+    purpose: v.optional(v.literal("environment")),
+    mode: v.optional(environmentModeValidator),
+    // The CLI's current enrollment, re-enrolled when live and the approver's.
+    environmentId: v.optional(v.string()),
     approvedByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
     expiresAt: v.number(),
