@@ -289,6 +289,41 @@ describe("AttachmentLightbox", () => {
     });
     expect(onDownload).toHaveBeenCalledWith(1);
   });
+
+  test("closes on a backdrop click, not on the library's pointerup, so a pinch doesn't close it", () => {
+    const onClose = vi.fn();
+    render(
+      <AttachmentLightbox
+        open
+        initialIndex={0}
+        slides={[
+          {
+            src: "https://example.com/image.png",
+            fileName: "image.png",
+            download: { url: "https://example.com/image.png", filename: "image.png" },
+          },
+        ]}
+        onClose={onClose}
+        onDownload={vi.fn()}
+      />
+    );
+    const props = lightboxSpy.mock.calls.at(-1)?.[0] as {
+      controller: { closeOnBackdropClick?: boolean };
+    };
+    expect(props.controller.closeOnBackdropClick).toBe(false);
+
+    const image = document.createElement("img");
+    const slide = document.createElement("div");
+    slide.className = "yarl__slide";
+    slide.append(image);
+    document.body.append(slide);
+
+    fireEvent.click(image);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(slide);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    slide.remove();
+  });
 });
 
 describe("AttachmentLightbox text preview", () => {

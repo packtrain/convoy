@@ -237,6 +237,7 @@ legacy rows.
 - Clicking an image task attachment (`contentType` starts with `image/` and `url` is not null) opens a lightbox preview.
 - Clicking a video task attachment (`contentType` starts with `video/` and `url` is not null) opens the same lightbox preview with native playback controls; the video autoplays inline.
 - The image preview supports zoom interactions via a library-backed lightbox.
+- Tapping or clicking the black backdrop closes the lightbox. Lifting fingers after a pinch or pan does not: the close listens for the native `click`, which browsers only fire for a tap. The library's own backdrop close fires on any `pointerup` and stays off.
 - The preview supports finite gallery navigation between all previewable task attachments (images and videos), opening on the clicked attachment.
 - The header pill shows the slide position as `X/N` before the file name, so the viewer knows where they are in the gallery. Every host of the lightbox gets it.
 - The slide reserves a 64px top band for that pill, so the picture scales to fit below it instead of being covered.

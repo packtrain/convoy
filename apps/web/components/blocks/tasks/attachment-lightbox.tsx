@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download as DownloadIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import Lightbox, {
   isImageSlide,
@@ -22,6 +22,8 @@ const GALLERY_NAVIGATION_ANIMATION_MS = 180;
 const SLIDE_HEADER_BAND_PX = 64;
 /** Bottom band for captions (OS-2587); reserved for every slide once any has one, so pictures don't jump in size. */
 const SLIDE_CAPTION_BAND_PX = 112;
+/** The library's own backdrop close fires on pointerup, so lifting pinch fingers closed it. */
+const BACKDROP_CLASSES = ["yarl__slide", "yarl__slide_wrapper"];
 
 interface AttachmentSlideMeta {
   fileName: string;
@@ -93,6 +95,22 @@ export function AttachmentLightbox({
   const index = viewed?.from === initialIndex ? viewed.index : initialIndex;
   const hasCaptions = slides.some((slide) => slide.caption);
 
+  // A native click fires only for a tap, never after a pinch or pan.
+  useEffect(() => {
+    if (!open || textPreview) {
+      return;
+    }
+    const onClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && BACKDROP_CLASSES.some((name) => target.classList.contains(name))) {
+        setViewed(null);
+        onClose();
+      }
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [open, textPreview, onClose]);
+
   if (textPreview) {
     return <TextAttachmentDialog preview={textPreview} onClose={onClose} />;
   }
@@ -113,7 +131,7 @@ export function AttachmentLightbox({
         swipe: GALLERY_SWIPE_ANIMATION_MS,
         navigation: GALLERY_NAVIGATION_ANIMATION_MS,
       }}
-      controller={{ closeOnBackdropClick: true }}
+      controller={{ closeOnBackdropClick: false }}
       toolbar={{ buttons: ["download", "close"] }}
       video={{ controls: true, autoPlay: true, playsInline: true }}
       styles={{
