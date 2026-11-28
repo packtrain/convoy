@@ -324,7 +324,7 @@ try {
     await key("\u001b"); browser.logs(); await settle(80);
   } else if (scenario === "mouse-buttons") {
     // Fewer rows lift the confirmation's buttons over the Actions menu's [z] Stop environment row.
-    stdout.rows = 22; stdout.emit("resize"); await settle(80);
+    stdout.rows = 24; stdout.emit("resize"); await settle(80);
     const lines = () => stripVTControlCharacters(frame).split("\n");
     const click = async (text: string, line?: number) => {
       const y = line ?? lines().findIndex(value => value.includes(text));

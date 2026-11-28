@@ -19,7 +19,8 @@ Prototype: `/playground/user-environments`. Terms: [CONTEXT.md](../../CONTEXT.md
 
 ```
 environments   owner, scope: "user", name, hostname, mode, url-independent id,
-               apiKeyId, lastSeenAt, availability, soft delete
+               apiKeyId, isOnline, lastSeenAt, availability, soft delete
+environmentHeartbeats  environmentId, lastHeartbeatAt (liveness only)
 cliProfiles    + environmentId (optional)
 setupRequests  environmentId, projectId, profileKey, folder, source,
                status: pending | failed, error
@@ -47,12 +48,25 @@ for `enroll` it is optional.
 - With `--env <name>`, it enrolls that managed Docker container from the host.
   The container has no browser, so the host shows the device code and passes
   the key into the container over stdin, as project setup passes keys today.
+  The host reads and writes the container's enrollment through the hidden
+  `convoy environment enrollment` command (`--json` prints enrollments without
+  keys, `--receive` saves one from stdin), so the container's CLI must be
+  0.150.0 or newer. The approve page shows `<host>/<name>` as the machine.
 - `convoy run --env <name>` never enrolls. It talks only to Docker and can run
   with nobody at the keyboard to approve a code. On an unenrolled environment
   it prints the enroll command and carries on.
-- `enroll` starts the service, so an enrolled environment is always listening.
-- The TUI shows whether the machine is enrolled, with Enroll in its Actions
-  panel.
+- `enroll` starts the service, so an enrolled environment is always listening
+  until the machine reboots. On a Linux VM nothing restarts it yet; until
+  OS-2466 adds a systemd user unit, the user runs `convoy service start -b`
+  after boot, from cron `@reboot` or their own unit.
+- The TUI shows whether the machine is enrolled, with Enroll (`e`) in its
+  Actions panel on a shared Local or managed Docker target. Enroll hands the
+  terminal to `convoy environment enroll`, as Shell does. The Details pane has
+  an Enrollment field per backend: online or connecting, connected from
+  another machine, or deleted, the last two with the enroll command. With no
+  enrollment it says "not enrolled" with the command.
+- Isolated environments cannot enroll until OS-2300; `enroll` says so before
+  the browser step.
 
 The first slice enrolls shared environments, so `enroll --env` builds on
 [shared Docker environments](cli-shared-environments.md#shared-managed-docker-environments)
@@ -64,7 +78,9 @@ lingering on (OS-2466; see
 Enrollment runs the browser device-code flow of
 [browser login](cli-browser-login.md) with `purpose: "environment"` on the
 request. The poll that completes it creates the `environments` row and one key
-of kind `environment` with no expiry. The key lives until the environment is
+of kind `environment` with no expiry, named `Environment (<name>)`. The
+environment's name starts as the request's hostname. The approve page reads
+"Enroll environment" for such a request. The key lives until the environment is
 deleted; rotation is OS-2244. The command reads the mode with
 `environmentMode()`, which falls back to the launcher registry when
 `~/.convoy/environment.json` is missing. The web never chooses the mode. To
@@ -81,10 +97,18 @@ the command prompts as `setup` does. Deleting one enrollment leaves the others.
 Profiles keep their own `url` and `api_key`, so `connect --profile` and
 existing registrations are unchanged.
 
+An enrollment holds `url`, `environmentId`, `apiKey` and the environment's
+`name`. Only `enroll` writes the file; the service never does, so a heartbeat
+answer can't overwrite a newer enrollment. The file stays owner-only; writing
+an enrollment on a machine without the record also fixes its mode, which
+closes the mode choice.
+
 ### Existing profiles
 
 Enroll adopts the machine's shared registrations: they switch to the
-environment key at the next service reload, and their profiles get
+environment key within seconds (the service re-reads the identity file with
+config.toml; an idle worker restarts on the new key at once, a busy one when
+its turns finish), and their profiles get
 `environmentId` at the next register, so those projects show as set up.
 Ordinary `connect` profiles are left alone and keep working on their own keys.
 No existing key is revoked.
@@ -97,8 +121,25 @@ that holds the connection, and the user chooses to take over or stop. A copied
 disk therefore shows up as a conflict, not as a silent duplicate. No machine
 fingerprinting.
 
+The rule is enforced on the environment heartbeat. The service sends a new
+`instanceId` for each process and the `previousInstanceId` the backend last
+accepted from this machine, which the service keeps in
+`~/.convoy/service/environment-instances.json`. A backend's shared
+registrations start on the environment key only after its first accepted
+heartbeat, so a copy never runs work on it before it learns about the
+conflict. Workers already running on their own keys keep running meanwhile;
+only deleted or conflict stops them at once. The backend accepts it when the row holds no instance, the same one,
+the named predecessor, or one with no heartbeat for 60 seconds; otherwise it
+answers `conflict` with the holder's hostname. A restarted service therefore takes over its own
+environment, and of a disk and its copy running together, one gets the
+conflict. The conflicted service stops that backend's registrations and keeps
+heartbeating, so they come back when the other machine stops. Taking over is
+`enroll` again: the new key locks the other copy out.
+
 `enroll` on a machine whose identity file names a live environment of the
-approving user replaces that environment's key and keeps its profiles. Any
+approving user replaces that environment's key and keeps its profiles. It
+also clears the recorded service instance, so the new key's service never
+meets its predecessor's conflict. Any
 other case, including an identity file for a deleted environment or another
 user's, creates a new environment.
 
@@ -175,9 +216,27 @@ under "Other ways to connect".
 
 ## Online, idle and offline
 
-The service sends one heartbeat per environment, which writes `lastSeenAt` at
-most once a minute. Settings shows online or last seen from it. No
-subscription reads that row.
+The service sends one heartbeat per environment every 30 seconds: the
+`cli/environments.heartbeatByKey` mutation with the environment key and
+`{ instanceId, previousInstanceId? }`, one function call over the Convex HTTP
+client (as the session heartbeat, OS-2551). It answers `ok` with the
+environment's id and name, `conflict`, `not_found` for a key that isn't an
+environment's, or `unauthorized` for a deleted key.
+
+Liveness follows the session model ([online status](../architecture/cli-bridge.md#online-status)).
+The heartbeat stamps an `environmentHeartbeats` row, which only the conflict
+check and the offline sweep read, so a healthy heartbeat re-runs no
+subscription. `environments.isOnline` changes only on the first accepted
+heartbeat, a change of service instance, and the sweep. The existing 30-second
+`sweepOfflineSessions` cron also takes environment heartbeat rows older than
+60 seconds, sets `isOnline: false` and `lastSeenAt` to the last heartbeat, and
+deletes the row, so no second cron is needed. Settings shows Online or "Last
+seen" from that stored state, with no client clock. A killed service shows
+offline 60–90 seconds after its last heartbeat.
+
+Backends are heartbeated concurrently, each with the HTTP client's 15-second
+timeout, so one unreachable backend never delays another. Only shared services
+heartbeat in slice 1.
 
 Every set-up project keeps a worker today. From OS-2302 on, the service stops
 a worker after 15 minutes with no running or queued thread and starts it when a
@@ -194,9 +253,22 @@ streaming messages with "Environment deleted", and soft-deletes its profiles.
 Files stay on the machine.
 
 On the machine the claim subscription flips first, so a running turn stops
-within seconds. The worker stops its runtime before exiting, and the service
-stops retrying. The TUI says the environment was deleted and shows the enroll
-command.
+within seconds. The service's next environment heartbeat (within 30 seconds)
+gets `unauthorized`, marks the enrollment deleted in the service, and halts that backend's shared
+workers at once instead of leaving them pending until idle; halting closes
+the worker's stdin, so it stops its runtime before exiting. Nothing retries
+them, and the profiles' own keys are not used as a fallback. The TUI says the
+environment was deleted and shows the enroll command. Enrolling again
+creates a new environment, and the next register brings the profiles back.
+
+`convoy environment unenroll` does the same delete from the machine. It calls
+`removeByKey` with the environment's own key, then drops that backend's
+enrollment from `~/.convoy/environment.json`. `--url` picks the backend when
+the machine is enrolled on more than one, and `--env <name>` runs it inside a
+managed container. A key already deleted from the web still drops the
+enrollment, and a failed call keeps it so the command can be retried. When the
+last enrollment goes and the service has no registered projects, it stops the
+service too.
 
 ## Removing one project
 
@@ -226,7 +298,11 @@ and API keys. They belong to a user, not an organization, so the section shows
 the user's environments across all organizations.
 
 Each row shows name, mode, hostname, online or last seen, and how many projects
-are set up. Rename and Delete are in the row menu. The expanded row shows what
+are set up. Rename and Delete are in the row menu. Add environment, above the
+list or in the empty state, opens a dialog with
+`npx @useconvoy/cli environment enroll --url <this backend>` for this machine
+and the same with `--env <name>` for a managed environment.
+Only the owner can list, rename or delete an environment. From OS-2298, the expanded row shows what
 the mode means, the availability setting, and every offered project with its
 state: not set up, waiting, setting up, failed with the error, or ready with
 its folder. Environment keys don't appear under API keys.
@@ -234,10 +310,13 @@ its folder. Environment keys don't appear under API keys.
 ## Cost
 
 New: one `environments` row per machine, one `setupRequests` row per unfinished
-setup, one heartbeat mutation per environment per 30 seconds throttled to one
-write a minute, and one subscription per environment on its pending requests
+setup, one heartbeat mutation per environment per 30 seconds that writes only its
+`environmentHeartbeats` row, and one subscription per environment on its pending requests
 (and, from OS-2302, on new threads for its stopped projects). The dropdown's
-"Not set up" group is one indexed read of the owner's environments. The
+"Not set up" group is one indexed read of the owner's environments. Register
+adds one indexed read of `environments` by key. Settings → Environments reads
+each environment's live profiles to count set-up projects, only while the
+section is open; deleting reads its sessions and profiles once. The
 no-subscription line in [shared environments](cli-shared-environments.md#cost)
 predates this spec.
 

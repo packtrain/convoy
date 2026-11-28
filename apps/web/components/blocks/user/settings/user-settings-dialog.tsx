@@ -2,7 +2,7 @@
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Settings, Bell, Bot, Shield, AlertTriangle, Key, Wrench, Server, Palette, Github } from "lucide-react";
+import { Settings, Bell, Bot, Shield, AlertTriangle, Key, Wrench, Server, Palette, Github, HardDrive } from "lucide-react";
 import { ConnectedAccountsSection } from "@/components/blocks/integrations";
 import { cn } from "@/lib/utils";
 import { useShowUnfinishedItems } from "@/lib/dev-mode/use-dev-mode";
@@ -12,9 +12,10 @@ import { AgentAutomationSection } from "./agent-automation-section";
 import { ApiKeysSection } from "./api-keys";
 import { DeveloperSection } from "./developer-section";
 import { ProfilesSection } from "./profiles-section";
+import { EnvironmentsSection } from "./environments";
 import { NotificationsSection } from "./notifications-section";
 
-export type UserSettingsSectionId = "general" | "appearance" | "agents" | "profiles" | "developer" | "api-keys" | "notifications" | "connected-accounts" | "account" | "danger";
+export type UserSettingsSectionId = "general" | "appearance" | "agents" | "profiles" | "environments" | "developer" | "api-keys" | "notifications" | "connected-accounts" | "account" | "danger";
 
 interface UserSettingsDialogProps {
   open: boolean;
@@ -28,6 +29,7 @@ const sections = [
   { id: "appearance" as const, label: "Appearance", icon: Palette, disabled: false },
   { id: "agents" as const, label: "Agents", icon: Bot, disabled: false },
   { id: "profiles" as const, label: "CLI profiles", icon: Server, disabled: false },
+  { id: "environments" as const, label: "Environments", icon: HardDrive, disabled: false },
   { id: "api-keys" as const, label: "API keys", icon: Key, disabled: false },
   {
     id: "notifications" as const,
@@ -53,7 +55,7 @@ export function UserSettingsDialog({ open, onOpenChange, section, onSectionChang
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl sm:max-w-3xl p-0 gap-0 overflow-hidden">
         <DialogTitle className="sr-only">User settings</DialogTitle>
-        <DialogDescription className="sr-only">Manage your account, CLI profiles, API keys, and local developer settings.</DialogDescription>
+        <DialogDescription className="sr-only">Manage your account, CLI profiles, environments, API keys, and local developer settings.</DialogDescription>
         <div className="flex h-[500px] min-w-0">
           {/* Sidebar */}
           <nav className="w-52 shrink-0 bg-muted/30 p-2 flex flex-col gap-1">
@@ -81,6 +83,7 @@ export function UserSettingsDialog({ open, onOpenChange, section, onSectionChang
             {section === "appearance" && <AppearanceSection />}
             {section === "agents" && <AgentAutomationSection />}
             {section === "profiles" && <ProfilesSection />}
+            {section === "environments" && <EnvironmentsSection />}
             {section === "developer" && <DeveloperSection />}
             {section === "api-keys" && <ApiKeysSection />}
             {section === "notifications" && <NotificationsSection />}

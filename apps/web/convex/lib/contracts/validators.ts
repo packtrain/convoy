@@ -1123,12 +1123,17 @@ export type CliWorktreeOpStatus = Infer<typeof cliWorktreeOpStatusValidator>;
 export const cliLoginRequestStatusValidator = v.union(v.literal("pending"), v.literal("approved"), v.literal("denied"));
 export type CliLoginRequestStatus = Infer<typeof cliLoginRequestStatusValidator>;
 
+// Project separation of an environment; fixed at enrollment. See docs/specs/cli-user-environments.md.
+export const environmentModeValidator = v.union(v.literal("shared"), v.literal("isolated"));
+export type EnvironmentMode = Infer<typeof environmentModeValidator>;
+
 // Provenance/audience of auto-minted API keys (OS-1137/OS-1192).
 // undefined = manually created in Settings (full capability, user-managed).
 // "cli-login"  = minted by the CLI browser-login flow.
 // "mcp-oauth"  = minted at the MCP OAuth token exchange; accepted ONLY by the
 //                MCP endpoint, rejected by the agent-bridge HTTP endpoints.
-export const apiKeyKindValidator = v.union(v.literal("cli-login"), v.literal("mcp-oauth"), v.literal("project-worker"));
+// "environment" = an enrolled environment's own key; no expiry, deleted with it.
+export const apiKeyKindValidator = v.union(v.literal("cli-login"), v.literal("mcp-oauth"), v.literal("project-worker"), v.literal("environment"));
 export type ApiKeyKind = Infer<typeof apiKeyKindValidator>;
 
 // Chat sidebar sort options

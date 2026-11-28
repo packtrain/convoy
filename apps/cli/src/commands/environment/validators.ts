@@ -17,7 +17,13 @@ export const environmentSchema = z.object({
   deployment: z.string().regex(/^[a-z0-9-]*$/), domains: z.string().regex(/^[a-zA-Z0-9.,-]*$/),
 }).strict();
 export type Environment = z.infer<typeof environmentSchema>;
-export const localEnvironmentSchema = z.object({ schema: z.literal(1), mode: environmentModeSchema }).strict();
+/** One backend's enrollment of this machine. Spec: docs/specs/cli-user-environments.md#backends */
+export const enrollmentSchema = z.object({
+  url: z.string().url(), environmentId: z.string().min(1).max(100), apiKey: z.string().min(1).max(4096),
+  name: z.string().max(100).optional(),
+}).strict();
+export type Enrollment = z.infer<typeof enrollmentSchema>;
+export const localEnvironmentSchema = z.object({ schema: z.literal(1), mode: environmentModeSchema, enrollments: z.array(enrollmentSchema).max(16).optional() }).strict();
 export type LocalEnvironment = z.infer<typeof localEnvironmentSchema>;
 /** What isolated mode's prerequisites depend on; `userns` holds bubblewrap's error when its probe failed. */
 export interface LauncherFacts { bwrap?: string; userns?: string; apparmor: boolean; node: string; nodeRootOwned: boolean; cli: string; cliRootOwned: boolean }

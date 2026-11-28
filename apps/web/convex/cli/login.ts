@@ -1,9 +1,9 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "../_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { getAuthenticatedUser } from "../lib/access/auth";
 import { hashApiKey } from "../lib/access/apiKeys";
-import { cliLoginRequestStatusValidator } from "../lib/contracts/validators";
+import { cliLoginRequestStatusValidator, environmentModeValidator } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
 import { mintApiKey } from "../lib/access/mintApiKey";
 import { errors } from "./errors";
@@ -24,6 +24,9 @@ import {
   updateLoginRequest,
 } from "./lib/login/requestsRepo";
 import { getUserById } from "../users/lib/usersRepo";
+import { deleteApiKey } from "../apiKeys/lib/apiKeysRepo";
+import { getEnvironmentById, insertEnvironment, normalizeEnvironmentId, patchEnvironment } from "./lib/environmentsRepo";
+import type { Doc, Id } from "../_generated/dataModel";
 
 const VERIFIER_HASH_PATTERN = /^[0-9a-f]{64}$/;
 const MAX_HOSTNAME_LENGTH = 100;
@@ -44,6 +47,9 @@ export const start = internalMutation({
   args: {
     verifierHash: v.string(),
     hostname: v.optional(v.string()),
+    purpose: v.optional(v.literal("environment")),
+    mode: v.optional(environmentModeValidator),
+    environmentId: v.optional(v.string()),
   },
   returns: v.object({
     challengeId: v.string(),
@@ -73,7 +79,10 @@ export const start = internalMutation({
     const challengeId = crypto.randomUUID();
     const expiresAt = now + CLI_LOGIN_TTL_MS;
 
-    const requestId = await insertLoginRequest(ctx, { challengeId, userCode, verifierHash: args.verifierHash, hostname, expiresAt });
+    const enrollment = args.purpose === "environment"
+      ? { purpose: args.purpose, mode: args.mode ?? "shared", environmentId: args.environmentId?.slice(0, MAX_HOSTNAME_LENGTH) }
+      : {};
+    const requestId = await insertLoginRequest(ctx, { challengeId, userCode, verifierHash: args.verifierHash, hostname, expiresAt, ...enrollment });
 
     // One janitor covers every terminal path: abandoned, denied, expired,
     // and completed rows are all gone shortly after the TTL.
@@ -102,6 +111,7 @@ export const getByChallenge = query({
       hostname: v.optional(v.string()),
       status: cliLoginRequestStatusValidator,
       expiresAt: v.number(),
+      purpose: v.optional(v.literal("environment")),
     })
   ),
   handler: async (ctx, args) => {
@@ -110,7 +120,7 @@ export const getByChallenge = query({
     const request = await findLoginRequestByChallengeId(ctx, args.challengeId);
     if (!request || request.expiresAt <= Date.now()) return null;
 
-    return { hostname: request.hostname, status: request.status, expiresAt: request.expiresAt };
+    return { hostname: request.hostname, status: request.status, expiresAt: request.expiresAt, purpose: request.purpose };
   },
 });
 
@@ -196,7 +206,13 @@ export const poll = internalMutation({
   },
   returns: v.union(
     v.object({ status: v.literal("pending") }),
-    v.object({ status: v.literal("approved"), apiKey: v.string(), email: v.string() }),
+    v.object({
+      status: v.literal("approved"),
+      apiKey: v.string(),
+      email: v.string(),
+      environmentId: v.optional(v.id("environments")),
+      environmentName: v.optional(v.string()),
+    }),
     v.object({ status: v.literal("denied") }),
     v.object({ status: v.literal("expired") }),
     v.object({ status: v.literal("not_found") })
@@ -215,6 +231,12 @@ export const poll = internalMutation({
     const approvedByUserId = await ensure(request.approvedByUserId).notNull(errors.LOGIN_REQUEST_NOT_FOUND);
     const user = await ensure(getUserById(ctx, approvedByUserId)).notNull(errors.LOGIN_REQUEST_NOT_FOUND);
 
+    if (request.purpose === "environment") {
+      const environment = await enrollEnvironment(ctx, request, user._id);
+      await deleteLoginRequestIfExists(ctx, request._id);
+      return { status: "approved" as const, email: user.email, ...environment };
+    }
+
     // Re-login from the same hostname replaces the previous auto-minted key.
     const { key } = await mintApiKey(ctx, user._id, {
       name: keyNameForHostname(request.hostname),
@@ -229,3 +251,35 @@ export const poll = internalMutation({
     return { status: "approved" as const, apiKey: key, email: user.email };
   },
 });
+
+/**
+ * Create the environment and its key, or replace the key of the CLI's current environment when it is
+ * live and the approver's. Re-enroll keeps profiles and clears the service holder.
+ */
+async function enrollEnvironment(ctx: MutationCtx, request: Doc<"cliLoginRequests">, userId: Id<"users">) {
+  const currentId = request.environmentId ? normalizeEnvironmentId(ctx, request.environmentId) : null;
+  const current = currentId ? await getEnvironmentById(ctx, currentId) : null;
+  const name = current && !current.isDeleted && current.userId === userId ? current.name : request.hostname ?? "Environment";
+  const { id: apiKeyId, key } = await mintApiKey(ctx, userId, {
+    name: `Environment (${name})`.slice(0, MAX_HOSTNAME_LENGTH),
+    expiresAt: undefined,
+    scope: undefined,
+    kind: "environment",
+  });
+
+  if (current && !current.isDeleted && current.userId === userId) {
+    await deleteApiKey(ctx, current.apiKeyId);
+    await ctx.scheduler.runAfter(0, internal.apiKeys.core.deleteWorkersOfSource, { sourceKeyId: current.apiKeyId });
+    await patchEnvironment(ctx, current._id, { apiKeyId, hostname: request.hostname, serviceInstanceId: undefined });
+    return { apiKey: key, environmentId: current._id, environmentName: current.name };
+  }
+
+  const environmentId = await insertEnvironment(ctx, {
+    userId,
+    name,
+    hostname: request.hostname,
+    mode: request.mode ?? "shared",
+    apiKeyId,
+  });
+  return { apiKey: key, environmentId, environmentName: name };
+}

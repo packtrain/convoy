@@ -127,6 +127,7 @@ type InsertSessionProps = {
   supportsInteractiveApprovals?: boolean;
   supportsSteering?: boolean;
   steeringCliTypes?: string[];
+  environmentId?: Id<"environments">;
 };
 
 /** Insert a new online session, stamping `startedAt` and its first heartbeat to now. */
@@ -151,6 +152,7 @@ type SessionReconnectPatch = {
   supportsInteractiveApprovals?: boolean;
   supportsSteering?: boolean;
   steeringCliTypes?: string[];
+  environmentId?: Id<"environments">;
 };
 
 /**

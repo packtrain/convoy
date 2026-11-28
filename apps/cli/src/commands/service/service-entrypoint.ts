@@ -10,6 +10,7 @@ import { serviceRequest } from "./client.js";
 import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
 import { configureProject, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
 import { runService } from "./workflow.js";
+import { EnrollmentMonitor } from "./enrollments.js";
 import type { ServiceManagement } from "./validators.js";
 
 // Closing a readiness reader must not own the daemon lifetime.
@@ -28,10 +29,13 @@ async function main() {
   if (await serviceRequest(paths.socket, { op: "status" }).then(() => true, (error: unknown) => !(error instanceof ServiceUnavailableError))) {
     throw new ServiceStartupError(RUNNING);
   }
-  let snapshot, management: ServiceManagement;
+  let snapshot, management: ServiceManagement, enrollments: EnrollmentMonitor | undefined;
   if (environmentMode() === "shared") {
-    snapshot = sharedServiceSnapshot(readConfig(), new CredentialStore().read());
-    management = { mode: "shared", snapshot: () => sharedServiceSnapshot(readConfig(), new CredentialStore().read()),
+    const monitor = enrollments = new EnrollmentMonitor();
+    snapshot = sharedServiceSnapshot(readConfig(), new CredentialStore().read(), monitor.keys());
+    management = { mode: "shared", snapshot: () => sharedServiceSnapshot(readConfig(), new CredentialStore().read(), monitor.keys()),
+      enrollments: () => monitor.status(),
+      revoked: (entry) => monitor.revoked(entry.config.convexUrl),
       credentials: async (request, accounted) => mutateCredentials(request, "shared", undefined, accounted),
       register: (registration) => saveProjectRegistration(registration, "shared"), removal: projectRemoval, remove: unregisterProject, configure: configureProject };
   } else {
@@ -44,8 +48,10 @@ async function main() {
     };
   }
   const service = await runService(paths, snapshot, undefined, undefined, undefined, management);
+  enrollments?.start();
   process.stdout.write("ready\n");
   await service.done;
+  enrollments?.stop();
   await service.close();
   release();
 }

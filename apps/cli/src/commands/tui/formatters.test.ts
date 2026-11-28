@@ -57,6 +57,19 @@ it("names a service that reports no runtime details (OS-2502)", () => {
   expect(lines).not.toContain("not reported yet");
 });
 
+it("shows whether a shared environment is enrolled and the enroll command when it is not or was deleted (OS-2297)", () => {
+  const state = (enrollments?: NonNullable<BrowseState["observations"][number]["snapshot"]>["enrollments"]): BrowseState => ({
+    scope: { connection: 0, details: true }, rows: [], loading: false, stale: false, pageNumber: 1,
+    observations: [{ health: "connected", profiles: [], snapshot: { v: 1, id: "s", ok: true, pid: 1, mode: "shared", enrollments } }] });
+  const details = (value: BrowseState) => text(detailLines(value, "/socket", "1", "shared", "convoy environment enroll --env dev"));
+  const url = "https://a.convex.cloud", environmentId = "e1";
+  expect(details(state())).toContain("Enrollment     not enrolled. Run convoy environment enroll --env dev to offer it in every project.");
+  expect(details(state([{ url, environmentId, name: "Box", state: "online" }]))).toContain("Enrollment     Box (a.convex.cloud) · online");
+  expect(details(state([{ url, environmentId, state: "deleted" }]))).toContain("e1 (a.convex.cloud) · deleted in Convoy, projects stopped. Run convoy environment enroll --env dev to enroll again.");
+  expect(details(state([{ url, environmentId, name: "Box", state: "conflict", hostname: "clone" }]))).toContain("connected from clone. Stop the service there, or run convoy environment enroll --env dev to take over.");
+  expect(text(detailLines(state(), "/socket", "1", "shared"))).not.toContain("Enrollment");
+});
+
 it("removes terminal controls while preserving Unicode", () => {
   expect(plain("\u001b[31m日本語 🚀\n\r\u0007\u202e")).toBe("日本語 🚀    ");
   expect(rowCells({ profile: "a", thread: { threadId: "t", title: "你好\u202e", status: "pending", lastActivityAt: 1 } })).toMatchObject({ task: "", meta: "t", title: "你好 " });

@@ -58,6 +58,11 @@ describe("parsePollResponse", () => {
     });
   });
 
+  it("keeps the environment an enrollment created (OS-2297)", () => {
+    expect(parsePollResponse({ status: "approved", apiKey: "sk_user_x", email: "a@b.c", environmentId: "e1", environmentName: "Box" }))
+      .toEqual({ status: "approved", apiKey: "sk_user_x", email: "a@b.c", environmentId: "e1", environmentName: "Box" });
+  });
+
   it("rejects approved responses without a usable key", () => {
     expect(parsePollResponse({ status: "approved" })).toBeNull();
     expect(parsePollResponse({ status: "approved", apiKey: "", email: "a@b.c" })).toBeNull();

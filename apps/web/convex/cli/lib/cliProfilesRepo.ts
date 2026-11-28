@@ -86,6 +86,7 @@ type InsertProfileProps = {
   hostname?: string;
   paths?: ProfilePathEntry[];
   lastKnownClis?: Doc<"cliProfiles">["lastKnownClis"];
+  environmentId?: Id<"environments">;
 };
 
 /**
@@ -102,6 +103,7 @@ export async function insertCliProfile(ctx: MutationCtx, props: InsertProfilePro
     hostname: props.hostname,
     paths: props.paths ?? [],
     lastKnownClis: props.lastKnownClis?.length ? props.lastKnownClis : undefined,
+    environmentId: props.environmentId,
     createdAt: now,
     lastConnectedAt: now,
     isDeleted: false,
@@ -114,6 +116,8 @@ type ProfileReconnectInput = {
   paths?: ProfilePathEntry[];
   /** Advertised runtimes; empty never overwrites the snapshot. */
   availableClis?: Doc<"cliProfiles">["lastKnownClis"];
+  /** Set by a registration on an environment key; never cleared by one on another key. */
+  environmentId?: Id<"environments">;
   now: number;
 };
 
@@ -129,6 +133,7 @@ export function buildProfileReconnectPatch(input: ProfileReconnectInput): Partia
     ...(input.paths !== undefined ? { paths: input.paths } : {}),
     // An empty detection (fixture/stream mode) must not wipe the snapshot.
     ...(input.availableClis?.length ? { lastKnownClis: input.availableClis } : {}),
+    ...(input.environmentId ? { environmentId: input.environmentId } : {}),
   };
 }
 
@@ -297,6 +302,7 @@ export async function findOrCreateProfile(
     /** Paths as reported by the CLI; omit to leave a reconnecting profile's alone. */
     incomingPaths?: IncomingPath[];
     availableClis?: Doc<"cliProfiles">["lastKnownClis"];
+    environmentId?: Id<"environments">;
   }
 ): Promise<Id<"cliProfiles">> {
   const existing = await getActiveProfileByIdentity(ctx, {
@@ -310,6 +316,7 @@ export async function findOrCreateProfile(
       hostname: args.hostname,
       paths: args.incomingPaths ? mergeProfilePaths(existing.paths, args.incomingPaths) : undefined,
       availableClis: args.availableClis,
+      environmentId: args.environmentId,
     });
     return existing._id;
   }
@@ -323,6 +330,7 @@ export async function findOrCreateProfile(
     hostname: args.hostname,
     paths: buildInitialProfilePaths(args.incomingPaths ?? []),
     lastKnownClis: args.availableClis,
+    environmentId: args.environmentId,
   });
 }
 

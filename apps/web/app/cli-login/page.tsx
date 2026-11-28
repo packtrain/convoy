@@ -66,8 +66,10 @@ export default function CliLoginApprovePage() {
   return (
     <Centered variant="screen" className="bg-background p-4">
       <ApprovalRequestCard
-        title="Approve CLI login"
-        description="A command-line tool is asking to access your Convoy account. Only approve if you just started this login yourself."
+        title={request?.purpose === "environment" ? "Enroll environment" : "Approve CLI login"}
+        description={request?.purpose === "environment"
+          ? "This machine will run your threads in every project you can use, until you delete it in Settings → Environments. Only approve if you just ran convoy environment enroll yourself."
+          : "A command-line tool is asking to access your Convoy account. Only approve if you just started this login yourself."}
         subjectLabel="Machine"
         subject={request?.hostname}
         state={displayState}

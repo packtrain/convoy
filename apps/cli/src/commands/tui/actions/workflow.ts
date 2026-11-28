@@ -36,6 +36,7 @@ export class ActionWorkflow {
     const client = this.host.client();
     const live = client && !client.isClosed && state.observations[state.scope.connection].health === "connected";
     if (kind === "start") return target.start ? undefined : target.startUnavailable ?? "Start is unavailable on this transport.";
+    if (kind === "enroll") return target.enroll ? undefined : "Enroll needs a shared environment: this machine or a managed Docker target.";
     if (kind === "logs") return live || target.savedLogs ? undefined : "Saved logs are unavailable on this transport.";
     // Read-only and service-independent: it diagnoses a project whose service is down too.
     if (kind === "check") {
@@ -82,7 +83,7 @@ export class ActionWorkflow {
     const environment = shared && Boolean(loginRuntime(kind)), profiles = state.observations[state.scope.connection].profiles;
     const project = environment ? profiles[0] : profiles.find(p => p.profile === state.scope.profile);
     this.host.set({ action: { kind, row, profile: environment ? project?.profile : state.scope.profile, identity: project?.identity, environment: environment || undefined,
-      pauseBeforeShell: terminal && !shared && !project?.paused, pending: environment || (!shared && !["status", "logs", "check"].includes(kind)) } });
+      pauseBeforeShell: terminal && !shared && !project?.paused, pending: environment || (!shared && !["status", "logs", "check", "enroll"].includes(kind)) } });
     if (!this.host.state().action?.pending) void this.executeAction();
   }
   dismissAction() {
@@ -178,6 +179,10 @@ export class ActionWorkflow {
         if (kind === "reload" || kind === "concurrency" || login) await this.refreshInspection();
       } else if (kind === "check") {
         message = checkLines(await target.check!(action.profile!)).join("\n");
+      } else if (kind === "enroll") {
+        // The enroll command shows the device code and waits for approval in the terminal.
+        await this.host.shell(signal => target.enroll!(signal));
+        message = "Enroll finished. The service picks up the environment key within a few seconds.";
       } else if (kind === "start") {
         await target.start!();
         message = "Service start completed. Reconnecting.";

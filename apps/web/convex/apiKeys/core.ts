@@ -97,8 +97,9 @@ export const list = query({
       return sources.get(id)!;
     };
 
+    // Environment keys are managed in Settings → Environments.
     const page = await Promise.all(
-      result.page.map(async (key) => {
+      result.page.filter((key) => key.kind !== "environment").map(async (key) => {
         const source = key.sourceKeyId ? await getSource(key.sourceKeyId) : null;
         return {
           _id: key._id,

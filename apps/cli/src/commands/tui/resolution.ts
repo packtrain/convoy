@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { enrollCommand } from "../environment/enroll.js";
 import type { EnvironmentProposal, EnvironmentMaintenance, EnvironmentForm, EnvironmentProgress } from "../environment/validators.js";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -22,6 +24,15 @@ import { checkProject, openProjectShell, projectRepos, readProjectAccounts } fro
 import type { DiscoveredRepo } from "../../lib/git/index.js";
 import { localManagedStatus } from "../keys/workflow.js";
 import type { ManagedCredentialStatus } from "../../lib/config/credentials/validators.js";
+/** This CLI, again, on the terminal the TUI hands over. */
+function runCli(args: string[], signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, [...process.execArgv, process.argv[1], ...args], { stdio: "inherit", signal });
+    child.once("error", reject);
+    child.once("close", code => code === 0 ? resolve() : reject(new Error(`convoy ${args.join(" ")} exited with status ${code ?? "unknown"}.`)));
+  });
+}
+
 export interface Connection {
   /** Local's mode, or a managed Docker record's; a shared target logs in without pausing or reloading its projects. */
   mode?: EnvironmentMode;
@@ -47,6 +58,10 @@ export interface Connection {
   check?: (profile: string) => Promise<ProjectCheck>;
   start?: () => Promise<void>;
   startUnavailable?: string;
+  /** Runs `convoy environment enroll` for this target in the terminal; shared targets only. */
+  enroll?: (signal?: AbortSignal) => Promise<void>;
+  /** The command the Details pane shows on an unenrolled or deleted environment. */
+  enrollCommand?: string;
   savedLogs?: (after: number, profile?: string) => Promise<{ entries: LogEntry[]; cursor: number; gap: boolean }>;
   open(signal: AbortSignal): Promise<ServiceClient>;
 }
@@ -66,6 +81,7 @@ export function connections(selected?: string, home = homedir()): { targets: Con
     // An isolated project's folder is private to its account; its worker reports the repos.
     repos: mode === "shared" ? projectRepos : undefined,
     start: runnable && Boolean(process.getuid?.()) ? () => startService(true, true) : undefined,
+    ...(mode === "shared" ? { enroll: (signal?: AbortSignal) => runCli(["environment", "enroll"], signal), enrollCommand: enrollCommand() } : {}),
     mode,
     chooseMode: {
       open: () => modeChoiceOpen({ ...localModeSetup(), home }),
@@ -109,6 +125,7 @@ export function connections(selected?: string, home = homedir()): { targets: Con
         checkProject: async () => supportsGuidedProject(await running()),
         repos: async directory => targetCommands.repos(await running(), directory),
         mode: environment.mode ?? "isolated",
+        ...(environment.mode === "shared" ? { enroll: (signal?: AbortSignal) => runCli(["environment", "enroll", "--env", name], signal), enrollCommand: enrollCommand(name) } : {}),
         id: name, name, transport: "docker", endpoint: `docker exec ${containerName(environment)} /home/node/.convoy/service/control.sock`,
         addProject: async (directory, options) => {
           let started = false;

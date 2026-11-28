@@ -2,7 +2,7 @@
 
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -93,7 +93,13 @@ export function ApiKeysSection() {
   const mcpUrl = buildProjectScopedMcpUrl({ organizationSlug, projectAlias, siteUrl });
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
 
-  const hasNoKeys = status !== "LoadingFirstPage" && apiKeys.length === 0;
+  // A page may hold only environment keys, which the list hides; read on until one is visible.
+  const emptyPageWithMore = apiKeys.length === 0 && status === "CanLoadMore";
+  useEffect(() => {
+    if (emptyPageWithMore) loadMore(API_KEYS_PAGE_SIZE);
+  }, [emptyPageWithMore, loadMore]);
+  const loading = status === "LoadingFirstPage" || (apiKeys.length === 0 && (status === "CanLoadMore" || status === "LoadingMore"));
+  const hasNoKeys = !loading && apiKeys.length === 0;
 
   const handleKeyCreated = (key: string) => {
     setIsCreateOpen(false);
@@ -148,7 +154,7 @@ export function ApiKeysSection() {
         )}
 
         {/* Key list */}
-        {status === "LoadingFirstPage" ? (
+        {loading ? (
           <ApiKeyListSkeleton />
         ) : hasNoKeys ? (
           <EmptyState

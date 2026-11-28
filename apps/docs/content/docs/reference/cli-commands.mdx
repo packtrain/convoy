@@ -169,13 +169,15 @@ current execution environment. A manually configured VM uses the latter route.
 | Command | Options and behavior |
 | --- | --- |
 | `run` | Create/reuse a container, start its service and attach; `--env <name>` defaults to `default` |
+| `environment enroll` | Enroll this machine as an environment through the browser, then start its service. `--env <name>` enrolls a managed environment from the host; `--url <url>` picks the backend. Shared mode only for now |
+| `environment unenroll` | Delete this machine's environment from the backend and drop its enrollment; stops the service when nothing else is registered. `--url <url>` picks the backend when enrolled on more than one; `--env <name>` unenrolls a managed environment from the host |
 | `environment status` | Inspect container/service state and versions |
 | `environment stop` | Stop the service and container, retaining data volumes |
 | `environment restart` | Restart the service; `--interrupt` permits stopping active connections/work |
 | `environment update --version <version>` | Stage an exact published inner CLI version; `--interrupt` permits stopping active work |
 | `environment rebuild` | Rebuild the container image, retain volumes; accepts `--interrupt`, `--package <tgz>`, repeatable `--mount <folder>` to replace the mounted host folders and `--no-mounts` to clear them |
 
-Every `environment` subcommand requires `--env <name>` and accepts `--json`.
+Every `environment` subcommand except `enroll` requires `--env <name>` and accepts `--json`.
 `run` accepts `--no-attach` to return after readiness, `--json` for NDJSON
 attachment, `--deployment <name>` and `--domains <comma-separated-domains>` for
 initial network setup, `--mode shared|isolated` (default `shared` for a new

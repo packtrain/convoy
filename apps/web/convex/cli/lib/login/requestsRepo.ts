@@ -26,6 +26,9 @@ export async function insertLoginRequest(
     verifierHash: string;
     hostname?: string;
     expiresAt: number;
+    purpose?: "environment";
+    mode?: Doc<"cliLoginRequests">["mode"];
+    environmentId?: string;
   }
 ): Promise<Id<"cliLoginRequests">> {
   return ctx.db.insert("cliLoginRequests", {

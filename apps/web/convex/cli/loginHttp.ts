@@ -10,7 +10,7 @@ import { jsonError, jsonResponse } from "../lib/http/responses";
  * is gated by the CLI-held verifier inside `cli/login.poll`.
  */
 
-type StartBody = { verifierHash: string; hostname?: string };
+type StartBody = { verifierHash: string; hostname?: string; purpose?: "environment"; mode?: "shared" | "isolated"; environmentId?: string };
 type PollBody = { challengeId: string; verifier: string };
 
 function parseStartBody(body: unknown): StartBody | null {
@@ -18,7 +18,10 @@ function parseStartBody(body: unknown): StartBody | null {
   const record = body as Record<string, unknown>;
   if (typeof record.verifierHash !== "string") return null;
   if (record.hostname !== undefined && typeof record.hostname !== "string") return null;
-  return { verifierHash: record.verifierHash, hostname: record.hostname };
+  if (record.purpose !== undefined && record.purpose !== "environment") return null;
+  if (record.mode !== undefined && record.mode !== "shared" && record.mode !== "isolated") return null;
+  if (record.environmentId !== undefined && typeof record.environmentId !== "string") return null;
+  return { verifierHash: record.verifierHash, hostname: record.hostname, purpose: record.purpose, mode: record.mode, environmentId: record.environmentId };
 }
 
 function parsePollBody(body: unknown): PollBody | null {
@@ -53,6 +56,9 @@ export async function handleCliLoginStart(ctx: ActionCtx, request: Request): Pro
     const result = await ctx.runMutation(internal.cli.login.start, {
       verifierHash: body.verifierHash,
       hostname: body.hostname,
+      purpose: body.purpose,
+      mode: body.mode,
+      environmentId: body.environmentId,
     });
 
     const appUrl = getAppUrlBase();
