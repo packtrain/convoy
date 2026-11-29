@@ -59,6 +59,36 @@ test('homepage loads the Google tag with the production measurement ID', async (
   assert.match(html, /gtag\('config', ?'G-HYJXB4GMHZ'\)/);
 });
 
+// The homepage canonical test reads index.html only; the changelog has its own URL and title.
+test('changelog has its canonical, one h1 and main, and entries newest first linking to their pages', async () => {
+  const html = await read('changelog.html');
+  assert.equal(new URL(html.match(/<link rel="canonical" href="([^"]+)"/)?.[1]).href, `${home}changelog`);
+  assert.equal(html.match(/<title>([^<]*)<\/title>/)?.[1], 'Changelog | Convoy');
+  assert.equal(html.match(/<h1[\s>]/g)?.length, 1, 'one document H1');
+  assert.equal(html.match(/<main[\s>]/g)?.length, 1, 'one main landmark');
+  const ids = [...html.matchAll(/<article id="(\d{4}-\d{2}-\d{2})"/g)].map(m => m[1]);
+  assert.ok(ids.length > 0 && ids.length <= 10, `${ids.length} entries on the first page`);
+  assert.deepEqual(ids, [...ids].sort().reverse(), 'newest first');
+  for (const id of ids) assert.ok(html.includes(`href="/changelog/${id}"`), `${id} links to its page`);
+  assert.match(await read('index.html'), /href="\/changelog"/, 'homepage links the changelog');
+});
+
+test('each changelog entry has its own page with canonical, h1 and a way back', async () => {
+  const ids = [...(await read('changelog.html')).matchAll(/<article id="(\d{4}-\d{2}-\d{2})"/g)].map(m => m[1]);
+  for (const id of ids) {
+    const html = await read(`changelog/${id}.html`);
+    assert.equal(new URL(html.match(/<link rel="canonical" href="([^"]+)"/)?.[1]).href, `${home}changelog/${id}`, id);
+    assert.match(html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '', / \| Convoy changelog$/, id);
+    assert.equal(html.match(/<h1[\s>]/g)?.length, 1, `${id}: one H1`);
+    assert.match(html, /href="\/changelog"[^>]*>(?:<svg[\s\S]*?<\/svg>)?\s*Back to changelog/, id);
+  }
+});
+
+test('changelog page 1 redirects to the changelog', async () => {
+  const { redirects } = JSON.parse(await readFile(new URL('../.next/routes-manifest.json', import.meta.url), 'utf8'));
+  assert.ok(redirects.some(r => r.source === '/changelog/page/1' && r.destination === '/changelog' && r.statusCode === 308));
+});
+
 test('robots allows crawling and points at the production sitemap', async () => {
   const robots = await crawlerFile('robots');
   assert.match(robots, /^Allow: \/$/m);
@@ -66,9 +96,12 @@ test('robots allows crawling and points at the production sitemap', async () => 
   assert.match(robots, /^Sitemap: https:\/\/convoy\.build\/sitemap\.xml$/m);
 });
 
-test('sitemap lists only the homepage without invented dates', async () => {
+test('sitemap lists the homepage, changelog and entry pages without invented dates', async () => {
   const sitemap = await crawlerFile('sitemap');
-  assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]), [home]);
+  const ids = [...(await read('changelog.html')).matchAll(/<article id="(\d{4}-\d{2}-\d{2})"/g)].map(m => m[1]);
+  const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  assert.deepEqual(locs.slice(0, 2 + ids.length), [home, `${home}changelog`, ...ids.map(id => `${home}changelog/${id}`)]);
+  assert.ok(!locs.some(loc => loc.includes('/changelog/page/')), 'page lists shift as entries arrive, so they stay out');
   assert.doesNotMatch(sitemap, /lastmod|priority|changefreq/);
 });
 

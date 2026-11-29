@@ -1,0 +1,106 @@
+# Landing changelog
+
+`https://convoy.build/changelog` lists what shipped, one entry per day, newest
+first. The format follows Conductor's changelog
+(`conductor.build/changelog`) in the landing site's styling. Planning record:
+OS-2504.
+
+## Entries
+
+Entries live in `apps/landing/lib/changelog.ts` as typed data, newest first.
+Each has:
+
+- `date`: the UTC day of the commits, `YYYY-MM-DD`. It is also the entry's
+  URL, `/changelog/2026-11-28`.
+- `title`: the day's headline change, 2 to 6 words.
+- `summary`: 1 to 3 sentences on the headline change.
+- `sections`: `New`, `Improvements` and `Fixes`, in that order, each a list of
+  items. Empty sections are left out.
+- `image`, optional: a screenshot of the headline change, with alt text. The
+  file is `public/images/changelog/<date>.png`, captured at a 1440x900 viewport
+  in dark mode. It shows below the summary.
+
+Items are plain text. Text between backticks renders as code. There are no
+links or other markup.
+
+Entries are typed data rather than Markdown because the landing app has no
+Markdown renderer, and TypeScript checks the shape at build time.
+
+Convoy has no app version number, so an entry is a day, not a release. CLI
+versions are left out of the label: users read the day, and the CLI updates
+itself.
+
+## Writing entries
+
+The `/changelog` command (`.claude/commands/changelog.md`) writes entries from
+the commits on `origin/main`. With no arguments it covers every commit pushed
+after the last commit that changed `lib/changelog.ts` on `origin/main`, through
+today. With nothing published yet, it starts the day after the newest entry. It
+also takes a day or a range of days. Today counts, so a later run the same day
+adds the new commits to today's entry instead of writing a second one.
+
+An entry covers what a user or self-hoster would notice. It leaves out
+refactors, tests, internal docs, work behind a developer toggle, and
+performance work nobody would feel. A fix names the symptom the user saw. Items
+carry no task refs or commit hashes. A day with nothing user-facing gets no
+entry. When the headline change has a screen in the web app, the command
+screenshots it from the running app as the preview user, with demo data only. The command lists the left-out commits for the user to check, and does
+not commit.
+
+## Pages
+
+Pagination and entry pages follow Conductor's changelog.
+
+- `/changelog` is page 1. Older entries are at `/changelog/page/2` and on, 10
+  entries per page (`PAGE_SIZE` in `lib/changelog.ts`). `/changelog/page/1`
+  redirects permanently to `/changelog` (`next.config.ts`). Any other page
+  number is a 404.
+- `/changelog/<date>` shows one entry, with "Back to changelog" above it. Its
+  title is the `h1`. An unknown date is a 404.
+
+All of them are built ahead of time from `lib/changelog.ts`. The shared view is
+`app/changelog/entries.tsx`.
+
+A list page sits on the landing site's 1200px column: the shared header, an
+`h1` "Changelog" with no subtitle, one `article` per entry, the page links and
+the footer. On wide screens an article is two columns, like the homepage feature
+index. The date sits on the left and sticks below the header while its entry
+scrolls. Title, summary and sections fill the right column. On narrow screens
+the date sits above the entry. The entry title is an `h2` linking to the entry
+page, and sections are `h3`.
+
+The page links appear only when there is more than one page. Previous and Next
+sit at either end with "Page N of M" between them. Previous is disabled on the
+first page, Next on the last. Below them, numbered links show the first page,
+the last page and the pages either side of the current one. A skipped run shows
+as "…", unless it skips a single page, which is shown instead. The current page
+is marked `aria-current="page"`.
+
+A day keeps its own URL as new entries push it to later pages, so share the
+entry page, not the list page.
+
+## Navigation
+
+The shared header (`components/header.tsx`) links Product, Agents, Features,
+Changelog and Docs on both pages. The section links are root-relative
+(`/#product`), so they work from the changelog, and on the homepage they only
+scroll. The footer links Changelog beside Documentation and GitHub.
+
+## Search
+
+Each page has its own title and canonical: "Changelog | Convoy" at
+`/changelog`, "Changelog, page N | Convoy" at `/changelog/page/N`, and
+"<entry title> | Convoy changelog" at `/changelog/<date>`, whose description is
+the entry's summary. The sitemap lists `/changelog` and every entry page. It
+leaves out the numbered pages, because their entries change as new days
+arrive. See [landing-seo.md](landing-seo.md).
+
+## Verification
+
+`node --test lib/changelog.test.mjs` checks the page split, the page-link
+window, that entry dates are unique and newest first, and that each entry
+image exists and has alt text.
+`pnpm --filter @convoy/landing test:seo` checks the list page's canonical,
+title, one `h1` and one `main`, entries linking to their pages, each entry
+page's canonical, title, `h1` and back link, the page 1 redirect, the homepage
+link and the sitemap entries.

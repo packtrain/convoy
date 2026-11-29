@@ -1,0 +1,44 @@
+import Link from "next/link";
+import { Logo } from "@/components/logo";
+import { site } from "@/lib/copy";
+
+export const GLASS_PILL = "group inline-flex cursor-pointer items-center rounded-full border border-white/15 bg-white/[0.04] font-[510] text-[#f2f3f5] backdrop-blur-md transition-[background-color,border-color,transform] duration-150 ease-[var(--ease-out)] hover:border-white/25 hover:bg-white/[0.08] active:scale-[0.97] motion-reduce:active:scale-[1]";
+
+export function GitHubIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" className={className} aria-hidden>
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+    </svg>
+  );
+}
+
+// Section links are root-relative, so they work from every page; on the homepage they only scroll.
+const links = [
+  { href: "/#product", label: "Product" },
+  { href: "/#agents", label: "Agents" },
+  { href: "/#features", label: "Features" },
+  { href: "/changelog", label: "Changelog" },
+  { href: `${site.docsUrl}docs`, label: "Docs" },
+];
+
+export function Header() {
+  return (
+    <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#08080d]/85 backdrop-blur-md">
+      <nav className="mx-auto flex h-[61px] max-w-[1200px] items-center px-6">
+        <Link href="/" aria-label="Convoy">
+          <Logo className="h-[25px] w-auto text-[#f2f3f5]" />
+        </Link>
+        <div className="ml-10 hidden gap-7 text-[14px] leading-5 text-[#8f94a1] md:flex">
+          {links.map((link) => (
+            <Link key={link.label} href={link.href} className="transition-colors hover:text-[#f2f3f5]">{link.label}</Link>
+          ))}
+        </div>
+        <div className="ml-auto flex items-center gap-5">
+          <a href={site.repoUrl} className={`${GLASS_PILL} h-8 gap-2 px-3.5 text-[12px]`}>
+            <GitHubIcon className="size-4" /> View on GitHub
+          </a>
+        </div>
+      </nav>
+    </header>
+  );
+}

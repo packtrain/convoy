@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { site } from "@/lib/copy";
 
@@ -23,6 +24,7 @@ export function Footer({ bg = "#07070b", email = "team@convoy.build" }: { bg?: s
             </a>
           </p>
           <nav aria-label="Resources" className="ml-auto flex gap-6">
+            <Link href="/changelog" className="transition-colors hover:text-[#f7f8f8]">Changelog</Link>
             <a href={`${site.docsUrl}docs`} className="transition-colors hover:text-[#f7f8f8]">Documentation</a>
             <a href={site.repoUrl} className="transition-colors hover:text-[#f7f8f8]">GitHub</a>
           </nav>

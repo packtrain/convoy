@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import test from 'node:test';
+import { changelog, pageCount, pageEntries, pageNumbers } from './changelog.ts';
+
+const entries = Array.from({ length: 25 }, (_, i) => ({ date: `d${i}` }));
+
+test('entries split into pages of 10, newest first', () => {
+  assert.equal(pageCount(entries), 3);
+  assert.deepEqual(pageEntries(1, entries).map(e => e.date), entries.slice(0, 10).map(e => e.date));
+  assert.deepEqual(pageEntries(3, entries).map(e => e.date), ['d20', 'd21', 'd22', 'd23', 'd24']);
+  assert.equal(pageCount([]), 1, 'an empty changelog still has its first page');
+});
+
+test('page links show first, last and the neighbours, with gaps between', () => {
+  assert.deepEqual(pageNumbers(1, 1), [1]);
+  assert.deepEqual(pageNumbers(1, 22), [1, 2, 'gap', 22]);
+  assert.deepEqual(pageNumbers(2, 22), [1, 2, 3, 'gap', 22]);
+  assert.deepEqual(pageNumbers(11, 22), [1, 'gap', 10, 11, 12, 'gap', 22]);
+  assert.deepEqual(pageNumbers(22, 22), [1, 'gap', 21, 22]);
+  assert.deepEqual(pageNumbers(4, 6), [1, 2, 3, 4, 5, 6], 'a gap of one page shows the page instead');
+});
+
+test('entry dates are unique ISO days, newest first', () => {
+  const dates = changelog.map(e => e.date);
+  for (const date of dates) assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(new Set(dates).size, dates.length);
+  assert.deepEqual(dates, [...dates].sort().reverse());
+});
+
+test('entry screenshots exist under public/images/changelog and have alt text', () => {
+  for (const { date, image } of changelog.filter(e => e.image)) {
+    assert.equal(image.src, `/images/changelog/${date}.png`, date);
+    assert.ok(existsSync(new URL(`../public${image.src}`, import.meta.url)), `${image.src} is missing`);
+    assert.ok(image.alt.trim(), `${date} needs alt text`);
+  }
+});

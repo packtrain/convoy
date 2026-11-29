@@ -1,8 +1,9 @@
 # Landing SEO
 
-The landing site in `apps/landing` has one public, indexable page, the English
-homepage at `https://convoy.build/`. Everything else is either a crawler file or
-a noindex review page. Planning record: OS-2096.
+The landing site in `apps/landing` has two kinds of public, indexable page: the
+English homepage at `https://convoy.build/` and the
+[changelog](landing-changelog.md) under `/changelog`. Everything else is either a
+crawler file or a noindex review page. Planning record: OS-2096.
 
 ## Site constants
 
@@ -30,8 +31,9 @@ origin only redirects there, and a crawler should reach content in one hop.
 The root layout sets `metadataBase` to the production origin, the shared title
 and description, and `viewport.themeColor` `#08080d` to match the manifest.
 
-The homepage alone sets the canonical, Open Graph (`website`, URL, site name,
-title, description, `en_US`) and a `summary_large_image` Twitter card. Putting
+The homepage sets the canonical, Open Graph (`website`, URL, site name,
+title, description, `en_US`) and a `summary_large_image` Twitter card. Each
+changelog page sets its own title, description, canonical and Open Graph URL. Putting
 the canonical in the root layout would hand it to every playground page.
 
 The share card is a static `app/opengraph-image.png`, 1200 × 630 and under
@@ -68,8 +70,8 @@ the year. "AI project management" is falling and draws unrelated intent.
 ## Crawling
 
 `/robots.txt` allows everything and names `https://convoy.build/sitemap.xml`.
-`/sitemap.xml` lists only the homepage, with no `lastmod`, priority or change
-frequency. A build date says nothing about whether content changed.
+`/sitemap.xml` lists the homepage, `/changelog` and each changelog entry page,
+with no `lastmod`, priority or change frequency. A build date says nothing about whether content changed.
 
 Output is the same in every build. Vercel already sends
 `X-Robots-Tag: noindex` on preview deployments, so the app has no environment
@@ -108,7 +110,7 @@ views, playgrounds included. There is no consent banner.
 `pnpm --filter @convoy/landing test:seo` reads the prerendered output after
 `pnpm landing:build` without a server. It checks absolute canonical and social
 URLs, the title, description and search terms, card size and alt text, JSON-LD,
-crawler files, all 13 playground pages,
+crawler files, the changelog list and entry pages, all 13 playground pages,
 the 404 status, the Google tag, repository hrefs and the `LANDING_REPO_URL`
 override.
 `app/page.test.mjs` loads the built homepage with every script request aborted
