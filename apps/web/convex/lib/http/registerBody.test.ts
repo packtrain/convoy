@@ -80,3 +80,18 @@ describe("parseRegisterAvailableClis", () => {
     expect(types("0.154.0")).toEqual(["codex", "antigravity"]);
   });
 });
+
+describe("runtime login (OS-2654)", () => {
+  test("keeps a logged-out Claude Code or Codex and drops other login values", () => {
+    const parsed = parseRegisterAvailableClis([
+      { type: "claude-code", version: "2.1.52", login: "signed-out" },
+      { type: "codex", version: "0.150.0", login: "signed-out" },
+      { type: "codex", version: "0.150.0", login: "maybe" },
+    ], "0.192.0");
+    expect(parsed.success && parsed.value).toEqual([
+      { type: "claude-code", version: "2.1.52", login: "signed-out" },
+      { type: "codex", version: "0.150.0", login: "signed-out" },
+      { type: "codex", version: "0.150.0" },
+    ]);
+  });
+});

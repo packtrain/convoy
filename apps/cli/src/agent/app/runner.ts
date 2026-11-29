@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import chalk from "chalk";
 import { type ClaudeAuth, type CodexAuth, type CursorAuth, type AntigravityAuth, type OpencodeAuth } from "../../lib/config/credentials/validators.js";
-import { loginRuntimeLabels } from "../../commands/project/validators.js";
+import { loginRuntimeLabels, type LoginRuntime } from "../../commands/project/validators.js";
 import type { CodexProviderKey } from "../../lib/config/types.js";
 import { api } from "../../convex/_generated/api.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
@@ -49,11 +49,15 @@ export interface AgentRunnerOptions {
   /** AWS provider assigned to Codex (OS-2105); requires app-server. */
   codexProvider?: CodexProviderKey;
   codexAppServer?: boolean;
+  /** Runtimes the shared service found logged out, registered as `login: "signed-out"`. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
+  signedOutClis?: LoginRuntime[];
 }
 
 export interface AgentRunner {
   run(): Promise<void>;
   stop(): Promise<void>;
+  /** Report the runtimes now logged out; sends only a change. */
+  reportSignedOut(runtimes: LoginRuntime[]): void;
 }
 
 /** An intentional, credential-free startup diagnostic that isolated connect may show. */
@@ -160,6 +164,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   let heartbeatInterval: NodeJS.Timeout | null = null;
   let heartbeatInFlight = false;
   let sessionId: string | null = null;
+  let signedOut: LoginRuntime[] = [...(options.signedOutClis ?? [])].sort();
   let profileId: string | null = null;
   let messageHandler: MessageHandler | null = null;
   let stopSession: () => void = () => {};
@@ -207,6 +212,8 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     );
 
     const effectiveName = connectionName ?? os.hostname();
+    const registeredClis = availableClis.map((cli) =>
+      signedOut.includes(cli.type as LoginRuntime) ? { ...cli, login: "signed-out" } : cli);
 
     const response = await postJsonWithTimeout(
       `${httpBaseUrl}/api/agent/register`,
@@ -219,7 +226,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         appVersion: getCliVersion(),
         profileKey,
         paths: pathsWithRemotes,
-        availableClis,
+        availableClis: registeredClis,
         supportsPartialStreaming: partialStreaming ?? false,
         supportsInteractiveApprovals: true,
         // Legacy boolean kept for older backends; `steeringCliTypes` is the
@@ -484,6 +491,15 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   }
 
   return {
+    reportSignedOut(runtimes) {
+      const next = [...runtimes].sort();
+      if (next.join() === signedOut.join()) return;
+      signedOut = next;
+      if (!sessionId || !client) return;
+      // An older backend lacks the mutation; the next registration carries the list.
+      client.mutation(api.cli.sessions.updateRuntimeLoginByKey, { sessionId: sessionId as Id<"cliSessions">, signedOut: next }).catch(() => {});
+    },
+
     async run(): Promise<void> {
       running = true;
 

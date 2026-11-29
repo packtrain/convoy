@@ -6602,7 +6602,8 @@ describe("handleMcpRequest list_cli_profiles", () => {
     sessionStartedAt: 3,
     // The hot rows carry runtimes only; catalogs come from their own query (OS-1721).
     availableClis: [
-      { type: "claude-code" as const, version: "2.0.0" },
+      // Set by a shared service worker that found Claude Code logged out (OS-2654).
+      { type: "claude-code" as const, version: "2.0.0", login: "signed-out" as const },
       { type: "opencode" as const, version: "1.17.13" },
     ],
     appVersion: "0.42.0",
@@ -6688,7 +6689,7 @@ describe("handleMcpRequest list_cli_profiles", () => {
         lastConnectedAt: 2,
         appVersion: "0.42.0",
         availableClis: [
-          { type: "claude-code", version: "2.0.0" },
+          { type: "claude-code", version: "2.0.0", login: "signed-out" },
           {
             type: "opencode",
             version: "1.17.13",

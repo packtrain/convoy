@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { projectIdentity } from "./validators.js";
 const mocks = vi.hoisted(() => ({ runtimes: vi.fn(), launch: vi.fn(), profile: vi.fn(), runner: vi.fn(), configured: vi.fn() }));
-vi.mock("./launcher.js", () => ({ launchProject: mocks.launch, isProjectEnvironment: mocks.configured, sharedRuntimeStates: mocks.runtimes }));
+vi.mock("./launcher.js", () => ({ launchProject: mocks.launch, isProjectEnvironment: mocks.configured, sharedRuntimeStates: mocks.runtimes, watchSharedLogins: () => () => {} }));
 vi.mock("../../lib/config/index.js", async () => ({
   ...await vi.importActual("../../lib/config/index.js"), getProfileByKey: mocks.profile,
 }));

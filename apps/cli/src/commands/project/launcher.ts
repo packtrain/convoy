@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import type { ProjectAddOptions } from "./workflow.js";
 import type { ServiceProfile } from "../service/validators.js";
 import { fileURLToPath } from "node:url";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
 import { projectEnvironmentSchema, projectRegistrationSchema, type WorkerLaunchConfig, projectAddResultSchema, unavailableProjectResult, type LoginRuntime, launcherCheckSchema, projectAccountsSchema, loginRuntimeSchema, LOGIN_COMMANDS, type SharedRuntimeStates } from "./validators.js";
 import { findOnPath } from "../../agent/sdk/adapters/executable-resolution.js";
 import { RUNTIME_BINARIES } from "../environment/resolution.js";
@@ -254,6 +254,37 @@ export async function sharedRuntimeStates(): Promise<SharedRuntimeStates> {
     return [runtime, { installed: true, login: runtime === "codex" ? codexLogin(code, output) : claudeLogin(code, stdout) }] as const;
   }));
   return Object.fromEntries(entries) as SharedRuntimeStates;
+}
+
+/**
+ * Rechecks logins when a credentials file changes, every 30 s while one of `runtimes` is logged out, and every 5 min.
+ * Calls `report` with the logged-out list on change. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins
+ */
+export function watchSharedLogins(signedOut: LoginRuntime[], report: (signedOut: LoginRuntime[]) => void, runtimes: readonly LoginRuntime[] = loginRuntimeSchema.options): () => void {
+  // ponytail: each worker probes on its own; one service-level probe if a machine runs many projects.
+  let current = [...signedOut].sort(), probing = false, ticks = 0, debounce: NodeJS.Timeout | undefined;
+  const probe = async () => {
+    if (probing) return;
+    probing = true;
+    try {
+      const states = await sharedRuntimeStates();
+      const next = runtimes.filter(runtime => states[runtime].login === "signed-out").sort();
+      if (next.join() !== current.join()) report(current = next);
+    } catch { /* next tick retries */ } finally { probing = false; }
+  };
+  const interval = setInterval(() => { if (current.length > 0 || ++ticks % 10 === 0) void probe(); }, 30_000);
+  // A missing folder has nothing to watch; the timer still covers it (and macOS Keychain logins).
+  const watchers = ([[process.env.CODEX_HOME ?? join(homedir(), ".codex"), "auth.json"], [process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), ".credentials.json"]] as const)
+    .flatMap(([dir, file]) => {
+      try {
+        return [watch(dir, (_, name) => {
+          if (name !== file) return;
+          clearTimeout(debounce);
+          debounce = setTimeout(() => void probe(), 250);
+        })];
+      } catch { return []; }
+    });
+  return () => { clearInterval(interval); clearTimeout(debounce); for (const watcher of watchers) watcher.close(); };
 }
 
 // Lazy: detect.ts loads child_process at import, which launcher tests mock.

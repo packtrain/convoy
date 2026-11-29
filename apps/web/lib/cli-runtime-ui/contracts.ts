@@ -53,6 +53,8 @@ export type CliRuntimeUiDefinition = {
   groupModelOptions?: (options: CliModelOption[]) => CliModelGroup[];
   /** Hosted provider shown above the model list, with its capability limits. */
   getProviderNotice?: (availableClis?: readonly AvailableCliInfo[]) => CliProviderNotice | undefined;
+  /** Native login command shown when the runtime reports `signed-out` (OS-2654). */
+  loginCommand?: string;
 };
 
 export type CliProviderNotice = {

@@ -9,6 +9,7 @@ import { touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
 import { findValidAgentKey } from "./lib/permissions";
 import {
   apiKeyPrincipalScopeValidator,
+  applyRuntimeLogins,
   availableCliValidator,
   cliProfilePathEntryValidator,
   splitAdvertisedCatalogs,
@@ -23,7 +24,7 @@ import {
 import { join } from "../lib/shared/join";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
-import { findOrCreateProfile, getActiveCliProfilesByIds, getCliProfileById } from "./lib/cliProfilesRepo";
+import { findOrCreateProfile, getActiveCliProfilesByIds, getCliProfileById, setProfileLastKnownClis } from "./lib/cliProfilesRepo";
 import { replaceRuntimeCatalogs } from "./lib/cliRuntimeCatalogsRepo";
 import {
   getSessionById,
@@ -36,6 +37,7 @@ import {
   listStaleHeartbeats,
   markSessionOffline,
   sessionSupportsSteeringForCliType,
+  setSessionAvailableClis,
   touchSessionHeartbeat,
   updateSessionOnReconnect,
 } from "./lib/cliSessionsRepo";
@@ -283,6 +285,37 @@ export const heartbeatByKey = mutation({
 
     await touchSessionHeartbeat(ctx, session);
     await touchLastUsedAtIfStale(ctx, key, API_KEY_USAGE_MIN_INTERVAL_MS);
+    return "ok";
+  },
+});
+
+/**
+ * A shared worker reports which runtimes are logged out (OS-2654). Writes only on
+ * change. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins
+ */
+export const updateRuntimeLoginByKey = mutation({
+  args: {
+    sessionId: v.id("cliSessions"),
+    apiKey: v.string(),
+    // Strings, not runtime literals, so a newer CLI's runtime does not fail validation.
+    signedOut: v.array(v.string()),
+  },
+  returns: v.union(v.literal("ok"), v.literal("session_not_found"), v.literal("unauthorized")),
+  handler: async (ctx, args) => {
+    const key = await findValidAgentKey(ctx, args.apiKey);
+    if (!key) {
+      return "unauthorized";
+    }
+    const session = await resolveOwnedSession(ctx, args.sessionId, key.userId);
+    if (!session) {
+      return "session_not_found";
+    }
+
+    const live = applyRuntimeLogins(session.availableClis, args.signedOut);
+    if (live.changed) await setSessionAvailableClis(ctx, session._id, live.clis);
+    const profile = await getCliProfileById(ctx, session.profileId);
+    const snapshot = profile?.lastKnownClis && applyRuntimeLogins(profile.lastKnownClis, args.signedOut);
+    if (profile && snapshot?.changed) await setProfileLastKnownClis(ctx, profile._id, snapshot.clis);
     return "ok";
   },
 });

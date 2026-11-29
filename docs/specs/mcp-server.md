@@ -1309,8 +1309,11 @@ entry per profile the caller owns in the project:
   `hostname`
 - `isOnline`, `lastConnectedAt`, `appVersion` (the `@useconvoy/cli` version the
   online session reported)
-- `availableClis` — `{ type, version, provider?, cliModels? }` per runtime the
+- `availableClis` — `{ type, version, provider?, login?, cliModels? }` per runtime the
   connected CLI advertises; `type` is the `cliType` argument for thread creation.
+  `login: "signed-out"` means a shared service found the runtime logged out
+  (OS-2654): a thread on it will fail until someone logs in on that machine, so
+  pick another runtime or tell the user.
   `cliModels` is `{ model, efforts? }[]`: the `cliModel` values that runtime accepts
   on that machine (OpenCode slugs, Antigravity model ids, Claude slots), each with the
   `cliEffort` values valid for it. OpenCode efforts are per-model variants and

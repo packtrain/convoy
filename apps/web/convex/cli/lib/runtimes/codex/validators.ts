@@ -1,6 +1,7 @@
 import { v, type Infer } from "convex/values";
 import type { ParseResult } from "../contracts";
 import { success } from "../shared/parsing";
+import { runtimeLoginValidator, toRuntimeLogin } from "../shared/validators";
 
 /** AWS providers a Codex profile can be assigned (OS-2105); see docs/specs/cli-provider-keys.md. */
 export const codexProviderValidator = v.union(
@@ -16,6 +17,7 @@ export const availableCodexCliValidator = v.object({
   version: v.string(),
   provider: v.optional(codexProviderValidator),
   region: v.optional(v.string()),
+  login: v.optional(runtimeLoginValidator),
 });
 
 export type CodexAvailableCli = Infer<typeof availableCodexCliValidator>;
@@ -40,5 +42,6 @@ export function parseCodexAvailableCli(
     version,
     ...(provider ? { provider } : {}),
     ...(region && provider !== "unknown" ? { region } : {}),
+    ...toRuntimeLogin(cli),
   });
 }

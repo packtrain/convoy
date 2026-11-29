@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sharedRuntimeStates, sharedShell, spawnSharedWorker } from "./launcher.js";
+import { sharedRuntimeStates, sharedShell, spawnSharedWorker, watchSharedLogins } from "./launcher.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -84,5 +84,40 @@ describe("shared runtime states (OS-2247)", () => {
   it("reports unknown, never signed-out, when a status command gives no clear answer", async () => {
     fake({ codex: `echo "error: keyring unavailable" >&2; exit 1`, claude: "echo not json; exit 1" });
     expect(await sharedRuntimeStates()).toMatchObject({ codex: { installed: true, login: "unknown" }, "claude-code": { installed: true, login: "unknown" } });
+  });
+
+  describe("login watch (OS-2654)", () => {
+    // claude reads as signed in once its credentials file exists.
+    const claudeHome = () => {
+      const home = mkdtempSync(join(tmpdir(), "cv-claude-home-")); dirs.push(home);
+      vi.stubEnv("CLAUDE_CONFIG_DIR", home);
+      vi.stubEnv("CODEX_HOME", join(home, "missing-codex"));
+      fake({ claude: `[ -f "${home}/.credentials.json" ] && echo '{"loggedIn":true}' || { echo '{"loggedIn":false}'; exit 1; }` });
+      return home;
+    };
+    afterEach(() => { vi.useRealTimers(); });
+    it("rechecks when the runtime's credentials file appears", async () => {
+      const home = claudeHome(), report = vi.fn();
+      const stop = watchSharedLogins(["claude-code"], report);
+      try {
+        writeFileSync(join(home, ".credentials.json"), "{}");
+        await vi.waitFor(() => expect(report).toHaveBeenCalledWith([]), { timeout: 5000 });
+      } finally { stop(); }
+    });
+    it("rechecks a logged-out runtime every 30 s and all runtimes every 5 min", async () => {
+      const home = claudeHome(), report = vi.fn();
+      vi.useFakeTimers({ toFake: ["setInterval"] });
+      const stop = watchSharedLogins([], report);
+      try {
+        rmSync(join(home, ".credentials.json"), { force: true });
+        await vi.advanceTimersByTimeAsync(4.5 * 60_000);
+        expect(report).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.waitFor(() => expect(report).toHaveBeenLastCalledWith(["claude-code"]));
+        writeFileSync(join(home, ".credentials.json"), "{}");
+        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.waitFor(() => expect(report).toHaveBeenLastCalledWith([]));
+      } finally { stop(); }
+    });
   });
 });

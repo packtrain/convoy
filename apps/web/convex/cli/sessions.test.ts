@@ -1161,6 +1161,53 @@ describe("cliSessions", () => {
     });
   });
 
+  describe("updateRuntimeLoginByKey (OS-2654)", () => {
+    async function setupLoginSession() {
+      const ctx = createTestContext();
+      const { user, project, asUser, t } = await ctx.setupProject();
+      const key = await asUser.mutation(api.apiKeys.core.create, { name: "CLI Key", expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+      const { sessionId, profileId } = await t.mutation(internal.cli.sessions.register, {
+        instanceId: "runtime-login", userId: user._id, apiKeyId: key.id, projectId: project._id, hostname: "my-laptop",
+        availableClis: [
+          { type: "claude-code", version: "2.1.0", provider: "anthropic", login: "signed-out" },
+          { type: "codex", version: "0.169.0" },
+          { type: "cursor", version: "2026.11.13" },
+        ],
+      });
+      return { ctx, t, key, sessionId, profileId };
+    }
+    const loginsOf = (clis: { type: string; login?: string }[] | undefined) =>
+      Object.fromEntries((clis ?? []).map((cli) => [cli.type, cli.login]));
+
+    test("sets and clears login on the session and the profile snapshot", async () => {
+      const { t, key, sessionId, profileId } = await setupLoginSession();
+
+      expect(await t.mutation(api.cli.sessions.updateRuntimeLoginByKey, { sessionId, apiKey: key.key, signedOut: ["codex", "cursor"] })).toBe("ok");
+      await t.run(async (runCtx) => {
+        const expected = { "claude-code": undefined, codex: "signed-out", cursor: undefined };
+        expect(loginsOf((await runCtx.db.get("cliSessions", sessionId))?.availableClis)).toEqual(expected);
+        expect(loginsOf((await runCtx.db.get("cliProfiles", profileId))?.lastKnownClis)).toEqual(expected);
+      });
+    });
+
+    test("writes nothing when the state is unchanged", async () => {
+      const { t, key, sessionId, profileId } = await setupLoginSession();
+      const before = await t.run(async (runCtx) => [await runCtx.db.get("cliSessions", sessionId), await runCtx.db.get("cliProfiles", profileId)]);
+
+      expect(await t.mutation(api.cli.sessions.updateRuntimeLoginByKey, { sessionId, apiKey: key.key, signedOut: ["claude-code"] })).toBe("ok");
+      expect(await t.run(async (runCtx) => [await runCtx.db.get("cliSessions", sessionId), await runCtx.db.get("cliProfiles", profileId)])).toEqual(before);
+    });
+
+    test("refuses another user's session and an unknown key", async () => {
+      const { ctx, t, sessionId } = await setupLoginSession();
+      const { asUser: asOther } = await ctx.setupUser();
+      const otherKey = await asOther.mutation(api.apiKeys.core.create, { name: "Other", expiresAt: Date.now() + 60_000 });
+
+      expect(await t.mutation(api.cli.sessions.updateRuntimeLoginByKey, { sessionId, apiKey: otherKey.key, signedOut: [] })).toBe("session_not_found");
+      expect(await t.mutation(api.cli.sessions.updateRuntimeLoginByKey, { sessionId, apiKey: "sk_user_unknown", signedOut: [] })).toBe("unauthorized");
+    });
+  });
+
   describe("disconnect", () => {
     test("should delete session", async () => {
       const ctx = createTestContext();

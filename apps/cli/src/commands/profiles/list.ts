@@ -15,6 +15,8 @@ import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
 interface CliRuntime {
   type: string;
   version: string;
+  /** Set by a shared service worker (OS-2654). */
+  login?: "signed-out";
 }
 
 interface CliProfilePath {
@@ -47,7 +49,7 @@ function formatRuntimes(availableClis: CliProfile["availableClis"]): string {
     return "none";
   }
 
-  return availableClis.map((cli) => `${cli.type} ${cli.version}`).join(", ");
+  return availableClis.map((cli) => `${cli.type} ${cli.version}${cli.login === "signed-out" ? " (not logged in)" : ""}`).join(", ");
 }
 
 function formatProfile(profile: CliProfile): string {

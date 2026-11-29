@@ -4,6 +4,7 @@ import type {
 import type { CliRuntimeAvailableCli } from "../registry";
 import { isRecord } from "@/lib/type-guards";
 import { failure, success } from "../shared/parsing";
+import { toRuntimeLogin } from "../shared/validators";
 import type { ClaudeCodeAvailableModel } from "./contracts";
 import { isClaudeCodeModelSlot, isClaudeCodeProvider } from "./models";
 
@@ -70,5 +71,6 @@ export function parseClaudeAvailableCli(
     version,
     provider,
     models,
+    ...toRuntimeLogin(cli),
   });
 }

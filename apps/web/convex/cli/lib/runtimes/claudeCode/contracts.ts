@@ -1,3 +1,5 @@
+import type { RuntimeLogin } from "../shared/validators";
+
 export const CLAUDE_CODE_MODEL_SLOTS = [
   "default",
   "sonnet",
@@ -55,4 +57,6 @@ export type ClaudeCodeAvailableCli = {
   version: string;
   provider?: ClaudeCodeProvider;
   models?: Array<ClaudeCodeAvailableModel>;
+  /** Set by a shared service worker (OS-2654). */
+  login?: RuntimeLogin;
 };

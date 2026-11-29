@@ -134,6 +134,8 @@ report `anthropic`.
   each runtime version: `anthropic` → **Claude.ai**, `bedrock` →
   **AWS Bedrock**, `mantle` → **AWS Bedrock (Mantle)**; unknown values
   render as-is. Future providers (Vertex, Azure) extend this label map.
+  A runtime a shared service found logged out adds "Not logged in" here; see
+  [Runtimes and logins](cli-shared-environments.md#runtimes-and-logins).
   The desktop app and `convoy keys` output use the same map, except that a
   stored `anthropic` entry reads **Claude.ai subscription** — there it names a
   chosen provider rather than a detected one.

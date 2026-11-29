@@ -13,6 +13,7 @@ export const DEFAULT_CODEX_MODEL = "default" as const;
  */
 export const codexRuntimeUi: CliRuntimeUiDefinition = {
   type: "codex",
+  loginCommand: "codex login --device-auth",
   icon: OpenAIIcon,
   availableInSelector: true,
   modes: [

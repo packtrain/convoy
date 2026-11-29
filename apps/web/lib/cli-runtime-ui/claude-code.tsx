@@ -6,6 +6,7 @@ export const DEFAULT_CLAUDE_CODE_MODEL = "default" as const;
 
 export const claudeCodeRuntimeUi: CliRuntimeUiDefinition = {
   type: "claude-code",
+  loginCommand: "claude auth login",
   icon: ClaudeColorIcon,
   availableInSelector: true,
   modes: [

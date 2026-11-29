@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const mocks = vi.hoisted(() => ({ directory: "", launch: vi.fn(), runner: vi.fn(), states: vi.fn(), mode: "isolated", profile: {} as Record<string, unknown> }));
-vi.mock("../project/launcher.js", () => ({ isProjectEnvironment: () => true, launchProject: mocks.launch, sharedRuntimeStates: mocks.states }));
+const mocks = vi.hoisted(() => ({ directory: "", launch: vi.fn(), runner: vi.fn(), states: vi.fn(), watch: vi.fn(), mode: "isolated", profile: {} as Record<string, unknown> }));
+vi.mock("../project/launcher.js", () => ({ isProjectEnvironment: () => true, launchProject: mocks.launch, sharedRuntimeStates: mocks.states, watchSharedLogins: mocks.watch }));
 vi.mock("../environment/resolution.js", () => ({ environmentMode: () => mocks.mode }));
 vi.mock("../service/paths.js", async (actual) => ({ ...await actual<object>(), leasePath: (identity: string) => join(mocks.directory, `${identity}.lease`) }));
 vi.mock("../../agent/app/runner.js", () => ({
@@ -137,6 +137,34 @@ describe("shared registrations (OS-2248)", () => {
         claudeAuth: { mode: "bedrock", secret: "s", region: "us-east-1" }, codexProvider: { provider: "bedrock", token: "s", region: "us-east-1" } }).catch(() => {});
       const events = write.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
       expect(events).toContainEqual(expect.objectContaining({ status: "connecting", loggedOut: ["cursor", "antigravity", "opencode"] }));
+    } finally { disableConnectEvents(); }
+  });
+  it("registers the logged-out runtimes that use their own login (OS-2654)", async () => {
+    const { disableConnectEvents } = await import("../../lib/connect-events.js");
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const out = { installed: true, login: "signed-out" };
+    mocks.states.mockResolvedValue({ codex: out, "claude-code": out, cursor: out, opencode: out, antigravity: out });
+    try {
+      await runConnect({ ...config, nonInteractive: true, jsonEvents: true, leaseHolder: "service",
+        claudeAuth: { mode: "bedrock", secret: "s", region: "us-east-1" } }).catch(() => {});
+      expect(mocks.runner.mock.calls[0][0]).toMatchObject({ signedOutClis: ["codex", "cursor", "antigravity", "opencode"] });
+    } finally { disableConnectEvents(); }
+  });
+  it("watches the own-login runtimes and stops watching on exit (OS-2654)", async () => {
+    const { disableConnectEvents } = await import("../../lib/connect-events.js");
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const out = { installed: true, login: "signed-out" }, stop = vi.fn(), reportSignedOut = vi.fn();
+    mocks.states.mockResolvedValue({ codex: out, "claude-code": out, cursor: out, opencode: out, antigravity: out });
+    mocks.watch.mockReset().mockReturnValue(stop);
+    mocks.runner.mockResolvedValueOnce({ run: async () => {}, stop: async () => {}, reportSignedOut });
+    try {
+      await runConnect({ ...config, nonInteractive: true, jsonEvents: true, leaseHolder: "service", shutdownSignal: new AbortController().signal,
+        claudeAuth: { mode: "bedrock", secret: "s", region: "us-east-1" } });
+      const [signedOut, report, runtimes] = mocks.watch.mock.calls[0];
+      expect([signedOut, runtimes]).toEqual([["codex", "cursor", "antigravity", "opencode"], ["codex", "cursor", "antigravity", "opencode"]]);
+      report(["codex"]);
+      expect(reportSignedOut).toHaveBeenCalledWith(["codex"]);
+      expect(stop).toHaveBeenCalled();
     } finally { disableConnectEvents(); }
   });
   it("does not report Antigravity as logged out on a managed Gemini key (OS-2476)", async () => {

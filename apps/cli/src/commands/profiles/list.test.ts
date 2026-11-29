@@ -50,7 +50,7 @@ const profiles = [
     sessionStartedAt: 3,
     availableClis: [
       { type: "claude-code", version: "2.1.0", provider: "bedrock" },
-      { type: "codex", version: "0.9.1" },
+      { type: "codex", version: "0.9.1", login: "signed-out" },
     ],
     appVersion: "0.46.0",
   },
@@ -110,7 +110,7 @@ describe("profiles list command", () => {
     expect(output).toContain("macbook");
     expect(output).toContain("online");
     // Each runtime is an object, so it must be formatted rather than joined.
-    expect(output).toContain("claude-code 2.1.0, codex 0.9.1");
+    expect(output).toContain("claude-code 2.1.0, codex 0.9.1 (not logged in)");
     expect(output).not.toContain("[object Object]");
     expect(output).toContain("0.46.0");
     expect(output).toContain("path_1");

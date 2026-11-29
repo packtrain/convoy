@@ -10,6 +10,7 @@ import {
   getCliModelOptions as getCliModelOptionsFromBackend,
   getCliTriggerLabel as getCliTriggerLabelFromBackend,
   getSupportedCliTypes,
+  isCliType,
 } from "@/convex/cli/lib/runtimes/registry";
 import type {
   CliRuntimeEffortOption,
@@ -129,6 +130,19 @@ export function getCliProviderNotice(
   availableClis?: readonly AvailableCliInfo[],
 ): CliProviderNotice | undefined {
   return getCliRuntimeUi(cliType)?.getProviderNotice?.(availableClis);
+}
+
+/** Label of a runtime that reported `login: "signed-out"`. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
+export const CLI_SIGNED_OUT_LABEL = "Not logged in";
+
+/** Whether the runtime reported `login: "signed-out"`; the one test every surface uses. */
+export function isCliSignedOut(runtime: { type: string } | undefined): boolean {
+  return runtime !== undefined && "login" in runtime && runtime.login === "signed-out";
+}
+
+/** The login command a signed-out runtime's hint names. */
+export function getCliLoginCommand(runtime: { type: string } | undefined): string | undefined {
+  return runtime && isCliSignedOut(runtime) && isCliType(runtime.type) ? getCliRuntimeUi(runtime.type)?.loginCommand : undefined;
 }
 
 export function isCliSelectable(cliType: CliTypeSlug): boolean {
