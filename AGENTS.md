@@ -147,6 +147,12 @@ These apply to every task, no exceptions.
     tell the user to push the tag with the commit. See
     [Backend development → Schema changes](docs/guidelines/convex/backend-development.md#schema-changes-widen-migrate-narrow).
 
+22. **Write the test list first.** Before planning any new test, search for the
+    tests that already cover each criterion. For each test you still need, find
+    the closest existing test and extend it if it already sets up the case. A
+    new test names that closest test and why it cannot be extended. See
+    [Testing → Test list first](docs/guidelines/testing.md#test-list-first).
+
 ## Working on Convoy tasks
 
 When your work is tied to a Convoy task, keep its status current with

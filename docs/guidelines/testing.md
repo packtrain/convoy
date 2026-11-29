@@ -11,6 +11,19 @@ Write the failing test, run it, and read the output to confirm it fails for the
 intended reason before fixing. Sequence:
 [../agents/specs-first-workflow.md](../agents/specs-first-workflow.md#tdd-for-bug-fixes).
 
+## Test list first
+
+Write the test list before any test code (hard rule 22). For each criterion:
+
+1. Search for tests that already cover it: grep the function name, error code,
+   or UI text across `*.test.ts` and `*.test.tsx`. A covered criterion needs no
+   new test.
+2. Otherwise, find the closest existing test. If it already sets up the case,
+   extend it with the new assertion or variant.
+3. Add a new test only when nothing can be extended. A one-line comment on it
+   names the closest test and why it cannot be extended (different fixture or
+   module, say).
+
 ## Test context API
 
 ```typescript
