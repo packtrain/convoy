@@ -82,6 +82,8 @@ the child. The test files run one scenario per driver under
 `apps/cli/src/__tests__/loaded-machine.mjs`, which delays React's Scheduler
 ticks. Run a new driver under it once:
 `NODE_OPTIONS="--import $PWD/src/__tests__/loaded-machine.mjs" LOADED_TICK_MS=100 node --import tsx <driver> <scenario>`.
+`app.test.ts` runs its tests concurrently, up to 8 drivers at once, so a driver
+must not share a file, socket, or port with another.
 
 ## Coverage expectations
 
