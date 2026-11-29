@@ -93,3 +93,20 @@ test("the expanded row says so when no project is set up yet (OS-2298)", () => {
   fireEvent.click(screen.getByRole("button", { name: "Show projects for Box" }));
   expect(screen.getByText("No projects set up yet. Pick Box in a project's working-directory menu to set one up.")).toBeTruthy();
 });
+
+test("Delete offers the machine's unenroll command, with --env filled in for a managed environment (OS-2298)", () => {
+  useQueryMock.mockReturnValue([
+    { _id: "e1", name: "Box", hostname: "box", mode: "shared", projectCount: 0, createdAt: 0 },
+    { _id: "e2", name: "Dev", hostname: "mbp.local/dev-box", mode: "isolated", projectCount: 0, createdAt: 0 },
+  ]);
+  render(<EnvironmentsSection />);
+  const unenrollCommands = (name: string) => {
+    fireEvent.pointerDown(screen.getByRole("button", { name: `Environment options for ${name}` }), { button: 0, ctrlKey: false });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    const commands = [...screen.getByRole("alertdialog").querySelectorAll("code")].map((code) => code.textContent);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    return commands;
+  };
+  expect(unenrollCommands("Box")).toEqual([expect.stringMatching(/^npx @useconvoy\/cli environment unenroll --url \S+$/)]);
+  expect(unenrollCommands("Dev")).toEqual([expect.stringMatching(/environment unenroll --url \S+ --env dev-box$/)]);
+});

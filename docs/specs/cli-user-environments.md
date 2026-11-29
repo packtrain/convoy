@@ -305,7 +305,10 @@ counts running workers.
 ## Deleting
 
 Delete in settings asks the user to type `delete`, with the dialog pattern the
-worktree revert uses. One mutation then deletes the environment key and the
+worktree revert uses. Under the field it shows the `convoy environment unenroll`
+command, because only unenroll also cleans up the machine. For a managed
+environment it adds `--env <name>`, read from the `<host>/<name>` hostname
+`enroll --env` registers, and says to run it on the host. One mutation then deletes the environment key and the
 worker keys sourced from it, ends the environment's sessions, fails its
 streaming messages with "Environment deleted", and soft-deletes its profiles.
 Files stay on the machine.
