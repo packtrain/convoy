@@ -831,9 +831,8 @@ Gate writes with the `useProjectPermissions` flags and follow [read-only-viewer-
 Before finishing frontend changes:
 
 - Run focused tests for the component or page changed.
-- Run `pnpm web:lint`.
-- Run `cd apps/web && npx tsc --noEmit`.
-- For visible layout changes, visually verify in the running app when possible. Do not start a new dev server; use the existing app server or ask for visual verification if it is not running.
+- Run the commands under [Before you finish any task](../../AGENTS.md#before-you-finish-any-task).
+- For visible changes, attach the screenshots that [Before and after screenshots](../agents/ui-verification.md#before-and-after-screenshots) asks for, from the running app. Do not start a new dev server; use the existing app server or ask for visual verification if it is not running.
 
 ## Cost displays
 

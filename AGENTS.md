@@ -28,19 +28,25 @@ Root folders outside `apps/`, and what each is for:
 pnpm web:lint
 cd apps/web && npx tsc --noEmit
 pnpm web:test:once     # required if you touched apps/web/convex/
+pnpm cli:lint && pnpm cli:test:once  # required if you touched apps/cli/
 pnpm install --frozen-lockfile --lockfile-only  # required if you touched any package.json
 ```
+
+CI runs all of these on every pull request (`.github/workflows/ci.yml`). This
+list is the only copy; other docs link here.
 
 The root `package.json` `pnpm.overrides` pins some versions (e.g. `@types/react`)
 for every app; a different version in one app's `package.json` breaks Vercel's install.
 
 ## Hard rules
 
-These apply to every task, no exceptions.
+These apply to every task, no exceptions. New rules go at the end, because
+other docs cite these numbers.
 
-1. **Never commit unless the user asked you to.** When they say "commit", commit
-   to the branch already checked out — never switch or create a branch. If the
-   current branch looks wrong, ask.
+1. **Never commit or open a pull request unless the user asked you to.** When
+   they say "commit", commit to the branch already checked out — never switch
+   or create a branch. If the current branch looks wrong, ask. PR rules:
+   [Git & commits](docs/agents/git-and-commits.md#pull-requests).
 2. **Never create a branch or worktree** until the user explicitly asks.
 3. **Never use `git stash`** (push, pop, or apply) for any reason. The user's
    stash list is their private storage. To inspect a clean HEAD use
@@ -67,9 +73,11 @@ These apply to every task, no exceptions.
    [Code style](docs/guidelines/code-style.md#comments).
 9. **Fix every issue test-first (TDD).** Bug, regression, or review finding — the
    failing test comes before the fix, and you **run it and read the failure** to
-   confirm it fails *for the reason you intend*. No exceptions, including
-   "obvious" one-line fixes. Full sequence:
+   confirm it fails *for the reason you intend*. That includes "obvious"
+   one-line fixes. Full sequence:
    [TDD for bug fixes](docs/agents/specs-first-workflow.md#tdd-for-bug-fixes).
+   A purely visual bug (spacing, color, alignment) is the one case with no
+   test: rule 23 says which screenshots it needs.
 10. **Never invent a new file-role name.** Put code in the file the existing
    vocabulary already names — `permissions.ts`, `validators.ts`, `*Repo.ts`,
    `resolution.ts`, `naming.ts`, `invariants.ts`. Grep for a sibling that holds
@@ -152,6 +160,16 @@ These apply to every task, no exceptions.
     the closest existing test and extend it if it already sets up the case. A
     new test names that closest test and why it cannot be extended. See
     [Testing → Test list first](docs/guidelines/testing.md#test-list-first).
+23. **On autonomous UI work, screenshot the screen before you edit it.** When
+    you carry a task or pull request through on your own, a change to how an
+    existing screen looks starts with a screenshot of it, taken before your
+    first edit, and ends with one of the same screen after. When the user asks
+    for the change in the thread or sends an image of the screen, attach the
+    after only. A small tweak they asked for (padding, a margin) needs no
+    screenshot. If you owed a before and skipped it, say "no before capture"
+    and attach the after only. Never recreate it: no stash, no reverting your
+    edit, no second checkout. See
+    [UI verification → Before and after screenshots](docs/agents/ui-verification.md#before-and-after-screenshots).
 
 ## Working on Convoy tasks
 
@@ -196,11 +214,12 @@ Read the file for the area you are touching.
 | Topic | File |
 |---|---|
 | Specs-first workflow, validation, definition of done | [docs/agents/specs-first-workflow.md](docs/agents/specs-first-workflow.md) |
-| Commits, conventional commit format, task links | [docs/agents/git-and-commits.md](docs/agents/git-and-commits.md) |
+| Commits, pull requests, conventional commit format, task links | [docs/agents/git-and-commits.md](docs/agents/git-and-commits.md) |
+| PR rules for outside contributors | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Git worktrees & preview deployments | [docs/agents/worktrees.md](docs/agents/worktrees.md) |
 | Publishing the CLI to npm | [docs/agents/publishing-the-cli.md](docs/agents/publishing-the-cli.md) |
 | Google sign-in setup (OAuth client, env vars, preview testing) | [docs/agents/google-sign-in.md](docs/agents/google-sign-in.md) |
-| Verifying UI visually (agent browser login) | [docs/agents/ui-verification.md](docs/agents/ui-verification.md) |
+| Verifying UI visually (agent browser login, before/after screenshots) | [docs/agents/ui-verification.md](docs/agents/ui-verification.md) |
 | Which Convoy MCP server; updating MCP tools | [docs/agents/mcp-servers.md](docs/agents/mcp-servers.md) |
 | Issue tracker, tags vs. labels | [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) |
 | Triage labels | [docs/agents/triage-labels.md](docs/agents/triage-labels.md) |

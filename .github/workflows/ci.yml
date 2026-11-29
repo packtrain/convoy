@@ -1,0 +1,58 @@
+name: CI
+
+# Runs the "Before you finish any task" commands from AGENTS.md on every PR.
+# Keep the two lists the same.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web lint, types, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      # Also fails when a package.json changed without the lockfile.
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm web:lint
+
+      - run: npx tsc --noEmit
+        working-directory: apps/web
+
+      - run: pnpm web:test:once
+
+  cli:
+    name: CLI lint, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm cli:lint
+
+      - run: pnpm cli:test:once

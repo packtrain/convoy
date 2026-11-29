@@ -11,12 +11,9 @@ description: Run and extend the main test suites in Convoy.
 
 ## Common Commands
 
-```bash
-pnpm web:test:once
-pnpm web:lint
-cd apps/web && npx tsc --noEmit
-pnpm cli:test:once
-```
+The commands to run before you push are listed once, under
+[Before you finish any task](https://github.com/packtrain/convoy/blob/main/AGENTS.md#before-you-finish-any-task)
+in `AGENTS.md`. CI runs the same commands on every pull request.
 
 ## Backend Guidance
 
@@ -28,6 +25,9 @@ Bug fixes should follow a failing-test-first workflow:
 2. confirm it fails
 3. implement the fix
 4. confirm it passes
+
+A purely visual bug (spacing, color, alignment) gets before and after
+screenshots in the pull request and no test.
 
 ## Source Material
 

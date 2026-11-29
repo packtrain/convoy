@@ -32,25 +32,30 @@ others rather than duplicating rules.
   `SHORTCUT_GROUPS` array) and in `docs/specs/keyboard-navigation.md`.
 - **MCP tool changes** — see [mcp-servers.md](mcp-servers.md) for the full list
   of surfaces to update.
-- **`apps/cli/package.json` version** — bump it (minor for features, patch for
-  fixes) in every change touching `apps/cli`. The connect banner prints it, and
-  it is how running agents are matched to code.
+- **`apps/cli/package.json` version** — bump it in every change touching
+  `apps/cli`, as hard rule 13 describes. The connect banner prints it, and it
+  is how running agents are matched to code.
 
 ## Definition of done
 
-```bash
-pnpm web:lint
-cd apps/web && npx tsc --noEmit
-pnpm web:test:once     # required if you touched apps/web/convex/
-```
+Run the commands under
+[Before you finish any task](../../AGENTS.md#before-you-finish-any-task). CI
+runs the same ones on every pull request.
 
 Convex backend changes require new or updated unit tests — see
 [testing.md](../guidelines/testing.md).
 
 ## TDD for bug fixes
 
-Mandatory (hard rule 8) for every bug, regression, and code-review finding — no
+Mandatory (hard rule 9) for every bug, regression, and code-review finding — no
 exceptions for "obvious" one-line fixes.
+
+A purely visual bug (spacing, color, alignment, a layout shift) gets no test.
+On autonomous work it gets
+[before and after screenshots](ui-verification.md#before-and-after-screenshots)
+instead, and the before screenshot is its red step. A bug with logic behind it
+(wrong data, wrong state, a handler that does not fire) is not purely visual
+and needs the test.
 
 1. Write a test that reproduces the bug.
 2. Run it and **read the failure output**. It must fail because the behavior is

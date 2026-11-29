@@ -6,10 +6,12 @@ Tests use `convex-test` with Vitest. Full documentation:
 **Convex backend changes always require new or updated unit tests.** Verify with
 `pnpm web:test:once`.
 
-Fixing anything — bug, regression, review finding — is test-first (hard rule 8).
+Fixing anything — bug, regression, review finding — is test-first (hard rule 9).
 Write the failing test, run it, and read the output to confirm it fails for the
 intended reason before fixing. Sequence:
 [../agents/specs-first-workflow.md](../agents/specs-first-workflow.md#tdd-for-bug-fixes).
+Purely visual bugs get screenshots instead of a test; the same section says
+where the line is.
 
 ## Test list first
 
