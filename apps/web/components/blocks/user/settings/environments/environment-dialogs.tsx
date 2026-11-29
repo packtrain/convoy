@@ -25,11 +25,16 @@ import { showConvexErrorToast } from "@/lib/errors";
 
 const DELETE_CONFIRMATION = "delete";
 
-type EnvironmentRef = { _id: Id<"environments">; name: string };
+type EnvironmentRef = { _id: Id<"environments">; name: string; hostname?: string };
 
-/** The enroll command with this backend's URL filled in. */
-function enrollCommand() {
-  return `npx @useconvoy/cli environment enroll --url ${process.env.NEXT_PUBLIC_CONVEX_URL ?? "<convex_url>"}`;
+/** An `environment` subcommand with this backend's URL filled in. */
+function environmentCommand(subcommand: "enroll" | "unenroll") {
+  return `npx @useconvoy/cli environment ${subcommand} --url ${process.env.NEXT_PUBLIC_CONVEX_URL ?? "<convex_url>"}`;
+}
+
+/** `enroll --env` registers a managed environment's hostname as `<host>/<name>`. */
+function managedName(hostname: string | undefined) {
+  return hostname?.match(/\/([a-z][a-z0-9-]{0,39})$/)?.[1];
 }
 
 export function AddEnvironmentDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -43,12 +48,12 @@ export function AddEnvironmentDialog({ open, onOpenChange }: { open: boolean; on
         <div className="space-y-4">
           <div>
             <p className="text-sm font-medium text-foreground">This machine</p>
-            <CommandBlock command={enrollCommand()} />
+            <CommandBlock command={environmentCommand("enroll")} />
           </div>
           <div>
             <p className="text-sm font-medium text-foreground">Managed Docker environment</p>
             <p className="mt-0.5 text-xs text-muted-foreground">Run it on the host, with the environment&apos;s name.</p>
-            <CommandBlock command={`${enrollCommand()} --env <name>`} />
+            <CommandBlock command={`${environmentCommand("enroll")} --env <name>`} />
           </div>
         </div>
         <DialogFooter>
@@ -115,6 +120,7 @@ export function DeleteEnvironmentDialog({ environment, onClose }: { environment:
   const [typed, setTyped] = useState("");
   const [deleting, setDeleting] = useState(false);
   const confirmed = typed.trim().toLowerCase() === DELETE_CONFIRMATION;
+  const managed = managedName(environment?.hostname);
   const close = () => {
     setTyped("");
     onClose();
@@ -148,6 +154,13 @@ export function DeleteEnvironmentDialog({ environment, onClose }: { environment:
           </span>
           <Input value={typed} onChange={(event) => setTyped(event.target.value)} aria-label="Type delete to confirm" autoComplete="off" autoFocus />
         </label>
+        <div className="min-w-0 text-sm">
+          <p>
+            {managed ? "Or run this on the host. " : "Or run this on the machine. "}
+            It also removes the enrollment there, and stops the service if nothing else uses it.
+          </p>
+          <CommandBlock command={`${environmentCommand("unenroll")}${managed ? ` --env ${managed}` : ""}`} />
+        </div>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={close}>Cancel</AlertDialogCancel>
           <AlertDialogAction
