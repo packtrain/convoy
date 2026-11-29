@@ -78,6 +78,11 @@ its badge is a GitHub icon with the word "GitHub", not a link.
   (the sender carries no `sharedAt` of its own) and resolves the same way.
 - The badge is omitted when the route slugs are unavailable, since a badge with
   no destination is worse than none.
+- **A self-scheduled message** (`sentBy.threadId` is the message's own thread,
+  [scheduled-thread-messages.md](scheduled-thread-messages.md)) gets a
+  `CalendarClock` icon labelled "Scheduled by this thread's agent" with no link
+  instead: linking to the thread you are reading is no destination. The bubble
+  keeps the foreign tint, since the agent wrote it, not you.
 
 ## Not in scope
 

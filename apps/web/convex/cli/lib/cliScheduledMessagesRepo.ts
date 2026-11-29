@@ -1,0 +1,54 @@
+import type { Doc, Id } from "../../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import { MAX_PENDING_SCHEDULED_MESSAGES } from "./constants";
+
+type Ctx = QueryCtx | MutationCtx;
+
+export async function getScheduledMessageById(
+  ctx: Ctx,
+  scheduledMessageId: Id<"cliScheduledMessages">
+): Promise<Doc<"cliScheduledMessages"> | null> {
+  return await ctx.db.get("cliScheduledMessages", scheduledMessageId);
+}
+
+/** A thread's unsent scheduled messages, soonest first. */
+export async function listPendingScheduledMessages(
+  ctx: Ctx,
+  threadId: Id<"cliThreads">,
+  limit: number
+): Promise<Doc<"cliScheduledMessages">[]> {
+  return await ctx.db
+    .query("cliScheduledMessages")
+    .withIndex("by_threadId_and_sentAt_and_sendAt", (q) => q.eq("threadId", threadId).eq("sentAt", undefined))
+    .take(limit);
+}
+
+export async function insertScheduledMessage(
+  ctx: MutationCtx,
+  props: Pick<Doc<"cliScheduledMessages">, "threadId" | "content" | "sendAt" | "sentBy">,
+  now: number
+): Promise<Id<"cliScheduledMessages">> {
+  return await ctx.db.insert("cliScheduledMessages", { ...props, createdAt: now });
+}
+
+export async function updateScheduledMessage(
+  ctx: MutationCtx,
+  scheduledMessageId: Id<"cliScheduledMessages">,
+  patch: Partial<Pick<Doc<"cliScheduledMessages">, "scheduledFunctionId" | "sentAt">>
+): Promise<void> {
+  await ctx.db.patch("cliScheduledMessages", scheduledMessageId, patch);
+}
+
+export async function deleteScheduledMessage(ctx: MutationCtx, scheduledMessageId: Id<"cliScheduledMessages">): Promise<void> {
+  await ctx.db.delete("cliScheduledMessages", scheduledMessageId);
+}
+
+/** Cancel and delete a thread's unsent scheduled messages (the thread delete path). Bounded by the pending cap. */
+export async function deletePendingScheduledMessagesForThread(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
+  for (const row of await listPendingScheduledMessages(ctx, threadId, MAX_PENDING_SCHEDULED_MESSAGES)) {
+    if (row.scheduledFunctionId) {
+      await ctx.scheduler.cancel(row.scheduledFunctionId);
+    }
+    await ctx.db.delete("cliScheduledMessages", row._id);
+  }
+}

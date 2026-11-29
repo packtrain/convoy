@@ -28,6 +28,7 @@ import {
   checkResultStatusValidator,
   cliMessageRoleValidator,
   cliMessageSentByValidator,
+  cliMessageThreadSenderValidator,
   cliRunDiffSummaryValidator,
   cliScriptRequestValidator,
   cliScriptResultValidator,
@@ -1294,6 +1295,21 @@ export default defineSchema({
     .index("by_thread_and_runId_and_createdAt", ["threadId", "runId", "createdAt"])
     .index("by_thread_and_role_and_createdAt", ["threadId", "role", "createdAt"])
     .index("by_thread_and_role_and_processedAt_and_createdAt", ["threadId", "role", "processedAt", "createdAt"]),
+
+  // A user message waiting for its send time (OS-2661). Off `cliMessages`, whose
+  // queue reads treat every unprocessed user row as deliverable. Spec:
+  // docs/specs/scheduled-thread-messages.md.
+  cliScheduledMessages: defineTable({
+    threadId: v.id("cliThreads"),
+    content: v.string(),
+    sendAt: v.number(),
+    // The agent's thread that scheduled it; absent means a person did.
+    sentBy: v.optional(cliMessageThreadSenderValidator),
+    scheduledFunctionId: v.optional(v.id("_scheduled_functions")),
+    // Set when it fired; the row stays for the usage-limit continuation cap.
+    sentAt: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_threadId_and_sentAt_and_sendAt", ["threadId", "sentAt", "sendAt"]),
 
   // Attachment references for CLI message uploads (used for pending upload cleanup)
   cliMessageAttachmentRefs: defineTable({

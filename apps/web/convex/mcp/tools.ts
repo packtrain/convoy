@@ -1954,7 +1954,7 @@ export function getToolDefinitions(
       description:
         "Queue a user message in ANOTHER CLI thread — how a spawned agent reports back to " +
         "the thread that spawned it. Never for replying in your own thread: your text output " +
-        "is the reply, and a message to your own thread is rejected. " +
+        "is the reply, and a message to your own thread is rejected unless it has sendAt. " +
         "Pass sourceThreadId — your own thread ID, given to you at " +
         "the start of your session (in CONVOY_THREAD_ID on most runtimes) — so the message is " +
         "attributed to you rather than to a person. " +
@@ -1970,7 +1970,9 @@ export function getToolDefinitions(
         "groups and workflow runs can neither send nor receive — pass a group ID to list_threads " +
         "and message a member. " +
         "Set runtimeCommand to run one of the target agent's own slash commands (/compact) " +
-        "against its session instead of sending text.",
+        "against its session instead of sending text. " +
+        "Set sendAt to queue the message at a later time instead of now, e.g. to wake your own " +
+        "thread in a week; the user sees it as scheduled and can send or delete it first.",
       inputSchema: {
         type: "object",
         properties: {
@@ -2011,6 +2013,14 @@ export function getToolDefinitions(
               "over the app-server transport); otherwise the message just queues for the next " +
               "run, with no error and no receipt either way — never claim the running turn saw " +
               "it. Cannot be combined with runtimeCommand.",
+          },
+          sendAt: {
+            type: "string",
+            description:
+              "ISO-8601 datetime with a timezone, in the future (e.g. '2026-12-06T09:00:00Z'). " +
+              "Schedules the message for that time and returns scheduledMessageId instead of " +
+              "messageId. May target your own thread, at least 5 minutes ahead. At most a year " +
+              "ahead. Cannot be combined with runtimeCommand or steer.",
           },
         },
         required: ["threadId", "content"],

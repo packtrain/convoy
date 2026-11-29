@@ -17,6 +17,7 @@ import { PINNED_THREADS_MAX, TASK_THREADS_MAX } from "../../../../lib/threads/co
 import { syncAgentThreadWorkById } from "./agentThreadWork";
 import { deleteCheckResultsOwnedByThread, moveThreadCheckResultsToTask } from "../../../checks/lib/checkResultsRepo";
 import { deleteWatchForThread } from "../../../integrations/github/lib/integrationPullRequestWatchesRepo";
+import { deletePendingScheduledMessagesForThread } from "../../lib/cliScheduledMessagesRepo";
 import { settleGuideRun } from "../../../integrations/github/lib/integrationPullRequestGuidesRepo";
 import { mergeLastUsedCli, type CliMessageSelection } from "../../lib/lastUsedCli";
 import { CLI_RUNTIME_LABELS } from "../../lib/runtimes/registry";
@@ -1507,6 +1508,7 @@ export async function softDeleteThread(ctx: MutationCtx, threadId: Id<"cliThread
   await ctx.db.patch("cliThreads", threadId, { isDeleted: true, deletedAt: now });
   await deleteCheckResultsOwnedByThread(ctx, threadId);
   await deleteWatchForThread(ctx, threadId);
+  await deletePendingScheduledMessagesForThread(ctx, threadId);
   await syncAgentThreadWorkById(ctx, threadId);
   if (!opts.inCascade) {
     await syncContainerDenorms(ctx, thread?.parentThreadId);

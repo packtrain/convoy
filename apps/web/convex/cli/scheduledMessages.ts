@@ -1,0 +1,165 @@
+import { v } from "convex/values";
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
+import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
+import { cliMessageThreadSenderValidator } from "../lib/contracts/validators";
+import { ensure } from "../lib/shared/ensure";
+import { ProjectPermission } from "../../lib/authz/permissions";
+import { errors } from "./errors";
+import {
+  MAX_PENDING_SCHEDULED_MESSAGES,
+  MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH,
+  MAX_SCHEDULE_HORIZON_MS,
+  MIN_SELF_SCHEDULE_DELAY_MS,
+} from "./lib/constants";
+import {
+  deleteScheduledMessage,
+  getScheduledMessageById,
+  insertScheduledMessage,
+  listPendingScheduledMessages,
+  updateScheduledMessage,
+} from "./lib/cliScheduledMessagesRepo";
+import { getAccessibleThread, requireThreadOwnership, requireThreadSender } from "./lib/permissions";
+import { isContainerThread } from "./lib/watchStatus";
+
+const scheduledMessageValidator = v.object({
+  _id: v.id("cliScheduledMessages"),
+  content: v.string(),
+  sendAt: v.number(),
+  sentBy: v.optional(cliMessageThreadSenderValidator),
+  createdAt: v.number(),
+});
+
+/**
+ * Queue a user message for `sendAt` (docs/specs/scheduled-thread-messages.md). Owner-only,
+ * like `send`; unlike `send`, `sentBy` may name the target itself, at least 5 minutes ahead.
+ */
+export const schedule = mutation({
+  args: {
+    threadId: v.id("cliThreads"),
+    content: v.string(),
+    sendAt: v.number(),
+    sentBy: v.optional(cliMessageThreadSenderValidator),
+    apiKey: v.optional(v.string()),
+  },
+  returns: v.id("cliScheduledMessages"),
+  handler: async (ctx, args) => {
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const thread = await requireThreadOwnership(ctx, user._id, args.threadId);
+    await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
+    ensure(isContainerThread(thread)).isFalse(errors.MESSAGE_TO_CONTAINER);
+    // The fire path skips `send`'s lane hold, so a lane thread would run outside its workflow.
+    ensure(thread.workflowRunId === undefined).isTrue(errors.SCHEDULED_MESSAGE_TO_WORKFLOW);
+    if (args.sentBy) {
+      await requireThreadSender(ctx, user._id, thread, args.sentBy.threadId);
+    }
+    const content = args.content.trim();
+    ensure(content.length).gte(1, errors.MESSAGE_CONTENT_REQUIRED);
+    ensure(content.length <= MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH).isTrue(errors.scheduledMessageTooLong(MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH));
+    const now = Date.now();
+    ensure(args.sendAt > now).isTrue(errors.SCHEDULED_MESSAGE_SEND_AT_PAST);
+    ensure(args.sendAt <= now + MAX_SCHEDULE_HORIZON_MS).isTrue(errors.SCHEDULED_MESSAGE_TOO_FAR);
+    if (args.sentBy?.threadId === thread._id) {
+      ensure(args.sendAt >= now + MIN_SELF_SCHEDULE_DELAY_MS).isTrue(errors.selfScheduleTooSoon(MIN_SELF_SCHEDULE_DELAY_MS / 60_000));
+    }
+    const pending = await listPendingScheduledMessages(ctx, thread._id, MAX_PENDING_SCHEDULED_MESSAGES);
+    ensure(pending.length < MAX_PENDING_SCHEDULED_MESSAGES).isTrue(errors.tooManyScheduledMessages(MAX_PENDING_SCHEDULED_MESSAGES));
+
+    const scheduledMessageId = await insertScheduledMessage(
+      ctx,
+      { threadId: thread._id, content, sendAt: args.sendAt, sentBy: args.sentBy },
+      now
+    );
+    const scheduledFunctionId = await ctx.scheduler.runAt(args.sendAt, internal.cli.scheduledMessages.fire, { scheduledMessageId });
+    await updateScheduledMessage(ctx, scheduledMessageId, { scheduledFunctionId });
+    return scheduledMessageId;
+  },
+});
+
+/** The scheduler's entry. A thread that can no longer receive drops the row unsent. */
+export const fire = internalMutation({
+  args: { scheduledMessageId: v.id("cliScheduledMessages") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await getScheduledMessageById(ctx, args.scheduledMessageId);
+    if (row && row.sentAt === undefined) {
+      await deliver(ctx, row);
+    }
+    return null;
+  },
+});
+
+/** Send it now and cancel its job. */
+export const sendNow = mutation({
+  args: { scheduledMessageId: v.id("cliScheduledMessages"), apiKey: v.optional(v.string()) },
+  returns: v.id("cliMessages"),
+  handler: async (ctx, args) => {
+    const row = await requirePendingOwnedRow(ctx, args.scheduledMessageId, args.apiKey);
+    await cancelJob(ctx, row);
+    // Throwing rolls the cancel back, so the row stays and the job cleans it up at send time.
+    return await ensure(deliver(ctx, row)).notNull(errors.SCHEDULED_MESSAGE_UNDELIVERABLE);
+  },
+});
+
+/** Delete it unsent and cancel its job. */
+export const remove = mutation({
+  args: { scheduledMessageId: v.id("cliScheduledMessages"), apiKey: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await requirePendingOwnedRow(ctx, args.scheduledMessageId, args.apiKey);
+    await cancelJob(ctx, row);
+    await deleteScheduledMessage(ctx, row._id);
+    return null;
+  },
+});
+
+/** A thread's unsent scheduled messages, soonest first. Empty for anyone but its owner. */
+export const listPending = query({
+  args: { threadId: v.id("cliThreads"), apiKey: v.optional(v.string()) },
+  returns: v.array(scheduledMessageValidator),
+  handler: async (ctx, args) => {
+    const access = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const thread = access ? await getAccessibleThread(ctx, access.user._id, args.threadId) : null;
+    if (!access || !thread || !(await hasProjectAccess(ctx, access.principal, thread.projectId, ProjectPermission.CLI_THREAD))) {
+      return [];
+    }
+    const rows = await listPendingScheduledMessages(ctx, thread._id, MAX_PENDING_SCHEDULED_MESSAGES);
+    return rows.map(({ _id, content, sendAt, sentBy, createdAt }) => ({ _id, content, sendAt, sentBy, createdAt }));
+  },
+});
+
+async function requirePendingOwnedRow(
+  ctx: MutationCtx,
+  scheduledMessageId: Id<"cliScheduledMessages">,
+  apiKey: string | undefined
+): Promise<Doc<"cliScheduledMessages">> {
+  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
+  const row = await ensure(getScheduledMessageById(ctx, scheduledMessageId)).notNull(errors.SCHEDULED_MESSAGE_NOT_FOUND);
+  ensure(row.sentAt === undefined).isTrue(errors.SCHEDULED_MESSAGE_NOT_FOUND);
+  const thread = await requireThreadOwnership(ctx, user._id, row.threadId);
+  await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
+  return row;
+}
+
+async function cancelJob(ctx: MutationCtx, row: Doc<"cliScheduledMessages">): Promise<void> {
+  if (row.scheduledFunctionId) {
+    await ctx.scheduler.cancel(row.scheduledFunctionId);
+  }
+}
+
+/** Queue it as a normal user message and stamp `sentAt`; delete it when the thread can't receive. */
+async function deliver(ctx: MutationCtx, row: Doc<"cliScheduledMessages">): Promise<Id<"cliMessages"> | null> {
+  const messageId: Id<"cliMessages"> | null = await ctx.runMutation(internal.cli.messages.sendForScheduledMessage, {
+    threadId: row.threadId,
+    content: row.content,
+    sentBy: row.sentBy,
+  });
+  if (messageId === null) {
+    await deleteScheduledMessage(ctx, row._id);
+  } else {
+    await updateScheduledMessage(ctx, row._id, { sentAt: Date.now(), scheduledFunctionId: undefined });
+  }
+  return messageId;
+}

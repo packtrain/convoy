@@ -1158,6 +1158,14 @@ another.
 | `content` | `string` | Yes | The message text, delivered as a user message. |
 | `sourceThreadId` | `string` | No | Your own thread ID, so the message shows as sent by an agent rather than a person. Must be in the same project as `threadId`. |
 | `runtimeCommand` | `boolean` | No | Run `content` as the target agent's own slash command instead of sending it as text. |
+| `steer` | `boolean` | No | Best-effort: inject the message into the target's in-progress run instead of waiting for its next turn. |
+| `sendAt` | `string` | No | An ISO-8601 datetime with `Z` or an offset, such as `2026-12-06T09:00:00Z`, up to a year ahead. Schedules the message for that time and returns `scheduledMessageId`. Cannot be combined with `runtimeCommand` or `steer`. |
+
+**Schedule a message for later with `sendAt`.** The message waits until that
+time, then queues like any other. Until then the thread shows it with its send
+time, and the user can send it now or delete it. A scheduled message may target
+your own thread, at least 5 minutes ahead, so an agent can wake itself in a week
+to check on its work.
 
 **It does not resume a paused agent.** The message is queued and the target
 CLI starts a **new run** — one that resumes the runtime session, so the

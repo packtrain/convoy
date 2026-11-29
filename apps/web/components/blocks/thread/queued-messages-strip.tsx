@@ -176,7 +176,15 @@ export function QueuedMessagesStrip({
 }
 
 /** Hover card with the full message, rendered like the sent bubble, timed like the prompt preview (OS-2564). */
-function QueuedMessagePreview({ text, children }: { text: string; children: ReactElement }) {
+export function QueuedMessagePreview({
+  text,
+  children,
+  label = "Queued message preview",
+}: {
+  text: string;
+  children: ReactElement;
+  label?: string;
+}) {
   if (text === "") return children;
   return (
     <HoverCard openDelay={1000} closeDelay={150}>
@@ -185,7 +193,7 @@ function QueuedMessagePreview({ text, children }: { text: string; children: Reac
         side="top"
         align="start"
         sideOffset={8}
-        aria-label="Queued message preview"
+        aria-label={label}
         className="max-h-80 w-96 max-w-[calc(100vw-2rem)] overflow-y-auto break-words p-3"
       >
         <UserMessageText text={text} />

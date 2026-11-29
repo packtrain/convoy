@@ -57,7 +57,9 @@ Commands covered:
 - `convoy threads get <threadId>`
 - `convoy threads messages <threadId>`
 - `convoy threads create ...`
-- `convoy threads send <threadId> [content]`
+- `convoy threads send <threadId> [content] [--at <time> | --in <duration>]`
+- `convoy threads scheduled <threadId>`
+- `convoy threads unschedule <scheduledMessageId>`
 - `convoy threads attach <threadId> [file...] --message-id <id> --session-id <id> [--inline] [--caption <text> ...] [--check <key> ...]`
 - `convoy threads attach-task <threadId> <task>`
 - `convoy threads attach-pr <threadId> <pullRequest>`
@@ -714,6 +716,10 @@ status changes rather than being true last-activity.
   upload mutations authorize on. The resolved `--project` is deliberately not used:
   a thread outside the configured default would otherwise fail, or attach against
   the wrong project.
+- `--at <time>` or `--in <duration>` schedules the message instead
+  (`api.cli.scheduledMessages.schedule`, no thread lookup), and
+  `threads scheduled` / `threads unschedule` list and delete scheduled messages.
+  Contract: [scheduled-thread-messages.md](scheduled-thread-messages.md#cli).
 
 ### `threads attach`
 

@@ -180,6 +180,7 @@ export const handleSendThreadMessage: ToolHandler = async ({ ctx, apiKey, args }
   const sentByThreadId = should.beOptionalId<"cliThreads">(args, "sourceThreadId");
   const runtimeCommand = should.beOptionalBoolean(args, "runtimeCommand");
   const steer = should.beOptionalBoolean(args, "steer");
+  const sendAt = should.beOptionalIsoDateTimeWithZone(args, "sendAt");
 
   // `send` silently drops the flag for non-slash content; here that would read as a
   // command that ran, which is the OS-1582 failure mode. Fail visibly instead.
@@ -192,10 +193,26 @@ export const handleSendThreadMessage: ToolHandler = async ({ ctx, apiKey, args }
     throwInvalidParams("steer cannot be combined with runtimeCommand");
   }
 
+  const sentBy = sentByThreadId ? { kind: "thread" as const, threadId: sentByThreadId } : undefined;
+  if (sendAt !== undefined) {
+    // A scheduled message is plain text queued later (docs/specs/scheduled-thread-messages.md).
+    if (runtimeCommand || steer) {
+      throwInvalidParams("sendAt cannot be combined with runtimeCommand or steer");
+    }
+    const scheduledMessageId = await ctx.runMutation(api.cli.scheduledMessages.schedule, {
+      threadId,
+      content,
+      sendAt,
+      ...(sentBy ? { sentBy } : {}),
+      apiKey,
+    });
+    return { scheduledMessageId, threadId, sendAt: new Date(sendAt).toISOString() };
+  }
+
   const messageId = await ctx.runMutation(api.cli.messages.send, {
     threadId,
     content,
-    ...(sentByThreadId ? { sentBy: { kind: "thread" as const, threadId: sentByThreadId } } : {}),
+    ...(sentBy ? { sentBy } : {}),
     ...(runtimeCommand ? { runtimeCommand: true } : {}),
     ...(steer ? { steer: true } : {}),
     apiKey,

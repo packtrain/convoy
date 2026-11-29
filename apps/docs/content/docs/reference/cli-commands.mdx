@@ -862,6 +862,37 @@ Read a thread's most recent messages, oldest first. `--limit <n>` takes 1–20
 output, and reasoning are not included, so a turn that only ran tools reads as
 empty. A group has no transcript and is an error.
 
+### `convoy threads send <threadId> [content]`
+
+```bash
+convoy threads send <threadId> "Ship it"
+convoy threads send <threadId> "Check usage again" --in 7d
+convoy threads send <threadId> --content-file note.md --at 2026-12-06T09:00:00Z
+```
+
+Queues a user message for the thread's next run.
+
+| Flag | Purpose |
+|---|---|
+| `--content-file <path>` | Read the message from a file |
+| `--attach <file...>` | Files to attach. Not with `--at` or `--in` |
+| `--at <time>` | Schedule it for an ISO-8601 datetime (`2026-12-06T09:00`, local time without an offset) instead of sending now |
+| `--in <duration>` | Schedule it after a delay: a number and `s`, `m`, `h`, `d` or `w` (`30m`, `7d`) |
+
+A scheduled message shows in the thread with its send time until it is sent,
+up to a year ahead.
+JSON output is `{ "threadId", "messageId" }`, or
+`{ "threadId", "scheduledMessageId", "sendAt" }` when scheduled.
+
+### `convoy threads scheduled <threadId>`
+
+Lists the thread's scheduled messages that have not been sent yet, soonest
+first.
+
+### `convoy threads unschedule <scheduledMessageId>`
+
+Deletes a scheduled message before it is sent.
+
 ### `convoy threads attach <threadId> [file...]`
 
 ```bash

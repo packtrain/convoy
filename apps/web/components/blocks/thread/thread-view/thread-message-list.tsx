@@ -32,7 +32,11 @@ import { useThreadChecks } from "@/components/blocks/checks";
 import { AssistantCliMessage } from "@/components/blocks/thread/assistant-cli-thread-message";
 import { UserAskUserQuestionResponse } from "@/components/blocks/thread/message-parts/components/user-ask-user-question-response";
 import { UserMessageFooter } from "@/components/blocks/thread/message-parts/components/user-message-footer";
-import { MessageFromGithubBadge, MessageSentByBadge } from "@/components/blocks/thread/message-sent-by-badge";
+import {
+  MessageFromGithubBadge,
+  MessageScheduledBySelfBadge,
+  MessageSentByBadge,
+} from "@/components/blocks/thread/message-sent-by-badge";
 import { UserMessageText } from "@/components/blocks/thread/message-parts/components/user-message-text";
 import { ResponseAttachments } from "@/components/blocks/thread/response-attachments";
 import { ThreadTaskPillLink } from "@/components/blocks/thread/thread-task-link";
@@ -767,7 +771,8 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           {/* Rightmost: the arrow points back down-left into its
                               own bubble, so it reads as a terminal accent. */}
                           {sentByPullRequestWatch && <MessageFromGithubBadge />}
-                          {sentByThreadId && organizationSlug && projectAlias && (
+                          {sentByThreadId === message.threadId && <MessageScheduledBySelfBadge />}
+                          {sentByThreadId && sentByThreadId !== message.threadId && organizationSlug && projectAlias && (
                             <MessageSentByBadge
                               threadId={sentByThreadId}
                               organizationSlug={organizationSlug}

@@ -4,6 +4,7 @@ import { getThreadCommand } from "./get.js";
 import { listThreadMessagesCommand } from "./messages.js";
 import { createThreadCommand } from "./create.js";
 import { sendThreadMessageCommand } from "./send.js";
+import { listScheduledMessagesCommand, unscheduleMessageCommand } from "./scheduled.js";
 import { markThreadDoneCommand } from "./done.js";
 import { attachToResponseCommand } from "./attach.js";
 import { attachTaskToThreadCommand } from "./attach-task.js";
@@ -22,6 +23,8 @@ export const threadsCommand = new Command("threads")
   .addCommand(listThreadMessagesCommand)
   .addCommand(createThreadCommand)
   .addCommand(sendThreadMessageCommand)
+  .addCommand(listScheduledMessagesCommand)
+  .addCommand(unscheduleMessageCommand)
   .addCommand(markThreadDoneCommand)
   .addCommand(attachTaskToThreadCommand)
   .addCommand(attachPullRequestToThreadCommand)

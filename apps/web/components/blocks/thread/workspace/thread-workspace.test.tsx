@@ -759,7 +759,7 @@ describe("ThreadWorkspace", () => {
           return undefined;
         }
         const functionName = getFunctionName(query);
-        if (functionName === "cli/interactionRequests:listPendingByThread") {
+        if (functionName === "cli/interactionRequests:listPendingByThread" || functionName === "cli/scheduledMessages:listPending") {
           return [];
         }
         if (functionName === "cli/threads/groups:getGroup") {
