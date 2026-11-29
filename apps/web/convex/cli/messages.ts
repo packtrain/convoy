@@ -28,6 +28,7 @@ import {
   requireSessionOwnership,
   requireThreadClaimedBySession,
   requireThreadOwnership,
+  requireThreadSender,
   requireAccessibleCliTask,
 } from "./lib/permissions";
 import { cancelStreamWatchdog } from "./lib/messages/streamWatchdog";
@@ -63,6 +64,7 @@ import {
   type CliMessageAttachmentInput,
   type CliMessageAttachmentMetadata,
   type CliMessageAttachmentSummary,
+  type CliMessageSentBy,
   type CliRunDiffRepo,
   type CliRunDiffRepoPreview,
   type CliRunDiffSummary,
@@ -543,17 +545,10 @@ export const send = mutation({
     // validated, so the badge (OS-1631) names a live thread of this project. Its own
     // errors: over MCP both ids are arguments, so a shared message hides which failed.
     if (args.sentBy) {
-      // Missing and not-yours share one message: both are unactionable, and splitting
-      // them would answer "is this thread alive?" about a thread the caller can't read.
-      const sender = await ensure(getThreadById(ctx, args.sentBy.threadId)).notDeleted(errors.SOURCE_THREAD_NOT_FOUND);
-      ensure(sender.userId).eq(user._id, errors.SOURCE_THREAD_NOT_FOUND);
-      // Same project as the target, so `principal`'s single authorization above covers
-      // the source too and provenance stays where its reader can follow it.
-      ensure(sender.projectId).eq(thread.projectId, errors.SOURCE_THREAD_CROSS_PROJECT);
-      // A container never runs an agent, so it cannot be the thread that spoke.
-      ensure(isContainerThread(sender)).isFalse(errors.SOURCE_THREAD_IS_CONTAINER);
+      await requireThreadSender(ctx, user._id, thread, args.sentBy.threadId);
       // A self-send is answered by the next run with another self-send (OS-1890).
-      ensure(sender._id !== thread._id).isTrue(errors.SOURCE_THREAD_IS_TARGET);
+      // A scheduled one is allowed (docs/specs/scheduled-thread-messages.md).
+      ensure(args.sentBy.threadId !== thread._id).isTrue(errors.SOURCE_THREAD_IS_TARGET);
     }
 
     const now = Date.now();
@@ -809,37 +804,52 @@ async function queueInternalMessage(
 export const sendForPullRequestWatch = internalMutation({
   args: { threadId: v.id("cliThreads"), content: v.string() },
   returns: v.union(v.id("cliMessages"), v.null()),
-  handler: async (ctx, args) => {
-    const thread = await getThreadById(ctx, args.threadId);
-    const profile = thread && !thread.isDeleted ? await getCliProfileById(ctx, thread.profileId) : null;
-    if (
-      !thread ||
-      !profile ||
-      profile.isDeleted ||
-      !(await hasProjectAccess(ctx, { userId: thread.userId, apiKeyScope: null }, thread.projectId, ProjectPermission.CLI_THREAD))
-    ) {
-      return null;
-    }
-    const now = Date.now();
-    const content = args.content.trim();
-    ensure(content.length).gte(1, errors.MESSAGE_CONTENT_REQUIRED);
-    const remembered = thread.metadata?.cli;
-    const userMessage = createUserMessage({
-      threadId: thread._id,
-      profileId: thread.profileId,
-      cliType: thread.cliType,
-      cliMode: remembered?.lastUsedMode,
-      cliModel: remembered?.lastUsedModel,
-      cliEffort: remembered?.lastUsedEffort,
-      taskId: thread.associatedTaskId,
-      pullRequest: thread.attachedPullRequest,
-      content,
-      sentBy: { kind: "pullRequestWatch" },
-      timestamp: now,
-    });
-    return queueInternalMessage(ctx, thread, userMessage, content, now);
-  },
+  handler: async (ctx, args) => queueAsThreadOwner(ctx, args.threadId, args.content, { kind: "pullRequestWatch" }),
 });
+
+/** A scheduled message at its send time (docs/specs/scheduled-thread-messages.md); null like the watch's. */
+export const sendForScheduledMessage = internalMutation({
+  args: { threadId: v.id("cliThreads"), content: v.string(), sentBy: v.optional(cliMessageThreadSenderValidator) },
+  returns: v.union(v.id("cliMessages"), v.null()),
+  handler: async (ctx, args) => queueAsThreadOwner(ctx, args.threadId, args.content, args.sentBy),
+});
+
+/** Queue as the owner on the remembered selection; null when the thread is gone, its profile is gone, or the owner lost access. */
+async function queueAsThreadOwner(
+  ctx: MutationCtx,
+  threadId: Id<"cliThreads">,
+  rawContent: string,
+  sentBy: CliMessageSentBy | undefined
+): Promise<Id<"cliMessages"> | null> {
+  const thread = await getThreadById(ctx, threadId);
+  const profile = thread && !thread.isDeleted ? await getCliProfileById(ctx, thread.profileId) : null;
+  if (
+    !thread ||
+    !profile ||
+    profile.isDeleted ||
+    !(await hasProjectAccess(ctx, { userId: thread.userId, apiKeyScope: null }, thread.projectId, ProjectPermission.CLI_THREAD))
+  ) {
+    return null;
+  }
+  const now = Date.now();
+  const content = rawContent.trim();
+  ensure(content.length).gte(1, errors.MESSAGE_CONTENT_REQUIRED);
+  const remembered = thread.metadata?.cli;
+  const userMessage = createUserMessage({
+    threadId: thread._id,
+    profileId: thread.profileId,
+    cliType: thread.cliType,
+    cliMode: remembered?.lastUsedMode,
+    cliModel: remembered?.lastUsedModel,
+    cliEffort: remembered?.lastUsedEffort,
+    taskId: thread.associatedTaskId,
+    pullRequest: thread.attachedPullRequest,
+    content,
+    sentBy,
+    timestamp: now,
+  });
+  return queueInternalMessage(ctx, thread, userMessage, content, now);
+}
 
 /**
  * Step 1 of thread-attachment upload flow (web composer):

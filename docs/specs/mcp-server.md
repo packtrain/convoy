@@ -1860,6 +1860,7 @@ teammate with `CLI_THREAD`.
 | `sourceThreadId` | string | No | — | The caller's own thread, recorded as `sentBy` |
 | `runtimeCommand` | boolean | No | `false` | Deliver the content as the target runtime's own slash command |
 | `steer` | boolean | No | `false` | Best-effort: inject the message into the target's in-progress run instead of waiting for its next turn |
+| `sendAt` | string | No | — | ISO-8601 datetime with `Z` or an offset: schedule the message for then instead of sending now. May target the caller's own thread, at least 5 minutes ahead. See [scheduled-thread-messages.md](scheduled-thread-messages.md) |
 
 "Say something in that thread" (OS-1630), and the tool that closes the loop
 `create_thread` opens: without it a spawn can never answer. Wraps
@@ -1925,7 +1926,9 @@ that is still streaming; the next run reads it as a fresh user turn and does the
 same again, an unbounded loop of paid runs until the user presses Stop. `send`
 rejects `sentBy.threadId === threadId` with `SOURCE_THREAD_IS_TARGET`, whose text
 tells the model where its reply actually goes, and the tool description leads
-with the same rule. The guard is only as good as `sourceThreadId`: a caller that
+with the same rule. A scheduled self-send (`sendAt`) is allowed at least 5
+minutes ahead: the delay breaks the loop, and waking itself later is what an agent schedules for
+([scheduled-thread-messages.md](scheduled-thread-messages.md)). The guard is only as good as `sourceThreadId`: a caller that
 omits it can still post to its own thread and reads as a human. The per-thread
 cap in OS-1299 is the backstop for that case.
 

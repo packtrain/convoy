@@ -656,6 +656,20 @@ describe("ThreadMessageList assistant timestamp (OS-1480)", () => {
       expect(container.querySelector(".group-\\[\\.is-user\\]\\:bg-muted")).toBeNull();
     });
 
+    // OS-2661: an agent that scheduled a wake-up on its own thread is not "another thread".
+    test("a message the thread's own agent scheduled gets a scheduled badge with no link", () => {
+      renderList({
+        visibleMessages: [createUserMessage({ sentBy: { kind: "thread", threadId: "thread-1" as Id<"cliThreads"> } })],
+        latestThreadMessageId: USER_MESSAGE_ID,
+        organizationSlug: "acme",
+        projectAlias: "web",
+      });
+
+      expect(screen.queryByLabelText(SENT_BY_LABEL)).toBeNull();
+      const badge = screen.getByLabelText("Scheduled by this thread's agent");
+      expect(badge.getAttribute("href")).toBeNull();
+    });
+
     test("shows neither badge nor tint for a human message", () => {
       renderList({
         visibleMessages: [createUserMessage()],

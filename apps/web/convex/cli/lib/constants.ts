@@ -61,3 +61,12 @@ export const PENDING_UPLOAD_SWEEP_BATCH = 200;
 /** Worktree setup scripts (docs/specs/cli-worktrees.md#worktree-setup-scripts). */
 export const MAX_WORKTREE_SETUP_SCRIPT_LENGTH = 10_000;
 export const MAX_WORKTREE_SETUPS_PER_PROJECT = 100;
+
+/** Unsent scheduled messages per thread; bounds the thread view's read (docs/specs/scheduled-thread-messages.md). */
+export const MAX_PENDING_SCHEDULED_MESSAGES = 20;
+/** A self-scheduled send this soon would be the OS-1890 self-send loop. */
+export const MIN_SELF_SCHEDULE_DELAY_MS = 5 * 60 * 1000;
+/** Inside the scheduler's own limit, so a far `sendAt` fails with a domain error. */
+export const MAX_SCHEDULE_HORIZON_MS = 365 * 24 * 60 * 60 * 1000;
+/** Bounds the bytes `listPending` streams to the thread view. */
+export const MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH = 10_000;

@@ -1,0 +1,131 @@
+# Scheduled thread messages
+
+A user message that waits for a send time before it is queued on a thread
+(OS-2661, epic OS-2554). An agent can wake its own thread in a week; a person
+can queue a follow-up for later. Usage-limit continuations (OS-2662, OS-2663)
+will create the same rows.
+
+## Scope
+
+- `apps/web/convex/cli/scheduledMessages.ts`: `schedule`, `sendNow`, `remove`,
+  `listPending`, and the internal `fire`.
+- `apps/web/convex/cli/lib/cliScheduledMessagesRepo.ts`: the `cliScheduledMessages` table.
+- `apps/web/convex/cli/messages.ts`: `sendForScheduledMessage`, which shares
+  `sendForPullRequestWatch`'s guarded owner send.
+- `apps/web/components/blocks/thread/scheduled-messages/`: the thread view strip.
+- CLI `convoy threads send --at/--in`, `convoy threads scheduled`, `convoy threads unschedule`.
+- MCP `send_thread_message` `sendAt`.
+
+## Storage
+
+Scheduled messages live in `cliScheduledMessages`, not `cliMessages`. Every
+queue read treats a user message without `processedAt` as deliverable, so a
+future-dated `cliMessages` row would need a filter in each of them.
+
+| Field | Meaning |
+|---|---|
+| `threadId` | Target thread |
+| `content` | Trimmed text, 1 to 10,000 characters. No attachments |
+| `sendAt` | When it fires, Unix ms |
+| `sentBy` | `{ kind: "thread", threadId }` when an agent scheduled it; absent for a person |
+| `scheduledFunctionId` | The `ctx.scheduler.runAt` job; cleared when it fires |
+| `sentAt` | Set when it fired. The row stays: OS-2662 counts fired rows for its cap |
+
+Index `by_threadId_and_sentAt_and_sendAt`: pending rows are
+`eq(threadId).eq(sentAt, undefined)`, soonest first.
+
+## Rules
+
+- **Owner only.** `schedule`, `sendNow`, `remove`, and `listPending` take the
+  same auth as `send`: the thread's owner, by session or API key, with
+  `cli:thread` on its project. `listPending` returns `[]` for anyone else, so the
+  thread view's subscription never throws.
+- **`schedule` rejects** a group or workflow run (`MESSAGE_TO_CONTAINER`), a
+  workflow lane thread (the fire path skips `send`'s lane hold), content that is
+  empty or over `MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH` (10,000), a `sendAt` that
+  is not in the future or is more than `MAX_SCHEDULE_HORIZON_MS` (a year) ahead,
+  and a thread that already has `MAX_PENDING_SCHEDULED_MESSAGES` (20) pending.
+  The row and length caps bound the strip's read; the horizon stays inside the
+  scheduler's own five-year limit, so a far time gets a domain error.
+- **`sentBy` may name the target itself, at least 5 minutes ahead.** `send`
+  rejects a self-send because the next run answers it with another one
+  (OS-1890). A scheduled self-send is the point of this feature, and
+  `MIN_SELF_SCHEDULE_DELAY_MS` (5 minutes) keeps it from being that loop with
+  no delay: at most one paid run per 5 minutes. The other sender checks (live,
+  same owner, same project, not a container) still apply.
+- **Firing** calls `sendForScheduledMessage`, which queues the message through
+  `queueInternalMessage` as the thread owner on the thread's remembered
+  model, effort, and mode, with the thread's task and pull request. It is the
+  normal queued message from then on: the queued strip shows it, and the thread
+  runs. The row gets `sentAt`.
+- **A fire is a send.** Like any send and the Pull request watch, it releases a
+  queue held by Stop (`queueHeldAt`, OS-1374) and dismisses a plan waiting for
+  approval. Whoever scheduled it asked for the thread to run at that time.
+- **A self-scheduled message** shows a `CalendarClock` badge ("Scheduled by this
+  thread's agent") with no link, instead of the "another thread's agent" link
+  ([cli-thread-agent-sent-messages.md](cli-thread-agent-sent-messages.md#badge)).
+- **A thread that can no longer receive** (deleted, its profile deleted, or its
+  owner without `cli:thread`) gets nothing at fire time, and the row is
+  deleted. These are the Pull request watch's guards
+  ([pull-request-watch.md](pull-request-watch.md)).
+- **Send now** cancels the job and fires inline. If the thread can no longer
+  receive, it throws `SCHEDULED_MESSAGE_UNDELIVERABLE` and rolls back, and the
+  job drops the row at its send time.
+- **Delete** cancels the job and deletes the row.
+- **No automatic cancel.** Sending another message, or the thread running, never
+  deletes a scheduled message. Only Delete does.
+- **Deleting a thread** cancels and deletes its pending rows (`softDeleteThread`,
+  bounded by the 20-row cap). Its fired rows stay; their text is already in the
+  thread's messages.
+
+## CLI
+
+- `convoy threads send <threadId> [content] --in <duration>` or `--at <time>`
+  calls `schedule` instead of `send`. `--in` takes a whole number and one unit:
+  `s`, `m`, `h`, `d`, or `w` (`30m`, `7d`). `--at` takes a full datetime,
+  `YYYY-MM-DDTHH:MM[:SS]` with an optional `Z` or `±hh:mm`, on a real calendar
+  day; without an offset it is the terminal's local time. A bare date is
+  rejected, since `Date.parse` would read it as UTC midnight. Both together,
+  `--attach`, or no text is an error. JSON output:
+  `{ threadId, scheduledMessageId, sendAt }`, `sendAt` as ISO-8601.
+- `convoy threads scheduled <threadId>` lists pending rows (`listPending`),
+  `sendAt` as ISO-8601 in JSON.
+- `convoy threads unschedule <scheduledMessageId>` calls `remove`.
+- No `send-now` command: an agent that wants it sent now sends it.
+
+## MCP
+
+`send_thread_message` takes an optional `sendAt`: a full ISO-8601 datetime with
+`Z` or a `±hh:mm` offset and a real calendar date
+(`should.beOptionalIsoDateTimeWithZone`). No offset is rejected rather than
+read as UTC, which would put an agent working from local time hours off. With it,
+the handler calls `schedule` and returns
+`{ scheduledMessageId, threadId, sendAt }`. `sendAt` with `runtimeCommand` or
+`steer` is rejected before any write. `SOURCE_THREAD_IS_TARGET` now ends with
+"To wake yourself later, pass sendAt", so an agent that tried an immediate
+self-send learns the scheduled one.
+
+No list or delete tools: the user sees and deletes rows in the thread view, and
+an agent with a shell has the CLI commands.
+
+## UI
+
+`ScheduledMessagesStrip` sits directly above the queued strip, in the same
+bordered list style, and scrolls past `max-h-40` (four rows) so 20 rows don't
+push the composer out of view. Each row has a `CalendarClock` icon, the send
+time (`MMM d, p`, with the year when it is not this year, full date and time in
+its title), the text with the queued strip's hover preview, **Send now**, and
+**Delete**. Every row's buttons are disabled while one action is in flight.
+It owns its `listPending`
+subscription and renders nothing when the list is empty. A read-only viewer
+gets no strip and no subscription.
+
+## Cost
+
+- `listPending`: one subscription per open thread view, for the owner only. Each
+  run reads the thread, the project permission, and at most 20 rows. It re-runs
+  only when a row of that thread changes.
+- `schedule`: up to 20 pending-row reads for the cap, one insert, one patch.
+- Thread delete: up to 20 pending-row reads, a cancel and a delete per row.
+- `fire`: one row read, the owner send's reads (thread, profile, permission),
+  the message write, one patch.

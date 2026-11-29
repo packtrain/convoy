@@ -19,6 +19,7 @@ import { getSessionById } from "./cliSessionsRepo";
 import { getThreadById } from "../threads/lib/cliThreadsRepo";
 import { errors } from "../errors";
 import { assertThreadClaimedBySession } from "./claims";
+import { isContainerThread } from "./watchStatus";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -114,6 +115,27 @@ export async function isSharedForViewer(ctx: Ctx, thread: Doc<"cliThreads">): Pr
     container.workflowRunId === undefined &&
     container.sharedAt !== undefined
   );
+}
+
+/**
+ * `sentBy` names a live thread of the caller in the target's project, so the badge
+ * (OS-1631) links somewhere real. Self-reported; the caller decides if self is allowed.
+ */
+export async function requireThreadSender(
+  ctx: Ctx,
+  userId: Id<"users">,
+  target: Doc<"cliThreads">,
+  senderThreadId: Id<"cliThreads">
+): Promise<void> {
+  // Missing and not-yours share one message: both are unactionable, and splitting
+  // them would answer "is this thread alive?" about a thread the caller can't read.
+  const sender = await ensure(getThreadById(ctx, senderThreadId)).notDeleted(errors.SOURCE_THREAD_NOT_FOUND);
+  ensure(sender.userId).eq(userId, errors.SOURCE_THREAD_NOT_FOUND);
+  // Same project as the target, so one project authorization covers both and
+  // provenance stays where its reader can follow it.
+  ensure(sender.projectId).eq(target.projectId, errors.SOURCE_THREAD_CROSS_PROJECT);
+  // A container never runs an agent, so it cannot be the thread that spoke.
+  ensure(isContainerThread(sender)).isFalse(errors.SOURCE_THREAD_IS_CONTAINER);
 }
 
 export async function requireThreadOwnership(

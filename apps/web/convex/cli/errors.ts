@@ -66,7 +66,16 @@ export const errors = {
   SOURCE_THREAD_CROSS_PROJECT: "The source thread is in another project",
   SOURCE_THREAD_IS_CONTAINER: "Groups and workflow runs cannot send messages",
   SOURCE_THREAD_IS_TARGET:
-    "A thread cannot message its own thread. Your text output is the reply; this tool is for other threads",
+    "A thread cannot message its own thread. Your text output is the reply; this tool is for other threads. To wake yourself later, pass sendAt",
+  // Scheduled messages (OS-2661), docs/specs/scheduled-thread-messages.md.
+  SCHEDULED_MESSAGE_NOT_FOUND: "Scheduled message not found",
+  SCHEDULED_MESSAGE_SEND_AT_PAST: "The send time must be in the future",
+  SCHEDULED_MESSAGE_TOO_FAR: "The send time must be at most a year ahead",
+  selfScheduleTooSoon: (minutes: number) => `A message to your own thread must be scheduled at least ${minutes} minutes ahead`,
+  scheduledMessageTooLong: (max: number) => `A scheduled message can be at most ${max} characters`,
+  SCHEDULED_MESSAGE_TO_WORKFLOW: "Workflow threads cannot have scheduled messages",
+  SCHEDULED_MESSAGE_UNDELIVERABLE: "This thread can no longer receive messages",
+  tooManyScheduledMessages: (max: number) => `A thread can have at most ${max} scheduled messages`,
   MESSAGES_OF_CONTAINER: "Groups and workflow runs have no messages — list the group's members instead",
   CLI_ON_CONTAINER: "Groups and workflow runs cannot be processed by a CLI",
   RUN_REQUIRES_USER_MESSAGE: "At least one user message is required",

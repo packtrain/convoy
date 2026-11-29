@@ -165,6 +165,20 @@ export const should = {
     return ms;
   },
 
+  /** Full ISO-8601 datetime with `Z` or a `±hh:mm` offset and real calendar parts → Unix ms. */
+  beOptionalIsoDateTimeWithZone(args: Args, key: string): number | undefined {
+    const value = should.beOptionalString(args, key);
+    if (value === undefined) return undefined;
+    const match = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+    const ms = match ? Date.parse(value) : NaN;
+    // Date.parse rolls Feb 30 into March, so the date part must survive a round trip.
+    const realDay = match && new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])).toISOString().startsWith(value.slice(0, 10));
+    if (!Number.isFinite(ms) || !realDay) {
+      throwInvalidParams(`${key} must be an ISO-8601 datetime with a timezone, e.g. 2026-12-06T09:00:00Z`);
+    }
+    return ms;
+  },
+
   // ---------------------------------------------------------------------------
   // Nullable (null preserved, undefined if absent)
   // ---------------------------------------------------------------------------

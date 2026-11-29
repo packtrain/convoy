@@ -1,6 +1,6 @@
 "use client";
 
-import { CornerDownLeft, Github } from "lucide-react";
+import { CalendarClock, CornerDownLeft, Github } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { AppLink } from "@/lib/navigation/app-link";
 import { appRoute } from "@/lib/navigation/routes";
@@ -47,6 +47,17 @@ export function MessageFromGithubBadge() {
     >
       <Github className="size-3.5" />
       GitHub
+    </span>
+  );
+}
+
+const SCHEDULED_LABEL = "Scheduled by this thread's agent";
+
+/** The thread's own agent scheduled this wake-up (docs/specs/scheduled-thread-messages.md): no link to where you already are. */
+export function MessageScheduledBySelfBadge() {
+  return (
+    <span className="flex items-center text-muted-foreground" aria-label={SCHEDULED_LABEL} title={SCHEDULED_LABEL}>
+      <CalendarClock className="size-3.5" />
     </span>
   );
 }

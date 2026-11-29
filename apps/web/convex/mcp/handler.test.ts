@@ -8249,6 +8249,55 @@ describe("handleMcpRequest send_thread_message", () => {
     });
   });
 
+  test("sendAt schedules the message instead of sending it, onto the caller's own thread too (OS-2661)", async () => {
+    const { ctx, runMutation } = sendCtx(async () => "scheduled_1");
+
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      call({ threadId: "thread_1", content: "Check usage", sourceThreadId: "thread_1", sendAt: "2030-01-02T05:04:05+02:00" })
+    );
+
+    expect(response?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenCalledWith(api.cli.scheduledMessages.schedule, {
+      threadId: "thread_1",
+      content: "Check usage",
+      sendAt: Date.parse("2030-01-02T03:04:05Z"),
+      sentBy: { kind: "thread", threadId: "thread_1" },
+      apiKey: "sk_user_test",
+    });
+    expect(parseToolContentJson(response)).toEqual({
+      scheduledMessageId: "scheduled_1",
+      threadId: "thread_1",
+      sendAt: "2030-01-02T03:04:05.000Z",
+    });
+  });
+
+  test("rejects a malformed sendAt and sendAt with steer before any write", async () => {
+    const { ctx, runMutation } = sendCtx();
+
+    const malformed = await handleMcpRequest(ctx, "sk_user_test", call({ threadId: "thread_1", content: "Hi", sendAt: "next week" }));
+    expect(malformed?.error?.message).toContain("sendAt must be an ISO-8601 datetime with a timezone");
+    const steered = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      call({ threadId: "thread_1", content: "Hi", sendAt: "2030-01-02T03:04:05Z", steer: true })
+    );
+    expect(steered?.error?.message).toContain("sendAt cannot be combined");
+    const command = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      call({ threadId: "thread_1", content: "/compact", sendAt: "2030-01-02T03:04:05Z", runtimeCommand: true })
+    );
+    expect(command?.error?.message).toContain("sendAt cannot be combined");
+    // No offset reads as UTC in the runtime; Feb 30 normalizes to March; a bare year is Jan 1.
+    for (const sendAt of ["2030-01-02T09:00:00", "2030-02-30T09:00:00Z", "2027"]) {
+      const response = await handleMcpRequest(ctx, "sk_user_test", call({ threadId: "thread_1", content: "Hi", sendAt }));
+      expect(response?.error?.message).toContain("sendAt must be an ISO-8601 datetime with a timezone");
+    }
+    expect(runMutation).not.toHaveBeenCalled();
+  });
+
   test("surfaces the domain's container rejection", async () => {
     // A container has a real runtime target, so a queued message would run on it.
     const { ctx } = sendCtx(() => {

@@ -48,6 +48,7 @@ import {
   QueuedMessagesStrip,
   type QueuedStripMessage,
 } from "@/components/blocks/thread/queued-messages-strip";
+import { ScheduledMessagesStrip } from "@/components/blocks/thread/scheduled-messages";
 import {
   ThreadComposer,
   type ThreadComposerAttachedTask,
@@ -1005,11 +1006,13 @@ export function ThreadView({
         onOpenTaskRef={onOpenTaskRef}
         conversationRef={conversationRef}
       />
-      {/* Both strips are pure write surfaces (steer/edit/delete a queued
-          message; answer an interaction request), so a viewer gets neither —
-          and `InteractionRequestCards` carries its own subscription. */}
+      {/* The strips are pure write surfaces (send/delete a scheduled message;
+          steer/edit/delete a queued one; answer an interaction request), so a
+          viewer gets none, and the scheduled strip and `InteractionRequestCards`
+          carry their own subscriptions. */}
       {readOnly ? null : (
         <>
+          <ScheduledMessagesStrip threadId={threadId} className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2" />
           <QueuedMessagesStrip
             messages={queuedStripMessages}
             canSteer={canSteer}

@@ -43,6 +43,7 @@ import { attachTaskToThreadCommand } from "./attach-task.js";
 import { attachPullRequestToThreadCommand } from "./attach-pr.js";
 import { watchPullRequestCommand } from "./watch-pr.js";
 import { unwatchPullRequestCommand } from "./unwatch-pr.js";
+import { listScheduledMessagesCommand, unscheduleMessageCommand } from "./scheduled.js";
 import { listThreadChecksCommand } from "./checks.js";
 import { submitGuideCommand } from "./submit-guide.js";
 import { readGuideCommand } from "./read-guide.js";
@@ -377,6 +378,53 @@ describe("threads write commands", () => {
         threadId: "thr_1",
         content: "Ship it",
       });
+    });
+
+    it("schedules with --in instead of sending, without reading the thread (OS-2661)", async () => {
+      vi.spyOn(Date, "now").mockReturnValueOnce(1_000_000);
+      mutation.mockResolvedValueOnce("sched_1");
+      sendThreadMessageCommand.setOptionValue("in", "2m");
+
+      await invoke(sendThreadMessageCommand, ["thr_1", "check usage"]);
+
+      expect(mutation).toHaveBeenCalledWith(api.cli.scheduledMessages.schedule, {
+        threadId: "thr_1",
+        content: "check usage",
+        sendAt: 1_000_000 + 2 * 60_000,
+      });
+      expect(mutation).toHaveBeenCalledTimes(1);
+      expect(query).not.toHaveBeenCalled();
+    });
+
+    it("schedules with --at, and rejects --at with --in, a bad duration, and attachments", async () => {
+      mutation.mockResolvedValue("sched_1");
+      sendThreadMessageCommand.setOptionValue("at", "2030-01-02T03:04:05Z");
+      await invoke(sendThreadMessageCommand, ["thr_1", "later"]);
+      expect(mutation).toHaveBeenCalledWith(api.cli.scheduledMessages.schedule, {
+        threadId: "thr_1",
+        content: "later",
+        sendAt: Date.parse("2030-01-02T03:04:05Z"),
+      });
+
+      sendThreadMessageCommand.setOptionValue("in", "7d");
+      await expect(invoke(sendThreadMessageCommand, ["thr_1", "later"])).rejects.toThrow("Use --at or --in, not both");
+
+      sendThreadMessageCommand.setOptionValue("at", undefined);
+      sendThreadMessageCommand.setOptionValue("in", "7 days");
+      await expect(invoke(sendThreadMessageCommand, ["thr_1", "later"])).rejects.toThrow('Invalid --in "7 days"');
+
+      // `Date.parse` reads "2027" as Jan 1, "Dec 6" as 2001, Feb 30 as March 2, and a bare date as UTC midnight.
+      sendThreadMessageCommand.setOptionValue("in", undefined);
+      for (const at of ["2027", "Dec 6", "2027-02-30T09:00:00Z", "2027-01-02"]) {
+        sendThreadMessageCommand.setOptionValue("at", at);
+        await expect(invoke(sendThreadMessageCommand, ["thr_1", "later"])).rejects.toThrow(`Invalid --at "${at}"`);
+      }
+      sendThreadMessageCommand.setOptionValue("at", undefined);
+
+      sendThreadMessageCommand.setOptionValue("in", "7d");
+      sendThreadMessageCommand.setOptionValue("attach", ["note.txt"]);
+      await expect(invoke(sendThreadMessageCommand, ["thr_1", "later"])).rejects.toThrow("cannot have attachments");
+      expect(mutation).toHaveBeenCalledTimes(1);
     });
 
     it("uploads --attach files and passes the metadata to send", async () => {
@@ -776,6 +824,21 @@ describe("threads write commands", () => {
       await invoke(unwatchPullRequestCommand, ["thr_1"]);
       expect(mutation).toHaveBeenCalledWith(api.integrations.github.pullRequestWatches.unwatch, { threadId: "thr_1" });
       expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Stopped watching the pull request");
+    });
+  });
+
+  describe("threads scheduled / unschedule (OS-2661)", () => {
+    it("lists pending scheduled messages and deletes one", async () => {
+      query.mockResolvedValueOnce([{ _id: "sched_1", content: "check usage", sendAt: Date.parse("2030-01-02T03:04:05Z"), createdAt: 1 }]);
+      listScheduledMessagesCommand.setOptionValue("json", true);
+      await invoke(listScheduledMessagesCommand, ["thr_1"]);
+      expect(query).toHaveBeenCalledWith(api.cli.scheduledMessages.listPending, { threadId: "thr_1" });
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"sendAt": "2030-01-02T03:04:05.000Z"'));
+
+      mutation.mockResolvedValueOnce(null);
+      await invoke(unscheduleMessageCommand, ["sched_1"]);
+      expect(mutation).toHaveBeenCalledWith(api.cli.scheduledMessages.remove, { scheduledMessageId: "sched_1" });
+      expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Scheduled message deleted");
     });
   });
 
