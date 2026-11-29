@@ -173,12 +173,11 @@ Look into each item and act on it as your task requires. The watch stays on, so 
 
 - **The PR merges or closes.** The agent gets one last message ("Pull
   request #482 was merged into main as 9f8e7d6, so Convoy stopped watching
-  it."), unless the watch's account merged or closed it. In that case the
-  agent most likely did it. A reopened PR needs a new watch, and the close
-  message says so. The merger is the PR's `merged_by`. GitHub names who
-  closed a PR only on its issue, so a close costs one more read
-  (`closed_by`), with a separate token limited to Issues read. An unknown
-  account (a deleted user, or a failed issue read) gets the message.
+  it."), whoever merged or closed it. A reopened PR needs a new watch, and
+  the close message says so. This includes the watch's account: the owner
+  often shares that GitHub account with the agent, so a merge from it
+  may be the owner's (OS-2660). When the agent merged the PR itself, the
+  message costs one short turn.
 - **The thread is marked Done or deleted.** A message would undo Done, so a
   Done thread is never woken.
 - **The user or agent unwatches.**

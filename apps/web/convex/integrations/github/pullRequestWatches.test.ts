@@ -219,14 +219,14 @@ describe("when a watch ends", () => {
     expect(await watchRow(second)).toBeNull();
   });
 
-  test("the watch's account merging ends it without a message", async () => {
+  test("the watch's account merging still sends the message: the owner may share it with the agent (OS-2660)", async () => {
     const { github, t, watchRow, watchMessages } = await watching();
     // No Linked GitHub account, so the watch's account is the PR's author.
     Object.assign(pull(github, 1), { state: "closed", merged: true, mergedBy: { id: fakeUserId("octocat"), login: "octocat" } });
     await signedWebhook(t, "pull_request", { installation: { id: 77 }, repository: { id: 1 }, pull_request: { number: 1 } });
     await drain(t);
     expect(await watchRow()).toBeNull();
-    expect(await watchMessages()).toEqual([]);
+    expect(await watchMessages()).toEqual([expect.stringContaining("was merged into main")]);
   });
 
   test("disconnecting the repository ends it", async () => {
@@ -517,26 +517,16 @@ describe("the final message", () => {
     expect(await watchRow()).toBeNull();
   });
 
-  test("someone else closing sends one last message; the watch's account is the owner's Linked GitHub account", async () => {
-    const { github, t, asUser, org, watchRow, watchMessages } = await watching();
-    await linkGithubAccount(asUser, github, org._id, { id: 77_001, login: "maya" });
-    // The PR's author closed it, but the watch's account is now maya.
-    Object.assign(pull(github, 1), { state: "closed", closedBy: { id: fakeUserId("octocat"), login: "octocat" } });
-    await prEvent(t);
-    await drain(t);
-    const [message] = await watchMessages();
-    expect(message).toContain("Pull request #1 (https://github.com/acme/repo-1/pull/1) was closed without merging, so Convoy stopped watching it.");
-    expect(await watchRow()).toBeNull();
-  });
-
-  test("the owner's Linked GitHub account closing it sends nothing", async () => {
+  test("the owner's Linked GitHub account closing it sends one last message, and who closed it is not read (OS-2660)", async () => {
     const { github, t, asUser, org, watchRow, watchMessages } = await watching();
     await linkGithubAccount(asUser, github, org._id, { id: 77_001, login: "maya" });
     Object.assign(pull(github, 1), { state: "closed", closedBy: { id: 77_001, login: "maya" } });
     await prEvent(t);
     await drain(t);
-    expect(await watchMessages()).toEqual([]);
+    const [message] = await watchMessages();
+    expect(message).toContain("Pull request #1 (https://github.com/acme/repo-1/pull/1) was closed without merging, so Convoy stopped watching it.");
     expect(await watchRow()).toBeNull();
+    expect(github.state.requests.filter((request) => /\/issues\/1$/.test(request))).toEqual([]);
   });
 
   test("5 failed reads in a row end the watch with a message; a success in between resets the count", async () => {
@@ -559,29 +549,6 @@ describe("the final message", () => {
 });
 
 describe("round 1 review regressions (slice 2)", () => {
-  const prEvent = (t: Awaited<ReturnType<typeof setupWatch>>["t"]) =>
-    signedWebhook(t, "pull_request", { installation: { id: 77 }, repository: { id: 1 }, pull_request: { number: 1 } });
-
-  test("who closed it is read with a token that has Issues access; a failed read of it still sends the message", async () => {
-    const { watch, github, t, watchRow, watchMessages } = await setupWatch();
-    await watch("acme/repo-1#1");
-    Object.assign(pull(github, 1), { state: "closed", closedBy: { id: 42, login: "maintainer" } });
-    github.state.failures.push({ match: /GET \/repositories\/1\/issues\/1$/, status: 500 });
-    await prEvent(t);
-    await drain(t);
-    expect(await watchMessages()).toEqual([expect.stringContaining("was closed without merging, so Convoy stopped watching it.")]);
-    expect(await watchRow()).toBeNull();
-  });
-
-  test("a close by a deleted account sends the message", async () => {
-    const { watch, github, t, watchMessages } = await setupWatch();
-    await watch("acme/repo-1#1");
-    Object.assign(pull(github, 1), { state: "closed" });
-    await prEvent(t);
-    await drain(t);
-    expect(await watchMessages()).toEqual([expect.stringContaining("was closed without merging")]);
-  });
-
   test("the cron reaches an idle watch on every run, not every other", async () => {
     const { watch, github, t } = await setupWatch();
     await watch("acme/repo-1#1");
@@ -999,11 +966,12 @@ describe("watch status (slice 4)", () => {
   });
 
   test("a merge or a disconnect puts the thread back", async () => {
-    const { github, t, bucket, asUser, project, repositoryLinkId, watch, ctx, user, profile } = await watchingSettled();
+    const { github, t, settled, asUser, project, repositoryLinkId, watch, ctx, user, profile } = await watchingSettled();
     Object.assign(pull(github, 1), { state: "closed", merged: true, mergedBy: { id: fakeUserId("octocat"), login: "octocat" } });
     await signedWebhook(t, "pull_request", { installation: { id: 77 }, repository: { id: 1 }, pull_request: { number: 1 } });
     await drain(t);
-    expect(await bucket()).toBe("needs_review");
+    // The merge message starts a run, so the flag is what the watch cleared.
+    expect((await t.run((run) => run.db.get("cliThreads", settled)))?.pullRequestChecksRunning).toBeUndefined();
 
     const second = await ctx.cliThread(user._id, project._id, profile._id, { status: "completed", pathId: "repo" });
     Object.assign(pull(github, 1), { state: "open", merged: false });

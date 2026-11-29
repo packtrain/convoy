@@ -131,11 +131,6 @@ export async function mintRepositoryToken(config: GithubAppConfig, installationI
   return mintToken(config, installationId, providerRepositoryIds, READ_PERMISSIONS);
 }
 
-/** A token that can only read the repository's issues: who closed a watched PR is only on its issue. */
-export async function mintIssueReadToken(config: GithubAppConfig, installationId: number, providerRepositoryId: number) {
-  return mintToken(config, installationId, [providerRepositoryId], { issues: "read", metadata: "read" });
-}
-
 /** A token that can only publish check runs on one repository (Pull request checks, OS-2401). */
 export async function mintCheckRunToken(config: GithubAppConfig, installationId: number, providerRepositoryId: number) {
   return mintToken(config, installationId, [providerRepositoryId], { checks: "write", metadata: "read" });

@@ -31,7 +31,6 @@ import {
   GithubError,
   githubFetch,
   isAccessLoss,
-  mintIssueReadToken,
   mintRepositoryToken,
   repoPath,
   requireConfig,
@@ -99,8 +98,8 @@ const watchedPullRequestValidator = v.object({
   comments: v.array(v.object({ id: v.string(), at: v.number(), authorId: v.union(v.number(), v.null()), line: v.string() })),
   // When the comments read started; absent when they weren't read.
   commentsReadAt: v.optional(v.number()),
-  // A merged or closed PR: who ended it (GitHub user ID), for the final message.
-  ended: v.optional(v.object({ byId: v.union(v.number(), v.null()), mergeCommitSha: v.union(v.string(), v.null()) })),
+  // A merged PR's merge commit, for the final message.
+  ended: v.optional(v.object({ mergeCommitSha: v.union(v.string(), v.null()) })),
 });
 type WatchedPullRequest = Infer<typeof watchedPullRequestValidator>;
 
@@ -177,16 +176,8 @@ async function readWatchedPullRequest(
   const pr = record(await githubFetch(`${base}/pulls/${number}`, { token }));
   const { state, headSha, baseRef, authorId } = normalizePullRequest(pr);
   if (state !== "open") {
-    // A PR names its merger; only its issue names who closed it. Unread, the closer is unknown.
-    const by =
-      state === "merged"
-        ? pr.merged_by
-        : await unlessFailed(async () => {
-            const issueToken = await mintIssueReadToken(config, context.installationId, context.providerRepositoryId);
-            return record(await githubFetch(`${base}/issues/${number}`, { token: issueToken })).closed_by;
-          });
     const mergeCommitSha = typeof pr.merge_commit_sha === "string" ? pr.merge_commit_sha : null;
-    return { state, headSha, baseRef, mergeable: "unknown", checks: [], authorId: authorId ?? null, comments: [], ended: { byId: userId(by) ?? null, mergeCommitSha } };
+    return { state, headSha, baseRef, mergeable: "unknown", checks: [], authorId: authorId ?? null, comments: [], ended: { mergeCommitSha } };
   }
   const commentsReadAt = commentsAfter === null ? undefined : Date.now();
   const [{ checkRuns, status }, comments] = await Promise.all([
@@ -585,7 +576,7 @@ function updateMessage(
   ].join("\n");
 }
 
-/** The watch's account: the owner's Linked GitHub account, else the PR's author. Its comments and merges are the agent's own. */
+/** The watch's account: the owner's Linked GitHub account, else the PR's author. Its comments are the agent's own. */
 async function watchAccountId(ctx: MutationCtx, repository: Doc<"integrationRepositories">, ownerId: Id<"users">, authorId: number | null) {
   return (await findLinkedAccount(ctx, repository.organizationId, ownerId))?.github.userId ?? authorId;
 }
@@ -621,15 +612,9 @@ export const applyEvaluation = internalMutation({
       return null;
     }
     const pullRequest = watchedPullRequest(live.repository, watch);
-    // Merged or closed ends the watch; a reopened PR needs a new one.
+    // Merged or closed ends the watch with a message, whoever did it; a reopened PR needs a new one.
     if (read.state !== "open") {
-      // When the watch's account ended it, the agent most likely did.
-      const byId = read.ended?.byId ?? null;
-      if (byId === null || byId !== (await watchAccountId(ctx, live.repository, live.thread.userId, read.authorId))) {
-        await endWithMessage(ctx, watch, endedMessage(pullRequestName(pullRequest, live.thread), read));
-      } else {
-        await endWatch(ctx, watch);
-      }
+      await endWithMessage(ctx, watch, endedMessage(pullRequestName(pullRequest, live.thread), read));
       return null;
     }
     // A push starts over: what was reported on the old head is reported again on the new one. Conflicts are not head-bound.
