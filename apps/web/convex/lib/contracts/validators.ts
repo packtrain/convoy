@@ -10,7 +10,7 @@ import { Status } from "../../../lib/tasks/status";
 import { Priority } from "../../../lib/tasks/priority";
 import { isCatalogCliType, type CatalogCliRuntimeSlug, type CliRuntimeSlug as RuntimeCliType } from "../../cli/lib/runtimes/contracts";
 import { availableCliValidator, availableGenericCliValidator, cliTypeValidator } from "../../cli/lib/runtimes/validators";
-import { cliCatalogModelValidator, type CliCatalogModel } from "../../cli/lib/runtimes/shared/validators";
+import { cliCatalogModelValidator, runtimeLoginValidator, type CliCatalogModel } from "../../cli/lib/runtimes/shared/validators";
 // Type-only: the validator itself stays in the cli domain, since importing it as a
 // value here would close a cycle through the runtime registry.
 import type { CliRuntimeCatalog } from "../../cli/lib/validators";
@@ -151,6 +151,7 @@ export const cliRuntimeSummaryValidator = v.object({
   type: v.string(),
   version: v.string(),
   provider: v.optional(v.string()),
+  login: v.optional(runtimeLoginValidator),
   /** Catalog size, for surfaces that only report that a catalog exists. */
   modelCount: v.optional(v.number()),
   cliModels: v.optional(
@@ -191,6 +192,7 @@ export function toRuntimeSummaries(
       type: cli.type,
       version: cli.version,
       provider: "provider" in cli ? cli.provider : undefined,
+      login: "login" in cli ? cli.login : undefined,
       modelCount: cliModels === undefined && "models" in cli && cli.models ? cli.models.length : undefined,
       cliModels,
     };
@@ -237,6 +239,7 @@ export function splitAdvertisedCatalogs(
         type: cli.type,
         version: cli.version,
         provider: cli.provider,
+        ...(cli.login ? { login: cli.login } : {}),
       });
       continue;
     }
@@ -244,6 +247,28 @@ export function splitAdvertisedCatalogs(
   }
 
   return { runtimes, catalogs };
+}
+
+/**
+ * Set or clear `login` on the runtimes that report one, from a worker's
+ * `signedOut` list (OS-2654). `changed` is false when nothing moved.
+ */
+export function applyRuntimeLogins(
+  clis: readonly AvailableCli[],
+  signedOut: readonly string[],
+): { clis: AvailableCli[]; changed: boolean } {
+  let changed = false;
+  const next = clis.map((cli): AvailableCli => {
+    if (cli.type !== "claude-code" && cli.type !== "codex") return cli;
+    const out = signedOut.includes(cli.type);
+    if (out === (cli.login === "signed-out")) return cli;
+    changed = true;
+    const updated: AvailableCli = { ...cli };
+    if (out) updated.login = "signed-out";
+    else delete updated.login;
+    return updated;
+  });
+  return { clis: next, changed };
 }
 
 /**

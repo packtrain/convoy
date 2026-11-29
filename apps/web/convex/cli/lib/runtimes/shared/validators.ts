@@ -1,6 +1,15 @@
 import { v, type Infer } from "convex/values";
 import { isRecord } from "@/lib/type-guards";
 
+/** A runtime the shared service found logged out (OS-2654); absent means signed in or unknown. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
+export const runtimeLoginValidator = v.literal("signed-out");
+export type RuntimeLogin = Infer<typeof runtimeLoginValidator>;
+
+/** The advertised `login`, kept only when it is `signed-out`. */
+export function toRuntimeLogin(cli: Record<string, unknown>): { login?: RuntimeLogin } {
+  return cli.login === "signed-out" ? { login: "signed-out" } : {};
+}
+
 /**
  * A model in an advertised catalog (OpenCode, Antigravity): the run slug, the picker
  * label and the per-model effort variants. Stored in `cliRuntimeCatalogs` (OS-1721).

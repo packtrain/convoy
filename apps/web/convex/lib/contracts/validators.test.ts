@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { extractedCostModelUsageValidator, hydrateAvailableClis, splitAdvertisedCatalogs } from "./validators";
+import { extractedCostModelUsageValidator, hydrateAvailableClis, splitAdvertisedCatalogs, toRuntimeSummaries } from "./validators";
 
 const PROFILE = "profile_1" as never;
 const OTHER_PROFILE = "profile_2" as never;
@@ -114,4 +114,18 @@ describe("advertised catalog projections", () => {
 
 test("extraction contracts do not accept recorder-owned provenance", () => {
   expect(extractedCostModelUsageValidator.fields).not.toHaveProperty("costMetadata");
+});
+
+describe("runtime login (OS-2654)", () => {
+  test("survives the stored split and the summary", () => {
+    const { runtimes } = splitAdvertisedCatalogs([
+      { type: "claude-code", version: "2.1.52", provider: "anthropic", login: "signed-out" },
+      { type: "codex", version: "0.150.0", login: "signed-out" },
+    ]);
+    expect(runtimes).toEqual([
+      { type: "claude-code", version: "2.1.52", provider: "anthropic", login: "signed-out" },
+      { type: "codex", version: "0.150.0", login: "signed-out" },
+    ]);
+    expect(toRuntimeSummaries(runtimes).map((summary) => summary.login)).toEqual(["signed-out", "signed-out"]);
+  });
 });

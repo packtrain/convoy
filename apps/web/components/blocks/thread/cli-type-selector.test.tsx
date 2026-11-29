@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { CliTypeSelector } from "./cli-type-selector";
 
@@ -51,24 +51,27 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
     disabled,
     onClick,
     title,
+    "aria-label": ariaLabel,
   }: {
     children: ReactNode;
     disabled?: boolean;
     onClick?: () => void;
     title?: string;
+    "aria-label"?: string;
   }) => (
     <button
       type="button"
       disabled={disabled}
       title={title}
+      aria-label={ariaLabel}
       data-testid={`item-${typeof children === "string" ? children : "custom"}`}
       onClick={onClick}
     >
       {children}
     </button>
   ),
-  DropdownMenuLabel: ({ children }: { children: ReactNode }) => (
-    <div>{children}</div>
+  DropdownMenuLabel: ({ children, id }: { children: ReactNode; id?: string }) => (
+    <div id={id}>{children}</div>
   ),
   DropdownMenuSeparator: () => <div />,
   DropdownMenuPortal: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -84,7 +87,9 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
       {children}
     </button>
   ),
-    DropdownMenuSubContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    DropdownMenuSubContent: ({ children, ...props }: { children: ReactNode; "aria-describedby"?: string }) => (
+      <div aria-describedby={props["aria-describedby"]}>{children}</div>
+    ),
   };
 });
 
@@ -128,6 +133,58 @@ describe("CliTypeSelector", () => {
     // Only the Reasoning "Default" remains; the machine-default model is hidden.
     expect(screen.getAllByRole("button", { name: /^Default$/ })).toHaveLength(1);
     expect(screen.getByRole("button", { name: /^GPT-6 Sol$/ })).toBeDefined();
+  });
+
+  test("keeps the login notice inside the runtime's submenu, one line with a copy action (OS-2654)", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(
+      <CliTypeSelector
+        value="codex"
+        cliModel="default"
+        onChange={vi.fn()}
+        availableClis={[
+          { type: "claude-code", version: "2.1.52", provider: "anthropic", login: "signed-out" },
+          { type: "codex", version: "0.156.1" },
+        ]}
+      />
+    );
+
+    // The list row stays one line: no caption, so it matches the other rows' height.
+    expect(screen.getByRole("button", { name: /^Claude Code$/ })).toBeDefined();
+    // The submenu header: the state in the warning token, then the command.
+    const notice = screen.getByText("Not logged in");
+    expect(notice.className).toContain("text-warning");
+    const header = notice.closest("[id]");
+    expect(header?.textContent).toBe("Not logged in · claude auth login");
+    // Keyboard entry into the submenu reads the header.
+    expect(document.querySelector(`[aria-describedby~="${header?.id}"]`)).not.toBeNull();
+    // The worker reports a new login on its own: no reload command anywhere.
+    expect(screen.queryByText(/convoy service reload/)).toBeNull();
+    expect(screen.queryByText("codex login --device-auth")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Copy claude auth login" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("claude auth login"));
+    // Sending stays allowed: the runtime is still selectable.
+    expect(screen.getByRole("button", { name: /^Claude Code$/ }).hasAttribute("disabled")).toBe(false);
+    // The closed trigger is unmarked: Codex is selected.
+    expect(screen.getByTitle(/^Codex|^GPT|^Default/).textContent).not.toContain("Not logged in");
+  });
+
+  test("marks the closed trigger when the selected runtime is logged out (OS-2654)", () => {
+    render(
+      <CliTypeSelector
+        value="claude-code"
+        cliModel="default"
+        onChange={vi.fn()}
+        availableClis={[{ type: "claude-code", version: "2.1.52", login: "signed-out" }]}
+      />
+    );
+
+    const trigger = screen.getByTitle(/· Not logged in$/);
+    // Read after the runtime, and drawn as a warning dot on its icon.
+    expect(trigger.textContent).toMatch(/Claude Code.* \(not logged in\)/);
+    // A ring cuts the dot out of the runtime's own logo.
+    expect(trigger.querySelector(".bg-warning")?.className).toContain("ring-background");
   });
 
   test("notes the missing hosted web search on Bedrock Runtime (OS-2105)", () => {

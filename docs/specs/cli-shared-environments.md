@@ -142,7 +142,14 @@ way (CLI 0.158.0, OS-2474), so a service worker runs the agy that `project
 check` and `project login` resolved. The devcontainer template depends on this: its
 private `CODEX_HOME` keeps the Codex state database off the host mount. Other
 provider variables, such as the Bedrock token, do not pass; a project under the
-service gets them from [managed credentials](#credentials). Antigravity needs no
+service gets them from [managed credentials](#credentials). OS-2654 kept this
+rule for `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_MANTLE`, `AWS_*` and
+`ANTHROPIC_API_KEY`. A variable passed from `service start` would be frozen at
+start: an expiring token could not rotate, and one shell's choice would reach
+every project. A managed key is per registration and rotates with `keys
+rotate`. So a Claude Code that works in a terminal only through those variables
+reads as not logged in under the service; the fix is `keys use <name> --runtime
+claude-code --profile <profile>` or `claude auth login`. Antigravity needs no
 variable: agy 1.5.14 keeps its state under `HOME/.gemini` and ignores
 `GEMINI_HOME` and `ANTIGRAVITY_GEMINI_DIR`, verified by opening ACP sessions
 with each set (OS-2474). So `GEMINI_HOME` is not passed, and the model
@@ -208,8 +215,45 @@ started by the service runs the same status commands before its `connecting`
 event and lists installed and logged-out runtimes in it, so the service shows
 a "not logged in" warning: "Codex is not logged in on this account. Run `codex
 login --device-auth` once for all projects." The check's fix names the same
-command, and the TUI summarizes either wording as "Needs sign-in". A foreground
-`connect` skips the status commands. The check creates no files; a missing
+command, and the TUI summarizes either wording as "Needs sign-in".
+
+The worker also registers those runtimes with `login: "signed-out"` on their
+`availableClis` entry (CLI 0.192.0, OS-2654), so the web shows the fact where
+the user picks a runtime. The backend keeps the field only on Claude Code and
+Codex, the runtimes with a status command, and only the value `signed-out`; an
+absent field means signed in or unknown. In the profile hover card, the
+runtime row stays one line: a warning icon and "Not logged in" in the warning
+color, then the version, in the provider's place. In the composer's runtime
+picker, the list rows carry no login state, so every row keeps its height. The
+runtime's submenu opens with one line: the warning icon, "Not logged in ·
+`claude auth login`" and a copy icon. The line is a menu item that copies the
+command and keeps the menu open, and it describes the submenu for screen
+readers. Codex names `codex login --device-auth`.
+While it is the selected runtime, the closed trigger carries a ringed warning
+dot on the runtime icon, "Not logged in" in its title and "(not logged in)" in
+its accessible name. The runtime stays
+selectable and sending is allowed: the run's own failure banner covers what
+happens next. `list_cli_profiles` and `convoy profiles list` show the state too.
+
+The worker keeps the state current without a reload. It watches
+`$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) and
+`$CLAUDE_CONFIG_DIR/.credentials.json` (else `~/.claude/.credentials.json`)
+and reruns the status commands 250 ms after one changes. It also reruns them
+every 30 s while a runtime it reports is logged out, and every 5 minutes
+otherwise, which covers a missing folder and a macOS Keychain login. The
+pattern follows t3code's provider health checks. Only a runtime on its own
+login counts, as at registration. On a change it calls
+`cli/sessions:updateRuntimeLoginByKey` with the full logged-out list, which
+rewrites `login` on the session's and the profile's `availableClis` and writes
+nothing when the list is unchanged. The worker also keeps the list for its
+next registration. A backend without the mutation fails the call silently, and
+the state then updates at the next registration. Each worker probes on its
+own; one probe per service is the upgrade path for a machine with many projects.
+A foreground `connect` skips the status commands
+and never sets the field. An isolated worker knows its logged-out runtimes from
+the launcher but does not set it either, since its fix is `convoy project
+login`, not the hint above; that is a follow-up.
+The check creates no files; a missing
 service or lease folder reads as a free lease.
 
 `project shell <profile>` opens `$SHELL` (else `/bin/sh`) in the project folder

@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { runtimeLoginValidator } from "../shared/validators";
 
 export const claudeCodeModelValidator = v.union(
   v.literal("default"),
@@ -36,4 +37,5 @@ export const availableClaudeCliValidator = v.object({
   version: v.string(),
   provider: v.optional(claudeCodeProviderValidator),
   models: v.optional(v.array(claudeCodeAvailableModelValidator)),
+  login: v.optional(runtimeLoginValidator),
 });

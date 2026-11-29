@@ -24,7 +24,7 @@ import { CodexProviderKeySchema, type CodexProviderKey } from "../../lib/config/
 import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { authDescriptor, connectAuth, launchAuth, assertCredentialNames } from "../../lib/config/credentials/resolution.js";
 import type { ClaudeAuth, CodexAuth, CursorAuth, AntigravityAuth, OpencodeAuth } from "../../lib/config/credentials/validators.js";
-import { launchProject, sharedRuntimeStates } from "../project/launcher.js";
+import { launchProject, sharedRuntimeStates, watchSharedLogins } from "../project/launcher.js";
 import { environmentMode } from "../environment/resolution.js";
 import { acquireLock, leasePath, LockHeldError } from "../service/paths.js";
 import { guidance } from "../project/formatters.js";
@@ -425,7 +425,7 @@ function exportSelfOnPath(): void {
   if (!(process.env.PATH ?? "").split(path.delimiter).includes(selfBinDir)) process.env.PATH = `${selfBinDir}${path.delimiter}${process.env.PATH ?? ""}`;
 }
 
-async function connectAgents(config: RunConnectConfig, shared?: { runtimes: string[]; loggedOut: string[]; logins: Record<string, "signed-in" | "signed-out" | "unknown"> }): Promise<void> {
+async function connectAgents(config: RunConnectConfig, shared?: { runtimes: string[]; loggedOut: LoginRuntime[]; logins: Record<string, "signed-in" | "signed-out" | "unknown"> }): Promise<void> {
   const paths = config.paths ?? [process.cwd()];
   const concurrency = config.concurrency ?? DEFAULT_CONNECT_CONCURRENCY;
   // Defaults land here so every caller (connect, the bare `convoy` entry,
@@ -444,7 +444,8 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
   const native: Record<LoginRuntime, boolean> = {
     codex: !config.codexProvider && (!config.codexAuth || config.codexAuth.mode === "native"), "claude-code": !config.claudeAuth, cursor: !config.cursorAuth, antigravity: !config.antigravityAuth, opencode: !config.opencodeAuth,
   };
-  emitConnectEvent({ event: "status", status: "connecting", ...shared && { ...shared, loggedOut: shared.loggedOut.filter((runtime) => native[runtime as LoginRuntime]) },
+  const sharedLoggedOut = shared?.loggedOut.filter((runtime) => native[runtime]);
+  emitConnectEvent({ event: "status", status: "connecting", ...shared && { ...shared, loggedOut: sharedLoggedOut },
     ...(process.env.CONVOY_PROJECT_RUNTIMES !== undefined ? { runtimes: launcherList("CONVOY_PROJECT_RUNTIMES"),
       untrusted: launcherList("CONVOY_PROJECT_UNTRUSTED"), loggedOut: launcherList("CONVOY_PROJECT_LOGGED_OUT").filter((runtime) => native[runtime as LoginRuntime] === true),
       // The launcher reads the login file: a detected runtime without one is signed out. Spec: docs/specs/cli-sidecar-contract.md
@@ -494,6 +495,7 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
       opencodeAuth: config.opencodeAuth,
       claudeProviderToken: config.claudeProviderToken,
       codexProvider: config.codexProvider,
+      signedOutClis: sharedLoggedOut,
     });
 
     connectSpinner.succeed(`Connected to ${chalk.cyan(config.convexUrl)}`);
@@ -532,6 +534,10 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
     process.once("SIGTERM", shutdown);
     process.once("SIGHUP", shutdown);
 
+    // Clears or raises the web's login warning without a restart. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins
+    const stopLoginWatch = sharedLoggedOut
+      ? watchSharedLogins(sharedLoggedOut, (signedOut) => runner.reportSignedOut(signedOut), loginRuntimeSchema.options.filter((runtime) => native[runtime]))
+      : undefined;
     let shutdownCompletion: Promise<void> | undefined;
     const onAbort = () => { shutdownCompletion = shutdown(); };
     config.shutdownSignal?.addEventListener("abort", onAbort, { once: true });
@@ -540,6 +546,7 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
       else await runner.run();
       await shutdownCompletion;
     } finally {
+      stopLoginWatch?.();
       config.shutdownSignal?.removeEventListener("abort", onAbort);
       process.removeListener("SIGINT", shutdown);
       process.removeListener("SIGTERM", shutdown);

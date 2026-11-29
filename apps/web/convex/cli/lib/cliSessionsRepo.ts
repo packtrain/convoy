@@ -216,3 +216,8 @@ export async function deleteSession(
   }
   await ctx.db.delete("cliSessions", sessionId);
 }
+
+/** Replace a session's runtime snapshot, e.g. after a login change (OS-2654). */
+export async function setSessionAvailableClis(ctx: MutationCtx, sessionId: Id<"cliSessions">, availableClis: Doc<"cliSessions">["availableClis"]): Promise<void> {
+  await ctx.db.patch("cliSessions", sessionId, { availableClis });
+}

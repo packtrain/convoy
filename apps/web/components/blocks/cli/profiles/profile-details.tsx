@@ -1,7 +1,7 @@
 import { format, formatDistanceToNow } from "date-fns";
-import { Bot, CalendarDays, Clock3, FolderGit2, GitBranch, HardDrive, KeyRound, Monitor, SquareTerminal } from "lucide-react";
+import { AlertTriangle, Bot, CalendarDays, Clock3, FolderGit2, GitBranch, HardDrive, KeyRound, Monitor, SquareTerminal } from "lucide-react";
 import { folderRepos, isConfiguredPath, toRuntimeSummaries, type CliProfilePathEntry, type CliRuntimeSummary } from "@/convex/lib/contracts/validators";
-import { isCliType } from "@/lib/cli-runtime-ui/registry";
+import { CLI_SIGNED_OUT_LABEL, isCliSignedOut, isCliType } from "@/lib/cli-runtime-ui/registry";
 import { CLI_TYPE_MAP, type AvailableCliInfo } from "@/lib/threads/types";
 import { cn } from "@/lib/utils";
 
@@ -166,8 +166,9 @@ export function ProfileDetails({ profile, className }: { profile: ProfileDetails
             {profile.runtimes.map((runtime, index) => (
               <div key={`${runtime.type}-${runtime.version}-${index}`} className="flex min-w-0 items-baseline justify-between gap-3 text-xs">
                 <span className="truncate text-foreground">{getProfileRuntimeLabel(runtime.type)}</span>
+                {/* A logged-out runtime leads with its state, then the version (OS-2654). */}
                 <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                  {formatRuntimeDetail(runtime)}
+                  {isCliSignedOut(runtime) ? <><AlertTriangle aria-hidden className="mr-1 inline size-3 -translate-y-px text-warning" /><span className="text-warning">{CLI_SIGNED_OUT_LABEL}</span> · {runtime.version}</> : formatRuntimeDetail(runtime)}
                 </span>
               </div>
             ))}

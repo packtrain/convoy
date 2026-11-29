@@ -128,4 +128,28 @@ describe("ProfileHoverCard", () => {
     expect(screen.getByRole("list", { name: "Worktrees of new-app" }).textContent).toBe("feat/x");
     expect(screen.getByText("1 + 1 worktree")).toBeDefined();
   });
+
+  test("marks a logged-out runtime on its one row (OS-2654)", () => {
+    render(
+      <ProfileHoverCard
+        profile={{
+          name: "Mac",
+          hostname: "pavlo-mac.local",
+          profileKey: "pavlo-mac",
+          isOnline: true,
+          runtimes: [{ type: "claude-code", version: "2.1.52", provider: "anthropic", login: "signed-out" }, { type: "codex", version: "0.9.0" }],
+          paths: [],
+        }}
+      >
+        <span>Mac</span>
+      </ProfileHoverCard>
+    );
+    act(() => rootProps.current?.onOpenChange?.(true));
+    const state = screen.getByText("Not logged in");
+    // The state leads, then the version, in the provider's place; the picker's submenu carries the command.
+    expect(state.className).toContain("text-warning");
+    expect(state.parentElement?.textContent).toBe("Not logged in · 2.1.52");
+    expect(screen.queryByText(/claude auth login|convoy service reload/)).toBeNull();
+    expect(screen.getByText("0.9.0")).toBeDefined();
+  });
 });

@@ -1,12 +1,17 @@
 "use client";
 
-import { Fragment, useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { CheckIcon, ChevronDown, Info, Star } from "lucide-react";
+import { AlertTriangle, CheckIcon, ChevronDown, Copy, Info, Star } from "lucide-react";
+import { toast } from "sonner";
 import { DropdownSearchInput } from "@/components/custom/dropdown-search-input";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
 import {
+  getAvailableCli,
   getCliEffortOptions,
+  getCliLoginCommand,
+  CLI_SIGNED_OUT_LABEL,
+  isCliSignedOut,
   getCliModelOption,
   getCliModelOptions,
   getCliModelTooltip,
@@ -108,6 +113,7 @@ export function CliTypeSelector({
   triggerContent,
   triggerAriaLabel,
 }: CliTypeSelectorProps) {
+  const noticeIdBase = useId();
   const [open, setOpen] = useState(false);
   // Selections close the menu unless the host keeps it open as a settings surface.
   const closeOnSelect = () => {
@@ -150,6 +156,8 @@ export function CliTypeSelector({
   const scopeCliType = value ?? DEFAULT_FALLBACK_CLI_TYPE;
   const triggerLabel = getCliTriggerLabel(scopeCliType, cliModel, availableClis);
   const triggerProvider = getCliProviderNotice(scopeCliType, availableClis)?.label;
+  const triggerSignedOut = isCliSignedOut(getAvailableCli(availableClis, scopeCliType));
+  const triggerTitle = [triggerLabel, triggerProvider, triggerSignedOut ? CLI_SIGNED_OUT_LABEL : undefined].filter(Boolean).join(" · ");
   // Mirror the Codex app trigger ("5.5 High"): append the effort label when
   // a non-default reasoning effort is selected.
   const triggerEffortLabel =
@@ -207,6 +215,13 @@ export function CliTypeSelector({
     );
   };
 
+  // A runtime submenu is described by its notices, so keyboard entry reads them (OS-2654).
+  const runtimeNoticeIds = (slug: CliTypeSlug) => ({ login: `${noticeIdBase}-${slug}-login`, provider: `${noticeIdBase}-${slug}-provider` });
+  const runtimeNoticeDescription = (slug: CliTypeSlug) => [
+    getCliLoginCommand(getAvailableCli(availableClis, slug)) ? runtimeNoticeIds(slug).login : undefined,
+    getCliProviderNotice(slug, availableClis) ? runtimeNoticeIds(slug).provider : undefined,
+  ].filter(Boolean).join(" ") || undefined;
+
   const renderRuntimeOptions = (slug: CliTypeSlug, itemsDisabled: boolean) => {
     const modelOptions = getCliModelOptions(slug, availableClis);
     // Per-model efforts (OpenCode variants) only apply to the active
@@ -218,9 +233,27 @@ export function CliTypeSelector({
 
     // Hosted provider (OS-2105): name it, its limits, and a saved model it cannot run.
     const providerNotice = getCliProviderNotice(slug, availableClis);
+    const loginCommand = getCliLoginCommand(getAvailableCli(availableClis, slug));
+    const loginSection = loginCommand ? (
+      <>
+        <DropdownMenuItem
+          aria-label={`Copy ${loginCommand}`}
+          className="cursor-pointer gap-1.5 text-xs"
+          onSelect={(event) => event.preventDefault()}
+          onClick={() => void navigator.clipboard?.writeText(loginCommand).then(() => toast.success("Login command copied"), () => {})}
+        >
+          <AlertTriangle aria-hidden className="size-3.5 text-warning" />
+          <span id={runtimeNoticeIds(slug).login} className="whitespace-nowrap">
+            <span className="text-warning">{CLI_SIGNED_OUT_LABEL}</span> · <code className="font-mono text-foreground">{loginCommand}</code>
+          </span>
+          <Copy aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+      </>
+    ) : null;
     const providerSection = providerNotice ? (
       <>
-        <DropdownMenuLabel className="text-xs">
+        <DropdownMenuLabel id={runtimeNoticeIds(slug).provider} className="text-xs">
           <span className="block">{providerNotice.label}</span>
           <span className="block font-normal text-muted-foreground">{providerNotice.limits}</span>
           {value === slug && cliModel !== undefined && !modelOptions.some((option) => option.value === cliModel) ? (
@@ -440,6 +473,7 @@ export function CliTypeSelector({
       );
       return (
         <>
+          {loginSection}
           {providerSection}
           {lastUsedAbove}
           {searchInput}
@@ -501,6 +535,7 @@ export function CliTypeSelector({
 
     return (
       <>
+        {loginSection}
         {providerSection}
         {lastUsedAbove}
         {effortOptions.length > 0 ? (
@@ -659,16 +694,22 @@ export function CliTypeSelector({
           )}
           aria-disabled={disabled}
           aria-label={triggerAriaLabel}
-          title={triggerContent ? undefined : triggerProvider ? `${triggerLabel} · ${triggerProvider}` : triggerLabel}
+          title={triggerContent ? undefined : triggerTitle}
         >
           {triggerContent ?? (
             <>
-              {renderCliIcon(scopeCliType, "size-4")}
+              <span className="relative inline-flex shrink-0">
+                {renderCliIcon(scopeCliType, "size-4")}
+                {triggerSignedOut ? (
+                  <span aria-hidden className="absolute -right-1 -top-1 size-2 rounded-full bg-warning ring-2 ring-background" />
+                ) : null}
+              </span>
               {compact ? (
-                <span className="sr-only">{triggerLabel}</span>
+                <span className="sr-only">{triggerLabel}{triggerSignedOut ? " (not logged in)" : null}</span>
               ) : (
                 <span className="min-w-0 truncate">
                   {triggerLabel}
+                  {triggerSignedOut ? <span className="sr-only"> (not logged in)</span> : null}
                   {triggerEffortLabel ? (
                     <span className="ml-1 text-muted-foreground">
                       {triggerEffortLabel}
@@ -699,6 +740,7 @@ export function CliTypeSelector({
               });
               const isLocked = !isAllowedCliType(slug);
               const isDisabled = !isCliSelectable(slug) || isLocked || !isAdvertised(slug);
+              const signedOut = getCliLoginCommand(getAvailableCli(availableClis, slug)) !== undefined;
 
               if (modelOptions.length > 0 || effortOptions.length > 0) {
                 return (
@@ -716,7 +758,12 @@ export function CliTypeSelector({
                       </div>
                     </DropdownMenuSubTrigger>
                     <DropdownMenuPortal>
-                      <DropdownMenuSubContent className="max-h-[70vh] w-56 overflow-y-auto">
+                      <DropdownMenuSubContent
+                        aria-describedby={runtimeNoticeDescription(slug)}
+                        collisionPadding={8}
+                        // The login line sets its own width (OS-2654).
+                        className={cn("max-h-[70vh] overflow-y-auto", signedOut ? "w-max min-w-56" : "w-56")}
+                      >
                         {renderRuntimeOptions(slug, disabled || isDisabled)}
                       </DropdownMenuSubContent>
                     </DropdownMenuPortal>

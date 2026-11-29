@@ -146,6 +146,11 @@ export async function patchProfileOnReconnect(
   await ctx.db.patch("cliProfiles", profile._id, buildProfileReconnectPatch({ ...input, now: Date.now() }));
 }
 
+/** Replace a profile's offline runtime snapshot, e.g. after a login change (OS-2654). */
+export async function setProfileLastKnownClis(ctx: MutationCtx, profileId: Id<"cliProfiles">, lastKnownClis: Doc<"cliProfiles">["lastKnownClis"]): Promise<void> {
+  await ctx.db.patch("cliProfiles", profileId, { lastKnownClis });
+}
+
 /** Set a profile's display name. */
 export async function setProfileName(ctx: MutationCtx, profileId: Id<"cliProfiles">, name: string): Promise<void> {
   await ctx.db.patch("cliProfiles", profileId, { name });

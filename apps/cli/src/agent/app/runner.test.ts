@@ -183,6 +183,43 @@ describe("agent-runner shutdown lifecycle", () => {
     }
   });
 
+  it("registers a runtime the shared service found logged out (OS-2654)", async () => {
+    detectAvailableClisMock.mockResolvedValueOnce([{ type: "claude-code", version: "2.1.52" }, { type: "codex", version: "0.150.0" }]);
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "api_test_123", projectId: "project_123",
+      paths: ["/tmp/repo"], signedOutClis: ["claude-code"] });
+    try {
+      const runPromise = runner.run();
+      await vi.waitFor(() => expect(createMessageHandlerMock).toHaveBeenCalled());
+      const registerCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/agent/register"));
+      const body = JSON.parse(String((registerCall?.[1] as { body: string }).body));
+      expect(body.availableClis).toEqual([{ type: "claude-code", version: "2.1.52", login: "signed-out" }, { type: "codex", version: "0.150.0" }]);
+      await runner.stop();
+      await runPromise;
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("reports a login change once, without reconnecting (OS-2654)", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "api_test_123", projectId: "project_123",
+      paths: ["/tmp/repo"], signedOutClis: ["claude-code"] });
+    const loginCalls = () => mutationMock.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/sessions:updateRuntimeLoginByKey").map(([, args]) => args);
+    try {
+      const runPromise = runner.run();
+      await vi.waitFor(() => expect(createMessageHandlerMock).toHaveBeenCalled());
+      runner.reportSignedOut(["claude-code"]);
+      runner.reportSignedOut([]);
+      runner.reportSignedOut([]);
+      expect(loginCalls()).toEqual([{ sessionId: "session_123", signedOut: [] }]);
+      await runner.stop();
+      await runPromise;
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
   it("gates the codex app-server transport on codex >= 0.142", () => {
     expect(supportsCodexAppServer([{ type: "codex", version: "0.142.3" }])).toBe(true);
     expect(supportsCodexAppServer([{ type: "codex", version: "0.150.0" }])).toBe(true);
