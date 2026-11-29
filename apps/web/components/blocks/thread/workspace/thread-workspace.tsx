@@ -1630,7 +1630,7 @@ function ThreadWorkspaceBody({
         : undefined,
   });
 
-  // Branch from here → In a new tab (OS-2224): adopt the group the fork landed in, as "+" does.
+  // Fork from here → In a new tab (OS-2224): adopt the group the fork landed in, as "+" does.
   // Read through a ref: both handlers change with the query string, which must not rerender the transcript.
   const branchedIntoTabRef = useRef({ onAdoptCreatedGroupScope, navigateToThreadTab });
   branchedIntoTabRef.current = { onAdoptCreatedGroupScope, navigateToThreadTab };

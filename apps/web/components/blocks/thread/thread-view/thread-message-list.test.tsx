@@ -750,7 +750,7 @@ describe("ThreadMessageList assistant model details", () => {
 describe("ThreadMessageList branch action (OS-1397)", () => {
   test("a sent user message shows no branch icon, even on a forkable run", () => {
     renderList({ onBranchFromHere: vi.fn() });
-    expect(screen.queryByLabelText("Branch from here")).toBeNull();
+    expect(screen.queryByLabelText("Fork from here")).toBeNull();
   });
 
 describe("transcript divider", () => {

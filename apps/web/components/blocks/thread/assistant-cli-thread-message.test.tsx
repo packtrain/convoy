@@ -842,7 +842,7 @@ describe("AssistantCliMessage", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Branch from here" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fork from here" }));
     expect(onBranchFromHere).toHaveBeenCalledWith("msg_assistant_1");
   });
 
@@ -856,7 +856,7 @@ describe("AssistantCliMessage", () => {
         onBranchFromHere={vi.fn()}
       />
     );
-    expect(screen.queryByRole("button", { name: "Branch from here" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Fork from here" })).toBeNull();
   });
 
   test("branch from here hands the message id to the host for a completed Claude reply", () => {
@@ -873,10 +873,10 @@ describe("AssistantCliMessage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
-    const item = screen.getByRole("menuitem", { name: "Branch from here" });
+    const item = screen.getByRole("menuitem", { name: "Fork from here" });
     expect(item.getAttribute("data-disabled")).toBeNull();
     fireEvent.click(item);
-    fireEvent.click(submenuItem("Branch from here", "In a new thread"));
+    fireEvent.click(submenuItem("Fork from here", "In a new thread"));
     expect(onBranchFromHere).toHaveBeenCalledWith("msg_assistant_1");
   });
 
@@ -896,8 +896,8 @@ describe("AssistantCliMessage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Branch from here" }));
-    fireEvent.click(submenuItem("Branch from here", "In a new tab"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Fork from here" }));
+    fireEvent.click(submenuItem("Fork from here", "In a new tab"));
     expect(onBranchIntoTab).toHaveBeenCalledWith("msg_assistant_1");
     expect(onBranchFromHere).not.toHaveBeenCalled();
   });
@@ -915,8 +915,8 @@ describe("AssistantCliMessage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
-    expect(submenuItem("Branch from here", "In a new thread").getAttribute("data-disabled")).toBeNull();
-    expect(submenuItem("Branch from here", "In a new tab").getAttribute("data-disabled")).not.toBeNull();
+    expect(submenuItem("Fork from here", "In a new thread").getAttribute("data-disabled")).toBeNull();
+    expect(submenuItem("Fork from here", "In a new tab").getAttribute("data-disabled")).not.toBeNull();
   });
 
   test("handoff in a new thread hands a Codex reply without a continuation to the host", () => {
@@ -1005,7 +1005,7 @@ describe("AssistantCliMessage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
     expect(
-      screen.getByRole("menuitem", { name: "Branch from here" }).getAttribute("data-disabled")
+      screen.getByRole("menuitem", { name: "Fork from here" }).getAttribute("data-disabled")
     ).not.toBeNull();
   });
 
@@ -1023,7 +1023,7 @@ describe("AssistantCliMessage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
-    expect(screen.getByRole("menuitem", { name: "Branch from here" }).getAttribute("data-disabled")).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Fork from here" }).getAttribute("data-disabled")).toBeNull();
   });
 
   test("enables branch from here for a stopped reply that recorded a session", () => {
@@ -1040,10 +1040,10 @@ describe("AssistantCliMessage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
-    const item = screen.getByRole("menuitem", { name: "Branch from here" });
+    const item = screen.getByRole("menuitem", { name: "Fork from here" });
     expect(item.getAttribute("data-disabled")).toBeNull();
     fireEvent.click(item);
-    fireEvent.click(submenuItem("Branch from here", "In a new thread"));
+    fireEvent.click(submenuItem("Fork from here", "In a new thread"));
     expect(onBranchFromHere).toHaveBeenCalledWith("msg_assistant_1");
   });
 

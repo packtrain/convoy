@@ -4,7 +4,7 @@
 the conversation so far as an attached Markdown file. The user can pick a
 different CLI, profile, path or model before sending. The new thread starts a
 fresh agent session that reads the file, so a handoff works between runtimes
-(Codex to Claude Code and back), unlike `Branch from here`, which resumes the
+(Codex to Claude Code and back), unlike `Fork from here`, which resumes the
 same session (`cli-thread-fork.md`).
 
 Related specs: `cli-thread-assistant-message-actions.md` (the menu),
@@ -13,7 +13,7 @@ Related specs: `cli-thread-assistant-message-actions.md` (the menu),
 
 ## Menu entry
 
-- `Handoff from here` sits right after `Branch from here` in the assistant message
+- `Handoff from here` sits right after `Fork from here` in the assistant message
   menu. It is a submenu with `In a new thread` and `In a new tab`.
 - It is enabled when the reply is finished (`completed` or `failed`, not
   `pending`, `claimed` or `streaming`) and the viewer owns the thread. The

@@ -20,7 +20,7 @@ This document defines the footer actions rendered under assistant messages in th
 
 ## Branch Icon
 
-- A forkable reply shows a `Branch from here` icon button after `Copy response`.
+- A forkable reply shows a `Fork from here` icon button after `Copy response`.
   It does what the menu's `In a new thread` does, under the same gate (Branch
   Behavior), and is hidden when that gate is closed.
 
@@ -35,7 +35,7 @@ This document defines the footer actions rendered under assistant messages in th
 - The menu renders these entries in order:
   - `Raw data`
   - `Continue locally from here`
-  - `Branch from here`, a submenu: `In a new thread`, `In a new tab`
+  - `Fork from here`, a submenu: `In a new thread`, `In a new tab`
   - `Handoff from here`, a submenu: `In a new thread` and `In a new tab` (`cli-thread-handoff.md`)
 - Each item includes a leading icon.
 - Menu items remain single-line; labels must not wrap in the dropdown.

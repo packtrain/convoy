@@ -269,7 +269,7 @@ strip retains the source and draft tabs while a newly formed group loads.
   flips — the prompt (or first attachment name) titles the child and the task
   name is only the fallback for a task-only send. An explicit `title` still
   wins everywhere.
-- **Branch from here → In a new tab** forks a run into a new Group child of the
+- **Fork from here → In a new tab** forks a run into a new Group child of the
   viewed thread's container, forming the group if needed. The workspace adopts
   the container `fork` returns, like an added thread (`cli-thread-fork.md`).
 - **Group size is capped** (`MAX_GROUP_CHILDREN = 100`): every child-creating

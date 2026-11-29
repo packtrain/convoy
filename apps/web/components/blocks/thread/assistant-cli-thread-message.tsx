@@ -63,7 +63,7 @@ export interface AssistantCliMessageProps {
   cliEffort?: string;
   timestamp?: number;
   continuationId?: string;
-  /** Codex turn id; gates Branch from here (OS-2073). */
+  /** Codex turn id; gates Fork from here (OS-2073). */
   turnId?: string;
   diffSummary?: CliRunDiffSummaryPreview;
   /** Opens the run-file viewer in the thread sidebar (OS-1143). */
@@ -473,8 +473,8 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
             type="button"
             variant="ghost"
             size="icon-xs"
-            aria-label="Branch from here"
-            title="Branch from here"
+            aria-label="Fork from here"
+            title="Fork from here"
             className="cursor-pointer text-muted-foreground hover:bg-transparent hover:text-foreground"
             onClick={() => onBranchFromHere?.(messageId as Id<"cliMessages">)}
           >
@@ -514,7 +514,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
             <DropdownMenuSub>
               <DropdownMenuSubTrigger className="whitespace-nowrap" disabled={!canBranch}>
                 <GitBranch className="size-4" />
-                Branch from here
+                Fork from here
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 <DropdownMenuItem

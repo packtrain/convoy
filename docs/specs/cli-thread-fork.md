@@ -1,6 +1,6 @@
 # CLI Thread Fork Specification
 
-Branching a conversation mid-thread (OS-1397): `Branch from here` on a run
+Branching a conversation mid-thread (OS-1397): `Fork from here` on a run
 creates a new thread that owns a copy of that one run and continues from the
 same agent session. The parent is never modified.
 
@@ -268,7 +268,7 @@ at that run, so the new thread is a sibling of the current one.
 
 ### Entry points
 
-- Assistant reply overflow menu: `Branch from here` → `In a new thread` or
+- Assistant reply overflow menu: `Fork from here` → `In a new thread` or
   `In a new tab` (`cli-thread-assistant-message-actions.md`).
 - Assistant reply footer: a branch icon next to `Copy response`, which
   branches into a new thread. It sits under the reply, not the user message,

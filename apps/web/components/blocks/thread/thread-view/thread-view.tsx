@@ -566,7 +566,7 @@ export function ThreadView({
     [removeQueuedMessage, restoreMessageToComposer]
   );
 
-  // Branch from here (OS-1397): fork at the reply's run, then open the fork.
+  // Fork from here (OS-1397): fork at the reply's run, then open the fork.
   const forkThread = useMutation(api.cli.threads.core.fork);
   const navigation = useNavigation();
   // Read through a ref so the handler stays stable for the memoized transcript.
