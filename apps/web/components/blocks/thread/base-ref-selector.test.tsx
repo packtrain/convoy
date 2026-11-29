@@ -37,30 +37,30 @@ describe("WorkspaceSelectors", () => {
     );
     render(<WorkspaceSelectors {...BASE_PROPS} value={undefined} />);
 
-    expect(screen.getByTitle("Environment: Work locally")).toBeDefined();
-    expect(screen.getByTitle("Environment: Work locally").querySelector("span")?.className).toContain("@2xl/composer-bar:inline");
+    expect(screen.getByTitle("Worktree: Work locally")).toBeDefined();
+    expect(screen.getByTitle("Worktree: Work locally").querySelector("span")?.className).toContain("@2xl/composer-bar:inline");
     expect(screen.getByTitle("Branch checked out locally: main")).toBeDefined();
   });
 
   test("existing-worktree selection shows the worktree environment and its branch", () => {
     render(<WorkspaceSelectors {...BASE_PROPS} value={{ type: "worktree", pathId: "wt_1" }} />);
 
-    expect(screen.getByTitle("Environment: Worktree")).toBeDefined();
+    expect(screen.getByTitle("Worktree: Worktree")).toBeDefined();
     expect(screen.getByTitle("Worktree branch: feat/x")).toBeDefined();
   });
 
   test("worktree environment uses a folder icon so the branch icon stays unique when labels hide", () => {
     render(<WorkspaceSelectors {...BASE_PROPS} value={{ type: "worktree", pathId: "wt_1" }} />);
 
-    expect(screen.getByTitle("Environment: Worktree").querySelector(".lucide-folder-git-2")).not.toBeNull();
-    expect(screen.getByTitle("Environment: Worktree").querySelector(".lucide-git-branch")).toBeNull();
+    expect(screen.getByTitle("Worktree: Worktree").querySelector(".lucide-folder-git-2")).not.toBeNull();
+    expect(screen.getByTitle("Worktree: Worktree").querySelector(".lucide-git-branch")).toBeNull();
     expect(screen.getByTitle("Worktree branch: feat/x").querySelector(".lucide-git-branch")).not.toBeNull();
   });
 
   test("new-worktree selection exposes an editable base-branch trigger", () => {
     render(<WorkspaceSelectors {...BASE_PROPS} value={{ type: "branch", baseRef: undefined, startFromOrigin: false }} />);
 
-    expect(screen.getByTitle("Environment: New worktree")).toBeDefined();
+    expect(screen.getByTitle("Worktree: New worktree")).toBeDefined();
     expect(screen.getByTitle("Base branch: Default branch")).toBeDefined();
   });
 

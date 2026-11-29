@@ -118,6 +118,11 @@ function readLiveBackgroundTaskIds(message: SDKMessage): Set<string> | null {
   return live;
 }
 
+/** Replaces Claude's own "Please run /login", which users type into the thread composer. */
+const CLAUDE_LOGIN_HINT = "Claude Code is not logged in on this machine. In a terminal there, not in this chat, run claude auth login " +
+  "(isolated project: convoy project login <profile> --runtime claude-code), then retry. " +
+  "The Convoy service ignores shell variables such as a Bedrock or API key: put them under env in ~/.claude/settings.json, or add a managed key to the profile.";
+
 /** What the CLI stamps on an assistant message it synthesized itself. */
 const SYNTHETIC_ASSISTANT_MODEL = "<synthetic>";
 
@@ -644,9 +649,11 @@ function claudeResultOutcome(record: Record<string, unknown>): {
   const failed = !!structuredError || record.is_error === true ||
     (typeof record.subtype === "string" && record.subtype !== "success");
   const resultText = typeof record.result === "string" && record.result.trim() ? record.result : undefined;
+  const cause = errors.length ? errors.join("; ") : resultText;
   return {
     status: failed ? "failed" : "completed",
-    errorText: structuredError ?? (errors.length ? errors.join("; ") : resultText),
+    // The terminal reason alone hides what the API said (e.g. 401, connection error).
+    errorText: structuredError && cause ? `${structuredError} ${cause}` : structuredError ?? cause,
   };
 }
 
@@ -1181,6 +1188,7 @@ export function createClaudeCodeRunner(
         let reportedSlashCommands = false;
         // The CLI's own error text for a run that never reached the API.
         let syntheticAssistantText: string | undefined;
+        let authenticationFailed = false;
         // Background agents run in-process, so ending the turn kills them (OS-1661).
         const spawnedBackgroundTaskIds = new Set<string>();
         const spawnedShellIds = new Set<string>();
@@ -1289,6 +1297,7 @@ export function createClaudeCodeRunner(
           resultSummary = summarizeResultMessage(message) ?? resultSummary;
           syntheticAssistantText =
             readSyntheticAssistantText(message) ?? syntheticAssistantText;
+          authenticationFailed ||= message.type === "assistant" && message.error === "authentication_failed";
 
           if (!isSilentThinkingFrame(record)) {
             yield {
@@ -1351,7 +1360,7 @@ export function createClaudeCodeRunner(
           throw new RunnerExecutionError(
             formatRunFailure({
               reason: `result_${resultSummary.subtype}`,
-              detail: resultSummary.errorText ?? syntheticAssistantText,
+              detail: authenticationFailed ? CLAUDE_LOGIN_HINT : resultSummary.errorText ?? syntheticAssistantText,
               stderrTail,
             }),
             { continuationId }

@@ -46,6 +46,8 @@ import {
   cliLoginRequestStatusValidator,
   apiKeyKindValidator,
   environmentModeValidator,
+  setupRequestStatusValidator,
+  setupSourceValidator,
   threadSortByValidator,
   sectionHeaderStyleValidator,
   sectionColorStyleValidator,
@@ -868,6 +870,22 @@ export default defineSchema({
   })
     .index("by_environmentId", ["environmentId"])
     .index("by_lastHeartbeatAt", ["lastHeartbeatAt"]),
+
+  // A project's first-use setup on an environment, only while pending or failed; the registered
+  // profile is the result (docs/specs/cli-user-environments.md#first-use-in-a-project).
+  setupRequests: defineTable({
+    environmentId: v.id("environments"),
+    userId: v.id("users"),
+    projectId: v.id("projects"),
+    profileKey: v.string(),
+    folder: v.string(),
+    source: setupSourceValidator,
+    status: setupRequestStatusValidator,
+    error: v.optional(v.string()),
+  })
+    .index("by_environmentId_and_status", ["environmentId", "status"])
+    .index("by_environmentId_and_projectId", ["environmentId", "projectId"])
+    .index("by_userId_and_projectId", ["userId", "projectId"]),
 
   // CLI Profiles (persistent connection identity - one per user per project per profileKey)
   cliProfiles: defineTable({

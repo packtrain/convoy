@@ -4,17 +4,19 @@ import { useState } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
-import { HardDrive, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, HardDrive, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { EmptyState } from "@/components/custom/empty-state";
 import { cn } from "@/lib/utils";
 import { AddEnvironmentDialog, DeleteEnvironmentDialog, RenameEnvironmentDialog } from "./environment-dialogs";
 
 type Environment = FunctionReturnType<typeof api.cli.environments.listMine>[number];
+type EnvironmentProject = FunctionReturnType<typeof api.cli.setupRequests.listProjects>[number];
 
 function presence({ isOnline, lastSeenAt }: Environment) {
   if (isOnline) return { online: true, label: "Online" };
@@ -22,36 +24,106 @@ function presence({ isOnline, lastSeenAt }: Environment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
+const MODE_MEANING: Record<Environment["mode"], string> = {
+  shared: "Projects run as this machine's account, with its logins and files.",
+  isolated: "Each project runs as its own sandboxed account.",
+};
+
+/** Problems first, so a failure stays in view. */
+const STATE_ORDER: Record<EnvironmentProject["state"], number> = { failed: 0, pending: 1, ready: 2, none: 3 };
+
+function projectState(project: EnvironmentProject, environment: Environment): { text: string; failed?: boolean; folder?: boolean } {
+  if (project.state === "ready") return project.folder ? { text: project.folder, folder: true } : { text: "Ready" };
+  if (project.state === "failed") return { text: project.error ?? "Setup failed", failed: true };
+  if (project.state === "pending") return { text: environment.isOnline ? "Setting up…" : `Waiting for ${environment.name}` };
+  return { text: "Not set up" };
+}
+
+/** Read only while the row is open. */
+function EnvironmentProjects({ environment }: { environment: Environment }) {
+  const projects = useQuery(api.cli.setupRequests.listProjects, { environmentId: environment._id });
+  const listed = projects?.filter((project) => project.state !== "none").sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]);
+  return (
+    <div className="border-t border-border px-3 py-2.5 text-xs">
+      {listed === undefined ? (
+        <div className="space-y-1.5" aria-label="Loading projects">
+          {[0, 1].map((value) => <Skeleton key={value} className="h-4 w-full" />)}
+        </div>
+      ) : listed.length === 0 ? (
+        <p className="text-muted-foreground">
+          {projects?.length
+            ? `No projects set up yet. Pick ${environment.name} in a project's working-directory menu to set one up.`
+            : "No projects where you can run threads."}
+        </p>
+      ) : (
+        <ul className="space-y-1.5">
+          {listed.map((project) => {
+            const state = projectState(project, environment);
+            // Project, then organization, wrapping onto their own lines when narrow; the state goes under them.
+            return (
+              <li key={project.projectId} className="min-w-0">
+                <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                  <span className="min-w-0 break-words text-foreground">{project.name}</span>
+                  <span className="min-w-0 break-words text-muted-foreground">{project.organizationName}</span>
+                </span>
+                <span
+                  className={cn("block min-w-0", state.failed ? "break-words text-destructive" : "text-muted-foreground", state.folder && "truncate font-mono text-[11px]")}
+                  title={state.folder ? state.text : undefined}
+                >
+                  {state.text}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function EnvironmentRow({ environment, onRename, onDelete }: { environment: Environment; onRename: () => void; onDelete: () => void }) {
   const { online, label } = presence(environment);
+  const [open, setOpen] = useState(false);
   const projects = environment.projectCount === 1 ? "1 project set up" : `${environment.projectCount} projects set up`;
   return (
-    <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5">
-      <div className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn("size-2 shrink-0 rounded-full", online ? "bg-green-500" : "bg-muted-foreground/40")}
-            aria-label={online ? "Online" : "Offline"}
-          />
-          <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
-          <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal capitalize">{environment.mode}</Badge>
-        </span>
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-          {environment.hostname ?? "Unknown machine"} · {label} · {projects}
-        </span>
-      </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`}>
-            <MoreHorizontal />
+    <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg border border-border bg-background">
+      <div className="flex min-w-0 items-center gap-3 px-3 py-2.5">
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`${open ? "Hide" : "Show"} projects for ${environment.name}`}>
+            <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-36">
-          <DropdownMenuItem onSelect={onRename}><Pencil className="size-3.5" />Rename</DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={onDelete}><Trash2 className="size-3.5" />Delete</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+        </CollapsibleTrigger>
+        <div className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-2">
+            <span
+              className={cn("size-2 shrink-0 rounded-full", online ? "bg-green-500" : "bg-muted-foreground/40")}
+              aria-label={online ? "Online" : "Offline"}
+            />
+            <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
+            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal capitalize" title={MODE_MEANING[environment.mode]}>{environment.mode}</Badge>
+          </span>
+          <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+            {environment.hostname && environment.hostname !== environment.name && `${environment.hostname} · `}
+            {label} · {projects}
+            {environment.failedCount > 0 && <> · <span className="text-destructive">{environment.failedCount} failed</span></>}
+          </span>
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`}>
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-36">
+            <DropdownMenuItem onSelect={onRename}><Pencil className="size-3.5" />Rename</DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={onDelete}><Trash2 className="size-3.5" />Delete</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <CollapsibleContent>
+        {open && <EnvironmentProjects environment={environment} />}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -61,6 +133,7 @@ function EnvironmentsLoading() {
     <div className="space-y-2" aria-label="Loading environments">
       {[0, 1].map((value) => (
         <div key={value} className="flex items-center gap-3 rounded-lg border border-border px-3 py-2.5">
+          <Skeleton className="size-7 rounded-md" />
           <div className="flex-1 space-y-1.5">
             <Skeleton className="h-4 w-40" />
             <Skeleton className="h-3 w-64" />

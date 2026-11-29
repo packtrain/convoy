@@ -2,14 +2,16 @@ import { v } from "convex/values";
 import { mutation, query, type MutationCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
-import { getAuthenticatedUser, isApiKeyValid } from "../lib/access/auth";
-import { API_KEY_USAGE_MIN_INTERVAL_MS, hashApiKey } from "../lib/access/apiKeys";
+import { getAuthenticatedUser } from "../lib/access/auth";
+import { API_KEY_USAGE_MIN_INTERVAL_MS } from "../lib/access/apiKeys";
 import { environmentModeValidator } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
-import { deleteApiKey, findApiKeyByHash, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
+import { deleteApiKey, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
+import { findValidAgentKey } from "./lib/permissions";
 import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON } from "./lib/constants";
 import { errors } from "./errors";
 import { deleteRuntimeCatalogsByProfile } from "./lib/cliRuntimeCatalogsRepo";
+import { deleteSetupRequest, listSetupRequestsByEnvironment, listSetupRequestsByStatus } from "./lib/setupRequestsRepo";
 import { softDeleteCliProfile } from "./lib/cliProfilesRepo";
 import { disconnectSession } from "./lib/disconnectSession";
 import {
@@ -39,6 +41,7 @@ export const listMine = query({
       isOnline: v.boolean(),
       lastSeenAt: v.optional(v.number()),
       projectCount: v.number(),
+      failedCount: v.number(),
       createdAt: v.number(),
     })
   ),
@@ -54,6 +57,7 @@ export const listMine = query({
         isOnline: environment.isOnline === true,
         lastSeenAt: environment.lastSeenAt,
         projectCount: new Set((await listActiveProfilesByEnvironment(ctx, environment._id)).map((p) => p.projectId)).size,
+        failedCount: (await listSetupRequestsByStatus(ctx, environment._id, "failed")).length,
         createdAt: environment.createdAt,
       }))
     );
@@ -96,7 +100,7 @@ export const removeByKey = mutation({
   args: { apiKey: v.string() },
   returns: v.union(v.object({ status: v.literal("ok") }), v.object({ status: v.literal("not_found") }), v.object({ status: v.literal("unauthorized") })),
   handler: async (ctx, args) => {
-    const key = await findValidKey(ctx, args.apiKey);
+    const key = await findValidAgentKey(ctx, args.apiKey);
     if (!key) return { status: "unauthorized" as const };
     const environment = await findEnvironmentByApiKeyId(ctx, key._id);
     if (!environment) return { status: "not_found" as const };
@@ -104,11 +108,6 @@ export const removeByKey = mutation({
     return { status: "ok" as const };
   },
 });
-
-async function findValidKey(ctx: MutationCtx, apiKey: string) {
-  const key = await findApiKeyByHash(ctx, await hashApiKey(apiKey));
-  return key && key.kind !== "mcp-oauth" && (await isApiKeyValid(ctx, key)) ? key : null;
-}
 
 /** Spec: docs/specs/cli-user-environments.md#deleting */
 async function deleteEnvironment(ctx: MutationCtx, environment: Doc<"environments">) {
@@ -119,6 +118,9 @@ async function deleteEnvironment(ctx: MutationCtx, environment: Doc<"environment
     await deleteRuntimeCatalogsByProfile(ctx, profile._id);
     await softDeleteCliProfile(ctx, profile._id, environment.userId);
     await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, { profileId: profile._id });
+  }
+  for (const request of await listSetupRequestsByEnvironment(ctx, environment._id)) {
+    await deleteSetupRequest(ctx, request._id);
   }
   await deleteApiKey(ctx, environment.apiKeyId);
   await ctx.scheduler.runAfter(0, internal.apiKeys.core.deleteWorkersOfSource, { sourceKeyId: environment.apiKeyId });
@@ -142,7 +144,7 @@ export const heartbeatByKey = mutation({
     v.object({ status: v.literal("unauthorized") })
   ),
   handler: async (ctx, args) => {
-    const key = await findValidKey(ctx, args.apiKey);
+    const key = await findValidAgentKey(ctx, args.apiKey);
     if (!key) return { status: "unauthorized" as const };
     ensure(args.instanceId.length).gt(0, errors.ENVIRONMENT_INSTANCE_ID_INVALID);
     ensure(args.instanceId.length).lte(MAX_INSTANCE_ID_LENGTH, errors.ENVIRONMENT_INSTANCE_ID_INVALID);

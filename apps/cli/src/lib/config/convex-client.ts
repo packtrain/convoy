@@ -144,12 +144,14 @@ export function createConvexClient(options: ConvexClientOptions) {
         apiKey: args.apiKey ?? options.apiKey,
       } as FunctionArgs<Query>;
 
+      // Without an error callback the Convex client rejects unhandled, which ends the process.
       const unsubscribe = client.onUpdate(
         query,
         argsWithApiKey,
         (value: FunctionReturnType<Query>) => {
           callbacks.onUpdate(value);
-        }
+        },
+        callbacks.onError ? (error: Error) => callbacks.onError!(scrubError(error) as Error) : undefined
       );
 
       return unsubscribe;

@@ -750,7 +750,8 @@ describe("ThreadComposer", () => {
       const label = screen.getByText("Work locally");
       expect(label.className).toContain("hidden");
       expect(label.className).toContain("@2xl/composer-bar:inline");
-      expect(screen.getByLabelText("Workspace: Work locally")).toBe(label.parentElement);
+      // Same name as the editable Worktree pill (UX OS-2298 round 1).
+      expect(screen.getByLabelText("Worktree: Work locally")).toBe(label.parentElement);
     });
 
     test("footer cannot widen the composer's host (OS-2144)", () => {

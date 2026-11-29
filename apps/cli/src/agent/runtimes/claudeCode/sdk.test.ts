@@ -707,6 +707,32 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     await expect(drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }))).rejects.toThrow(message);
   });
 
+  it("keeps the API error Claude reported next to the terminal reason (OS-2298)", async () => {
+    const { createQuery } = createQueryMock({ messages: [SESSION_MESSAGE,
+      makeSdkMessage({ type: "assistant", session_id: "session-123", message: {
+        model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "API Error: Connection error." }],
+      } }),
+      makeSdkMessage({ ...SUCCESS_RESULT, is_error: true, terminal_reason: "api_error", result: "API Error: Connection error." }),
+    ] });
+    const runner = createClaudeCodeRunner({ createQuery });
+    await expect(drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" })))
+      .rejects.toThrow("detail=Claude gave up after repeated API errors. API Error: Connection error.");
+  });
+
+  it("tells a logged-out user to log in on the machine, not to type /login in the thread (OS-2298)", async () => {
+    const { createQuery } = createQueryMock({ messages: [SESSION_MESSAGE,
+      makeSdkMessage({ type: "assistant", session_id: "session-123", error: "authentication_failed", message: {
+        model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "Not logged in · Please run /login" }],
+      } }),
+      makeSdkMessage({ ...SUCCESS_RESULT, is_error: true, terminal_reason: "api_error", result: "Not logged in · Please run /login" }),
+    ] });
+    const runner = createClaudeCodeRunner({ createQuery });
+    const failure = drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
+    await expect(failure).rejects.toThrow("not in this chat, run claude auth login");
+    await expect(failure).rejects.not.toThrow("/login");
+    await expect(failure).rejects.toThrow("or add a managed key to the profile.");
+  });
+
   it.each(["aborted_tools", "aborted_streaming"])("does not fail explicit provider interruption %s", async (terminal_reason) => {
     const { createQuery } = createQueryMock({ messages: [SESSION_MESSAGE, makeSdkMessage({
       type: "result", subtype: "error_during_execution", is_error: true, terminal_reason, errors: [],

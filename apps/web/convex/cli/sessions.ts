@@ -3,9 +3,10 @@ import { mutation, query, internalMutation, type QueryCtx } from "../_generated/
 import type { Doc, Id } from "../_generated/dataModel";
 import { requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
-import { getAuthenticatedUser, isApiKeyValid } from "../lib/access/auth";
-import { API_KEY_USAGE_MIN_INTERVAL_MS, hashApiKey } from "../lib/access/apiKeys";
-import { findApiKeyByHash, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
+import { getAuthenticatedUser } from "../lib/access/auth";
+import { API_KEY_USAGE_MIN_INTERVAL_MS } from "../lib/access/apiKeys";
+import { touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
+import { findValidAgentKey } from "./lib/permissions";
 import {
   apiKeyPrincipalScopeValidator,
   availableCliValidator,
@@ -39,6 +40,7 @@ import {
   updateSessionOnReconnect,
 } from "./lib/cliSessionsRepo";
 import { disconnectSession } from "./lib/disconnectSession";
+import { deleteSetupRequest, findSetupRequest } from "./lib/setupRequestsRepo";
 import { findEnvironmentByApiKeyId, sweepOfflineEnvironments } from "./lib/environmentsRepo";
 
 // Validator for path entries in the paths array (shared contract includes
@@ -146,6 +148,9 @@ export const register = internalMutation({
     // provider }` (OS-1721).
     // An environment key stamps its environment on the profile and session.
     const environmentId = (await findEnvironmentByApiKeyId(ctx, apiKeyId))?._id;
+    // The registered profile is a setup's result, so its request goes (cli-user-environments.md#first-use-in-a-project).
+    const setupRequest = environmentId ? await findSetupRequest(ctx, environmentId, projectId) : null;
+    if (setupRequest) await deleteSetupRequest(ctx, setupRequest._id);
 
     const advertised = args.availableClis ?? [];
     const { runtimes: availableClis, catalogs } = splitAdvertisedCatalogs(advertised);
@@ -265,9 +270,9 @@ export const heartbeatByKey = mutation({
   },
   returns: v.union(v.literal("ok"), v.literal("session_not_found"), v.literal("unauthorized")),
   handler: async (ctx, args) => {
-    const key = await findApiKeyByHash(ctx, await hashApiKey(args.apiKey));
     // MCP OAuth keys are audience-bound to the MCP endpoint, as in `withAgentAuth`.
-    if (!key || key.kind === "mcp-oauth" || !(await isApiKeyValid(ctx, key))) {
+    const key = await findValidAgentKey(ctx, args.apiKey);
+    if (!key) {
       return "unauthorized";
     }
 

@@ -9,6 +9,9 @@ import {
 } from "../../lib/access/permissions";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { ensure } from "../../lib/shared/ensure";
+import { isApiKeyValid } from "../../lib/access/auth";
+import { hashApiKey } from "../../lib/access/apiKeys";
+import { findApiKeyByHash } from "../../apiKeys/lib/apiKeysRepo";
 import { getActiveTaskById } from "../../tasks/lib/tasksRepo";
 import { getMessageById } from "./cliMessagesRepo";
 import { getCliProfileById } from "./cliProfilesRepo";
@@ -232,4 +235,10 @@ export async function requireAccessibleCliTask(
   );
 
   return task;
+}
+
+/** A live agent-bridge key (not an MCP OAuth token), or null. */
+export async function findValidAgentKey(ctx: QueryCtx | MutationCtx, apiKey: string): Promise<Doc<"apiKeys"> | null> {
+  const key = await findApiKeyByHash(ctx, await hashApiKey(apiKey));
+  return key && key.kind !== "mcp-oauth" && (await isApiKeyValid(ctx, key)) ? key : null;
 }

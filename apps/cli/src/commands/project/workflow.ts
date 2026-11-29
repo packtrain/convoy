@@ -296,10 +296,13 @@ async function probeBackend(url: string, apiKey: string): Promise<BackendProbe> 
 }
 
 function validateWorkspaceOverlap(config: ConfigFile, target: string, identity?: string) {
-  for (const entry of Object.values(config.profiles)) {
+  for (const [key, entry] of Object.entries(config.profiles)) {
     if (identity && registrationIdentity(entry) === identity) continue;
-    if (entry.paths.some((root) => overlaps(root, target) || overlaps(`${root}-worktrees`, target) || overlaps(root, `${target}-worktrees`))) {
-      throw new ProjectAddError("workspace-overlap", "Workspace overlaps an existing profile or its worktree directory.");
+    for (const root of entry.paths) {
+      // Name the profile and folder so the user can fix it (OS-2298).
+      const clash = overlaps(root, target) || overlaps(root, `${target}-worktrees`) ? `${root}, the folder of profile "${key}"`
+        : overlaps(`${root}-worktrees`, target) ? `${root}-worktrees, where profile "${key}" keeps its worktrees` : null;
+      if (clash) throw new ProjectAddError("workspace-overlap", `This folder overlaps ${clash}. Choose another folder, or remove that profile with convoy project remove ${key}.`);
     }
   }
 }

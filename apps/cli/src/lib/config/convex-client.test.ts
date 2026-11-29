@@ -23,6 +23,15 @@ const leaky = `[CONVEX M(workflows/core:create)] ArgumentValidationError: Object
 describe("createConvexClient", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("hands a subscription's onError to the Convex client, so a failing query never rejects unhandled", () => {
+    const client = createConvexClient({ url: "https://example.convex.cloud", apiKey: KEY });
+    const onError = vi.fn();
+    client.subscribe("q" as never, {} as never, { onUpdate: vi.fn(), onError });
+    const handler = clientMock.onUpdate.mock.calls[0][3] as (error: Error) => void;
+    handler(new Error(`missing ${KEY}`));
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "missing <redacted>" }));
+  });
+
   it("redacts the API key from a rejected query or mutation before it can be printed", async () => {
     const client = createConvexClient({ url: "https://example.convex.cloud", apiKey: KEY });
     clientMock.query.mockRejectedValueOnce(new Error(leaky));

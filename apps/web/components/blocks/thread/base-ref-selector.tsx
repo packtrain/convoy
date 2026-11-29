@@ -589,8 +589,8 @@ export function WorkspaceSelectors({
             size="sm"
             className={triggerClassName}
             aria-disabled={disabled}
-            aria-label={`Environment: ${environmentLabel}`}
-            title={`Environment: ${environmentLabel}`}
+            aria-label={`Worktree: ${environmentLabel}`}
+            title={`Worktree: ${environmentLabel}`}
           >
             <EnvironmentIcon className="size-3.5 shrink-0 opacity-70" />
             {/* Icon-only in a narrow composer bar; the title/aria-label carry the value. */}

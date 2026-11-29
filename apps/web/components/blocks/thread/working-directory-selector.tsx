@@ -22,12 +22,14 @@ import {
 } from "@/components/ai-elements/model-selector-dropdown";
 import { RenameProfileDialog } from "@/components/blocks/thread/rename-profile-dialog";
 import { DeleteProfileDialog } from "@/components/blocks/cli/profiles/delete-profile-dialog";
+import { RenameEnvironmentDialog } from "@/components/blocks/user/settings/environments";
 import { ProfileHoverCard } from "@/components/blocks/cli/profiles/profile-hover-card";
 import { toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AvailableCliInfo } from "@/lib/threads/types";
 import { RepoCount } from "@/components/blocks/cli/profiles/repo-count";
+import { NotSetUpGroup, useEnvironmentSetup } from "@/components/blocks/cli/environment-setup";
 
 export type WorkingDirectorySelectorProfile = {
   _id: Id<"cliProfiles">;
@@ -40,6 +42,9 @@ export type WorkingDirectorySelectorProfile = {
   sessionStartedAt?: number;
   appVersion?: string;
   availableClis?: AvailableCliInfo[];
+  environmentId?: Id<"environments">;
+  /** Heads the profile in the dropdown in place of its own name. */
+  environment?: { name: string; mode: "shared" | "isolated" };
   paths: Array<{
     id: string;
     path: string;
@@ -58,6 +63,13 @@ interface WorkingDirectorySelectorProps {
   onChange: (profileId: string, pathId: string) => void;
   disabled?: boolean;
   compact?: boolean;
+  /** Offers the caller's environments not yet set up here (cli-user-environments.md#first-use-in-a-project). */
+  projectId?: Id<"projects">;
+}
+
+/** An environment's profile reads as the environment everywhere in the selector. */
+function displayName(profile: WorkingDirectorySelectorProfile) {
+  return profile.environment?.name ?? profile.name;
 }
 
 function StatusDot({ isOnline }: { isOnline: boolean }) {
@@ -94,10 +106,12 @@ export function WorkingDirectorySelector({
   onChange,
   disabled = false,
   compact = false,
+  projectId,
 }: WorkingDirectorySelectorProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [profileToRename, setProfileToRename] = useState<WorkingDirectorySelectorProfile | null>(null);
+  const [environmentToRename, setEnvironmentToRename] = useState<{ _id: Id<"environments">; name: string } | null>(null);
   const [profileToDelete, setProfileToDelete] = useState<WorkingDirectorySelectorProfile | null>(null);
   const [optionsMenu, setOptionsMenu] = useState<OptionsMenuState | null>(null);
   const renameMenuItemRef = useRef<HTMLButtonElement | null>(null);
@@ -116,6 +130,17 @@ export function WorkingDirectorySelector({
     return () => document.removeEventListener("pointermove", handlePointerMove);
   }, [cardSuppressed]);
   const renameProfile = useMutation(api.cli.profiles.rename);
+  const setup = useEnvironmentSetup(disabled ? undefined : projectId);
+
+  // A setup submitted here selects its new working directory once the profile registers.
+  const setUpProfile = setup.awaiting ? profiles.find((profile) => profile.environmentId === setup.awaiting) : undefined;
+  const setUpPathId = setUpProfile?.paths.find(isConfiguredPath)?.id;
+  const { settle } = setup;
+  useEffect(() => {
+    if (disabled || !setUpProfile || !setUpPathId) return;
+    settle();
+    onChange(setUpProfile._id, setUpPathId);
+  }, [disabled, setUpProfile, setUpPathId, settle, onChange]);
 
   const currentProfile = profiles.find((p) => p._id === profileId);
   const currentPath = currentProfile?.paths.find((p) => p.id === pathId);
@@ -126,7 +151,7 @@ export function WorkingDirectorySelector({
   const currentFolder = currentRepo && currentProfile?.paths.find((p) => p.id === currentRepo.parentPathId);
   const currentPathLabel = currentPath && [currentFolder?.label, currentRepo !== currentPath ? currentRepo?.label : undefined, currentPath.label]
     .filter(Boolean).join(" / ");
-  const triggerTitle = currentProfile ? `${currentProfile.name}${currentPathLabel ? ` / ${currentPathLabel}` : ""}` : "Select working directory";
+  const triggerTitle = currentProfile ? `${displayName(currentProfile)}${currentPathLabel ? ` / ${currentPathLabel}` : ""}` : "Select working directory";
   // Inside a folder, a narrow bar shows the repo, not the profile name; the branch chip names a worktree.
   const narrowLabel = currentFolder ? currentRepo?.label : undefined;
 
@@ -144,7 +169,9 @@ export function WorkingDirectorySelector({
   const handleRenameRequest = (profile: WorkingDirectorySelectorProfile) => {
     if (disabled) return;
     setOptionsMenu(null);
-    setProfileToRename(profile);
+    // An environment's profile is named by the environment, so Rename renames the environment.
+    if (profile.environmentId && profile.environment) setEnvironmentToRename({ _id: profile.environmentId, name: profile.environment.name });
+    else setProfileToRename(profile);
   };
 
   const handleDeleteRequest = (profile: WorkingDirectorySelectorProfile) => {
@@ -253,7 +280,7 @@ export function WorkingDirectorySelector({
       >
         <StatusDot isOnline={currentProfile?.isOnline ?? false} />
         <span className="flex min-w-0">
-          <span className={cn("min-w-0 truncate", narrowLabel && "@max-lg/composer-bar:hidden")}>{currentProfile?.name ?? "Select working directory"}</span>
+          <span className={cn("min-w-0 truncate", narrowLabel && "@max-lg/composer-bar:hidden")}>{currentProfile ? displayName(currentProfile) : "Select working directory"}</span>
           {narrowLabel && (
             <span data-narrow-label className="hidden min-w-0 truncate @max-lg/composer-bar:inline">{narrowLabel}</span>
           )}
@@ -290,7 +317,7 @@ export function WorkingDirectorySelector({
         }}
       >
         {currentProfile ? (
-          <ProfileHoverCard profile={toProfileDetails(currentProfile)} disabled={open || cardSuppressed} triggerAsChild>
+          <ProfileHoverCard profile={toProfileDetails(currentProfile)} disabled={open || cardSuppressed || setup.dialogOpen} triggerAsChild>
             {selectorTrigger}
           </ProfileHoverCard>
         ) : (
@@ -302,8 +329,8 @@ export function WorkingDirectorySelector({
             !currentProfile || !currentPath
               ? undefined
               : currentFolder && currentRepo === currentPath
-                ? `${currentProfile.name} ${currentFolder.label} ${currentPath.label} ${currentPath.path}`
-                : `${currentProfile.name} ${currentPath.label} ${currentPath.path}`
+                ? `${displayName(currentProfile)} ${currentFolder.label} ${currentPath.label} ${currentPath.path}`
+                : `${displayName(currentProfile)} ${currentPath.label} ${currentPath.path}`
           }
           onFocusOutside={(event) => {
             if (isProfileOptionsTarget(event.target)) {
@@ -325,7 +352,9 @@ export function WorkingDirectorySelector({
           />
           <ModelSelectorDropdownList>
             <ModelSelectorDropdownEmpty>No working directories found.</ModelSelectorDropdownEmpty>
-            {profiles.map((profile) => (
+            {profiles.map((profile) => {
+              const { environment, isOnline } = profile;
+              return (
               <ModelSelectorDropdownGroup
                 key={profile._id}
                 className="overflow-visible"
@@ -336,9 +365,13 @@ export function WorkingDirectorySelector({
                       profile={toProfileDetails(profile)}
                       disabled={optionsMenu !== null}
                     >
-                      <StatusDot isOnline={profile.isOnline} />
-                      <span className="sr-only">{profile.isOnline ? "online" : "offline"}</span>
-                      <span>{profile.name}</span>
+                      <StatusDot isOnline={isOnline} />
+                      <span className="sr-only">{isOnline ? "online" : "offline"}</span>
+                      {/* An environment's profile is headed by the environment, so renaming it renames the heading. */}
+                      <span>{displayName(profile)}</span>
+                      {environment && (
+                        <span className="rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground">{environment.mode}</span>
+                      )}
                       {profile.profileKey && (
                         <span className="rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">{profile.profileKey}</span>
                       )}
@@ -347,7 +380,7 @@ export function WorkingDirectorySelector({
                       <button
                         type="button"
                         data-profile-options-trigger={profile._id}
-                        aria-label={`Profile options for ${profile.name}`}
+                        aria-label={`Profile options for ${displayName(profile)}`}
                         aria-haspopup="menu"
                         aria-expanded={optionsMenu?.profile._id === profile._id}
                         aria-controls={`profile-options-menu-${profile._id}`}
@@ -380,7 +413,8 @@ export function WorkingDirectorySelector({
                 {profile.paths.filter(isConfiguredPath).map((path) => (
                   <FolderRows
                     key={path.id}
-                    profileName={profile.name}
+                    profileName={displayName(profile)}
+                    keywords={environment ? [environment.mode] : undefined}
                     folder={path}
                     repos={folderRepos(profile.paths, path.id)}
                     selectedId={profile._id === profileId ? pathId : undefined}
@@ -389,7 +423,20 @@ export function WorkingDirectorySelector({
                   />
                 ))}
               </ModelSelectorDropdownGroup>
-            ))}
+              );
+            })}
+            <NotSetUpGroup
+              setup={setup}
+              onSetUp={(environment) => {
+                setOpen(false);
+                setSearch("");
+                // Focus comes back to the trigger; that must not pop its card over the composer.
+                setup.startSetup(environment, () => {
+                  setCardSuppressed(true);
+                  return triggerRef.current;
+                });
+              }}
+            />
           </ModelSelectorDropdownList>
         </ModelSelectorDropdownContent>
       </ModelSelectorDropdown>
@@ -452,6 +499,8 @@ export function WorkingDirectorySelector({
         profileKey={profileToRename?.profileKey}
         onRename={handleRename}
       />
+      <RenameEnvironmentDialog environment={environmentToRename} onClose={() => setEnvironmentToRename(null)} />
+      {setup.dialog}
       <DeleteProfileDialog
         profile={profileToDelete}
         onOpenChange={(nextOpen) => {
@@ -465,6 +514,7 @@ export function WorkingDirectorySelector({
 /** A configured path's row, then its repos indented under it. */
 function FolderRows({
   profileName,
+  keywords,
   folder,
   repos,
   selectedId,
@@ -472,6 +522,8 @@ function FolderRows({
   onPick,
 }: {
   profileName: string;
+  /** Searchable but not part of the value, which defaultHighlight matches. */
+  keywords?: string[];
   folder: CliProfilePathEntry;
   repos: CliProfilePathEntry[];
   selectedId: string | undefined;
@@ -482,6 +534,7 @@ function FolderRows({
     <>
       <ModelSelectorDropdownItem
         value={`${profileName} ${folder.label} ${folder.path}`}
+        keywords={keywords}
         onSelect={() => onPick(folder.id)}
         data-checked={folder.id === selectedId ? true : undefined}
       >
@@ -500,6 +553,7 @@ function FolderRows({
           key={repo.id}
           className="pl-6"
           value={`${profileName} ${folder.label} ${repo.label} ${repo.path}`}
+          keywords={keywords}
           onSelect={() => onPick(repo.id)}
           data-checked={repo.id === selectedId ? true : undefined}
         >

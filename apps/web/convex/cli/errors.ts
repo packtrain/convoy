@@ -19,6 +19,12 @@ export const errors = {
   ENVIRONMENT_NAME_REQUIRED: "Enter a name.",
   ENVIRONMENT_NAME_TOO_LONG: "Environment name is too long: at most 100 characters.",
   ENVIRONMENT_INSTANCE_ID_INVALID: "instanceId must be 1 to 100 characters",
+  SETUP_ISOLATED_UNSUPPORTED: "Isolated environments can't set up projects yet.",
+  SETUP_PROFILE_KEY_INVALID: "Use at most 80 lowercase letters, digits, underscores or hyphens, starting with a letter.",
+  SETUP_FOLDER_INVALID: "Enter an absolute folder or one starting with ~/, without . or .. parts.",
+  SETUP_PROFILE_KEY_TAKEN: "You already use this profile key in this project on another machine. Choose another.",
+  SETUP_ALREADY_DONE: "This environment is already set up in this project.",
+  SETUP_ALREADY_PENDING: "This environment is already setting up this project.",
   PROFILE_NOT_AUTHORIZED: "Not authorized",
   PROFILE_RENAME_NO_FALLBACK: "Hostname and profile key unavailable. Enter a name.",
   // cliMessages
