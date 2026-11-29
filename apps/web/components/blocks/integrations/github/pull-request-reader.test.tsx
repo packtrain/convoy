@@ -37,6 +37,7 @@ const readMergeability = vi.fn();
 const readFile = vi.fn();
 const readCommit = vi.fn();
 const push = vi.fn();
+const sendMessage = vi.fn();
 
 const name = (fn: Parameters<typeof getFunctionName>[0]) => getFunctionName(fn);
 
@@ -66,6 +67,7 @@ vi.mock("convex/react", () => ({
       [name(api.integrations.github.comments.generateUploadUrl)]: generateUploadUrl,
       [name(api.integrations.github.comments.registerUpload)]: registerUpload,
       [name(api.integrations.github.comments.discardUpload)]: discardUpload,
+      [name(api.cli.messages.send)]: sendMessage,
     })[name(fn)] ?? vi.fn(),
   useAction: (fn: Parameters<typeof getFunctionName>[0]) =>
     ({
@@ -910,6 +912,35 @@ describe("PullRequestReader threads (OS-2193)", () => {
 
     expect(await screen.findByLabelText("Thread composer")).toBeTruthy();
     expect(seeded).toEqual(["Rebase #7 on main, resolve the conflicts, and push."]);
+  });
+
+  test("the Conflicts card's Fix menu sends the rebase to one of the viewer's own attached threads", async () => {
+    readOverview.mockResolvedValue({ ...overview, mergeable: "conflicting" });
+    sendMessage.mockResolvedValue("message_1");
+    const row = { status: "completed", cliType: "codex", createdAt: Date.now(), lastActivityAt: Date.now(), hasUnread: false, isDone: false };
+    prThreads = [
+      {
+        ...row,
+        _id: "thread_1",
+        title: "Review #7",
+        associatedTask: { _id: "task_1", refId: "WEB-12", name: "Search", taskType: { key: "task", name: "Task", icon: "circle", color: "gray" }, isArchived: false },
+      },
+      { ...row, _id: "thread_2", title: "Teammate's run", ownerName: "Ann" },
+      { ...row, _id: "group_1", title: "Group", kind: "group" },
+    ];
+    render(connected());
+    const card = await screen.findByRole("region", { name: "Conflicts" });
+
+    fireEvent.pointerDown(within(card).getByRole("button", { name: "Send Fix to a thread" }), { button: 0, pointerType: "mouse" });
+    // `send` needs ownership and rejects containers, so only the viewer's own thread is offered.
+    const items = await screen.findAllByRole("menuitem");
+    expect(items).toHaveLength(1);
+    // Each row reads like a sidebar thread row: the task's ref, then the title.
+    expect(items[0].textContent).toMatch(/WEB-12Review #7/);
+    fireEvent.click(items[0]);
+
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ threadId: "thread_1", content: "Rebase #7 on main, resolve the conflicts, and push." }));
+    expect(seeded).toEqual([]);
   });
 
   test("Fix seeds the draft once: switching the sort does not re-apply it", async () => {

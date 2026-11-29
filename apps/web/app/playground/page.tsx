@@ -63,6 +63,11 @@ const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
     description: "One enrolled machine offered in every project, set up on first use from the composer, on local state (OS-2241).",
   },
   {
+    href: "/playground/pull-request-fix",
+    title: "Pull request Fix",
+    description: "The Conflicts card's split Fix button with no, own, teammate and group threads, wide and narrow, using the real button on fixtures (OS-2650).",
+  },
+  {
     href: "/playground/pull-request-checks",
     title: "Pull request checks",
     description: "The PR page's checks card in every state, Run checks' disabled reasons, and the PR list icons, using the real components on fixtures (OS-2400).",

@@ -45,7 +45,7 @@ import { ReviewersButton } from "./pull-request-review";
 import { reviewerStates, type ReviewerState } from "./pull-request-merge-status";
 import { layerBelow, StackMap } from "./pull-request-stack";
 import { PullRequestStatusSelect, writeBlocker } from "./pull-request-state-actions";
-import { PullRequestThreadsComposeButton, PullRequestThreadsProperty, toTimelineThreadRow, usePullRequestThreads } from "./pull-request-threads";
+import { PullRequestFixButton, PullRequestThreadsComposeButton, PullRequestThreadsProperty, toTimelineThreadRow, usePullRequestThreads } from "./pull-request-threads";
 import type { PullRequestOverview, PullRequestSummary, PullRequestView, ReferencedTask } from "./types";
 
 const ago = (at: number) => formatDistanceToNow(at, { addSuffix: true });
@@ -722,9 +722,9 @@ export function PullRequestOverviewTab({
                     <span className="truncate text-xs text-muted-foreground">Resolve them before this can merge.</span>
                   </div>
                   {canFix ? (
-                    <Button size="xs" variant="ghost" className="ml-auto shrink-0" onClick={() => fix(resolveConflictsPrompt(pr, layers))}>
-                      Fix
-                    </Button>
+                    <div className="ml-auto shrink-0">
+                      <PullRequestFixButton threads={threads} prompt={resolveConflictsPrompt(pr, layers)} onDraft={fix} />
+                    </div>
                   ) : null}
                   <Button size="xs" variant="ghost" className={cn("shrink-0", !canFix && "ml-auto")} asChild>
                     <a href={`${overview.htmlUrl}/conflicts`} target="_blank" rel="noreferrer">

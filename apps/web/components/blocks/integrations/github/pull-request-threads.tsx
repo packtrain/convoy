@@ -1,14 +1,21 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Plus } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AttachedPullRequest } from "@/convex/lib/contracts/github";
 import { EmptyValue } from "@/components/blocks/tasks/task-table/badges";
+import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { ThreadListItem } from "@/components/blocks/thread/thread-list-item";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { renderCliIcon } from "@/lib/cli-runtime-ui/registry";
+import { showConvexErrorToast } from "@/lib/errors";
+import { formatRelativeTime } from "@/lib/format-relative-time";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { TimelineThreadRow } from "@/lib/tasks/timeline/rows";
 import { getThreadDisplayStatus } from "@/lib/threads/display-status";
@@ -38,6 +45,59 @@ export function toTimelineThreadRow(thread: PullRequestThread): TimelineThreadRo
     isOwn: thread.ownerName === undefined,
     isWorkflowRun: thread.workflowRunId !== undefined && thread.parentThreadId === undefined,
   };
+}
+
+/**
+ * Fix drafts `prompt` in the composer; its chevron sends it to one of the viewer's own attached threads,
+ * since `send` needs ownership and rejects containers.
+ */
+export function PullRequestFixButton({ threads, prompt, onDraft }: { threads: PullRequestThread[] | undefined; prompt: string; onDraft: (prompt: string) => void }) {
+  const send = useMutation(api.cli.messages.send);
+  const targets = (threads ?? []).filter((thread) => thread.ownerName === undefined && thread.kind === undefined);
+  const fix = (
+    <Button size="xs" variant="ghost" onClick={() => onDraft(prompt)}>
+      Fix
+    </Button>
+  );
+  if (!targets.length) return fix;
+  return (
+    <ButtonGroup>
+      {fix}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="icon-xs" variant="ghost" aria-label="Send Fix to a thread" title="Send Fix to a thread">
+            <ChevronDown />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-96 max-w-[calc(100vw-2rem)]">
+          {targets.map((thread) => (
+            <DropdownMenuItem
+              key={thread._id}
+              onSelect={() =>
+                send({ threadId: thread._id, content: prompt })
+                  .then(() => toast.success(`Sent Fix to ${thread.title || "New thread"}`))
+                  .catch((error) => showConvexErrorToast(error, "Failed to send Fix"))
+              }
+            >
+              {/* Laid out like a sidebar thread row, from fields the subscription already carries. */}
+              {thread.associatedTask ? (
+                <TaskRefWithType
+                  refId={thread.associatedTask.refId}
+                  taskType={thread.associatedTask.taskType}
+                  refInteractive={false}
+                  className="shrink-0 gap-1.5"
+                  refClassName="text-xs font-medium text-muted-foreground"
+                />
+              ) : null}
+              <span className="min-w-0 flex-1 truncate">{thread.title || "New thread"}</span>
+              <span className="shrink-0 text-xs text-muted-foreground/70">{formatRelativeTime(thread.lastActivityAt)}</span>
+              {renderCliIcon(thread.cliType, "size-3.5 shrink-0 text-muted-foreground")}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </ButtonGroup>
+  );
 }
 
 /** The Threads label's "+": opens Activity's thread composer. */

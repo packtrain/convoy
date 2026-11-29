@@ -182,6 +182,13 @@ Conflicts card has Fix, the conflicts row also has Resolve locally, which
 opens Overview and drafts the same thread. A conflicting
 PR also gets a Conflicts card above the check cards, with Fix (a drafted
 "rebase and resolve" thread) and Resolve on GitHub, and the PR list marks it.
+Fix is a split button while the PR has threads of the viewer's own attached:
+its chevron lists them, and picking one sends that thread the same rebase
+message. Each row reads like a sidebar thread row: the task's type icon and
+ref, the title, the last activity time, and the CLI icon, all from the
+Threads subscription the Overview already holds. A teammate's shared thread and a thread group are left out, since
+only the owner can send to a thread and a group takes no messages. The web
+action has no CLI command: `convoy threads send` already does it.
 
 GitHub checks are the head commit's check runs and commit statuses in one
 list, as GitHub shows them: each with its state, name, summary, and a
