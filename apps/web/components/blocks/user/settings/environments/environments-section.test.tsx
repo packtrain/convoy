@@ -8,7 +8,7 @@ import { EnvironmentsSection } from "./index";
 const useQueryMock = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", () => ({ useQuery: useQueryMock, useMutation: () => vi.fn() }));
 vi.mock("@/convex/_generated/api", () => ({
-  api: { cli: { environments: { listMine: "listMine", rename: "rename", remove: "remove" } } },
+  api: { cli: { environments: { listMine: "listMine", rename: "rename", remove: "remove" }, setupRequests: { listProjects: "listProjects" } } },
 }));
 
 afterEach(() => {
@@ -18,14 +18,24 @@ afterEach(() => {
 test("presence comes from the stored isOnline, not a client clock (OS-2549)", () => {
   const now = Date.now();
   useQueryMock.mockReturnValue([
-    { _id: "e1", name: "Box", hostname: "box", mode: "shared", isOnline: true, lastSeenAt: now - 10 * 60_000, projectCount: 2, createdAt: now },
-    { _id: "e2", name: "Old", hostname: "old", mode: "shared", isOnline: false, lastSeenAt: now - 10 * 60_000, projectCount: 0, createdAt: now },
-    { _id: "e3", name: "New", hostname: "new", mode: "shared", isOnline: false, projectCount: 0, createdAt: now },
+    { _id: "e1", name: "Box", hostname: "box", mode: "shared", isOnline: true, lastSeenAt: now - 10 * 60_000, projectCount: 2, failedCount: 0, createdAt: now },
+    { _id: "e2", name: "Old", hostname: "old", mode: "shared", isOnline: false, lastSeenAt: now - 10 * 60_000, projectCount: 0, failedCount: 0, createdAt: now },
+    { _id: "e3", name: "New", hostname: "new", mode: "shared", isOnline: false, projectCount: 0, failedCount: 0, createdAt: now },
   ]);
   render(<EnvironmentsSection />);
   expect(screen.getByText(/box · Online · 2 projects set up/)).toBeTruthy();
   expect(screen.getByText(/old · Last seen 10 minutes ago/)).toBeTruthy();
   expect(screen.getByText(/new · Never connected/)).toBeTruthy();
+});
+
+test("the row skips a hostname equal to the name, counts failed setups, and explains the mode on its badge (OS-2298)", () => {
+  useQueryMock.mockReturnValue([
+    { _id: "e1", name: "mbp.local", hostname: "mbp.local", mode: "shared", isOnline: true, projectCount: 1, failedCount: 2, createdAt: 0 },
+  ]);
+  render(<EnvironmentsSection />);
+  expect(screen.getByText("Online · 1 project set up ·").textContent).toBe("Online · 1 project set up · 2 failed");
+  expect(screen.getByText("2 failed").className).toContain("text-destructive");
+  expect(screen.getByText("shared").getAttribute("title")).toBe("Projects run as this machine's account, with its logins and files.");
 });
 
 test("Cancel drops the rename draft, so reopening shows the saved name (OS-2297)", () => {
@@ -48,4 +58,38 @@ test("the empty state offers Add environment, which opens the enroll commands", 
   expect(screen.queryByText(/environment enroll/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
   expect(screen.getByRole("dialog", { name: "Add environment" })).toBeTruthy();
+});
+
+test("the expanded row lists only projects with a state, problems first (OS-2298)", () => {
+  useQueryMock.mockImplementation((query: string) => query === "listMine"
+    ? [{ _id: "e1", name: "Box", hostname: "box", mode: "shared", isOnline: false, projectCount: 1, failedCount: 1, createdAt: 0 }]
+    : [
+      { projectId: "p1", name: "Alpha", alias: "A", organizationName: "Acme", state: "ready", folder: "/home/me/convoy/a" },
+      { projectId: "p2", name: "Beta", alias: "B", organizationName: "Acme", state: "failed", folder: "~/convoy/b", error: "boom" },
+      { projectId: "p3", name: "Gamma", alias: "G", organizationName: "Acme", state: "pending", folder: "~/convoy/g" },
+      { projectId: "p4", name: "Delta", alias: "D", organizationName: "Acme", state: "none" },
+    ]);
+  render(<EnvironmentsSection />);
+  expect(useQueryMock).not.toHaveBeenCalledWith("listProjects", expect.anything());
+
+  fireEvent.click(screen.getByRole("button", { name: "Show projects for Box" }));
+  expect(screen.getByText("/home/me/convoy/a").getAttribute("title")).toBe("/home/me/convoy/a");
+  expect(screen.getByText("boom")).toBeTruthy();
+  // The spec's wording, as in the dropdown (UX round 1).
+  expect(screen.getByText("Waiting for Box")).toBeTruthy();
+  // No static mode text, constant availability, or list of projects not set up.
+  expect(screen.queryByText(/machine's account/)).toBeNull();
+  expect(screen.queryByText(/All my projects/)).toBeNull();
+  expect(screen.queryByText(/Delta/)).toBeNull();
+  const items = [...document.querySelectorAll("li")].map((item) => item.firstChild?.textContent);
+  expect(items).toEqual(["BetaAcme", "GammaAcme", "AlphaAcme"]);
+});
+
+test("the expanded row says so when no project is set up yet (OS-2298)", () => {
+  useQueryMock.mockImplementation((query: string) => query === "listMine"
+    ? [{ _id: "e1", name: "Box", hostname: "box", mode: "shared", isOnline: true, projectCount: 0, failedCount: 0, createdAt: 0 }]
+    : [{ projectId: "p4", name: "Delta", alias: "D", organizationName: "Acme", state: "none" }]);
+  render(<EnvironmentsSection />);
+  fireEvent.click(screen.getByRole("button", { name: "Show projects for Box" }));
+  expect(screen.getByText("No projects set up yet. Pick Box in a project's working-directory menu to set one up.")).toBeTruthy();
 });

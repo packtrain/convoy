@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { EnrollmentMonitor, type HeartbeatSend } from "./enrollments.js";
+import { EnrollmentMonitor, SetupRequestWatcher, runSetupRequest, setupRoot, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
 import { readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
 
 const homes: string[] = [];
@@ -93,4 +93,108 @@ it("stops a deleted backend's registrations and a conflicted one until the other
   send.mockResolvedValue({ status: "ok", environmentId: "env-a2", name: "Box" });
   await monitor.beat();
   expect(monitor.keys().get(URL_A)).toBe("key-new");
+});
+
+const pending = (id: string) => ({ _id: id, projectId: "p1", profileKey: "os", folder: "~/convoy/os", source: "empty" as const }) as unknown as PendingSetup;
+
+it("holds one setup subscription per accepted enrollment and runs each request once, again only after it failed", async () => {
+  const listeners = new Map<string, (requests: PendingSetup[]) => void>();
+  const closed: string[] = [];
+  const subscribe = vi.fn((_url: string, apiKey: string, onUpdate: (requests: PendingSetup[]) => void) => {
+    listeners.set(apiKey, onUpdate);
+    return () => closed.push(apiKey);
+  });
+  const outcomes = [false, true];
+  const run = vi.fn(async () => outcomes.shift()!);
+  const watcher = new SetupRequestWatcher(run, subscribe, () => {});
+
+  watcher.sync([{ url: URL_A, apiKey: "key-a" }]);
+  watcher.sync([{ url: URL_A, apiKey: "key-a" }]);
+  expect(subscribe).toHaveBeenCalledTimes(1);
+
+  listeners.get("key-a")!([pending("r1")]);
+  listeners.get("key-a")!([pending("r1")]);
+  await watcher.idle();
+  expect(run).toHaveBeenCalledTimes(1);
+  // It failed, so Retry setting it pending again runs it again; a registered one never re-runs.
+  listeners.get("key-a")!([pending("r1")]);
+  await watcher.idle();
+  listeners.get("key-a")!([pending("r1")]);
+  await watcher.idle();
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run).toHaveBeenLastCalledWith(URL_A, "key-a", pending("r1"));
+
+  watcher.sync([]);
+  expect(closed).toEqual(["key-a"]);
+});
+
+it("a setup runs the shared project add with the request's values, ~ expanded to the home folder", async () => {
+  const add = vi.fn(async () => {});
+  expect(await runSetupRequest(URL_A, "key-a", pending("r1"), { add, report: vi.fn(), root: "/home/me" })).toBe(true);
+  expect(add).toHaveBeenCalledWith("/home/me/convoy/os", expect.objectContaining({ url: URL_A, apiKey: "key-a", project: "p1", profileKey: "os", nonInteractive: true, mode: "shared" }), expect.anything());
+});
+
+function fakeSubscriptions() {
+  const listeners = new Map<string, { onUpdate: (requests: PendingSetup[]) => void; onError: (error: Error) => void }>();
+  const closed: string[] = [];
+  const subscribe = vi.fn((_url: string, apiKey: string, onUpdate: (requests: PendingSetup[]) => void, onError: (error: Error) => void) => {
+    listeners.set(apiKey, { onUpdate, onError });
+    return () => closed.push(apiKey);
+  });
+  return { listeners, closed, subscribe };
+}
+
+it("a failing setup subscription is dropped and opened again at the next sync, without taking the service down (CR #1)", () => {
+  const { listeners, closed, subscribe } = fakeSubscriptions();
+  const watcher = new SetupRequestWatcher(vi.fn(async () => true), subscribe, () => {});
+  watcher.sync([{ url: URL_A, apiKey: "key-a" }]);
+  listeners.get("key-a")!.onError(new Error("Could not find public function"));
+  expect(closed).toEqual(["key-a"]);
+  watcher.sync([{ url: URL_A, apiKey: "key-a" }]);
+  expect(subscribe).toHaveBeenCalledTimes(2);
+});
+
+it("Cancel or a removed enrollment skips a request still queued behind another (CR #3)", async () => {
+  const { listeners, subscribe } = fakeSubscriptions();
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const ran: string[] = [];
+  const run = vi.fn(async (_url: string, _key: string, request: PendingSetup) => { ran.push(request._id); if (request._id === "r1") await blocked; return true; });
+  const watcher = new SetupRequestWatcher(run, subscribe, () => {});
+  watcher.sync([{ url: URL_A, apiKey: "key-a" }]);
+  listeners.get("key-a")!.onUpdate([pending("r1"), pending("r2")]);
+  await vi.waitFor(() => expect(ran).toEqual(["r1"]));
+  listeners.get("key-a")!.onUpdate([pending("r1")]);
+  release();
+  await watcher.idle();
+  expect(ran).toEqual(["r1"]);
+});
+
+it("a setup whose failure could not be reported runs again at the next sync (CR #4)", async () => {
+  const { listeners, subscribe } = fakeSubscriptions();
+  const run = vi.fn(async () => false);
+  const watcher = new SetupRequestWatcher(run, subscribe, () => {});
+  watcher.sync([{ url: URL_A, apiKey: "key-a" }]);
+  listeners.get("key-a")!.onUpdate([pending("r1")]);
+  await watcher.idle();
+  watcher.sync([{ url: URL_A, apiKey: "key-a" }]);
+  await watcher.idle();
+  expect(run).toHaveBeenCalledTimes(2);
+});
+
+it("a failed setup is reported with its message; a source this CLI does not know fails without touching the disk (CR #8)", async () => {
+  const report = vi.fn(async () => {});
+  const add = vi.fn(async () => { throw new Error("Profile already exists."); });
+  expect(await runSetupRequest(URL_A, "key-a", pending("r1"), { add, report, root: "/home/me" })).toBe(false);
+  expect(report).toHaveBeenCalledWith(URL_A, "key-a", "r1", "Profile already exists.");
+
+  const clone = { ...pending("r2"), source: "clone" } as unknown as PendingSetup;
+  expect(await runSetupRequest(URL_A, "key-a", clone, { add, report, root: "/home/me" })).toBe(false);
+  expect(add).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r2", expect.stringContaining("Update the CLI"));
+});
+
+it("~/ resolves to the home folder, or to /workspace in a shared managed Docker environment (CR #7)", () => {
+  expect(setupRoot(undefined, "/home/me")).toBe("/home/me");
+  expect(setupRoot(["/projects"], "/home/me")).toBe("/workspace");
 });

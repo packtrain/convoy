@@ -414,6 +414,13 @@ it.each(["path", "profile-conflict", "workspace-overlap", "project-unavailable",
   expect(await addProjectGuided(directory, input)).toMatchObject({ ok: false, reason, retrySafe: true });
 });
 
+it("names the overlapping profile, its folder and the fix (OS-2298)", async () => {
+  mocks.state.config.profiles["os-local"] = { name: "Other", url: options.url, api_key: "secret", project_id: "other", paths: ["/workspace/a"] };
+  await expect(addProject("a", options)).rejects.toThrow('This folder overlaps /workspace/a, the folder of profile "os-local". Choose another folder, or remove that profile with convoy project remove os-local.');
+  mocks.state.config.profiles["os-local"].paths = ["/workspace/b"];
+  await expect(addProject("b-worktrees", options)).rejects.toThrow('This folder overlaps /workspace/b-worktrees, where profile "os-local" keeps its worktrees.');
+});
+
 describe("project login", () => {
   const identity = "a".repeat(64);
   const worker = (patch: object) => ({ profiles: [{ profile: "a", identity, status: "online", activeRuns: 0, ...patch }], pid: 1, stopping: false });

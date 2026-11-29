@@ -1127,6 +1127,11 @@ export type CliLoginRequestStatus = Infer<typeof cliLoginRequestStatusValidator>
 export const environmentModeValidator = v.union(v.literal("shared"), v.literal("isolated"));
 export type EnvironmentMode = Infer<typeof environmentModeValidator>;
 
+// First-use setup on an environment (cli-user-environments.md#first-use-in-a-project). OS-2299 adds clone.
+export const setupSourceValidator = v.literal("empty");
+export const setupRequestStatusValidator = v.union(v.literal("pending"), v.literal("failed"));
+export type SetupRequestStatus = Infer<typeof setupRequestStatusValidator>;
+
 // Provenance/audience of auto-minted API keys (OS-1137/OS-1192).
 // undefined = manually created in Settings (full capability, user-managed).
 // "cli-login"  = minted by the CLI browser-login flow.

@@ -185,8 +185,13 @@ describe("cli/environments", () => {
     await t.mutation(internal.cli.sessions.register, { instanceId: "w2", userId: user._id, apiKeyId, projectId: project._id, profileKey: "os-alias" });
 
     expect(await asUser.query(api.cli.environments.listMine, {})).toEqual([
-      expect.objectContaining({ _id: environmentId, name: "devbox", mode: "shared", projectCount: 1 }),
+      expect.objectContaining({ _id: environmentId, name: "devbox", mode: "shared", projectCount: 1, failedCount: 0 }),
     ]);
+    // A failed setup counts on the row, so it shows without expanding (OS-2298).
+    const beta = await ctx.project(project.organizationId, user._id, { name: "Beta" });
+    const requestId = await asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: beta._id, profileKey: "b", folder: "~/convoy/b" });
+    await t.mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error: "boom" });
+    expect(await asUser.query(api.cli.environments.listMine, {})).toEqual([expect.objectContaining({ failedCount: 1 })]);
     expect(await asUser.query(api.cli.environments.listMine, {})).toEqual([expect.objectContaining({ isOnline: false })]);
     await t.mutation(api.cli.environments.heartbeatByKey, { apiKey, instanceId: "a" });
     await asUser.mutation(api.cli.environments.rename, { environmentId, name: "  Work box " });

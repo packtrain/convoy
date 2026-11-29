@@ -2,7 +2,6 @@ import {
   Command,
   CommandEmpty,
   CommandGroup,
-  CommandInput,
   CommandItem,
   CommandList,
   CommandSeparator,
@@ -13,7 +12,9 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { DropdownSearchInput } from "@/components/custom/dropdown-search-input";
 import { cn } from "@/lib/utils";
+import { Command as CommandPrimitive } from "cmdk";
 import type { ComponentPropsWithoutRef } from "react";
 
 export type ModelSelectorDropdownProps = ComponentPropsWithoutRef<
@@ -69,15 +70,18 @@ export const ModelSelectorDropdownContent = ({
 );
 
 export type ModelSelectorDropdownInputProps = Omit<
-  ComponentPropsWithoutRef<typeof CommandInput>,
+  ComponentPropsWithoutRef<typeof CommandPrimitive.Input>,
   "key"
 >;
 
-export const ModelSelectorDropdownInput = ({
-  className,
-  ...props
-}: ModelSelectorDropdownInputProps) => (
-  <CommandInput className={cn("h-auto py-3.5", className)} {...props} />
+/** The flat search row the status dropdown uses, with a clear button. */
+export const ModelSelectorDropdownInput = (props: ModelSelectorDropdownInputProps) => (
+  <DropdownSearchInput
+    mode="command"
+    showClearButton={Boolean(props.value)}
+    onClear={() => props.onValueChange?.("")}
+    {...props}
+  />
 );
 
 export type ModelSelectorDropdownListProps = Omit<

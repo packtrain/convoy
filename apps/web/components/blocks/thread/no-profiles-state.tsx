@@ -14,9 +14,12 @@ import {
   buildNoProfileSetupCommands,
   INTERACTIVE_CONNECT_COMMAND,
 } from "@/lib/threads/setup-commands";
+import type { Id } from "@/convex/_generated/dataModel";
+import { SetupList, useEnvironmentSetup } from "@/components/blocks/cli/environment-setup";
+import { useShowUserEnvironments } from "@/lib/dev-mode/use-dev-mode";
 
 interface NoProfilesStateProps {
-  projectId?: string;
+  projectId?: Id<"projects">;
   projectName?: string;
   projectAlias?: string;
 }
@@ -105,6 +108,24 @@ export function NoProfilesState({
     projectName,
     projectAlias,
   });
+  // An enrolled user sets an environment up here; the rest moves under "Other ways to connect".
+  const setup = useEnvironmentSetup(projectId);
+  const showEnroll = useShowUserEnvironments();
+  // Held while offered environments load, so an enrolled user never sees connect first.
+  const primary = setup.isLoading ? null : setup.environments.length > 0 ? "setup" : showEnroll ? "enroll" : "connect";
+
+  const connectBlocks = (
+    <>
+      <div>
+        <p className="text-sm font-medium text-foreground">
+          Interactive mode
+        </p>
+        <CommandBlock command={INTERACTIVE_CONNECT_COMMAND} />
+      </div>
+
+      <BackendUrlBlock />
+    </>
+  );
 
   return (
     <Centered>
@@ -113,21 +134,26 @@ export function NoProfilesState({
           <Terminal className="size-6 text-muted-foreground" />
         </div>
         <h2 className="text-center text-lg font-medium text-foreground">
-          Connect your CLI
+          {primary === "setup" ? "Set up an environment" : "Connect your CLI"}
         </h2>
         <p className="mt-2 text-center text-sm text-muted-foreground">
-          Pick the fastest path to get your CLI online for this project.
+          {primary === "setup"
+            ? `Pick an environment to run threads in ${projectName ?? "this project"}.`
+            : "Pick the fastest path to get your CLI online for this project."}
         </p>
 
         <div className="mt-6 space-y-4 text-left">
-          <div>
-            <p className="text-sm font-medium text-foreground">
-              Interactive mode
-            </p>
-            <CommandBlock command={INTERACTIVE_CONNECT_COMMAND} />
-          </div>
-
-          <BackendUrlBlock />
+          {primary === "setup" && <SetupList setup={setup} />}
+          {primary === "enroll" && (
+            <div>
+              <p className="text-sm font-medium text-foreground">Enroll this machine</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Enroll once and the machine is offered in every project.
+              </p>
+              <CommandBlock command={`npx @useconvoy/cli environment enroll --url ${getBackendUrl()}`} />
+            </div>
+          )}
+          {primary === "connect" && connectBlocks}
 
           <Collapsible>
             <CollapsibleTrigger className="group/other flex cursor-pointer items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground">
@@ -135,6 +161,7 @@ export function NoProfilesState({
               Other ways to connect
             </CollapsibleTrigger>
             <CollapsibleContent className="mt-3 space-y-4">
+              {primary !== "connect" && primary !== null && connectBlocks}
               <div>
                 <p className="text-sm font-medium text-foreground">
                   Create profile
@@ -167,6 +194,7 @@ export function NoProfilesState({
           </p>
         </div>
       </div>
+      {setup.dialog}
     </Centered>
   );
 }

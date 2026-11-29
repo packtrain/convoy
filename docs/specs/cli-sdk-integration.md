@@ -428,9 +428,16 @@ names. The `cliMessages` **table** name is unchanged.
   `turn_setup_failed`. Unknown reasons retain subtype/is_error behavior.
   `completed`, hook stops, deferred tools, `max_turns`, and
   `background_requested` do not independently imply failure.
-- Structured failure text takes precedence over generic result text. Preserve
-  errors/result text and the existing synthetic-assistant fallback when no
-  structured reason supplies a message. Result metadata retains `terminalReason`,
+- Structured failure text comes first, followed by the errors/result text that
+  names the cause (OS-2298: `api_error` alone hid a 401). Without a structured
+  reason, errors/result text and the synthetic-assistant fallback are the
+  message.
+- An assistant message with `error: "authentication_failed"` replaces the
+  message with login guidance: run `claude auth login` in a terminal on the
+  machine (isolated projects: `convoy project login`), and move shell-only
+  provider variables into `~/.claude/settings.json` `env` or a managed key, since
+  the service does not pass them. Claude's own "Please run /login" is dropped
+  because users type it into the thread composer. Result metadata retains `terminalReason`,
   `apiErrorStatus`, and `resultOutcome` when either structured field is present;
   notice details retain the raw error fields.
 

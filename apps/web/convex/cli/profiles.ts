@@ -10,6 +10,7 @@ import {
   cliProfilePathEntryValidator,
   cliRuntimeSummaryValidator,
   toRuntimeSummaries,
+  environmentModeValidator,
 } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
 import { STREAM_PROFILE_DELETED_REASON } from "./lib/constants";
@@ -38,6 +39,7 @@ import { disconnectSession } from "./lib/disconnectSession";
 import { requireSessionOwnership } from "./lib/permissions";
 import { MAX_PROFILE_REPOS } from "./lib/constants";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
+import { getEnvironmentById } from "./lib/environmentsRepo";
 
 const PROFILE_SESSION_CLEANUP_BATCH_SIZE = 100;
 
@@ -58,6 +60,10 @@ const cliProfileItemValidator = v.object({
   availableClis: v.array(availableCliValidator),
   // @useconvoy/cli version reported by the online session, if any.
   appVersion: v.optional(v.string()),
+  // Set when the profile is an environment's setup; the dropdown heads it with the environment
+  // (cli-user-environments.md#first-use-in-a-project).
+  environmentId: v.optional(v.id("environments")),
+  environment: v.optional(v.object({ name: v.string(), mode: environmentModeValidator })),
 });
 
 const userProfileItemValidator = v.object({
@@ -269,6 +275,10 @@ export const listByProject = query({
 
     // The caller's own profiles only: another member's session changes never re-run this (OS-2549).
     const bestSessionByProfileId = await getOnlineSessionsByProfiles(ctx, profiles.map((profile) => profile._id));
+    const environmentIds = [...new Set(profiles.flatMap((profile) => (profile.environmentId ? [profile.environmentId] : [])))];
+    const environments = new Map((await Promise.all(environmentIds.map((id) => getEnvironmentById(ctx, id))))
+      .filter((environment) => environment !== null && !environment.isDeleted)
+      .map((environment) => [environment!._id, { name: environment!.name, mode: environment!.mode }]));
 
     return profiles.map((profile) => {
       const session = bestSessionByProfileId.get(profile._id);
@@ -284,6 +294,8 @@ export const listByProject = query({
         sessionStartedAt: session?.startedAt,
         availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
         appVersion: session?.appVersion,
+        environmentId: profile.environmentId,
+        environment: profile.environmentId ? environments.get(profile.environmentId) : undefined,
       };
     });
   },

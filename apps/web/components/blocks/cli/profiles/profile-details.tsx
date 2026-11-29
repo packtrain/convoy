@@ -1,5 +1,5 @@
 import { format, formatDistanceToNow } from "date-fns";
-import { Bot, CalendarDays, Clock3, FolderGit2, GitBranch, KeyRound, Monitor, SquareTerminal } from "lucide-react";
+import { Bot, CalendarDays, Clock3, FolderGit2, GitBranch, HardDrive, KeyRound, Monitor, SquareTerminal } from "lucide-react";
 import { folderRepos, isConfiguredPath, toRuntimeSummaries, type CliProfilePathEntry, type CliRuntimeSummary } from "@/convex/lib/contracts/validators";
 import { isCliType } from "@/lib/cli-runtime-ui/registry";
 import { CLI_TYPE_MAP, type AvailableCliInfo } from "@/lib/threads/types";
@@ -14,6 +14,8 @@ export type ProfileDetailsData = {
   lastConnectedAt?: number;
   sessionStartedAt?: number;
   appVersion?: string;
+  /** The environment this profile is set up on, if any. */
+  environmentName?: string;
   runtimes: CliRuntimeSummary[];
   paths: Array<{
     id: string;
@@ -35,6 +37,7 @@ export function toProfileDetails(profile: {
   sessionStartedAt?: number;
   appVersion?: string;
   availableClis?: AvailableCliInfo[];
+  environment?: { name: string };
   paths: ProfileDetailsData["paths"];
 }): ProfileDetailsData {
   return {
@@ -46,6 +49,7 @@ export function toProfileDetails(profile: {
     lastConnectedAt: profile.lastConnectedAt,
     sessionStartedAt: profile.sessionStartedAt,
     appVersion: profile.appVersion,
+    environmentName: profile.environment?.name,
     runtimes: toRuntimeSummaries(profile.availableClis ?? []),
     paths: profile.paths,
   };
@@ -140,6 +144,7 @@ export function ProfileDetails({ profile, className }: { profile: ProfileDetails
   return (
     <div className={cn("space-y-3", className)}>
       <div className="space-y-1.5">
+        {profile.environmentName && <DetailLine icon={HardDrive} label="Environment" value={profile.environmentName} />}
         <DetailLine icon={Monitor} label="Machine" value={profile.hostname ?? "Unknown"} />
         <DetailLine icon={KeyRound} label="Profile key" value={profile.profileKey ?? "Default"} />
         {profile.appVersion ? (

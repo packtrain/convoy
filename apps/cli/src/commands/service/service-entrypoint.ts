@@ -10,7 +10,7 @@ import { serviceRequest } from "./client.js";
 import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
 import { configureProject, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
 import { runService } from "./workflow.js";
-import { EnrollmentMonitor } from "./enrollments.js";
+import { EnrollmentMonitor, SetupRequestWatcher } from "./enrollments.js";
 import type { ServiceManagement } from "./validators.js";
 
 // Closing a readiness reader must not own the daemon lifetime.
@@ -29,9 +29,11 @@ async function main() {
   if (await serviceRequest(paths.socket, { op: "status" }).then(() => true, (error: unknown) => !(error instanceof ServiceUnavailableError))) {
     throw new ServiceStartupError(RUNNING);
   }
-  let snapshot, management: ServiceManagement, enrollments: EnrollmentMonitor | undefined;
+  let snapshot, management: ServiceManagement, enrollments: EnrollmentMonitor | undefined, setups: SetupRequestWatcher | undefined;
   if (environmentMode() === "shared") {
     const monitor = enrollments = new EnrollmentMonitor();
+    const watcher = setups = new SetupRequestWatcher();
+    monitor.onBeat = () => watcher.sync(monitor.accepted());
     snapshot = sharedServiceSnapshot(readConfig(), new CredentialStore().read(), monitor.keys());
     management = { mode: "shared", snapshot: () => sharedServiceSnapshot(readConfig(), new CredentialStore().read(), monitor.keys()),
       enrollments: () => monitor.status(),
@@ -52,6 +54,7 @@ async function main() {
   process.stdout.write("ready\n");
   await service.done;
   enrollments?.stop();
+  setups?.stop();
   await service.close();
   release();
 }

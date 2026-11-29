@@ -663,8 +663,8 @@ function ThreadComposerWorkspaceSummary({
     <div
       className={cn(chipClassName, tooltip && "cursor-help")}
       role="img"
-      aria-label={`Workspace: ${label}`}
-      title={tooltip ? undefined : `Workspace: ${label}`}
+      aria-label={`Worktree: ${label}`}
+      title={tooltip ? undefined : `Worktree: ${label}`}
       tabIndex={tooltip ? 0 : undefined}
     >
       <EnvironmentIcon className="size-3.5 shrink-0 opacity-70" />
@@ -1239,6 +1239,7 @@ function ThreadComposerContent({
                     pathId={selectorsProps.pathId}
                     onChange={selectorsProps.onPathChange ?? (() => {})}
                     disabled={controlsDisabled || selectorsProps.lockAgentContext === true}
+                    projectId={projectId}
                   />
                 )}
                 {showWorkspaceSelectors && baseRefProfile && onBaseRefChange && (

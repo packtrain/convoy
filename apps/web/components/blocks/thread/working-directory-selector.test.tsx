@@ -8,6 +8,7 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { api } from "@/convex/_generated/api";
 import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
+import { toast } from "sonner";
 import { WorkingDirectorySelector } from "./working-directory-selector";
 
 type ModelSelectorContentHandlers = {
@@ -26,7 +27,12 @@ type ModelSelectorContentHandlers = {
 const mutationRefs = vi.hoisted(() => ({
   rename: { type: "rename" },
   remove: { type: "remove" },
+  setupCreate: { type: "setupCreate" },
+  setupRemove: { type: "setupRemove" },
 }));
+const offered = vi.hoisted(() => ({ value: undefined as unknown }));
+const createSetupMock = vi.hoisted(() => vi.fn(async () => "request_1"));
+const removeSetupMock = vi.hoisted(() => vi.fn(async () => null));
 const modelSelectorContentHandlers = vi.hoisted(
   () =>
     ({
@@ -35,14 +41,22 @@ const modelSelectorContentHandlers = vi.hoisted(
 );
 const modelSelectorRoot = vi.hoisted(() => ({ onOpenChange: undefined as ((open: boolean) => void) | undefined }));
 const renameProfileMock = vi.fn();
+const renameEnvironmentMock = vi.fn();
 const deleteProfileMock = vi.fn();
 
 vi.mock("@/convex/_generated/api", () => ({
   api: {
     cli: {
+      environments: { rename: { type: "renameEnvironment" } },
       profiles: {
         rename: mutationRefs.rename,
         remove: mutationRefs.remove,
+      },
+      setupRequests: {
+        listOffered: { type: "listOffered" },
+        defaults: { type: "defaults" },
+        create: mutationRefs.setupCreate,
+        remove: mutationRefs.setupRemove,
       },
     },
   },
@@ -50,12 +64,17 @@ vi.mock("@/convex/_generated/api", () => ({
 
 vi.mock("convex/react", () => ({
   useMutation: (mutation: unknown) =>
-    mutation === api.cli.profiles.rename ? renameProfileMock : deleteProfileMock,
+    mutation === api.cli.profiles.rename ? renameProfileMock : mutation === api.cli.environments.rename ? renameEnvironmentMock : mutation === api.cli.setupRequests.create ? createSetupMock : mutation === api.cli.setupRequests.remove ? removeSetupMock : deleteProfileMock,
+  useQuery: (_query: unknown, args: unknown) => (args === "skip" ? undefined : offered.value),
+  useConvex: () => ({ query: async () => ({ profileKey: "os", folder: "~/convoy/os" }) }),
 }));
 
 vi.mock("sonner", () => ({
   toast: {
     error: vi.fn(),
+    success: vi.fn(),
+    message: vi.fn(),
+    dismiss: vi.fn(),
   },
 }));
 
@@ -116,11 +135,16 @@ vi.mock("@/components/ai-elements/model-selector-dropdown", () => ({
   ModelSelectorDropdownItem: ({
     children,
     onSelect,
+    onPointerDown,
+    keywords,
   }: {
     children: ReactNode;
     onSelect?: () => void;
+    onPointerDown?: () => void;
+    keywords?: string[];
   }) => (
-    <button type="button" onClick={onSelect}>
+    // A click here is cmdk's keyboard select; tests add pointerDown for a pointer pick.
+    <button type="button" onClick={onSelect} onPointerDown={onPointerDown} data-keywords={keywords?.join(" ")}>
       {children}
     </button>
   ),
@@ -717,5 +741,213 @@ describe("WorkingDirectorySelector", () => {
       })
     );
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkingDirectorySelector environments (OS-2298)", () => {
+  afterEach(() => {
+    cleanup();
+    offered.value = undefined;
+    createSetupMock.mockClear();
+    removeSetupMock.mockClear();
+  });
+  const environment = { _id: "env_1" as Id<"environments">, name: "devbox", mode: "shared", isOnline: true, request: null };
+  const environmentProfile = {
+    _id: "profile_env" as Id<"cliProfiles">,
+    name: "Alpha",
+    profileKey: "os",
+    isOnline: true,
+    environmentId: "env_1" as Id<"environments">,
+    environment: { name: "devbox", mode: "shared" as const },
+    paths: [{ id: "env_path", path: "/home/me/convoy/os", label: "os" }],
+  };
+  const projectId = "project_1" as Id<"projects">;
+
+  test("an environment's profile reads as the environment in its heading and trigger, even with the selector locked (CR #9, #11)", () => {
+    render(<WorkingDirectorySelector profiles={[environmentProfile]} profileId="profile_env" pathId="env_path" onChange={vi.fn()} projectId={projectId} disabled />);
+
+    expect(screen.getByRole("button", { name: "devbox / os" })).toBeDefined();
+    expect(screen.getByText("shared")).toBeDefined();
+    expect(screen.queryByText("Alpha")).toBeNull();
+    expect(screen.queryByText(/Not set up in/)).toBeNull();
+  });
+
+  test("an environment's profile offers Rename, which renames the environment, and Delete", async () => {
+    render(<WorkingDirectorySelector profiles={[environmentProfile]} profileId="profile_env" pathId="env_path" onChange={vi.fn()} projectId={projectId} />);
+    fireEvent.click(screen.getByRole("button", { name: "Profile options for devbox" }));
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeDefined();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const name = await screen.findByLabelText("Name");
+    expect((name as HTMLInputElement).value).toBe("devbox");
+    fireEvent.change(name, { target: { value: "work-mac" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+    expect(renameEnvironmentMock).toHaveBeenCalledWith({ environmentId: "env_1", name: "work-mac" });
+    expect(renameProfileMock).not.toHaveBeenCalled();
+  });
+
+  test("Set up from the Not set up group submits the popup and selects the new working directory once it registers", async () => {
+    offered.value = { projectName: "Alpha", environments: [environment] };
+    const onChange = vi.fn();
+    const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+
+    expect(screen.getByText("Not set up in Alpha")).toBeDefined();
+    fireEvent.click(screen.getByText("Set up"));
+    const folder = await screen.findByLabelText("Project folder");
+    await vi.waitFor(() => expect((folder as HTMLInputElement).value).toBe("~/convoy/os"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
+    expect(createSetupMock).toHaveBeenCalledWith({ environmentId: "env_1", projectId: "project_1", folder: "~/convoy/os", profileKey: "os" });
+
+    offered.value = { projectName: "Alpha", environments: [] };
+    view.rerender(<WorkingDirectorySelector profiles={[...singleOptionProfiles, environmentProfile]} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    expect(onChange).toHaveBeenCalledWith("profile_env", "env_path");
+  });
+
+  test("a setup that failed no longer switches the composer when that machine registers later (CR #12)", async () => {
+    offered.value = { projectName: "Alpha", environments: [environment] };
+    const onChange = vi.fn();
+    const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    fireEvent.click(screen.getByText("Set up"));
+    const folder = await screen.findByLabelText("Project folder");
+    await vi.waitFor(() => expect((folder as HTMLInputElement).value).toBe("~/convoy/os"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
+
+    offered.value = { projectName: "Alpha", environments: [{ ...environment, request: { _id: "r1", status: "failed", error: "boom", profileKey: "os", folder: "~/convoy/os" } }] };
+    view.rerender(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    offered.value = { projectName: "Alpha", environments: [] };
+    view.rerender(<WorkingDirectorySelector profiles={[...singleOptionProfiles, environmentProfile]} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("a canceled setup no longer switches the composer when that machine registers later (CR round 2 #1)", async () => {
+    offered.value = { projectName: "Alpha", environments: [environment] };
+    const onChange = vi.fn();
+    const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    fireEvent.click(screen.getByText("Set up"));
+    const folder = await screen.findByLabelText("Project folder");
+    await vi.waitFor(() => expect((folder as HTMLInputElement).value).toBe("~/convoy/os"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
+
+    const rerender = () => view.rerender(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    offered.value = { projectName: "Alpha", environments: [{ ...environment, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os" } }] };
+    rerender();
+    offered.value = { projectName: "Alpha", environments: [environment] };
+    rerender();
+    offered.value = { projectName: "Alpha", environments: [] };
+    view.rerender(<WorkingDirectorySelector profiles={[...singleOptionProfiles, environmentProfile]} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("a setup's state is an icon on a one-line row; a failed row opens the popup with its error, Retry and Discard (OS-2298)", async () => {
+    offered.value = { projectName: "Alpha", environments: [
+      { ...environment, isOnline: false, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os" } },
+      { ...environment, _id: "env_2", name: "laptop", request: { _id: "r2", status: "failed", error: "git clone failed", profileKey: "lap", folder: "/srv/lap" } },
+    ] };
+    render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={vi.fn()} projectId={projectId} />);
+
+    expect(document.querySelector('[title="Waiting for devbox"]')).not.toBeNull();
+    expect(document.querySelector('[title="git clone failed"]')).not.toBeNull();
+    // Enter on a row action runs it, not the row (CR #10).
+    fireEvent.keyDown(screen.getByRole("button", { name: "Cancel setup on devbox" }), { key: "Enter" });
+    expect(removeSetupMock).toHaveBeenCalledWith({ requestId: "r1" });
+    // No inline Retry or Dismiss: the row opens the popup, which has both.
+    expect(screen.queryByRole("button", { name: "Retry setup on laptop" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss setup error on laptop" })).toBeNull();
+    fireEvent.click(screen.getByText("laptop"));
+    expect(((await screen.findByLabelText("Project folder")) as HTMLInputElement).value).toBe("/srv/lap");
+    expect(screen.getByRole("alert").textContent).toContain("git clone failed");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Discard setup" })); });
+    expect(removeSetupMock).toHaveBeenLastCalledWith({ requestId: "r2" });
+  });
+
+  test("Enter on a pending row cancels it, its only action, with an Undo toast that sets it up again (UX rounds 1, 2)", async () => {
+    offered.value = { projectName: "Alpha", environments: [{ ...environment, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os" } }] };
+    render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={vi.fn()} projectId={projectId} />);
+    await act(async () => { fireEvent.click(screen.getByText("Setting up…")); });
+    expect(removeSetupMock).toHaveBeenCalledWith({ requestId: "r1" });
+    const [message, options] = vi.mocked(toast.message).mock.calls.at(-1)! as [string, { action: { label: string; onClick: () => void } }];
+    expect(message).toBe("Canceled setup on devbox");
+    expect(options.action.label).toBe("Undo");
+    options.action.onClick();
+    expect(createSetupMock).toHaveBeenCalledWith({ environmentId: "env_1", projectId: "project_1", folder: "~/convoy/os", profileKey: "os" });
+  });
+
+  test("closing the Set up popup returns focus to the working-directory trigger (UX round 1)", async () => {
+    offered.value = { projectName: "Alpha", environments: [environment] };
+    render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={vi.fn()} projectId={projectId} />);
+    fireEvent.click(screen.getByText("Set up"));
+    await screen.findByLabelText("Project folder");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Cancel" })); });
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Default profile / project"));
+  });
+
+  test("searching an environment's mode keeps its set-up profile (UX round 1)", () => {
+    render(<WorkingDirectorySelector profiles={[environmentProfile]} profileId="profile_env" pathId="env_path" onChange={vi.fn()} projectId={projectId} />);
+    expect(document.querySelector('[data-keywords~="shared"]')).not.toBeNull();
+  });
+
+  test("a pointer on a pending row's name doesn't cancel it; only Enter or Cancel does (UX round 2)", () => {
+    offered.value = { projectName: "Alpha", environments: [{ ...environment, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os" } }] };
+    render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={vi.fn()} projectId={projectId} />);
+    const row = screen.getByText("Setting up…");
+    fireEvent.pointerDown(row);
+    fireEvent.click(row);
+    expect(removeSetupMock).not.toHaveBeenCalled();
+    fireEvent.click(row);
+    expect(removeSetupMock).toHaveBeenCalledWith({ requestId: "r1" });
+  });
+
+  test("the trigger's profile card stays closed over the Set up popup and when focus returns from it (UX round 2)", async () => {
+    offered.value = { projectName: "Alpha", environments: [environment] };
+    render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={vi.fn()} projectId={projectId} />);
+    const trigger = screen.getByRole("button", { name: "Default profile / project" });
+    fireEvent.click(screen.getByText("Set up"));
+    await screen.findByLabelText("Project folder");
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        fireEvent.pointerMove(document.body, { pointerType: "mouse" });
+        fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.queryByText("CLI profile")).toBeNull();
+      act(() => {
+        fireEvent.pointerLeave(trigger, { pointerType: "mouse" });
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        vi.advanceTimersByTime(1000);
+      });
+      act(() => {
+        fireEvent.focus(trigger);
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.queryByText("CLI profile")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("Undo after a cancel still selects the new working directory once it registers (CR round 3)", async () => {
+    offered.value = { projectName: "Alpha", environments: [environment] };
+    const onChange = vi.fn();
+    const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    const rerender = (profiles: ComponentPropsWithoutRef<typeof WorkingDirectorySelector>["profiles"] = singleOptionProfiles) => view.rerender(<WorkingDirectorySelector profiles={profiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    fireEvent.click(screen.getByText("Set up"));
+    const folder = await screen.findByLabelText("Project folder");
+    await vi.waitFor(() => expect((folder as HTMLInputElement).value).toBe("~/convoy/os"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
+
+    const pending = { ...environment, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os" } };
+    offered.value = { projectName: "Alpha", environments: [pending] };
+    rerender();
+    await act(async () => { fireEvent.click(screen.getByText("Setting up…")); });
+    offered.value = { projectName: "Alpha", environments: [environment] };
+    rerender();
+    const [, options] = vi.mocked(toast.message).mock.calls.at(-1)! as unknown as [string, { action: { onClick: () => void } }];
+    await act(async () => { options.action.onClick(); });
+    offered.value = { projectName: "Alpha", environments: [pending] };
+    rerender();
+    offered.value = { projectName: "Alpha", environments: [] };
+    rerender([...singleOptionProfiles, environmentProfile]);
+    expect(onChange).toHaveBeenCalledWith("profile_env", "env_path");
   });
 });

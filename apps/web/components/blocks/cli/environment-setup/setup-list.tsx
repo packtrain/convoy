@@ -1,0 +1,64 @@
+"use client";
+
+import { useRef } from "react";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { setupStatus, type EnvironmentSetup } from "./use-environment-setup";
+
+/** The no-profiles state's first step: one row per environment with Set up, or that setup's state. */
+export function SetupList({ setup }: { setup: EnvironmentSetup }) {
+  const listRef = useRef<HTMLUListElement>(null);
+  return (
+    <ul ref={listRef} aria-label="Environments" tabIndex={-1} className="divide-y divide-border rounded-lg border border-border outline-none">
+      {setup.environments.map((environment) => {
+        const status = setupStatus(environment);
+        const pending = status !== null && !status.failed;
+        const discard = () => setup.discard(environment);
+        // After the popup closes, focus the row's first action; the list if the row is gone.
+        const start = () => setup.startSetup(environment, () =>
+          listRef.current?.querySelector<HTMLElement>(`[data-environment="${environment._id}"] button`) ?? listRef.current);
+        return (
+          <li key={environment._id} data-environment={environment._id} className="flex min-w-0 items-center gap-3 px-3 py-2.5">
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} aria-hidden />
+                <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
+                <span className="rounded-sm bg-muted px-1 text-[10px] capitalize text-muted-foreground">{environment.mode}</span>
+              </span>
+              <span className={cn("mt-0.5 flex min-w-0 items-start gap-1 text-xs", status?.failed ? "text-destructive" : "text-muted-foreground")}>
+                {pending && environment.isOnline && <Loader2 className="mt-0.5 size-3 shrink-0 animate-spin" aria-hidden />}
+                <span className="min-w-0 break-words">{status?.text ?? (environment.isOnline ? "Online" : "Offline")}</span>
+              </span>
+            </span>
+            {/* One first-action button across states, so focus survives Set up → Cancel → Set up. */}
+            <Button
+              size="sm"
+              variant={pending ? "ghost" : "secondary"}
+              className="shrink-0 cursor-pointer"
+              aria-label={pending ? `Cancel setup on ${environment.name}` : status ? `Retry setup on ${environment.name}` : `Set up ${environment.name} here`}
+              onClick={pending ? discard : start}
+            >
+              {pending ? "Cancel" : status ? "Retry" : "Set up"}
+            </Button>
+            {status?.failed && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="shrink-0 cursor-pointer"
+                aria-label={`Dismiss setup error on ${environment.name}`}
+                onClick={(event) => {
+                  // Dismiss is about to go; focus the first button, which becomes Set up.
+                  event.currentTarget.parentElement?.querySelector("button")?.focus();
+                  discard();
+                }}
+              >
+                Dismiss
+              </Button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

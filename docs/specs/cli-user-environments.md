@@ -22,8 +22,8 @@ environments   owner, scope: "user", name, hostname, mode, url-independent id,
                apiKeyId, isOnline, lastSeenAt, availability, soft delete
 environmentHeartbeats  environmentId, lastHeartbeatAt (liveness only)
 cliProfiles    + environmentId (optional)
-setupRequests  environmentId, projectId, profileKey, folder, source,
-               status: pending | failed, error
+setupRequests  environmentId, userId, projectId, profileKey, folder, source,
+               status: pending | failed, error, createdAt
 apiKeys        kind gains "environment"; a worker key may have an environment
                key as its source
 ```
@@ -162,42 +162,90 @@ profile.
 ## First use in a project
 
 The composer's working-directory dropdown lists profiles grouped as today. A
-profile with `environmentId` shows the environment's name, mode and online
-state as its group heading, and renaming the environment renames the heading.
-The profile hover card gains an Environment row above Machine. The pill beside
+profile with `environmentId` shows the environment's name and mode as its group
+heading, and renaming the environment renames the heading. `listByProject`
+returns them with the profile, so a locked composer shows them too. The
+selector's trigger, search and options menu use the same name. The menu's
+Rename on such a profile renames the environment, with the dialog Settings
+uses. Its dot
+is the profile's worker session, as for any profile; until OS-2302 every set-up
+project keeps a worker, so it matches the environment's state. The profile
+hover card gains an Environment row above Machine. The pill beside
 it that picks between working locally and a worktree stops calling itself
 "Environment" and reads "Worktree".
 
 Below the groups, a "Not set up in {project}" group lists the owner's other
 offered environments, each with its mode and a Set up action. Set up opens a
-popup with defaults:
+popup titled "Set up {project} on {environment}". It asks only for the project
+folder; a (?) beside the label explains it: "The folder on {environment} where
+this project's threads run. If it already exists, Convoy uses it as it is." The
+profile key sits under a collapsed Advanced, with the hint "Names this setup in
+CLI commands, like `convoy connect --profile <key>`". Advanced opens when the
+key is rejected, and on Retry. Source shows only once there is a choice, Clone
+from URL in OS-2299; until then every setup starts from an empty folder. The
+defaults:
 
 | Field | Default |
 |---|---|
 | Source | Empty folder, or Clone from URL. The URL is prefilled from the `gitRemoteUrl` of the owner's other profiles in the project when there is one. The connected repository becomes the default once the GitHub integration exists |
-| Folder | Shared: `~/convoy/<key>`, any path accepted; an existing folder is reused as is, and a clone target must be missing or empty. Isolated: `<key>` under the workspace root, which must be absent |
+| Folder | Shared: `~/convoy/<key>`, any absolute or `~/` path accepted, where `~/` is the account's home, or `/workspace` in a shared managed Docker environment; an existing folder is reused as is, and a clone target must be missing or empty. Isolated: `<key>` under the workspace root, which must be absent |
 | Profile key | The project alias, lowercased |
 
 An alias is unique inside one organization and an environment spans them all,
 so a key or folder already used on this environment gets the organization slug
-in front: `acme-os`. A later alias rename changes nothing on the environment.
+in front: `acme-os`. So does a key the owner already uses in this project on
+another machine: a profile is one user, project and key, so a second machine
+on the same key would take over the first one's profile, and Set up refuses
+it. A prefixed key that is invalid or also taken falls back to `<key>-2` and
+up. A later alias rename changes nothing on the environment.
 
-Submitting writes a set-up request with status `pending`. The service holds
-one environment-scoped subscription to its pending requests, runs the existing
-`project add` path and either registers the profile or marks the request
-`failed` with the error. In isolated mode the service mints the project's
+Submitting writes a set-up request with status `pending`
+(`cli/setupRequests.create`). One request exists per environment and project;
+Retry sets a failed one back to `pending` with the new values. The service
+holds one environment-scoped subscription to its pending requests
+(`listPendingByKey`, authorized by the environment key) for each enrollment
+whose heartbeat was accepted. It runs the existing `project add` path in the
+service, one request at a time, with `~/` expanded as in the Folder row. A
+request canceled while it waits behind another is skipped; one already running
+finishes. A failure is reported with `failByKey` and its message; a failure the
+service could not report runs again at the next heartbeat round. A source the
+service's CLI doesn't know fails with "Update the CLI" instead of setting up an
+empty folder. A backend without set-up requests leaves the subscription closed
+until the next heartbeat round, and never stops the service. Success makes no call:
+the worker's next register on the environment key creates the profile and
+deletes the request in the same mutation. A request runs once per service
+process unless it failed, so a restarted service runs a still-pending request
+again, and `project add` reuses the registration it already saved. In isolated mode the service mints the project's
 worker key from the environment key, so `isWorkerSourceKey` accepts an
 environment key as a source, and the worker key carries no expiry either.
 
-| State | Dropdown and settings |
+| State | Dropdown |
 |---|---|
-| pending, environment online | "Setting up…", not selectable, Cancel |
-| pending, environment offline | "Waiting for {environment}", Cancel |
-| failed | The error, Retry and Dismiss. Retry reopens the popup with the previous values |
+| pending, environment online | A spinner, "Setting up…" on hover; Cancel |
+| pending, environment offline | A clock, "Waiting for {environment}" on hover; Cancel |
+| failed | A red alert icon, the error on hover. The row opens the popup as "Retry setup on {environment}" with the previous values, the full error, and "Discard setup" to remove it |
 | ready | A profile like any other |
 
+Every row stays on one line: the state is an icon, not a text line.
+Enter on a row runs its action: Set up, the Retry popup, or Cancel; a click on a
+pending row cancels only through its Cancel button. A canceled setup shows a
+toast with Undo, which sends the same request again and, in the composer that
+started it, selects the working directory once it registers again. The popup marks a
+rejected folder or key under its field until that field changes, confirms a
+sent request with a toast, and returns focus to whatever opened it. Settings
+shows the same states without the actions, and only for projects that have one
+([Settings](#settings)).
+
+The popup's defaults come from `defaults`, read once when it opens. A key or
+folder counts as used when one of the environment's profiles has that profile
+key or a configured folder ending in `/convoy/<key>`, or another project's
+request on the environment names it. A key also counts as used when another of
+the owner's profiles or requests in this project holds it. Set up has no `convoy` command: on the
+machine, `project add` already does it, and the request exists only to reach
+the machine from the web.
+
 A pending request has no timeout. When setup succeeds the composer selects the
-new working directory. Only the owner sees requests.
+new working directory, unless the setup failed or was canceled in the meantime. Only the owner sees requests.
 
 A shared environment clones as its account, with that account's `gh auth
 login` or git credentials, and `GIT_TERMINAL_PROMPT=0` turns a missing login
@@ -205,14 +253,24 @@ into a failed request whose error names `gh auth login`. An isolated
 environment clones public repos only; private repos wait for the GitHub
 integration's installation tokens, and the popup says so.
 
+A failed request's error says what to change. A folder that overlaps another
+profile's folder, or the worktrees folder next to it, names that profile and
+the folder, then offers another folder or `convoy project remove <key>`.
+
 ### Other hosts of the dropdown
 
 Workflow runs, agent auto-submit and MCP `list_cli_profiles` see profiles only,
 so they never meet an unfinished setup, and an MCP agent can't start one. The
-threads page's no-profiles gate counts offered environments, and its empty
-state shows "Set up {environment} here" for an enrolled user. A user with no
-environment sees `npx @useconvoy/cli environment enroll` first and `connect`
-under "Other ways to connect".
+threads page's no-profiles state counts offered environments: an enrolled user
+sees one row per offered environment, with its presence and a Set up button,
+or that setup's state, first, and the
+interactive `connect` and the backend URL move under "Other ways to connect".
+The state gives way to the composer once the profile registers. A user with no
+environment sees `npx @useconvoy/cli environment enroll --url <this backend>`
+first and `connect` under "Other ways to connect"; until the feature ships,
+only with the `User environments` developer toggle on. The dropdown's
+headings and "Not set up" group need no toggle, since only an enrolled user has
+an environment to show.
 
 ## Online, idle and offline
 
@@ -300,15 +358,20 @@ and API keys. Until the feature ships, the section shows only with the
 The CLI commands work without it. They belong to a user, not an organization, so the section shows
 the user's environments across all organizations.
 
-Each row shows name, mode, hostname, online or last seen, and how many projects
-are set up. Rename and Delete are in the row menu. Add environment, above the
+Each row shows name, mode, online or last seen, how many projects are set up,
+and how many setups failed, in red. The hostname shows only when it differs from
+the name. The mode badge explains the mode on hover. Rename and Delete are in the row menu. Add environment, above the
 list or in the empty state, opens a dialog with
 `npx @useconvoy/cli environment enroll --url <this backend>` for this machine
 and the same with `--env <name>` for a managed environment.
-Only the owner can list, rename or delete an environment. From OS-2298, the expanded row shows what
-the mode means, the availability setting, and every offered project with its
-state: not set up, waiting, setting up, failed with the error, or ready with
-its folder. Environment keys don't appear under API keys.
+Only the owner can list, rename or delete an environment. From OS-2298, the expanded row lists the projects
+with a state, failed first, then waiting or setting up, then ready with its
+folder. Projects not set up aren't listed: setup starts from the project's
+dropdown, so the list would offer nothing to act on. With none set up, the row
+says where to start. The availability setting joins the row with its control
+in OS-2304. An offered project is one where the user is a member of its
+organization and their project role has `CLI_THREAD`, across organizations.
+The service's pending list applies the same rule on every read. Environment keys don't appear under API keys.
 
 ## Cost
 
@@ -316,10 +379,21 @@ New: one `environments` row per machine, one `setupRequests` row per unfinished
 setup, one heartbeat mutation per environment per 30 seconds that writes only its
 `environmentHeartbeats` row, and one subscription per environment on its pending requests
 (and, from OS-2302, on new threads for its stopped projects). The dropdown's
-"Not set up" group is one indexed read of the owner's environments. Register
-adds one indexed read of `environments` by key. Settings → Environments reads
-each environment's live profiles to count set-up projects, only while the
-section is open; deleting reads its sessions and profiles once. The
+"Not set up" group (`listOffered`, a subscription per open composer) is one
+indexed read of the owner's environments, plus the caller's profiles and
+requests in the project; it re-runs when one of those rows changes, which a
+healthy heartbeat never does. The popup's defaults are one read when it opens.
+Register adds one indexed read of `environments` by key and, on an environment
+key, one of `setupRequests`. `listByProject` reads each distinct environment of
+the caller's profiles once, so it also re-runs on an environment's rename or
+online flip, both rare. The service's pending list checks `CLI_THREAD` once per
+pending request. The service's request subscription also reads the
+environment key, so it re-runs when the key's `lastUsedAt` is stamped, at most
+once per `API_KEY_USAGE_MIN_INTERVAL_MS`. The expanded settings row reads the
+user's project memberships, their projects and organizations, and the
+environment's profiles and requests, only while it is open. Settings → Environments reads
+each environment's live profiles to count set-up projects, and its failed
+requests to count failures, only while the section is open; deleting reads its sessions and profiles once. The
 no-subscription line in [shared environments](cli-shared-environments.md#cost)
 predates this spec.
 

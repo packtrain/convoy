@@ -123,6 +123,7 @@ import type * as cli_lib_runtimes_shared_scrubChunk from "../cli/lib/runtimes/sh
 import type * as cli_lib_runtimes_shared_syntheticCommands from "../cli/lib/runtimes/shared/syntheticCommands.js";
 import type * as cli_lib_runtimes_shared_validators from "../cli/lib/runtimes/shared/validators.js";
 import type * as cli_lib_runtimes_validators from "../cli/lib/runtimes/validators.js";
+import type * as cli_lib_setupRequestsRepo from "../cli/lib/setupRequestsRepo.js";
 import type * as cli_lib_threadSummaries from "../cli/lib/threadSummaries.js";
 import type * as cli_lib_validators from "../cli/lib/validators.js";
 import type * as cli_lib_waitingInput from "../cli/lib/waitingInput.js";
@@ -133,6 +134,7 @@ import type * as cli_messageChunks from "../cli/messageChunks.js";
 import type * as cli_messages from "../cli/messages.js";
 import type * as cli_profiles from "../cli/profiles.js";
 import type * as cli_sessions from "../cli/sessions.js";
+import type * as cli_setupRequests from "../cli/setupRequests.js";
 import type * as cli_threads_batch from "../cli/threads/batch.js";
 import type * as cli_threads_core from "../cli/threads/core.js";
 import type * as cli_threads_groups from "../cli/threads/groups.js";
@@ -518,6 +520,7 @@ declare const fullApi: ApiFromModules<{
   "cli/lib/runtimes/shared/syntheticCommands": typeof cli_lib_runtimes_shared_syntheticCommands;
   "cli/lib/runtimes/shared/validators": typeof cli_lib_runtimes_shared_validators;
   "cli/lib/runtimes/validators": typeof cli_lib_runtimes_validators;
+  "cli/lib/setupRequestsRepo": typeof cli_lib_setupRequestsRepo;
   "cli/lib/threadSummaries": typeof cli_lib_threadSummaries;
   "cli/lib/validators": typeof cli_lib_validators;
   "cli/lib/waitingInput": typeof cli_lib_waitingInput;
@@ -528,6 +531,7 @@ declare const fullApi: ApiFromModules<{
   "cli/messages": typeof cli_messages;
   "cli/profiles": typeof cli_profiles;
   "cli/sessions": typeof cli_sessions;
+  "cli/setupRequests": typeof cli_setupRequests;
   "cli/threads/batch": typeof cli_threads_batch;
   "cli/threads/core": typeof cli_threads_core;
   "cli/threads/groups": typeof cli_threads_groups;

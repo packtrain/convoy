@@ -1,0 +1,237 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useConvex, useMutation } from "convex/react";
+import { toast } from "sonner";
+import { api } from "@/convex/_generated/api";
+import { errors } from "@/convex/cli/errors";
+import type { Id } from "@/convex/_generated/dataModel";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ChevronRight, CircleHelp } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { ActionButton } from "@/components/custom/action-button";
+import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
+import type { OfferedEnvironment } from "./use-environment-setup";
+
+type SetupDialogProps = {
+  projectId: Id<"projects"> | undefined;
+  projectName: string;
+  environment: OfferedEnvironment | null;
+  onClose: () => void;
+  onSubmitted: (environmentId: Id<"environments">) => void;
+  /** Where focus goes when the popup closes; the menu that opened it is gone by then. */
+  returnFocus?: () => HTMLElement | null | undefined;
+};
+
+type Field = "folder" | "profileKey";
+// Validation errors the server returns for one field show under it.
+const FIELD_ERRORS: Record<string, Field> = {
+  [errors.SETUP_FOLDER_INVALID]: "folder",
+  [errors.SETUP_PROFILE_KEY_INVALID]: "profileKey",
+  [errors.SETUP_PROFILE_KEY_TAKEN]: "profileKey",
+};
+
+/** Set up popup: the project folder, with the profile key under Advanced. */
+export function SetupDialog({ projectId, projectName, environment, onClose, onSubmitted, returnFocus }: SetupDialogProps) {
+  return (
+    <Dialog open={environment !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        // The title says it all; the folder explains itself on demand.
+        aria-describedby={undefined}
+        onCloseAutoFocus={(event) => {
+          const target = returnFocus?.();
+          if (!target?.isConnected) return;
+          event.preventDefault();
+          target.focus();
+        }}
+      >
+        {/* Keyed, so each environment's form starts fresh and drops a closed one's pending defaults. */}
+        {environment && projectId && (
+          <SetupForm key={environment._id} projectId={projectId} projectName={projectName} environment={environment} onClose={onClose} onSubmitted={onSubmitted} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Defaults are read once on open; Retry reuses the failed request's values. */
+function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }: SetupDialogProps & { projectId: Id<"projects">; environment: OfferedEnvironment }) {
+  const convex = useConvex();
+  const create = useMutation(api.cli.setupRequests.create);
+  const remove = useMutation(api.cli.setupRequests.remove);
+  const previous = environment.request;
+  const folderRef = useRef<HTMLInputElement>(null);
+  const keyRef = useRef<HTMLInputElement>(null);
+  const [fieldError, setFieldError] = useState<{ field: Field; message: string } | null>(null);
+  const [folder, setFolder] = useState(previous?.folder ?? "");
+  const [profileKey, setProfileKey] = useState(previous?.profileKey ?? "");
+  const [loading, setLoading] = useState(!previous);
+  const [saving, setSaving] = useState(false);
+  // Retry shows every value it reuses.
+  const [advanced, setAdvanced] = useState(previous !== null);
+
+  useEffect(() => {
+    if (previous) return;
+    let active = true;
+    // Immutable for this popup: a one-shot read, not a subscription.
+    convex.query(api.cli.setupRequests.defaults, { environmentId: environment._id, projectId }).then(
+      (defaults) => {
+        if (!active) return;
+        setFolder((value) => value || defaults.folder);
+        setProfileKey((value) => value || defaults.profileKey);
+      },
+      (error: unknown) => { if (active) showConvexErrorToast(error, "Failed to load defaults"); },
+    ).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+    // Once per opened environment; the form is keyed by it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The fields were disabled while loading, so the dialog's first focus fell on Cancel.
+  const [focusAfterLoad] = useState(loading);
+  useEffect(() => {
+    if (focusAfterLoad && !loading) folderRef.current?.focus();
+  }, [focusAfterLoad, loading]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setFieldError(null);
+    try {
+      await create({ environmentId: environment._id, projectId, folder, profileKey });
+      toast.success(`Setting up ${environment.name}`);
+      onSubmitted(environment._id);
+      onClose();
+    } catch (error) {
+      const text = getErrorMessage(error, "Failed to set up");
+      const field = FIELD_ERRORS[text];
+      if (!field) {
+        showConvexErrorToast(error, "Failed to set up");
+        return;
+      }
+      if (field === "profileKey") setAdvanced(true);
+      setFieldError({ field, message: text });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // After the render that shows the field: a key error opens Advanced first.
+  useEffect(() => {
+    if (fieldError) (fieldError.field === "folder" ? folderRef : keyRef).current?.focus();
+  }, [fieldError]);
+
+  // Discard from the popup too, next to the error it clears.
+  const dismiss = () => {
+    if (!previous) return;
+    remove({ requestId: previous._id }).then(onClose, (error: unknown) => showConvexErrorToast(error, "Failed to dismiss"));
+  };
+
+  return (
+    <form onSubmit={submit}>
+      <DialogHeader>
+        <DialogTitle>{previous ? `Retry setup on ${environment.name}` : `Set up ${projectName} on ${environment.name}`}</DialogTitle>
+      </DialogHeader>
+      <div className="space-y-4 py-4">
+        {previous?.error && (
+          <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+            <p className="break-words">{previous.error}</p>
+            <Button type="button" size="sm" variant="outline" className="ml-auto flex cursor-pointer" onClick={dismiss}>
+              Discard setup
+            </Button>
+          </div>
+        )}
+        <SetupField
+          id="environment-setup-folder"
+          label="Project folder"
+          help={`The folder on ${environment.name} where this project's threads run. If it already exists, Convoy uses it as it is.`}
+          inputRef={folderRef}
+          autoFocus
+          value={folder}
+          onChange={(value) => { setFolder(value); if (fieldError?.field === "folder") setFieldError(null); }}
+          maxLength={1024}
+          loading={loading}
+          error={fieldError?.field === "folder" ? fieldError.message : undefined}
+        />
+        <Collapsible open={advanced} onOpenChange={setAdvanced}>
+          <CollapsibleTrigger className="flex cursor-pointer items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+            <ChevronRight className={cn("size-3.5 transition-transform", advanced && "rotate-90")} />
+            Advanced
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-3">
+            <SetupField
+              id="environment-setup-key"
+              label="Profile key"
+              hint={<>Names this setup in CLI commands, like <code className="font-mono">convoy connect --profile {profileKey || "<key>"}</code>.</>}
+              inputRef={keyRef}
+              value={profileKey}
+              onChange={(value) => { setProfileKey(value); if (fieldError?.field === "profileKey") setFieldError(null); }}
+              maxLength={80}
+              loading={loading}
+              error={fieldError?.field === "profileKey" ? fieldError.message : undefined}
+            />
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+        <ActionButton busy={saving} disabled={loading || !folder.trim() || !profileKey.trim()}>{previous ? "Retry" : "Set up"}</ActionButton>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function SetupField({ id, label, hint, help, inputRef, autoFocus, value, onChange, maxLength, loading, error }: {
+  id: string;
+  label: string;
+  hint?: ReactNode;
+  /** Behind a (?) next to the label. */
+  help?: string;
+  inputRef: RefObject<HTMLInputElement | null>;
+  autoFocus?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  maxLength: number;
+  loading: boolean;
+  error?: string;
+}) {
+  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
+  return (
+    <div>
+      <span className="flex items-center gap-1">
+        <Label htmlFor={id}>{label}</Label>
+        {help && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button type="button" variant="ghost" size="icon-xs" aria-label={`About the ${label.toLowerCase()}`} className="size-5 cursor-pointer text-muted-foreground">
+                <CircleHelp className="size-3.5" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-72 text-xs text-muted-foreground">{help}</PopoverContent>
+          </Popover>
+        )}
+      </span>
+      <Input
+        ref={inputRef}
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-2 font-mono"
+        maxLength={maxLength}
+        disabled={loading}
+        autoFocus={autoFocus}
+        placeholder={loading ? "Loading…" : undefined}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+      />
+      {hint && <p id={`${id}-hint`} className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
+      {error && <p id={`${id}-error`} className="mt-1.5 text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}
