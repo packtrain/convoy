@@ -8,7 +8,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { readLocalEnvironment } from "../environment/paths.js";
-import { readConfig } from "../../lib/config/toml.js";
+import { mutateConfig, readConfig } from "../../lib/config/toml.js";
 import type { ConfigFile } from "../../lib/config/types.js";
 import type { Enrollment } from "../environment/validators.js";
 import type { EnrollmentStatus } from "./validators.js";
@@ -16,6 +16,7 @@ import { addProject } from "../project/workflow.js";
 import type { ProjectAddResult } from "../project/validators.js";
 import { environmentMode, managedMounts } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
+import type { Id } from "../../convex/_generated/dataModel.js";
 
 const HEARTBEAT_MS = 30_000;
 type HeartbeatResult = FunctionReturnType<typeof api.cli.environments.heartbeatByKey>;
@@ -38,6 +39,8 @@ export class EnrollmentMonitor {
   readonly instanceId = randomUUID();
   /** By key, so enrolling again starts fresh. */
   private states = new Map<string, Omit<EnrollmentStatus, "url" | "environmentId">>();
+  /** By key: its id, which an older backend's heartbeat leaves out. */
+  private keyIds = new Map<string, string>();
   private beating?: Promise<void>;
   private timer?: ReturnType<typeof setInterval>;
   /** Called after each heartbeat round. */
@@ -75,6 +78,13 @@ export class EnrollmentMonitor {
     return this.read().filter(item => this.states.get(item.apiKey)?.state === "online");
   }
 
+  /** The accepted enrollment on this backend and its key's id: the key that mints worker keys now. */
+  current(url: string): { apiKey: string; keyId: string } | undefined {
+    const enrollment = this.accepted().find(item => normalizeConvexUrl(item.url) === normalizeConvexUrl(url));
+    const keyId = enrollment && this.keyIds.get(enrollment.apiKey);
+    return enrollment && keyId ? { apiKey: enrollment.apiKey, keyId } : undefined;
+  }
+
   status(): EnrollmentStatus[] {
     return this.read().map(({ url, environmentId, apiKey, name }) => ({ url, environmentId, ...this.states.get(apiKey) ?? { state: "connecting" as const, name } }));
   }
@@ -94,6 +104,7 @@ export class EnrollmentMonitor {
     const name = enrollment.name;
     if (result.status === "ok") {
       this.states.set(enrollment.apiKey, { state: "online", name: result.name.slice(0, 100) });
+      if (result.apiKeyId) this.keyIds.set(enrollment.apiKey, result.apiKeyId);
       if (previousInstanceId !== this.instanceId) this.saveInstance(enrollment.url);
     } else if (result.status === "unauthorized") {
       this.states.set(enrollment.apiKey, { state: "deleted", name });
@@ -119,6 +130,48 @@ export class EnrollmentMonitor {
   }
 
   stop() { clearInterval(this.timer); }
+}
+
+export type WorkerMint = (url: string, apiKey: string, projectId: string) => Promise<{ id: string; key: string; environmentKeyId?: string }>;
+const mintWorkerKey: WorkerMint = (url, apiKey, projectId) =>
+  createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey }).mutation(api.apiKeys.core.createProjectKey, { projectId: projectId as Id<"projects"> });
+
+/** Moves the project's isolated profiles on this backend that still hold `previous` (aliases share it) to the new key. */
+export function applyWorkerKey(profiles: ConfigFile["profiles"], identity: string, url: string, previous: { apiKey: string; environmentKeyId: string },
+  key: string, environmentKeyId: string): number {
+  return Object.values(profiles).filter(profile => {
+    const isolation = profile.project_isolation;
+    // A profile changed during the mint (`project add`, a newer renewal) keeps its own key.
+    if (isolation?.identity !== identity || normalizeConvexUrl(profile.url) !== normalizeConvexUrl(url) ||
+        profile.api_key !== previous.apiKey || isolation.environment_key_id !== previous.environmentKeyId) return false;
+    profile.api_key = key; isolation.environment_key_id = environmentKeyId;
+    return true;
+  }).length;
+}
+
+type WorkerKeySave = (identity: string, url: string, previous: { apiKey: string; environmentKeyId: string }, key: string, environmentKeyId: string) => number;
+const saveWorkerKey: WorkerKeySave = (...args) => mutateConfig(config => applyWorkerKey(config.profiles, ...args));
+
+/**
+ * A rejected isolated worker key that an earlier environment key minted gets a new one from the current key. Undefined
+ * leaves it failed: a manual key, one the current key minted (deleted on purpose), or a current key not known yet.
+ * Spec: docs/specs/cli-user-environments.md#isolated-worker-keys-after-re-enrolling
+ */
+export async function renewWorkerKey(entry: { key: string; config: { apiKey: string } }, current: (url: string) => { apiKey: string; keyId: string } | undefined,
+  { mint = mintWorkerKey, profiles = () => readConfig().profiles, save = saveWorkerKey }:
+  { mint?: WorkerMint; profiles?: () => ConfigFile["profiles"]; save?: WorkerKeySave } = {}): Promise<string | undefined> {
+  const profile = profiles()[entry.key];
+  const isolation = profile?.project_isolation;
+  // A profile already on another key was renewed and waits for the next reconcile.
+  if (!isolation?.environment_key_id || profile.api_key !== entry.config.apiKey) return undefined;
+  const enrollment = current(profile.url);
+  if (!enrollment || enrollment.keyId === isolation.environment_key_id) return undefined;
+  const issued = await mint(profile.url, enrollment.apiKey, profile.project_id);
+  let saved = 0;
+  const previous = { apiKey: profile.api_key, environmentKeyId: isolation.environment_key_id };
+  try { saved = save(isolation.identity, profile.url, previous, issued.key, issued.environmentKeyId ?? enrollment.keyId); } catch { /* reported below */ }
+  if (!saved) throw new Error(`Issued worker key ${issued.id} but could not save it: the registration changed or config.toml is unreadable. Delete it in Convoy API Keys.`);
+  return `Renewed the worker key from the current environment key: ${issued.id}.`;
 }
 
 export type PendingSetup = FunctionReturnType<typeof api.cli.setupRequests.listPendingByKey>[number];

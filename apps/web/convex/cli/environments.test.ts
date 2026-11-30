@@ -81,8 +81,8 @@ describe("cli/environments", () => {
       expect(environment?.serviceInstanceId).toBeUndefined();
       expect(await db.db.get("cliProfiles", profileId)).toMatchObject({ isDeleted: false, environmentId: first.environmentId });
     });
-    // The new service takes over without a conflict from the old holder.
-    expect(await t.mutation(api.cli.environments.heartbeatByKey, { apiKey: second.apiKey, instanceId: "new-service" })).toMatchObject({ status: "ok" });
+    // The new service takes over without a conflict from the old holder, and learns the key that mints its workers now.
+    expect(await t.mutation(api.cli.environments.heartbeatByKey, { apiKey: second.apiKey, instanceId: "new-service" })).toMatchObject({ status: "ok", apiKeyId: secondKeyId });
   });
 
   test("re-enroll naming a deleted or another user's environment creates a new one", async () => {

@@ -559,6 +559,33 @@ it("keeps live status bounded when removed connections await interruption", asyn
   expect((await serviceRequest(p.socket, { op: "status" })).profiles).toHaveLength(128);
 });
 
+it("renews a rejected worker's key outside the queue, retries a failed renewal, and restarts it on the new key (OS-2669)", async () => {
+  const p = paths(); const { config, environment } = snapshot(); const a = serviceSnapshot(config, environment)[0];
+  const keys: string[] = [];
+  let next = a;
+  let calls = 0;
+  const renew = vi.fn(async () => {
+    if (++calls === 1) throw new Error("offline");
+    next = { ...a, config: { ...a.config, apiKey: "renewed" } };
+    return "Renewed the worker key.";
+  });
+  const service = await runService(p, [a], (entry) => {
+    keys.push(entry.config.apiKey);
+    return spawn(process.execPath, ["-e", entry.config.apiKey === "secret-token"
+      ? "console.log(JSON.stringify({v:1,event:'status',status:'failed',reason:'auth-rejected'})); process.exit(2);"
+      : "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]);
+  }, 10, 35000, { snapshot: () => [next], renew }); services.push(service);
+  const status = async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0];
+  await until(async () => (await status())?.warning === "Could not renew this project's worker key: offline. Retrying in 30 seconds.");
+  expect(renew).toHaveBeenCalledWith(a);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  await serviceRequest(p.socket, { op: "reconcile" });
+  await until(async () => keys.includes("renewed"));
+  expect(keys).toEqual(["secret-token", "renewed"]);
+  expect(renew).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(await serviceRequest(p.socket, { op: "logs" }))).toContain("Renewed the worker key.");
+});
+
 it("restarts a failed registration explicitly without restarting healthy siblings", async () => {
   const p = paths(); const { config, environment } = snapshot(); const a = serviceSnapshot(config, environment)[0];
   let launches = 0;

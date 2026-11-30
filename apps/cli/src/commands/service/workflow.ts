@@ -22,7 +22,9 @@ export async function runService(
   management?: ServiceManagement,
 ) {
   const logs = new ServiceLogs(paths.directory);
-  type Worker = { entry: ServiceProfile; state: WorkerState; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; disabled: boolean; runs: Set<string>; notice?: string };
+  type Worker = { entry: ServiceProfile; state: WorkerState; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; disabled: boolean; runs: Set<string>; notice?: string;
+    /** Convoy rejected its key; `renewAfter` backs off a failed renewal. */
+    rejected?: boolean; renewing?: boolean; renewAfter?: number };
   const workers = new Map<string, Worker>();
   let configurationError = false;
   let queue = Promise.resolve();
@@ -43,6 +45,21 @@ export async function runService(
   let finish: (() => void) | undefined;
   const done = new Promise<void>((resolve) => { finish = resolve; });
   let stopPromise: Promise<void> | undefined;
+
+  /** Outside the queue, one at a time per worker, so a slow mint never blocks other commands. */
+  function renewRejected() {
+    if (!management?.renew || stopping) return;
+    for (const worker of workers.values()) {
+      if (!worker.rejected || worker.renewing || Date.now() < (worker.renewAfter ?? 0)) continue;
+      worker.renewing = true;
+      void management.renew(worker.entry).then(line => {
+        if (line) { worker.rejected = false; logs.add(worker.state.profile, line); }
+      }, (error: unknown) => {
+        worker.renewAfter = Date.now() + retryMs * 30;
+        warn(worker.state, `Could not renew this project's worker key: ${error instanceof Error ? error.message : String(error)}. Retrying in 30 seconds.`);
+      }).finally(() => { worker.renewing = false; });
+    }
+  }
 
   function start(worker: Worker) {
     if (stopping || worker.disabled) return;
@@ -85,6 +102,7 @@ export async function runService(
               const failure = event.status === "failed" ? failureWarning({ reason: event.reason, holder: event.holder,
                 runtimes: known(event.runtimes), untrusted: known(event.untrusted) }, state.profile) : undefined;
               if (failure) warn(state, failure);
+              if (event.status === "failed" && event.reason === "auth-rejected") { worker.rejected = true; renewRejected(); }
             } else if (event.v === 1 && event.event === "auth" && event.runtime === "codex") {
               const result = authResultSchema.safeParse({result:event.result,at:Date.now()});
               if (result.success) state.authResult = result.data;
@@ -150,6 +168,7 @@ export async function runService(
 
   async function reconcile(interruptProfile?: string) {
     if (!management || stopping) throw new Error("Service is stopping or does not support live registration.");
+    renewRejected();
     let desired: Snapshot;
     try { desired = await management.snapshot(); }
     catch {

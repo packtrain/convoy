@@ -51,8 +51,8 @@ for `enroll` it is optional.
   The host reads and writes the container's enrollment through the hidden
   `convoy environment enrollment` command (`--json` prints enrollments without
   keys, `--receive` saves one from stdin), so the container's CLI must be
-  0.150.0 or newer, and 0.196.0 or newer in an isolated container, the first
-  whose isolated service heartbeats. Enroll refuses an older isolated container
+  0.150.0 or newer, and 0.197.0 or newer in an isolated container, the first
+  whose isolated service heartbeats and re-mints worker keys after a re-enroll. Enroll refuses an older isolated container
   before the browser step and names `convoy environment update --env <name>`. The approve page shows `<host>/<name>` as the machine.
 - `convoy run --env <name>` never enrolls. It talks only to Docker and can run
   with nobody at the keyboard to approve a code. On an unenrolled environment
@@ -236,8 +236,9 @@ the launcher prepares it off the service's event loop. The service mints the pro
 key (`createProjectKey`): `isWorkerSourceKey` accepts an environment key as a
 source, the worker key carries no expiry, and the source needs `CLI_THREAD` on
 the project. The registration saves the environment key's id as
-`project_isolation.environment_key_id`, so OS-2669 can tell these from
-registrations added by hand with a manual key. Register finds the environment
+`project_isolation.environment_key_id`, which tells these from registrations
+added by hand with a manual key
+([after re-enrolling](#isolated-worker-keys-after-re-enrolling)). Register finds the environment
 through the worker key's `sourceKeyId` too, so the worker's first register
 sets `environmentId` and deletes the request, as on the environment key. A
 worker key minted from a manual key never joins an environment. A project
@@ -253,9 +254,47 @@ start only after the enrollment's first accepted heartbeat and stop while it is
 deleted or in use elsewhere, as shared ones do; a failed heartbeat changes
 nothing. Workers on a manual key's worker key never wait.
 
-Until OS-2669, enrolling an isolated environment again deletes its worker keys,
-and its isolated projects stop. To get one back, delete its profile in the web,
-then Set up again.
+### Isolated worker keys after re-enrolling
+
+OS-2669. Enrolling again replaces the environment key and deletes the worker
+keys it minted, and Delete or unenroll deletes them too, so after any of these
+an isolated project's worker key is rejected. The service then mints a new one
+from the current environment key, with no prompt:
+
+- The worker reports the rejection (`auth-rejected`, at register or heartbeat),
+  and the service marks that worker rejected until it restarts on another key.
+- A heartbeat's `ok` answer carries the environment key's id (`apiKeyId`). On
+  the rejection, and again at every reconcile (every 2 seconds), the service
+  compares the registration's `environment_key_id` with that id. When they
+  differ, it mints a worker key from the current key through
+  `createProjectKey`, saves it with the id the mint returns in config.toml for
+  every profile of that project on that backend that still holds the old key
+  (aliases share one; a profile `project add` changed meanwhile keeps its
+  own, and the unused key is named in the warning), logs the
+  new key's id to `convoy service logs`, and the worker restarts on it. The
+  mint runs outside the service's command queue, one at a time per worker, so
+  a slow backend never holds up `project add` or `service reload`.
+- When they match, the current key minted the rejected one, so someone deleted
+  it on purpose (API Keys, or removing the setup in OS-2303). The service mints
+  nothing and the worker stays failed with the rejected-key guidance. The
+  check repeats, so a rejection seen just before the service learns about a
+  new enrollment still renews once it does. Enrolling again later renews that
+  key too: enrolling is a deliberate act on the machine, and removing a setup
+  for good is OS-2303's Delete.
+- A registration with no `environment_key_id`, added by hand with a manual key,
+  is never re-minted.
+- A failed mint (the owner lost `CLI_THREAD`, a network error) becomes the
+  worker's warning and goes to the service log, and the service tries again
+  every 30 seconds. A key it minted but couldn't save is named in that warning,
+  so it can be deleted in API Keys.
+
+`enroll` prints how many of the machine's isolated projects on that backend
+get new worker keys, counting a project's aliases once: "2 isolated projects
+get new worker keys." `enroll --env` prints the container's count. The trigger
+is the rejection, not the changed id, so a worker key that still works is
+never replaced. That makes the count an upper bound in one case: an identity
+file naming another user's environment creates a new environment, the other
+user's keys keep working, and nothing is renewed.
 
 | State | Dropdown |
 |---|---|
@@ -317,7 +356,7 @@ The service sends one heartbeat per environment every 30 seconds: the
 `cli/environments.heartbeatByKey` mutation with the environment key and
 `{ instanceId, previousInstanceId? }`, one function call over the Convex HTTP
 client (as the session heartbeat, OS-2551). It answers `ok` with the
-environment's id and name, `conflict`, `not_found` for a key that isn't an
+environment's id and name and the environment key's id, `conflict`, `not_found` for a key that isn't an
 environment's, or `unauthorized` for a deleted key.
 
 Liveness follows the session model ([online status](../architecture/cli-bridge.md#online-status)).
@@ -442,7 +481,8 @@ environment's profiles and requests, only while it is open. Settings → Environ
 each environment's live profiles to count set-up projects, and its failed
 requests to count failures, only while the section is open; deleting reads its sessions and profiles once. The
 no-subscription line in [shared environments](cli-shared-environments.md#cost)
-predates this spec.
+predates this spec. After a re-enroll, each isolated project with a rejected worker key costs one
+`createProjectKey` mutation; the heartbeat's key id adds no read.
 
 ## Delivery
 

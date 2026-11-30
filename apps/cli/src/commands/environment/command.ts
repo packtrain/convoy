@@ -84,7 +84,10 @@ export function registerEnvironmentCommands(program: Command) {
   // The host's `enroll --env` reads and writes the container's enrollment through this.
   command.command("enrollment", { hidden: true }).option("--json", "Print enrollments without keys").option("--receive", "Save an enrollment read from stdin")
     .action(options => report(async () => {
-      if (options.receive) await receiveEnrollment(enrollmentSchema.parse(JSON.parse(await readStdin())));
+      if (options.receive) {
+        const renewed = await receiveEnrollment(enrollmentSchema.parse(JSON.parse(await readStdin())));
+        if (renewed) console.log(renewed);
+      }
       else console.log(JSON.stringify(enrollmentSummaries()));
     }));
   for (const operation of ["status", "stop", "restart", "update", "rebuild"] as const) {

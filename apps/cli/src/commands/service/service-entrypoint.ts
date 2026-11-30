@@ -10,7 +10,7 @@ import { serviceRequest } from "./client.js";
 import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
 import { configureProject, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
 import { runService } from "./workflow.js";
-import { EnrollmentMonitor, SetupRequestWatcher } from "./enrollments.js";
+import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey } from "./enrollments.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import type { ServiceManagement } from "./validators.js";
 
@@ -56,6 +56,7 @@ async function main() {
       },
       enrollments: () => monitor.status(),
       revoked: (entry) => Boolean(readConfig().profiles[entry.key]?.project_isolation?.environment_key_id) && monitor.revoked(entry.config.convexUrl),
+      renew: (entry) => renewWorkerKey(entry, url => monitor.current(url)),
       credentials: async (request, accounted) => mutateCredentials(request, await inspectProjectEnvironmentAsync(), undefined, accounted),
       register: async (registration) => saveProjectRegistration(registration, await inspectProjectEnvironmentAsync()), removal: projectRemoval, remove: unregisterProject, configure: configureProject,
     };

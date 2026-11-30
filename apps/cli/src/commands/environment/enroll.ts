@@ -14,6 +14,8 @@ import { docker } from "./docker.js";
 import { compareVersions } from "../../agent/sdk/versioning/provider-version.js";
 import { readLocalEnvironment, updateEnrollment } from "./paths.js";
 import { environmentMode } from "./resolution.js";
+import { readConfig } from "../../lib/config/toml.js";
+import type { ConfigFile } from "../../lib/config/types.js";
 import { containerName, enrollmentSchema, type Enrollment, type Environment, type EnvironmentMode } from "./validators.js";
 
 /** Spec: docs/specs/cli-user-environments.md#enrollment */
@@ -42,14 +44,23 @@ async function approve(url: string | undefined, request: { mode: EnvironmentMode
   }
 }
 
-/** Saves this backend's enrollment and makes the service pick it up, starting it when stopped. */
-export async function receiveEnrollment(enrollment: Enrollment, home = homedir()) {
+/** Isolated projects on this backend whose worker key an environment key minted: the service renews them from the new key. */
+export function renewalNotice(profiles: ConfigFile["profiles"], url: string): string | undefined {
+  const count = new Set(Object.values(profiles).filter(profile => profile.project_isolation?.environment_key_id && normalizeConvexUrl(profile.url) === normalizeConvexUrl(url))
+    .map(profile => profile.project_isolation?.identity)).size;
+  return count === 1 ? "1 isolated project gets a new worker key." : count ? `${count} isolated projects get new worker keys.` : undefined;
+}
+
+/** Saves this backend's enrollment and makes the service pick it up, starting it when stopped. Returns the renewed-keys line. */
+export async function receiveEnrollment(enrollment: Enrollment, home = homedir()): Promise<string | undefined> {
   updateEnrollment(home, environmentMode(home), enrollment.url, () => enrollmentSchema.parse(enrollment));
   try { await serviceRequest(servicePaths(home, false).socket, { op: "reconcile" }); }
   catch (error) {
     if (!(error instanceof ServiceUnavailableError)) throw error;
     await startService(true, true);
   }
+  // The machine is enrolled by now; an unreadable config.toml only drops the notice.
+  try { return renewalNotice(readConfig().profiles, enrollment.url); } catch { return undefined; }
 }
 
 /** Enrolls the machine this runs on. */
@@ -59,8 +70,9 @@ export async function enrollLocal(options: { url?: string }) {
     mode: environmentMode(home),
     current: url => readLocalEnvironment(home)?.enrollments?.find(item => item.url === url)?.environmentId,
   });
-  await receiveEnrollment(enrollment, home);
+  const renewed = await receiveEnrollment(enrollment, home);
   console.log(`Environment ${enrollment.name ?? enrollment.environmentId} enrolled. The service is running; find it in Settings → Environments.`);
+  if (renewed) console.log(renewed);
 }
 
 export type RemoveSend = (url: string, apiKey: string) => Promise<FunctionReturnType<typeof api.cli.environments.removeByKey>>;
@@ -95,8 +107,8 @@ async function stopIdleService(home: string) {
   }
 }
 
-/** The first CLI whose isolated service heartbeats and runs set-up requests. */
-const ISOLATED_ENROLL_VERSION = "0.196.0";
+/** The first CLI whose isolated service heartbeats, runs set-up requests and re-mints worker keys after a re-enroll. */
+const ISOLATED_ENROLL_VERSION = "0.197.0";
 
 /** Enrolls a managed container from the host: the host shows the code, the key goes in over stdin. */
 export async function enrollManaged(environment: Environment, options: { url?: string }) {
@@ -110,8 +122,10 @@ export async function enrollManaged(environment: Environment, options: { url?: s
     current: url => current.find(item => item.url === url)?.environmentId,
     hostname: `${hostname()}/${environment.name}`.slice(0, 100),
   });
-  await docker(["exec", "-i", "--user", "node", container, "convoy", "environment", "enrollment", "--receive"], { input: JSON.stringify(enrollment), timeout: 60_000 });
+  // The container prints how many isolated projects get new worker keys.
+  const renewed = await docker(["exec", "-i", "--user", "node", container, "convoy", "environment", "enrollment", "--receive"], { input: JSON.stringify(enrollment), timeout: 60_000 });
   console.log(`Environment ${enrollment.name ?? environment.name} enrolled. Find it in Settings → Environments.`);
+  if (renewed) console.log(renewed);
 }
 
 /** Runs unenroll inside the managed container, which holds the key. */
