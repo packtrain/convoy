@@ -879,7 +879,7 @@ export default defineSchema({
     userId: v.id("users"),
     projectId: v.id("projects"),
     profileKey: v.string(),
-    folder: v.string(),
+    folder: v.optional(v.string()), // absent in isolated mode: the key names the folder
     source: setupSourceValidator,
     cloneUrl: v.optional(v.string()), // set when source is "clone"
     status: setupRequestStatusValidator,

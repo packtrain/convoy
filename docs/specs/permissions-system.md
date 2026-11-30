@@ -369,7 +369,8 @@ popover containing created/expires dates and scope details, avoiding a separate
 info icon.
 Manual keys expire at a chosen date up to one year out, or never (OS-2029). A key
 without `expiresAt` never expires; its expiry cell and popover show Never. Only
-manual keys may omit expiry. CLI-login, MCP OAuth and worker keys always carry one.
+manual keys, environment keys and workers an environment key minted may omit
+expiry. CLI-login, MCP OAuth and other worker keys always carry one.
 Create/edit scope forms show the organization selector before project selection.
 The project selector remains visible but disabled until an organization is
 selected. Changing the selected organization clears any selected projects.
@@ -528,7 +529,11 @@ one transaction. No key scope changes implicitly.
 `apiKeys.core.createProjectKey` requires a valid broad manual API key and project-admin
 permission on the selected project. It issues a separate key restricted to that
 one project. Expiry cannot exceed the source key's expiry or one year; a source
-without expiry yields a one-year worker. These
+without expiry yields a one-year worker. An environment key can be the source
+too, for its isolated projects
+([user environments](cli-user-environments.md#first-use-in-a-project)): it needs
+`CLI_THREAD` instead, the permission Set up checks, and its worker never expires.
+`canReuseProjectKey` checks the same permission as issuance. These
 keys are visible and revocable in API Keys; see [API key lifecycle](#api-key-lifecycle).
 Deleting, expiring or narrowing a source invalidates workers it no longer covers.
 JWT presence does not let a restricted source issue broader credentials.
@@ -569,7 +574,7 @@ API Keys lists the user's keys from `apiKeys.core.list`, paginated over
 ### Linked worker keys
 
 New worker keys have kind project-worker and sourceKeyId. Authentication rejects
-missing, expired, foreign-owner or non-manual sources, malformed worker scopes, and
+missing, expired, foreign-owner, or other than manual or environment sources, malformed worker scopes, and
 source scopes that no longer include the worker project. This rule applies to
 direct Convex authentication and both internal raw-key/hash validators. Checks
 are live database reads, without an authorization cache. Already completed

@@ -22,7 +22,7 @@ environments   owner, scope: "user", name, hostname, mode, url-independent id,
                apiKeyId, isOnline, lastSeenAt, availability, soft delete
 environmentHeartbeats  environmentId, lastHeartbeatAt (liveness only)
 cliProfiles    + environmentId (optional)
-setupRequests  environmentId, userId, projectId, profileKey, folder, source,
+setupRequests  environmentId, userId, projectId, profileKey, folder (shared only), source,
                status: pending | failed, error, createdAt
 apiKeys        kind gains "environment"; a worker key may have an environment
                key as its source
@@ -51,7 +51,9 @@ for `enroll` it is optional.
   The host reads and writes the container's enrollment through the hidden
   `convoy environment enrollment` command (`--json` prints enrollments without
   keys, `--receive` saves one from stdin), so the container's CLI must be
-  0.150.0 or newer. The approve page shows `<host>/<name>` as the machine.
+  0.150.0 or newer, and 0.196.0 or newer in an isolated container, the first
+  whose isolated service heartbeats. Enroll refuses an older isolated container
+  before the browser step and names `convoy environment update --env <name>`. The approve page shows `<host>/<name>` as the machine.
 - `convoy run --env <name>` never enrolls. It talks only to Docker and can run
   with nobody at the keyboard to approve a code. On an unenrolled environment
   it prints the enroll command and carries on.
@@ -60,15 +62,13 @@ for `enroll` it is optional.
   OS-2466 adds a systemd user unit, the user runs `convoy service start -b`
   after boot, from cron `@reboot` or their own unit.
 - The TUI shows whether the machine is enrolled, with Enroll (`e`) in its
-  Actions panel on a shared Local or managed Docker target. Enroll hands the
+  Actions panel on a Local or managed Docker target, shared or isolated. Enroll hands the
   terminal to `convoy environment enroll`, as Shell does. The Details pane has
   an Enrollment field per backend: online or connecting, connected from
   another machine, or deleted, the last two with the enroll command. With no
   enrollment it says "not enrolled" with the command.
-- Isolated environments cannot enroll until OS-2300; `enroll` says so before
-  the browser step.
 
-The first slice enrolls shared environments, so `enroll --env` builds on
+Shared environments enrolled first (OS-2297) and isolated ones from OS-2668, so `enroll --env` builds on
 [shared Docker environments](cli-shared-environments.md#shared-managed-docker-environments)
 (OS-2251), which land first. After a reboot, `convoy service enable` brings
 the service back: at login on a Mac (OS-2255), and at boot on a Linux VM with
@@ -111,7 +111,11 @@ config.toml; an idle worker restarts on the new key at once, a busy one when
 its turns finish), and their profiles get
 `environmentId` at the next register, so those projects show as set up.
 Ordinary `connect` profiles are left alone and keep working on their own keys.
-No existing key is revoked.
+No existing key is revoked. Isolated registrations keep their own worker keys:
+one added by hand with a manual key gets no `environmentId` and is never
+re-minted. The environment therefore still shows as "Not set up" in that
+project, and Set up there fails with a message naming the registered profile
+([First use](#first-use-in-a-project)).
 
 ### Re-enrolling and clones
 
@@ -152,7 +156,7 @@ filled in, as the Backend URL block does today.
 Only the owner sees their environment. It is offered in a project when the
 owner is currently a member with `CLI_THREAD`, the permission that runs threads
 today. The check runs on every read. Worker issuance from a manual key keeps
-`PROJECT_UPDATE`.
+`PROJECT_UPDATE`; from an environment key it needs `CLI_THREAD`.
 
 Availability is an environment setting. "All my projects" is the default.
 "Selected projects" (OS-2304) limits it to the projects picked. Deselecting a
@@ -179,7 +183,11 @@ offered environments, each with its mode and a Set up action. Set up opens a
 popup titled "Set up {project} on {environment}". It asks for the source and
 the project folder. Source is a two-option control above the folder: Empty
 folder, the default, or Clone from URL. Choosing Clone adds one field,
-Repository URL, and nothing else. A (?) beside the folder label explains it:
+Repository URL, and nothing else. On an isolated environment the popup has
+neither: setup starts from an empty folder that the profile key names, and the
+key's hint says so. Set up takes focus once the defaults load. `create` refuses
+a clone URL there, because a failed launcher clone leaves a pending entry
+pinned to its folder and URL that a web Retry can't change. A (?) beside the folder label explains it:
 "The folder on {environment} where this project's threads run. If it already
 exists, Convoy uses it as it is." With Clone chosen, the second sentence reads
 "Convoy clones the repository into it, so it must be missing or empty." The
@@ -191,7 +199,7 @@ The defaults:
 | Field | Default |
 |---|---|
 | Source | Empty folder. With Clone from URL, the URL is prefilled from the first `gitRemoteUrl` on the owner's other profiles in the project, as HTTPS: an SSH remote `git@host:path` becomes `https://host/path` and credentials are dropped. The connected repository becomes the default once the GitHub integration links one |
-| Folder | Shared: `~/convoy/<key>`, any absolute or `~/` path accepted, where `~/` is the account's home, or `/workspace` in a shared managed Docker environment; an existing folder is reused as is, and a clone target must be missing or empty. Isolated: `<key>` under the workspace root, which must be absent |
+| Folder | Shared: `~/convoy/<key>`, any absolute or `~/` path accepted, where `~/` is the account's home, or `/workspace` in a shared managed Docker environment; an existing folder is reused as is, and a clone target must be missing or empty. Isolated: none in the popup or request; the service uses `<key>` under the workspace root, which must be absent |
 | Profile key | The project alias, lowercased |
 
 An alias is unique inside one organization and an environment spans them all,
@@ -204,7 +212,7 @@ up. A later alias rename changes nothing on the environment.
 
 Submitting writes a set-up request with status `pending`
 (`cli/setupRequests.create`), with `source: "clone"` and `cloneUrl` when Clone
-is chosen. A clone URL must be HTTPS without a username or password, as
+is chosen. An isolated request carries no folder; `create` drops one sent anyway. A clone URL must be HTTPS without a username or password, as
 `project add --clone` requires. One request exists per environment and project;
 Retry sets a failed one back to `pending` with the new values. The service
 holds one environment-scoped subscription to its pending requests
@@ -220,9 +228,34 @@ until the next heartbeat round, and never stops the service. Success makes no ca
 the worker's next register on the environment key creates the profile and
 deletes the request in the same mutation. A request runs once per service
 process unless it failed, so a restarted service runs a still-pending request
-again, and `project add` reuses the registration it already saved. In isolated mode the service mints the project's
-worker key from the environment key, so `isWorkerSourceKey` accepts an
-environment key as a source, and the worker key carries no expiry either.
+again, and `project add` reuses the registration it already saved.
+
+The service runs `project add` in the environment's mode. In isolated mode the
+folder is `<key>` under the launcher's workspace root, which must be absent, and
+the launcher prepares it off the service's event loop. The service mints the project's worker key from the environment
+key (`createProjectKey`): `isWorkerSourceKey` accepts an environment key as a
+source, the worker key carries no expiry, and the source needs `CLI_THREAD` on
+the project. The registration saves the environment key's id as
+`project_isolation.environment_key_id`, so OS-2669 can tell these from
+registrations added by hand with a manual key. Register finds the environment
+through the worker key's `sourceKeyId` too, so the worker's first register
+sets `environmentId` and deletes the request, as on the environment key. A
+worker key minted from a manual key never joins an environment. A project
+already registered on the machine under another key, by hand, fails the
+request before `project add` with "This project is already registered on this
+machine as `<key>`. Keep using that profile; setting it up again from the web
+isn't supported yet, so discard this setup." Removing the profile doesn't help:
+`project remove` keeps the launcher's workspace, which pins the project to its
+folder. The service reads the launcher
+registry asynchronously too, so a busy registry (up to the launcher's 10-second
+lock wait) never stalls the heartbeat. Its workers on environment-minted keys
+start only after the enrollment's first accepted heartbeat and stop while it is
+deleted or in use elsewhere, as shared ones do; a failed heartbeat changes
+nothing. Workers on a manual key's worker key never wait.
+
+Until OS-2669, enrolling an isolated environment again deletes its worker keys,
+and its isolated projects stop. To get one back, delete its profile in the web,
+then Set up again.
 
 | State | Dropdown |
 |---|---|
@@ -243,8 +276,8 @@ shows the same states without the actions, and only for projects that have one
 
 The popup's defaults come from `defaults`, read once when it opens. A key or
 folder counts as used when one of the environment's profiles has that profile
-key or a configured folder ending in `/convoy/<key>`, or another project's
-request on the environment names it. A key also counts as used when another of
+key or a configured folder ending in `/convoy/<key>` (isolated: ending in
+`/<key>`), or another project's request on the environment names it. A key also counts as used when another of
 the owner's profiles or requests in this project holds it. Set up has no `convoy` command: on the
 machine, `project add` already does it, and the request exists only to reach
 the machine from the web.
@@ -256,9 +289,8 @@ A shared environment clones as its account, with that account's `gh auth
 login` or git credentials, and `GIT_TERMINAL_PROMPT=0` turns a missing or
 rejected login into a failed request whose error names `gh auth login`; the
 user logs in on the machine and picks Retry. A clone target that exists and is
-not empty fails the same way. An isolated
-environment clones public repos only; private repos wait for the GitHub
-integration's installation tokens, and the popup says so.
+not empty fails the same way. An isolated environment doesn't clone from the
+web yet (OS-2300 "Not in this task").
 
 A failed request's error says what to change. A folder that overlaps another
 profile's folder, or the worktrees folder next to it, names that profile and
@@ -300,8 +332,9 @@ seen" from that stored state, with no client clock. A killed service shows
 offline 60–90 seconds after its last heartbeat.
 
 Backends are heartbeated concurrently, each with the HTTP client's 15-second
-timeout, so one unreachable backend never delays another. Only shared services
-heartbeat in slice 1.
+timeout, so one unreachable backend never delays another. Shared and isolated
+services both heartbeat and watch set-up requests; only shared registrations run
+on the environment key.
 
 Every set-up project keeps a worker today. From OS-2302 on, the service stops
 a worker after 15 minutes with no running or queued thread and starts it when a
@@ -343,7 +376,10 @@ service too.
 Delete on a profile with `environmentId`, in the dropdown or in settings,
 tells the service to stop the worker and drop the registration, and deletes
 the project's worker key in isolated mode. Files stay. Deleting a plain
-profile keeps today's behavior.
+profile keeps today's behavior. Until then (OS-2303), an environment-minted
+worker key never expires, so one left by a failed attempt, or by
+`convoy project remove` on the machine, stays in API Keys until it is deleted
+there or the environment goes.
 
 ## Losing access
 
@@ -394,7 +430,8 @@ indexed read of the owner's environments, plus the caller's profiles and
 requests in the project; it re-runs when one of those rows changes, which a
 healthy heartbeat never does. The popup's defaults are one read when it opens.
 Register adds one indexed read of `environments` by key and, on an environment
-key, one of `setupRequests`. `listByProject` reads each distinct environment of
+key, one of `setupRequests`. Any other key adds a point read of the key and,
+for an environment's worker key, a second `environments` read by its source. `listByProject` reads each distinct environment of
 the caller's profiles once, so it also re-runs on an environment's rename or
 online flip, both rare. The service's pending list checks `CLI_THREAD` once per
 pending request. The service's request subscription also reads the
@@ -415,7 +452,8 @@ predates this spec.
 3. OS-2299: clone from a URL on a shared environment.
 4. OS-2302: stop idle workers, start on demand.
 5. OS-2303: remove a project's setup from the web.
-6. OS-2300: isolated environments set up projects on first use.
+6. OS-2300: isolated environments set up projects on first use (OS-2668),
+   then keep running after enrolling again (OS-2669).
 7. OS-2304: restrict to selected projects.
 
 OS-2301 (GitHub token for isolated environments) is cancelled. The

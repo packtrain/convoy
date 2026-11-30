@@ -168,8 +168,9 @@ export async function getAuthenticatedApiKey(ctx: QueryCtx | MutationCtx, apiKey
   return { key, principal: { userId: key.userId, apiKeyScope: normalizeApiKeyScope(key) } };
 }
 
+/** A manual key, or an environment key minting its isolated projects' workers (cli-user-environments.md). */
 export function isWorkerSourceKey(key: Doc<"apiKeys">): boolean {
-  return key.kind === undefined && key.sourceKeyId === undefined;
+  return (key.kind === undefined || key.kind === "environment") && key.sourceKeyId === undefined;
 }
 
 /** Shared validity projection for authentication and API Keys; see permissions-system.md. */

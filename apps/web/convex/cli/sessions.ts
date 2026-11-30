@@ -43,7 +43,7 @@ import {
 } from "./lib/cliSessionsRepo";
 import { disconnectSession } from "./lib/disconnectSession";
 import { deleteSetupRequest, findSetupRequest } from "./lib/setupRequestsRepo";
-import { findEnvironmentByApiKeyId, sweepOfflineEnvironments } from "./lib/environmentsRepo";
+import { findEnvironmentByApiKeyId, findEnvironmentOfWorkerKey, sweepOfflineEnvironments } from "./lib/environmentsRepo";
 
 // Validator for path entries in the paths array (shared contract includes
 // synced worktree fields)
@@ -148,8 +148,8 @@ export const register = internalMutation({
 
     // Model catalogs go to their own table; the hot rows keep `{ type, version,
     // provider }` (OS-1721).
-    // An environment key stamps its environment on the profile and session.
-    const environmentId = (await findEnvironmentByApiKeyId(ctx, apiKeyId))?._id;
+    // An environment key, or an isolated worker key it minted, stamps its environment on the profile and session.
+    const environmentId = (await findEnvironmentByApiKeyId(ctx, apiKeyId) ?? await findEnvironmentOfWorkerKey(ctx, apiKeyId))?._id;
     // The registered profile is a setup's result, so its request goes (cli-user-environments.md#first-use-in-a-project).
     const setupRequest = environmentId ? await findSetupRequest(ctx, environmentId, projectId) : null;
     if (setupRequest) await deleteSetupRequest(ctx, setupRequest._id);

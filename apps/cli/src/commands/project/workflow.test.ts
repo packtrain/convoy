@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfigFile } from "../../lib/config/types.js";
 const mocks = vi.hoisted(() => ({
   accounts: vi.fn(), runtimes: vi.fn(), sharedShell: vi.fn(), profilePrompt: vi.fn(), projectPrompt: vi.fn(), mutation: vi.fn(), service: vi.fn(), shell: vi.fn(), inspect: vi.fn(), prepare: vi.fn(), request: vi.fn(), check: vi.fn(), query: vi.fn(), close: vi.fn(), client: vi.fn(),
+  syncInspects: { count: 0 },
   state: { locked: false, config: { profiles: {} } as ConfigFile, mode: "isolated" as "shared" | "isolated", launcher: true, managedMounts: undefined as string[] | undefined },
 }));
 vi.mock("../environment/resolution.js", () => ({ environmentMode: () => mocks.state.mode, recordEnvironmentMode: () => mocks.state.mode, chooseEnvironmentMode: vi.fn(async () => mocks.state.mode), managedMounts: () => mocks.state.managedMounts }));
@@ -18,7 +19,9 @@ vi.mock("@inquirer/prompts", () => ({ select: vi.fn().mockResolvedValue("org"), 
 const originalTTY = process.stdin.isTTY;
 afterEach(() => { Object.defineProperty(process.stdin, "isTTY", { value: originalTTY, configurable: true }); });
 vi.mock("../service/client.js", () => ({ serviceRequest: mocks.service, serviceEndpoint: () => "endpoint" }));
-vi.mock("./launcher.js", () => ({ isProjectEnvironment: () => mocks.state.launcher, inspectProjectEnvironment: mocks.inspect, prepareProject: mocks.prepare, projectRequest: mocks.request, projectShell: mocks.shell, sharedShell: mocks.sharedShell, checkLauncher: mocks.check, projectAccounts: mocks.accounts, sharedRuntimeStates: mocks.runtimes }));
+vi.mock("./launcher.js", () => ({ isProjectEnvironment: () => mocks.state.launcher,
+  inspectProjectEnvironment: (...args: unknown[]) => { mocks.syncInspects.count++; return mocks.inspect(...args); },
+  inspectProjectEnvironmentAsync: async () => mocks.inspect(), prepareProject: mocks.prepare, projectRequest: mocks.request, projectShell: mocks.shell, sharedShell: mocks.sharedShell, checkLauncher: mocks.check, projectAccounts: mocks.accounts, sharedRuntimeStates: mocks.runtimes }));
 vi.mock("../../lib/config/toml.js", () => ({
   readConfig: () => mocks.state.config,
   mutateConfig: (fn: (config: ConfigFile) => unknown) => {
@@ -320,6 +323,31 @@ describe("create and register", () => {
     await addProject("a", { url: options.url, apiKey: "control-secret", profileKey: "a", project: "new-project", nonInteractive: true });
     expect(mocks.mutation.mock.calls.length).toBe(reusable ? 0 : 1);
     expect(mocks.state.config.profiles.a.api_key).toBe("worker-secret");
+  });
+  // The reuse test above has no environment key; this one checks the id rides along on issue and reuse.
+  it("records the environment key that minted the worker key, and keeps it on reuse (OS-2668)", async () => {
+    mocks.mutation.mockImplementation(async (ref) =>
+      getFunctionName(ref) === "projects/core:create" ? "new-project" : { id: "worker-key-id", key: "worker-secret", environmentKeyId: "environment-key-id" }
+    );
+    await addProject("a", creation);
+    expect(mocks.state.config.profiles.a.project_isolation).toMatchObject({ environment_key_id: "environment-key-id" });
+    mocks.query.mockImplementation(async (ref) => {
+      switch (getFunctionName(ref)) {
+        case "projects/core:listAccessible": return [{ _id: "new-project", name: "New A", alias: "NEW", organizationId: "org", organizationName: "Org" }];
+        case "apiKeys/core:currentScope": return { kind: "unscoped" };
+        case "apiKeys/core:canReuseProjectKey": return true;
+      }
+    });
+    await addProject("a", { url: options.url, apiKey: "control-secret", profileKey: "a", project: "new-project", nonInteractive: true });
+    expect(mocks.state.config.profiles.a.project_isolation).toMatchObject({ environment_key_id: "environment-key-id" });
+  });
+  it("reads the launcher registry only off the event loop, so a service setup never blocks (CR round 1 #3)", async () => {
+    mocks.syncInspects.count = 0;
+    mocks.service.mockResolvedValue({ applied: true });
+    await addProjectGuided("a", creation);
+    mocks.service.mockRejectedValue(new ServiceUnavailableError("offline"));
+    await addProject("b", { ...creation, profileKey: "b" }).catch(() => {});
+    expect(mocks.syncInspects.count).toBe(0);
   });
   it("rejects invalid local input before creating a project", async () => {
     await expect(addProject("a", { ...creation, profileKey: "INVALID" })).rejects.toThrow("Invalid profile key");

@@ -50,17 +50,12 @@ function isValidCloneUrl(cloneUrl: string): boolean {
   return cloneUrl.length <= MAX_CLONE_URL_LENGTH && url.protocol === "https:" && url.hostname !== "" && !url.username && !url.password;
 }
 
-/** Offered: the owner's live shared environments. Isolated ones wait for OS-2300. */
-async function listOfferedEnvironments(ctx: QueryCtx, userId: Id<"users">): Promise<Doc<"environments">[]> {
-  return (await listActiveEnvironmentsByUser(ctx, userId)).filter((environment) => environment.mode === "shared");
-}
-
 const requestValidator = v.object({
   _id: v.id("setupRequests"),
   status: setupRequestStatusValidator,
   error: v.optional(v.string()),
   profileKey: v.string(),
-  folder: v.string(),
+  folder: v.optional(v.string()),
   cloneUrl: v.optional(v.string()),
 });
 
@@ -102,7 +97,7 @@ export const listOffered = query({
     const access = user ? await authorizeProjectAccess(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD) : null;
     if (!user || !access) return { projectName: "", environments: [] };
     const projectName = access.project.name;
-    const environments = await listOfferedEnvironments(ctx, user._id);
+    const environments = await listActiveEnvironmentsByUser(ctx, user._id);
     if (environments.length === 0) return { projectName, environments: [] };
     const setUp = new Set((await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId)).map((profile) => profile.environmentId));
     const requests = new Map((await listSetupRequestsByUserAndProject(ctx, user._id, args.projectId)).map((request) => [request.environmentId, request]));
@@ -122,11 +117,11 @@ export const listOffered = query({
 /**
  * Set up popup defaults: the alias lowercased and `~/convoy/<key>`, with the org slug in front when the key or folder
  * is taken on this environment or the key in this project, then a number. The clone URL comes from the owner's
- * other profiles in this project.
+ * other profiles in this project. Isolated mode has no folder: the key names it under the workspace root.
  */
 export const defaults = query({
   args: { environmentId: v.id("environments"), projectId: v.id("projects") },
-  returns: v.object({ profileKey: v.string(), folder: v.string(), cloneUrl: v.optional(v.string()) }),
+  returns: v.object({ profileKey: v.string(), folder: v.optional(v.string()), cloneUrl: v.optional(v.string()) }),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
     const environment = await requireOwnEnvironment(ctx, user._id, args.environmentId);
@@ -142,12 +137,14 @@ export const defaults = query({
     for (const request of await listSetupRequestsByEnvironment(ctx, environment._id)) {
       if (request.projectId === project._id) continue;
       keys.add(request.profileKey);
-      folders.push(request.folder);
+      if (request.folder) folders.push(request.folder);
     }
     const key = project.alias.toLowerCase();
+    // Isolated: every profile's folder is its key, so the key check covers it.
+    const isolated = environment.mode === "isolated";
     // Profile paths are absolute and the default is `~/`-relative, so compare the tail.
     const taken = (candidate: string) => !PROFILE_KEY.test(candidate) || keys.has(candidate) ||
-      folders.some((folder) => folder === `~/convoy/${candidate}` || folder.endsWith(`/convoy/${candidate}`));
+      (!isolated && folders.some((folder) => folder === `~/convoy/${candidate}` || folder.endsWith(`/convoy/${candidate}`)));
     let profileKey = key;
     if (taken(key)) {
       const organization = await getActiveOrganizationById(ctx, project.organizationId);
@@ -155,24 +152,28 @@ export const defaults = query({
       const candidates = [`${organization?.slug.toLowerCase()}-${key}`, ...Array.from({ length: keys.size + folders.length + 1 }, (_, index) => `${key}-${index + 2}`)];
       profileKey = candidates.find((candidate) => !taken(candidate)) ?? key;
     }
-    return { profileKey, folder: `~/convoy/${profileKey}`, cloneUrl };
+    return { profileKey, ...(!isolated && { folder: `~/convoy/${profileKey}` }), cloneUrl };
   },
 });
 
-/** Set up: write a pending request for the environment's service. Retry replaces a failed one. A clone URL clones into the folder. */
+/**
+ * Set up: write a pending request for the environment's service. Retry replaces a failed one. A clone URL clones into
+ * the folder. Isolated mode drops the folder: the service uses the key under its workspace root.
+ */
 export const create = mutation({
-  args: { environmentId: v.id("environments"), projectId: v.id("projects"), profileKey: v.string(), folder: v.string(), cloneUrl: v.optional(v.string()) },
+  args: { environmentId: v.id("environments"), projectId: v.id("projects"), profileKey: v.string(), folder: v.optional(v.string()), cloneUrl: v.optional(v.string()) },
   returns: v.id("setupRequests"),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
     const environment = await requireOwnEnvironment(ctx, user._id, args.environmentId);
-    ensure(environment.mode).eq("shared", errors.SETUP_ISOLATED_UNSUPPORTED);
     await requireAuthorizedProject(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD);
     const profileKey = args.profileKey.trim();
-    const folder = args.folder.trim();
+    const folder = environment.mode === "isolated" ? undefined : args.folder?.trim() ?? "";
     ensure(PROFILE_KEY.test(profileKey)).isTrue(errors.SETUP_PROFILE_KEY_INVALID);
-    ensure(isValidFolder(folder)).isTrue(errors.SETUP_FOLDER_INVALID);
+    if (folder !== undefined) ensure(isValidFolder(folder)).isTrue(errors.SETUP_FOLDER_INVALID);
     const cloneUrl = args.cloneUrl?.trim();
+    // A failed launcher clone pins its folder and URL, which a web Retry can't clear (OS-2300 "Not in this task").
+    if (cloneUrl !== undefined) ensure(environment.mode).notEq("isolated", errors.SETUP_ISOLATED_CLONE_UNSUPPORTED);
     if (cloneUrl !== undefined) ensure(isValidCloneUrl(cloneUrl)).isTrue(errors.SETUP_CLONE_URL_INVALID);
     const source = cloneUrl === undefined ? "empty" as const : "clone" as const;
     const profiles = await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId);
@@ -246,7 +247,7 @@ export const listProjects = query({
 export const listPendingByKey = query({
   args: { apiKey: v.string() },
   returns: v.array(v.object({
-    _id: v.id("setupRequests"), projectId: v.id("projects"), profileKey: v.string(), folder: v.string(), source: setupSourceValidator, cloneUrl: v.optional(v.string()),
+    _id: v.id("setupRequests"), projectId: v.id("projects"), profileKey: v.string(), folder: v.optional(v.string()), source: setupSourceValidator, cloneUrl: v.optional(v.string()),
   })),
   handler: async (ctx, args) => {
     const key = await findValidAgentKey(ctx, args.apiKey);

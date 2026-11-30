@@ -86,6 +86,15 @@ describe("startup snapshot", () => {
     expect(result.map((entry) => entry.key)).toEqual(["a"]);
     expect(result[0].config.apiKey).toBe("secret-token");
   });
+  // Closest, "accepts empty configuration", has no environment key; this covers the conflicted or deleted enrollment.
+  it("leaves out environment-minted registrations until their enrollment is accepted; a manual key's stays (CR round 1 #2, round 2 #2)", () => {
+    const { config, environment } = snapshot();
+    const minted = { ...config.profiles.a, project_isolation: { ...config.profiles.a.project_isolation, environment_key_id: "k1" } };
+    const withheld = (url: string) => url === "https://example.convex.cloud";
+    expect(serviceSnapshot({ profiles: { a: minted } }, environment, undefined, withheld)).toEqual([]);
+    expect(serviceSnapshot({ profiles: { a: minted } }, environment, undefined, () => false)).toHaveLength(1);
+    expect(serviceSnapshot(config, environment, undefined, withheld)).toHaveLength(1);
+  });
   it("rejects workspace, identity, pending and provider mismatches", () => {
     for (const change of ["path", "identity", "pending", "provider", "codex-provider"]) {
       const { config, environment } = snapshot();

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { expect, it } from "vitest";
 import { serviceRequest } from "./client.js";
+import { projectIdentity } from "../project/validators.js";
 
 it.skipIf(process.platform !== "linux").each(["diagnostic", "closed-output"])("runs the real service entrypoint: %s", async (kind) => {
   const home = mkdtempSync(join(tmpdir(), "cv-entry-")); const preload = join(home, "preload.mjs");
@@ -23,11 +24,30 @@ paths=["/missing"]
 identity="${"a".repeat(64)}"
 organization_id="o"
 `);
+  // A worker on an environment-minted key waits for its enrollment's first accepted heartbeat (CR round 2 #2).
+  const minted = projectIdentity("https://127.0.0.1:9", "o", "p");
+  if (kind === "closed-output") writeFileSync(join(home, ".config/convoy/config.toml"), `
+[profiles.a]
+name="A"
+url="https://127.0.0.1:9"
+api_key="worker-fixture-key"
+project_id="p"
+paths=["${join(home, "a")}"]
+[profiles.a.project_isolation]
+identity="${minted}"
+organization_id="o"
+environment_key_id="k1"
+`);
+  const registrations = kind === "closed-output" ? [{ identity: minted, path: join(home, "a"), uid: 20000, active: false, status: "stopped" }] : [];
+  // An isolated service heartbeats its enrollments too (OS-2668); this backend never answers, so it stays connecting.
+  mkdirSync(join(home, ".convoy"), { mode: 0o700 });
+  writeFileSync(join(home, ".convoy/environment.json"), JSON.stringify({ schema: 1, mode: "isolated",
+    enrollments: [{ url: "https://127.0.0.1:9", environmentId: "e1", apiKey: "environment-fixture-key", name: "Box" }] }), { mode: 0o600 });
   writeFileSync(preload, `
 import fs from 'node:fs'; import cp from 'node:child_process'; import {syncBuiltinESMExports} from 'node:module';
 const exists=fs.existsSync, sync=cp.spawnSync;
 fs.existsSync=p=>p==='/etc/convoy-projects.json'||exists(p);
-cp.spawnSync=(cmd,args,opts)=>cmd==='sudo'?{status:0,stdout:JSON.stringify({workspace:${JSON.stringify(home)},registrations:[]})}:sync(cmd,args,opts);
+cp.spawnSync=(cmd,args,opts)=>cmd==='sudo'?{status:0,stdout:JSON.stringify({workspace:${JSON.stringify(home)},registrations:${JSON.stringify(registrations)}})}:sync(cmd,args,opts);
 syncBuiltinESMExports();
 if (${JSON.stringify(kind)}==='closed-output' && process.argv[1].includes('service-entrypoint')) setTimeout(()=>process.stderr.write('late diagnostic\\n'),700);
 `);
@@ -43,7 +63,8 @@ if (${JSON.stringify(kind)}==='closed-output' && process.argv[1].includes('servi
       expect(result.status, result.stderr).toBe(0);
       pid = (await serviceRequest(socket, { op: "status" })).pid;
       await new Promise((resolve) => setTimeout(resolve, 900));
-      await expect(serviceRequest(socket, { op: "status" })).resolves.toMatchObject({ ok: true, pid, mode: "isolated" });
+      await expect(serviceRequest(socket, { op: "status" })).resolves.toMatchObject({ ok: true, pid, mode: "isolated",
+        enrollments: [{ url: "https://127.0.0.1:9", environmentId: "e1", state: "connecting", name: "Box" }], profiles: [] });
       expect((await serviceRequest(socket, { op: "inspect" })).result).toMatchObject({ mode: "isolated" });
       await serviceRequest(socket, { op: "stop" });
     }

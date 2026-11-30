@@ -37,7 +37,7 @@ const FIELD_ERRORS: Record<string, Field> = {
   [errors.SETUP_PROFILE_KEY_TAKEN]: "profileKey",
 };
 
-/** Set up popup: the source, the project folder, and the profile key under Advanced. */
+/** Set up popup: the source and the project folder (neither in isolated mode), and the profile key under Advanced. */
 export function SetupDialog({ projectId, projectName, environment, onClose, onSubmitted, returnFocus }: SetupDialogProps) {
   return (
     <Dialog open={environment !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -66,9 +66,12 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
   const create = useMutation(api.cli.setupRequests.create);
   const remove = useMutation(api.cli.setupRequests.remove);
   const previous = environment.request;
+  // Isolated: the profile key names the folder under the launcher's workspace root.
+  const isolated = environment.mode === "isolated";
   const folderRef = useRef<HTMLInputElement>(null);
   const keyRef = useRef<HTMLInputElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const [fieldError, setFieldError] = useState<{ field: Field; message: string } | null>(null);
   const [folder, setFolder] = useState(previous?.folder ?? "");
   const [profileKey, setProfileKey] = useState(previous?.profileKey ?? "");
@@ -86,7 +89,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
     convex.query(api.cli.setupRequests.defaults, { environmentId: environment._id, projectId }).then(
       (defaults) => {
         if (!active) return;
-        setFolder((value) => value || defaults.folder);
+        setFolder((value) => value || (defaults.folder ?? ""));
         setProfileKey((value) => value || defaults.profileKey);
         setCloneUrl((value) => value || defaults.cloneUrl || "");
       },
@@ -100,8 +103,11 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
   // The fields were disabled while loading, so the dialog's first focus fell on Cancel.
   const [focusAfterLoad] = useState(loading);
   useEffect(() => {
-    if (focusAfterLoad && !loading) folderRef.current?.focus();
-  }, [focusAfterLoad, loading]);
+    if (!focusAfterLoad || loading) return;
+    // Isolated has no field to fill, so accepting the defaults is one Enter.
+    if (isolated) formRef.current?.querySelector<HTMLButtonElement>("button[type=submit]")?.focus();
+    else folderRef.current?.focus();
+  }, [focusAfterLoad, loading, isolated]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -109,7 +115,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
     setSaving(true);
     setFieldError(null);
     try {
-      await create({ environmentId: environment._id, projectId, folder, profileKey, ...(clone && { cloneUrl }) });
+      await create({ environmentId: environment._id, projectId, profileKey, ...(!isolated && { folder }), ...(clone && { cloneUrl }) });
       toast.success(`Setting up ${environment.name}`);
       onSubmitted(environment._id);
       onClose();
@@ -139,7 +145,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
   };
 
   return (
-    <form onSubmit={submit}>
+    <form ref={formRef} onSubmit={submit}>
       <DialogHeader>
         <DialogTitle>{previous ? `Retry setup on ${environment.name}` : `Set up ${projectName} on ${environment.name}`}</DialogTitle>
       </DialogHeader>
@@ -152,7 +158,8 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
             </Button>
           </div>
         )}
-        <div>
+        {/* Isolated clones wait: a failed launcher clone pins its URL, and Retry can't change it. */}
+        {!isolated && <div>
           <Label id="environment-setup-source">Source</Label>
           <div role="group" aria-labelledby="environment-setup-source" className="mt-2 flex w-fit items-center gap-0.5">
             {([[false, "Empty folder"], [true, "Clone from URL"]] as const).map(([value, label]) => (
@@ -163,7 +170,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
               </Button>
             ))}
           </div>
-        </div>
+        </div>}
         {clone && (
           <SetupField
             id="environment-setup-url"
@@ -179,7 +186,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
             error={fieldError?.field === "cloneUrl" ? fieldError.message : undefined}
           />
         )}
-        <SetupField
+        {!isolated && <SetupField
           id="environment-setup-folder"
           label="Project folder"
           help={`The folder on ${environment.name} where this project's threads run. ${clone ? "Convoy clones the repository into it, so it must be missing or empty." : "If it already exists, Convoy uses it as it is."}`}
@@ -190,7 +197,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
           maxLength={1024}
           loading={loading}
           error={fieldError?.field === "folder" ? fieldError.message : undefined}
-        />
+        />}
         <Collapsible open={advanced} onOpenChange={setAdvanced}>
           <CollapsibleTrigger className="flex cursor-pointer items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
             <ChevronRight className={cn("size-3.5 transition-transform", advanced && "rotate-90")} />
@@ -200,7 +207,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
             <SetupField
               id="environment-setup-key"
               label="Profile key"
-              hint={<>Names this setup in CLI commands, like <code className="font-mono">convoy connect --profile {profileKey || "<key>"}</code>.</>}
+              hint={<>{isolated ? "Names this setup and its folder in the workspace. CLI commands use it, like" : "Names this setup in CLI commands, like"} <code className="font-mono">convoy connect --profile {profileKey || "<key>"}</code>.</>}
               inputRef={keyRef}
               value={profileKey}
               onChange={(value) => { setProfileKey(value); if (fieldError?.field === "profileKey") setFieldError(null); }}
@@ -213,7 +220,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-        <ActionButton busy={saving} disabled={loading || !folder.trim() || !profileKey.trim() || (clone && !cloneUrl.trim())}>{previous ? "Retry" : "Set up"}</ActionButton>
+        <ActionButton busy={saving} disabled={loading || (!isolated && !folder.trim()) || !profileKey.trim() || (clone && !cloneUrl.trim())}>{previous ? "Retry" : "Set up"}</ActionButton>
       </DialogFooter>
     </form>
   );

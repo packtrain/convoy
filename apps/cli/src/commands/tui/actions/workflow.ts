@@ -36,7 +36,7 @@ export class ActionWorkflow {
     const client = this.host.client();
     const live = client && !client.isClosed && state.observations[state.scope.connection].health === "connected";
     if (kind === "start") return target.start ? undefined : target.startUnavailable ?? "Start is unavailable on this transport.";
-    if (kind === "enroll") return target.enroll ? undefined : "Enroll needs a shared environment: this machine or a managed Docker target.";
+    if (kind === "enroll") return target.enroll ? undefined : "Enroll runs on this machine or a managed Docker target.";
     if (kind === "logs") return live || target.savedLogs ? undefined : "Saved logs are unavailable on this transport.";
     // Read-only and service-independent: it diagnoses a project whose service is down too.
     if (kind === "check") {

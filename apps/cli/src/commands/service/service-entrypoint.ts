@@ -11,6 +11,7 @@ import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
 import { configureProject, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
 import { runService } from "./workflow.js";
 import { EnrollmentMonitor, SetupRequestWatcher } from "./enrollments.js";
+import { normalizeConvexUrl } from "../../lib/url.js";
 import type { ServiceManagement } from "./validators.js";
 
 // Closing a readiness reader must not own the daemon lifetime.
@@ -29,11 +30,12 @@ async function main() {
   if (await serviceRequest(paths.socket, { op: "status" }).then(() => true, (error: unknown) => !(error instanceof ServiceUnavailableError))) {
     throw new ServiceStartupError(RUNNING);
   }
-  let snapshot, management: ServiceManagement, enrollments: EnrollmentMonitor | undefined, setups: SetupRequestWatcher | undefined;
+  let snapshot, management: ServiceManagement;
+  // Both modes heartbeat and run set-up requests; only shared registrations run on the environment key.
+  const monitor = new EnrollmentMonitor();
+  const setups = new SetupRequestWatcher();
+  monitor.onBeat = () => setups.sync(monitor.accepted());
   if (environmentMode() === "shared") {
-    const monitor = enrollments = new EnrollmentMonitor();
-    const watcher = setups = new SetupRequestWatcher();
-    monitor.onBeat = () => watcher.sync(monitor.accepted());
     snapshot = sharedServiceSnapshot(readConfig(), new CredentialStore().read(), monitor.keys());
     management = { mode: "shared", snapshot: () => sharedServiceSnapshot(readConfig(), new CredentialStore().read(), monitor.keys()),
       enrollments: () => monitor.status(),
@@ -42,19 +44,28 @@ async function main() {
       register: (registration) => saveProjectRegistration(registration, "shared"), removal: projectRemoval, remove: unregisterProject, configure: configureProject };
   } else {
     if (!isProjectEnvironment()) throw new ServiceStartupError("This environment is isolated, but the project launcher registry is missing. Reinstall the launcher; isolated projects never run unsandboxed.");
-    snapshot = serviceSnapshot(readConfig(), inspectProjectEnvironment(), new CredentialStore().read());
+    // Workers on environment-minted keys start after their enrollment's first accepted heartbeat and stop when it is
+    // deleted or in use elsewhere, as shared ones do; a manual key's never wait.
+    const withheld = () => { const keys = monitor.keys(); return (url: string) => !keys.get(normalizeConvexUrl(url)); };
+    snapshot = serviceSnapshot(readConfig(), inspectProjectEnvironment(), new CredentialStore().read(), withheld());
     management = { mode: "isolated",
-      snapshot: async () => { const environment = await inspectProjectEnvironmentAsync(); return serviceSnapshot(readConfig(), environment, new CredentialStore().read()); },
+      snapshot: async () => {
+        const isWithheld = withheld();
+        const environment = await inspectProjectEnvironmentAsync();
+        return serviceSnapshot(readConfig(), environment, new CredentialStore().read(), isWithheld);
+      },
+      enrollments: () => monitor.status(),
+      revoked: (entry) => Boolean(readConfig().profiles[entry.key]?.project_isolation?.environment_key_id) && monitor.revoked(entry.config.convexUrl),
       credentials: async (request, accounted) => mutateCredentials(request, await inspectProjectEnvironmentAsync(), undefined, accounted),
       register: async (registration) => saveProjectRegistration(registration, await inspectProjectEnvironmentAsync()), removal: projectRemoval, remove: unregisterProject, configure: configureProject,
     };
   }
   const service = await runService(paths, snapshot, undefined, undefined, undefined, management);
-  enrollments?.start();
+  monitor.start();
   process.stdout.write("ready\n");
   await service.done;
-  enrollments?.stop();
-  setups?.stop();
+  monitor.stop();
+  setups.stop();
   await service.close();
   release();
 }
