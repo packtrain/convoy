@@ -11,6 +11,8 @@ export interface ConvexClientOptions {
   /** Provider credentials replaced in every mutation arg; see cli-provider-keys spec. */
   secrets?: Array<string | undefined>;
   quiet?: boolean;
+  /** HTTP client only; defaults to 15 s. */
+  timeoutMs?: number;
 }
 
 const REDACTED = "<redacted>";
@@ -173,7 +175,7 @@ export function createConvexHttpClient(options: ConvexClientOptions, signal?: Ab
   const { scrubError } = redactor(options.apiKey);
   const client = new ConvexHttpClient(options.url, {
     logger: false,
-    fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : []), ...(init?.signal ? [init.signal] : [])]) }),
+    fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.any([AbortSignal.timeout(options.timeoutMs ?? 15000), ...(signal ? [signal] : []), ...(init?.signal ? [init.signal] : [])]) }),
   });
   return {
     async query<Query extends FunctionReference<"query">>(query: Query, args: FunctionArgs<Query>): Promise<FunctionReturnType<Query>> {
@@ -182,6 +184,10 @@ export function createConvexHttpClient(options: ConvexClientOptions, signal?: Ab
     },
     async mutation<Mutation extends FunctionReference<"mutation">>(mutation: Mutation, args: FunctionArgs<Mutation>): Promise<FunctionReturnType<Mutation>> {
       try { return await client.mutation(mutation, { ...args, apiKey: options.apiKey }); }
+      catch (error) { throw scrubError(error); }
+    },
+    async action<Action extends FunctionReference<"action">>(action: Action, args: FunctionArgs<Action>): Promise<FunctionReturnType<Action>> {
+      try { return await client.action(action, { ...args, apiKey: options.apiKey }); }
       catch (error) { throw scrubError(error); }
     },
   };

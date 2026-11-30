@@ -168,18 +168,138 @@ class LauncherPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "hard-linked"):
                 launcher.add(self.config, launcher.read_registry(self.config), {**request, "reuse": False})
 
-    def test_failed_clone_retains_clone_requirement_on_plain_retry(self):
+    def fake_sandbox(self, clone_fails=False, cleanup_works=True):
+        """run_bounded as the project UID: git writes into the target; find empties the bound folders."""
+        def run(config, entry, command, **kwargs):
+            if command[0] == "/usr/bin/git":
+                (Path(entry["path"]) / "partial").write_text("half a clone")
+                if clone_fails:
+                    raise ValueError("git failed")
+            if command[0] == "/usr/bin/find" and cleanup_works:
+                for folder in [self.root / entry["identity"], Path(entry["path"]), Path(entry["path"] + "-worktrees")]:
+                    for item in folder.iterdir():
+                        item.unlink()
+        return run
+
+    def folders(self, target):
+        return [target, Path(str(target) + "-worktrees"), self.root / self.identity,
+                self.root / (self.identity + ".passwd"), self.root / (self.identity + ".group")]
+
+    def test_failed_clone_leaves_nothing_so_a_retry_can_change_the_source(self):
+        target = self.root / "a"
+        request = {"identity": self.identity, "path": str(target), "clone": "https://example.com/wrong.git"}
+        with patch.object(launcher, "private_directory", side_effect=lambda p, *a, **k: Path(p).mkdir(exist_ok=True)), \
+                patch.object(launcher, "write_identity_files"), patch.object(launcher, "run_bounded", side_effect=self.fake_sandbox(clone_fails=True)) as run:
+            with self.assertRaisesRegex(ValueError, "git clone failed. Check the URL"):
+                launcher.add(self.config, {}, request)
+            # Root deletes nothing itself: the project's UID empties its folders, root removes them once empty.
+            self.assertEqual(run.call_args.args[2][0], "/usr/bin/find")
+            self.assertEqual(launcher.read_registry(self.config), {})
+            for path in self.folders(target):
+                self.assertFalse(path.exists(), path)
+            run.side_effect = self.fake_sandbox()
+            launcher.add(self.config, launcher.read_registry(self.config), {**request, "clone": "https://example.com/right.git"})
+            self.assertIn("https://example.com/right.git", [call.args[2] for call in run.call_args_list][-1])
+
+    def test_a_cleanup_that_leaves_files_keeps_the_uid_reserved_until_a_retry_finishes_it(self):
         target = self.root / "a"
         request = {"identity": self.identity, "path": str(target), "clone": "https://example.com/repo.git"}
         with patch.object(launcher, "private_directory", side_effect=lambda p, *a, **k: Path(p).mkdir(exist_ok=True)), \
-                patch.object(launcher, "write_identity_files"), patch.object(launcher, "run_bounded") as run:
-            run.side_effect = [None, ValueError("clone failed")]
-            with self.assertRaisesRegex(ValueError, "clone failed"):
+                patch.object(launcher, "write_identity_files"), patch.object(launcher, "run_bounded", side_effect=self.fake_sandbox(clone_fails=True, cleanup_works=False)) as run:
+            with self.assertRaisesRegex(ValueError, "git clone failed"):
                 launcher.add(self.config, {}, request)
-            run.reset_mock(side_effect=True)
-            launcher.add(self.config, launcher.read_registry(self.config), {"identity": self.identity, "path": str(target)})
-            self.assertEqual(run.call_count, 2)
-            self.assertIn(request["clone"], run.call_args.args[2])
+            kept = launcher.read_registry(self.config)
+            self.assertEqual(kept[self.identity]["uid"], 20000)
+            self.assertTrue((target / "partial").exists())
+            run.side_effect = self.fake_sandbox()
+            entry = launcher.add(self.config, kept, request)
+        self.assertTrue(entry["ready"])
+
+    def test_a_pending_clone_left_by_a_dead_launcher_restarts_with_the_requests_source(self):
+        target = self.root / "a"
+        for source in ["https://example.com/old.git", "https://example.com/new.git", None]:
+            with self.subTest(source=source):
+                for folder in [target, Path(str(target) + "-worktrees"), self.root / self.identity]:
+                    folder.mkdir(exist_ok=True)
+                (target / "partial").write_text("left by a launcher that died mid-clone")
+                registry = {self.identity: {"identity": self.identity, "uid": 20001, "path": str(target), "ready": False,
+                                            "enabled": False, "clone": "https://example.com/old.git", "reuse": False}}
+                launcher.save_registry(self.config, registry)
+                with patch.object(launcher, "private_directory", side_effect=lambda p, *a, **k: Path(p).mkdir(exist_ok=True)), \
+                        patch.object(launcher, "write_identity_files"), patch.object(launcher, "run_bounded", side_effect=self.fake_sandbox()) as run:
+                    entry = launcher.add(self.config, registry, {"identity": self.identity, "path": str(target), **({"clone": source} if source else {})})
+                self.assertEqual(entry["clone"], source)
+                self.assertEqual([call.args[2][0] for call in run.call_args_list], ["/usr/bin/find", "/bin/true"] + (["/usr/bin/git"] if source else []))
+                self.assertEqual([item.name for item in target.iterdir()], ["partial"] if source else [])
+                launcher.save_registry(self.config, {})
+                for folder in [target, Path(str(target) + "-worktrees"), self.root / self.identity]:
+                    for item in folder.iterdir():
+                        item.unlink()
+
+    def test_cleanup_never_touches_a_folder_that_is_not_the_projects(self):
+        # A folder the project does not own, as after the control account renamed another project's onto this path.
+        target = self.root / "a"
+        target.mkdir(mode=0o755)
+        (target / "sentinel").write_text("someone else's")
+        registry = {self.identity: {"identity": self.identity, "uid": 20001, "path": str(target), "ready": False,
+                                    "enabled": False, "clone": "https://example.com/repo.git", "reuse": False}}
+        launcher.save_registry(self.config, registry)
+        with patch.object(launcher, "run_bounded") as run:
+            with self.assertRaisesRegex(ValueError, "must already be owned"):
+                launcher.add(self.config, registry, {"identity": self.identity, "path": str(target), "clone": "https://example.com/repo.git"})
+        run.assert_not_called()
+        self.assertTrue((target / "sentinel").exists())
+        self.assertIn(self.identity, launcher.read_registry(self.config))
+
+    def test_refusals_the_web_setup_rewords_keep_their_wording(self):
+        # apps/cli/src/commands/service/enrollments.ts `popupError` matches these prefixes.
+        (self.root / "taken").mkdir()
+        (self.root / "free-worktrees").mkdir()
+        other = {"identity": "b" * 64, "uid": 20002, "path": str(self.root / "used"), "ready": True}
+        ready = {"identity": self.identity, "uid": 20001, "path": str(self.root / "mine"), "ready": True, "clone": "https://example.com/a.git"}
+        for registry, path, extra, refusal in [
+            ({}, "taken", {}, "^Folder exists"),
+            ({"b" * 64: other}, "used", {}, "^Workspace or worktree path already reserved"),
+            ({}, "free", {}, "^Worktree directory already exists"),
+            ({self.identity: ready}, "elsewhere", {}, "^This project already has a different workspace"),
+            ({self.identity: ready}, "mine", {"clone": "https://example.com/b.git"}, "^Project already exists with a different clone source"),
+        ]:
+            with self.subTest(refusal=refusal), self.assertRaisesRegex(ValueError, refusal):
+                launcher.add(self.config, registry, {"identity": self.identity, "path": str(self.root / path), **extra})
+
+    def test_clone_token_reaches_only_the_clone_and_is_never_saved(self):
+        target = self.root / "a"
+        # GitHub's stateless installation tokens are ghs_APPID_JWT: long, with dots and hyphens.
+        token = "ghs_12345_" + "eyJhbGciOiJSUzI1NiJ9." + "a-b_c" * 100 + ".sig-nat_ure"
+        request = {"identity": self.identity, "path": str(target), "clone": "https://github.com/acme/app.git", "token": token}
+        with patch.object(launcher, "private_directory", side_effect=lambda p, *a, **k: Path(p).mkdir(exist_ok=True)), \
+                patch.object(launcher, "write_identity_files"), patch.object(launcher, "run_bounded") as run:
+            entry = launcher.add(self.config, {}, request)
+        self.assertEqual([call.kwargs.get("credentials") for call in run.call_args_list], [None, ("github.com", token)])
+        self.assertNotIn(token, json.dumps(entry) + Path(self.root / "registry.json").read_text())
+        for bad in ["", "x" * 5000, "ghs_a\nb", "ghs_a b", 5]:
+            with self.assertRaisesRegex(ValueError, "Invalid clone token"):
+                launcher.add(self.config, {}, {**request, "token": bad})
+        with self.assertRaisesRegex(ValueError, "Invalid clone token"):
+            launcher.add(self.config, {}, {"identity": self.identity, "path": str(target), "token": token})
+
+    def test_clone_token_is_read_from_a_file_and_offered_only_to_the_clones_host(self):
+        entry = {"identity": self.identity, "uid": 20001, "path": str(self.root / "a")}
+        seen = {}
+
+        def run(args, **kwargs):
+            index = args.index("--ro-bind-data")
+            seen["token"] = os.read(int(args[index + 1]), 100).decode()
+            seen["args"] = args
+            return SimpleNamespace(returncode=0, stderr=b"")
+        with patch.object(launcher.subprocess, "run", side_effect=run):
+            launcher.run_bounded(self.config, entry, ["/usr/bin/git", "clone", "--", "https://github.com/acme/app.git", "/x"],
+                                 credentials=("github.com", "ghs_secret123"))
+        self.assertEqual(seen["token"], "ghs_secret123")
+        self.assertNotIn("ghs_secret123", " ".join(seen["args"]))
+        setting = lambda name: seen["args"][seen["args"].index(name) + 1]
+        self.assertEqual(setting("GIT_CONFIG_KEY_1"), "credential.https://github.com.helper")
+        self.assertEqual(setting("GIT_TERMINAL_PROMPT"), "0")
 
     def test_remove_revokes_execution_and_readd_restores_it(self):
         entry = {"identity": self.identity, "uid": 20001, "path": str(self.root / "a"), "ready": True}
@@ -494,6 +614,14 @@ class LauncherPolicyTests(unittest.TestCase):
         with patch.object(launcher.pwd, "getpwall", return_value=[account]):
             with self.assertRaisesRegex(ValueError, "system account"):
                 launcher.allocate_uid(registry, self.identity)
+            # A pending clone's cleanup would run as that account, so add refuses before it (OS-2675 CR round 2 #1).
+            pending = {self.identity: {"identity": self.identity, "uid": 20001, "path": str(self.root / "a"), "ready": False,
+                                       "clone": "https://example.com/repo.git"}}
+            with patch.object(launcher, "run_bounded") as run, patch.object(launcher, "private_directory") as owned:
+                with self.assertRaisesRegex(ValueError, "system account"):
+                    launcher.add(self.config, pending, {"identity": self.identity, "path": str(self.root / "a")})
+            run.assert_not_called()
+            owned.assert_not_called()
 
     def test_matching_clone_add_is_idempotent(self):
         entry = {"identity": self.identity, "uid": 20001, "path": str(self.root / "a"),

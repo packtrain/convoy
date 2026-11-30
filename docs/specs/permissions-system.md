@@ -533,6 +533,9 @@ without expiry yields a one-year worker. An environment key can be the source
 too, for its isolated projects
 ([user environments](cli-user-environments.md#first-use-in-a-project)): it needs
 `CLI_THREAD` instead, the permission Set up checks, and its worker never expires.
+The same `CLI_THREAD` lets that environment's setup clone a private repository
+the project's GitHub integration links, with a one-hour read-only token
+([cloning](cli-user-environments.md#cloning-in-an-isolated-environment)).
 `canReuseProjectKey` checks the same permission as issuance. These
 keys are visible and revocable in API Keys; see [API key lifecycle](#api-key-lifecycle).
 Deleting, expiring or narrowing a source invalidates workers it no longer covers.

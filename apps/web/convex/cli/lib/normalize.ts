@@ -36,3 +36,11 @@ export function toHttpsCloneUrl(gitRemoteUrl: string | undefined): string | null
   // An SSH port says nothing about HTTPS, so only an https remote keeps its port.
   return `https://${url.protocol === "https:" ? url.host : url.hostname}${url.pathname}`;
 }
+
+/** An HTTPS clone URL's host (with any port, lowercased) and `owner/name`, or null for anything deeper or shallower. */
+export function toCloneRepository(cloneUrl: string): { host: string; owner: string; name: string } | null {
+  let url: URL;
+  try { url = new URL(cloneUrl); } catch { return null; }
+  const [owner, name, ...rest] = url.pathname.replace(/^\/|\/$/g, "").replace(/\.git$/, "").split("/");
+  return owner && name && rest.length === 0 ? { host: url.host, owner, name } : null;
+}

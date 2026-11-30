@@ -193,15 +193,24 @@ before opening its shell.
 To clone a public repository during registration, add
 `--clone https://github.com/owner/repo.git`. For a private repository, register an
 empty directory, authenticate Git inside its project shell, and clone into `.`.
-Host Git credentials are not inherited.
+Host Git credentials are not inherited. Set up from the web on an enrolled
+environment also clones a private GitHub repository that is connected to the
+project in Integrations settings, with a one-hour read-only token used for that
+clone only.
+
+A failed clone leaves nothing behind: the launcher empties the folder and its
+private HOME as the project's account, then removes them and the
+registration, so you can retry with another URL or folder. Web setup clones
+need a launcher from CLI 0.198.0 or newer; rerun `install.py` with the same
+arguments to update it.
 
 ### Recover after a failed add
 
 The CLI prints the new remote project ID before local preparation. If cloning,
 profile saving or service registration fails, retry using `--project ID`
 instead of `--create`, omitting `--org`, `--project-name` and `--project-alias`.
-Keep the same folder and profile key. Supply the same
-clone source if applicable. Remote project history and local files are retained.
+Keep the same folder and profile key. Remote project history is retained, and
+so are local files unless the clone itself failed.
 Inspect `convoy project list` and `convoy service status` first if the service
 response was lost; the operation may already have succeeded.
 
@@ -423,8 +432,10 @@ Project a
 
 - **`Project preparation failed inside the Linux boundary`:** check AppArmor
   logs and namespace support first. Keep the retained state and retry the same
-  registration after fixing the environment. Clone failures can require
-  inspecting the retained checkout before retrying.
+  registration after fixing the environment.
+- **`git clone failed`:** check the URL. A private repository needs a login
+  inside the project shell, or for a web setup a connection to the project in
+  Integrations settings. Nothing was kept, so retry with any URL.
 - **`CODEX_HOME ... does not exist`:** the launcher predates CLI 0.110.0.
   Rerun `install.py` with the same arguments; the launcher then creates
   `~/.codex` and `~/.claude` in each project's private HOME.

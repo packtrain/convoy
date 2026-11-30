@@ -17,6 +17,8 @@ import type { ProjectAddResult } from "../project/validators.js";
 import { environmentMode, managedMounts } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
+import { inspectProjectEnvironmentAsync } from "../project/launcher.js";
+import { toUserFacingError } from "../../lib/convex-error.js";
 
 const HEARTBEAT_MS = 30_000;
 type HeartbeatResult = FunctionReturnType<typeof api.cli.environments.heartbeatByKey>;
@@ -190,6 +192,25 @@ const reportFailure: SetupReport = async (url, apiKey, requestId, error) => {
   await createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey }).mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error });
 };
 
+type CloneToken = (url: string, apiKey: string, requestId: PendingSetup["_id"]) => Promise<string | null>;
+// The action waits on GitHub, which has its own 15 s timeout.
+const fetchCloneToken: CloneToken = async (url, apiKey, requestId) =>
+  (await createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey, timeoutMs: 30_000 }).action(api.integrations.github.cloneTokens.mintByKey, { apiKey, requestId }))?.token ?? null;
+
+/** Isolated launcher refusals (launcher.py `add`), reworded for the popup, which names the folder by the profile key. */
+function popupError(message: string, profileKey: string): string {
+  if (/^(Folder exists|Workspace or worktree path already reserved|Worktree directory already exists)/.test(message)) {
+    return `The folder ${profileKey} already exists in this environment's workspace. Under Advanced, choose another profile key, then retry.`;
+  }
+  if (message.startsWith("Project already exists with a different clone source")) {
+    return "This project is already cloned on this environment from another URL. Retry with that URL, or discard this setup.";
+  }
+  if (message.startsWith("This project already has a different workspace")) {
+    return "This project already has a folder on this environment under another profile key. Retry with that key under Advanced, or discard this setup.";
+  }
+  return message;
+}
+
 /** What a request's `~/` means: the account's home, or `/workspace` in a shared managed Docker environment. */
 export function setupRoot(mounts = managedMounts(), home = homedir()): string {
   return mounts ? "/workspace" : home;
@@ -200,8 +221,10 @@ export function setupRoot(mounts = managedMounts(), home = homedir()): string {
  * when asked. Isolated, the key names a new folder under the launcher's workspace root and the worker key is minted.
  */
 export async function runSetupRequest(url: string, apiKey: string, request: PendingSetup,
-  { add = addProject, report = reportFailure, root = setupRoot(), mode = environmentMode(), profiles = () => readConfig().profiles }:
-  { add?: typeof addProject; report?: SetupReport; root?: string; mode?: EnvironmentMode; profiles?: () => ConfigFile["profiles"] } = {}): Promise<boolean> {
+  { add = addProject, report = reportFailure, root = setupRoot(), mode = environmentMode(), profiles = () => readConfig().profiles, token = fetchCloneToken,
+    launcher = inspectProjectEnvironmentAsync }:
+  { add?: typeof addProject; report?: SetupReport; root?: string; mode?: EnvironmentMode; profiles?: () => ConfigFile["profiles"]; token?: CloneToken;
+    launcher?: () => Promise<{ capabilities?: string[] }> } = {}): Promise<boolean> {
   let failure: unknown;
   // Isolated: a project already registered here under another key pins its folder, which the popup can't change.
   const handAdded = mode === "isolated" ? Object.entries(profiles()).find(([key, profile]) => key !== request.profileKey &&
@@ -220,13 +243,22 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
     const folder = mode === "shared" && requested.startsWith("~/") ? join(root, requested.slice(2)) : requested;
     const result: ProjectAddResult = { ok: false, registered: false, applied: false, retrySafe: true, phase: "validation" };
     try {
+      const isolatedClone = mode === "isolated" && request.source === "clone";
+      // An older launcher keeps a failed clone pinned to its URL and drops the token.
+      if (isolatedClone && !(await launcher()).capabilities?.includes("clone-v2")) {
+        throw new Error("This environment's project launcher predates clones from the web. Rerun install.py with the same arguments, or for a managed Docker environment run convoy environment update on the host, then retry.");
+      }
+      // A private GitHub repository clones with a token the backend mints for this request only.
+      const cloneToken = isolatedClone ? await token(url, apiKey, request._id) : null;
       await add(folder, { url, apiKey, project: request.projectId, profileKey: request.profileKey, nonInteractive: true, mode,
-        ...(request.source === "clone" && { clone: request.cloneUrl }) }, result);
+        ...(request.source === "clone" && { clone: request.cloneUrl }), ...(cloneToken && { cloneToken }) }, result);
       return true;
-    } catch (error) { failure = error; }
+    } catch (error) {
+      failure = mode === "isolated" ? new Error(popupError(toUserFacingError(error), request.profileKey)) : error;
+    }
   }
   // An unreported failure stays pending; the watcher runs it again at the next heartbeat round.
-  await report(url, apiKey, request._id, failure instanceof Error ? failure.message : String(failure)).catch(() => {});
+  await report(url, apiKey, request._id, toUserFacingError(failure)).catch(() => {});
   return false;
 }
 

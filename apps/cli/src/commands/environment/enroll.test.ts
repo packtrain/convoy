@@ -43,9 +43,9 @@ it("unenroll after a web Delete still drops the enrollment; a failed call keeps 
 });
 
 // A container whose CLI predates isolated enrollment would save the key but never heartbeat (CR round 1 #5).
-it("refuses an isolated container whose CLI is older than 0.197.0, before the browser step", async () => {
-  const environment = { schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version: "0.196.0", deployment: "d", domains: "", mode: "isolated" as const };
-  await expect(enrollManaged(environment, { url: URL_A })).rejects.toThrow("needs CLI 0.197.0 or newer. Update it with convoy environment update --env dev --interrupt.");
+it("refuses an isolated container whose CLI is older than 0.198.0, before the browser step", async () => {
+  const environment = { schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version: "0.197.0", deployment: "d", domains: "", mode: "isolated" as const };
+  await expect(enrollManaged(environment, { url: URL_A })).rejects.toThrow("needs CLI 0.198.0 or newer. Update it with convoy environment update --env dev --interrupt.");
   expect(docker).not.toHaveBeenCalled();
 });
 
@@ -60,7 +60,7 @@ it("counts the isolated projects on this backend whose worker keys an environmen
 });
 
 it("enroll --env prints the container's renewal line on its own line after the enrolled line (CR round 1 #6)", async () => {
-  const environment = { schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version: "0.197.0", deployment: "d", domains: "", mode: "isolated" as const };
+  const environment = { schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version: "0.198.0", deployment: "d", domains: "", mode: "isolated" as const };
   login.mockResolvedValue({ apiKey: "key", environmentId: "env", environmentName: "Box" });
   docker.mockImplementation(async (args: unknown) => (args as string[]).includes("--receive") ? "1 isolated project gets a new worker key." : "[]");
   const log = vi.spyOn(console, "log").mockImplementation(() => {});

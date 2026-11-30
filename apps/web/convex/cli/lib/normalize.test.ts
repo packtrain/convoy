@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { isRepoKey as cliIsRepoKey, toRepoKey as cliToRepoKey } from "../../../../cli/src/commands/worktree-setups/normalize";
-import { isRepoKey as webIsRepoKey, toHttpsCloneUrl, toRepoKey as webToRepoKey } from "./normalize";
+import { isRepoKey as webIsRepoKey, toCloneRepository, toHttpsCloneUrl, toRepoKey as webToRepoKey } from "./normalize";
 
 // The CLI ships its own copy to default `convoy worktree-setups [repo]`; both must agree.
 describe.each([
@@ -71,5 +71,20 @@ describe("toHttpsCloneUrl (OS-2299)", () => {
 
   test.each([undefined, "", "/srv/repos/app.git", "file:///srv/app.git", "http://github.com/acme/app.git", "https://github.com", "C:/repos/app"])("has no URL for %s", (remote) => {
     expect(toHttpsCloneUrl(remote)).toBeNull();
+  });
+});
+
+// Isolated clones mint a token only for an exact host and owner/name (OS-2675 CR round 1 #8, #13).
+describe("toCloneRepository", () => {
+  test.each([
+    ["https://github.com/Acme/app.git", { host: "github.com", owner: "Acme", name: "app" }],
+    ["https://github.com/acme/app/", { host: "github.com", owner: "acme", name: "app" }],
+    ["https://GitHub.com:8443/acme/app", { host: "github.com:8443", owner: "acme", name: "app" }],
+  ])("reads %s", (url, repository) => {
+    expect(toCloneRepository(url)).toEqual(repository);
+  });
+
+  test.each(["https://github.com/acme", "https://github.com/acme/app/tree/main", "https://github.com//app", "not a url"])("has no repository for %s", (url) => {
+    expect(toCloneRepository(url)).toBeNull();
   });
 });

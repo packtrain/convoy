@@ -340,12 +340,53 @@ def sandbox_args(config, entry):
     return args + ["--chdir", entry["path"]]
 
 
-def run_bounded(config, entry, command):
-    result = subprocess.run(sandbox_args(config, entry) + command, env=SAFE_ENV,
-                            preexec_fn=lambda: drop_privileges(entry["uid"]),
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.PIPE, timeout=300, close_fds=True)
+# Git asks this helper for the HTTPS password; it reads the token from a file only this run mounts.
+CLONE_CREDENTIALS = "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=%s\\n' \"$(cat /run/convoy-clone-token)\"; }; f"
+
+
+def valid_token(token):
+    """Opaque: GitHub's installation tokens change format, so only bound the size and refuse whitespace."""
+    return isinstance(token, str) and 0 < len(token) <= 4096 and token.isprintable() and not any(c.isspace() for c in token)
+
+
+def run_bounded(config, entry, command, credentials=None):
+    args, fds = sandbox_args(config, entry), ()
+    if credentials:
+        host, token = credentials
+        # The token goes through a pipe, never argv (bwrap --setenv included), which any account can read.
+        read, write = os.pipe()
+        os.write(write, token.encode())
+        os.close(write)
+        fds = (read,)
+        args += ["--ro-bind-data", str(read), "/run/convoy-clone-token", "--setenv", "GIT_TERMINAL_PROMPT", "0",
+                 "--setenv", "GIT_CONFIG_COUNT", "2", "--setenv", "GIT_CONFIG_KEY_0", "credential.helper",
+                 "--setenv", "GIT_CONFIG_VALUE_0", "", "--setenv", "GIT_CONFIG_KEY_1", f"credential.https://{host}.helper",
+                 "--setenv", "GIT_CONFIG_VALUE_1", CLONE_CREDENTIALS]
+    try:
+        result = subprocess.run(args + command, env=SAFE_ENV,
+                                preexec_fn=lambda: drop_privileges(entry["uid"]),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, timeout=300, close_fds=True, pass_fds=fds)
+    finally:
+        for fd in fds:
+            os.close(fd)
     require(result.returncode == 0, "Project preparation failed inside the Linux boundary. Check user namespaces, bubblewrap and HTTPS clone access. Private files were retained.")
+
+
+def discard_clone(config, registry, entry):
+    """Drop a pending clone: its own UID empties its folders, root removes them only once empty, then frees the UID."""
+    paths = [Path(entry["path"]), Path(entry["path"] + "-worktrees"), Path(config["state"]) / entry["identity"]]
+    for path in paths:
+        # Refuses a folder the project doesn't own, so a substituted one is never emptied.
+        private_directory(path, entry["uid"], create=not os.path.lexists(path))
+    write_identity_files(config, entry)
+    run_bounded(config, entry, ["/usr/bin/find", "/home/convoy", entry["path"], entry["path"] + "-worktrees", "-mindepth", "1", "-delete"])
+    for path in paths:
+        path.rmdir()
+    for suffix in ["passwd", "group"]:
+        (Path(config["state"]) / (entry["identity"] + "." + suffix)).unlink(missing_ok=True)
+    del registry[entry["identity"]]
+    save_registry(config, registry)
 
 
 PROBE = """import os, pathlib
@@ -416,50 +457,78 @@ def emit_failure(reason, **fields):
 
 def add(config, registry, request):
     identity = request["identity"]
-    target = validate_target(config, registry, identity, request["path"])
-    uid = allocate_uid(registry, identity)
-    clone = request.get("clone")
+    clone, token = request.get("clone"), request.get("token")
     if clone:
         parsed = urlparse(clone)
         require(parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password,
                 "Clone requires an HTTPS URL without embedded credentials")
-    if identity in registry:
-        entry = registry[identity]
-        if entry.get("ready"):
-            require(not clone or clone == entry.get("clone"), "Project already exists with a different clone source")
-            private_directory(target, entry["uid"])
-            entry["enabled"] = True
-            save_registry(config, registry)
-            return entry
-        require(not clone or clone == entry.get("clone"), "Pending project has a different clone source")
-        clone = entry.get("clone")
+    require(token is None or clone and valid_token(token), "Invalid clone token")
+    # A retained UID must not belong to a system account now; the cleanup below runs as it.
+    allocate_uid(registry, identity)
+    entry = registry.get(identity)
+    if entry and not entry.get("ready") and entry.get("clone"):
+        # Left by a launcher that died mid-clone: it holds only what that clone wrote, so start over.
+        discard_clone(config, registry, entry)
+        entry = None
+    target = validate_target(config, registry, identity, request["path"])
+    if entry and entry.get("ready"):
+        require(not clone or clone == entry.get("clone"), "Project already exists with a different clone source")
+        private_directory(target, entry["uid"])
+        entry["enabled"] = True
+        save_registry(config, registry)
+        return entry
+    if entry:
+        require(not clone, "Pending project has a different clone source")
     else:
         require(not target.exists() or request.get("reuse"), "Folder exists; use --reuse after preparing private ownership")
         require(not clone or not target.exists(), "Clone requires an absent target folder")
         require(not Path(str(target) + "-worktrees").exists(), "Worktree directory already exists")
-        entry = {"identity": identity, "uid": uid, "path": str(target), "ready": False,
+        entry = {"identity": identity, "uid": allocate_uid(registry, identity), "path": str(target), "ready": False,
                  "enabled": False, "clone": clone, "reuse": bool(request.get("reuse"))}
         registry[identity] = entry
         # Reserve the UID before creating any retained project data.
         save_registry(config, registry)
     uid = entry["uid"]
     home = Path(config["state"]) / identity
-    for directory in [home, target, Path(str(target) + "-worktrees")]:
-        private_directory(directory, uid, create=not directory.exists())
-    # Audit retained input even when a retry omits its original flags.
-    audit_tree(target, uid)
-    write_identity_files(config, entry)
-    run_bounded(config, entry, ["/bin/true"])
-    if clone:
-        require(not any(target.iterdir()), "Clone target is not empty; inspect retained files before retrying")
-        run_bounded(config, entry, ["/usr/bin/git", "-c", "protocol.file.allow=never", "clone", "--", clone, str(target)])
+    owned = False
+    try:
+        for directory in [home, target, Path(str(target) + "-worktrees")]:
+            private_directory(directory, uid, create=not directory.exists())
+        owned = True
+        # Audit retained input even when a retry omits its original flags.
+        audit_tree(target, uid)
+        write_identity_files(config, entry)
+        run_bounded(config, entry, ["/bin/true"])
+        if clone:
+            require(not any(target.iterdir()), "Clone target is not empty; inspect retained files before retrying")
+            clone_into(config, entry, clone, target, token)
+    except BaseException:
+        # A failed clone leaves nothing, so a retry may pick another source or folder.
+        if clone and owned:
+            try:
+                discard_clone(config, registry, entry)
+            except (ValueError, OSError, subprocess.SubprocessError):
+                pass  # The entry keeps its UID; the next add cleans up again.
+        raise
     entry["ready"] = True
     entry["enabled"] = True
     save_registry(config, registry)
     return entry
 
 
-CAPABILITIES = ["credentials-v1", "credentials-aws-v1", "credentials-claude-v1", "credentials-anthropic-v1", "credentials-cursor-v1",
+def clone_into(config, entry, clone, target, token):
+    try:
+        run_bounded(config, entry, ["/usr/bin/git", "-c", "protocol.file.allow=never", "clone", "--", clone, str(target)],
+                    credentials=token and (urlparse(clone).netloc, token))
+    except subprocess.TimeoutExpired:
+        raise ValueError("git clone took longer than 5 minutes. Try a smaller repository, or clone it in a project shell.") from None
+    except (ValueError, OSError, subprocess.SubprocessError):
+        raise ValueError("git clone failed. Check the URL, and that the repository is public or connected to this project"
+                         " through the GitHub integration, then retry.") from None
+
+
+# clone-v2: a failed clone leaves nothing, and a web setup's clone token reaches the clone (OS-2675).
+CAPABILITIES = ["clone-v2", "credentials-v1", "credentials-aws-v1", "credentials-claude-v1", "credentials-anthropic-v1", "credentials-cursor-v1",
                 "credentials-opencode-v1", "credentials-opencode-v2", "credentials-antigravity-v1"]
 AWS_REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-[0-9]{1,2}")
 

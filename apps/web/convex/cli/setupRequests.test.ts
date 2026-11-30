@@ -1,11 +1,13 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
+import { connectedProject, stubGithubAppEnv } from "../../convex-testing/github";
 import { buildProject, buildProjectMember } from "../../convex-testing/builders";
 import { ProjectRole } from "../../lib/authz/roles";
 import { hashApiKey } from "../lib/access/apiKeys";
 import { errors } from "./errors";
+import { errors as githubErrors } from "../integrations/github/errors";
 
 const VERIFIER = "test-verifier-secret";
 type Ctx = ReturnType<typeof createTestContext>;
@@ -60,11 +62,12 @@ describe("cli/setupRequests", () => {
     // A folder sent anyway is dropped: the service uses the key under its workspace root.
     const requestId = await asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os", folder: "/srv/os" });
     expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([{ _id: requestId, projectId: project._id, profileKey: "os", source: "empty" }]);
-    // A failed launcher clone pins its folder and URL, so Retry could never change them (CR round 1 #1).
+    // Retry can switch to a clone (OS-2675): the launcher drops a failed clone, so nothing pins the URL.
     await t.mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error: "boom" });
-    await expect(asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os", cloneUrl: "https://github.com/acme/os.git" }))
-      .rejects.toThrow(errors.SETUP_ISOLATED_CLONE_UNSUPPORTED);
-    await asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os" });
+    await asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os", cloneUrl: "https://github.com/acme/os.git" });
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([
+      { _id: requestId, projectId: project._id, profileKey: "os", source: "clone", cloneUrl: "https://github.com/acme/os.git" },
+    ]);
 
     const worker = await t.mutation(api.apiKeys.core.createProjectKey, { apiKey, projectId: project._id });
     const workerKeyId = (await t.query(internal.apiKeys.core.validateByKey, { apiKey: worker.key }))!.apiKeyId;
@@ -287,6 +290,54 @@ describe("cli/setupRequests round 1 fixes", () => {
     });
 
     expect((await asUser.query(api.cli.setupRequests.listProjects, { environmentId })).map((row) => row.name)).toEqual(["Alpha"]);
+  });
+
+  // The isolated flow above has no GitHub integration; this needs the fake GitHub's connected project.
+  test("isolated clone: a repository the project's GitHub integration links gets a read-only token for it alone (OS-2675)", async () => {
+    vi.useFakeTimers();
+    await stubGithubAppEnv();
+    try {
+      const setup = await connectedProject([]);
+      const { project, asUser, t, user } = setup;
+      const { apiKey, environmentId } = await enroll(setup, "isolated");
+      const create = (cloneUrl: string) => asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os", cloneUrl });
+      const mint = (requestId: Id<"setupRequests">, key = apiKey) => t.action(api.integrations.github.cloneTokens.mintByKey, { apiKey: key, requestId });
+      const requestId = await create("https://github.com/Acme/repo-1.git");
+
+      const issued = await mint(requestId);
+      expect(issued?.token).toMatch(/^installation-77-/);
+      const body = JSON.parse(String(setup.github.fetchMock.mock.lastCall?.[1]?.body));
+      expect(body).toEqual({ repository_ids: [1], permissions: { contents: "read", metadata: "read" } });
+
+      // Another environment's key, a repository the project doesn't link, a failed request, or lost access: no token.
+      const other = await enroll({ t, asUser });
+      expect(await mint(requestId, other.apiKey)).toBeNull();
+      await t.mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error: "boom" });
+      expect(await mint(requestId)).toBeNull();
+      await create("https://github.com/acme/elsewhere.git");
+      expect(await mint(requestId)).toBeNull();
+      // Only github.com's own repository: another host, a port, or a deeper path names something else (CR round 1 #8, #9).
+      for (const url of ["https://gitlab.com/acme/repo-1.git", "https://github.com:8443/acme/repo-1.git", "https://github.com/acme/repo-1/tree/main"]) {
+        await t.mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error: "boom" });
+        await create(url);
+        expect(await mint(requestId)).toBeNull();
+      }
+      await t.mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error: "boom" });
+      await create("https://github.com/acme/repo-1");
+      expect(await mint(requestId)).not.toBeNull();
+      // GitHub refusing the installation token is a catalog message the popup shows.
+      setup.github.state.failures.push({ match: /access_tokens$/, status: 422 });
+      await expect(mint(requestId)).rejects.toThrow(githubErrors.CLONE_TOKEN_REFUSED);
+      await t.run(async (db) => {
+        const membership = await db.db.query("projectMembers").withIndex("by_project_and_user", (q) => q.eq("projectId", project._id).eq("userId", user._id)).unique();
+        await db.db.patch("projectMembers", membership!._id, { role: ProjectRole.VIEWER });
+      });
+      expect(await mint(requestId)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 
   test("the default never falls back to a key it knows is taken (CR round 2 #2)", async () => {

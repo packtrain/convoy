@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query, type QueryCtx } from "../_generated/server";
+import { internalQuery, mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedUser, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { authorizeProjectAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
@@ -12,7 +12,9 @@ import { getProjectById } from "../projects/lib/projectsRepo";
 import { listMembershipsForUser } from "../projects/lib/membersRepo";
 import { listMembershipsForUser as listOrgMembershipsForUser } from "../organizations/lib/membersRepo";
 import { errors } from "./errors";
-import { toHttpsCloneUrl } from "./lib/normalize";
+import { toCloneRepository, toHttpsCloneUrl } from "./lib/normalize";
+import { findLinkedRepository } from "../integrations/github/lib/integrationRepositoriesRepo";
+import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
 import { findValidAgentKey } from "./lib/permissions";
 import { listActiveProfilesByUserAndProject } from "./lib/cliProfilesRepo";
 import {
@@ -172,8 +174,6 @@ export const create = mutation({
     ensure(PROFILE_KEY.test(profileKey)).isTrue(errors.SETUP_PROFILE_KEY_INVALID);
     if (folder !== undefined) ensure(isValidFolder(folder)).isTrue(errors.SETUP_FOLDER_INVALID);
     const cloneUrl = args.cloneUrl?.trim();
-    // A failed launcher clone pins its folder and URL, which a web Retry can't clear (OS-2300 "Not in this task").
-    if (cloneUrl !== undefined) ensure(environment.mode).notEq("isolated", errors.SETUP_ISOLATED_CLONE_UNSUPPORTED);
     if (cloneUrl !== undefined) ensure(isValidCloneUrl(cloneUrl)).isTrue(errors.SETUP_CLONE_URL_INVALID);
     const source = cloneUrl === undefined ? "empty" as const : "clone" as const;
     const profiles = await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId);
@@ -250,8 +250,7 @@ export const listPendingByKey = query({
     _id: v.id("setupRequests"), projectId: v.id("projects"), profileKey: v.string(), folder: v.optional(v.string()), source: setupSourceValidator, cloneUrl: v.optional(v.string()),
   })),
   handler: async (ctx, args) => {
-    const key = await findValidAgentKey(ctx, args.apiKey);
-    const environment = key ? await findEnvironmentByApiKeyId(ctx, key._id) : null;
+    const environment = await findEnvironmentByKey(ctx, args.apiKey);
     if (!environment) return [];
     // Offered is checked on every read, so a request that waited through a demotion never registers.
     const pending = await listSetupRequestsByStatus(ctx, environment._id, "pending");
@@ -267,14 +266,40 @@ export const failByKey = mutation({
   args: { apiKey: v.string(), requestId: v.id("setupRequests"), error: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const key = await findValidAgentKey(ctx, args.apiKey);
-    const environment = key ? await findEnvironmentByApiKeyId(ctx, key._id) : null;
+    const environment = await findEnvironmentByKey(ctx, args.apiKey);
     const request = await getSetupRequestById(ctx, args.requestId);
     if (!environment || !request || request.environmentId !== environment._id || request.status !== "pending") return null;
     await patchSetupRequest(ctx, request._id, { status: "failed", error: args.error.trim().slice(0, MAX_ERROR_LENGTH) || "Setup failed" });
     return null;
   },
 });
+
+/**
+ * The GitHub repository an isolated clone request names, when the project's GitHub integration links it; the
+ * service clones it with a token for it alone. Spec: docs/specs/cli-user-environments.md#cloning-in-an-isolated-environment
+ */
+export const cloneRepositoryByKey = internalQuery({
+  args: { apiKey: v.string(), requestId: v.id("setupRequests") },
+  returns: v.union(v.object({ installationId: v.number(), providerRepositoryId: v.number() }), v.null()),
+  handler: async (ctx, args) => {
+    const environment = await findEnvironmentByKey(ctx, args.apiKey);
+    const request = await getSetupRequestById(ctx, args.requestId);
+    if (!environment || environment.mode !== "isolated" || !request?.cloneUrl || request.environmentId !== environment._id || request.status !== "pending") return null;
+    if (!(await hasProjectAccess(ctx, environment.userId, request.projectId, ProjectPermission.CLI_THREAD))) return null;
+    const repository = toCloneRepository(request.cloneUrl);
+    if (!repository) return null;
+    const linked = await findLinkedRepository(ctx, await listActiveRepositoryLinksForProject(ctx, request.projectId), repository);
+    // `host` keeps a port, so `github.com:8443` is never github.com.
+    if (!linked || linked.repository.host !== repository.host) return null;
+    return { installationId: linked.link.github.installationId, providerRepositoryId: linked.repository.providerRepositoryId };
+  },
+});
+
+/** The environment an environment key belongs to, for the service's calls. */
+async function findEnvironmentByKey(ctx: QueryCtx, apiKey: string): Promise<Doc<"environments"> | null> {
+  const key = await findValidAgentKey(ctx, apiKey);
+  return key ? await findEnvironmentByApiKeyId(ctx, key._id) : null;
+}
 
 async function requireOwnEnvironment(ctx: QueryCtx, userId: Id<"users">, environmentId: Id<"environments">): Promise<Doc<"environments">> {
   const environment = await ensure(getEnvironmentById(ctx, environmentId)).notDeleted(errors.ENVIRONMENT_NOT_FOUND);
