@@ -61,10 +61,20 @@ describe("cli/setupRequests", () => {
     });
     expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([]);
 
-    expect(await asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os-2", folder: "/srv/os-2" })).toBe(requestId);
+    // Retry can switch the source to a clone (OS-2299), and back.
+    const cloneUrl = "https://github.com/acme/os.git";
+    expect(await asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os-2", folder: "/srv/os-2", cloneUrl })).toBe(requestId);
     expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0].request).toEqual({
-      _id: requestId, status: "pending", profileKey: "os-2", folder: "/srv/os-2",
+      _id: requestId, status: "pending", profileKey: "os-2", folder: "/srv/os-2", cloneUrl,
     });
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([
+      { _id: requestId, projectId: project._id, profileKey: "os-2", folder: "/srv/os-2", source: "clone", cloneUrl },
+    ]);
+    await t.mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error: "git clone failed." });
+    await asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os-2", folder: "/srv/os-2" });
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([
+      { _id: requestId, projectId: project._id, profileKey: "os-2", folder: "/srv/os-2", source: "empty" },
+    ]);
 
     await asUser.mutation(api.cli.setupRequests.remove, { requestId });
     expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0].request).toBeNull();
@@ -103,6 +113,10 @@ describe("cli/setupRequests", () => {
     for (const folder of ["relative/os", "/srv/../etc", ""]) {
       await expect(asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os", folder }))
         .rejects.toThrow(errors.SETUP_FOLDER_INVALID);
+    }
+    for (const cloneUrl of ["http://github.com/acme/os.git", "git@github.com:acme/os.git", "https://token@github.com/acme/os.git", "https://u:p@github.com/acme/os.git", "https://", ""]) {
+      await expect(asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os", folder: "/srv/os", cloneUrl }))
+        .rejects.toThrow(errors.SETUP_CLONE_URL_INVALID);
     }
   });
 
@@ -165,9 +179,11 @@ describe("cli/setupRequests round 1 fixes", () => {
     const laptop = await enroll(setup);
     const devbox = await enroll(setup);
     await t.run(async (db) => { await db.db.patch("organizations", org._id, { slug: "acme" }); });
-    await t.mutation(internal.cli.sessions.register, { instanceId: "w1", userId: user._id, apiKeyId: laptop.apiKeyId, projectId: project._id, profileKey: "os", paths: [{ path: "/home/me/convoy/os" }] });
+    await t.mutation(internal.cli.sessions.register, { instanceId: "w1", userId: user._id, apiKeyId: laptop.apiKeyId, projectId: project._id, profileKey: "os", paths: [{ path: "/home/me/convoy/os", gitRemoteUrl: "git@github.com:acme/os.git" }] });
 
-    expect(await asUser.query(api.cli.setupRequests.defaults, { environmentId: devbox.environmentId, projectId: project._id })).toEqual({ profileKey: "acme-os", folder: "~/convoy/acme-os" });
+    // The clone URL comes from the owner's other profile here, as HTTPS (OS-2299).
+    expect(await asUser.query(api.cli.setupRequests.defaults, { environmentId: devbox.environmentId, projectId: project._id }))
+      .toEqual({ profileKey: "acme-os", folder: "~/convoy/acme-os", cloneUrl: "https://github.com/acme/os.git" });
     await expect(asUser.mutation(api.cli.setupRequests.create, { environmentId: devbox.environmentId, projectId: project._id, profileKey: "os", folder: "~/convoy/os" }))
       .rejects.toThrow(errors.SETUP_PROFILE_KEY_TAKEN);
   });

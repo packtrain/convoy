@@ -8,7 +8,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { errors } from "@/convex/cli/errors";
 import { SetupDialog } from "./setup-dialog";
 
-const pending = vi.hoisted(() => new Map<string, (value: { profileKey: string; folder: string }) => void>());
+const pending = vi.hoisted(() => new Map<string, (value: { profileKey: string; folder: string; cloneUrl?: string }) => void>());
 const create = vi.hoisted(() => vi.fn(async (): Promise<string> => "request_1"));
 const remove = vi.hoisted(() => vi.fn(async () => null));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 const environment = (id: string) => ({ _id: id as Id<"environments">, name: id, mode: "shared" as const, isOnline: true, request: null });
-const failed = { ...environment("old-mac"), request: { _id: "r1" as Id<"setupRequests">, status: "failed" as const, error: "Workspace overlaps an existing profile.", profileKey: "mfp", folder: "~/convoy/mfp" } };
+const failed = { ...environment("old-mac"), request: { _id: "r1" as Id<"setupRequests">, status: "failed" as const, error: "Workspace overlaps an existing profile.", profileKey: "mfp", folder: "~/convoy/mfp", cloneUrl: undefined } };
 const projectId = "project_1" as Id<"projects">;
 
 test("a closed popup's late defaults never fill the next one (CR #6)", async () => {
@@ -102,7 +102,8 @@ test("the popup asks only for the folder: it names the project, explains the fol
   render(<SetupDialog projectId={projectId} projectName="Alpha" environment={environment("mbp")} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { pending.get("mbp")!({ profileKey: "alpha", folder: "~/convoy/alpha" }); });
   expect(screen.getByRole("heading", { name: "Set up Alpha on mbp" })).toBeDefined();
-  expect(screen.queryByText("Source")).toBeNull();
+  expect(screen.getByRole("button", { name: "Empty folder" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByLabelText("Repository URL")).toBeNull();
   expect(screen.queryByLabelText("Profile key")).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "About the project folder" }));
@@ -122,4 +123,30 @@ test("a taken key opens Advanced, so the error is never hidden (OS-2298)", async
   const key = screen.getByLabelText("Profile key");
   expect(key.getAttribute("aria-invalid")).toBe("true");
   expect(document.activeElement).toBe(key);
+});
+
+// Closest test, "the popup asks only for the folder", covers the empty-folder source; this one covers Clone.
+test("Clone from URL adds only the URL field, prefilled; the folder help says it must be empty; Retry keeps the clone (OS-2299)", async () => {
+  create.mockRejectedValueOnce(new ConvexError(errors.SETUP_CLONE_URL_INVALID));
+  const view = render(<SetupDialog projectId={projectId} projectName="Alpha" environment={environment("mbp")} onClose={vi.fn()} onSubmitted={vi.fn()} />);
+  await act(async () => { pending.get("mbp")!({ profileKey: "alpha", folder: "~/convoy/alpha", cloneUrl: "https://github.com/acme/alpha.git" }); });
+  fireEvent.click(screen.getByRole("button", { name: "Clone from URL" }));
+  const url = screen.getByLabelText("Repository URL") as HTMLInputElement;
+  expect(url.value).toBe("https://github.com/acme/alpha.git");
+  expect(document.activeElement).toBe(url);
+  expect(screen.queryByLabelText("Profile key")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "About the project folder" }));
+  expect(screen.getByText("The folder on mbp where this project's threads run. Convoy clones the repository into it, so it must be missing or empty.")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "About the project folder" }));
+
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
+  expect(create).toHaveBeenLastCalledWith({ environmentId: "mbp", projectId, folder: "~/convoy/alpha", profileKey: "alpha", cloneUrl: "https://github.com/acme/alpha.git" });
+  expect(url.getAttribute("aria-invalid")).toBe("true");
+  fireEvent.change(url, { target: { value: "" } });
+  expect(screen.getByText("Set up").closest("button")!.disabled).toBe(true);
+
+  view.rerender(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...failed, request: { ...failed.request, cloneUrl: "https://github.com/acme/mfp.git" } }} onClose={vi.fn()} onSubmitted={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "Clone from URL" }).getAttribute("aria-pressed")).toBe("true");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+  expect(create).toHaveBeenLastCalledWith({ environmentId: "old-mac", projectId, folder: "~/convoy/mfp", profileKey: "mfp", cloneUrl: "https://github.com/acme/mfp.git" });
 });

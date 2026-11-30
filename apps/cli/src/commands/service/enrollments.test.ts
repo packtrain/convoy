@@ -132,6 +132,12 @@ it("a setup runs the shared project add with the request's values, ~ expanded to
   const add = vi.fn(async () => {});
   expect(await runSetupRequest(URL_A, "key-a", pending("r1"), { add, report: vi.fn(), root: "/home/me" })).toBe(true);
   expect(add).toHaveBeenCalledWith("/home/me/convoy/os", expect.objectContaining({ url: URL_A, apiKey: "key-a", project: "p1", profileKey: "os", nonInteractive: true, mode: "shared" }), expect.anything());
+  expect(add.mock.calls[0]).not.toHaveProperty("1.clone");
+
+  // Clone from URL (OS-2299): the same path, cloning into the folder.
+  const clone = { ...pending("r2"), source: "clone", cloneUrl: "https://github.com/acme/os.git" } as unknown as PendingSetup;
+  expect(await runSetupRequest(URL_A, "key-a", clone, { add, report: vi.fn(), root: "/home/me" })).toBe(true);
+  expect(add).toHaveBeenLastCalledWith("/home/me/convoy/os", expect.objectContaining({ clone: "https://github.com/acme/os.git", mode: "shared" }), expect.anything());
 });
 
 function fakeSubscriptions() {
@@ -188,8 +194,8 @@ it("a failed setup is reported with its message; a source this CLI does not know
   expect(await runSetupRequest(URL_A, "key-a", pending("r1"), { add, report, root: "/home/me" })).toBe(false);
   expect(report).toHaveBeenCalledWith(URL_A, "key-a", "r1", "Profile already exists.");
 
-  const clone = { ...pending("r2"), source: "clone" } as unknown as PendingSetup;
-  expect(await runSetupRequest(URL_A, "key-a", clone, { add, report, root: "/home/me" })).toBe(false);
+  const future = { ...pending("r2"), source: "mirror" } as unknown as PendingSetup;
+  expect(await runSetupRequest(URL_A, "key-a", future, { add, report, root: "/home/me" })).toBe(false);
   expect(add).toHaveBeenCalledTimes(1);
   expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r2", expect.stringContaining("Update the CLI"));
 });

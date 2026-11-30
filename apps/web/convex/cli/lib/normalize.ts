@@ -25,3 +25,14 @@ export function isRepoKey(value: string): boolean {
   const pair = value.split("/");
   return pair.length === 2 && pair.every((segment) => SEGMENT.test(segment)) && value === value.toLowerCase();
 }
+
+/** A remote as an HTTPS clone URL without credentials, or null. An SSH remote maps to its host and path. */
+export function toHttpsCloneUrl(gitRemoteUrl: string | undefined): string | null {
+  const remote = gitRemoteUrl?.trim() ?? "";
+  const scp = URL_FORM.test(remote) ? null : SCP_FORM.exec(remote);
+  let url: URL;
+  try { url = new URL(scp ? `ssh://${scp[1]}/${scp[2]}` : remote); } catch { return null; }
+  if ((url.protocol !== "https:" && url.protocol !== "ssh:") || url.pathname.length < 2) return null;
+  // An SSH port says nothing about HTTPS, so only an https remote keeps its port.
+  return `https://${url.protocol === "https:" ? url.host : url.hostname}${url.pathname}`;
+}

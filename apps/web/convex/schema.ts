@@ -881,6 +881,7 @@ export default defineSchema({
     profileKey: v.string(),
     folder: v.string(),
     source: setupSourceValidator,
+    cloneUrl: v.optional(v.string()), // set when source is "clone"
     status: setupRequestStatusValidator,
     error: v.optional(v.string()),
   })

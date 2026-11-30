@@ -861,7 +861,8 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
   });
 
   test("Enter on a pending row cancels it, its only action, with an Undo toast that sets it up again (UX rounds 1, 2)", async () => {
-    offered.value = { projectName: "Alpha", environments: [{ ...environment, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os" } }] };
+    // A clone, so Undo shows it resends the URL too (OS-2299).
+    offered.value = { projectName: "Alpha", environments: [{ ...environment, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os", cloneUrl: "https://github.com/acme/os.git" } }] };
     render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={vi.fn()} projectId={projectId} />);
     await act(async () => { fireEvent.click(screen.getByText("Setting up…")); });
     expect(removeSetupMock).toHaveBeenCalledWith({ requestId: "r1" });
@@ -869,7 +870,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     expect(message).toBe("Canceled setup on devbox");
     expect(options.action.label).toBe("Undo");
     options.action.onClick();
-    expect(createSetupMock).toHaveBeenCalledWith({ environmentId: "env_1", projectId: "project_1", folder: "~/convoy/os", profileKey: "os" });
+    expect(createSetupMock).toHaveBeenCalledWith({ environmentId: "env_1", projectId: "project_1", folder: "~/convoy/os", profileKey: "os", cloneUrl: "https://github.com/acme/os.git" });
   });
 
   test("closing the Set up popup returns focus to the working-directory trigger (UX round 1)", async () => {
