@@ -18,6 +18,13 @@ describe("ActionButton", () => {
     expect(button.classList.contains("hover:bg-accent")).toBe(false);
   });
 
+  test("busy disables the button even when the caller passes disabled={false} (OS-2668 UX round 1)", () => {
+    render(createElement(ActionButton, { busy: true, disabled: false }, "Save"));
+    const button = screen.getByRole("button") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+  });
+
   test("button-ext no longer declares its own variant table", () => {
     expect("buttonVariants" in buttonExt).toBe(false);
   });

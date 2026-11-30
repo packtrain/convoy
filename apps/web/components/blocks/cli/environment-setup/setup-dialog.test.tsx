@@ -53,6 +53,25 @@ test("Folder takes focus once the defaults arrive (UX round 1)", async () => {
   expect(document.activeElement).toBe(screen.getByLabelText("Project folder"));
 });
 
+// Closest test, "Folder takes focus once the defaults arrive", covers an untouched popup; here the user moved first.
+test("late defaults leave focus where the user moved it (OS-2668 UX round 1)", async () => {
+  render(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...environment("box"), mode: "isolated" }} onClose={vi.fn()} onSubmitted={vi.fn()} />);
+  const advanced = screen.getByRole("button", { name: "Advanced" });
+  advanced.focus();
+  fireEvent.keyDown(advanced, { key: " " });
+  await act(async () => { pending.get("box")!({ profileKey: "alpha" }); });
+  expect(document.activeElement).toBe(advanced);
+});
+
+test("late defaults leave focus on Close while it is pressed, outside the form (OS-2668 UX round 2)", async () => {
+  render(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...environment("box"), mode: "isolated" }} onClose={vi.fn()} onSubmitted={vi.fn()} />);
+  const close = screen.getByRole("button", { name: "Close" });
+  fireEvent.pointerDown(close);
+  close.focus();
+  await act(async () => { pending.get("box")!({ profileKey: "alpha" }); });
+  expect(document.activeElement).toBe(close);
+});
+
 test("a rejected folder is marked on the field, not toasted (UX round 1)", async () => {
   create.mockRejectedValue(new ConvexError(errors.SETUP_FOLDER_INVALID));
   render(<SetupDialog projectId={projectId} projectName="Alpha" environment={failed} onClose={vi.fn()} onSubmitted={vi.fn()} />);
@@ -123,6 +142,8 @@ test("a taken key opens Advanced, so the error is never hidden (OS-2298)", async
   const key = screen.getByLabelText("Profile key");
   expect(key.getAttribute("aria-invalid")).toBe("true");
   expect(document.activeElement).toBe(key);
+  // A rejected key is not echoed as a command (OS-2668 UX round 1).
+  expect(document.getElementById("environment-setup-key-hint")?.textContent).toBe("Names this setup in CLI commands, like convoy connect --profile <key>.");
 });
 
 // Closest test, "the popup asks only for the folder", covers the empty-folder source; this one covers Clone.
@@ -154,8 +175,11 @@ test("Clone from URL adds only the URL field, prefilled; the folder help says it
 // Closest test, "the popup asks only for the folder", is shared mode; isolated has no folder field and no clone.
 test("isolated: only the key, which names the folder; Set up takes focus and the request carries no folder (OS-2668, CR round 1 #1, #11)", async () => {
   const isolated = { ...environment("box"), mode: "isolated" as const };
-  render(<SetupDialog projectId={projectId} projectName="Alpha" environment={isolated} onClose={vi.fn()} onSubmitted={vi.fn()} />);
+  const view = render(<SetupDialog projectId={projectId} projectName="Alpha" environment={isolated} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { pending.get("box")!({ profileKey: "alpha" }); });
+  // Says what Set up does with Advanced closed (UX round 1).
+  const description = screen.getByText("Convoy creates an empty folder for this project in the workspace on box.");
+  expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBe(description.id);
   expect(screen.queryByLabelText("Project folder")).toBeNull();
   expect(screen.queryByRole("button", { name: "Clone from URL" })).toBeNull();
   expect(document.activeElement).toBe(screen.getByText("Set up").closest("button"));
@@ -165,4 +189,8 @@ test("isolated: only the key, which names the folder; Set up takes focus and the
 
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
   expect(create).toHaveBeenCalledWith({ environmentId: "box", projectId, profileKey: "alpha" });
+
+  // Retry focuses Retry, not the Discard button above it (UX round 1).
+  view.rerender(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...failed, mode: "isolated" }} onClose={vi.fn()} onSubmitted={vi.fn()} />);
+  expect(document.activeElement).toBe(screen.getByText("Retry").closest("button"));
 });

@@ -64,8 +64,10 @@ const ButtonExt = React.forwardRef<HTMLButtonElement, ButtonExtProps & ButtonIco
       <Button
         className={cn(buttonEffectVariants({ effect }), className)}
         ref={ref}
-        disabled={props.disabled || busy}
         {...props}
+        // After the spread: a caller's `disabled={false}` must not re-enable a busy button.
+        disabled={props.disabled || busy}
+        aria-busy={busy || undefined}
       >
         {Icon &&
           iconPlacement === "left" &&
