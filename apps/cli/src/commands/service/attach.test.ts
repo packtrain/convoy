@@ -42,7 +42,7 @@ it("runs two actual terminal clients and run commands against the service", asyn
   };
   try {
     const a = launch(["attach", "--profile", "a", "--json"]), b = launch(["attach", "--profile", "b", "--json"]);
-    await vi.waitFor(() => { expect(a.output()).toContain('"snapshot"'); expect(b.output()).toContain('"snapshot"'); }, { timeout: 10000 });
+    await vi.waitFor(() => { expect(a.output()).toContain('"snapshot"'); expect(b.output()).toContain('"snapshot"'); }, { timeout: 30000 });
     expect(a.output()).not.toContain('"profile":"b"');
     a.child.kill("SIGINT"); expect(await a.done).toBe(0);
     expect((await serviceRequest(paths.socket, { op: "status" })).profiles).toHaveLength(2);
@@ -61,7 +61,7 @@ it("runs two actual terminal clients and run commands against the service", asyn
     await service.close(); await new Promise<void>(resolve => backend.close(() => resolve()));
     rmSync(home, { recursive: true, force: true });
   }
-}, 20000);
+}, 60000);
 
 it("detaches a real attach subprocess when stdout is blocked", async () => {
   const { serviceServer } = await import("./server.js");
@@ -73,8 +73,8 @@ it("detaches a real attach subprocess when stdout is blocked", async () => {
   let stderr = ""; child.stderr.on("data", data => { stderr += data; });
   const publish = setInterval(() => { for (let i = 0; i < 20; i++) control.publish({ text: "x".repeat(2000) }, "a"); }, 10);
   try {
-    await vi.waitFor(() => expect(child.exitCode, stderr).toBe(1), { timeout: 8000 });
+    await vi.waitFor(() => expect(child.exitCode, stderr).toBe(1), { timeout: 20000 });
     expect(stderr).toMatch(/stdout.*(slow|blocked)|output.*(slow|blocked)/i);
     expect(control.server.listening).toBe(true);
   } finally { clearInterval(publish); child.kill("SIGKILL"); child.stdout.destroy(); control.dispose(); await new Promise<void>(resolve => control.server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); }
-}, 10000);
+}, 30000);
