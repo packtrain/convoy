@@ -138,7 +138,8 @@ export const heartbeatByKey = mutation({
     previousInstanceId: v.optional(v.string()),
   },
   returns: v.union(
-    v.object({ status: v.literal("ok"), environmentId: v.id("environments"), name: v.string() }),
+    // `apiKeyId`: the environment key now, so the service can tell which worker keys a re-enroll replaced (OS-2669).
+    v.object({ status: v.literal("ok"), environmentId: v.id("environments"), name: v.string(), apiKeyId: v.id("apiKeys") }),
     v.object({ status: v.literal("conflict"), hostname: v.optional(v.string()) }),
     v.object({ status: v.literal("not_found") }),
     v.object({ status: v.literal("unauthorized") })
@@ -159,6 +160,6 @@ export const heartbeatByKey = mutation({
 
     await touchEnvironmentHeartbeat(ctx, environment, heartbeat, args.instanceId);
     await touchLastUsedAtIfStale(ctx, key, API_KEY_USAGE_MIN_INTERVAL_MS);
-    return { status: "ok" as const, environmentId: environment._id, name: environment.name };
+    return { status: "ok" as const, environmentId: environment._id, name: environment.name, apiKeyId: key._id };
   },
 });

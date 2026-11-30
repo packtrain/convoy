@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { EnrollmentMonitor, SetupRequestWatcher, runSetupRequest, setupRoot, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
+import { EnrollmentMonitor, SetupRequestWatcher, applyWorkerKey, renewWorkerKey, runSetupRequest, setupRoot, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
 import { readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
 
 const homes: string[] = [];
@@ -35,10 +35,11 @@ it("withholds a backend's key until its first heartbeat is accepted, then maps k
   const accepted = new Promise<void>(resolve => { accept = resolve; });
   const send = vi.fn(async (_url: string, apiKey: string) => {
     if (apiKey === "key-a") await accepted;
-    return { status: "ok" as const, environmentId: "env", name: apiKey === "key-a" ? "Laptop" : "Box" };
+    return { status: "ok" as const, environmentId: "env", name: apiKey === "key-a" ? "Laptop" : "Box", apiKeyId: `id-${apiKey}` };
   });
   const monitor = new EnrollmentMonitor(home, send, instancesFile(home));
   expect(monitor.keys()).toEqual(new Map([[URL_A, null], [URL_B, null]]));
+  expect(monitor.current(URL_A)).toBeUndefined();
   expect(monitor.revoked(URL_A)).toBe(false);
   const beat = monitor.beat();
   // A stalled backend does not hold up another one's heartbeat.
@@ -48,6 +49,7 @@ it("withholds a backend's key until its first heartbeat is accepted, then maps k
   await beat;
   expect(send).toHaveBeenCalledWith(URL_A, "key-a", { instanceId: monitor.instanceId });
   expect(monitor.keys()).toEqual(new Map([[URL_A, "key-a"], [URL_B, "key-b"]]));
+  expect(monitor.current(`${URL_A}/`)).toEqual({ apiKey: "key-a", keyId: "id-key-a" });
   expect(monitor.status()).toEqual([
     { url: URL_A, environmentId: "env-a", state: "online", name: "Laptop" },
     { url: URL_B, environmentId: "env-b", state: "online", name: "Box" },
@@ -160,6 +162,56 @@ it("an isolated setup of a project registered here by hand fails with what to do
   // A folder-less request on a shared machine names the mode mismatch (CR round 1 #9).
   expect(await runSetupRequest(URL_A, "key-a", isolated, { add, report, mode: "shared", profiles: () => ({}) })).toBe(false);
   expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r3", expect.stringContaining("this environment is shared"));
+});
+
+it("renews a rejected worker key only when a later environment key replaced the one that minted it (OS-2669)", async () => {
+  const isolated = (api_key: string, project_id: string, environment_key_id?: string, url = URL_A) => ({ name: "P", url, api_key, project_id, paths: [`/w/${project_id}`],
+    project_isolation: { identity: project_id.padEnd(64, "0"), organization_id: "o", ...(environment_key_id && { environment_key_id }) } });
+  const profiles = {
+    reenrolled: isolated("w-old", "p1", "env-old"), deleted: isolated("w-current", "p2", "env-new"), manual: isolated("w-manual", "p3"),
+    waiting: isolated("w-b", "p5", "env-old-b", URL_B), unsaved: isolated("w-unsaved", "p6", "env-old"),
+  };
+  const mint = vi.fn(async (_url: string, _apiKey: string, projectId: string) => ({ id: `id-${projectId}`, key: `new-${projectId}`, environmentKeyId: "env-new" }));
+  const save = vi.fn((identity: string) => identity.startsWith("p6") ? 0 : 2);
+  // Backend B has no accepted heartbeat yet, so its current key is unknown.
+  const current = (url: string) => url === URL_A ? { apiKey: "key-a", keyId: "env-new" } : undefined;
+  const renew = (key: keyof typeof profiles, apiKey = profiles[key].api_key) =>
+    renewWorkerKey({ key, config: { apiKey } }, current, { mint, profiles: () => profiles, save });
+
+  expect(await renew("reenrolled")).toBe("Renewed the worker key from the current environment key: id-p1.");
+  expect(mint).toHaveBeenCalledWith(URL_A, "key-a", "p1");
+  // Every profile of the project's identity on that backend moves to the new key; aliases share it.
+  expect(save).toHaveBeenCalledWith("p1".padEnd(64, "0"), URL_A, { apiKey: "w-old", environmentKeyId: "env-old" }, "new-p1", "env-new");
+  // Deleted on purpose, a manual key, an unknown current key, or a worker already renewed: nothing is minted.
+  for (const result of [await renew("deleted"), await renew("manual"), await renew("waiting"), await renew("reenrolled", "stale")]) expect(result).toBeUndefined();
+  expect(mint).toHaveBeenCalledTimes(1);
+  await expect(renew("unsaved")).rejects.toThrow("Issued worker key id-p6 but could not save it: the registration changed or config.toml is unreadable. Delete it in Convoy API Keys.");
+});
+
+it("a renewal saves only over the key it replaced, so a registration changed during the mint keeps its own key (CR round 2 #1)", async () => {
+  const identity = "a".repeat(64);
+  const isolated = (api_key: string, environment_key_id?: string) => ({ name: "P", url: URL_A, api_key, project_id: "p1", paths: ["/w/p1"],
+    project_isolation: { identity, organization_id: "o", ...(environment_key_id && { environment_key_id }) } });
+  const profiles: Record<string, ReturnType<typeof isolated>> = { os: isolated("w-old", "env-old"), alias: isolated("w-old", "env-old") };
+  let finish!: (issued: { id: string; key: string; environmentKeyId: string }) => void;
+  const mint = vi.fn(() => new Promise<{ id: string; key: string; environmentKeyId: string }>(resolve => { finish = resolve; }));
+  const renewal = renewWorkerKey({ key: "os", config: { apiKey: "w-old" } }, () => ({ apiKey: "key-a", keyId: "env-new" }),
+    { mint, profiles: () => profiles, save: (...args) => applyWorkerKey(profiles, ...args) });
+  await vi.waitFor(() => expect(mint).toHaveBeenCalled());
+  // `project add` moves one alias to a manual key while the mint is in flight.
+  profiles.os = isolated("manual");
+  finish({ id: "id-late", key: "w-new", environmentKeyId: "env-new" });
+  await renewal;
+  expect(profiles.os).toEqual(isolated("manual"));
+  expect(profiles.alias).toEqual(isolated("w-new", "env-new"));
+
+  profiles.alias = isolated("manual");
+  const superseded = renewWorkerKey({ key: "os", config: { apiKey: "w-old" } }, () => ({ apiKey: "key-a", keyId: "env-new" }),
+    { mint, profiles: () => ({ os: isolated("w-old", "env-old") }), save: (...args) => applyWorkerKey(profiles, ...args) });
+  await vi.waitFor(() => expect(mint).toHaveBeenCalledTimes(2));
+  finish({ id: "id-unused", key: "w-unused", environmentKeyId: "env-new" });
+  await expect(superseded).rejects.toThrow("Issued worker key id-unused but could not save it");
+  expect(Object.values(profiles).map(profile => profile.api_key)).toEqual(["manual", "manual"]);
 });
 
 function fakeSubscriptions() {

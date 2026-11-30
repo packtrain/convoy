@@ -125,4 +125,6 @@ export interface ServiceManagement {
   enrollments?(): EnrollmentStatus[];
   /** A worker whose environment was deleted or is in use elsewhere stops now, not when idle. */
   revoked?(entry: ServiceProfile): boolean;
+  /** Convoy rejected this worker's key: mint a new one when re-enrolling replaced its source. Resolves to a log line, or undefined. */
+  renew?(entry: ServiceProfile): Promise<string | undefined>;
 }
