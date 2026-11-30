@@ -179,7 +179,7 @@ hover card gains an Environment row above Machine. The pill beside
 it that picks between working locally and a worktree stops calling itself
 "Environment" and reads "Worktree".
 
-Below the groups, a "Not set up in {project}" group lists the owner's other
+Below the groups, a group with no heading lists the owner's other
 offered environments, each with its mode and a Set up action. Set up opens a
 popup titled "Set up {project} on {environment}". It asks for the source and
 the project folder. Source is a two-option control above the folder: Empty
