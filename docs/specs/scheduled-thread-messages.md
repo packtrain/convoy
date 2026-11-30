@@ -2,9 +2,9 @@
 
 A user message that waits for a send time before it is queued on a thread
 (OS-2661, epic OS-2554). An agent can wake its own thread in a week; a person
-can queue a follow-up for later. A Claude run that stops at a usage limit gets a
-continuation row the same way ([below](#usage-limit-continuation), OS-2662);
-Codex follows in OS-2663.
+can queue a follow-up for later. A Claude or Codex run that stops at a usage limit
+gets a continuation row the same way ([below](#usage-limit-continuation),
+OS-2662, OS-2663).
 
 ## Scope
 
@@ -100,8 +100,16 @@ where you stopped." for after the reset, if the thread's owner turned it on.
   `resetsAt` (Unix seconds), sent in ms, or absent when it has none. The signal
   survives the SDK throwing after those messages, but not a user cancel. No
   error-text matching.
+- **Signal (Codex, OS-2663).** The app-server runner reports a usage limit when
+  the root turn's final error (a non-retried `error` notification or a failed
+  `turn/completed`) has `codexErrorInfo: "usageLimitExceeded"` (confirmed in the
+  codex-cli 0.169.0 app-server schema). It then calls `account/rateLimits/read`
+  through the `/usage` reader and sends the latest `resetsAt` among windows at
+  100%, across all buckets, in ms. A failed read (no ChatGPT login, timeout) or
+  no exhausted window sends no `resetsAt`. A user cancel during the read wins.
+  The `codex exec` transport has no structured code, so it reports none.
 - **Contract.** `fail` takes an optional `failure: { reason: "usageLimit",
-  resetsAt? }` (`cliRunFailureValidator`). A backend older than CLI 0.193.0
+  resetsAt? }` (`cliRunFailureValidator`), the same for both runtimes. A backend older than CLI 0.193.0
   rejects the field; the CLI warns and calls `fail` again without it, so the run
   still fails.
 - **Scheduling.** `fail` calls the internal `scheduleUsageLimitContinuation`.

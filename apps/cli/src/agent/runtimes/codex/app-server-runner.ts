@@ -18,6 +18,7 @@ import {
   type InteractionBridge,
   type PreparedRuntimeExecution,
   type RunnerExecutionOptions,
+  type RunFailure,
   type RunnerExecutionResult,
   type RunnerSandboxOptions,
 } from "../contracts.js";
@@ -27,6 +28,7 @@ import { createJsonRpc, type JsonRpc, type JsonRpcOptions } from "../json-rpc.js
 import { createCodexInteractions } from "./interactions.js";
 import { createCodexChildDrain, createCodexChildRouter, createCodexJobTracker } from "./lifecycle.js";
 import { createCodexUsage } from "./usage/index.js";
+import { latestExhaustedResetMs } from "./usage/parsers.js";
 import { createCodexGoals } from "./goals/index.js";
 import { parseGoalCommand } from "./goals/parsers.js";
 import { discoverCodexCommands, isCodexAppServerCommand } from "./commands.js";
@@ -409,6 +411,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
       let continuationTimer: NodeJS.Timeout | null = null;
       let stopPause: Promise<boolean> | null = null;
       let failureMessage: string | null = null;
+      let usageLimited = false;
       let lastActivityAt = Date.now();
       let idleTimedOut = false;
       // fileChange approval params carry no diff; enrich from item/started.
@@ -544,6 +547,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
         if (method === "error" && isRecord(params.error)) {
           if (params.willRetry !== true) {
             failureMessage = getString(params.error.message) ?? "Codex reported an error.";
+            usageLimited = params.error.codexErrorInfo === "usageLimitExceeded";
           }
         }
 
@@ -563,6 +567,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
           if (isRecord(params.turn) && params.turn.status === "failed") {
             const error = isRecord(params.turn.error) ? params.turn.error : null;
             failureMessage = getString(error?.message) ?? "Codex could not complete the turn.";
+            if (error) usageLimited = error.codexErrorInfo === "usageLimitExceeded";
           }
           turnCompleted = true;
           rootCompletion = params;
@@ -859,7 +864,10 @@ export function createCodexAppServerRunner(factoryOptions?: {
           );
         }
         if (failureMessage !== null) {
-          throw new RunnerExecutionError(failureMessage, { continuationId: threadId, turnId });
+          // The reset time comes from the rate-limit read; without one the server's fixed delay applies.
+          const resetsAt = usageLimited ? await usage.read(rpc).then(report => latestExhaustedResetMs(report.buckets), () => undefined) : undefined;
+          const failure: RunFailure | undefined = usageLimited ? { reason: "usageLimit", ...(resetsAt ? { resetsAt } : {}) } : undefined;
+          throw new RunnerExecutionError(failureMessage, { continuationId: threadId, turnId, failure });
         }
         if (!turnCompleted || rootCompletion) {
           throw new RunnerExecutionError(await exitMessage(), { continuationId: threadId, turnId });
@@ -889,6 +897,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
           continuationId: error instanceof RunnerExecutionError ? error.continuationId ?? threadId : threadId,
           turnId,
           launchFailed: Boolean(spawnError) || (error instanceof RunnerExecutionError && error.launchFailed),
+          failure: error instanceof RunnerExecutionError ? error.failure : undefined,
         });
       } finally {
         cleanupRun();
