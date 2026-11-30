@@ -12,6 +12,8 @@ test("the usage-limit continuation switch is off by default and saves the change
   render(<AgentAutomationSection />);
   const toggle = screen.getByRole("switch", { name: "Continue after a usage limit" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(toggle.getAttribute("aria-describedby")).toBeTruthy();
+  expect(document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent).toMatch(/once the limit resets/);
 
   fireEvent.click(toggle);
   expect(mocks.setContinueAfterUsageLimit).toHaveBeenCalledWith(true);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import {
@@ -26,6 +26,7 @@ import { McpElicitationCard } from "./mcp-elicitation-card";
 import { ToolSurface } from "./message-parts/components/tool-surface";
 import { InteractionRequestStack } from "./interaction-request-stack";
 import { cn } from "@/lib/utils";
+import { scrollEdgeFadeClass, useScrollEdges } from "@/hooks/browser/use-scroll-edges";
 
 type InteractionRequest = FunctionReturnType<
   typeof api.cli.interactionRequests.listPendingByThread
@@ -111,95 +112,6 @@ function safeJsonParse(value: string): unknown {
 */
 const QUESTION_BODY_SCROLL = "max-h-[min(32vh,13.125rem)] overflow-y-auto";
 
-/**
- * Fades whichever edge of the question body still has content past it, reusing the tab
- * strip's `mask-image` language.
- *
- * The peek alone is weak in a mini preview — a cut row can read as a cramped one. It
- * must follow scroll position, not just overflow: a fade left on at the bottom dims the
- * final option, which reads as disabled.
- */
-// Each variant is a whole literal class: Tailwind only compiles arbitrary
-// values it can see in the source, so these must never be built by
-// interpolation.
-const QUESTION_BODY_FADE_BOTTOM =
-  "[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]";
-const QUESTION_BODY_FADE_TOP =
-  "[mask-image:linear-gradient(to_bottom,transparent,black_2rem)]";
-const QUESTION_BODY_FADE_BOTH =
-  "[mask-image:linear-gradient(to_bottom,transparent,black_2rem,black_calc(100%-2rem),transparent)]";
-
-function questionBodyFadeClass(atTop: boolean, atBottom: boolean): string | false {
-  if (atTop && atBottom) {
-    return false;
-  }
-  if (atTop) {
-    return QUESTION_BODY_FADE_BOTTOM;
-  }
-  return atBottom ? QUESTION_BODY_FADE_TOP : QUESTION_BODY_FADE_BOTH;
-}
-
-type EdgeState = { atTop: boolean; atBottom: boolean };
-
-/**
- * Which edges of a scroller are flush against their content.
- *
- * Both `true` means the content fits and no fade is warranted — dimming the last row of
- * a short list advertises options that don't exist. Scroll position is read passively
- * and committed only when an edge flips, so scrolling doesn't rerender this card on
- * every frame (it already rerenders throughout a streaming run).
- */
-function useScrollEdges(): [
-  (node: HTMLDivElement | null) => void,
-  EdgeState,
-] {
-  const [edges, setEdges] = useState<EdgeState>({ atTop: true, atBottom: true });
-  const [node, setNode] = useState<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!node) {
-      return;
-    }
-
-    const measure = () => {
-      // 1px tolerance: sub-pixel layout rounding otherwise reports a
-      // pixel-perfect fit as a permanent overflow, and a fully scrolled box as
-      // still having a pixel to go.
-      const remaining = node.scrollHeight - node.clientHeight - node.scrollTop;
-      const next = {
-        atTop: node.scrollTop <= 1,
-        atBottom: remaining <= 1,
-      };
-      setEdges((previous) =>
-        previous.atTop === next.atTop && previous.atBottom === next.atBottom
-          ? previous
-          : next
-      );
-    };
-
-    measure();
-    node.addEventListener("scroll", measure, { passive: true });
-
-    if (typeof ResizeObserver === "undefined") {
-      return () => node.removeEventListener("scroll", measure);
-    }
-    // Remeasure as content or size changes: switching tabs, revealing the
-    // `Other…` field, resizing the host.
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    // The box is capped, so growth shows up on the content, not the scroller.
-    for (const child of Array.from(node.children)) {
-      observer.observe(child);
-    }
-    return () => {
-      node.removeEventListener("scroll", measure);
-      observer.disconnect();
-    };
-  }, [node]);
-
-  return [setNode, edges];
-}
-
 /** One question's option list, capped and faded toward whichever edge has more. */
 function QuestionBodyScrollArea({ children }: { children: React.ReactNode }) {
   const [ref, { atTop, atBottom }] = useScrollEdges();
@@ -207,7 +119,7 @@ function QuestionBodyScrollArea({ children }: { children: React.ReactNode }) {
   return (
     <div
       ref={ref}
-      className={cn(QUESTION_BODY_SCROLL, questionBodyFadeClass(atTop, atBottom))}
+      className={cn(QUESTION_BODY_SCROLL, scrollEdgeFadeClass(atTop, atBottom))}
     >
       {children}
     </div>
