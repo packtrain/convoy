@@ -18,6 +18,7 @@ import { getCliProfileById } from "../lib/cliProfilesRepo";
 import {
   isContainerThread,
   isThreadDone,
+  hasUnreadThreadActivity,
   requiresThreadAttention,
   threadNeedsAttentionAck,
   threadDisplayTaskId,
@@ -215,7 +216,7 @@ export const get = query({
         gitRemoteUrl,
         branch,
         status: chat.status,
-        hasUnread: !chat.readAt || chat.readAt < chat.lastActivityAt,
+        hasUnread: hasUnreadThreadActivity(chat),
         requiresAttention: requiresThreadAttention(chat),
         isDone: isThreadDone(chat),
         associatedTask: taskSummaries.get(threadDisplayTaskId(chat)),

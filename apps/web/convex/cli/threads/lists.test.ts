@@ -141,6 +141,14 @@ describe("listByProject", () => {
       readAt: Date.now() - 2000,
       lastActivityAt: Date.now(),
     });
+    // Agent activity after a sticky done mark (OS-2176) keeps it read.
+    await ctx.cliThread(user._id, project._id, profile._id, {
+      title: "Done",
+      readAt: Date.now() - 2000,
+      doneAt: Date.now() - 2000,
+      isMarkedDone: true,
+      lastActivityAt: Date.now(),
+    });
 
     const result = await asUser.query(api.cli.threads.lists.listByProject, {
       projectId: project._id,
@@ -151,6 +159,7 @@ describe("listByProject", () => {
     const unread = result.page.find((c) => c.title === "Unread");
     expect(read?.hasUnread).toBe(false);
     expect(unread?.hasUnread).toBe(true);
+    expect(result.page.find((c) => c.title === "Done")?.hasUnread).toBe(false);
   });
 
   test("should include hasPendingInteraction flag", async () => {
@@ -1363,7 +1372,7 @@ describe("Watch Tower container lifecycle and access", () => {
     await t.run((runCtx) => markThreadStreamEnded(runCtx, child._id, {
       status: "streaming", processingState: "streaming", hasPendingUserMessages: false, lastActivityAt: activityAt,
     }));
-    expect((await list("running")).page).toMatchObject([{ _id: groupId, hasUnread: true, lastActivityAt: activityAt }]);
+    expect((await list("running")).page).toMatchObject([{ _id: groupId, hasUnread: false, lastActivityAt: activityAt }]);
     await t.run((runCtx) => setThreadHasPendingInteraction(runCtx, child._id, true));
     expect((await list("waiting_input")).page.map((item) => item._id)).toEqual([groupId]);
     await t.run((runCtx) => setThreadHasPendingInteraction(runCtx, child._id, false));

@@ -49,6 +49,11 @@ This document defines unread/read behavior for CLI threads, including manual tog
   threads and enforce API-key scope. Mark done also sets `readAt` and
   acknowledges the current attention state. Mark not done clears only
   `doneAt` and `isMarkedDone`. `markUnread` clears both too (unread ⇒ not done).
+- Done implies read: a done thread never shows unread, even when agent
+  activity after the sticky mark is newer than `readAt`.
+  `hasUnreadThreadActivity` in `convex/cli/lib/watchStatus.ts` applies this
+  everywhere `hasUnread` is derived, including a group's `hasUnreadChildren`.
+  Once the thread is marked not done, that newer activity shows as unread again.
 - The thread list's "..." menu (dropdown and context menu) shows a
   `Mark as done` / `Mark as not done` toggle based on the enriched item's
   `isDone`. Every done surface (list menus, hover shortcut, detail header,

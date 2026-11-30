@@ -79,9 +79,11 @@ export function threadNeedsAttentionAck(
   return requiresThreadAttention(thread) || (isContainerThread(thread) && (thread.hasAttentionChildren ?? false));
 }
 
-/** A thread is unread until it was read after its latest activity. */
-export function hasUnreadThreadActivity(thread: Pick<Doc<"cliThreads">, "readAt" | "lastActivityAt">): boolean {
-  return !thread.readAt || thread.readAt < thread.lastActivityAt;
+/** A thread is unread until it was read after its latest activity. Done implies read, even through later agent activity. */
+export function hasUnreadThreadActivity(
+  thread: Pick<Doc<"cliThreads">, "readAt" | "lastActivityAt" | "doneAt" | "isMarkedDone">
+): boolean {
+  return !isThreadDone(thread) && (!thread.readAt || thread.readAt < thread.lastActivityAt);
 }
 
 /**
@@ -91,7 +93,7 @@ export function hasUnreadThreadActivity(thread: Pick<Doc<"cliThreads">, "readAt"
  * two rules can't drift apart.
  */
 export function threadNeedsReadPatch(
-  thread: Pick<Doc<"cliThreads">, "readAt" | "lastActivityAt" | "kind" | "hasUnreadChildren">,
+  thread: Pick<Doc<"cliThreads">, "readAt" | "lastActivityAt" | "doneAt" | "isMarkedDone" | "kind" | "hasUnreadChildren">,
   acknowledgeAttention: boolean
 ): boolean {
   const hasUnread = isContainerThread(thread) ? (thread.hasUnreadChildren ?? false) : hasUnreadThreadActivity(thread);
