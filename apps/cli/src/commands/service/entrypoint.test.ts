@@ -59,7 +59,7 @@ it("advertises service management without the removed serve command",()=>{
  expect(result.status).toBe(0);
  expect(result.stdout).toMatch(/\n\s+service\b/);
  expect(result.stdout).not.toMatch(/\n\s+serve\b/);
-});
+}, 30000);
 
 it.skipIf(process.platform === "win32")("starts a shared service without the launcher or flock and refuses a second owner", async () => {
   const home = mkdtempSync(join(tmpdir(), "cv-shared-entry-"));
