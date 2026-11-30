@@ -60,8 +60,12 @@ const CONTAINER_ITEM_STATUS: Record<CliThreadAggregateStatus, Doc<"cliThreads">[
   idle: "completed",
 };
 
-function containerItemStatus(aggregateStatus: Doc<"cliThreads">["aggregateStatus"]): Doc<"cliThreads">["status"] {
-  return aggregateStatus ? CONTAINER_ITEM_STATUS[aggregateStatus] : "completed";
+function containerItemStatus(container: Doc<"cliThreads">): Doc<"cliThreads">["status"] {
+  // Settled, so the row shows checks running instead of Working (docs/specs/pull-request-watch.md).
+  if (container.aggregateStatus === "running" && container.pullRequestChecksRunning === true) {
+    return "completed";
+  }
+  return container.aggregateStatus ? CONTAINER_ITEM_STATUS[container.aggregateStatus] : "completed";
 }
 
 /**
@@ -115,7 +119,7 @@ async function enrichThreadItems(ctx: QueryCtx | MutationCtx, threads: Doc<"cliT
         // Containers show the group's origin branch, falling back to their own
         // snapshotted profile-path branch.
         branch: isContainer ? (thread.originBranch ?? branch) : branch,
-        status: isContainer ? containerItemStatus(thread.aggregateStatus) : thread.status,
+        status: isContainer ? containerItemStatus(thread) : thread.status,
         // Containers aggregate purely from children (OS-1475): their own readAt would
         // go stale-unread the moment a child is read individually in the tab view.
         hasUnread: isContainer ? (thread.hasUnreadChildren ?? false) : hasUnreadThreadActivity(thread),

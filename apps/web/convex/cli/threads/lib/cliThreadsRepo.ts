@@ -23,11 +23,13 @@ import { mergeLastUsedCli, type CliMessageSelection } from "../../lib/lastUsedCl
 import { CLI_RUNTIME_LABELS } from "../../lib/runtimes/registry";
 import {
   deriveContainerAggregateStatus,
+  deriveContainerChecksOnly,
   deriveContainerWatchStatus,
   WATCH_STATUS_RANK,
   deriveThreadStatusProjection,
   hasUnreadThreadActivity,
   isContainerThread,
+  isLiveRun,
   isThreadDone,
   requiresThreadAttention,
   threadExecutionBranch,
@@ -368,14 +370,18 @@ type ChildContribution = {
   bucket: CliThreadWatchStatus;
   isUnread: boolean;
   needsAttention: boolean;
+  /** Running on a live turn, as opposed to only on its watched PR's checks. */
+  liveRun: boolean;
   lastActivityAt: number;
 };
 
 function childContribution(thread: Doc<"cliThreads">): ChildContribution {
+  const bucket = deriveThreadStatusProjection(thread).watchTowerStatus;
   return {
-    bucket: deriveThreadStatusProjection(thread).watchTowerStatus,
+    bucket,
     isUnread: hasUnreadThreadActivity(thread),
     needsAttention: requiresThreadAttention(thread),
+    liveRun: bucket === "running" && isLiveRun(thread),
     lastActivityAt: thread.lastActivityAt,
   };
 }
@@ -426,7 +432,19 @@ function classifyContainerImpact(
   if (
     (before.isUnread && !after.isUnread) ||
     (before.needsAttention && !after.needsAttention) ||
+    (before.liveRun && !after.liveRun) ||
     WATCH_STATUS_RANK[after.bucket] < WATCH_STATUS_RANK[before.bucket]
+  ) {
+    return { tier: "recompute" };
+  }
+  const isChecksOnly = (child: ChildContribution) => child.bucket === "running" && !child.liveRun;
+  // "Only checks" can turn on from one child only when no child was Running before.
+  if (
+    container.workflowRunId === undefined &&
+    isChecksOnly(after) &&
+    !isChecksOnly(before) &&
+    container.pullRequestChecksRunning !== true &&
+    (container.aggregateStatus ?? "idle") !== "idle"
   ) {
     return { tier: "recompute" };
   }
@@ -440,6 +458,12 @@ function classifyContainerImpact(
   }
   if (after.needsAttention && container.hasAttentionChildren !== true) {
     patch.hasAttentionChildren = true;
+  }
+  if (after.liveRun && container.pullRequestChecksRunning === true) {
+    patch.pullRequestChecksRunning = undefined;
+  }
+  if (container.workflowRunId === undefined && isChecksOnly(after) && (container.aggregateStatus ?? "idle") === "idle") {
+    patch.pullRequestChecksRunning = true;
   }
   if (WATCH_STATUS_RANK[after.bucket] > WATCH_STATUS_RANK[container.childWatchStatus]) {
     patch.childWatchStatus = after.bucket;
@@ -547,6 +571,8 @@ async function syncContainerDenorms(ctx: MutationCtx, parentThreadId: Id<"cliThr
     // must not overwrite a running run's status.
     aggregateStatus:
       container.workflowRunId !== undefined ? container.aggregateStatus : deriveContainerAggregateStatus(children),
+    // On a container: Running only because of a child's PR checks (docs/specs/pull-request-watch.md).
+    pullRequestChecksRunning: container.workflowRunId === undefined && deriveContainerChecksOnly(children) ? (true as const) : undefined,
     originBranch: origin ? threadExecutionBranch(origin) : undefined,
     originTaskId: origin?.associatedTaskId,
     originThreadId: origin?._id,
@@ -557,6 +583,7 @@ async function syncContainerDenorms(ctx: MutationCtx, parentThreadId: Id<"cliThr
     next.childCount === container.childCount &&
     next.childWatchStatus === container.childWatchStatus &&
     next.aggregateStatus === container.aggregateStatus &&
+    next.pullRequestChecksRunning === container.pullRequestChecksRunning &&
     next.hasUnreadChildren === container.hasUnreadChildren &&
     next.hasAttentionChildren === container.hasAttentionChildren &&
     next.originBranch === container.originBranch &&
@@ -698,8 +725,12 @@ async function foldInsertedChildIntoContainer(
     return;
   }
   // A contribution that holds nothing, so classify can only escalate or no-op.
-  const nothing: ChildContribution = { bucket: "done", isUnread: false, needsAttention: false, lastActivityAt: 0 };
+  const nothing: ChildContribution = { bucket: "done", isUnread: false, needsAttention: false, liveRun: false, lastActivityAt: 0 };
   const impact = classifyContainerImpact(container, nothing, childContribution(child), false);
+  if (impact.tier === "recompute") {
+    await syncContainerDenorms(ctx, parentThreadId);
+    return;
+  }
   const patch: ThreadPatch = impact.tier === "escalate" ? impact.patch : {};
   patch.childCount = container.childCount + 1;
   await patchThreadWithStatusProjection(ctx, parentThreadId, patch);

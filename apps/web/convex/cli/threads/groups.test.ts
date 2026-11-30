@@ -2,6 +2,7 @@ import { expect, test, describe, vi } from "vitest";
 import { api } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { buildCliThread, createTestContext, setupFakeTimers } from "../../../convex-testing";
+import { markThreadPending, markThreadStreamEnded, setThreadPullRequestChecksRunning } from "./lib/cliThreadsRepo";
 
 setupFakeTimers();
 
@@ -49,6 +50,40 @@ describe("container denorms (OS-1473)", () => {
 
     doc = await t.run(async (runCtx) => runCtx.db.get("cliThreads", container._id));
     expect(doc?.aggregateStatus).toBe("running");
+  });
+
+  test("a group running only on a child's PR checks lists as checks running (docs/specs/pull-request-watch.md)", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser, t } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const container = await ctx.cliThread(user._id, project._id, profile._id, { title: "Group", kind: "group", status: "completed" });
+    const watched = await ctx.cliThread(user._id, project._id, profile._id, { status: "completed", parentThreadId: container._id });
+    const sibling = await ctx.cliThread(user._id, project._id, profile._id, { status: "completed", parentThreadId: container._id });
+    await asUser.mutation(api.cli.threads.core.markRead, { threadId: sibling._id });
+
+    const groupRow = async () => {
+      const result = await asUser.query(api.cli.threads.lists.listByProject, {
+        projectId: project._id,
+        paginationOpts: { numItems: 10, cursor: null },
+      });
+      const item = result.page.find((row) => row._id === container._id);
+      return { status: item?.status, checks: item?.pullRequestChecksRunning };
+    };
+
+    // Rising from idle takes the escalate tier.
+    await t.run(async (run) => setThreadPullRequestChecksRunning(run, (await run.db.get("cliThreads", watched._id))!, true));
+    expect(await groupRow()).toEqual({ status: "completed", checks: true });
+
+    // A live run outranks waiting on checks.
+    await t.run((run) => markThreadPending(run, sibling._id, { flipToPending: true, now: Date.now() }));
+    expect(await groupRow()).toEqual({ status: "streaming", checks: false });
+
+    // The run ends: only the checks hold the group again.
+    await t.run((run) => markThreadStreamEnded(run, sibling._id, { status: "completed", hasPendingUserMessages: false, processingState: "idle", lastActivityAt: Date.now() }));
+    expect(await groupRow()).toEqual({ status: "completed", checks: true });
+
+    await t.run(async (run) => setThreadPullRequestChecksRunning(run, (await run.db.get("cliThreads", watched._id))!, false));
+    expect(await groupRow()).toEqual({ status: "completed", checks: false });
   });
 
   test("waiting_input children need attention; all settled leaves the group idle", async () => {

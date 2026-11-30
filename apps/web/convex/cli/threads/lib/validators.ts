@@ -163,7 +163,8 @@ export function toWatchTowerThreadItem(
   ownItem?: Infer<typeof cliThreadItemValidator>,
   ownerName?: string,
 ): WatchTowerThreadItem {
-  const containerStatus = WATCH_TOWER_ITEM_STATUS[section];
+  // A group Running only on PR checks reads as settled, like the thread list row.
+  const containerStatus = section === "running" && thread.pullRequestChecksRunning === true ? "completed" : WATCH_TOWER_ITEM_STATUS[section];
   return {
     _id: thread._id,
     title: thread.title,

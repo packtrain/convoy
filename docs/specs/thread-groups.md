@@ -296,7 +296,10 @@ strip retains the source and draft tabs while a newly formed group loads.
   projects `aggregateStatus` into the item's normal `status` field
   server-side (`running` → `streaming` spinner, `failed` → `failed` red
   Failed, `needs_attention` → `waiting_input` amber Waiting, `idle` →
-  `completed`), OS-1476. The row's branch and task-ref chips show the oldest
+  `completed`), OS-1476. A `running` group with no child running live
+  holds `pullRequestChecksRunning` (only PR checks keep it running) and
+  projects `completed` with that flag, so the row shows "Checks running"
+  ([Pull request watch](pull-request-watch.md#watch-status-slice-4)). The row's branch and task-ref chips show the oldest
   live child's execution branch and attached task (the group's origin),
   OS-1476/OS-1557; diff stats and PR badges stay per-child. Selection lands on the container; the sidebar keeps
   highlighting the group row while any of its tabs is open (the thread

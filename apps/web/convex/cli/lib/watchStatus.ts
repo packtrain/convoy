@@ -169,6 +169,17 @@ export function deriveContainerAggregateStatus(
   return buckets.some((bucket) => bucket === "running") ? "running" : "idle";
 }
 
+/** A Running child with no live run is held only by its watched PR's checks (docs/specs/pull-request-watch.md). */
+export function isLiveRun(thread: Pick<Doc<"cliThreads">, "status">): boolean {
+  return thread.status === "streaming" || thread.status === "pending";
+}
+
+/** A group is Running only on PR checks: some child is Running and none runs live. */
+export function deriveContainerChecksOnly(children: Pick<Doc<"cliThreads">, "status" | "statusProjection">[]): boolean {
+  const running = children.filter((child) => child.statusProjection?.watchTowerStatus === "running");
+  return running.length > 0 && !running.some(isLiveRun);
+}
+
 /** Mixed-child precedence for Watch Tower. Spec: docs/specs/watch-tower.md. */
 export const WATCH_STATUS_RANK: Record<CliThreadWatchStatus, number> = {
   done: 0,

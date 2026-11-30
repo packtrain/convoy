@@ -1258,6 +1258,8 @@ describe("Watch Tower containers (OS-1984)", () => {
     { states: ["failed", "waiting_input", "streaming", "completed"], section: "failed", status: "failed" },
     { states: ["waiting_input", "streaming", "completed"], section: "waiting_input", status: "waiting_input" },
     { states: ["streaming", "completed"], section: "running", status: "streaming" },
+    // Running only on a child's PR checks: settled, so the row shows checks running.
+    { states: ["checks", "completed"], section: "running", status: "completed" },
     { states: ["completed", "done"], section: "needs_review", status: "completed" },
     { states: ["done", "done"], section: "done", status: "completed" },
   ] as const;
@@ -1272,7 +1274,8 @@ describe("Watch Tower containers (OS-1984)", () => {
     });
     for (const state of states) {
       const child = await ctx.cliThread(user._id, project._id, profile._id, {
-        status: state === "done" ? "completed" : state,
+        status: state === "done" || state === "checks" ? "completed" : state,
+        pullRequestChecksRunning: state === "checks" ? true : undefined,
         lastActivityAt: past + 1000,
         doneAt: state === "done" ? Date.now() : undefined,
       });

@@ -302,9 +302,9 @@ thread's own state decides its bucket again.
   Watch Tower, and group tab (`getGroup`) items, where
   `getThreadDisplayStatus` reads it and returns `checks_running`, a
   display-only status. So a group tab, the active one included, shows
-  "Checks running" too. A group whose child waits on checks is `running`,
-  and its sidebar row still shows Working: `aggregateStatus` doesn't tell
-  the two apart.
+  "Checks running" too. A group whose child waits on checks is `running`;
+  when no child runs live, the container holds `pullRequestChecksRunning`
+  as well, so its sidebar and Watch Tower rows show "Checks running".
 - A push sets it as soon as the `synchronize` event arrives, before any
   check exists, so a thread whose agent pushed and ended its turn stays in
   Running. The evaluation 45 seconds later reads the new head and clears
