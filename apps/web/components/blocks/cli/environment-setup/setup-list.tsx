@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { CircleAlert, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -34,16 +34,7 @@ export function SetupList({ setup }: { setup: EnvironmentSetup }) {
                 <span className="min-w-0 truncate">{status?.failed ? "Setup failed" : status?.text ?? (environment.isOnline ? "Online" : "Offline")}</span>
               </span>
             </span>
-            {status?.failed && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button size="icon-sm" variant="ghost" className="shrink-0 cursor-pointer text-destructive hover:text-destructive" aria-label={`Why setup failed on ${environment.name}`}>
-                    <CircleAlert aria-hidden />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-72">{status.text}</TooltipContent>
-              </Tooltip>
-            )}
+            {status?.failed && <FailureIcon name={environment.name} error={status.text} />}
             {/* One first-action button across states, so focus survives Set up → Cancel → Set up. */}
             <Button
               data-primary
@@ -74,5 +65,22 @@ export function SetupList({ setup }: { setup: EnvironmentSetup }) {
         );
       })}
     </ul>
+  );
+}
+
+/** The failed row's full error: on hover and focus, and on tap, since touch has neither. */
+function FailureIcon({ name, error }: { name: string; error: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild>
+        <Button size="icon-sm" variant="ghost" className="shrink-0 cursor-pointer text-destructive hover:text-destructive" aria-label={`Why setup failed on ${name}`}
+          // Radix closes on click.
+          onClick={(event) => { event.preventDefault(); setOpen(true); }}>
+          <CircleAlert aria-hidden />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-72">{error}</TooltipContent>
+    </Tooltip>
   );
 }

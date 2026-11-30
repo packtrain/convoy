@@ -16,11 +16,15 @@ import { ChevronRight, CircleHelp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ActionButton } from "@/components/custom/action-button";
 import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
+import { AppLink, appRoute } from "@/lib/navigation";
+import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import type { OfferedEnvironment } from "./use-environment-setup";
 
 type SetupDialogProps = {
   projectId: Id<"projects"> | undefined;
   projectName: string;
+  /** Links the private-repository hint to the project's GitHub integration. */
+  projectAlias?: string;
   environment: OfferedEnvironment | null;
   onClose: () => void;
   onSubmitted: (environmentId: Id<"environments">) => void;
@@ -30,6 +34,7 @@ type SetupDialogProps = {
 
 type Field = "folder" | "profileKey" | "cloneUrl";
 // Validation errors the server returns for one field show under it.
+const CLONE_URL_MISSING = "Enter the repository's URL, like https://github.com/acme/app.git.";
 const FIELD_ERRORS: Record<string, Field> = {
   [errors.SETUP_FOLDER_INVALID]: "folder",
   [errors.SETUP_CLONE_URL_INVALID]: "cloneUrl",
@@ -38,10 +43,12 @@ const FIELD_ERRORS: Record<string, Field> = {
 };
 
 /** Set up popup: the source, the project folder (not in isolated mode), and the profile key under Advanced. */
-export function SetupDialog({ projectId, projectName, environment, onClose, onSubmitted, returnFocus }: SetupDialogProps) {
+export function SetupDialog({ projectId, projectName, projectAlias, environment, onClose, onSubmitted, returnFocus }: SetupDialogProps) {
   return (
     <Dialog open={environment !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
+        // A short viewport scrolls the popup instead of pushing its title and buttons off screen.
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
         // Shared: the title says it all and the folder explains itself on demand. Isolated has a description line.
         {...(environment?.mode !== "isolated" && { "aria-describedby": undefined })}
         onCloseAutoFocus={(event) => {
@@ -53,7 +60,7 @@ export function SetupDialog({ projectId, projectName, environment, onClose, onSu
       >
         {/* Keyed, so each environment's form starts fresh and drops a closed one's pending defaults. */}
         {environment && projectId && (
-          <SetupForm key={environment._id} projectId={projectId} projectName={projectName} environment={environment} onClose={onClose} onSubmitted={onSubmitted} />
+          <SetupForm key={environment._id} projectId={projectId} projectName={projectName} projectAlias={projectAlias} environment={environment} onClose={onClose} onSubmitted={onSubmitted} />
         )}
       </DialogContent>
     </Dialog>
@@ -61,7 +68,7 @@ export function SetupDialog({ projectId, projectName, environment, onClose, onSu
 }
 
 /** Defaults are read once on open; Retry reuses the failed request's values. */
-function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }: SetupDialogProps & { projectId: Id<"projects">; environment: OfferedEnvironment }) {
+function SetupForm({ projectId, projectName, projectAlias, environment, onClose, onSubmitted }: SetupDialogProps & { projectId: Id<"projects">; environment: OfferedEnvironment }) {
   const convex = useConvex();
   const create = useMutation(api.cli.setupRequests.create);
   const remove = useMutation(api.cli.setupRequests.remove);
@@ -72,6 +79,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
   const keyRef = useRef<HTMLInputElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const organizationSlug = useOptionalCurrentOrgProject()?.organizationSlug;
   // Once the user acts anywhere in the popup (Close included), late defaults leave focus alone.
   const touched = useRef(false);
   useEffect(() => {
@@ -113,18 +121,25 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Isolated has no field to fill, so accepting the defaults is one Enter. No scroll: a short popup keeps its title in view.
+  const focusSubmit = () => formRef.current?.querySelector<HTMLButtonElement>("button[type=submit]")?.focus({ preventScroll: true });
+  // On Retry, before the dialog's own first focus; Discard would take it.
+  useEffect(() => { if (isolated && !loading) focusSubmit(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // The fields were disabled while loading, so the dialog's first focus fell on Cancel.
   const [focusAfterLoad] = useState(loading);
   useEffect(() => {
     if (!focusAfterLoad || loading || touched.current) return;
-    // Isolated has no field to fill, so accepting the defaults is one Enter.
-    if (isolated) formRef.current?.querySelector<HTMLButtonElement>("button[type=submit]")?.focus();
+    if (isolated) focusSubmit();
     else folderRef.current?.focus();
   }, [focusAfterLoad, loading, isolated]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
+    if (clone && !cloneUrl.trim()) {
+      setFieldError({ field: "cloneUrl", message: CLONE_URL_MISSING });
+      return;
+    }
     setSaving(true);
     setFieldError(null);
     try {
@@ -167,7 +182,8 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
       <div className="space-y-4 py-4">
         {previous?.error && (
           <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-            <p className="break-words">{previous.error}</p>
+            {/* Tied to the last attempt: after a source switch it can name a field no longer shown. */}
+            <p className="break-words">Last attempt: {previous.error}</p>
             <Button type="button" size="sm" variant="outline" className="ml-auto flex cursor-pointer" onClick={dismiss}>
               Discard setup
             </Button>
@@ -195,10 +211,14 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
             value={cloneUrl}
             onChange={(value) => { setCloneUrl(value); if (fieldError?.field === "cloneUrl") setFieldError(null); }}
             maxLength={2048}
+            // Retry: the repository name at the end is what a failed clone asks to check.
+            scrollToEnd={previous?.cloneUrl !== undefined}
             loading={loading}
             placeholder="https://github.com/acme/app.git"
             // Isolated has no git login: the backend mints a token only for a connected repository.
-            hint={isolated ? "A private GitHub repository clones only when it is connected to this project in Integrations settings." : undefined}
+            hint={isolated ? <>A private GitHub repository clones only when it is connected to this project in {organizationSlug && projectAlias
+              ? <AppLink href={appRoute.projectGithubIntegration(organizationSlug, projectAlias)} target="_blank" className="underline underline-offset-2 hover:text-foreground">Integrations settings</AppLink>
+              : "Integrations settings"}.</> : undefined}
             error={fieldError?.field === "cloneUrl" ? fieldError.message : undefined}
           />
         )}
@@ -236,14 +256,13 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-        {/* Isolated has no field to autofocus; on Retry, Discard would take it. */}
-        <ActionButton busy={saving} autoFocus={isolated} disabled={loading || (!isolated && !folder.trim()) || !profileKey.trim() || (clone && !cloneUrl.trim())}>{previous ? "Retry" : "Set up"}</ActionButton>
+        <ActionButton busy={saving} disabled={loading || (!isolated && !folder.trim()) || !profileKey.trim()}>{previous ? "Retry" : "Set up"}</ActionButton>
       </DialogFooter>
     </form>
   );
 }
 
-function SetupField({ id, label, hint, help, inputRef, autoFocus, value, onChange, maxLength, loading, placeholder, error }: {
+function SetupField({ id, label, hint, help, inputRef, autoFocus, scrollToEnd, value, onChange, maxLength, loading, placeholder, error }: {
   id: string;
   label: string;
   hint?: ReactNode;
@@ -251,6 +270,7 @@ function SetupField({ id, label, hint, help, inputRef, autoFocus, value, onChang
   help?: string;
   inputRef: RefObject<HTMLInputElement | null>;
   autoFocus?: boolean;
+  scrollToEnd?: boolean;
   value: string;
   onChange: (value: string) => void;
   maxLength: number;
@@ -259,6 +279,12 @@ function SetupField({ id, label, hint, help, inputRef, autoFocus, value, onChang
   error?: string;
 }) {
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
+  useEffect(() => {
+    const input = inputRef.current;
+    if (scrollToEnd && input) input.scrollLeft = input.scrollWidth;
+    // On mount only: later the user's caret decides.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <div>
       <span className="flex items-center gap-1">
@@ -284,6 +310,9 @@ function SetupField({ id, label, hint, help, inputRef, autoFocus, value, onChang
         disabled={loading}
         autoFocus={autoFocus}
         placeholder={loading ? "Loading…" : placeholder}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
       />

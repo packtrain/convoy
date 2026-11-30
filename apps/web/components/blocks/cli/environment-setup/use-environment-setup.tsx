@@ -88,6 +88,7 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
       <SetupDialog
         projectId={projectId}
         projectName={offered?.projectName ?? ""}
+        projectAlias={offered?.projectAlias}
         environment={editing}
         returnFocus={() => returnFocus.current?.()}
         onClose={() => setEditing(null)}

@@ -524,7 +524,7 @@ def clone_into(config, entry, clone, target, token):
         raise ValueError("git clone took longer than 5 minutes. Try a smaller repository, or clone it in a project shell.") from None
     except (ValueError, OSError, subprocess.SubprocessError):
         raise ValueError("git clone failed. Check the URL, and that the repository is public or connected to this project"
-                         " through the GitHub integration, then retry.") from None
+                         " in Integrations settings, then retry.") from None
 
 
 # clone-v2: a failed clone leaves nothing, and a web setup's clone token reaches the clone (OS-2675).

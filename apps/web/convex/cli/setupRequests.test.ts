@@ -29,7 +29,7 @@ describe("cli/setupRequests", () => {
     const { user, project, asUser, t } = setup;
     const { apiKey, apiKeyId, environmentId } = await enroll(setup);
 
-    expect(await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).toEqual({ projectName: project.name, environments: [
+    expect(await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).toEqual({ projectName: project.name, projectAlias: "OS", environments: [
       expect.objectContaining({ _id: environmentId, name: "devbox", mode: "shared", request: null }),
     ] });
     expect(await asUser.query(api.cli.setupRequests.defaults, { environmentId, projectId: project._id })).toEqual({ profileKey: "os", folder: "~/convoy/os" });

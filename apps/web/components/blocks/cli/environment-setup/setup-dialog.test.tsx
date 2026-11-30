@@ -3,6 +3,7 @@
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ConvexError } from "convex/values";
+import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import { errors } from "@/convex/cli/errors";
@@ -20,6 +21,11 @@ vi.mock("convex/react", () => ({
 }));
 vi.mock("@/convex/_generated/api", () => ({ api: { cli: { setupRequests: { defaults: "defaults", create: "create", remove: "remove" } } } }));
 vi.mock("sonner", () => ({ toast }));
+vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => ({ organizationSlug: "acme" }) }));
+vi.mock("@/lib/navigation", async (actual) => ({
+  ...(await actual<typeof import("@/lib/navigation")>()),
+  AppLink: ({ href, children, ...props }: { href: { pathname: string }; children: ReactNode }) => <a href={href.pathname} {...props}>{children}</a>,
+}));
 
 afterEach(() => {
   cleanup();
@@ -96,7 +102,8 @@ test("Retry names itself, shows why the last attempt failed and can discard it (
   const onClose = vi.fn();
   render(<SetupDialog projectId={projectId} projectName="Alpha" environment={failed} onClose={onClose} onSubmitted={vi.fn()} />);
   expect(screen.getByRole("heading", { name: "Retry setup on old-mac" })).toBeDefined();
-  expect(screen.getByText("Workspace overlaps an existing profile.")).toBeDefined();
+  // Labeled as the last attempt, so it doesn't read as a problem with the current choice (OS-2675 UX round 1).
+  expect(screen.getByRole("alert").textContent).toContain("Last attempt: Workspace overlaps an existing profile.");
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Discard setup" })); });
   expect(remove).toHaveBeenCalledWith({ requestId: "r1" });
   expect(onClose).toHaveBeenCalled();
@@ -163,8 +170,14 @@ test("Clone from URL adds only the URL field, prefilled; the folder help says it
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
   expect(create).toHaveBeenLastCalledWith({ environmentId: "mbp", projectId, folder: "~/convoy/alpha", profileKey: "alpha", cloneUrl: "https://github.com/acme/alpha.git" });
   expect(url.getAttribute("aria-invalid")).toBe("true");
+  // An empty URL says what it needs instead of disabling Set up (OS-2675 UX round 1).
   fireEvent.change(url, { target: { value: "" } });
-  expect(screen.getByText("Set up").closest("button")!.disabled).toBe(true);
+  create.mockClear();
+  // By text: the button's name still carries its fading spinner.
+  await act(async () => { fireEvent.click(screen.getByText("Set up").closest("button")!); });
+  expect(create).not.toHaveBeenCalled();
+  expect(url.getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByText("Enter the repository's URL, like https://github.com/acme/app.git.")).toBeDefined();
 
   view.rerender(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...failed, request: { ...failed.request, cloneUrl: "https://github.com/acme/mfp.git" } }} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   expect(screen.getByRole("button", { name: "Clone from URL" }).getAttribute("aria-pressed")).toBe("true");
@@ -175,7 +188,7 @@ test("Clone from URL adds only the URL field, prefilled; the folder help says it
 // Closest test, "the popup asks only for the folder", is shared mode; isolated has no folder field.
 test("isolated: the source and the key, which names the folder; Set up takes focus and the request carries no folder (OS-2668, OS-2675)", async () => {
   const isolated = { ...environment("box"), mode: "isolated" as const };
-  const view = render(<SetupDialog projectId={projectId} projectName="Alpha" environment={isolated} onClose={vi.fn()} onSubmitted={vi.fn()} />);
+  const view = render(<SetupDialog projectId={projectId} projectName="Alpha" projectAlias="AL" environment={isolated} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { pending.get("box")!({ profileKey: "alpha", cloneUrl: "https://github.com/acme/alpha.git" }); });
   // Says what Set up does with Advanced closed (UX round 1).
   const description = screen.getByText("Convoy creates an empty folder for this project in the workspace on box.");
@@ -189,6 +202,11 @@ test("isolated: the source and the key, which names the folder; Set up takes foc
   expect(description.textContent).toBe("Convoy clones the repository into a new folder for this project in the workspace on box.");
   expect(document.getElementById("environment-setup-url-hint")?.textContent)
     .toBe("A private GitHub repository clones only when it is connected to this project in Integrations settings.");
+  // The hint links the page it names (OS-2675 UX round 1).
+  const link = screen.getByRole("link", { name: "Integrations settings" });
+  expect(link.getAttribute("href")).toBe("/o/acme/AL/settings/integrations/github");
+  // In a new tab, so the popup and the typed URL stay (UX round 2).
+  expect(link.getAttribute("target")).toBe("_blank");
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
   expect(create).toHaveBeenLastCalledWith({ environmentId: "box", projectId, profileKey: "alpha", cloneUrl: "https://github.com/acme/alpha.git" });
   fireEvent.click(screen.getByRole("button", { name: "Empty folder" }));
@@ -199,7 +217,11 @@ test("isolated: the source and the key, which names the folder; Set up takes foc
   await act(async () => { fireEvent.click(screen.getByText("Set up").closest("button")!); });
   expect(create).toHaveBeenLastCalledWith({ environmentId: "box", projectId, profileKey: "alpha" });
 
-  // Retry focuses Retry, not the Discard button above it (UX round 1).
+  // Retry focuses Retry, not the Discard button above it (UX round 1), without scrolling a short popup
+  // past its title (OS-2675 UX round 2).
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
   view.rerender(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...failed, mode: "isolated" }} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   expect(document.activeElement).toBe(screen.getByText("Retry").closest("button"));
+  expect(focus.mock.calls.every(([options]) => options?.preventScroll)).toBe(true);
+  focus.mockRestore();
 });
