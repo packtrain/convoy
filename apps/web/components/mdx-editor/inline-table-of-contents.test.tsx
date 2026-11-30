@@ -54,3 +54,19 @@ test("keeps the rail in view with CSS sticky rather than scroll-driven repositio
 
   expect(stickyBox?.className).toContain("sticky");
 });
+
+test("shows the title on one truncated line beside the pin button", () => {
+  const editorRootRef = createRef<HTMLElement>();
+  editorRootRef.current = document.createElement("div");
+
+  const { getByText } = render(
+    <MdxInlineTableOfContents
+      editorRootRef={editorRootRef}
+      headings={[{ depth: 1, id: "heading-1", line: 1, title: "Heading 1" }]}
+      title="A very long artifact title"
+      onPin={() => {}}
+    />
+  );
+
+  expect(getByText("A very long artifact title").className).toContain("truncate");
+});

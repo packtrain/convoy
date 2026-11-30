@@ -124,7 +124,7 @@ copy: the artifact leaves the source task.
 - Artifact fenced code blocks remain visible and editable as code blocks; unsupported or unlabeled no-metadata fences fall back to plain-text code-block editing instead of blocking rich-text mode.
 - Markdown artifacts render ` ```mermaid ` fences as diagrams ([MDX editor → Mermaid code blocks](ui-playground-mdx-editor.md#mermaid-code-blocks)).
 - When artifact content grows, the artifact editor toolbar remains pinned to the top of the artifact editor scroll region while the document body scrolls underneath it.
-- Markdown artifact surfaces (panel and full page, including read-only states) enable the shared editor's inline table of contents wired to the artifact scroll container; it supports the shared pin/unpin sidebar behavior, and heading navigation stays interactive even when editing is disabled.
+- Markdown artifact surfaces (panel and full page, including read-only states) enable the shared editor's inline table of contents wired to the artifact scroll container; it shows the artifact name as its title on one truncated line, supports the shared pin/unpin sidebar behavior, and heading navigation stays interactive even when editing is disabled.
 - Artifact editing supports autosave and flushes pending edits when the panel closes.
 - The autosave status does not show `Saving...` during the debounce window; it appears only once the save request starts, then transitions to `Saved` on success.
 - Task artifacts use rich-text and source modes in the sidebar; diff mode is not exposed there.

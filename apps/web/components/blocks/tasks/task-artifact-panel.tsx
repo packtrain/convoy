@@ -651,7 +651,10 @@ function TaskArtifactPanelContent({
                 contentPadding="spacious"
                 contentWidth={isFullWidth ? "default" : "narrow"}
                 disabled={disabled}
-                inlineTableOfContents={{ scrollContainerRef: editorScrollContainerRef }}
+                inlineTableOfContents={{
+                  scrollContainerRef: editorScrollContainerRef,
+                  title: artifact.name,
+                }}
                 className="flex-1"
               />
               <CommentOverlay

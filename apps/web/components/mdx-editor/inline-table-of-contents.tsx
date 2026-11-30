@@ -153,8 +153,11 @@ export function MdxInlineTableOfContents({
             )}
           >
             <div className="max-h-96 overflow-auto rounded-2xl border border-border bg-popover p-3 text-popover-foreground shadow-[var(--shadow-elevated)]">
-              {onPin && (
-                <div className="mb-1 flex justify-end">
+              <div className="mb-1 flex min-h-7 items-center gap-2">
+                <p className="m-0 min-w-0 flex-1 truncate pl-2 text-sm font-semibold" title={title}>
+                  {title}
+                </p>
+                {onPin && (
                   <button
                     type="button"
                     aria-label="Pin table of contents"
@@ -164,8 +167,8 @@ export function MdxInlineTableOfContents({
                   >
                     <Pin className="size-3.5" />
                   </button>
-                </div>
-              )}
+                )}
+              </div>
               <ol className="m-0 grid list-none gap-1 p-0">
                 {headings.map((heading, index) => {
                   const isActive = heading.id === visibleActiveHeadingId;
