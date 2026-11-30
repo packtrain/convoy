@@ -1,4 +1,4 @@
-import type { ThreadStatus } from "@/lib/threads/types";
+import type { ThreadDisplayStatus } from "@/lib/threads/types";
 
 /**
  * The one label vocabulary for a thread's status. Lives here rather than beside a
@@ -10,8 +10,9 @@ import type { ThreadStatus } from "@/lib/threads/types";
  * all. `completed` is muted "Done": a finished run is the resting state and shouldn't
  * compete with live ones for attention.
  */
-export const THREAD_STATUS_META: Record<ThreadStatus, { label: string; className: string }> = {
+export const THREAD_STATUS_META: Record<ThreadDisplayStatus, { label: string; className: string }> = {
   streaming: { label: "Working", className: "text-info" },
+  checks_running: { label: "Checks running", className: "text-info" },
   pending: { label: "Queued", className: "text-muted-foreground" },
   waiting_input: { label: "Waiting", className: "text-warning" },
   failed: { label: "Failed", className: "text-destructive" },

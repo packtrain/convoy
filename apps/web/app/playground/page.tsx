@@ -8,6 +8,11 @@ interface PlaygroundLink {
 
 const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
   {
+    href: "/playground/checks-running",
+    title: "Checks running",
+    description: "A watched thread waiting on its PR's CI: today's Working spinner next to the eye and \"Checks running\", on thread rows, tabs and Watch Tower.",
+  },
+  {
     href: "/playground/connected-clis-empty",
     title: "Connected CLIs empty state",
     description: "The thread sidebar's Connected CLIs section with no CLI online: today's boxed command next to an empty row, offline profiles, a plain command, and a header-only version.",

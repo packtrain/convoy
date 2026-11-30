@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, Circle } from "lucide-react";
+import { Check, Circle, Eye } from "lucide-react";
 import { Spinner } from "@/components/custom/spinner";
-import type { ThreadStatus } from "@/lib/threads/types";
+import type { ThreadDisplayStatus } from "@/lib/threads/types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,7 +24,7 @@ export function ThreadStatusIndicator({
   showDoneCheck = false,
   className,
 }: {
-  status: ThreadStatus;
+  status: ThreadDisplayStatus;
   isUnread?: boolean;
   /** Explicitly marked done (OS-1382); only rendered with `showDoneCheck`. */
   isDone?: boolean;
@@ -47,6 +47,15 @@ export function ThreadStatusIndicator({
     return (
       <span title={status === "pending" ? "Pending" : "Streaming response"} className={className}>
         <Spinner className="size-3" />
+      </span>
+    );
+  }
+
+  // The agent is idle; only the watched PR's CI runs, so no spinner.
+  if (status === "checks_running") {
+    return (
+      <span title="Checks running" className={cn("text-info", className)}>
+        <Eye className="size-3" />
       </span>
     );
   }

@@ -1,10 +1,10 @@
-import type { ThreadStatus } from "@/lib/threads/types";
+import type { ThreadDisplayStatus, ThreadStatus } from "@/lib/threads/types";
 
 export interface ThreadDisplayStatusInput {
   status: ThreadStatus;
   hasPendingInteraction?: boolean;
   requiresAttention: boolean;
-  /** The watched PR's checks still run: a settled thread shows as working (docs/specs/pull-request-watch.md). */
+  /** The watched PR's checks still run: a settled thread shows checks running (docs/specs/pull-request-watch.md). */
   // Required, so a payload that leaves it out fails to compile instead of showing a settled thread.
   pullRequestChecksRunning: boolean;
 }
@@ -23,7 +23,7 @@ export function getThreadDisplayStatus({
   hasPendingInteraction,
   requiresAttention,
   pullRequestChecksRunning,
-}: ThreadDisplayStatusInput): ThreadStatus {
+}: ThreadDisplayStatusInput): ThreadDisplayStatus {
   // A run parked on an approval/question is the user's turn, not "running";
   // this mirrors deriveThreadWatchStatus in the Convex watch-status helper.
   if (
@@ -37,8 +37,8 @@ export function getThreadDisplayStatus({
     (status === "failed" || status === "waiting_input") &&
     !requiresAttention
   ) {
-    return pullRequestChecksRunning ? "streaming" : "completed";
+    return pullRequestChecksRunning ? "checks_running" : "completed";
   }
 
-  return status === "completed" && pullRequestChecksRunning ? "streaming" : status;
+  return status === "completed" && pullRequestChecksRunning ? "checks_running" : status;
 }

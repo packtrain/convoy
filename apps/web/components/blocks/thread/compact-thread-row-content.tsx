@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { isCliType, renderCliIcon } from "@/lib/cli-runtime-ui/registry";
 import { SlashCommandDisplayText, slashCommandDisplayText } from "@/lib/slash-commands/display";
 import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
-import type { ThreadStatus } from "@/lib/threads/types";
+import type { ThreadDisplayStatus } from "@/lib/threads/types";
 import { cn } from "@/lib/utils";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { ThreadAgentChip, type ThreadAgentChipAgent } from "./thread-agent-chip";
@@ -27,7 +27,7 @@ export function CompactThreadRowContent({
   className,
 }: {
   title: string;
-  status: ThreadStatus;
+  status: ThreadDisplayStatus;
   cliType: string;
   lastActivityAt: number;
   isUnread?: boolean;

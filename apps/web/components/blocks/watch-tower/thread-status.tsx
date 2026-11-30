@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Circle, CircleAlert, CircleDashed } from "lucide-react";
+import { Check, Circle, CircleAlert, CircleDashed, Eye } from "lucide-react";
 import { Spinner } from "@/components/custom/spinner";
 import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
 import type { WatchStatus } from "@/lib/watch-tower/watch-tower-view";
@@ -39,9 +39,12 @@ export function isWaitingForAgent(thread: {
 export function StatusIndicator({
   status,
   waitingForAgent,
+  checksRunning,
 }: {
   status: WatchStatus;
   waitingForAgent?: boolean;
+  /** Running only because the watched PR's checks run; the agent is idle. */
+  checksRunning?: boolean;
 }) {
   // Hidden on mobile: sections already group by status, so the column is
   // redundant there and only steals width from the title.
@@ -52,6 +55,14 @@ export function StatusIndicator({
       <span className={cn(base, "text-muted-foreground")}>
         <CircleDashed className="size-3.5" />
         Waiting for agent
+      </span>
+    );
+  }
+  if (status === "running" && checksRunning) {
+    return (
+      <span className={cn(base, "text-foreground")}>
+        <Eye className="size-3.5 text-info" />
+        {THREAD_STATUS_META.checks_running.label}
       </span>
     );
   }

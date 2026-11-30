@@ -19,6 +19,9 @@ export type ThreadStatus =
   | "failed"
   | "completed";
 
+/** What a surface shows: a thread's status, or its watched PR's checks running after the agent settled. */
+export type ThreadDisplayStatus = ThreadStatus | "checks_running";
+
 // CLI type slug (backend values)
 export type CliTypeSlug = CliType;
 export type { AvailableCliInfo, CliModel };

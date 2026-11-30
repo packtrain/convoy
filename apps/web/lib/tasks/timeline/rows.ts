@@ -1,5 +1,5 @@
 import type { Id } from "@/convex/_generated/dataModel";
-import type { ThreadStatus } from "@/lib/threads/types";
+import type { ThreadDisplayStatus, ThreadStatus } from "@/lib/threads/types";
 import type { ActivityLog, Comment, TaskAgentThreadWorkEntry } from "@/lib/tasks/types";
 
 /**
@@ -28,7 +28,7 @@ export interface TimelineThreadContext {
 export interface TimelineThreadRow {
   threadId: Id<"cliThreads">;
   title: string;
-  status: ThreadStatus;
+  status: ThreadDisplayStatus;
   cliType: string;
   /** Sort position — when the run started, never when it last changed. */
   createdAt: number;
@@ -101,7 +101,7 @@ export function buildTimelineThreadRows({
   ownThreads: readonly OwnTimelineThread[] | undefined;
   agentThreadWork: readonly TaskAgentThreadWorkEntry[] | undefined;
   /** Injected so this module stays free of display-status policy. */
-  deriveOwnStatus: (thread: OwnTimelineThread) => ThreadStatus;
+  deriveOwnStatus: (thread: OwnTimelineThread) => ThreadDisplayStatus;
 }): TimelineThreadRow[] {
   const own = (ownThreads ?? []).map(
     (thread): TimelineThreadRow => ({

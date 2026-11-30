@@ -18,6 +18,12 @@ describe("Watch Tower status wording", () => {
     expect(screen.getByText(label)).toBeDefined();
   });
 
+  test("a Running row waiting only on its watched PR's checks shows checks running, not the spinner", () => {
+    render(<StatusIndicator status="running" checksRunning />);
+    expect(screen.getByText(THREAD_STATUS_META.checks_running.label)).toBeDefined();
+    expect(screen.queryByText(THREAD_STATUS_META.streaming.label)).toBeNull();
+  });
+
   test("keeps its own word for the review bucket, which has no thread status", () => {
     expect(STATUS_META.needs_review.label).toBe("Needs review");
   });

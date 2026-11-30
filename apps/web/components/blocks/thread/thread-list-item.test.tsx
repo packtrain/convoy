@@ -89,6 +89,34 @@ describe("ThreadListItem", () => {
     expect(screen.getByText("Working")).toBeDefined();
   });
 
+  // Extends the streaming case: same row, but the agent is idle and only CI runs.
+  test("a settled thread waiting on its watched PR's checks says so instead of Working", () => {
+    render(
+      <ThreadListItem
+        chat={{
+          _id: "thread_1" as Id<"cliThreads">,
+          title: "Watching CI",
+          status: "completed",
+          cliType: "codex",
+          hasUnread: false,
+          requiresAttention: false,
+          pullRequestChecksRunning: true,
+          lastActivityAt: Date.now(),
+        }}
+        isActive={false}
+        compactLayout={false}
+        organizationSlug="contoso"
+        projectAlias="OS"
+        showActions={false}
+      />
+    );
+
+    expect(screen.getByTitle("Checks running")).toBeDefined();
+    expect(screen.getByText("Checks running")).toBeDefined();
+    expect(screen.queryByTitle("Streaming response")).toBeNull();
+    expect(screen.queryByText("Working")).toBeNull();
+  });
+
   test.each([
     {
       name: "unread",

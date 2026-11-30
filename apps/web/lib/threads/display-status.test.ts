@@ -2,9 +2,9 @@ import { describe, expect, test } from "vitest";
 import { getThreadDisplayStatus } from "./display-status";
 
 describe("getThreadDisplayStatus", () => {
-  test("a settled thread whose watched PR's checks run shows as working", () => {
-    expect(getThreadDisplayStatus({ status: "completed", requiresAttention: false, pullRequestChecksRunning: true })).toBe("streaming");
-    expect(getThreadDisplayStatus({ status: "failed", requiresAttention: false, pullRequestChecksRunning: true })).toBe("streaming");
+  test("a settled thread whose watched PR's checks run shows checks running, not a live run", () => {
+    expect(getThreadDisplayStatus({ status: "completed", requiresAttention: false, pullRequestChecksRunning: true })).toBe("checks_running");
+    expect(getThreadDisplayStatus({ status: "failed", requiresAttention: false, pullRequestChecksRunning: true })).toBe("checks_running");
   });
 
   test("attention and a live run win over running checks", () => {

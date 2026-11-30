@@ -290,18 +290,21 @@ that as the starting state without sending a message.
 
 A watched thread whose PR still has checks running counts as Running on
 Watch Tower ([Watch Tower](watch-tower.md)), so it does not look finished
-while CI decides. In the thread list and on Watch Tower's board cards its
-status reads Working. When the checks finish, the thread's own state
-decides its bucket again.
+while CI decides. Everywhere it shows, its status reads "Checks running"
+with an eye glyph, not Working and the spinner: no agent runs, and a
+spinner made an idle thread look stuck. When the checks finish, the
+thread's own state decides its bucket again.
 
 - `cliThreads.pullRequestChecksRunning` (`true` or absent) holds it. Watch
   start and each evaluation write it, and only when it flips: every
   thread list subscribes to the row. It feeds the bucket rule
   (`deriveThreadWatchStatus`) and ships as a boolean on thread list,
   Watch Tower, and group tab (`getGroup`) items, where
-  `getThreadDisplayStatus` reads it. So a group tab, the active one
-  included, shows Working too, and a group whose child waits on checks is
-  `running`.
+  `getThreadDisplayStatus` reads it and returns `checks_running`, a
+  display-only status. So a group tab, the active one included, shows
+  "Checks running" too. A group whose child waits on checks is `running`,
+  and its sidebar row still shows Working: `aggregateStatus` doesn't tell
+  the two apart.
 - A push sets it as soon as the `synchronize` event arrives, before any
   check exists, so a thread whose agent pushed and ended its turn stays in
   Running. The evaluation 45 seconds later reads the new head and clears
@@ -326,8 +329,8 @@ decides its bucket again.
 - Watch Tower's Running section has no checkboxes or bulk actions, and
   that stays so for these rows: the thread leaves it when its checks
   finish, and the thread's own "..." menu still marks it read or done. The
-  row's glyph is the Working spinner, which hides the unread dot until
-  then, as for a live run.
+  row's glyph is the eye with "Checks running", which hides the unread dot
+  until then, as for a live run.
 - No CLI command: `watch-pr` already prints the running checks, and this
   is a display rule (AGENTS.md rule 19).
 

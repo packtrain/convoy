@@ -56,7 +56,7 @@ import { renderCliIcon } from "@/lib/cli-runtime-ui/registry";
 import type { ThreadTaskSummary } from "@/lib/threads/task-summary";
 import { areThreadListItemsEqual } from "@/lib/threads/thread-list-item-equality";
 import { SlashCommandDisplayText, slashCommandDisplayText } from "@/lib/slash-commands/display";
-import type { ThreadStatus } from "@/lib/threads/types";
+import type { ThreadDisplayStatus, ThreadStatus } from "@/lib/threads/types";
 import { getThreadDisplayStatus } from "@/lib/threads/display-status";
 import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
 import { isContainerThread } from "@/lib/threads/containers";
@@ -646,14 +646,14 @@ const FULL_ROW_HIGHLIGHT_META = {
 } as const;
 
 function getFullRowHighlight(
-  status: ThreadStatus,
+  status: ThreadDisplayStatus,
   isUnread: boolean
 ): (typeof FULL_ROW_HIGHLIGHT_META)[keyof typeof FULL_ROW_HIGHLIGHT_META] | undefined {
   if (status === "failed" || status === "waiting_input" || status === "streaming") {
     return FULL_ROW_HIGHLIGHT_META[status];
   }
 
-  if (status === "completed" && isUnread) {
+  if ((status === "completed" || status === "checks_running") && isUnread) {
     return FULL_ROW_HIGHLIGHT_META.unread;
   }
 

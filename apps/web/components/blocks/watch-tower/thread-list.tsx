@@ -18,6 +18,7 @@ import type { WatchTowerThreadItem } from "@/convex/cli/threads/lib/validators";
 import { watchTowerSections, type WatchTowerScope, type WatchStatus } from "@/lib/watch-tower/watch-tower-view";
 import { cn } from "@/lib/utils";
 import { WatchTowerThreadMeta, WatchTowerThreadIcon } from "./thread-meta";
+import { getThreadDisplayStatus } from "@/lib/threads/display-status";
 import { StatusIndicator, isWaitingForAgent } from "./thread-status";
 import { SECTION_BULK_ACTIONS, type BatchAction, type SectionData, type SectionSelection } from "./types";
 
@@ -107,6 +108,7 @@ function ThreadRow({
       <StatusIndicator
         status={watchStatus}
         waitingForAgent={isWaitingForAgent(thread)}
+        checksRunning={getThreadDisplayStatus(thread) === "checks_running"}
       />
       <ThreadDiffStat
         added={thread.linesAdded}
