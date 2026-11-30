@@ -790,7 +790,8 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     const onChange = vi.fn();
     const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
 
-    expect(screen.getByText("Not set up in Alpha")).toBeDefined();
+    // No heading: the rows sit under the profile groups on their own.
+    expect(screen.queryByText(/Not set up in/)).toBeNull();
     fireEvent.click(screen.getByText("Set up"));
     const folder = await screen.findByLabelText("Project folder");
     await vi.waitFor(() => expect((folder as HTMLInputElement).value).toBe("~/convoy/os"));

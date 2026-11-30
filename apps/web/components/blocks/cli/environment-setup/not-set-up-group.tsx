@@ -83,11 +83,11 @@ function StatusIcon({ status, online }: { status: { text: string; failed: boolea
   );
 }
 
-/** The dropdown's "Not set up in {project}" group, below the profile groups. */
+/** The dropdown's group of environments not set up in this project, below the profile groups. It has no heading. */
 export function NotSetUpGroup({ setup, onSetUp }: { setup: EnvironmentSetup; onSetUp: (environment: OfferedEnvironment) => void }) {
   if (setup.environments.length === 0) return null;
   return (
-    <ModelSelectorDropdownGroup heading={`Not set up in ${setup.projectName}`}>
+    <ModelSelectorDropdownGroup>
       {setup.environments.map((environment) => (
         <EnvironmentRow key={environment._id} environment={environment} onSetUp={() => onSetUp(environment)} onDiscard={() => setup.discard(environment)} />
       ))}
