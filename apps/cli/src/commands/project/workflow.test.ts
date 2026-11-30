@@ -1,5 +1,6 @@
 import { getFunctionName } from "convex/server";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -618,6 +619,24 @@ describe("shared project workflow", () => {
       await addProject("new-project", options);
       expect(mocks.state.config).toEqual(saved);
     } finally { cwd.mockRestore(); }
+  });
+  // Closest test, "creates a missing folder", runs no git; this one needs a clone that fails.
+  it("a clone git rejects names gh auth login and saves nothing (OS-2299)", async () => {
+    await expect(addProject(join(root, "clone"), { ...options, clone: "https://127.0.0.1:1/acme/app.git" })).rejects.toThrow("gh auth login");
+    expect(mocks.state.config.profiles).toEqual({});
+  });
+  it("a clone never blocks the event loop, so the service keeps its heartbeats (OS-2299 CR round 1 #1)", async () => {
+    // A server in another process holds git's connection, then drops it, so git fails after a while.
+    const server = spawn(process.execPath, ["-e", `const s = require("node:net").createServer(c => setTimeout(() => c.destroy(), 500));
+s.listen(0, "127.0.0.1", () => console.log(s.address().port));`]);
+    try {
+      const port = await new Promise<string>(resolve => server.stdout.once("data", data => resolve(String(data).trim())));
+      const order: string[] = [];
+      const clone = addProject(join(root, "slow"), { ...options, clone: `https://127.0.0.1:${port}/acme/app.git` }).catch(() => { order.push("clone"); });
+      await new Promise(resolve => setTimeout(resolve, 100)).then(() => order.push("timer"));
+      await clone;
+      expect(order).toEqual(["timer", "clone"]);
+    } finally { server.kill(); }
   });
   it("refuses a symlinked path to a folder another project already uses", async () => {
     mkdirSync(join(root, "actual"));

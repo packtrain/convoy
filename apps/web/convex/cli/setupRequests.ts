@@ -12,6 +12,7 @@ import { getProjectById } from "../projects/lib/projectsRepo";
 import { listMembershipsForUser } from "../projects/lib/membersRepo";
 import { listMembershipsForUser as listOrgMembershipsForUser } from "../organizations/lib/membersRepo";
 import { errors } from "./errors";
+import { toHttpsCloneUrl } from "./lib/normalize";
 import { findValidAgentKey } from "./lib/permissions";
 import { listActiveProfilesByUserAndProject } from "./lib/cliProfilesRepo";
 import {
@@ -35,10 +36,18 @@ import {
 const PROFILE_KEY = /^[a-z][a-z0-9_-]{0,79}$/;
 const MAX_FOLDER_LENGTH = 1024;
 const MAX_ERROR_LENGTH = 1000;
+const MAX_CLONE_URL_LENGTH = 2048;
 
 /** Absolute or `~/`, without `.`/`..` segments; the CLI expands `~` to its home. */
 function isValidFolder(folder: string): boolean {
   return folder.length <= MAX_FOLDER_LENGTH && /^(~\/|\/)/.test(folder) && !folder.split("/").some((part) => part === "." || part === "..");
+}
+
+/** HTTPS without credentials, as `project add --clone` requires. */
+function isValidCloneUrl(cloneUrl: string): boolean {
+  let url: URL;
+  try { url = new URL(cloneUrl); } catch { return false; }
+  return cloneUrl.length <= MAX_CLONE_URL_LENGTH && url.protocol === "https:" && url.hostname !== "" && !url.username && !url.password;
 }
 
 /** Offered: the owner's live shared environments. Isolated ones wait for OS-2300. */
@@ -52,6 +61,7 @@ const requestValidator = v.object({
   error: v.optional(v.string()),
   profileKey: v.string(),
   folder: v.string(),
+  cloneUrl: v.optional(v.string()),
 });
 
 /**
@@ -103,7 +113,7 @@ export const listOffered = query({
         name: environment.name,
         mode: environment.mode,
         isOnline: environment.isOnline === true,
-        request: request ? { _id: request._id, status: request.status, error: request.error, profileKey: request.profileKey, folder: request.folder } : null,
+        request: request ? { _id: request._id, status: request.status, error: request.error, profileKey: request.profileKey, folder: request.folder, cloneUrl: request.cloneUrl } : null,
       };
     }) };
   },
@@ -111,16 +121,19 @@ export const listOffered = query({
 
 /**
  * Set up popup defaults: the alias lowercased and `~/convoy/<key>`, with the org slug in front when the key or folder
- * is taken on this environment or the key in this project, then a number.
+ * is taken on this environment or the key in this project, then a number. The clone URL comes from the owner's
+ * other profiles in this project.
  */
 export const defaults = query({
   args: { environmentId: v.id("environments"), projectId: v.id("projects") },
-  returns: v.object({ profileKey: v.string(), folder: v.string() }),
+  returns: v.object({ profileKey: v.string(), folder: v.string(), cloneUrl: v.optional(v.string()) }),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
     const environment = await requireOwnEnvironment(ctx, user._id, args.environmentId);
     const { project } = await requireAuthorizedProject(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD);
     const keys = await keysTakenInProject(ctx, user._id, project._id, environment._id);
+    const cloneUrl = (await listActiveProfilesByUserAndProject(ctx, user._id, project._id))
+      .flatMap((profile) => profile.paths).map((path) => toHttpsCloneUrl(path.gitRemoteUrl)).find((url) => url !== null) ?? undefined;
     const folders: string[] = [];
     for (const profile of await listActiveProfilesByEnvironment(ctx, environment._id)) {
       if (profile.profileKey) keys.add(profile.profileKey);
@@ -142,13 +155,13 @@ export const defaults = query({
       const candidates = [`${organization?.slug.toLowerCase()}-${key}`, ...Array.from({ length: keys.size + folders.length + 1 }, (_, index) => `${key}-${index + 2}`)];
       profileKey = candidates.find((candidate) => !taken(candidate)) ?? key;
     }
-    return { profileKey, folder: `~/convoy/${profileKey}` };
+    return { profileKey, folder: `~/convoy/${profileKey}`, cloneUrl };
   },
 });
 
-/** Set up: write a pending request for the environment's service. Retry replaces a failed one. */
+/** Set up: write a pending request for the environment's service. Retry replaces a failed one. A clone URL clones into the folder. */
 export const create = mutation({
-  args: { environmentId: v.id("environments"), projectId: v.id("projects"), profileKey: v.string(), folder: v.string() },
+  args: { environmentId: v.id("environments"), projectId: v.id("projects"), profileKey: v.string(), folder: v.string(), cloneUrl: v.optional(v.string()) },
   returns: v.id("setupRequests"),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
@@ -159,6 +172,9 @@ export const create = mutation({
     const folder = args.folder.trim();
     ensure(PROFILE_KEY.test(profileKey)).isTrue(errors.SETUP_PROFILE_KEY_INVALID);
     ensure(isValidFolder(folder)).isTrue(errors.SETUP_FOLDER_INVALID);
+    const cloneUrl = args.cloneUrl?.trim();
+    if (cloneUrl !== undefined) ensure(isValidCloneUrl(cloneUrl)).isTrue(errors.SETUP_CLONE_URL_INVALID);
+    const source = cloneUrl === undefined ? "empty" as const : "clone" as const;
     const profiles = await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId);
     ensure(profiles.some((profile) => profile.environmentId === environment._id)).isFalse(errors.SETUP_ALREADY_DONE);
     ensure((await keysTakenInProject(ctx, user._id, args.projectId, environment._id)).has(profileKey)).isFalse(errors.SETUP_PROFILE_KEY_TAKEN);
@@ -166,10 +182,10 @@ export const create = mutation({
     const existing = await findSetupRequest(ctx, environment._id, args.projectId);
     if (existing) {
       ensure(existing.status).notEq("pending", errors.SETUP_ALREADY_PENDING);
-      await patchSetupRequest(ctx, existing._id, { profileKey, folder, source: "empty", status: "pending", error: undefined });
+      await patchSetupRequest(ctx, existing._id, { profileKey, folder, source, cloneUrl, status: "pending", error: undefined });
       return existing._id;
     }
-    return insertSetupRequest(ctx, { environmentId: environment._id, userId: user._id, projectId: args.projectId, profileKey, folder, source: "empty" });
+    return insertSetupRequest(ctx, { environmentId: environment._id, userId: user._id, projectId: args.projectId, profileKey, folder, source, cloneUrl });
   },
 });
 
@@ -229,7 +245,9 @@ export const listProjects = query({
 /** The service's one subscription per environment: its pending requests. */
 export const listPendingByKey = query({
   args: { apiKey: v.string() },
-  returns: v.array(v.object({ _id: v.id("setupRequests"), projectId: v.id("projects"), profileKey: v.string(), folder: v.string(), source: setupSourceValidator })),
+  returns: v.array(v.object({
+    _id: v.id("setupRequests"), projectId: v.id("projects"), profileKey: v.string(), folder: v.string(), source: setupSourceValidator, cloneUrl: v.optional(v.string()),
+  })),
   handler: async (ctx, args) => {
     const key = await findValidAgentKey(ctx, args.apiKey);
     const environment = key ? await findEnvironmentByApiKeyId(ctx, key._id) : null;
@@ -238,7 +256,7 @@ export const listPendingByKey = query({
     const pending = await listSetupRequestsByStatus(ctx, environment._id, "pending");
     const allowed = await Promise.all(pending.map((request) => hasProjectAccess(ctx, environment.userId, request.projectId, ProjectPermission.CLI_THREAD)));
     return pending.filter((_, index) => allowed[index]).map((request) => ({
-      _id: request._id, projectId: request.projectId, profileKey: request.profileKey, folder: request.folder, source: request.source,
+      _id: request._id, projectId: request.projectId, profileKey: request.profileKey, folder: request.folder, source: request.source, cloneUrl: request.cloneUrl,
     }));
   },
 });

@@ -9,7 +9,7 @@ import { ServiceUnavailableError } from "../service/errors.js";
 import { serviceSnapshot, sharedServiceSnapshot } from "../service/resolution.js";
 import { chooseEnvironmentMode, environmentMode, managedMounts } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import type { ProjectRegistration } from "../service/validators.js";
 import { api } from "../../convex/_generated/api.js";
@@ -99,7 +99,7 @@ export async function addProject(directory: string, options: ProjectAddOptions, 
     if (broadScope && !sourceChecked) await client.query(api.apiKeys.core.validateWorkerSetupKey, {});
     if (result) result.phase = "preparation";
     if (!environment) {
-      if (!existing) prepareSharedFolder(target, options.clone);
+      if (!existing) await prepareSharedFolder(target, options.clone);
     } else {
       const ready = environment.registrations.find((entry) => entry.identity === identity && entry.path === target && entry.status !== "pending" && entry.status !== "removed");
       if (ready && options.clone && ready.clone !== options.clone) throw new ProjectAddError("clone-mismatch", "Project already exists with a different clone source.");
@@ -414,14 +414,19 @@ function requireSharedConfig(config: ConfigFile): void {
 }
 
 /** Shared registration uses the folder as this account: reuse it, create it, or clone into it over HTTPS. */
-function prepareSharedFolder(target: string, clone?: string): void {
+async function prepareSharedFolder(target: string, clone?: string): Promise<void> {
   if (clone) {
     const source = new URL(clone);
     if (source.protocol !== "https:" || source.username || source.password) throw new ProjectAddError("path", "Clone sources must be HTTPS URLs without embedded credentials.");
     if (existsSync(target) && readdirSync(target).length) throw new ProjectAddError("path", "The clone target already exists and is not empty.");
     mkdirSync(path.dirname(target), { recursive: true });
-    const result = spawnSync("git", ["clone", "--", source.href, target], { stdio: ["ignore", "ignore", "pipe"], timeout: 300_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-    if (result.status !== 0) throw new ProjectAddError("path", "git clone failed. Check the URL and your git credentials, then retry.");
+    // Async: the service runs this beside its heartbeats.
+    const cloned = await new Promise<boolean>(resolve => {
+      const git = spawn("git", ["clone", "--", source.href, target], { stdio: "ignore", timeout: 300_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+      git.on("error", () => resolve(false));
+      git.on("close", code => resolve(code === 0));
+    });
+    if (!cloned) throw new ProjectAddError("path", "git clone failed. Check the URL, and that this account can read the repository: run gh auth login or set up git credentials, then retry.");
     return;
   }
   if (existsSync(target)) {

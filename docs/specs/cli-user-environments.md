@@ -176,18 +176,21 @@ it that picks between working locally and a worktree stops calling itself
 
 Below the groups, a "Not set up in {project}" group lists the owner's other
 offered environments, each with its mode and a Set up action. Set up opens a
-popup titled "Set up {project} on {environment}". It asks only for the project
-folder; a (?) beside the label explains it: "The folder on {environment} where
-this project's threads run. If it already exists, Convoy uses it as it is." The
+popup titled "Set up {project} on {environment}". It asks for the source and
+the project folder. Source is a two-option control above the folder: Empty
+folder, the default, or Clone from URL. Choosing Clone adds one field,
+Repository URL, and nothing else. A (?) beside the folder label explains it:
+"The folder on {environment} where this project's threads run. If it already
+exists, Convoy uses it as it is." With Clone chosen, the second sentence reads
+"Convoy clones the repository into it, so it must be missing or empty." The
 profile key sits under a collapsed Advanced, with the hint "Names this setup in
 CLI commands, like `convoy connect --profile <key>`". Advanced opens when the
-key is rejected, and on Retry. Source shows only once there is a choice, Clone
-from URL in OS-2299; until then every setup starts from an empty folder. The
-defaults:
+key is rejected, and on Retry. Retry reopens with the failed request's source.
+The defaults:
 
 | Field | Default |
 |---|---|
-| Source | Empty folder, or Clone from URL. The URL is prefilled from the `gitRemoteUrl` of the owner's other profiles in the project when there is one. The connected repository becomes the default once the GitHub integration exists |
+| Source | Empty folder. With Clone from URL, the URL is prefilled from the first `gitRemoteUrl` on the owner's other profiles in the project, as HTTPS: an SSH remote `git@host:path` becomes `https://host/path` and credentials are dropped. The connected repository becomes the default once the GitHub integration links one |
 | Folder | Shared: `~/convoy/<key>`, any absolute or `~/` path accepted, where `~/` is the account's home, or `/workspace` in a shared managed Docker environment; an existing folder is reused as is, and a clone target must be missing or empty. Isolated: `<key>` under the workspace root, which must be absent |
 | Profile key | The project alias, lowercased |
 
@@ -200,12 +203,14 @@ it. A prefixed key that is invalid or also taken falls back to `<key>-2` and
 up. A later alias rename changes nothing on the environment.
 
 Submitting writes a set-up request with status `pending`
-(`cli/setupRequests.create`). One request exists per environment and project;
+(`cli/setupRequests.create`), with `source: "clone"` and `cloneUrl` when Clone
+is chosen. A clone URL must be HTTPS without a username or password, as
+`project add --clone` requires. One request exists per environment and project;
 Retry sets a failed one back to `pending` with the new values. The service
 holds one environment-scoped subscription to its pending requests
 (`listPendingByKey`, authorized by the environment key) for each enrollment
 whose heartbeat was accepted. It runs the existing `project add` path in the
-service, one request at a time, with `~/` expanded as in the Folder row. A
+service (with `--clone <url>` for a clone), one request at a time, with `~/` expanded as in the Folder row. A
 request canceled while it waits behind another is skipped; one already running
 finishes. A failure is reported with `failByKey` and its message; a failure the
 service could not report runs again at the next heartbeat round. A source the
@@ -248,8 +253,10 @@ A pending request has no timeout. When setup succeeds the composer selects the
 new working directory, unless the setup failed or was canceled in the meantime. Only the owner sees requests.
 
 A shared environment clones as its account, with that account's `gh auth
-login` or git credentials, and `GIT_TERMINAL_PROMPT=0` turns a missing login
-into a failed request whose error names `gh auth login`. An isolated
+login` or git credentials, and `GIT_TERMINAL_PROMPT=0` turns a missing or
+rejected login into a failed request whose error names `gh auth login`; the
+user logs in on the machine and picks Retry. A clone target that exists and is
+not empty fails the same way. An isolated
 environment clones public repos only; private repos wait for the GitHub
 integration's installation tokens, and the popup says so.
 

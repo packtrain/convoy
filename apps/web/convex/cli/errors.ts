@@ -22,6 +22,7 @@ export const errors = {
   SETUP_ISOLATED_UNSUPPORTED: "Isolated environments can't set up projects yet.",
   SETUP_PROFILE_KEY_INVALID: "Use at most 80 lowercase letters, digits, underscores or hyphens, starting with a letter.",
   SETUP_FOLDER_INVALID: "Enter an absolute folder or one starting with ~/, without . or .. parts.",
+  SETUP_CLONE_URL_INVALID: "Enter an HTTPS URL without a username or password, like https://github.com/acme/app.git.",
   SETUP_PROFILE_KEY_TAKEN: "You already use this profile key in this project on another machine. Choose another.",
   SETUP_ALREADY_DONE: "This environment is already set up in this project.",
   SETUP_ALREADY_PENDING: "This environment is already setting up this project.",

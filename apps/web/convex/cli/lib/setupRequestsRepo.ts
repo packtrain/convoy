@@ -40,7 +40,7 @@ export async function listSetupRequestsByUserAndProject(ctx: Ctx, userId: Id<"us
 
 export async function insertSetupRequest(
   ctx: MutationCtx,
-  props: Pick<Doc<"setupRequests">, "environmentId" | "userId" | "projectId" | "profileKey" | "folder" | "source">
+  props: Pick<Doc<"setupRequests">, "environmentId" | "userId" | "projectId" | "profileKey" | "folder" | "source" | "cloneUrl">
 ): Promise<Id<"setupRequests">> {
   return ctx.db.insert("setupRequests", { ...props, status: "pending" });
 }
@@ -48,7 +48,7 @@ export async function insertSetupRequest(
 export async function patchSetupRequest(
   ctx: MutationCtx,
   requestId: Id<"setupRequests">,
-  patch: Partial<Pick<Doc<"setupRequests">, "profileKey" | "folder" | "source" | "status" | "error">>
+  patch: Partial<Pick<Doc<"setupRequests">, "profileKey" | "folder" | "source" | "cloneUrl" | "status" | "error">>
 ): Promise<void> {
   await ctx.db.patch("setupRequests", requestId, patch);
 }

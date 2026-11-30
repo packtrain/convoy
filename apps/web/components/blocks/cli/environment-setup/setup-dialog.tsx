@@ -28,15 +28,16 @@ type SetupDialogProps = {
   returnFocus?: () => HTMLElement | null | undefined;
 };
 
-type Field = "folder" | "profileKey";
+type Field = "folder" | "profileKey" | "cloneUrl";
 // Validation errors the server returns for one field show under it.
 const FIELD_ERRORS: Record<string, Field> = {
   [errors.SETUP_FOLDER_INVALID]: "folder",
+  [errors.SETUP_CLONE_URL_INVALID]: "cloneUrl",
   [errors.SETUP_PROFILE_KEY_INVALID]: "profileKey",
   [errors.SETUP_PROFILE_KEY_TAKEN]: "profileKey",
 };
 
-/** Set up popup: the project folder, with the profile key under Advanced. */
+/** Set up popup: the source, the project folder, and the profile key under Advanced. */
 export function SetupDialog({ projectId, projectName, environment, onClose, onSubmitted, returnFocus }: SetupDialogProps) {
   return (
     <Dialog open={environment !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -67,9 +68,12 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
   const previous = environment.request;
   const folderRef = useRef<HTMLInputElement>(null);
   const keyRef = useRef<HTMLInputElement>(null);
+  const urlRef = useRef<HTMLInputElement>(null);
   const [fieldError, setFieldError] = useState<{ field: Field; message: string } | null>(null);
   const [folder, setFolder] = useState(previous?.folder ?? "");
   const [profileKey, setProfileKey] = useState(previous?.profileKey ?? "");
+  const [clone, setClone] = useState(previous?.cloneUrl !== undefined);
+  const [cloneUrl, setCloneUrl] = useState(previous?.cloneUrl ?? "");
   const [loading, setLoading] = useState(!previous);
   const [saving, setSaving] = useState(false);
   // Retry shows every value it reuses.
@@ -84,6 +88,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
         if (!active) return;
         setFolder((value) => value || defaults.folder);
         setProfileKey((value) => value || defaults.profileKey);
+        setCloneUrl((value) => value || defaults.cloneUrl || "");
       },
       (error: unknown) => { if (active) showConvexErrorToast(error, "Failed to load defaults"); },
     ).finally(() => { if (active) setLoading(false); });
@@ -104,7 +109,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
     setSaving(true);
     setFieldError(null);
     try {
-      await create({ environmentId: environment._id, projectId, folder, profileKey });
+      await create({ environmentId: environment._id, projectId, folder, profileKey, ...(clone && { cloneUrl }) });
       toast.success(`Setting up ${environment.name}`);
       onSubmitted(environment._id);
       onClose();
@@ -124,7 +129,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
 
   // After the render that shows the field: a key error opens Advanced first.
   useEffect(() => {
-    if (fieldError) (fieldError.field === "folder" ? folderRef : keyRef).current?.focus();
+    if (fieldError) ({ folder: folderRef, profileKey: keyRef, cloneUrl: urlRef })[fieldError.field].current?.focus();
   }, [fieldError]);
 
   // Discard from the popup too, next to the error it clears.
@@ -147,10 +152,37 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
             </Button>
           </div>
         )}
+        <div>
+          <Label id="environment-setup-source">Source</Label>
+          <div role="group" aria-labelledby="environment-setup-source" className="mt-2 flex w-fit items-center gap-0.5">
+            {([[false, "Empty folder"], [true, "Clone from URL"]] as const).map(([value, label]) => (
+              <Button key={label} type="button" size="sm" variant="ghost" aria-pressed={clone === value}
+                className={cn("cursor-pointer text-muted-foreground", clone === value && "bg-muted text-foreground hover:bg-muted")}
+                onClick={() => { setClone(value); if (fieldError?.field === "cloneUrl") setFieldError(null); }}>
+                {label}
+              </Button>
+            ))}
+          </div>
+        </div>
+        {clone && (
+          <SetupField
+            id="environment-setup-url"
+            label="Repository URL"
+            inputRef={urlRef}
+            // Mounts on choosing Clone; Retry of a clone focuses the folder, like any Retry.
+            autoFocus={!previous}
+            value={cloneUrl}
+            onChange={(value) => { setCloneUrl(value); if (fieldError?.field === "cloneUrl") setFieldError(null); }}
+            maxLength={2048}
+            loading={loading}
+            placeholder="https://github.com/acme/app.git"
+            error={fieldError?.field === "cloneUrl" ? fieldError.message : undefined}
+          />
+        )}
         <SetupField
           id="environment-setup-folder"
           label="Project folder"
-          help={`The folder on ${environment.name} where this project's threads run. If it already exists, Convoy uses it as it is.`}
+          help={`The folder on ${environment.name} where this project's threads run. ${clone ? "Convoy clones the repository into it, so it must be missing or empty." : "If it already exists, Convoy uses it as it is."}`}
           inputRef={folderRef}
           autoFocus
           value={folder}
@@ -181,13 +213,13 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-        <ActionButton busy={saving} disabled={loading || !folder.trim() || !profileKey.trim()}>{previous ? "Retry" : "Set up"}</ActionButton>
+        <ActionButton busy={saving} disabled={loading || !folder.trim() || !profileKey.trim() || (clone && !cloneUrl.trim())}>{previous ? "Retry" : "Set up"}</ActionButton>
       </DialogFooter>
     </form>
   );
 }
 
-function SetupField({ id, label, hint, help, inputRef, autoFocus, value, onChange, maxLength, loading, error }: {
+function SetupField({ id, label, hint, help, inputRef, autoFocus, value, onChange, maxLength, loading, placeholder, error }: {
   id: string;
   label: string;
   hint?: ReactNode;
@@ -199,6 +231,7 @@ function SetupField({ id, label, hint, help, inputRef, autoFocus, value, onChang
   onChange: (value: string) => void;
   maxLength: number;
   loading: boolean;
+  placeholder?: string;
   error?: string;
 }) {
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
@@ -226,7 +259,7 @@ function SetupField({ id, label, hint, help, inputRef, autoFocus, value, onChang
         maxLength={maxLength}
         disabled={loading}
         autoFocus={autoFocus}
-        placeholder={loading ? "Loading…" : undefined}
+        placeholder={loading ? "Loading…" : placeholder}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
       />

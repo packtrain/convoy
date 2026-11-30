@@ -139,18 +139,19 @@ export function setupRoot(mounts = managedMounts(), home = homedir()): string {
   return mounts ? "/workspace" : home;
 }
 
-/** First use from the web: the shared `project add` path, with the request's folder and profile key. */
+/** First use from the web: the shared `project add` path, with the request's folder and profile key, cloning when asked. */
 export async function runSetupRequest(url: string, apiKey: string, request: PendingSetup,
   { add = addProject, report = reportFailure, root = setupRoot() }: { add?: typeof addProject; report?: SetupReport; root?: string } = {}): Promise<boolean> {
   let failure: unknown;
-  // A newer backend may ask for a source this CLI predates (clone, OS-2299); never set up an empty folder instead.
-  if (request.source !== "empty") {
+  // A newer backend may ask for a source this CLI predates; never set up an empty folder instead.
+  if (request.source !== "empty" && !(request.source === "clone" && request.cloneUrl)) {
     failure = new Error(`This CLI can't set up from "${String(request.source)}". Update the CLI on the environment, then retry.`);
   } else {
     const folder = request.folder.startsWith("~/") ? join(root, request.folder.slice(2)) : request.folder;
     const result: ProjectAddResult = { ok: false, registered: false, applied: false, retrySafe: true, phase: "validation" };
     try {
-      await add(folder, { url, apiKey, project: request.projectId, profileKey: request.profileKey, nonInteractive: true, mode: "shared" }, result);
+      await add(folder, { url, apiKey, project: request.projectId, profileKey: request.profileKey, nonInteractive: true, mode: "shared",
+        ...(request.source === "clone" && { clone: request.cloneUrl }) }, result);
       return true;
     } catch (error) { failure = error; }
   }

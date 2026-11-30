@@ -75,7 +75,7 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
             label: "Undo",
             onClick: () => {
               toast.dismiss(toastId);
-              create({ environmentId: environment._id, projectId, folder: request.folder, profileKey: request.profileKey }).then(
+              create({ environmentId: environment._id, projectId, folder: request.folder, profileKey: request.profileKey, ...(request.cloneUrl && { cloneUrl: request.cloneUrl }) }).then(
                 () => { if (wasAwaiting) setAwaiting({ environmentId: environment._id, seenPending: false }); },
                 (error: unknown) => showConvexErrorToast(error, "Failed to set up"),
               );

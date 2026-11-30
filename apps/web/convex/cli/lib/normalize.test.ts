@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { isRepoKey as cliIsRepoKey, toRepoKey as cliToRepoKey } from "../../../../cli/src/commands/worktree-setups/normalize";
-import { isRepoKey as webIsRepoKey, toRepoKey as webToRepoKey } from "./normalize";
+import { isRepoKey as webIsRepoKey, toHttpsCloneUrl, toRepoKey as webToRepoKey } from "./normalize";
 
 // The CLI ships its own copy to default `convoy worktree-setups [repo]`; both must agree.
 describe.each([
@@ -57,4 +57,19 @@ test.each([
 ])("isRepoKey (%s) accepts only the stored form", (_side, isRepoKey) => {
   expect(isRepoKey("packtrain/convoy")).toBe(true);
   for (const value of ["PackTrain/convoy", "convoy", "a/b/c", "../convoy", "o wner/repo"]) expect(isRepoKey(value)).toBe(false);
+});
+
+describe("toHttpsCloneUrl (OS-2299)", () => {
+  test.each([
+    ["git@github.com:acme/app.git", "https://github.com/acme/app.git"],
+    ["ssh://git@github.com:2222/acme/app.git", "https://github.com/acme/app.git"],
+    [" https://x-access-token:secret@github.com/acme/app ", "https://github.com/acme/app"],
+    ["https://git.acme.dev:8443/team/app.git", "https://git.acme.dev:8443/team/app.git"],
+  ])("turns %s into %s", (remote, url) => {
+    expect(toHttpsCloneUrl(remote)).toBe(url);
+  });
+
+  test.each([undefined, "", "/srv/repos/app.git", "file:///srv/app.git", "http://github.com/acme/app.git", "https://github.com", "C:/repos/app"])("has no URL for %s", (remote) => {
+    expect(toHttpsCloneUrl(remote)).toBeNull();
+  });
 });
