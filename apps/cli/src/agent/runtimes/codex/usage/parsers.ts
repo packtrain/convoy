@@ -55,3 +55,11 @@ export function readQuotaAccount(value: unknown): { identity: string; label: str
     label: account.email,
   };
 }
+
+/** The latest reset among windows at 100%, in Unix ms (OS-2663); Codex sends seconds. */
+export function latestExhaustedResetMs(buckets: QuotaBucket[]): number | undefined {
+  const resets = buckets.flatMap(bucket => bucket.windows)
+    .filter(window => (window.usedPercent ?? 0) >= 100 && window.resetsAt)
+    .map(window => window.resetsAt! * 1000);
+  return resets.length ? Math.max(...resets) : undefined;
+}

@@ -308,7 +308,8 @@ rl.on("line", (line) => {
   if (behavior.startsWith("goal") && handleGoal(msg)) return;
   if (msg.method === "thread/goal/get") { send({ id: msg.id, error: { code: -32600, message: "Invalid request: unknown variant \`thread/goal/get\`, expected one of \`initialize\`" } }); return; }
   if (msg.method === "account/rateLimits/read") {
-    send({ id: msg.id, result: { rateLimits: { limitId: "codex", primary: { usedPercent: 25, windowDurationMins: 15, resetsAt: 1730947200 } } } });
+    send({ id: msg.id, result: process.env.FAKE_RATE_LIMITS ? JSON.parse(process.env.FAKE_RATE_LIMITS)
+      : { rateLimits: { limitId: "codex", primary: { usedPercent: 25, windowDurationMins: 15, resetsAt: 1730947200 } } } });
     return;
   }
   if (msg.method === "initialize") {
@@ -519,6 +520,12 @@ rl.on("line", (line) => {
         threadId: msg.params.threadId,
         turn: { id: "turn-1", status: "failed", error: { message: "usage limit reached" } },
       });
+      return;
+    }
+    if (behavior.startsWith("usage-limit")) {
+      const error = { message: "You've hit your usage limit.", codexErrorInfo: process.env.FAKE_ERROR_INFO ?? "usageLimitExceeded" };
+      if (behavior === "usage-limit-error") notify("error", { threadId: msg.params.threadId, turnId: "turn-1", error, willRetry: false });
+      else notify("turn/completed", { threadId: msg.params.threadId, turn: { id: "turn-1", status: "failed", error } });
       return;
     }
     notify("item/started", {
@@ -1762,6 +1769,43 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
     expect(error).toBeInstanceOf(RunnerExecutionError);
     expect((error as RunnerExecutionError).message).toContain("usage limit reached");
     expect((error as RunnerExecutionError).continuationId).toBe("t-app-1");
+    expect((error as RunnerExecutionError).failure).toBeUndefined();
+  });
+
+  // Extends the failed-status test above: same fake turn, with Codex's structured code (OS-2663).
+  describe("usage limit (OS-2663)", () => {
+    const window = (usedPercent: number, resetsAt?: number) => ({ usedPercent, windowDurationMins: 300, ...(resetsAt ? { resetsAt } : {}) });
+    const failureOf = async (behavior: string, env: Record<string, string> = {}) => {
+      process.env.FAKE_BEHAVIOR = behavior;
+      Object.assign(process.env, env);
+      try {
+        const error = await collectChunks(createCodexAppServerRunner().execute(tmpDir, "hi", { threadId: "thread_test", cliType: "codex" }))
+          .then(() => undefined, (caught: unknown) => caught);
+        expect(error).toBeInstanceOf(RunnerExecutionError);
+        expect((error as Error).message).toContain("You've hit your usage limit.");
+        return (error as RunnerExecutionError).failure;
+      } finally {
+        for (const key of Object.keys(env)) delete process.env[key];
+      }
+    };
+
+    it.each(["usage-limit-turn", "usage-limit-error"])("reports the latest reset among exhausted windows, in ms: %s", async (behavior) => {
+      const rateLimits = JSON.stringify({
+        rateLimits: { limitId: "codex", primary: window(100, 1_800_000_000), secondary: window(40, 1_900_000_000) },
+        rateLimitsByLimitId: { other: { limitId: "other", primary: window(100, 1_850_000_000) } },
+      });
+      expect(await failureOf(behavior, { FAKE_RATE_LIMITS: rateLimits })).toEqual({ reason: "usageLimit", resetsAt: 1_850_000_000_000 });
+    });
+
+    it("reports no reset time when no window is exhausted or the read fails", async () => {
+      expect(await failureOf("usage-limit-turn")).toEqual({ reason: "usageLimit" });
+      expect(await failureOf("usage-limit-turn", { FAKE_ERROR_METHOD: "account/rateLimits/read", FAKE_DIAGNOSTIC: "quota unavailable" }))
+        .toEqual({ reason: "usageLimit" });
+    });
+
+    it("treats another error code as a plain failure", async () => {
+      expect(await failureOf("usage-limit-turn", { FAKE_ERROR_INFO: "rateLimitExceeded" })).toBeUndefined();
+    });
   });
 
   it("fails with the exit detail when the server dies mid-turn", async () => {

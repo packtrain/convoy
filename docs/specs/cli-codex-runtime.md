@@ -356,7 +356,9 @@ run; it cannot steer an active model turn.
 `codex/usage/` owns RPC lookup, account checks and bucket parsing.
 Its only runner interface creates per-execution state, receives account
 notifications, and reads a report. Wiring outside that folder is command
-discovery and the app-server runner. The shared message invariant checks runner
+discovery and the app-server runner. The runner also reads a report after a
+`usageLimitExceeded` turn failure for the continuation's reset time
+([scheduled-thread-messages.md → Usage-limit continuation](scheduled-thread-messages.md#usage-limit-continuation)). The shared message invariant checks runner
 availability at create, send and edit/resend before accepting a Codex usage
 command. `USAGE_RUNNER_OFFLINE` asks the user to reconnect. A runner that goes
 offline after acceptance follows the existing queued-message lifecycle.
