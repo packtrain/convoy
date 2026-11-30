@@ -1375,6 +1375,17 @@ carries no selection and runs on the machine's default model or effort. A
 container omits both. Without them, a spawner could not tell that a thread it
 created without `cliModel` fell back to the machine's default (OS-2556).
 
+It returns `contextWindow` too: `{ usedTokens, maxTokens, usedPercentage }`,
+read from `metadata.contextWindow`, so again no extra read (OS-2664). The
+snapshot is the last one the runtime reported with a max, which is where the
+stored value comes from (see
+[cli-thread-context-window-meter.md](cli-thread-context-window-meter.md)). For
+Claude Code that is the end of the last turn, so a streaming turn's value can
+lag. `usedPercentage` is `usedTokens / maxTokens * 100` rounded to one decimal
+and not clamped. The field is absent until a snapshot exists, and a container
+omits it. `convoy threads get` prints it as a `Context:` line, and
+`threads list --json` rows carry it.
+
 `projectId` is the thread's **own** project, carried by both branches (OS-1634).
 It is what a caller holding only a thread id must authorize a second call on — the
 attachment-upload mutations behind `threads send --attach` take a `projectId`, and

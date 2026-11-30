@@ -11,11 +11,13 @@ import {
   cliThreadKindValidator,
   cliThreadAggregateStatusValidator,
   cliCatalogModelValidator,
+  cliThreadContextWindowValidator,
   configuredPathOf,
   folderRepos,
   isConfiguredPath,
   isWorktreeParent,
   relativePathInside,
+  type CliThreadContextWindow,
 } from "../../lib/contracts/validators";
 import { resolvePathInfo } from "./paths";
 import { attachedPullRequestValidator } from "../../lib/contracts/github";
@@ -142,6 +144,11 @@ export const cliThreadSummaryValidator = v.object({
   // Whether the target machine has a live session right now. Informational: a
   // thread on an offline target stays pending until that CLI connects.
   targetOnline: v.optional(v.boolean()),
+  // Last stored snapshot; absent until a runtime reports a max (OS-2664).
+  contextWindow: v.optional(v.object({
+    ...cliThreadContextWindowValidator.fields,
+    usedPercentage: v.number(),
+  })),
 });
 
 export type CliThreadSummary = Infer<typeof cliThreadSummaryValidator>;
@@ -208,6 +215,15 @@ export function toThreadSummary(
     queueHeldAt: thread.queueHeldAt,
     profileName: profile?.name ?? "Unknown",
     targetOnline: session !== null,
+    contextWindow: toContextWindowSummary(thread.metadata?.contextWindow),
+  };
+}
+
+/** Adds `usedPercentage`, rounded to one decimal, to the stored snapshot. */
+function toContextWindowSummary(window: CliThreadContextWindow | undefined) {
+  return window && {
+    ...window,
+    usedPercentage: Math.round((window.usedTokens / window.maxTokens) * 1000) / 10,
   };
 }
 

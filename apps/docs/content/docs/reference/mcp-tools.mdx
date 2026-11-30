@@ -934,7 +934,9 @@ For an ordinary thread, returns `threadId`, `title`, `status`, `isDone`,
 thread whose agent created it), the target — `profileId`, `pathId`,
 `path`, `cliType`, `profileName` — and its queue state:
 `processingState`, `hasPendingUserMessages`, `hasPendingInteraction`,
-`queueHeldAt`. `targetOnline` and `lastHeartbeatAt` describe the target
+`queueHeldAt`, plus `contextWindow` (`{ usedTokens, maxTokens, usedPercentage }`
+from the last snapshot the runtime reported; absent until there is one).
+`targetOnline` and `lastHeartbeatAt` describe the target
 machine; an offline target just means work stays queued until that CLI
 connects.
 

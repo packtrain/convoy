@@ -223,6 +223,20 @@ describe("threads commands", () => {
       expect(output).toContain("Model: machine default (effort: machine default)");
     });
 
+    it("prints the context window usage, or that none was reported (OS-2664)", async () => {
+      query.mockResolvedValueOnce({
+        ...threadRow,
+        contextWindow: { usedTokens: 50_000, maxTokens: 200_000, usedPercentage: 25 },
+      });
+      await invoke(getThreadCommand, ["thr_1"]);
+      query.mockResolvedValueOnce(threadRow);
+      await invoke(getThreadCommand, ["thr_1"]);
+
+      const output = vi.mocked(console.log).mock.calls.flat().join("\n");
+      expect(output).toContain("Context: 25% used (50,000 / 200,000 tokens)");
+      expect(output).toContain("Context: not reported yet");
+    });
+
     it("prints container metadata instead of a target for a group", async () => {
       query.mockResolvedValueOnce(containerRow);
 

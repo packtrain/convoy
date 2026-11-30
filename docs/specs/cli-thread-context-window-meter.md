@@ -131,6 +131,9 @@ This document defines the context-window usage meter rendered under the shared C
   chunk window a reader loads is bounded to roughly ten messages, and the
   snapshot is emitted once per turn, so a long streaming turn pushes the
   previous turn's snapshot out of the window.
+- The thread summary that `get_thread` and `convoy threads get` return carries
+  this snapshot plus a computed `usedPercentage` (OS-2664). See
+  [mcp-server.md](mcp-server.md) → `get_thread`.
 - Max-less per-call events (OS-1900) never touch the thread doc: they would
   patch `cliThreads` on every API call in the streaming path, which otherwise
   never writes it.

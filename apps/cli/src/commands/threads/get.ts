@@ -53,6 +53,10 @@ export const getThreadCommand = addGlobalOptions(
       console.log(`  Model: ${value.cliModel ?? "machine default"} (effort: ${value.cliEffort ?? "machine default"})`);
       console.log(`  Profile: ${value.profileName ?? "Unknown"} (${value.targetOnline ? "online" : "offline"})`);
       console.log(`  Path: ${value.path ?? "-"}`);
+      const context = value.contextWindow;
+      console.log(`  Context: ${context
+        ? `${context.usedPercentage}% used (${context.usedTokens.toLocaleString("en-US")} / ${context.maxTokens.toLocaleString("en-US")} tokens)`
+        : "not reported yet"}`);
       console.log(`  Queue: ${value.hasPendingUserMessages ? "pending messages" : "empty"}${value.queueHeldAt ? " (held)" : ""}`);
       if (value.parentThreadId) {
         console.log(`  Group: ${value.parentThreadId}`);

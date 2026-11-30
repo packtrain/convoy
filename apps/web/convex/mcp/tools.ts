@@ -1728,7 +1728,8 @@ export function getToolDefinitions(
       description:
         "Get one CLI thread by ID: title, status, queue state, and the target it runs on " +
         "(profileId, pathId, path, cliType, targetOnline), plus cliModel and cliEffort (null means " +
-        "the machine's default). Call it on your own thread ID to find " +
+        "the machine's default), and contextWindow ({ usedTokens, maxTokens, usedPercentage } from the " +
+        "last reported snapshot; absent until the runtime reports one). Call it on your own thread ID to find " +
         "your spawn target; a thread in a group also returns parentThreadId. " +
         "A thread group or workflow run returns container metadata instead (kind, childCount, " +
         "aggregateStatus, originThreadId), has no target, and cannot be messaged — pass its ID to " +

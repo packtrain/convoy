@@ -61,6 +61,8 @@ describe("getSummary (OS-1162)", () => {
     expect(result?.kind).toBeUndefined();
     expect(result?.childCount).toBeUndefined();
     expect(result?.aggregateStatus).toBeUndefined();
+    // No runtime has reported a context window yet (OS-2664).
+    expect(result).not.toHaveProperty("contextWindow");
   });
 
   test("reports the model and effort the thread was created with (OS-2556)", async () => {
@@ -113,6 +115,32 @@ describe("getSummary (OS-1162)", () => {
 
     expect(result?.cliModel).toBeNull();
     expect(result?.cliEffort).toBeNull();
+  });
+
+  test("reports the context window snapshot with its used percentage (OS-2664)", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id, PATHS);
+    const thread = await ctx.cliThread(user._id, project._id, profile._id, {
+      metadata: { contextWindow: { usedTokens: 50_000, maxTokens: 200_000 } },
+    });
+
+    const result = await asUser.query(api.cli.threads.summaries.getSummary, { threadId: thread._id });
+
+    expect(result?.contextWindow).toEqual({ usedTokens: 50_000, maxTokens: 200_000, usedPercentage: 25 });
+  });
+
+  test("rounds the used percentage to one decimal (OS-2664)", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id, PATHS);
+    const thread = await ctx.cliThread(user._id, project._id, profile._id, {
+      metadata: { contextWindow: { usedTokens: 1, maxTokens: 3 } },
+    });
+
+    const result = await asUser.query(api.cli.threads.summaries.getSummary, { threadId: thread._id });
+
+    expect(result?.contextWindow?.usedPercentage).toBe(33.3);
   });
 
   test("reports the target online while the profile has a live session", async () => {
@@ -339,6 +367,7 @@ describe("getSummary (OS-1162)", () => {
       status: "completed",
       childCount: 2,
       aggregateStatus: "running",
+      metadata: { contextWindow: { usedTokens: 1, maxTokens: 2 } },
     });
     const child = await ctx.cliThread(user._id, project._id, profile._id, {
       status: "streaming",
@@ -374,6 +403,7 @@ describe("getSummary (OS-1162)", () => {
     expect(result?.cliType).toBeUndefined();
     expect(result).not.toHaveProperty("cliModel");
     expect(result).not.toHaveProperty("cliEffort");
+    expect(result).not.toHaveProperty("contextWindow");
     expect(result?.processingState).toBeUndefined();
     expect(result?.targetOnline).toBeUndefined();
     // `status` is thread-only for the same reason as `processingState`.
