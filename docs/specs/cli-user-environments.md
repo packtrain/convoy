@@ -306,7 +306,9 @@ user's keys keep working, and nothing is renewed.
 | failed | A red alert icon, the error on hover. The row opens the popup as "Retry setup on {environment}" with the previous values, the full error, and "Discard setup" to remove it |
 | ready | A profile like any other |
 
-Every row stays on one line: the state is an icon, not a text line.
+Every row stays on one line: the state is an icon, not a text line. In the
+no-profiles list a failed row reads "Setup failed"; the full error opens on
+hover or focus of the red alert icon before Retry.
 Enter on a row runs its action: Set up, the Retry popup, or Cancel; a click on a
 pending row cancels only through its Cancel button. A canceled setup shows a
 toast with Undo, which sends the same request again and, in the composer that

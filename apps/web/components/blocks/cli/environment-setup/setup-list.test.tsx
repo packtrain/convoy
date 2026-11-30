@@ -1,0 +1,30 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { SetupList } from "./setup-list";
+import type { EnvironmentSetup, OfferedEnvironment } from "./use-environment-setup";
+
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+afterEach(cleanup);
+
+// New file: not-set-up-group.test.tsx covers the dropdown, not the no-profiles list.
+const error = "This project is already registered on this machine as alpha-local. Keep using that profile.";
+const environment = { _id: "e1", name: "Box", mode: "isolated", isOnline: true, request: { _id: "r1", status: "failed", error, profileKey: "alpha" } } as unknown as OfferedEnvironment;
+
+test("a failed row says one short line and keeps the full error behind its alert icon", async () => {
+  const setup = { environments: [environment], discard: vi.fn(), startSetup: vi.fn() } as unknown as EnvironmentSetup;
+  render(<SetupList setup={setup} />);
+  const row = screen.getByRole("listitem");
+  expect(row.textContent).toContain("Setup failed");
+  expect(row.textContent).not.toContain(error);
+
+  const icon = screen.getByRole("button", { name: "Why setup failed on Box" });
+  await act(async () => icon.focus());
+  expect((await screen.findByRole("tooltip")).textContent).toBe(error);
+
+  // Discard still hands focus to Retry, not to the icon.
+  fireEvent.click(screen.getByRole("button", { name: "Discard setup on Box" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Retry setup on Box" }));
+});
