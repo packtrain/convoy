@@ -10,7 +10,8 @@ import { projectIdentity, profileKeySchema, type ProjectEnvironment } from "../p
 
 const displayName = (profile: Profile) => [...profile.name.trim()].slice(0, 50).join("");
 
-export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironment, credentials?: CredentialData): ServiceProfile[] {
+/** `withheld`: backend URLs whose enrollment has no accepted heartbeat; their environment-minted registrations stay stopped. */
+export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironment, credentials?: CredentialData, withheld?: (url: string) => boolean): ServiceProfile[] {
   if (credentials) assertCredentialNames(credentials,config.keys);
   const seen = new Set<string>();
   return Object.entries(config.profiles).sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, profile]) => {
@@ -24,7 +25,7 @@ export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironm
         projectIdentity(profile.url, isolation.organization_id, profile.project_id) !== isolation.identity || profile.provider_key || profile.codex_provider_key || Buffer.byteLength(JSON.stringify(profile)) > 32768) {
       throw new ServiceStartupError("Invalid service registration snapshot. Check project list and re-register mismatched profiles.");
     }
-    if (seen.has(isolation.identity)) return [];
+    if (seen.has(isolation.identity) || (isolation.environment_key_id && withheld?.(profile.url))) return [];
     if (seen.size >= 128) throw new ServiceStartupError("Service supports at most 128 project identities per environment.");
     seen.add(isolation.identity);
     const auth = credentials ? authDescriptor(credentials,isolation.identity) : undefined;

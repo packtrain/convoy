@@ -127,7 +127,7 @@ function runtimeSection(profiles: WorkerState[], shared: boolean): DetailLine[] 
 /** `mode`: the target's own record, used until the service reports one. */
 /** The Enrollment field, one per backend. Spec: docs/specs/cli-user-environments.md#deleting */
 function enrollmentFields(snapshot: ServiceResponse | undefined, enroll?: string): [string, string][] {
-  if (!snapshot || snapshot.mode !== "shared" || !enroll) return [];
+  if (!snapshot || !snapshot.mode || !enroll) return [];
   const enrollments = snapshot.enrollments ?? [];
   if (!enrollments.length) return [["Enrollment", `not enrolled. Run ${enroll} to offer it in every project.`]];
   return enrollments.map(item => {

@@ -8,11 +8,14 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { readLocalEnvironment } from "../environment/paths.js";
+import { readConfig } from "../../lib/config/toml.js";
+import type { ConfigFile } from "../../lib/config/types.js";
 import type { Enrollment } from "../environment/validators.js";
 import type { EnrollmentStatus } from "./validators.js";
 import { addProject } from "../project/workflow.js";
 import type { ProjectAddResult } from "../project/validators.js";
-import { managedMounts } from "../environment/resolution.js";
+import { environmentMode, managedMounts } from "../environment/resolution.js";
+import type { EnvironmentMode } from "../environment/validators.js";
 
 const HEARTBEAT_MS = 30_000;
 type HeartbeatResult = FunctionReturnType<typeof api.cli.environments.heartbeatByKey>;
@@ -49,15 +52,15 @@ export class EnrollmentMonitor {
 
   /** Backend URL → key for its shared registrations; null keeps them stopped (not yet accepted, deleted, or in use elsewhere). */
   keys(): Map<string, string | null> {
-    const keys = new Map<string, string | null>();
-    let unseen = false;
-    for (const enrollment of this.read()) {
-      const state = this.states.get(enrollment.apiKey);
-      if (!state) unseen = true;
-      keys.set(normalizeConvexUrl(enrollment.url), state?.state === "online" ? enrollment.apiKey : null);
-    }
-    if (unseen) void this.beat();
-    return keys;
+    const enrollments = this.refresh();
+    return new Map(enrollments.map(item => [normalizeConvexUrl(item.url), this.states.get(item.apiKey)?.state === "online" ? item.apiKey : null]));
+  }
+
+  /** Heartbeats now when an enrollment is new, instead of at the next 30 s round. */
+  private refresh(): Enrollment[] {
+    const enrollments = this.read();
+    if (enrollments.some(item => !this.states.has(item.apiKey))) void this.beat();
+    return enrollments;
   }
 
   /** Deleted or in use elsewhere: this backend's running workers stop now. Awaiting a first heartbeat only withholds new ones. */
@@ -139,18 +142,32 @@ export function setupRoot(mounts = managedMounts(), home = homedir()): string {
   return mounts ? "/workspace" : home;
 }
 
-/** First use from the web: the shared `project add` path, with the request's folder and profile key, cloning when asked. */
+/**
+ * First use from the web: `project add` in the environment's mode, with the request's folder and profile key, cloning
+ * when asked. Isolated, the key names a new folder under the launcher's workspace root and the worker key is minted.
+ */
 export async function runSetupRequest(url: string, apiKey: string, request: PendingSetup,
-  { add = addProject, report = reportFailure, root = setupRoot() }: { add?: typeof addProject; report?: SetupReport; root?: string } = {}): Promise<boolean> {
+  { add = addProject, report = reportFailure, root = setupRoot(), mode = environmentMode(), profiles = () => readConfig().profiles }:
+  { add?: typeof addProject; report?: SetupReport; root?: string; mode?: EnvironmentMode; profiles?: () => ConfigFile["profiles"] } = {}): Promise<boolean> {
   let failure: unknown;
+  // Isolated: a project already registered here under another key pins its folder, which the popup can't change.
+  const handAdded = mode === "isolated" ? Object.entries(profiles()).find(([key, profile]) => key !== request.profileKey &&
+    profile.project_isolation && profile.project_id === request.projectId && normalizeConvexUrl(profile.url) === normalizeConvexUrl(url))?.[0] : undefined;
   // A newer backend may ask for a source this CLI predates; never set up an empty folder instead.
   if (request.source !== "empty" && !(request.source === "clone" && request.cloneUrl)) {
     failure = new Error(`This CLI can't set up from "${String(request.source)}". Update the CLI on the environment, then retry.`);
+  } else if (handAdded) {
+    // `project remove` keeps the launcher's workspace, so removing it would not make a retry work.
+    failure = new Error(`This project is already registered on this machine as ${handAdded}. Keep using that profile; setting it up again from the web isn't supported yet, so discard this setup.`);
+  } else if (mode === "shared" && !request.folder) {
+    // The backend reads the mode from the environment row, the CLI from this machine.
+    failure = new Error("This setup has no folder, but this environment is shared. Delete the environment in Convoy and enroll it again.");
   } else {
-    const folder = request.folder.startsWith("~/") ? join(root, request.folder.slice(2)) : request.folder;
+    const requested = mode === "isolated" ? request.profileKey : request.folder ?? "";
+    const folder = mode === "shared" && requested.startsWith("~/") ? join(root, requested.slice(2)) : requested;
     const result: ProjectAddResult = { ok: false, registered: false, applied: false, retrySafe: true, phase: "validation" };
     try {
-      await add(folder, { url, apiKey, project: request.projectId, profileKey: request.profileKey, nonInteractive: true, mode: "shared",
+      await add(folder, { url, apiKey, project: request.projectId, profileKey: request.profileKey, nonInteractive: true, mode,
         ...(request.source === "clone" && { clone: request.cloneUrl }) }, result);
       return true;
     } catch (error) { failure = error; }

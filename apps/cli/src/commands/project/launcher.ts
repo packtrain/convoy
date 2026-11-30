@@ -116,8 +116,9 @@ export function inspectProjectEnvironment() {
   return projectEnvironmentSchema.parse(projectRequest({ action: "list" }));
 }
 
-export function prepareProject(request: Record<string, unknown>) {
-  return projectRegistrationSchema.parse(projectRequest({ ...request, action: "add" }));
+/** Off the calling thread, so a service clone keeps its heartbeats; the launcher bounds preparation at 300 s. */
+export async function prepareProject(request: Record<string, unknown>) {
+  return projectRegistrationSchema.parse(await launcherRequestAsync({ ...request, action: "add" }, 330_000, "Linux project launcher unavailable. Follow the project-isolation setup instructions."));
 }
 
 /** Shared invocation; callers choose output routing and own the control pipe. */

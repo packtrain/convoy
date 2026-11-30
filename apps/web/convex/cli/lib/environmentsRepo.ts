@@ -1,6 +1,7 @@
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { EnvironmentMode } from "../../lib/contracts/validators";
+import { getApiKeyById } from "../../apiKeys/lib/apiKeysRepo";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -22,6 +23,12 @@ export async function findEnvironmentByApiKeyId(ctx: Ctx, apiKeyId: Id<"apiKeys"
     .withIndex("by_apiKeyId", (q) => q.eq("apiKeyId", apiKeyId))
     .unique();
   return environment && !environment.isDeleted ? environment : null;
+}
+
+/** The environment whose key minted this project-worker key; null for a manual key's worker. */
+export async function findEnvironmentOfWorkerKey(ctx: Ctx, apiKeyId: Id<"apiKeys">): Promise<Doc<"environments"> | null> {
+  const key = await getApiKeyById(ctx, apiKeyId);
+  return key?.kind === "project-worker" && key.sourceKeyId ? findEnvironmentByApiKeyId(ctx, key.sourceKeyId) : null;
 }
 
 export async function listActiveEnvironmentsByUser(ctx: Ctx, userId: Id<"users">): Promise<Doc<"environments">[]> {

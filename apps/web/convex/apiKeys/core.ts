@@ -335,21 +335,27 @@ export const validateByKey = internalQuery({
   },
 });
 
-/** Issue a worker credential without exposing the broad setup key to a project. */
+/** An environment's worker runs threads, as Set up allows; a manual key's worker needs PROJECT_UPDATE. */
+const workerPermission = (source: Doc<"apiKeys">) =>
+  source.kind === "environment" ? ProjectPermission.CLI_THREAD : ProjectPermission.PROJECT_UPDATE;
+
+/** Issue a worker credential without exposing the broad setup key to a project. An environment key's worker never expires. */
 export const createProjectKey = mutation({
   args: { apiKey: v.string(), projectId: v.id("projects") },
-  returns: v.object({ id: v.id("apiKeys"), key: v.string() }),
+  returns: v.object({ id: v.id("apiKeys"), key: v.string(), environmentKeyId: v.optional(v.id("apiKeys")) }),
   handler: async (ctx, args) => {
     const { key: source, principal } = await requireWorkerSetupKey(ctx, args.apiKey);
-    const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.PROJECT_UPDATE);
+    const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, workerPermission(source));
+    const environment = source.kind === "environment";
 
-    return mintApiKey(ctx, source.userId, {
+    const issued = await mintApiKey(ctx, source.userId, {
       name: `Convoy worker ${project.alias}`,
       kind: "project-worker",
       sourceKeyId: source._id,
-      expiresAt: Math.min(source.expiresAt ?? Infinity, Date.now() + MAX_EXPIRY_MS),
+      expiresAt: environment ? undefined : Math.min(source.expiresAt ?? Infinity, Date.now() + MAX_EXPIRY_MS),
       scope: { kind: "organization", organizationId: project.organizationId, projectIds: [project._id] },
     });
+    return { ...issued, environmentKeyId: environment ? source._id : undefined };
   },
 });
 
@@ -360,7 +366,7 @@ export const canReuseProjectKey = query({
   returns: v.boolean(),
   handler: async (ctx, args) => {
     const { key: source, principal } = await getAuthenticatedApiKey(ctx, args.apiKey);
-    await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.PROJECT_UPDATE);
+    await requireAuthorizedProject(ctx, principal, args.projectId, workerPermission(source));
     if (!isWorkerSourceKey(source)) return false;
     const worker = await findApiKeyByHash(ctx, args.keyHash);
     return Boolean(worker && worker.kind === "project-worker" && worker.sourceKeyId === source._id &&

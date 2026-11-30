@@ -2,8 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { unenrollLocal, type RemoveSend } from "./enroll.js";
+import { enrollManaged, unenrollLocal, type RemoveSend } from "./enroll.js";
 import { readLocalEnvironment, updateEnrollment } from "./paths.js";
+
+const docker = vi.hoisted(() => vi.fn(async () => "[]"));
+vi.mock("./docker.js", () => ({ docker }));
 
 const homes: string[] = [];
 afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
@@ -35,4 +38,11 @@ it("unenroll after a web Delete still drops the enrollment; a failed call keeps 
   await unenrollLocal({}, home, async () => ({ status: "ok" }));
   expect(urls(home)).toEqual([]);
   await expect(unenrollLocal({}, home, async () => ({ status: "ok" }))).rejects.toThrow("not enrolled");
+});
+
+// A container whose CLI predates isolated enrollment would save the key but never heartbeat (CR round 1 #5).
+it("refuses an isolated container whose CLI is older than 0.196.0, before the browser step", async () => {
+  const environment = { schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version: "0.195.0", mode: "isolated" as const };
+  await expect(enrollManaged(environment, { url: URL_A })).rejects.toThrow("needs CLI 0.196.0 or newer. Update it with convoy environment update --env dev --interrupt.");
+  expect(docker).not.toHaveBeenCalled();
 });

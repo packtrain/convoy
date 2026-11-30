@@ -46,6 +46,54 @@ describe("cli/setupRequests", () => {
       .rejects.toThrow(errors.SETUP_ALREADY_DONE);
   });
 
+  // The shared flow above can't take this: the folder, the worker key and its source all differ.
+  test("isolated: Set up carries only the key; the worker key the environment key mints registers the profile and deletes the request", async () => {
+    const ctx = createTestContext();
+    const setup = await ctx.setupProject({ project: { alias: "OS" } });
+    const { user, project, asUser, t } = setup;
+    const { apiKey, environmentId } = await enroll(setup, "isolated");
+
+    expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments).toEqual([
+      expect.objectContaining({ _id: environmentId, mode: "isolated", request: null }),
+    ]);
+    expect(await asUser.query(api.cli.setupRequests.defaults, { environmentId, projectId: project._id })).toEqual({ profileKey: "os" });
+    // A folder sent anyway is dropped: the service uses the key under its workspace root.
+    const requestId = await asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os", folder: "/srv/os" });
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([{ _id: requestId, projectId: project._id, profileKey: "os", source: "empty" }]);
+    // A failed launcher clone pins its folder and URL, so Retry could never change them (CR round 1 #1).
+    await t.mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error: "boom" });
+    await expect(asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os", cloneUrl: "https://github.com/acme/os.git" }))
+      .rejects.toThrow(errors.SETUP_ISOLATED_CLONE_UNSUPPORTED);
+    await asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os" });
+
+    const worker = await t.mutation(api.apiKeys.core.createProjectKey, { apiKey, projectId: project._id });
+    const workerKeyId = (await t.query(internal.apiKeys.core.validateByKey, { apiKey: worker.key }))!.apiKeyId;
+    await t.mutation(internal.cli.sessions.register, { instanceId: "w1", userId: user._id, apiKeyId: workerKeyId, projectId: project._id, profileKey: "os", paths: [{ path: "/srv/convoy-projects/os" }] });
+
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([]);
+    expect(await asUser.query(api.cli.profiles.listByProject, { projectId: project._id })).toEqual([
+      expect.objectContaining({ profileKey: "os", environmentId, environment: { name: "devbox", mode: "isolated" } }),
+    ]);
+    // A taken key is also a taken folder: the next project's default moves on.
+    const org = await ctx.organization(user._id, { slug: "acme" });
+    const second = await ctx.project(org._id, user._id, { alias: "OS" });
+    expect(await asUser.query(api.cli.setupRequests.defaults, { environmentId, projectId: second._id })).toEqual({ profileKey: "acme-os" });
+  });
+
+  test("a worker key minted from a manual key never joins an environment", async () => {
+    const ctx = createTestContext();
+    const setup = await ctx.setupProject();
+    const { user, project, asUser, t } = setup;
+    await enroll(setup, "isolated");
+    const manual = await asUser.mutation(api.apiKeys.core.create, { name: "setup" });
+    const worker = await t.mutation(api.apiKeys.core.createProjectKey, { apiKey: manual.key, projectId: project._id });
+    await t.mutation(internal.cli.sessions.register, { instanceId: "w1", userId: user._id, apiKeyId: worker.id, projectId: project._id, profileKey: "os", paths: [{ path: "/srv/convoy-projects/os" }] });
+
+    const [profile] = await asUser.query(api.cli.profiles.listByProject, { projectId: project._id });
+    expect(profile).toMatchObject({ profileKey: "os" });
+    expect(profile.environmentId).toBeUndefined();
+  });
+
   test("a failed setup shows its error; Retry sets it pending again with the new values, Dismiss removes it", async () => {
     const ctx = createTestContext();
     const setup = await ctx.setupProject();
@@ -92,12 +140,11 @@ describe("cli/setupRequests", () => {
     expect(await asUser.query(api.cli.setupRequests.defaults, { environmentId, projectId: second._id })).toEqual({ profileKey: "acme-os", folder: "~/convoy/acme-os" });
   });
 
-  test("offered only to the owner, only with CLI_THREAD, only shared; invalid input is rejected", async () => {
+  test("offered only to the owner, only with CLI_THREAD; invalid input is rejected", async () => {
     const ctx = createTestContext();
     const setup = await ctx.setupProject();
     const { project, asUser, t } = setup;
     const { environmentId } = await enroll(setup);
-    const isolated = await enroll(setup, "isolated");
     const other = await ctx.setupUser();
     const viewer = await ctx.setupUser();
     await t.run(async (db) => { await buildProjectMember(db.db, project._id, viewer.user._id, ProjectRole.VIEWER); });
@@ -106,8 +153,8 @@ describe("cli/setupRequests", () => {
     expect((await other.asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments).toEqual([]);
     await expect(other.asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os", folder: "/srv/os" }))
       .rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
-    await expect(asUser.mutation(api.cli.setupRequests.create, { environmentId: isolated.environmentId, projectId: project._id, profileKey: "os", folder: "/srv/os" }))
-      .rejects.toThrow(errors.SETUP_ISOLATED_UNSUPPORTED);
+    await expect(asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "os" }))
+      .rejects.toThrow(errors.SETUP_FOLDER_INVALID);
     await expect(asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: project._id, profileKey: "OS", folder: "/srv/os" }))
       .rejects.toThrow(errors.SETUP_PROFILE_KEY_INVALID);
     for (const folder of ["relative/os", "/srv/../etc", ""]) {

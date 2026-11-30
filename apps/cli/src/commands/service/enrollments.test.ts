@@ -138,6 +138,28 @@ it("a setup runs the shared project add with the request's values, ~ expanded to
   const clone = { ...pending("r2"), source: "clone", cloneUrl: "https://github.com/acme/os.git" } as unknown as PendingSetup;
   expect(await runSetupRequest(URL_A, "key-a", clone, { add, report: vi.fn(), root: "/home/me" })).toBe(true);
   expect(add).toHaveBeenLastCalledWith("/home/me/convoy/os", expect.objectContaining({ clone: "https://github.com/acme/os.git", mode: "shared" }), expect.anything());
+
+  // Isolated (OS-2668): no folder; the key names it under the launcher's workspace root, never reused.
+  const isolated = { _id: "r3", projectId: "p1", profileKey: "os", source: "empty" } as unknown as PendingSetup;
+  expect(await runSetupRequest(URL_A, "key-a", isolated, { add, report: vi.fn(), mode: "isolated", profiles: () => ({}) })).toBe(true);
+  expect(add).toHaveBeenLastCalledWith("os", expect.objectContaining({ apiKey: "key-a", profileKey: "os", mode: "isolated" }), expect.anything());
+  expect(add.mock.lastCall).not.toHaveProperty("1.reuse");
+});
+
+it("an isolated setup of a project registered here by hand fails with what to do, before project add (CR round 1 #4, round 2 #1)", async () => {
+  const add = vi.fn(async () => {});
+  const report = vi.fn(async () => {});
+  const isolated = { _id: "r3", projectId: "p1", profileKey: "os", source: "empty" } as unknown as PendingSetup;
+  const handAdded = { mine: { name: "OS", url: URL_A, api_key: "worker", project_id: "p1", paths: ["/srv/projects/mine"], project_isolation: { identity: "a".repeat(64), organization_id: "o" } } };
+  expect(await runSetupRequest(URL_A, "key-a", isolated, { add, report, mode: "isolated", profiles: () => handAdded })).toBe(false);
+  expect(add).not.toHaveBeenCalled();
+  expect(report).toHaveBeenCalledWith(URL_A, "key-a", "r3", "This project is already registered on this machine as mine. Keep using that profile; setting it up again from the web isn't supported yet, so discard this setup.");
+  // The same key is a restarted service finishing its own setup: project add reuses it.
+  expect(await runSetupRequest(URL_A, "key-a", { ...isolated, profileKey: "mine" } as PendingSetup, { add, report, mode: "isolated", profiles: () => handAdded })).toBe(true);
+
+  // A folder-less request on a shared machine names the mode mismatch (CR round 1 #9).
+  expect(await runSetupRequest(URL_A, "key-a", isolated, { add, report, mode: "shared", profiles: () => ({}) })).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r3", expect.stringContaining("this environment is shared"));
 });
 
 function fakeSubscriptions() {

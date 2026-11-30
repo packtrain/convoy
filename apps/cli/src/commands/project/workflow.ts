@@ -19,7 +19,7 @@ import { mutateConfig, readConfig } from "../../lib/config/toml.js";
 import { normalizeConvexUrl, resolveConvexSiteUrl } from "../../lib/url.js";
 import { resolveSetupProject, validateProjectSelection, type ProjectSelectionOptions } from "../setup/resolution.js";
 import { promptApiKey, promptProfileKey, promptUrl } from "../setup/prompts.js";
-import { checkLauncher, inspectProjectEnvironment, isProjectEnvironment, prepareProject, projectRequest, projectShell } from "./launcher.js";
+import { checkLauncher, inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnvironment, prepareProject, projectRequest, projectShell } from "./launcher.js";
 import { ProjectAddError, assertChildPath, assertManagedPath, assertNoTraversal, assertDeploymentUrl, validateProfileKey, projectIdentity, registrationIdentity, requireProjectScope, requireVisibleProject, loginRuntimeLabels, type LoginRuntime, type ProjectAccounts, type ProjectEnvironment, type ProjectAddResult, type ProjectCheck } from "./validators.js";
 import { projectChecks, repoLines, sharedProjectChecks, type BackendProbe } from "./formatters.js";
 import { discoverRepositories, type DiscoveredRepo } from "../../lib/git/index.js";
@@ -51,7 +51,8 @@ export async function addProject(directory: string, options: ProjectAddOptions, 
   const shared = await chooseEnvironmentMode(options.mode, interactive) === "shared";
   if (shared) requireSharedConfig(readConfig());
   if (shared) assertNoTraversal(directory); else assertChildPath(directory);
-  const environment = shared ? undefined : inspectProjectEnvironment();
+  // Async: the service runs this beside its heartbeats, and a busy registry waits up to 10 s.
+  const environment = shared ? undefined : await inspectProjectEnvironmentAsync();
   validateProjectSelection(options, interactive);
   if (!interactive && (!options.url || !options.apiKey || (!options.project && !options.create) || !options.profileKey)) {
     throw new Error("Non-interactive add requires --url, --api-key, --project (or --create with creation inputs) and --profile-key.");
@@ -104,7 +105,7 @@ export async function addProject(directory: string, options: ProjectAddOptions, 
       const ready = environment.registrations.find((entry) => entry.identity === identity && entry.path === target && entry.status !== "pending" && entry.status !== "removed");
       if (ready && options.clone && ready.clone !== options.clone) throw new ProjectAddError("clone-mismatch", "Project already exists with a different clone source.");
       if (!ready) {
-        const prepared = prepareProject({ identity, path: target, reuse: options.reuse ?? false, clone: options.clone });
+        const prepared = await prepareProject({ identity, path: target, reuse: options.reuse ?? false, clone: options.clone });
         if (prepared.path !== target) throw new Error("Launcher returned a different workspace path.");
       }
     }
@@ -115,35 +116,39 @@ export async function addProject(directory: string, options: ProjectAddOptions, 
     if (broadScope) {
       const candidates = Object.values(readConfig().profiles).filter(saved =>
         saved.project_isolation?.identity === identity && saved.url === url && saved.project_id === project._id);
-      let reusableKey: string | undefined;
+      let reusable: (typeof candidates)[number] | undefined;
       for (const saved of candidates) {
-        const reusable = await client.query(api.apiKeys.core.canReuseProjectKey, {
+        if (await client.query(api.apiKeys.core.canReuseProjectKey, {
           projectId: project._id, keyHash: createHash("sha256").update(saved.api_key).digest("hex"),
-        });
-        if (reusable) { reusableKey = saved.api_key; break; }
+        })) { reusable = saved; break; }
       }
-      if (reusableKey) {
-        workerKey = reusableKey;
+      // Slice 2 (OS-2669) tells a worker key the environment minted from a manual one by this id.
+      let environmentKeyId: string | undefined;
+      if (reusable) {
+        workerKey = reusable.api_key;
+        environmentKeyId = reusable.project_isolation?.environment_key_id;
       } else {
         if (result) result.retrySafe = false;
         const issued = await client.mutation(api.apiKeys.core.createProjectKey, { projectId: project._id });
         workerKey = issued.key;
+        environmentKeyId = issued.environmentKeyId;
         log(`Issued project worker key ${issued.id}. Manage it in Convoy API Keys; it is retained if registration fails.`);
       }
       const workerClient = createConvexClient({ url, apiKey: workerKey, quiet: Boolean(result) });
       try { requireProjectScope(await workerClient.query(api.apiKeys.core.currentScope, {}), project.organizationId, project._id); }
       finally { await workerClient.close(); }
+      if (environmentKeyId && profile.project_isolation) profile.project_isolation.environment_key_id = environmentKeyId;
     }
     profile.api_key = workerKey;
-    const save = () => saveProjectRegistration(registration, environment ? undefined : "shared");
+    const save = async () => saveProjectRegistration(registration, environment ? await inspectProjectEnvironmentAsync() : "shared");
     if (result) {
-      save();
+      await save();
       result.registered = true; result.retrySafe = true; result.phase = "registration";
     }
     const response = await serviceRequest(servicePaths(undefined, false).socket, { op: "project.add", registration })
-      .catch((error) => {
+      .catch(async (error) => {
         if (!(error instanceof ServiceUnavailableError)) throw error;
-        save();
+        await save();
         return undefined;
       });
     if (result) result.applied = Boolean(response?.applied);

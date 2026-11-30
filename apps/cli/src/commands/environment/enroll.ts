@@ -11,6 +11,7 @@ import { serviceRequest } from "../service/client.js";
 import { servicePaths } from "../service/paths.js";
 import { startService } from "../service/command.js";
 import { docker } from "./docker.js";
+import { compareVersions } from "../../agent/sdk/versioning/provider-version.js";
 import { readLocalEnvironment, updateEnrollment } from "./paths.js";
 import { environmentMode } from "./resolution.js";
 import { containerName, enrollmentSchema, type Enrollment, type Environment, type EnvironmentMode } from "./validators.js";
@@ -27,7 +28,6 @@ export function enrollmentSummaries(home = homedir()): EnrollmentSummary {
 }
 
 async function approve(url: string | undefined, request: { mode: EnvironmentMode; current: (url: string) => string | undefined; hostname?: string }) {
-  if (request.mode === "isolated") throw new Error("Isolated environments cannot enroll yet. Enroll a shared environment.");
   let resolved = normalizeConvexUrl(url || await promptUrl());
   for (;;) {
     try {
@@ -95,8 +95,14 @@ async function stopIdleService(home: string) {
   }
 }
 
+/** The first CLI whose isolated service heartbeats and runs set-up requests. */
+const ISOLATED_ENROLL_VERSION = "0.196.0";
+
 /** Enrolls a managed container from the host: the host shows the code, the key goes in over stdin. */
 export async function enrollManaged(environment: Environment, options: { url?: string }) {
+  if ((environment.mode ?? "isolated") === "isolated" && compareVersions(environment.version, ISOLATED_ENROLL_VERSION) < 0) {
+    throw new Error(`Environment ${environment.name} runs CLI ${environment.version}; an isolated environment needs CLI ${ISOLATED_ENROLL_VERSION} or newer. Update it with convoy environment update --env ${environment.name} --interrupt.`);
+  }
   const container = containerName(environment);
   const current = await managedEnrollments(environment);
   const enrollment = await approve(options.url, {

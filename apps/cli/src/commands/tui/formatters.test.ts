@@ -57,7 +57,7 @@ it("names a service that reports no runtime details (OS-2502)", () => {
   expect(lines).not.toContain("not reported yet");
 });
 
-it("shows whether a shared environment is enrolled and the enroll command when it is not or was deleted (OS-2297)", () => {
+it("shows whether an environment is enrolled and the enroll command when it is not or was deleted (OS-2297)", () => {
   const state = (enrollments?: NonNullable<BrowseState["observations"][number]["snapshot"]>["enrollments"]): BrowseState => ({
     scope: { connection: 0, details: true }, rows: [], loading: false, stale: false, pageNumber: 1,
     observations: [{ health: "connected", profiles: [], snapshot: { v: 1, id: "s", ok: true, pid: 1, mode: "shared", enrollments } }] });
@@ -68,6 +68,9 @@ it("shows whether a shared environment is enrolled and the enroll command when i
   expect(details(state([{ url, environmentId, state: "deleted" }]))).toContain("e1 (a.convex.cloud) · deleted in Convoy, projects stopped. Run convoy environment enroll --env dev to enroll again.");
   expect(details(state([{ url, environmentId, name: "Box", state: "conflict", hostname: "clone" }]))).toContain("connected from clone. Stop the service there, or run convoy environment enroll --env dev to take over.");
   expect(text(detailLines(state(), "/socket", "1", "shared"))).not.toContain("Enrollment");
+  // Isolated environments enroll too (OS-2668).
+  const isolated: BrowseState = { ...state(), observations: [{ health: "connected", profiles: [], snapshot: { v: 1, id: "s", ok: true, pid: 1, mode: "isolated", enrollments: [{ url, environmentId, name: "Box", state: "online" }] } }] };
+  expect(text(detailLines(isolated, "/socket", "1", "isolated", "convoy environment enroll"))).toContain("Enrollment     Box (a.convex.cloud) · online");
 });
 
 it("removes terminal controls while preserving Unicode", () => {

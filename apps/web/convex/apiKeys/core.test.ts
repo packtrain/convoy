@@ -1247,6 +1247,39 @@ describe("worker credentials", () => {
     expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: issued.key })).not.toBeNull();
   });
 
+  // Spec: docs/specs/cli-user-environments.md#first-use-in-a-project
+  test("an environment key mints a worker with no expiry where its owner has CLI_THREAD; a manual key still needs PROJECT_UPDATE", async () => {
+    const ctx = createTestContext();
+    const owner = await ctx.setupProject();
+    const { t, project } = owner;
+    const member = await ctx.setupUser();
+    const viewer = await ctx.setupUser();
+    await ctx.orgMember(owner.org._id, member.user._id, "member");
+    await ctx.orgMember(owner.org._id, viewer.user._id, "member");
+    await ctx.projectMember(project._id, member.user._id, "member");
+    await ctx.projectMember(project._id, viewer.user._id, "viewer");
+    const environmentKey = (userId: typeof member.user._id) =>
+      t.run((c) => mintApiKey(c, userId, { name: "Environment (devbox)", expiresAt: undefined, scope: undefined, kind: "environment" }));
+    const source = await environmentKey(member.user._id);
+
+    const issued = await t.mutation(api.apiKeys.core.createProjectKey, { apiKey: source.key, projectId: project._id });
+    expect(issued.environmentKeyId).toBe(source.id);
+    expect(await t.run(async (c) => (await c.db.get("apiKeys", issued.id))?.expiresAt ?? "never")).toBe("never");
+    expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: issued.key })).not.toBeNull();
+    expect((await listKeys(member.asUser)).find((k) => k._id === issued.id)).toMatchObject({ workerStatus: "active" });
+    const reuse = { apiKey: source.key, projectId: project._id, keyHash: await hashApiKey(issued.key) };
+    expect(await t.query(api.apiKeys.core.canReuseProjectKey, reuse)).toBe(true);
+
+    const manual = await member.asUser.mutation(api.apiKeys.core.create, { name: "setup" });
+    await expect(t.mutation(api.apiKeys.core.createProjectKey, { apiKey: manual.key, projectId: project._id })).rejects.toThrow();
+    await expect(t.query(api.apiKeys.core.canReuseProjectKey, { ...reuse, apiKey: manual.key })).rejects.toThrow();
+    const ownerManual = await owner.asUser.mutation(api.apiKeys.core.create, { name: "setup" });
+    expect((await t.mutation(api.apiKeys.core.createProjectKey, { apiKey: ownerManual.key, projectId: project._id })).environmentKeyId).toBeUndefined();
+
+    const viewerKey = await environmentKey(viewer.user._id);
+    await expect(t.mutation(api.apiKeys.core.createProjectKey, { apiKey: viewerKey.key, projectId: project._id })).rejects.toThrow();
+  });
+
   test("worker-key issuance rejects wrong-org, missing membership, expired and invalid source keys", async () => {
     const ctx = createTestContext();
     const { user, org, project, asUser, t } = await ctx.setupProject();
