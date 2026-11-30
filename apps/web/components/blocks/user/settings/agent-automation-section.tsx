@@ -6,7 +6,10 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { MAX_USAGE_LIMIT_CONTINUATIONS, USAGE_LIMIT_CONTINUATION_CONTENT } from "@/convex/cli/lib/constants";
 import { showConvexErrorToast } from "@/lib/errors";
+import { useUserPreferences } from "@/lib/preferences/use-user-preferences";
 
 const CHOICE_LABELS = {
   ask: "Ask each time",
@@ -17,9 +20,8 @@ type Choice = "agentAutoStart" | "guideAutoStart";
 type Preferences = Record<Choice, boolean>;
 
 /**
- * Per-project "next time" decisions: assignment automation (OS-1131) and
- * Generate guide (OS-2414). Personal — the threads run as the member on their
- * machine — and a dropdown per project, so the default reads as a decision too.
+ * Personal agent choices: per project, assignment automation (OS-1131) and Generate guide
+ * (OS-2414) as dropdowns so the default reads as a decision; then the usage-limit continuation.
  */
 export function AgentAutomationSection() {
   const projects = useQuery(api.projects.core.listAccessible, {});
@@ -103,6 +105,31 @@ export function AgentAutomationSection() {
           })}
         </div>
       )}
+
+      <UsageLimitContinuationField />
+    </div>
+  );
+}
+
+/** Per-user opt-in to the usage-limit continuation (docs/specs/scheduled-thread-messages.md#usage-limit-continuation). */
+function UsageLimitContinuationField() {
+  const { continueAfterUsageLimit, isLoading, setContinueAfterUsageLimit } = useUserPreferences();
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-lg border border-border px-4 py-3">
+      <div className="space-y-1">
+        <h3 className="text-sm font-medium">Continue after a usage limit</h3>
+        <p className="text-sm text-muted-foreground">
+          When a run stops at your plan&apos;s usage limit, send &quot;{USAGE_LIMIT_CONTINUATION_CONTENT}&quot; to the thread
+          after the limit resets, unless you resumed the thread first. At most {MAX_USAGE_LIMIT_CONTINUATIONS} times per
+          thread a day.
+        </p>
+      </div>
+      <Switch
+        aria-label="Continue after a usage limit"
+        checked={continueAfterUsageLimit}
+        disabled={isLoading}
+        onCheckedChange={(checked) => void setContinueAfterUsageLimit(checked)}
+      />
     </div>
   );
 }

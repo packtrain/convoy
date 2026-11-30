@@ -1147,6 +1147,7 @@ describe("message-handler", () => {
         throw new RunnerExecutionError("runner boom", {
           continuationId: "session-failed",
           turnId: "turn-9",
+          failure: { reason: "usageLimit", resetsAt: 1_800_000_000_000 },
         });
       }
     );
@@ -1161,9 +1162,41 @@ describe("message-handler", () => {
           messageId: "msg_assistant_1",
           errorMessage: "runner boom",
           cliContext: { continuationId: "session-failed", turnId: "turn-9" },
+          failure: { reason: "usageLimit", resetsAt: 1_800_000_000_000 },
         })
       );
     });
+  });
+
+  // Closest is the multi-repo `complete` fallback below; this is the same guard on `fail` (OS-2662).
+  it("fails without the usage-limit reason when an older backend rejects it", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
+      // eslint-disable-next-line no-constant-condition
+      if (false) yield { type: "assistant", data: "unreachable" };
+      throw new RunnerExecutionError("limit", { failure: { reason: "usageLimit" } });
+    });
+    const fallback = mockMutation.getMockImplementation() as (fn: unknown, args: unknown) => Promise<unknown>;
+    mockMutation.mockImplementation(async (fn, args) => {
+      if (getFunctionName(fn) === "cli/messages:fail" && args.failure) {
+        throw new Error("[CONVEX M(cli/messages:fail)] Server Error\nArgumentValidationError: Object contains extra field `failure` that is not in the validator.");
+      }
+      return fallback(fn, args);
+    });
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+
+    const fails = () => mockMutation.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/messages:fail");
+    try {
+      await vi.waitFor(() => expect(fails()).toHaveLength(2));
+      expect(fails()[1][1]).toMatchObject({ errorMessage: "limit" });
+      expect(fails()[1][1].failure).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("can't schedule a continuation"));
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("reports each repo's branch and PR in a multi-repo folder (OS-2523)", async () => {

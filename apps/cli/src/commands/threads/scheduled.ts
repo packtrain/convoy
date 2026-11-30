@@ -1,10 +1,13 @@
 import chalk from "chalk";
 import { Command } from "commander";
+import type { FunctionReturnType } from "convex/server";
 import { addGlobalOptions } from "../../cli.js";
 import { api } from "../../convex/_generated/api.js";
 import { parseId } from "../../lib/id.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
+
+type ScheduledRow = FunctionReturnType<typeof api.cli.scheduledMessages.listPending>[number];
 
 export const listScheduledMessagesCommand = addGlobalOptions(
   addOutputOptions(
@@ -16,7 +19,7 @@ export const listScheduledMessagesCommand = addGlobalOptions(
   await runOneShotCommand(cmd, async ({ client }) => {
     const parsedThreadId = parseId<"cliThreads">(threadId, "threadId");
     const rows = await client.query(api.cli.scheduledMessages.listPending, { threadId: parsedThreadId });
-    const value = rows.map((row) => ({ ...row, sendAt: new Date(row.sendAt).toISOString() }));
+    const value = rows.map((row: ScheduledRow) => ({ ...row, sendAt: new Date(row.sendAt).toISOString() }));
     printOutput(resolveOutputMode(options), value, () => {
       if (rows.length === 0) {
         console.log(chalk.dim("No scheduled messages"));

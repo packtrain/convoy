@@ -11,8 +11,8 @@ export interface ThreadExportEnvelope {
   createdAt: number;
   status?: string;
   errorMessage?: string;
-  /** Another thread's agent (OS-1631) or a Pull request watch posted this message. */
-  sentBy?: { kind: "thread"; threadId: string } | { kind: "pullRequestWatch" };
+  /** Another thread's agent (OS-1631), a Pull request watch, or a usage-limit continuation posted this message. */
+  sentBy?: { kind: "thread"; threadId: string } | { kind: "pullRequestWatch" } | { kind: "usageLimit" };
   attachments?: Array<{ fileName: string; fileSize: number }>;
 }
 
@@ -45,10 +45,8 @@ function authorLabel(
     return cliLabel ?? AGENT_FALLBACK_LABEL;
   }
 
-  if (envelope.sentBy?.kind === "pullRequestWatch") {
-    return "GitHub";
-  }
-  return envelope.sentBy ? "Another agent" : "You";
+  const labels = { thread: "Another agent", pullRequestWatch: "GitHub", usageLimit: "Convoy" } satisfies Record<NonNullable<ThreadExportEnvelope["sentBy"]>["kind"], string>;
+  return envelope.sentBy ? labels[envelope.sentBy.kind] : "You";
 }
 
 function messageText(

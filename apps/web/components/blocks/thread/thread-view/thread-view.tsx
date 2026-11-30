@@ -41,6 +41,7 @@ import { hasParkedExitPlanMode } from "@/lib/threads/plan-decision";
 import { isParkedAskUserQuestion } from "@/lib/ai-tools/ask-user-question";
 import { CLI_TYPE_MAP } from "@/lib/threads/types";
 import { InteractionRequestCards } from "@/components/blocks/thread/interaction-request-cards";
+import { automatedSenderKind } from "@/components/blocks/thread/message-sent-by-badge";
 import { WorkflowWaitCard } from "@/components/blocks/workflows/workflow-wait-card";
 import type { ConversationHandle } from "@/components/ai-elements/conversation";
 import { toPlanProgress } from "@/lib/threads/plan-progress";
@@ -679,7 +680,7 @@ export function ThreadView({
         attachmentFileNames: message.attachments?.map(
           (attachment) => attachment.fileName
         ),
-        fromGithub: message.sentBy?.kind === "pullRequestWatch",
+        automatedSender: automatedSenderKind(message.sentBy),
       }));
   }, [envelopes, isCliOffline, isQueueHeld, isThreadStreaming, userTextById]);
 

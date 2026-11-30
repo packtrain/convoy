@@ -868,7 +868,7 @@ function claudeResultOutcome(record: Record<string, unknown>): {
     (error) => error.includes("[ede_diagnostic]") && error.includes("stop_reason=tool_use")
   )) return { status: "interrupted" };
   const terminalErrors: Record<string, string> = {
-    blocking_limit: "Claude stopped: a usage limit blocked the request.",
+    blocking_limit: "Claude stopped: the conversation reached the context window limit.",
     rapid_refill_breaker: "Claude stopped: the context refilled too quickly after compaction.",
     prompt_too_long: "Claude stopped: the prompt exceeds the model's context window.",
     image_error: "Claude stopped: an image could not be processed.",

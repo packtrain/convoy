@@ -133,17 +133,22 @@ export interface RunnerExecutionResult {
   scriptResult?: ScriptResult;
 }
 
+/** Why a run failed, when the runtime can tell; `fail` takes it as `failure` (OS-2662). `resetsAt` is Unix ms. */
+export type RunFailure = { reason: "usageLimit"; resetsAt?: number };
+
 export class RunnerExecutionError extends Error {
   continuationId?: string;
   turnId?: string;
   readonly launchFailed: boolean;
+  readonly failure?: RunFailure;
 
-  constructor(message: string, options?: { continuationId?: string; turnId?: string; launchFailed?: boolean }) {
+  constructor(message: string, options?: { continuationId?: string; turnId?: string; launchFailed?: boolean; failure?: RunFailure }) {
     super(message);
     this.name = "RunnerExecutionError";
     this.continuationId = options?.continuationId;
     this.turnId = options?.turnId;
     this.launchFailed = options?.launchFailed ?? false;
+    this.failure = options?.failure;
     Object.setPrototypeOf(this, RunnerExecutionError.prototype);
   }
 }

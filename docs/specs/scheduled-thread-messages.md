@@ -2,8 +2,9 @@
 
 A user message that waits for a send time before it is queued on a thread
 (OS-2661, epic OS-2554). An agent can wake its own thread in a week; a person
-can queue a follow-up for later. Usage-limit continuations (OS-2662, OS-2663)
-will create the same rows.
+can queue a follow-up for later. A Claude run that stops at a usage limit gets a
+continuation row the same way ([below](#usage-limit-continuation), OS-2662);
+Codex follows in OS-2663.
 
 ## Scope
 
@@ -27,12 +28,14 @@ future-dated `cliMessages` row would need a filter in each of them.
 | `threadId` | Target thread |
 | `content` | Trimmed text, 1 to 10,000 characters. No attachments |
 | `sendAt` | When it fires, Unix ms |
-| `sentBy` | `{ kind: "thread", threadId }` when an agent scheduled it; absent for a person |
+| `sentBy` | `{ kind: "thread", threadId }` when an agent scheduled it, `{ kind: "usageLimit" }` for a usage-limit continuation; absent for a person |
 | `scheduledFunctionId` | The `ctx.scheduler.runAt` job; cleared when it fires |
 | `sentAt` | Set when it fired. The row stays: OS-2662 counts fired rows for its cap |
 
 Index `by_threadId_and_sentAt_and_sendAt`: pending rows are
-`eq(threadId).eq(sentAt, undefined)`, soonest first.
+`eq(threadId).eq(sentAt, undefined)`, soonest first. Index
+`by_threadId_and_sentByKind_and_createdAt` (`sentBy.kind`) serves the
+continuation cap.
 
 ## Rules
 
@@ -73,10 +76,60 @@ Index `by_threadId_and_sentAt_and_sendAt`: pending rows are
   job drops the row at its send time.
 - **Delete** cancels the job and deletes the row.
 - **No automatic cancel.** Sending another message, or the thread running, never
-  deletes a scheduled message. Only Delete does.
+  deletes a scheduled message. Only Delete does. The one exception is a
+  usage-limit continuation ([below](#usage-limit-continuation)).
 - **Deleting a thread** cancels and deletes its pending rows (`softDeleteThread`,
   bounded by the 20-row cap). Its fired rows stay; their text is already in the
   thread's messages.
+
+## Usage-limit continuation
+
+When a run stops at a subscription usage limit, the server schedules "Continue
+where you stopped." for after the reset, if the thread's owner turned it on.
+
+- **Setting.** `userPreferences.continueAfterUsageLimit`, off by default. A
+  switch in user settings → Agents.
+- **Signal (Claude).** The CLI's Claude runner decides at the end of the run.
+  It reports a usage limit only when the latest `rate_limit_event` has
+  `rate_limit_info.status: "rejected"` and no `isUsingOverage: true`, and the
+  last top-level assistant message (no `parent_tool_use_id`) has
+  `error: "rate_limit"`. A run on extra usage, an earlier rejected window
+  followed by an allowed one, or a later unrelated error is not a usage limit.
+  API-key and Bedrock users get no `rate_limit_event`, so their 429s are
+  capacity errors and get no continuation. `resetsAt` is that latest event's
+  `resetsAt` (Unix seconds), sent in ms, or absent when it has none. The signal
+  survives the SDK throwing after those messages, but not a user cancel. No
+  error-text matching.
+- **Contract.** `fail` takes an optional `failure: { reason: "usageLimit",
+  resetsAt? }` (`cliRunFailureValidator`). A backend older than CLI 0.193.0
+  rejects the field; the CLI warns and calls `fail` again without it, so the run
+  still fails.
+- **Scheduling.** `fail` calls the internal `scheduleUsageLimitContinuation`.
+  It writes a row with `sentBy: { kind: "usageLimit" }` at `resetsAt` plus 5
+  minutes, or `now` plus 5 minutes when the reset is already past. Without a
+  reset time (or one beyond the one-year horizon), the delay is 1 hour.
+- **Skipped** when the setting is off, the thread is deleted, a group, or a
+  workflow lane thread, a usage-limit continuation is already pending (later
+  failures before the reset add nothing), the thread has 20 pending rows, or it
+  is at the cap.
+- **Cap.** At most 3 usage-limit continuations per thread created in the last
+  24 hours, fired or pending. A row the user deleted, or one dropped at fire
+  time, does not count. Past the cap the thread stays failed.
+- **Dropped at fire time when the thread is no longer `failed`** (decided
+  2026-11-30). The user resumed it by hand, or a queued message is running, so
+  "Continue where you stopped." would buy a run with nothing left to do, maybe
+  days later on a weekly limit. `fire` reads the thread anyway, so this costs
+  no extra read. Send now still sends, since the user asked. Rows a person or
+  an agent scheduled keep the no-auto-cancel rule.
+- **Display.** The scheduled strip row, the fired message in the transcript,
+  and the CLI's `threads messages` mark it as a usage-limit continuation: a
+  `TimerReset` icon with "Usage limit", on the foreign tint
+  ([cli-thread-agent-sent-messages.md](cli-thread-agent-sent-messages.md)). The
+  Markdown export names the author "Convoy". Send now and Delete work as on any
+  row.
+- Every thread blocked on one account fires at the same reset. Accepted for v1.
+- No CLI command or MCP tool: the switch is a user setting, and an agent has
+  nothing to act on.
 
 ## CLI
 
@@ -129,3 +182,8 @@ gets no strip and no subscription.
 - Thread delete: up to 20 pending-row reads, a cancel and a delete per row.
 - `fire`: one row read, the owner send's reads (thread, profile, permission),
   the message write, one patch.
+- `scheduleUsageLimitContinuation`: only on a `fail` that carries the
+  usage-limit reason. Reads the thread, the owner's preferences, at most 20
+  pending rows, and at most 3 recent continuations; one insert, one patch.
+- The switch adds a field to the existing `users.preferences.get`
+  subscription; no new subscription.

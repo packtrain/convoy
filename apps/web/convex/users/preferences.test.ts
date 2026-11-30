@@ -15,6 +15,7 @@ describe("userPreferences", () => {
         threadCompactLayout: true,
         threadGroupDone: true,
         pullRequestCompactLayout: false,
+        continueAfterUsageLimit: false,
         cliFavoriteCombos: [],
         sectionHeaderStyle: "compact",
         sectionColorStyle: "tint",
@@ -28,6 +29,7 @@ describe("userPreferences", () => {
       await ctx.userPreferences(user._id, {
         threadSortBy: "created",
         threadCompactLayout: true,
+        continueAfterUsageLimit: true,
       });
 
       const prefs = await asUser.query(api.users.preferences.get, {});
@@ -37,6 +39,7 @@ describe("userPreferences", () => {
         threadCompactLayout: true,
         threadGroupDone: true,
         pullRequestCompactLayout: false,
+        continueAfterUsageLimit: true,
         cliFavoriteCombos: [],
         sectionHeaderStyle: "compact",
         sectionColorStyle: "tint",
@@ -54,6 +57,7 @@ describe("userPreferences", () => {
         threadCompactLayout: true,
         threadGroupDone: true,
         pullRequestCompactLayout: false,
+        continueAfterUsageLimit: false,
         cliFavoriteCombos: [],
         sectionHeaderStyle: "compact",
         sectionColorStyle: "tint",
@@ -76,6 +80,7 @@ describe("userPreferences", () => {
         threadCompactLayout: true,
         threadGroupDone: true,
         pullRequestCompactLayout: false,
+        continueAfterUsageLimit: false,
         cliFavoriteCombos: [],
         sectionHeaderStyle: "compact",
         sectionColorStyle: "tint",

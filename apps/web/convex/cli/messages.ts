@@ -52,6 +52,8 @@ import {
   cliMessageAttachmentSummaryValidator,
   cliMessageSentByValidator,
   cliMessageThreadSenderValidator,
+  cliRunFailureValidator,
+  cliScheduledMessageSenderValidator,
   cliRunDiffSummaryPreviewValidator,
   cliRunDiffSummaryValidator,
   cliScriptRequestValidator,
@@ -809,7 +811,7 @@ export const sendForPullRequestWatch = internalMutation({
 
 /** A scheduled message at its send time (docs/specs/scheduled-thread-messages.md); null like the watch's. */
 export const sendForScheduledMessage = internalMutation({
-  args: { threadId: v.id("cliThreads"), content: v.string(), sentBy: v.optional(cliMessageThreadSenderValidator) },
+  args: { threadId: v.id("cliThreads"), content: v.string(), sentBy: v.optional(cliScheduledMessageSenderValidator) },
   returns: v.union(v.id("cliMessages"), v.null()),
   handler: async (ctx, args) => queueAsThreadOwner(ctx, args.threadId, args.content, args.sentBy),
 });
@@ -2530,6 +2532,8 @@ export const fail = mutation({
     sessionId: v.id("cliSessions"),
     errorMessage: v.string(),
     cliContext: v.optional(cliMessageContextValidator),
+    /** Why it failed, when the CLI can tell; a usage limit may schedule a continuation (OS-2662). */
+    failure: v.optional(cliRunFailureValidator),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
@@ -2588,6 +2592,13 @@ export const fail = mutation({
         projectId: chat.projectId,
         subject: { kind: "thread", id: chat._id },
         payload: { messageId: message._id },
+      });
+    }
+
+    if (args.failure?.reason === "usageLimit") {
+      await ctx.runMutation(internal.cli.scheduledMessages.scheduleUsageLimitContinuation, {
+        threadId: chat._id,
+        resetsAt: args.failure.resetsAt,
       });
     }
 
