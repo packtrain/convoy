@@ -1,9 +1,8 @@
 # CLI SDK Integration Specification
 
 This document defines how `apps/cli` executes Claude Code. Claude execution is
-backed by the official `@anthropic-ai/claude-agent-sdk` (`query()`); the
-internal supervised-subprocess SDK (`apps/cli/src/agent/sdk/`) remains as the
-generic execution layer reserved for future non-Claude runtimes (e.g. Codex).
+backed by the official `@anthropic-ai/claude-agent-sdk` (`query()`). Each
+other runtime has its own runner under `apps/cli/src/agent/runtimes/`.
 
 ## Scope
 
@@ -365,15 +364,6 @@ Claude runs (Agent SDK):
   fail run completion even if the stream ends cleanly, preserving any
   observed continuation id. Explicit interruption is exempt; structured failures
   also fail even when tagged success. See the terminal outcome rules below.
-
-Generic subprocess layer (reserved for future non-Claude runtimes):
-
-- SDK runtime provides process-group termination, timeout guards, line truncation, and bounded queue handling.
-- SDK subprocesses run under a supervisor shim process with IPC control.
-- Parent-side startup must complete an IPC handshake (`started` or `spawn_error`) with a bounded timeout before treating a provider run as started.
-- If the parent CLI process exits unexpectedly and IPC disconnects, the supervisor must terminate the managed provider process group before exiting.
-- Parent-initiated interrupt/terminate requests must be sent to the supervisor over IPC so provider runs can be interrupted/terminated without orphaning detached subprocess groups.
-- Parent shutdown is completion-based with bounded safety watchdogs; it should prefer graceful cleanup while avoiding indefinite hangs.
 
 Shared:
 - CLI must continue to use existing chat-level claim/heartbeat/release invariants.

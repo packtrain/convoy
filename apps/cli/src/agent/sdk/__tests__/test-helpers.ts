@@ -34,11 +34,3 @@ export function createFakeChildProcess(pid = 9999): FakeChildProcess {
 
   return child;
 }
-
-export async function drainAsyncIterable<T>(iterable: AsyncIterable<T>): Promise<T[]> {
-  const out: T[] = [];
-  for await (const item of iterable) {
-    out.push(item);
-  }
-  return out;
-}
