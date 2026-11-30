@@ -193,6 +193,7 @@ GitHub repository clones only when it is connected to this project in
 Integrations settings.", with "Integrations settings" linking the project's
 GitHub integration page in a new tab, so the popup keeps what was typed. An empty URL keeps Set up enabled; submitting marks the
 field with "Enter the repository's URL, like https://github.com/acme/app.git."
+A field's error shows right under the field, above its hint, and is read first.
 The popup scrolls inside a short viewport and opens at its top. Set up takes focus once the defaults load, and on
 Retry. Defaults that arrive after the user has pressed a key or clicked in the
 popup leave focus where it is. A (?) beside the folder label explains it:

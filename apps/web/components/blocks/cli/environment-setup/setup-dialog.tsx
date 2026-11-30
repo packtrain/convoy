@@ -278,7 +278,7 @@ function SetupField({ id, label, hint, help, inputRef, autoFocus, scrollToEnd, v
   placeholder?: string;
   error?: string;
 }) {
-  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
+  const describedBy = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined;
   useEffect(() => {
     const input = inputRef.current;
     if (scrollToEnd && input) input.scrollLeft = input.scrollWidth;
@@ -316,8 +316,8 @@ function SetupField({ id, label, hint, help, inputRef, autoFocus, scrollToEnd, v
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
       />
-      {hint && <p id={`${id}-hint`} className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
       {error && <p id={`${id}-error`} className="mt-1.5 text-xs text-destructive">{error}</p>}
+      {hint && <p id={`${id}-hint`} className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }
