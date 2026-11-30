@@ -85,7 +85,7 @@ test("a rejected folder is marked on the field, not toasted (UX round 1)", async
 
   const folder = screen.getByLabelText("Project folder");
   expect(folder.getAttribute("aria-invalid")).toBe("true");
-  expect(document.getElementById(folder.getAttribute("aria-describedby")!.split(" ").at(-1)!)?.textContent).toBe(errors.SETUP_FOLDER_INVALID);
+  expect(document.getElementById(folder.getAttribute("aria-describedby")!)?.textContent).toBe(errors.SETUP_FOLDER_INVALID);
   expect(document.activeElement).toBe(folder);
   expect(toast.error).not.toHaveBeenCalled();
 });
@@ -94,8 +94,13 @@ test("a taken profile key is marked on the key field (UX round 1)", async () => 
   create.mockRejectedValue(new ConvexError(errors.SETUP_PROFILE_KEY_TAKEN));
   render(<SetupDialog projectId={projectId} projectName="Alpha" environment={failed} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
-  expect(screen.getByLabelText("Profile key").getAttribute("aria-invalid")).toBe("true");
+  const key = screen.getByLabelText("Profile key");
+  expect(key.getAttribute("aria-invalid")).toBe("true");
   expect(screen.getByLabelText("Project folder").getAttribute("aria-invalid")).toBeNull();
+  // The error sits right under the field, above its hint, and is read first.
+  const [error, hint] = key.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!);
+  expect(error.textContent).toBe(errors.SETUP_PROFILE_KEY_TAKEN);
+  expect(error.nextElementSibling).toBe(hint);
 });
 
 test("Retry names itself, shows why the last attempt failed and can discard it (UX rounds 1, 2)", async () => {
