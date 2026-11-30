@@ -184,8 +184,11 @@ popup titled "Set up {project} on {environment}". It asks for the source and
 the project folder. Source is a two-option control above the folder: Empty
 folder, the default, or Clone from URL. Choosing Clone adds one field,
 Repository URL, and nothing else. On an isolated environment the popup has
-neither: setup starts from an empty folder that the profile key names, and the
-key's hint says so. Set up takes focus once the defaults load. `create` refuses
+neither: setup starts from an empty folder that the profile key names, and a
+line under the title says so: "Convoy creates an empty folder for this project
+in the workspace on {environment}." Set up takes focus once the defaults load,
+and on Retry. Defaults that arrive after the user has pressed a key or clicked
+in the popup leave focus where it is. `create` refuses
 a clone URL there, because a failed launcher clone leaves a pending entry
 pinned to its folder and URL that a web Retry can't change. A (?) beside the folder label explains it:
 "The folder on {environment} where this project's threads run. If it already
@@ -193,7 +196,7 @@ exists, Convoy uses it as it is." With Clone chosen, the second sentence reads
 "Convoy clones the repository into it, so it must be missing or empty." The
 profile key sits under a collapsed Advanced, with the hint "Names this setup in
 CLI commands, like `convoy connect --profile <key>`". Advanced opens when the
-key is rejected, and on Retry. Retry reopens with the failed request's source.
+key is rejected, and on Retry; a rejected key shows as `<key>` in the hint. Retry reopens with the failed request's source.
 The defaults:
 
 | Field | Default |
@@ -309,7 +312,9 @@ pending row cancels only through its Cancel button. A canceled setup shows a
 toast with Undo, which sends the same request again and, in the composer that
 started it, selects the working directory once it registers again. The popup marks a
 rejected folder or key under its field until that field changes, confirms a
-sent request with a toast, and returns focus to whatever opened it. Settings
+sent request with a toast, and returns focus to whatever opened it. In the
+no-profiles list, a row that is now pending hands focus to the list instead of
+its Cancel, so a second Enter keeps the request. Settings
 shows the same states without the actions, and only for projects that have one
 ([Settings](#settings)).
 

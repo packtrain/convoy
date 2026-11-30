@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import { errors } from "@/convex/cli/errors";
 import type { Id } from "@/convex/_generated/dataModel";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,8 +42,8 @@ export function SetupDialog({ projectId, projectName, environment, onClose, onSu
   return (
     <Dialog open={environment !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
-        // The title says it all; the folder explains itself on demand.
-        aria-describedby={undefined}
+        // Shared: the title says it all and the folder explains itself on demand. Isolated has a description line.
+        {...(environment?.mode !== "isolated" && { "aria-describedby": undefined })}
         onCloseAutoFocus={(event) => {
           const target = returnFocus?.();
           if (!target?.isConnected) return;
@@ -72,6 +72,19 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
   const keyRef = useRef<HTMLInputElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  // Once the user acts anywhere in the popup (Close included), late defaults leave focus alone.
+  const touched = useRef(false);
+  useEffect(() => {
+    const dialog = formRef.current?.closest<HTMLElement>("[role=dialog]");
+    if (!dialog) return;
+    const touch = () => { touched.current = true; };
+    dialog.addEventListener("pointerdown", touch, true);
+    dialog.addEventListener("keydown", touch, true);
+    return () => {
+      dialog.removeEventListener("pointerdown", touch, true);
+      dialog.removeEventListener("keydown", touch, true);
+    };
+  }, []);
   const [fieldError, setFieldError] = useState<{ field: Field; message: string } | null>(null);
   const [folder, setFolder] = useState(previous?.folder ?? "");
   const [profileKey, setProfileKey] = useState(previous?.profileKey ?? "");
@@ -103,7 +116,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
   // The fields were disabled while loading, so the dialog's first focus fell on Cancel.
   const [focusAfterLoad] = useState(loading);
   useEffect(() => {
-    if (!focusAfterLoad || loading) return;
+    if (!focusAfterLoad || loading || touched.current) return;
     // Isolated has no field to fill, so accepting the defaults is one Enter.
     if (isolated) formRef.current?.querySelector<HTMLButtonElement>("button[type=submit]")?.focus();
     else folderRef.current?.focus();
@@ -146,8 +159,10 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
 
   return (
     <form ref={formRef} onSubmit={submit}>
+      {/* Clear of the close button; a long title wraps. */}
       <DialogHeader>
-        <DialogTitle>{previous ? `Retry setup on ${environment.name}` : `Set up ${projectName} on ${environment.name}`}</DialogTitle>
+        <DialogTitle className="pr-6 leading-snug">{previous ? `Retry setup on ${environment.name}` : `Set up ${projectName} on ${environment.name}`}</DialogTitle>
+        {isolated && <DialogDescription>Convoy creates an empty folder for this project in the workspace on {environment.name}.</DialogDescription>}
       </DialogHeader>
       <div className="space-y-4 py-4">
         {previous?.error && (
@@ -207,7 +222,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
             <SetupField
               id="environment-setup-key"
               label="Profile key"
-              hint={<>{isolated ? "Names this setup and its folder in the workspace. CLI commands use it, like" : "Names this setup in CLI commands, like"} <code className="font-mono">convoy connect --profile {profileKey || "<key>"}</code>.</>}
+              hint={<>{isolated ? "Names this setup and its folder in the workspace. CLI commands use it, like" : "Names this setup in CLI commands, like"} <code className="inline-block max-w-full break-all font-mono">convoy connect --profile {(fieldError?.field !== "profileKey" && profileKey) || "<key>"}</code>.</>}
               inputRef={keyRef}
               value={profileKey}
               onChange={(value) => { setProfileKey(value); if (fieldError?.field === "profileKey") setFieldError(null); }}
@@ -220,7 +235,8 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-        <ActionButton busy={saving} disabled={loading || (!isolated && !folder.trim()) || !profileKey.trim() || (clone && !cloneUrl.trim())}>{previous ? "Retry" : "Set up"}</ActionButton>
+        {/* Isolated has no field to autofocus; on Retry, Discard would take it. */}
+        <ActionButton busy={saving} autoFocus={isolated} disabled={loading || (!isolated && !folder.trim()) || !profileKey.trim() || (clone && !cloneUrl.trim())}>{previous ? "Retry" : "Set up"}</ActionButton>
       </DialogFooter>
     </form>
   );

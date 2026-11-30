@@ -10,16 +10,17 @@ import { setupStatus, type EnvironmentSetup } from "./use-environment-setup";
 export function SetupList({ setup }: { setup: EnvironmentSetup }) {
   const listRef = useRef<HTMLUListElement>(null);
   return (
-    <ul ref={listRef} aria-label="Environments" tabIndex={-1} className="divide-y divide-border rounded-lg border border-border outline-none">
+    <ul ref={listRef} aria-label="Environments" tabIndex={-1} className="divide-y divide-border rounded-lg border border-border outline-none focus-visible:ring-1 focus-visible:ring-ring">
       {setup.environments.map((environment) => {
         const status = setupStatus(environment);
         const pending = status !== null && !status.failed;
         const discard = () => setup.discard(environment);
-        // After the popup closes, focus the row's first action; the list if the row is gone.
+        // After the popup closes, focus the row's first action; the list if the row is gone or now pending,
+        // so a second Enter doesn't cancel the request just sent.
         const start = () => setup.startSetup(environment, () =>
-          listRef.current?.querySelector<HTMLElement>(`[data-environment="${environment._id}"] button`) ?? listRef.current);
+          listRef.current?.querySelector<HTMLElement>(`[data-environment="${environment._id}"]:not([data-pending]) button`) ?? listRef.current);
         return (
-          <li key={environment._id} data-environment={environment._id} className="flex min-w-0 items-center gap-3 px-3 py-2.5">
+          <li key={environment._id} data-environment={environment._id} data-pending={pending || undefined} className="flex min-w-0 items-center gap-3 px-3 py-2.5">
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-center gap-2">
                 <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} aria-hidden />
@@ -46,14 +47,14 @@ export function SetupList({ setup }: { setup: EnvironmentSetup }) {
                 size="sm"
                 variant="ghost"
                 className="shrink-0 cursor-pointer"
-                aria-label={`Dismiss setup error on ${environment.name}`}
+                aria-label={`Discard setup on ${environment.name}`}
                 onClick={(event) => {
-                  // Dismiss is about to go; focus the first button, which becomes Set up.
+                  // Discard is about to go; focus the first button, which becomes Set up.
                   event.currentTarget.parentElement?.querySelector("button")?.focus();
                   discard();
                 }}
               >
-                Dismiss
+                Discard
               </Button>
             )}
           </li>

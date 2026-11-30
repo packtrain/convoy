@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NoProfilesState } from "./no-profiles-state";
 
 const LOADED_EMPTY = { projectName: "", environments: [] };
@@ -72,7 +72,7 @@ describe("NoProfilesState", () => {
     expect(screen.getByRole("button", { name: "Set up laptop here" }).textContent).toBe("Set up");
   });
 
-  test("Cancel and Dismiss keep focus on the row's first button as the row changes (UX round 2)", () => {
+  test("Cancel and Discard keep focus on the row's first button as the row changes (UX round 2)", () => {
     const env = { _id: "env1", name: "laptop", mode: "shared", isOnline: true };
     offered.value = { projectName: "Empty", environments: [{ ...env, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os" } }] };
     const view = render(<NoProfilesState projectId={"proj_abc123" as never} projectName="Empty" />);
@@ -86,12 +86,27 @@ describe("NoProfilesState", () => {
     offered.value = { projectName: "Empty", environments: [{ ...env, request: { _id: "r2", status: "failed", error: "boom", profileKey: "os", folder: "~/convoy/os" } }] };
     view.rerender(<NoProfilesState projectId={"proj_abc123" as never} projectName="Empty" />);
     expect(screen.getByRole("button", { name: "Retry setup on laptop" })).toBeDefined();
-    const dismiss = screen.getByRole("button", { name: "Dismiss setup error on laptop" });
+    const dismiss = screen.getByRole("button", { name: "Discard setup on laptop" });
     dismiss.focus();
     fireEvent.click(dismiss);
     offered.value = { projectName: "Empty", environments: [{ ...env, request: null }] };
     view.rerender(<NoProfilesState projectId={"proj_abc123" as never} projectName="Empty" />);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Set up laptop here" }));
+  });
+
+  // Closest test, "Cancel and Discard keep focus", toggles a row in place; this one goes through the popup.
+  test("after Set up, focus skips the pending row's Cancel, so a second Enter keeps the request (OS-2668 UX round 1)", async () => {
+    const env = { _id: "env1", name: "laptop", mode: "isolated", isOnline: true };
+    offered.value = { projectName: "Empty", environments: [{ ...env, request: null }] };
+    const view = render(<NoProfilesState projectId={"proj_abc123" as never} projectName="Empty" />);
+    fireEvent.click(screen.getByRole("button", { name: "Set up laptop here" }));
+    const submit = await screen.findByRole("button", { name: "Set up" });
+    await vi.waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
+    offered.value = { projectName: "Empty", environments: [{ ...env, request: { _id: "r1", status: "pending", profileKey: "os" } }] };
+    await act(async () => { fireEvent.click(submit); });
+    view.rerender(<NoProfilesState projectId={"proj_abc123" as never} projectName="Empty" />);
+    await vi.waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(document.activeElement).toBe(screen.getByRole("list", { name: "Environments" }));
   });
 
   test("shows one primary command and collapses the other two", () => {
