@@ -17,6 +17,7 @@ let feed: unknown = { items: [], watermark: 0 };
 let pathname = "/o/acme/web";
 const toastMock = vi.fn();
 const playSoundMock = vi.fn();
+const pushMock = vi.fn();
 
 vi.mock("convex/react", () => ({ useQuery: () => feed }));
 vi.mock("@/convex/_generated/api", () => ({
@@ -32,7 +33,7 @@ vi.mock("@/lib/routing/current-org-project-context", () => ({
 // Real appRoute: the "already on that thread" check compares its pathname.
 vi.mock("@/lib/navigation", async () => ({
   appRoute: (await import("@/lib/navigation/routes")).appRoute,
-  useNavigation: () => ({ push: vi.fn() }),
+  useNavigation: () => ({ push: pushMock }),
   useNavigationLocation: () => ({ pathname }),
 }));
 
@@ -208,5 +209,23 @@ describe("NotificationToasts sound (OS-1754)", () => {
     deliver(feedRow({ orgSlug: undefined, projectAlias: undefined }));
     expect(toastMock).not.toHaveBeenCalled();
     expect(playSoundMock).not.toHaveBeenCalled();
+  });
+
+  // Closest existing test: "plays once for an agent-run row it toasts" above
+  // checks sound forwarding; this covers the clickable toast surface and target route.
+  test("stretches the View action hit area across the whole toast and opens the target link", () => {
+    deliver(feedRow({}));
+    const options = toastMock.mock.calls[0]?.[1] as {
+      classNames?: { toast?: string; actionButton?: string };
+      action?: { label: string; onClick: () => void };
+    };
+    expect(options.classNames?.toast).toContain("cursor-pointer");
+    expect(options.classNames?.actionButton).toContain("after:absolute");
+    expect(options.classNames?.actionButton).toContain("after:inset-0");
+    expect(options.classNames?.actionButton).toContain("after:content-['']");
+    expect(options.action?.label).toBe("View");
+
+    options.action?.onClick();
+    expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/o/acme/web/threads/t1" }));
   });
 });

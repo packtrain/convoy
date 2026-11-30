@@ -150,6 +150,12 @@ export function NotificationToasts() {
       if (claimNotificationDelivery("toast", item._id)) {
         toast(toastTitle(item), {
           id: item._id,
+          classNames: {
+            toast: "cursor-pointer",
+            // Stretch View's hit area across the toast; Sonner's close button
+            // sits at z-index 1 above it so close still dismisses only.
+            actionButton: "after:absolute after:inset-0 after:content-['']",
+          },
           description:
             item.subject.kind === "thread" ? (
               <>

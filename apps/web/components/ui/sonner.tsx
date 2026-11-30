@@ -46,6 +46,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
           // description) blows this flex item past the toast width.
           content: "!gap-0.5 min-w-0",
           description: "!leading-5",
+          // Sonner paints `[data-button]` with `--normal-text` as background,
+          // which turns bright white in dark mode; match the dark outline button.
+          actionButton:
+            "dark:!border dark:!border-input dark:!bg-input/30 dark:!text-foreground dark:hover:!bg-input/50 dark:focus-visible:!border-ring dark:focus-visible:!ring-[3px] dark:focus-visible:!ring-ring/50",
         },
       }}
       {...props}

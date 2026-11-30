@@ -297,7 +297,9 @@ and keeps a client-side creation-time cursor:
   same-tick tabs can both win — harmless for a toast.
 - Toast content is plain text from the frozen snapshot: "{actor} {verb}
   {taskRef}" (e.g. "Ada moved OS-12 to In Progress") with the task title as
-  description and a "View" action navigating to the task deep link. Thread
+  description and a "View" action navigating to the task deep link. Clicking
+  anywhere on the toast except its close button triggers the same "View"
+  navigation and dismisses the toast. Thread
   rows read "{agent label} finished a run / failed / is waiting for your
   input" with the thread title plus the `threadMessage` excerpt as
   description and View opening the thread detail. On those rows the CLI
