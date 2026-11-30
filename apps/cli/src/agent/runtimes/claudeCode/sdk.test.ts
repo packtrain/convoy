@@ -47,6 +47,8 @@ type FakeQueryBehavior = {
   getContextUsage?: () => Promise<unknown>;
   /** supportedCommands control response; absent models an unsupported CLI. */
   supportedCommands?: () => Promise<unknown>;
+  /** Node script the spawned runtime runs instead of the stdin-bound default. */
+  runtimeScript?: string;
   /** Never end the stream after `messages` — models a session gone silent. */
   stallAfterMessages?: boolean;
   /** Messages built from the first prompt frame, streamed after `messages`. */
@@ -82,7 +84,7 @@ function createQueryMock(behavior: FakeQueryBehavior = {}) {
       }
       if (behavior.spawnRuntime) {
         child = params.options?.spawnClaudeCodeProcess?.({
-          command: process.execPath, args: ["-e", "process.stdin.resume(); process.stdin.on('end', () => process.exit(0));"],
+          command: process.execPath, args: ["-e", behavior.runtimeScript ?? "process.stdin.resume(); process.stdin.on('end', () => process.exit(0));"],
           cwd: process.cwd(), env: process.env, signal: new AbortController().signal,
         });
       }
@@ -219,6 +221,28 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     } finally {
       mock.child()?.kill("SIGKILL");
       await execution.return({});
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("abort kills the runtime's whole process group", async () => {
+    // The runtime starts a tool process in its own group and records the tool's pid.
+    const pidFile = join(tmpdir(), `convoy-claude-tool-${process.pid}-${Date.now()}`);
+    const runtimeScript = `const c=require('child_process').spawn('sleep',['300'],{stdio:'ignore'});require('fs').writeFileSync(${JSON.stringify(pidFile)},String(c.pid));setInterval(()=>{},1e3)`;
+    const mock = createQueryMock({ spawnRuntime: true, runtimeScript, messages: [SESSION_MESSAGE], stallAfterMessages: true });
+    const runner = createClaudeCodeRunner({ createQuery: mock.createQuery });
+    const execution = runner.execute(process.cwd(), "hello", { cliType: "claude-code", threadId: "thread_test" });
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    let pid = 0;
+    try {
+      await execution.next();
+      await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").length > 0, { timeout: 3_000 }).toBe(true);
+      pid = Number(readFileSync(pidFile, "utf8"));
+      runner.abort();
+      await expect.poll(() => alive(pid), { timeout: 3_000 }).toBe(false);
+    } finally {
+      if (pid && alive(pid)) process.kill(pid, "SIGKILL");
+      mock.child()?.kill("SIGKILL");
+      rmSync(pidFile, { force: true });
     }
   });
 

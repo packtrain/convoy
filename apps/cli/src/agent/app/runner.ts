@@ -11,6 +11,7 @@ import { createConvexClient, type ConvoyClient } from "../../lib/config/index.js
 import { codexSecret } from "../runtimes/codex/auth.js";
 import { createRunnerForCliType, detectAvailableClis } from "../runtimes/registry.js";
 import { shutdownOpencodeServer } from "../runtimes/opencode/server.js";
+import { prepareWorkerProcess } from "../sdk/runtime/process-group.js";
 import type { DetectedCli } from "../runtimes/contracts.js";
 import { createMessageHandler, type MessageHandler } from "./thread-processor.js";
 import { createInteractionRouter } from "./interaction-router.js";
@@ -502,6 +503,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
 
     async run(): Promise<void> {
       running = true;
+      prepareWorkerProcess();
 
       // Create Convex client
       client = createConvexClient({

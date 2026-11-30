@@ -25,6 +25,7 @@ import { captureRunBaseline, captureRunChanges, createWorktree, folderRepoPaths,
 import { lookupRepoPullRequests, lookupThreadPullRequest } from "../../lib/pull-requests.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS, MESSAGE_HANDLER_SHUTDOWN_TIMEOUT_MS } from "./runtime-config.js";
 import { emitConnectEvent } from "../../lib/connect-events.js";
+import { killThreadProcesses } from "../sdk/runtime/process-group.js";
 import { formatWorkspaceNotice, resolveRunWorkspace } from "./workspace-resolution.js";
 import { resolveExecutionWorkspace, workingDirectoryExists } from "../../lib/git/worktrees.js";
 
@@ -219,6 +220,8 @@ export function createMessageHandler(
   // chat and re-enqueue it when the worker drains.
   const deferredChats = new Map<string, PendingChat>();
   const activeRunners = new Map<string, CliRuntimeRunner>();
+  /** Every thread this worker ran, swept at shutdown (OS-2678). */
+  const ranThreadIds = new Set<string>();
   const typedSessionId = sessionId as Id<"cliSessions">;
   const attachmentCache = createThreadAttachmentCache({
     rootDir: options.attachmentCacheDir,
@@ -432,6 +435,7 @@ export function createMessageHandler(
         const isPlainRun = !scriptRequest && !pendingMessages[0]?.runtimeCommand;
         const runRunner = scriptRequest ? newScriptRunner() : runner;
         activeRunners.set(chat._id as string, runRunner);
+        ranThreadIds.add(chat._id as string);
 
         await ensureClaimHeartbeat(chat._id);
 
@@ -1100,11 +1104,13 @@ export function createMessageHandler(
           }
           unsubscribeClaim?.();
           unsubscribeClaim = null;
+          // Stop sweeps processes that left the run's group, before the acknowledgment lets a new run start (OS-2678).
+          const sweep = () => killThreadProcesses([chat._id as string]);
           if (claimLost && (chat.cliType === "claude-code" || chat.cliType === "codex")) {
             runRunner.abort();
             try {
               await execution?.return({});
-              await runRunner.shutdown();
+              await runRunner.shutdown().finally(sweep);
               await client.mutation(api.cli.threads.runControl.acknowledgeStop, {
                 threadId: chat._id, sessionId: typedSessionId,
                 runId: started.runId, messageId: started.assistantMessageId,
@@ -1113,6 +1119,8 @@ export function createMessageHandler(
             } catch (error) {
               console.warn(chalk.yellow(`[Stop] chat ${shortId} shutdown confirmation failed: ${error instanceof Error ? error.message : String(error)}`));
             }
+          } else if (claimLost) {
+            await sweep();
           }
           if (runRunner !== runner) {
             activeRunners.set(chat._id as string, runner);
@@ -1233,6 +1241,7 @@ export function createMessageHandler(
           chalk.yellow(`[Warning] Message handler shutdown timed out after ${MESSAGE_HANDLER_SHUTDOWN_TIMEOUT_MS}ms; continuing cleanup`)
         );
       }
+      await killThreadProcesses(ranThreadIds);
       clearInterval(attachmentGcInterval);
       await attachmentCache.runGc();
     },

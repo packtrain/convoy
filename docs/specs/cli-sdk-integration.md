@@ -349,12 +349,43 @@ is not required before release. Existing bounded scans remain unchanged.
 - CLI shutdown stops new dispatch, aborts active subprocess runs, and drains active workers before exit.
 - A run that shutdown aborted ends `failed` with "CLI stopped during response generation", even when the runtime ended it cleanly (Claude's graceful interrupt). The continuation id is kept, and Retry requeues the prompt. Completing it instead would mark the prompt delivered, so it would never run again (OS-2098).
 
+## Stop and process cleanup
+
+OS-2678. Stop must end every process a run started, including ones that left
+the run's process group with `setsid` (`playwright-cli open` starts its daemon
+and Chrome that way).
+
+- Each runtime spawns in its own process group, and an abort signals the whole
+  group. Claude does too: `spawnClaudeCodeProcess` spawns `claude` detached,
+  and a hard abort calls the shared `killProcessGroup` because the Agent SDK
+  signals the `claude` pid only.
+- At start, each worker sets a random `CONVOY_WORKER_ID` in its own
+  environment, so every runtime and tool it spawns inherits it.
+- After the Stop kill, the CLI SIGKILLs every process but its own whose
+  environment holds both this worker's `CONVOY_WORKER_ID` and the thread's
+  `CONVOY_THREAD_ID`. The worker tag keeps a sweep off another worker's run of
+  the same thread on the same host (a replaced session, a lease takeover).
+  Linux reads `/proc/*/environ`. macOS runs `ps -xww` and `ps -xEww`
+  (`-x` includes processes without a terminal, as every `setsid` daemon is) and
+  matches only what `-E` appends after the command, so a tag in argv never
+  counts. Windows has no sweep. For Claude and Codex the sweep runs before
+  `acknowledgeStop`, so it can never reach the next run's processes.
+- A stopping worker runs the same sweep once for every thread it ran.
+- A run that ends normally is never swept: agents start dev servers on purpose.
+- At start on Linux the worker writes `300` to `/proc/self/oom_score_adj`
+  (best effort, no privileges needed to raise it). Every runtime and tool
+  inherits it, so under memory pressure the kernel kills agents before the
+  service or sshd.
+- Out of scope: the shared OpenCode server carries no thread tag, so its tool
+  processes can't be attributed to one thread.
+
 ## Reliability Expectations
 
 Claude runs (Agent SDK):
 
 - The Agent SDK owns the `claude` child process; cancellation uses the run's
-  `AbortController` plus `Query.close()`.
+  `AbortController` plus `Query.close()`, and a hard abort also kills the
+  process group (see Stop and process cleanup).
 - Startup inactivity (no SDK message within 120s) and mid-run inactivity (no
   SDK message for 600s) must fail the run with an explicit timeout reason.
 - The subprocess environment must strip `CONVOY_API_KEY` and pin

@@ -25,6 +25,7 @@ import { captureRunBaseline, captureRunChanges, getCurrentBranch, readRepoBranch
 import { inspectWorktreeMoveTarget, resolveExecutionWorkspace } from "../../lib/git/worktrees.js";
 import type { ConvoyClient } from "../../lib/config/convex-client.js";
 import { lookupRepoPullRequests } from "../../lib/pull-requests.js";
+import { killThreadProcesses } from "../sdk/runtime/process-group.js";
 
 const TEST_ROOT = mkdtempSync(join(tmpdir(), "convoy-thread-tests-"));
 mkdirSync(join(TEST_ROOT, "repo"));
@@ -51,6 +52,11 @@ vi.mock("../../lib/git/index.js", async (importOriginal) => {
     captureRunChanges: vi.fn(actual.captureRunChanges),
   };
 });
+
+vi.mock("../sdk/runtime/process-group.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../sdk/runtime/process-group.js")>(),
+  killThreadProcesses: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock("../../lib/pull-requests.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/pull-requests.js")>();
@@ -192,6 +198,7 @@ describe("message-handler", () => {
   }
 
   beforeEach(() => {
+    vi.mocked(killThreadProcesses).mockClear();
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -2404,6 +2411,8 @@ describe("message-handler", () => {
 
     expect(startedWorkingDirs).not.toContain(chatB.workingDirectory);
     expect(handler.isProcessing()).toBe(false);
+    // A stopping worker sweeps every thread it ran (OS-2678).
+    expect(vi.mocked(killThreadProcesses).mock.lastCall?.[0]).toEqual(new Set([chatA._id]));
   });
 
   it("fails a run that a shutdown interrupted cleanly instead of completing it (OS-2098)", async () => {
@@ -2778,7 +2787,11 @@ describe("message-handler", () => {
       finishShutdown();
       await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
       expect(acknowledgments()).toHaveLength(shutdownFails ? 0 : 1);
+      // Stop sweeps the thread's escaped processes before it acknowledges (OS-2678).
+      expect(killThreadProcesses).toHaveBeenCalledWith(["chat_test123"]);
       if (!shutdownFails) {
+        expect(vi.mocked(killThreadProcesses).mock.invocationCallOrder[0])
+          .toBeLessThan(mockMutation.mock.invocationCallOrder[mockMutation.mock.calls.indexOf(acknowledgments()[0])]);
         expect(acknowledgments()[0][1]).toMatchObject({ sessionId, runId: expect.any(String), messageId: expect.any(String) });
         expect(acknowledgments()[0][1].goalPaused).toBe(cliType === "codex" ? true : undefined);
       }

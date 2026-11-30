@@ -1,5 +1,10 @@
 import { promisify } from "util";
 import { execFile } from "child_process";
+import { randomUUID } from "crypto";
+import { writeFileSync } from "fs";
+import { readdir, readFile } from "fs/promises";
+
+import { ENV_THREAD_ID, ENV_WORKER_ID } from "../../../lib/constants.js";
 
 import type { ChildProcess } from "child_process";
 
@@ -93,4 +98,64 @@ export async function killProcessGroup(
 
   sendPosixGroupSignal(child, "SIGKILL", killImpl);
   await waitForExit(child, options.forceKillGraceMs).catch(() => undefined);
+}
+
+/** Tags every process this worker spawns, so a sweep never reaches another worker's run of the same thread. */
+const workerId = randomUUID();
+
+/** SIGKILLs every process this worker started, except itself, whose environment tags it with one of these threads. Spec: docs/specs/cli-sdk-integration.md#stop-and-process-cleanup */
+export async function killThreadProcesses(threadIds: Iterable<string>, platform: NodeJS.Platform = process.platform): Promise<void> {
+  const tags = new Set([...threadIds].map((id) => `${ENV_THREAD_ID}=${id}`));
+  if (tags.size === 0) return;
+  const owner = `${ENV_WORKER_ID}=${workerId}`;
+  const envs = platform === "linux" ? await readLinuxEnvs() : platform === "darwin" ? await readDarwinEnvs() : new Map<number, string[]>();
+  for (const [pid, env] of envs) {
+    if (pid === process.pid || !env.includes(owner) || !env.some((pair) => tags.has(pair))) continue;
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // already gone
+    }
+  }
+}
+
+async function readLinuxEnvs(): Promise<Map<number, string[]>> {
+  const entries = await readdir("/proc").catch(() => []);
+  const envs = await Promise.all(entries.filter((entry) => /^\d+$/.test(entry)).map(async (entry) =>
+    [Number(entry), (await readFile(`/proc/${entry}/environ`, "utf8").catch(() => "")).split("\0")] as const));
+  return new Map(envs);
+}
+
+async function readDarwinEnvs(): Promise<Map<number, string[]>> {
+  // -x includes processes without a terminal, which every setsid daemon is.
+  const ps = (flags: string) => execFileAsync("ps", [flags, "-o", "pid=,command="], { maxBuffer: 64 * 1024 * 1024 })
+    .then(({ stdout }) => stdout, () => "");
+  const [argv, withEnv] = await Promise.all([ps("-xww"), ps("-xEww")]);
+  return parseDarwinPsEnvs(argv, withEnv);
+}
+
+/** `ps -E` appends the environment to the command line; the plain listing tells where argv ends. */
+export function parseDarwinPsEnvs(argv: string, withEnv: string): Map<number, string[]> {
+  const parse = (output: string) => new Map(output.split("\n").flatMap((line) => {
+    const match = /^\s*(\d+) (.*)$/.exec(line);
+    return match ? [[Number(match[1]), match[2]] as const] : [];
+  }));
+  const commands = parse(argv);
+  const envs = new Map<number, string[]>();
+  for (const [pid, line] of parse(withEnv)) {
+    const command = commands.get(pid);
+    if (command !== undefined && line.startsWith(`${command} `)) envs.set(pid, line.slice(command.length + 1).split(" ").filter(Boolean));
+  }
+  return envs;
+}
+
+/** Worker start: tags the environment every runtime and tool inherits, and on Linux makes the OOM killer pick them before the service or sshd. */
+export function prepareWorkerProcess(platform: NodeJS.Platform = process.platform): void {
+  process.env[ENV_WORKER_ID] = workerId;
+  if (platform !== "linux") return;
+  try {
+    writeFileSync("/proc/self/oom_score_adj", "300");
+  } catch {
+    // best effort
+  }
 }

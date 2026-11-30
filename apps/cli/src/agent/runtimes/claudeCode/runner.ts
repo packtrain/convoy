@@ -1,5 +1,5 @@
 import { boundBackgroundTasks } from "../validators.js";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createReadStream, lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { access, constants } from "node:fs/promises";
@@ -43,6 +43,7 @@ import { getDebugLevel } from "../debug.js";
 import { threadIdentityInstruction } from "../agent-instructions.js";
 import { ENV_THREAD_ID } from "../../../lib/constants.js";
 import { readClaudeUsage } from "./usage/index.js";
+import { killProcessGroup } from "../../sdk/runtime/process-group.js";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -947,6 +948,7 @@ export function createClaudeCodeRunner(
   const createQuery = runnerOptions?.createQuery ?? query;
   sweepStaleSettingsDirs();
   let runtimeExited: Promise<void> = Promise.resolve();
+  let activeChild: ChildProcess | null = null;
   let activeQuery: Query | null = null;
   let activeAbortController: AbortController | null = null;
   let activeRunInteractive = false;
@@ -976,6 +978,11 @@ export function createClaudeCodeRunner(
   }
 
   function hardAbort(): void {
+    // The SDK signals the `claude` pid only; tools in its group would survive.
+    const child = activeChild;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      void killProcessGroup(child, { terminateGraceMs: 5_000, forceKillGraceMs: 1_000 });
+    }
     activeAbortController?.abort();
     try {
       activeQuery?.close();
@@ -1116,7 +1123,9 @@ export function createClaudeCodeRunner(
         }
 
         queryOptions.spawnClaudeCodeProcess = ({ command, args, ...spawnOptions }) => {
-          const child = spawn(command, args, { ...spawnOptions, stdio: "pipe", windowsHide: true });
+          // Own process group so an abort reaches every tool process (killProcessGroup).
+          const child = spawn(command, args, { ...spawnOptions, stdio: "pipe", windowsHide: true, detached: process.platform !== "win32" });
+          activeChild = child;
           runtimeExited = new Promise<void>((resolve) => {
             child.once("exit", () => resolve());
             child.once("error", () => { if (child.pid === undefined) resolve(); });

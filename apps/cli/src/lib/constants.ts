@@ -33,3 +33,5 @@ export const ENV_PROFILE = "CONVOY_PROFILE";
  * Convoy thread ID the run belongs to (OS-1223).
  */
 export const ENV_THREAD_ID = "CONVOY_THREAD_ID";
+/** Set on each worker so a process sweep only reaches what that worker started (OS-2678). */
+export const ENV_WORKER_ID = "CONVOY_WORKER_ID";
