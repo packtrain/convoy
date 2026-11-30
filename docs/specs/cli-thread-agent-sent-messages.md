@@ -66,7 +66,7 @@ continuation gets the same treatment with a `TimerReset` icon and "Usage limit".
   answers "not you", so a label would repeat it in a row that already holds the
   runtime glyph, the mode glyph, a timestamp, and sometimes Edit.
 - `CornerDownRight` was rejected: it is the **Steer** action's glyph in the same
-  view (`queued-messages-strip.tsx`), at the same size and color.
+  view (`message-queue/queued-message-row.tsx`), at the same size and color.
 - The anchor takes `-m-1 p-1` so an icon-only target stays comfortable without
   growing the footer row's height.
 - The badge links to the sending thread. `sentBy` is guaranteed same-project by

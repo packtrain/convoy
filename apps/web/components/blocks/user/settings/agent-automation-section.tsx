@@ -125,8 +125,7 @@ function UsageLimitContinuationField() {
       <div className="space-y-1">
         <h3 className="text-sm font-medium">Continue after a usage limit</h3>
         <p id={descriptionId} className="text-sm text-muted-foreground">
-          After a run stops at your plan&apos;s usage limit, send &quot;{USAGE_LIMIT_CONTINUATION_CONTENT}&quot; once the
-          limit resets, unless you resume the thread first. Up to {MAX_USAGE_LIMIT_CONTINUATIONS} times per thread per day.
+          After a run stops at your plan&apos;s usage limit, send &quot;{USAGE_LIMIT_CONTINUATION_CONTENT}&quot; Up to {MAX_USAGE_LIMIT_CONTINUATIONS} times per thread per day.
         </p>
       </div>
       <Switch

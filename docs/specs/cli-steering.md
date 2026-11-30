@@ -15,9 +15,9 @@ runs (CLI 0.155.0 and newer).
 - While an assistant run is actively streaming (`processingState ===
   "streaming"`), queued user messages are hidden from the message list and
   shown in a **queued-messages strip docked above the composer**
-  (`components/blocks/thread/queued-messages-strip.tsx`) — one row per
+  (`components/blocks/thread/message-queue/`) — one row per
   message with a **Steer** button. The rows share one bordered list with
-  dividers between them, not separate cards (OS-2153). Docking keeps the button stationary while
+  dividers between them, not separate cards (OS-2153). Scheduled messages share the list, and past three rows it collapses (see `scheduled-thread-messages.md#ui`). Docking keeps the button stationary while
   the stream scrolls. A held queue (Stop) uses the same strip, with
   **Send now** in place of the first row's Steer (OS-2171, see
   `cli-thread-edit-last-message.md`). So does a queue waiting for an
