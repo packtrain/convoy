@@ -13,7 +13,7 @@ OS-2662, OS-2663).
 - `apps/web/convex/cli/lib/cliScheduledMessagesRepo.ts`: the `cliScheduledMessages` table.
 - `apps/web/convex/cli/messages.ts`: `sendForScheduledMessage`, which shares
   `sendForPullRequestWatch`'s guarded owner send.
-- `apps/web/components/blocks/thread/scheduled-messages/`: the thread view strip.
+- `apps/web/components/blocks/thread/message-queue/`: the thread view's one list of queued and scheduled messages.
 - CLI `convoy threads send --at/--in`, `convoy threads scheduled`, `convoy threads unschedule`.
 - MCP `send_thread_message` `sendAt`.
 
@@ -171,27 +171,45 @@ an agent with a shell has the CLI commands.
 
 ## UI
 
-`ScheduledMessagesStrip` sits directly below the queued strip, in the same
-bordered list style: queued messages go first, and the "Queued until the CLI
-reconnects" caption above the queue then labels only the queue. The list is
-named "Scheduled messages" and scrolls past four and a half rows, so 20 rows
-don't push the composer out of view. A cut-off row and an edge fade (the
-interaction cards' `useScrollEdges`) show there is more at any row height. Each
-row has a `CalendarClock` icon, the send time (the transcript footer's format,
-"Today" / "Tomorrow" for the near ones, the year when it is not this year, full
-date and time in its title), the text with the queued strip's hover preview,
-**Send now**, and **Delete**. Below `sm` the text takes its own line, clamped to
-two, and Send now shows its icon only. Each button's name includes the row's
-text. Every row's buttons are `aria-disabled` while one action is in flight
-(`disabled` would drop keyboard focus), and the acted-on row's Send now shows
-"Sending…" or "Deleting…". If that row leaves before the action returns, the
-other rows are free at once. When a focused row leaves (after Send now or
-Delete, or because it fired or the CLI removed it), focus moves to the same
-action on the row that took its place, or the previous one when it was last. A row that is already gone
-(fired, or removed by the CLI or an agent) deletes without an error; Send now
-on it says "Already sent or deleted". It owns its `listPending` subscription
-and renders nothing when the list is empty. A read-only viewer gets no strip
-and no subscription.
+`MessageQueue` shows queued and scheduled messages above the composer as one
+bordered list named "Queued and scheduled messages". Queued rows go first, in
+the order the CLI gets them, then scheduled rows by send time. Each kind keeps
+its icon and actions: a queued row has `ListEnd`, Steer (or Send now on a held
+queue's first row), Edit and Delete; a scheduled row has `CalendarClock`,
+**Send now** and **Delete**. The transcript's "Queued until the CLI reconnects"
+caption stays where it is, above the list. It belongs to the pending run, and
+the header row below separates the two kinds.
+
+Up to three rows show as they are. Past three, the list collapses behind a
+header row that starts collapsed: a button styled as a row (same height,
+padding and type), with a chevron and a summary such as "2 queued · 3
+scheduled" that names only the kinds present. Expanded, the list still scrolls
+past four and a half rows, so 20 rows don't push the composer out of view; a
+cut-off row and an edge fade (`useScrollEdges`) show there is more.
+
+A scheduled row shows the send time (the transcript footer's format, "Today" /
+"Tomorrow" for the near ones, the year when it is not this year, full date and
+time in its title) and the text with the queued rows' hover preview. Every row
+stays on one line below `sm`: the icon, the text truncated, and Send now and
+Steer with their icons only. On a scheduled row the send time and the "Usage
+limit" label move into the icon's tooltip, and a usage-limit row shows the
+badge's `TimerReset` icon instead, so the two kinds still look different. The
+tooltip opens on hover, focus, and tap (Radix's tooltip ignores taps, so the
+icon button opens it on click). The icon's accessible name carries the same
+text ("Usage limit, scheduled for Today, 06:20 PM").
+
+Each scheduled button's name includes the row's text. Every scheduled row's
+buttons are `aria-disabled` while one action is in flight (`disabled` would
+drop keyboard focus), and the acted-on row's Send now shows "Sending…" or
+"Deleting…". If that row leaves before the action returns, the other rows are
+free at once. When a focused row of either kind leaves (after Send now or
+Delete, or because it fired, was delivered, or the CLI removed it), focus
+moves to the same action on the row that took its place, or the previous one
+when it was last. A scheduled row that is already gone (fired, or removed by
+the CLI or an agent) deletes without an error; Send now on it says "Already
+sent or deleted". `MessageQueue` owns the `listPending` subscription and
+renders nothing when both kinds are empty. A read-only viewer gets no list and
+no subscription.
 
 The transcript marks a message the thread's own agent scheduled with a
 `CalendarClock` and the word "Scheduled", like the "GitHub" and "Usage limit"

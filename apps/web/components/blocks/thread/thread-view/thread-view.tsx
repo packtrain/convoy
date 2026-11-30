@@ -45,11 +45,7 @@ import { automatedSenderKind } from "@/components/blocks/thread/message-sent-by-
 import { WorkflowWaitCard } from "@/components/blocks/workflows/workflow-wait-card";
 import type { ConversationHandle } from "@/components/ai-elements/conversation";
 import { toPlanProgress } from "@/lib/threads/plan-progress";
-import {
-  QueuedMessagesStrip,
-  type QueuedStripMessage,
-} from "@/components/blocks/thread/queued-messages-strip";
-import { ScheduledMessagesStrip } from "@/components/blocks/thread/scheduled-messages";
+import { MessageQueue, type QueuedStripMessage } from "@/components/blocks/thread/message-queue";
 import {
   ThreadComposer,
   type ThreadComposerAttachedTask,
@@ -1009,12 +1005,13 @@ export function ThreadView({
       />
       {/* The strips are pure write surfaces (send/delete a scheduled message;
           steer/edit/delete a queued one; answer an interaction request), so a
-          viewer gets none, and the scheduled strip and `InteractionRequestCards`
+          viewer gets none, and `MessageQueue` (for its scheduled rows) and `InteractionRequestCards`
           carry their own subscriptions. */}
       {readOnly ? null : (
         <>
-          <QueuedMessagesStrip
-            messages={queuedStripMessages}
+          <MessageQueue
+            threadId={threadId}
+            queued={queuedStripMessages}
             canSteer={canSteer}
             onSteer={handleSteer}
             onEdit={handleEditQueued}
@@ -1023,8 +1020,6 @@ export function ThreadView({
             onSendNow={isQueueHeld ? handleSendHeldQueue : undefined}
             className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2"
           />
-          {/* Below the queued strip: it sends later, and "Queued until the CLI reconnects" labels the queue. */}
-          <ScheduledMessagesStrip threadId={threadId} className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2" />
           {/* `min-w-0`: these rows sit outside the conversation scroller, so
               without it their min-content width clips the trailing edge inside
               a fixed-width mini-preview host (OS-1602). */}
