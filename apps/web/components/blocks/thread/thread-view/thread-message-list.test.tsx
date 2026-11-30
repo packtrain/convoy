@@ -666,7 +666,9 @@ describe("ThreadMessageList assistant timestamp (OS-1480)", () => {
       });
 
       expect(screen.queryByLabelText(SENT_BY_LABEL)).toBeNull();
-      const badge = screen.getByLabelText("Scheduled by this thread's agent");
+      // A word like its GitHub and Usage limit neighbours, so it doesn't read as part of the time.
+      const badge = screen.getByTitle("Scheduled by this thread's agent");
+      expect(badge.textContent).toBe("Scheduled");
       expect(badge.getAttribute("href")).toBeNull();
     });
 

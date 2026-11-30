@@ -57,8 +57,9 @@ const SCHEDULED_LABEL = "Scheduled by this thread's agent";
 /** The thread's own agent scheduled this wake-up (docs/specs/scheduled-thread-messages.md): no link to where you already are. */
 export function MessageScheduledBySelfBadge() {
   return (
-    <span className="flex items-center text-muted-foreground" aria-label={SCHEDULED_LABEL} title={SCHEDULED_LABEL}>
+    <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={SCHEDULED_LABEL}>
       <CalendarClock className="size-3.5" />
+      Scheduled
     </span>
   );
 }

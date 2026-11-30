@@ -171,15 +171,35 @@ an agent with a shell has the CLI commands.
 
 ## UI
 
-`ScheduledMessagesStrip` sits directly above the queued strip, in the same
-bordered list style, and scrolls past `max-h-40` (four rows) so 20 rows don't
-push the composer out of view. Each row has a `CalendarClock` icon, the send
-time (`MMM d, p`, with the year when it is not this year, full date and time in
-its title), the text with the queued strip's hover preview, **Send now**, and
-**Delete**. Every row's buttons are disabled while one action is in flight.
-It owns its `listPending`
-subscription and renders nothing when the list is empty. A read-only viewer
-gets no strip and no subscription.
+`ScheduledMessagesStrip` sits directly below the queued strip, in the same
+bordered list style: queued messages go first, and the "Queued until the CLI
+reconnects" caption above the queue then labels only the queue. The list is
+named "Scheduled messages" and scrolls past four and a half rows, so 20 rows
+don't push the composer out of view. A cut-off row and an edge fade (the
+interaction cards' `useScrollEdges`) show there is more at any row height. Each
+row has a `CalendarClock` icon, the send time (the transcript footer's format,
+"Today" / "Tomorrow" for the near ones, the year when it is not this year, full
+date and time in its title), the text with the queued strip's hover preview,
+**Send now**, and **Delete**. Below `sm` the text takes its own line, clamped to
+two, and Send now shows its icon only. Each button's name includes the row's
+text. Every row's buttons are `aria-disabled` while one action is in flight
+(`disabled` would drop keyboard focus), and the acted-on row's Send now shows
+"Sending…" or "Deleting…". If that row leaves before the action returns, the
+other rows are free at once. When a focused row leaves (after Send now or
+Delete, or because it fired or the CLI removed it), focus moves to the same
+action on the row that took its place, or the previous one when it was last. A row that is already gone
+(fired, or removed by the CLI or an agent) deletes without an error; Send now
+on it says "Already sent or deleted". It owns its `listPending` subscription
+and renders nothing when the list is empty. A read-only viewer gets no strip
+and no subscription.
+
+The transcript marks a message the thread's own agent scheduled with a
+`CalendarClock` and the word "Scheduled", like the "GitHub" and "Usage limit"
+badges beside it.
+
+In user settings → Agents, the "Continue after a usage limit" switch comes
+first, above the per-project start choices, and its description is its
+`aria-describedby`.
 
 ## Cost
 

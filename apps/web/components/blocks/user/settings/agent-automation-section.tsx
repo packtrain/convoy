@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -21,7 +21,7 @@ type Preferences = Record<Choice, boolean>;
 
 /**
  * Personal agent choices: per project, assignment automation (OS-1131) and Generate guide
- * (OS-2414) as dropdowns so the default reads as a decision; then the usage-limit continuation.
+ * (OS-2414) as dropdowns so the default reads as a decision, below the usage-limit continuation switch.
  */
 export function AgentAutomationSection() {
   const projects = useQuery(api.projects.core.listAccessible, {});
@@ -48,9 +48,16 @@ export function AgentAutomationSection() {
     <div className="space-y-6">
       <div>
         <h2 className="text-lg font-semibold">Agents</h2>
+        <p className="text-sm text-muted-foreground">These choices apply only to you.</p>
+      </div>
+
+      <UsageLimitContinuationField />
+
+      <div>
+        <h3 className="text-sm font-medium">Starting threads</h3>
         <p className="text-sm text-muted-foreground">
           What happens when you assign a task to an automation-enabled agent or click Generate guide on a pull request.
-          &quot;Start automatically&quot; skips the composer and starts the thread immediately; these choices apply only to you.
+          &quot;Start automatically&quot; skips the composer and starts the thread immediately.
         </p>
       </div>
 
@@ -105,8 +112,6 @@ export function AgentAutomationSection() {
           })}
         </div>
       )}
-
-      <UsageLimitContinuationField />
     </div>
   );
 }
@@ -114,18 +119,19 @@ export function AgentAutomationSection() {
 /** Per-user opt-in to the usage-limit continuation (docs/specs/scheduled-thread-messages.md#usage-limit-continuation). */
 function UsageLimitContinuationField() {
   const { continueAfterUsageLimit, isLoading, setContinueAfterUsageLimit } = useUserPreferences();
+  const descriptionId = useId();
   return (
     <div className="flex items-start justify-between gap-4 rounded-lg border border-border px-4 py-3">
       <div className="space-y-1">
         <h3 className="text-sm font-medium">Continue after a usage limit</h3>
-        <p className="text-sm text-muted-foreground">
-          When a run stops at your plan&apos;s usage limit, send &quot;{USAGE_LIMIT_CONTINUATION_CONTENT}&quot; to the thread
-          after the limit resets, unless you resumed the thread first. At most {MAX_USAGE_LIMIT_CONTINUATIONS} times per
-          thread a day.
+        <p id={descriptionId} className="text-sm text-muted-foreground">
+          After a run stops at your plan&apos;s usage limit, send &quot;{USAGE_LIMIT_CONTINUATION_CONTENT}&quot; once the
+          limit resets, unless you resume the thread first. Up to {MAX_USAGE_LIMIT_CONTINUATIONS} times per thread per day.
         </p>
       </div>
       <Switch
         aria-label="Continue after a usage limit"
+        aria-describedby={descriptionId}
         checked={continueAfterUsageLimit}
         disabled={isLoading}
         onCheckedChange={(checked) => void setContinueAfterUsageLimit(checked)}

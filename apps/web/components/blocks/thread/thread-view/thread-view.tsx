@@ -1013,7 +1013,6 @@ export function ThreadView({
           carry their own subscriptions. */}
       {readOnly ? null : (
         <>
-          <ScheduledMessagesStrip threadId={threadId} className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2" />
           <QueuedMessagesStrip
             messages={queuedStripMessages}
             canSteer={canSteer}
@@ -1024,6 +1023,8 @@ export function ThreadView({
             onSendNow={isQueueHeld ? handleSendHeldQueue : undefined}
             className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2"
           />
+          {/* Below the queued strip: it sends later, and "Queued until the CLI reconnects" labels the queue. */}
+          <ScheduledMessagesStrip threadId={threadId} className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2" />
           {/* `min-w-0`: these rows sit outside the conversation scroller, so
               without it their min-content width clips the trailing edge inside
               a fixed-width mini-preview host (OS-1602). */}
