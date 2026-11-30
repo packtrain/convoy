@@ -51,21 +51,21 @@ function CodeBlock({ code, label = "configuration" }: { code: string; label?: st
   };
 
   return (
-    <div className="relative w-full min-w-0 overflow-hidden">
-      <pre className="block w-full min-w-0 overflow-x-auto rounded-md bg-muted p-3 text-xs">
-        <code className="inline-block min-w-max pr-8">{code}</code>
+    <div className="flex w-full min-w-0 items-start gap-1 rounded-md bg-muted py-1.5 pl-3 pr-1.5">
+      <pre className="min-w-0 flex-1 overflow-x-auto py-1.5 text-xs leading-4">
+        <code>{code}</code>
       </pre>
       <Button
         variant="ghost"
-        size="icon"
-        className="absolute right-1 top-1 size-6 cursor-pointer"
+        size="icon-sm"
+        className="shrink-0 cursor-pointer"
         aria-label={`Copy ${label}`}
         onClick={handleCopy}
       >
         {copied ? (
-          <Check className="size-3 text-green-600" />
+          <Check className="size-3.5 text-success" />
         ) : (
-          <Copy className="size-3" />
+          <Copy className="size-3.5 text-muted-foreground" />
         )}
       </Button>
     </div>

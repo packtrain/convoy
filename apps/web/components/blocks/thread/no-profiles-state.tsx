@@ -59,8 +59,8 @@ export function CommandBlock({
   }
 
   return (
-    <pre className="mt-2 flex items-start gap-2 rounded-md bg-muted py-1 pl-4 pr-1 text-sm font-mono text-foreground">
-      <code className="min-w-0 flex-1 py-2 whitespace-pre-wrap wrap-anywhere">
+    <pre className="mt-2 flex items-start gap-2 rounded-md bg-muted py-1.5 pl-4 pr-1.5 text-sm font-mono text-foreground">
+      <code className="min-w-0 flex-1 py-1 leading-5 whitespace-pre-wrap wrap-anywhere">
         {command}
       </code>
       <Button
