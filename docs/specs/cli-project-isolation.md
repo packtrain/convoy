@@ -55,10 +55,16 @@ and path through `project list`, even before a profile exists.
 The launcher persists its UID registry with mode 0600 and atomic replacement
 before creating project directories. If the first registry write fails, retrying
 registration requires no project-directory cleanup.
-Clone failure does not save a profile; allocated state is retained for recovery.
-Retries retain the original clone source and audit the workspace before marking
-it ready, even when retry flags are omitted. Changing a pending clone source is
-rejected. Provider-key assignment cannot mutate managed profiles.
+Clone failure does not save a profile, and the launcher removes what the clone
+made: the folder, its worktrees folder, the private HOME, the identity files
+and the registry entry, which frees the UID. It checks that each folder is
+still the project's own, empties them as the project's UID inside the
+sandbox, and removes them only once empty; a cleanup that leaves anything
+keeps the entry and its UID for the next add to finish. A retry may name
+another source, folder or none (OS-2675). A pending clone left by a launcher
+that died mid-clone is cleaned up the same way on the next add. A web setup's
+clone may carry a short-lived token that reaches only that clone
+([user environments](cli-user-environments.md#cloning-in-an-isolated-environment)). Provider-key assignment cannot mutate managed profiles.
 `project list` reports registrations and available live service status without
 credentials. Offline `project remove` refuses an active worker; service removal
 requires explicit `--interrupt` for a live connection. Both clear a matching

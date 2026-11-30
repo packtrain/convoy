@@ -33,6 +33,8 @@ export interface ProjectAddOptions extends ProjectSelectionOptions {
   profileKey?: string;
   reuse?: boolean;
   clone?: string;
+  /** Isolated clone only: a short-lived token the launcher hands to this one clone, never saved. */
+  cloneToken?: string;
   nonInteractive?: boolean;
   /** Only while the environment's mode is still open; spec: docs/specs/cli-shared-environments.md#choosing-the-mode-on-local-and-ssh-targets */
   mode?: EnvironmentMode;
@@ -105,7 +107,7 @@ export async function addProject(directory: string, options: ProjectAddOptions, 
       const ready = environment.registrations.find((entry) => entry.identity === identity && entry.path === target && entry.status !== "pending" && entry.status !== "removed");
       if (ready && options.clone && ready.clone !== options.clone) throw new ProjectAddError("clone-mismatch", "Project already exists with a different clone source.");
       if (!ready) {
-        const prepared = await prepareProject({ identity, path: target, reuse: options.reuse ?? false, clone: options.clone });
+        const prepared = await prepareProject({ identity, path: target, reuse: options.reuse ?? false, clone: options.clone, ...(options.cloneToken && { token: options.cloneToken }) });
         if (prepared.path !== target) throw new Error("Launcher returned a different workspace path.");
       }
     }

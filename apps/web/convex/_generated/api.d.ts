@@ -169,6 +169,7 @@ import type * as http from "../http.js";
 import type * as integrations_github_accounts from "../integrations/github/accounts.js";
 import type * as integrations_github_assignees from "../integrations/github/assignees.js";
 import type * as integrations_github_checkRuns from "../integrations/github/checkRuns.js";
+import type * as integrations_github_cloneTokens from "../integrations/github/cloneTokens.js";
 import type * as integrations_github_comments from "../integrations/github/comments.js";
 import type * as integrations_github_core from "../integrations/github/core.js";
 import type * as integrations_github_errors from "../integrations/github/errors.js";
@@ -568,6 +569,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/accounts": typeof integrations_github_accounts;
   "integrations/github/assignees": typeof integrations_github_assignees;
   "integrations/github/checkRuns": typeof integrations_github_checkRuns;
+  "integrations/github/cloneTokens": typeof integrations_github_cloneTokens;
   "integrations/github/comments": typeof integrations_github_comments;
   "integrations/github/core": typeof integrations_github_core;
   "integrations/github/errors": typeof integrations_github_errors;

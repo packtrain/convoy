@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -146,6 +147,21 @@ it("a setup runs the shared project add with the request's values, ~ expanded to
   expect(await runSetupRequest(URL_A, "key-a", isolated, { add, report: vi.fn(), mode: "isolated", profiles: () => ({}) })).toBe(true);
   expect(add).toHaveBeenLastCalledWith("os", expect.objectContaining({ apiKey: "key-a", profileKey: "os", mode: "isolated" }), expect.anything());
   expect(add.mock.lastCall).not.toHaveProperty("1.reuse");
+
+  // An isolated clone (OS-2675) asks the backend for a token to a repository the project's GitHub integration links.
+  const isolatedClone = { ...isolated, source: "clone", cloneUrl: "https://github.com/acme/os.git" } as unknown as PendingSetup;
+  const token = vi.fn(async (): Promise<string | null> => "ghs_secret");
+  const launcher = async () => ({ capabilities: ["clone-v2"] });
+  expect(await runSetupRequest(URL_A, "key-a", isolatedClone, { add, report: vi.fn(), mode: "isolated", profiles: () => ({}), token, launcher })).toBe(true);
+  expect(token).toHaveBeenCalledWith(URL_A, "key-a", "r3");
+  expect(add).toHaveBeenLastCalledWith("os", expect.objectContaining({ clone: "https://github.com/acme/os.git", cloneToken: "ghs_secret", mode: "isolated" }), expect.anything());
+  // Not linked: a public clone, with no token.
+  token.mockResolvedValueOnce(null);
+  expect(await runSetupRequest(URL_A, "key-a", isolatedClone, { add, report: vi.fn(), mode: "isolated", profiles: () => ({}), token, launcher })).toBe(true);
+  expect(add.mock.lastCall).not.toHaveProperty("1.cloneToken");
+  // A shared clone uses the account's own git login.
+  expect(await runSetupRequest(URL_A, "key-a", clone, { add, report: vi.fn(), root: "/home/me", token })).toBe(true);
+  expect(token).toHaveBeenCalledTimes(2);
 });
 
 it("an isolated setup of a project registered here by hand fails with what to do, before project add (CR round 1 #4, round 2 #1)", async () => {
@@ -272,6 +288,33 @@ it("a failed setup is reported with its message; a source this CLI does not know
   expect(await runSetupRequest(URL_A, "key-a", future, { add, report, root: "/home/me" })).toBe(false);
   expect(add).toHaveBeenCalledTimes(1);
   expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r2", expect.stringContaining("Update the CLI"));
+
+  // Isolated (OS-2675): a token the backend can't mint fails the setup with its catalog message, not the transport frame.
+  const isolatedClone = { _id: "r3", projectId: "p1", profileKey: "os", source: "clone", cloneUrl: "https://github.com/acme/os.git" } as unknown as PendingSetup;
+  const launcher = async () => ({ capabilities: ["clone-v2"] });
+  const refused = new ConvexError("GitHub refused Convoy access to clone this repository.");
+  refused.message = "[Request ID: 1] Server Error\nUncaught ConvexError: GitHub refused Convoy access to clone this repository.";
+  const token = vi.fn(async () => { throw refused; });
+  expect(await runSetupRequest(URL_A, "key-a", isolatedClone, { add, report, mode: "isolated", profiles: () => ({}), token, launcher })).toBe(false);
+  expect(add).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r3", "GitHub refused Convoy access to clone this repository.");
+  // A launcher older than web clones would keep a failed clone pinned, so it fails before any token is minted (CR round 1 #5).
+  token.mockClear();
+  expect(await runSetupRequest(URL_A, "key-a", isolatedClone, { add, report, mode: "isolated", profiles: () => ({}), token, launcher: async () => ({ capabilities: [] }) })).toBe(false);
+  expect(token).not.toHaveBeenCalled();
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r3", expect.stringContaining("Rerun install.py with the same arguments"));
+  // The launcher's refusals name what to change in the popup (launcher.py `add`; CR round 1 #7).
+  for (const [refusal, message] of [
+    ["Folder exists; use --reuse after preparing private ownership", "The folder os already exists in this environment's workspace. Under Advanced, choose another profile key, then retry."],
+    ["Workspace or worktree path already reserved, including retained registrations", "The folder os already exists in this environment's workspace. Under Advanced, choose another profile key, then retry."],
+    ["Worktree directory already exists", "The folder os already exists in this environment's workspace. Under Advanced, choose another profile key, then retry."],
+    ["Project already exists with a different clone source", "This project is already cloned on this environment from another URL. Retry with that URL, or discard this setup."],
+    ["This project already has a different workspace", "This project already has a folder on this environment under another profile key. Retry with that key under Advanced, or discard this setup."],
+  ]) {
+    add.mockRejectedValueOnce(new Error(refusal));
+    expect(await runSetupRequest(URL_A, "key-a", isolatedClone, { add, report, mode: "isolated", profiles: () => ({}), token: async () => null, launcher })).toBe(false);
+    expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r3", message);
+  }
 });
 
 it("~/ resolves to the home folder, or to /workspace in a shared managed Docker environment (CR #7)", () => {

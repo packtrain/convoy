@@ -51,8 +51,9 @@ for `enroll` it is optional.
   The host reads and writes the container's enrollment through the hidden
   `convoy environment enrollment` command (`--json` prints enrollments without
   keys, `--receive` saves one from stdin), so the container's CLI must be
-  0.150.0 or newer, and 0.197.0 or newer in an isolated container, the first
-  whose isolated service heartbeats and re-mints worker keys after a re-enroll. Enroll refuses an older isolated container
+  0.150.0 or newer, and 0.198.0 or newer in an isolated container, the first
+  whose isolated service heartbeats, re-mints worker keys after a re-enroll and
+  clones from the web with a launcher that drops a failed clone. Enroll refuses an older isolated container
   before the browser step and names `convoy environment update --env <name>`. The approve page shows `<host>/<name>` as the machine.
 - `convoy run --env <name>` never enrolls. It talks only to Docker and can run
   with nobody at the keyboard to approve a code. On an unenrolled environment
@@ -184,13 +185,14 @@ popup titled "Set up {project} on {environment}". It asks for the source and
 the project folder. Source is a two-option control above the folder: Empty
 folder, the default, or Clone from URL. Choosing Clone adds one field,
 Repository URL, and nothing else. On an isolated environment the popup has
-neither: setup starts from an empty folder that the profile key names, and a
-line under the title says so: "Convoy creates an empty folder for this project
-in the workspace on {environment}." Set up takes focus once the defaults load,
-and on Retry. Defaults that arrive after the user has pressed a key or clicked
-in the popup leave focus where it is. `create` refuses
-a clone URL there, because a failed launcher clone leaves a pending entry
-pinned to its folder and URL that a web Retry can't change. A (?) beside the folder label explains it:
+the Source control but no folder: the profile key names the folder, and a line
+under the title says so: "Convoy creates an empty folder for this project in
+the workspace on {environment}", or with Clone chosen "Convoy clones the
+repository into a new folder…". There the URL field's hint reads "A private
+GitHub repository clones only when it is connected to this project in
+Integrations settings." Set up takes focus once the defaults load, and on
+Retry. Defaults that arrive after the user has pressed a key or clicked in the
+popup leave focus where it is. A (?) beside the folder label explains it:
 "The folder on {environment} where this project's threads run. If it already
 exists, Convoy uses it as it is." With Clone chosen, the second sentence reads
 "Convoy clones the repository into it, so it must be missing or empty." The
@@ -201,8 +203,8 @@ The defaults:
 
 | Field | Default |
 |---|---|
-| Source | Empty folder. With Clone from URL, the URL is prefilled from the first `gitRemoteUrl` on the owner's other profiles in the project, as HTTPS: an SSH remote `git@host:path` becomes `https://host/path` and credentials are dropped. The connected repository becomes the default once the GitHub integration links one |
-| Folder | Shared: `~/convoy/<key>`, any absolute or `~/` path accepted, where `~/` is the account's home, or `/workspace` in a shared managed Docker environment; an existing folder is reused as is, and a clone target must be missing or empty. Isolated: none in the popup or request; the service uses `<key>` under the workspace root, which must be absent |
+| Source | Empty folder. With Clone from URL, the URL is prefilled from the first `gitRemoteUrl` on the owner's other profiles in the project, as HTTPS: an SSH remote `git@host:path` becomes `https://host/path` and credentials are dropped. Same in both modes. The connected repository becomes the default once the GitHub integration links one |
+| Folder | Shared: `~/convoy/<key>`, any absolute or `~/` path accepted, where `~/` is the account's home, or `/workspace` in a shared managed Docker environment; an existing folder is reused as is, and a clone target must be missing or empty. Isolated: none in the popup or request; the service uses `<key>` under the workspace root, which must be absent, for a clone too |
 | Profile key | The project alias, lowercased |
 
 An alias is unique inside one organization and an environment spans them all,
@@ -335,8 +337,73 @@ A shared environment clones as its account, with that account's `gh auth
 login` or git credentials, and `GIT_TERMINAL_PROMPT=0` turns a missing or
 rejected login into a failed request whose error names `gh auth login`; the
 user logs in on the machine and picks Retry. A clone target that exists and is
-not empty fails the same way. An isolated environment doesn't clone from the
-web yet (OS-2300 "Not in this task").
+not empty fails the same way.
+
+### Cloning in an isolated environment
+
+OS-2675. The launcher clones inside the project's sandbox, as `project add
+--clone` does, into `<key>` under the workspace root. The sandbox has no git
+login, so a public HTTPS repository clones as is, and a private GitHub
+repository clones with a token the backend mints for that one clone:
+
+- The service first checks that the launcher lists the `clone-v2` capability.
+  An older one would drop the token and keep a failed clone pinned to its URL,
+  so the request fails with "Rerun install.py with the same arguments, or for a
+  managed Docker environment run convoy environment update on the host".
+- It then calls `integrations/github/cloneTokens.mintByKey` with the
+  environment key and the request id, over the HTTP client with a 30-second
+  timeout. The backend answers with a token when the environment is isolated,
+  the request is that environment's, pending and a clone, the owner still has
+  `CLI_THREAD` on the project, and the URL is `https://<host>/<owner>/<name>`
+  (`.git` optional, no port) of a repository the project's GitHub integration
+  links on that host. Anything else answers null, and the clone runs without a
+  token. The mint runs before the launcher checks anything, so a GitHub outage
+  also fails the clone of a linked public repository; Retry fixes both.
+- The token is an installation token for that repository alone, with
+  `contents: read` and `metadata: read`, and GitHub expires it after an hour.
+  Any member who can run threads in the project can therefore read the code of
+  a repository the project links, on their own environment. The launcher
+  treats it as opaque (GitHub's format changes): at most 4096 printable
+  characters, no whitespace. A GitHub refusal fails the request with "GitHub
+  refused Convoy access to clone this repository…".
+- The token reaches the launcher in the request on stdin. The launcher writes
+  it to a pipe that bubblewrap mounts as a file for the clone's sandbox only.
+  A credential helper set through `GIT_CONFIG_*` for `https://<host>` alone
+  reads it, so git never offers it to another host. It never appears in a
+  command line, the launcher registry, config.toml, the remote URL or the
+  repository's git config. `git pull` inside the sandbox later has no login
+  (OS-2301 is cancelled).
+
+`convoy project add --clone` on the machine gets no token: the mint is keyed to
+a set-up request, and the machine has no other credential the backend could
+trust for it. For a private repository there, the user logs in to git inside
+the project shell, as [isolated projects](cli-project-isolation.md) describes.
+
+A failed clone leaves nothing on the machine. Root never deletes it: the
+launcher first checks that the folder, its worktrees folder and the private
+HOME are still the project's own (owner and mode 0700), then empties them in
+a sandbox running as the project's UID, removes the empty folders and the
+registry entry, and frees the UID. A folder that isn't the project's stops the
+cleanup and is left alone. A cleanup that leaves anything keeps the entry and
+its UID, and the next add cleans up again. So Retry with the same or another
+URL or key works, and Discard leaves nothing behind. A pending clone left by a
+launcher that died mid-clone is cleaned up the same way on the next add,
+which then uses that request's source. The errors say what to change:
+
+| Failure | Error |
+|---|---|
+| Not found, no access, wrong URL | "git clone failed. Check the URL, and that the repository is public or connected to this project through the GitHub integration, then retry." |
+| Folder exists | "The folder `<key>` already exists in this environment's workspace. Under Advanced, choose another profile key, then retry." |
+| Over 5 minutes | "git clone took longer than 5 minutes. Try a smaller repository, or clone it in a project shell." |
+| Cloned before from another URL | "This project is already cloned on this environment from another URL. Retry with that URL, or discard this setup." |
+| Cloned before under another key | "This project already has a folder on this environment under another profile key. Retry with that key under Advanced, or discard this setup." |
+
+The last two rows follow a clone that succeeded before a later step failed
+(the worker key, say): the folder stays, as `project remove` keeps it, until
+OS-2303. Retry with the same key and URL reuses it, and so does Retry as an
+empty folder. The launcher holds its registry lock for the whole clone, so
+other projects' launcher calls on that machine wait up to 10 seconds and then
+fail while a clone runs (OS-2677).
 
 A failed request's error says what to change. A folder that overlaps another
 profile's folder, or the worktrees folder next to it, names that profile and
@@ -489,7 +556,10 @@ each environment's live profiles to count set-up projects, and its failed
 requests to count failures, only while the section is open; deleting reads its sessions and profiles once. The
 no-subscription line in [shared environments](cli-shared-environments.md#cost)
 predates this spec. After a re-enroll, each isolated project with a rejected worker key costs one
-`createProjectKey` mutation; the heartbeat's key id adds no read.
+`createProjectKey` mutation; the heartbeat's key id adds no read. An isolated
+clone costs one `mintByKey` action: a point read of the key and request, one
+`CLI_THREAD` check, the project's active repository links (at most 100) with a
+point read per link until one matches, and one GitHub call when it does.
 
 ## Delivery
 
@@ -500,8 +570,10 @@ predates this spec. After a re-enroll, each isolated project with a rejected wor
 4. OS-2302: stop idle workers, start on demand.
 5. OS-2303: remove a project's setup from the web.
 6. OS-2300: isolated environments set up projects on first use (OS-2668),
-   then keep running after enrolling again (OS-2669).
+   keep running after enrolling again (OS-2669), and clone from the web,
+   private GitHub repositories included (OS-2675).
 7. OS-2304: restrict to selected projects.
 
-OS-2301 (GitHub token for isolated environments) is cancelled. The
+OS-2301 (a GitHub token for git inside isolated environments after setup) is
+cancelled; OS-2675 mints one for the setup clone only. The
 `complete`-after-access-loss fix is its own bug task and lands before slice 2.

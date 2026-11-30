@@ -131,6 +131,11 @@ export async function mintRepositoryToken(config: GithubAppConfig, installationI
   return mintToken(config, installationId, providerRepositoryIds, READ_PERMISSIONS);
 }
 
+/** A token that can only read one repository's code, for an isolated environment's clone (OS-2675). */
+export async function mintCloneToken(config: GithubAppConfig, installationId: number, providerRepositoryId: number) {
+  return mintToken(config, installationId, [providerRepositoryId], { contents: "read", metadata: "read" });
+}
+
 /** A token that can only publish check runs on one repository (Pull request checks, OS-2401). */
 export async function mintCheckRunToken(config: GithubAppConfig, installationId: number, providerRepositoryId: number) {
   return mintToken(config, installationId, [providerRepositoryId], { checks: "write", metadata: "read" });

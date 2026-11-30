@@ -37,7 +37,7 @@ const FIELD_ERRORS: Record<string, Field> = {
   [errors.SETUP_PROFILE_KEY_TAKEN]: "profileKey",
 };
 
-/** Set up popup: the source and the project folder (neither in isolated mode), and the profile key under Advanced. */
+/** Set up popup: the source, the project folder (not in isolated mode), and the profile key under Advanced. */
 export function SetupDialog({ projectId, projectName, environment, onClose, onSubmitted, returnFocus }: SetupDialogProps) {
   return (
     <Dialog open={environment !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -162,7 +162,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
       {/* Clear of the close button; a long title wraps. */}
       <DialogHeader>
         <DialogTitle className="pr-6 leading-snug">{previous ? `Retry setup on ${environment.name}` : `Set up ${projectName} on ${environment.name}`}</DialogTitle>
-        {isolated && <DialogDescription>Convoy creates an empty folder for this project in the workspace on {environment.name}.</DialogDescription>}
+        {isolated && <DialogDescription>Convoy {clone ? "clones the repository into a new" : "creates an empty"} folder for this project in the workspace on {environment.name}.</DialogDescription>}
       </DialogHeader>
       <div className="space-y-4 py-4">
         {previous?.error && (
@@ -173,8 +173,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
             </Button>
           </div>
         )}
-        {/* Isolated clones wait: a failed launcher clone pins its URL, and Retry can't change it. */}
-        {!isolated && <div>
+        <div>
           <Label id="environment-setup-source">Source</Label>
           <div role="group" aria-labelledby="environment-setup-source" className="mt-2 flex w-fit items-center gap-0.5">
             {([[false, "Empty folder"], [true, "Clone from URL"]] as const).map(([value, label]) => (
@@ -185,7 +184,7 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
               </Button>
             ))}
           </div>
-        </div>}
+        </div>
         {clone && (
           <SetupField
             id="environment-setup-url"
@@ -198,6 +197,8 @@ function SetupForm({ projectId, projectName, environment, onClose, onSubmitted }
             maxLength={2048}
             loading={loading}
             placeholder="https://github.com/acme/app.git"
+            // Isolated has no git login: the backend mints a token only for a connected repository.
+            hint={isolated ? "A private GitHub repository clones only when it is connected to this project in Integrations settings." : undefined}
             error={fieldError?.field === "cloneUrl" ? fieldError.message : undefined}
           />
         )}

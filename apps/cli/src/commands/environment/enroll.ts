@@ -107,8 +107,8 @@ async function stopIdleService(home: string) {
   }
 }
 
-/** The first CLI whose isolated service heartbeats, runs set-up requests and re-mints worker keys after a re-enroll. */
-const ISOLATED_ENROLL_VERSION = "0.197.0";
+/** The first CLI whose isolated service heartbeats, runs set-up requests, re-mints worker keys and clones from the web. */
+const ISOLATED_ENROLL_VERSION = "0.198.0";
 
 /** Enrolls a managed container from the host: the host shows the code, the key goes in over stdin. */
 export async function enrollManaged(environment: Environment, options: { url?: string }) {

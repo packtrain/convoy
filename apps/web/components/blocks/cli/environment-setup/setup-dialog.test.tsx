@@ -172,23 +172,32 @@ test("Clone from URL adds only the URL field, prefilled; the folder help says it
   expect(create).toHaveBeenLastCalledWith({ environmentId: "old-mac", projectId, folder: "~/convoy/mfp", profileKey: "mfp", cloneUrl: "https://github.com/acme/mfp.git" });
 });
 
-// Closest test, "the popup asks only for the folder", is shared mode; isolated has no folder field and no clone.
-test("isolated: only the key, which names the folder; Set up takes focus and the request carries no folder (OS-2668, CR round 1 #1, #11)", async () => {
+// Closest test, "the popup asks only for the folder", is shared mode; isolated has no folder field.
+test("isolated: the source and the key, which names the folder; Set up takes focus and the request carries no folder (OS-2668, OS-2675)", async () => {
   const isolated = { ...environment("box"), mode: "isolated" as const };
   const view = render(<SetupDialog projectId={projectId} projectName="Alpha" environment={isolated} onClose={vi.fn()} onSubmitted={vi.fn()} />);
-  await act(async () => { pending.get("box")!({ profileKey: "alpha" }); });
+  await act(async () => { pending.get("box")!({ profileKey: "alpha", cloneUrl: "https://github.com/acme/alpha.git" }); });
   // Says what Set up does with Advanced closed (UX round 1).
   const description = screen.getByText("Convoy creates an empty folder for this project in the workspace on box.");
   expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBe(description.id);
   expect(screen.queryByLabelText("Project folder")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Clone from URL" })).toBeNull();
   expect(document.activeElement).toBe(screen.getByText("Set up").closest("button"));
+
+  // Clone from URL (OS-2675), prefilled as on shared; a private GitHub repository needs the project's integration.
+  fireEvent.click(screen.getByRole("button", { name: "Clone from URL" }));
+  expect((screen.getByLabelText("Repository URL") as HTMLInputElement).value).toBe("https://github.com/acme/alpha.git");
+  expect(description.textContent).toBe("Convoy clones the repository into a new folder for this project in the workspace on box.");
+  expect(document.getElementById("environment-setup-url-hint")?.textContent)
+    .toBe("A private GitHub repository clones only when it is connected to this project in Integrations settings.");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
+  expect(create).toHaveBeenLastCalledWith({ environmentId: "box", projectId, profileKey: "alpha", cloneUrl: "https://github.com/acme/alpha.git" });
+  fireEvent.click(screen.getByRole("button", { name: "Empty folder" }));
   fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
   expect(document.getElementById("environment-setup-key-hint")?.textContent)
     .toBe("Names this setup and its folder in the workspace. CLI commands use it, like convoy connect --profile alpha.");
 
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
-  expect(create).toHaveBeenCalledWith({ environmentId: "box", projectId, profileKey: "alpha" });
+  await act(async () => { fireEvent.click(screen.getByText("Set up").closest("button")!); });
+  expect(create).toHaveBeenLastCalledWith({ environmentId: "box", projectId, profileKey: "alpha" });
 
   // Retry focuses Retry, not the Discard button above it (UX round 1).
   view.rerender(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...failed, mode: "isolated" }} onClose={vi.fn()} onSubmitted={vi.fn()} />);

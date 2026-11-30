@@ -205,7 +205,10 @@ it("rejects oversized registrations before writing a service-incompatible profil
 });
 
 it("repeats a live clone registration without reacquiring its execution lease", async () => {
-  await addProject("a", { ...options, clone: "https://example.com/repo.git" });
+  // A web setup's clone token (OS-2675) goes to the launcher for that clone only, never into config.toml.
+  await addProject("a", { ...options, clone: "https://example.com/repo.git", cloneToken: "ghs_secret" });
+  expect(mocks.prepare).toHaveBeenCalledWith(expect.objectContaining({ clone: "https://example.com/repo.git", token: "ghs_secret" }));
+  expect(JSON.stringify(mocks.state.config)).not.toContain("ghs_secret");
   mocks.prepare.mockClear();
   await addProject("a", { ...options, clone: "https://example.com/repo.git" });
   expect(mocks.prepare).not.toHaveBeenCalled();
