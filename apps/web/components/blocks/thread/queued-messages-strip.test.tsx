@@ -259,16 +259,20 @@ describe("QueuedMessagesStrip", () => {
     }
   });
 
-  test("a queued Pull request watch message keeps its GitHub badge (OS-2541)", () => {
+  // OS-2541; a fired usage-limit continuation queued behind an offline CLI too (OS-2662).
+  test.each([
+    ["pullRequestWatch", "Sent by Convoy's watch on this thread's pull request", "GitHub"],
+    ["usageLimit", "Scheduled by Convoy to continue after the usage limit resets", "Usage limit"],
+  ] as const)("a queued %s message keeps its badge", (automatedSender, title, label) => {
     render(
       <QueuedMessagesStrip
-        messages={[{ _id: "watch-message" as Id<"cliMessages">, text: "Update on pull request #1", steerRequested: false, fromGithub: true }]}
+        messages={[{ _id: "watch-message" as Id<"cliMessages">, text: "Update on pull request #1", steerRequested: false, automatedSender }]}
         canSteer={false}
         onSteer={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
       />
     );
-    expect(screen.getByTitle("Sent by Convoy's watch on this thread's pull request").textContent).toBe("GitHub");
+    expect(screen.getByTitle(title).textContent).toBe(label);
   });
 });

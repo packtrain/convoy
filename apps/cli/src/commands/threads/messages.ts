@@ -33,9 +33,15 @@ function parseMessageLimit(value: string | undefined): number | undefined {
   return limit;
 }
 
+// Keyed by string: the publish build sees `api` as `any`, and a newer backend may send a kind this CLI predates.
+const SENDER_LABELS: Record<string, string | undefined> = {
+  thread: "from thread",
+  pullRequestWatch: "from GitHub",
+  usageLimit: "usage-limit continuation",
+} satisfies Record<NonNullable<MessageSummary["sentBy"]>["kind"], string>;
+
 function formatMessage(message: MessageSummary): string {
-  const who =
-    message.sentBy?.kind === "thread" ? `${message.role} (from thread)` : message.sentBy?.kind === "pullRequestWatch" ? `${message.role} (from GitHub)` : message.role;
+  const who = message.sentBy ? `${message.role} (${SENDER_LABELS[message.sentBy.kind] ?? "automated"})` : message.role;
   const flags = [message.status, message.truncated ? "truncated" : undefined]
     .filter(Boolean)
     .join(" ");

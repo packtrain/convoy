@@ -1,7 +1,8 @@
 "use client";
 
-import { CalendarClock, CornerDownLeft, Github } from "lucide-react";
+import { CalendarClock, CornerDownLeft, Github, TimerReset } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { CliMessageSentBy } from "@/convex/lib/contracts/validators";
 import { AppLink } from "@/lib/navigation/app-link";
 import { appRoute } from "@/lib/navigation/routes";
 
@@ -60,4 +61,34 @@ export function MessageScheduledBySelfBadge() {
       <CalendarClock className="size-3.5" />
     </span>
   );
+}
+
+/** Convoy scheduled this continuation after a run stopped at a usage limit (OS-2662). */
+export function MessageUsageLimitBadge() {
+  return (
+    <span
+      className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
+      title="Scheduled by Convoy to continue after the usage limit resets"
+    >
+      <TimerReset className="size-3.5" />
+      Usage limit
+    </span>
+  );
+}
+
+/** A sender that is not a thread: Convoy itself, so the badge names it instead of linking. */
+export type AutomatedSenderKind = Exclude<CliMessageSentBy["kind"], "thread">;
+
+const AUTOMATED_SENDER_BADGES = {
+  pullRequestWatch: MessageFromGithubBadge,
+  usageLimit: MessageUsageLimitBadge,
+} satisfies Record<AutomatedSenderKind, () => React.ReactElement>;
+
+export function AutomatedSenderBadge({ kind }: { kind: AutomatedSenderKind }) {
+  const Badge = AUTOMATED_SENDER_BADGES[kind];
+  return <Badge />;
+}
+
+export function automatedSenderKind(sentBy: CliMessageSentBy | undefined): AutomatedSenderKind | undefined {
+  return sentBy && sentBy.kind !== "thread" ? sentBy.kind : undefined;
 }

@@ -34,6 +34,9 @@ export function useUserPreferences() {
           ...(args.pullRequestCompactLayout !== undefined && {
             pullRequestCompactLayout: args.pullRequestCompactLayout,
           }),
+          ...(args.continueAfterUsageLimit !== undefined && {
+            continueAfterUsageLimit: args.continueAfterUsageLimit,
+          }),
           ...(args.cliFavoriteCombos !== undefined && {
             cliFavoriteCombos: args.cliFavoriteCombos,
           }),
@@ -71,6 +74,10 @@ export function useUserPreferences() {
     (pullRequestCompactLayout: boolean) => updatePreference({ pullRequestCompactLayout }),
     [updatePreference]
   );
+  const setContinueAfterUsageLimit = useCallback(
+    (continueAfterUsageLimit: boolean) => updatePreference({ continueAfterUsageLimit }),
+    [updatePreference]
+  );
   const setCliFavoriteCombos = useCallback(
     (cliFavoriteCombos: CliFavoriteCombo[]) => updatePreference({ cliFavoriteCombos }),
     [updatePreference]
@@ -90,6 +97,7 @@ export function useUserPreferences() {
     threadCompactLayout: preferences?.threadCompactLayout ?? true,
     threadGroupDone: preferences?.threadGroupDone ?? true,
     pullRequestCompactLayout: preferences?.pullRequestCompactLayout ?? false,
+    continueAfterUsageLimit: preferences?.continueAfterUsageLimit ?? false,
     cliFavoriteCombos: preferences?.cliFavoriteCombos,
     sectionHeaderStyle: preferences?.sectionHeaderStyle ?? "compact",
     sectionColorStyle: preferences?.sectionColorStyle ?? "tint",
@@ -98,6 +106,7 @@ export function useUserPreferences() {
     setThreadCompactLayout,
     setThreadGroupDone,
     setPullRequestCompactLayout,
+    setContinueAfterUsageLimit,
     setCliFavoriteCombos,
     setSectionHeaderStyle,
     setSectionColorStyle,

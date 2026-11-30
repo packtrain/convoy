@@ -29,6 +29,7 @@ pnpm web:lint
 cd apps/web && npx tsc --noEmit
 pnpm web:test:once     # required if you touched apps/web/convex/
 pnpm cli:lint && pnpm cli:test:once  # required if you touched apps/cli/
+cd apps/cli && npx tsc -p tsconfig.build.json --noEmit  # required if you touched apps/cli/
 pnpm install --frozen-lockfile --lockfile-only  # required if you touched any package.json
 ```
 

@@ -683,13 +683,16 @@ describe("ThreadMessageList assistant timestamp (OS-1480)", () => {
       ).toBeNull();
     });
 
-    test("labels a Pull request watch's message GitHub, on the foreign tint", () => {
+    test.each([
+      ["pullRequestWatch", "GitHub"],
+      ["usageLimit", "Usage limit"],
+    ] as const)("labels a %s message %s, on the foreign tint", (kind, label) => {
       const { container } = renderList({
-        visibleMessages: [createUserMessage({ sentBy: { kind: "pullRequestWatch" } })],
+        visibleMessages: [createUserMessage({ sentBy: { kind } })],
         latestThreadMessageId: USER_MESSAGE_ID,
       });
 
-      expect(screen.getByText("GitHub")).toBeTruthy();
+      expect(screen.getByText(label)).toBeTruthy();
       expect(container.querySelector(".group-\\[\\.is-user\\]\\:bg-thread-message-foreign")).not.toBeNull();
       expect(screen.queryByLabelText(SENT_BY_LABEL)).toBeNull();
     });

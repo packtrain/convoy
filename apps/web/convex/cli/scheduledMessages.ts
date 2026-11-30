@@ -4,23 +4,31 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
-import { cliMessageThreadSenderValidator } from "../lib/contracts/validators";
+import { cliMessageThreadSenderValidator, cliScheduledMessageSenderValidator } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
+import { getPreferencesByUser } from "../users/lib/userPreferencesRepo";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { errors } from "./errors";
 import {
   MAX_PENDING_SCHEDULED_MESSAGES,
   MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH,
   MAX_SCHEDULE_HORIZON_MS,
+  MAX_USAGE_LIMIT_CONTINUATIONS,
   MIN_SELF_SCHEDULE_DELAY_MS,
+  USAGE_LIMIT_CONTINUATION_AFTER_RESET_MS,
+  USAGE_LIMIT_CONTINUATION_CONTENT,
+  USAGE_LIMIT_CONTINUATION_FALLBACK_DELAY_MS,
+  USAGE_LIMIT_CONTINUATION_WINDOW_MS,
 } from "./lib/constants";
 import {
   deleteScheduledMessage,
   getScheduledMessageById,
   insertScheduledMessage,
   listPendingScheduledMessages,
+  listUsageLimitContinuationsSince,
   updateScheduledMessage,
 } from "./lib/cliScheduledMessagesRepo";
+import { getThreadById } from "./threads/lib/cliThreadsRepo";
 import { getAccessibleThread, requireThreadOwnership, requireThreadSender } from "./lib/permissions";
 import { isContainerThread } from "./lib/watchStatus";
 
@@ -28,7 +36,7 @@ const scheduledMessageValidator = v.object({
   _id: v.id("cliScheduledMessages"),
   content: v.string(),
   sendAt: v.number(),
-  sentBy: v.optional(cliMessageThreadSenderValidator),
+  sentBy: v.optional(cliScheduledMessageSenderValidator),
   createdAt: v.number(),
 });
 
@@ -67,26 +75,52 @@ export const schedule = mutation({
     const pending = await listPendingScheduledMessages(ctx, thread._id, MAX_PENDING_SCHEDULED_MESSAGES);
     ensure(pending.length < MAX_PENDING_SCHEDULED_MESSAGES).isTrue(errors.tooManyScheduledMessages(MAX_PENDING_SCHEDULED_MESSAGES));
 
-    const scheduledMessageId = await insertScheduledMessage(
-      ctx,
-      { threadId: thread._id, content, sendAt: args.sendAt, sentBy: args.sentBy },
-      now
-    );
-    const scheduledFunctionId = await ctx.scheduler.runAt(args.sendAt, internal.cli.scheduledMessages.fire, { scheduledMessageId });
-    await updateScheduledMessage(ctx, scheduledMessageId, { scheduledFunctionId });
-    return scheduledMessageId;
+    return await insertAndArm(ctx, { threadId: thread._id, content, sendAt: args.sendAt, sentBy: args.sentBy }, now);
   },
 });
 
-/** The scheduler's entry. A thread that can no longer receive drops the row unsent. */
+/**
+ * From `fail` when a run stopped at a usage limit: queue a continuation for the reset, if the
+ * owner opted in, none is pending, and the thread is under the 24-hour cap.
+ */
+export const scheduleUsageLimitContinuation = internalMutation({
+  args: { threadId: v.id("cliThreads"), resetsAt: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const thread = await getThreadById(ctx, args.threadId);
+    // A lane thread would run outside its workflow, as in `schedule`.
+    if (!thread || thread.isDeleted || isContainerThread(thread) || thread.workflowRunId !== undefined) return null;
+    if ((await getPreferencesByUser(ctx, thread.userId))?.continueAfterUsageLimit !== true) return null;
+    const pending = await listPendingScheduledMessages(ctx, thread._id, MAX_PENDING_SCHEDULED_MESSAGES);
+    if (pending.length >= MAX_PENDING_SCHEDULED_MESSAGES || pending.some((row) => row.sentBy?.kind === "usageLimit")) return null;
+    const now = Date.now();
+    const recent = await listUsageLimitContinuationsSince(ctx, thread._id, now - USAGE_LIMIT_CONTINUATION_WINDOW_MS, MAX_USAGE_LIMIT_CONTINUATIONS);
+    if (recent.length >= MAX_USAGE_LIMIT_CONTINUATIONS) return null;
+
+    const resetsAt = args.resetsAt !== undefined && Number.isFinite(args.resetsAt) && args.resetsAt <= now + MAX_SCHEDULE_HORIZON_MS ? args.resetsAt : undefined;
+    const sendAt = resetsAt === undefined
+      ? now + USAGE_LIMIT_CONTINUATION_FALLBACK_DELAY_MS
+      : Math.max(resetsAt, now) + USAGE_LIMIT_CONTINUATION_AFTER_RESET_MS;
+    await insertAndArm(ctx, { threadId: thread._id, content: USAGE_LIMIT_CONTINUATION_CONTENT, sendAt, sentBy: { kind: "usageLimit" } }, now);
+    return null;
+  },
+});
+
+/**
+ * The scheduler's entry. A thread that can no longer receive drops the row unsent, and so does a
+ * usage-limit continuation on a thread that is no longer failed: the user already resumed it.
+ */
 export const fire = internalMutation({
   args: { scheduledMessageId: v.id("cliScheduledMessages") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const row = await getScheduledMessageById(ctx, args.scheduledMessageId);
-    if (row && row.sentAt === undefined) {
-      await deliver(ctx, row);
+    if (!row || row.sentAt !== undefined) return null;
+    if (row.sentBy?.kind === "usageLimit" && (await getThreadById(ctx, row.threadId))?.status !== "failed") {
+      await deleteScheduledMessage(ctx, row._id);
+      return null;
     }
+    await deliver(ctx, row);
     return null;
   },
 });
@@ -141,6 +175,17 @@ async function requirePendingOwnedRow(
   const thread = await requireThreadOwnership(ctx, user._id, row.threadId);
   await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
   return row;
+}
+
+async function insertAndArm(
+  ctx: MutationCtx,
+  props: Pick<Doc<"cliScheduledMessages">, "threadId" | "content" | "sendAt" | "sentBy">,
+  now: number
+): Promise<Id<"cliScheduledMessages">> {
+  const scheduledMessageId = await insertScheduledMessage(ctx, props, now);
+  const scheduledFunctionId = await ctx.scheduler.runAt(props.sendAt, internal.cli.scheduledMessages.fire, { scheduledMessageId });
+  await updateScheduledMessage(ctx, scheduledMessageId, { scheduledFunctionId });
+  return scheduledMessageId;
 }
 
 async function cancelJob(ctx: MutationCtx, row: Doc<"cliScheduledMessages">): Promise<void> {

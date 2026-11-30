@@ -700,6 +700,8 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
   it.each([
     [{ api_error_status: 529 }, "overloaded (529)"],
     [{ terminal_reason: "prompt_too_long" }, "context window"],
+    // The context window, not a usage limit (OS-2662).
+    [{ terminal_reason: "blocking_limit" }, "the conversation reached the context window limit"],
     [{ terminal_reason: "api_error" }, "API errors"],
   ])("fails success-tagged structured errors %j", async (fields, message) => {
     const { createQuery } = createQueryMock({ messages: [SESSION_MESSAGE, makeSdkMessage({ ...SUCCESS_RESULT, result: "", ...fields })] });
@@ -717,6 +719,81 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     const runner = createClaudeCodeRunner({ createQuery });
     await expect(drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" })))
       .rejects.toThrow("detail=Claude gave up after repeated API errors. API Error: Connection error.");
+  });
+
+  describe("usage limit (OS-2662)", () => {
+    const limitMessages = (rateLimitEvent: boolean) => [
+      SESSION_MESSAGE,
+      ...(rateLimitEvent
+        ? [makeSdkMessage({ type: "rate_limit_event", session_id: "session-123", rate_limit_info: { status: "rejected", resetsAt: 1_800_000_000, rateLimitType: "five_hour" } })]
+        : []),
+      makeSdkMessage({ type: "assistant", session_id: "session-123", error: "rate_limit", message: {
+        model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "You've hit your limit · resets 3pm" }],
+      } }),
+      makeSdkMessage({ ...SUCCESS_RESULT, is_error: true, terminal_reason: "api_error", result: "You've hit your limit · resets 3pm" }),
+    ];
+    const failureOf = async (messages: SDKMessage[]) => {
+      const { createQuery } = createQueryMock({ messages });
+      const runner = createClaudeCodeRunner({ createQuery });
+      const error = await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" })).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(RunnerExecutionError);
+      return (error as RunnerExecutionError).failure;
+    };
+
+    it("reports a rejected rate_limit_event plus error rate_limit as a usage limit, reset time in ms", async () => {
+      expect(await failureOf(limitMessages(true))).toEqual({ reason: "usageLimit", resetsAt: 1_800_000_000_000 });
+    });
+
+    const event = (rateLimitInfo: Record<string, unknown>) =>
+      makeSdkMessage({ type: "rate_limit_event", session_id: "session-123", rate_limit_info: rateLimitInfo });
+    const [session, , limitError, limitResult] = limitMessages(true);
+
+    it("decides from the latest rate_limit_event: a later one without a reset drops the old reset, an allowed one clears it", async () => {
+      expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_700_000_000 }), event({ status: "rejected" }), limitError!, limitResult!]))
+        .toEqual({ reason: "usageLimit" });
+      expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_700_000_000 }), event({ status: "allowed" }), limitError!, limitResult!]))
+        .toBeUndefined();
+    });
+
+    it("treats a rejected window on a run using extra usage as a capacity error", async () => {
+      expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_800_000_000, isUsingOverage: true }), limitError!, limitResult!]))
+        .toBeUndefined();
+    });
+
+    it("needs the last top-level assistant message to carry the rate_limit error", async () => {
+      const later = makeSdkMessage({ type: "assistant", session_id: "session-123", message: {
+        model: "claude", role: "assistant", content: [{ type: "text", text: "Something else broke" }],
+      } });
+      const subagentError = makeSdkMessage({ ...(limitError as unknown as Record<string, unknown>), parent_tool_use_id: "toolu_1" });
+      expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_800_000_000 }), limitError!, later, limitResult!])).toBeUndefined();
+      expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_800_000_000 }), subagentError, limitResult!])).toBeUndefined();
+    });
+
+    it.each([
+      ["uncancelled", false, { reason: "usageLimit", resetsAt: 1_800_000_000_000 }],
+      // A graceful abort leaves the hard-abort signal unset until its fallback fires.
+      ["gracefully cancelled", true, undefined],
+    ] as const)("keeps the usage limit on an SDK throw after the signals: %s run", async (_label, cancel, expected) => {
+      const { createQuery } = createQueryMock({
+        messages: [session!, event({ status: "rejected", resetsAt: 1_800_000_000 }), limitError!],
+        throwAfterMessages: new Error("Claude Code process exited with code 1"),
+      });
+      const runner = createClaudeCodeRunner({ createQuery });
+      const generator = runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", steerEnabled: true });
+      let error: unknown;
+      try {
+        for (let next = await generator.next(); !next.done; next = await generator.next()) {
+          if (cancel && next.value.type === "assistant") runner.abort();
+        }
+      } catch (caught) {
+        error = caught;
+      }
+      expect((error as RunnerExecutionError).failure).toEqual(expected);
+    });
+
+    it("treats a 429 with no rejected rate_limit_event (API key, Bedrock) as a plain failure", async () => {
+      expect(await failureOf(limitMessages(false))).toBeUndefined();
+    });
   });
 
   it("tells a logged-out user to log in on the machine, not to type /login in the thread (OS-2298)", async () => {

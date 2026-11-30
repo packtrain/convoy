@@ -1021,6 +1021,8 @@ describe("normalizeCliChunkToEvent (telemetry and notices)", () => {
   test.each([
     [{ api_error_status: 529 }, "overloaded (529)"],
     [{ terminal_reason: "prompt_too_long" }, "context window"],
+    // The context window, not a usage limit (OS-2662).
+    [{ terminal_reason: "blocking_limit" }, "the conversation reached the context window limit"],
     [{ terminal_reason: "api_error" }, "API errors"],
   ])("shows success-tagged structured result failure %j", (fields, message) => {
     const event = normalizeCliChunkToEvent(chunk("result", { type: "result", subtype: "success", is_error: false, ...fields }));

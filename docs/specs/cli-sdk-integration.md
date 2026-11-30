@@ -428,6 +428,13 @@ names. The `cliMessages` **table** name is unchanged.
   `turn_setup_failed`. Unknown reasons retain subtype/is_error behavior.
   `completed`, hook stops, deferred tools, `max_turns`, and
   `background_requested` do not independently imply failure.
+  `blocking_limit` is the context window, not a usage limit (Claude Code's
+  `isAtBlockingLimit`); the CLI and web notices say so.
+- A failure is a usage limit when the run's latest `rate_limit_event` is
+  `rejected` without `isUsingOverage`, and its last top-level assistant message
+  has `error: "rate_limit"`. `fail` then gets `failure: { reason: "usageLimit",
+  resetsAt }`, also when the SDK throws after those messages
+  ([scheduled-thread-messages.md](scheduled-thread-messages.md#usage-limit-continuation)).
 - Structured failure text comes first, followed by the errors/result text that
   names the cause (OS-2298: `api_error` alone hid a 401). Without a structured
   reason, errors/result text and the synthetic-assistant fallback are the

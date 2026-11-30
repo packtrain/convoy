@@ -28,7 +28,7 @@ import {
   checkResultStatusValidator,
   cliMessageRoleValidator,
   cliMessageSentByValidator,
-  cliMessageThreadSenderValidator,
+  cliScheduledMessageSenderValidator,
   cliRunDiffSummaryValidator,
   cliScriptRequestValidator,
   cliScriptResultValidator,
@@ -1303,13 +1303,16 @@ export default defineSchema({
     threadId: v.id("cliThreads"),
     content: v.string(),
     sendAt: v.number(),
-    // The agent's thread that scheduled it; absent means a person did.
-    sentBy: v.optional(cliMessageThreadSenderValidator),
+    // The agent's thread that scheduled it, or a usage-limit continuation (OS-2662); absent means a person did.
+    sentBy: v.optional(cliScheduledMessageSenderValidator),
     scheduledFunctionId: v.optional(v.id("_scheduled_functions")),
     // Set when it fired; the row stays for the usage-limit continuation cap.
     sentAt: v.optional(v.number()),
     createdAt: v.number(),
-  }).index("by_threadId_and_sentAt_and_sendAt", ["threadId", "sentAt", "sendAt"]),
+  })
+    .index("by_threadId_and_sentAt_and_sendAt", ["threadId", "sentAt", "sendAt"])
+    // The usage-limit continuation cap counts a thread's recent rows of one kind.
+    .index("by_threadId_and_sentByKind_and_createdAt", ["threadId", "sentBy.kind", "createdAt"]),
 
   // Attachment references for CLI message uploads (used for pending upload cleanup)
   cliMessageAttachmentRefs: defineTable({
@@ -1575,6 +1578,8 @@ export default defineSchema({
     cliFavoriteCombos: v.optional(v.array(cliFavoriteComboValidator)),
     sectionHeaderStyle: v.optional(sectionHeaderStyleValidator),
     sectionColorStyle: v.optional(sectionColorStyleValidator),
+    // Schedule a continuation when a run stops at a usage limit (OS-2662), off by default.
+    continueAfterUsageLimit: v.optional(v.boolean()),
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
 

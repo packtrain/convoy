@@ -9,8 +9,10 @@ person typed, in thread detail (OS-1631).
 - `apps/web/components/blocks/thread/thread-view/thread-message-list.tsx`
 
 The data is pre-existing: `cliMessages.sentBy` is written by MCP
-`send_thread_message` (`kind: "thread"`) and by a Pull request watch
+`send_thread_message` (`kind: "thread"`), by a Pull request watch
 (`kind: "pullRequestWatch"`, [pull-request-watch.md](pull-request-watch.md)),
+and by a usage-limit continuation (`kind: "usageLimit"`,
+[scheduled-thread-messages.md](scheduled-thread-messages.md#usage-limit-continuation)),
 and already reaches the client on `listEnvelopesByThread`. See [mcp-server.md](mcp-server.md) for the write path
 and its guards.
 
@@ -25,7 +27,8 @@ viewer"** rather than "an agent", because teammate-sent messages on a shared
 thread will join the same category. The `thread` and `pullRequestWatch` kinds
 are implemented; a teammate case widens the predicate rather than reopening the
 visual decision. A Pull request watch's message has the same background, and
-its badge is a GitHub icon with the word "GitHub", not a link.
+its badge is a GitHub icon with the word "GitHub", not a link. A usage-limit
+continuation gets the same treatment with a `TimerReset` icon and "Usage limit".
 
 ## Bubble background
 

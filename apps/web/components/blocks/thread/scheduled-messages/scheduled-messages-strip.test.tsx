@@ -61,6 +61,15 @@ describe("ScheduledMessagesStrip (OS-2661)", () => {
     expect(buttons().every((button) => !button.disabled)).toBe(true);
   });
 
+  test("marks a usage-limit continuation (OS-2662)", () => {
+    rows = [
+      { _id: scheduledId, content: "Continue where you stopped.", sendAt: Date.now() + 60_000, sentBy: { kind: "usageLimit" }, createdAt: 1 },
+      { _id: "sched_2", content: "later", sendAt: Date.now() + 120_000, createdAt: 2 },
+    ];
+    render(<ScheduledMessagesStrip threadId={threadId} />);
+    expect(screen.getAllByText("Usage limit")).toHaveLength(1);
+  });
+
   test("shows the year only when it is not this year", () => {
     const nextYear = new Date().getFullYear() + 1;
     rows = [{ _id: scheduledId, content: "later", sendAt: new Date(nextYear, 0, 2, 9, 30).getTime(), createdAt: 1 }];

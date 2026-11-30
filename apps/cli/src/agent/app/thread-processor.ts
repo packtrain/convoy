@@ -1067,7 +1067,7 @@ export function createMessageHandler(
           abortRun();
 
           try {
-            await client.mutation(api.cli.messages.fail, {
+            const failArgs = {
               messageId: started.assistantMessageId,
               sessionId: typedSessionId,
               errorMessage,
@@ -1075,6 +1075,13 @@ export function createMessageHandler(
                 error instanceof RunnerExecutionError && error.continuationId
                   ? { continuationId: error.continuationId, ...(error.turnId ? { turnId: error.turnId } : {}) }
                   : undefined,
+              failure: error instanceof RunnerExecutionError ? error.failure : undefined,
+            };
+            await client.mutation(api.cli.messages.fail, failArgs).catch(async (failError: unknown) => {
+              // A backend older than CLI 0.193.0 rejects `failure`; the run still fails, without a continuation.
+              if (!failArgs.failure || !String(failError instanceof Error ? failError.message : failError).includes("ArgumentValidationError")) throw failError;
+              console.warn(chalk.yellow(`[Usage limit] chat ${shortId}: the server is older than this CLI and can't schedule a continuation`));
+              await client.mutation(api.cli.messages.fail, { ...failArgs, failure: undefined });
             });
           } catch (markFailedError) {
             if (markFailedError instanceof Error && markFailedError.message.includes("Message not claimed by this session")) {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext, type TestContext } from "../../convex-testing";
 import {
@@ -7,6 +7,7 @@ import {
   MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH,
   MAX_SCHEDULE_HORIZON_MS,
   MIN_SELF_SCHEDULE_DELAY_MS,
+  USAGE_LIMIT_CONTINUATION_CONTENT,
 } from "./lib/constants";
 
 const HOUR = 60 * 60 * 1000;
@@ -240,5 +241,167 @@ describe("scheduled thread messages (OS-2661)", () => {
     await drain();
     expect(await userMessages()).toEqual([]);
     expect(await row(id)).toBeNull();
+  });
+});
+
+describe("usage-limit continuation (OS-2662)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function setupFailingThread(options: { continueAfterUsageLimit?: boolean } = {}) {
+    const base = await setup();
+    const { ctx, t, asUser, profile, thread } = base;
+    const { id: apiKeyId, key: apiKey } = await asUser.mutation(api.apiKeys.core.create, {
+      name: "CLI Key",
+      expiresAt: Date.now() + 30 * 24 * HOUR,
+    });
+    const session = await ctx.cliSession(profile._id, apiKeyId);
+    if (options.continueAfterUsageLimit !== undefined) {
+      await asUser.mutation(api.users.preferences.upsert, { continueAfterUsageLimit: options.continueAfterUsageLimit });
+    }
+    // Each call is a fresh claimed run that fails.
+    const fail = async (failure?: { reason: "usageLimit"; resetsAt?: number }) => {
+      await t.run((run) =>
+        run.db.patch("cliThreads", thread._id, {
+          status: "streaming",
+          claimedBySessionId: session._id,
+          claimLeaseExpiresAt: Date.now() + 60_000,
+          processingState: "streaming",
+        })
+      );
+      const message = await ctx.cliMessage(thread._id, profile._id, {
+        role: "assistant",
+        status: "streaming",
+        claimedBySessionId: session._id,
+      });
+      await t.mutation(api.cli.messages.fail, {
+        messageId: message._id,
+        sessionId: session._id,
+        errorMessage: "You've hit your limit",
+        apiKey,
+        ...(failure ? { failure } : {}),
+      });
+    };
+    return { ...base, fail };
+  }
+
+  test("with the setting off (the default), a usage-limit failure schedules nothing", async () => {
+    const { fail, pending } = await setupFailingThread();
+    await fail({ reason: "usageLimit", resetsAt: Date.now() + HOUR });
+    expect(await pending()).toEqual([]);
+  });
+
+  test("with the setting on, it schedules a continuation 5 minutes after the reset, which fires as a usage-limit message", async () => {
+    const { fail, pending, drain, userMessages, t, thread } = await setupFailingThread({ continueAfterUsageLimit: true });
+    const resetsAt = Date.now() + 2 * HOUR;
+    await fail({ reason: "usageLimit", resetsAt });
+
+    expect(await pending()).toEqual([
+      expect.objectContaining({ content: USAGE_LIMIT_CONTINUATION_CONTENT, sendAt: resetsAt + 5 * 60_000, sentBy: { kind: "usageLimit" } }),
+    ]);
+    expect((await t.run((run) => run.db.get("cliThreads", thread._id)))?.status).toBe("failed");
+
+    await drain();
+    expect((await userMessages()).map((message) => message.sentBy)).toEqual([{ kind: "usageLimit" }]);
+  });
+
+  test("without a reset time it waits an hour; a reset already past waits only the 5 minutes", async () => {
+    const { fail, pending, asUser } = await setupFailingThread({ continueAfterUsageLimit: true });
+    await fail({ reason: "usageLimit" });
+    const [first] = await pending();
+    expect(first!.sendAt - first!.createdAt).toBe(HOUR);
+
+    await asUser.mutation(api.cli.scheduledMessages.remove, { scheduledMessageId: first!._id });
+    await fail({ reason: "usageLimit", resetsAt: Date.now() - HOUR });
+    const [second] = await pending();
+    expect(second!.sendAt - second!.createdAt).toBe(5 * 60_000);
+  });
+
+  test("skips a lane thread, a group, and a thread at the pending cap; a reset past the horizon waits an hour", async () => {
+    const { ctx, t, user, project, profile, thread, schedule, pending } = await setupFailingThread({ continueAfterUsageLimit: true });
+    const continueOn = (threadId: Id<"cliThreads">, resetsAt?: number) =>
+      t.mutation(internal.cli.scheduledMessages.scheduleUsageLimitContinuation, { threadId, resetsAt });
+    const rowsOf = (threadId: Id<"cliThreads">) =>
+      t.run(async (run) => (await run.db.query("cliScheduledMessages").collect()).filter((row) => row.threadId === threadId));
+
+    const { runId } = await ctx.workflowRun(user._id, project._id, profile._id);
+    const lane = await ctx.cliThread(user._id, project._id, profile._id, { workflowRunId: runId, workflowLaneId: "lane-1" });
+    const group = await ctx.cliThread(user._id, project._id, profile._id, { kind: "group", status: "completed" });
+    await continueOn(lane._id);
+    await continueOn(group._id);
+    expect(await rowsOf(lane._id)).toEqual([]);
+    expect(await rowsOf(group._id)).toEqual([]);
+
+    await continueOn(thread._id, Date.now() + MAX_SCHEDULE_HORIZON_MS + HOUR);
+    const [far] = await pending();
+    expect(far!.sendAt - far!.createdAt).toBe(HOUR);
+
+    const other = await ctx.cliThread(user._id, project._id, profile._id);
+    for (let index = 0; index < MAX_PENDING_SCHEDULED_MESSAGES; index++) {
+      await schedule({ threadId: other._id });
+    }
+    await continueOn(other._id);
+    expect((await rowsOf(other._id)).some((row) => row.sentBy?.kind === "usageLimit")).toBe(false);
+  });
+
+  test("a continuation is dropped unsent when the thread is no longer failed at its send time; Send now still sends", async () => {
+    const { fail, pending, drain, userMessages, t, thread, asUser } = await setupFailingThread({ continueAfterUsageLimit: true });
+    await fail({ reason: "usageLimit", resetsAt: Date.now() + HOUR });
+    const [first] = await pending();
+    // The user resumed by hand and that run finished.
+    await t.run((run) => run.db.patch("cliThreads", thread._id, { status: "completed" }));
+
+    await drain();
+    expect(await userMessages()).toEqual([]);
+    expect(await t.run((run) => run.db.get("cliScheduledMessages", first!._id))).toBeNull();
+
+    await fail({ reason: "usageLimit", resetsAt: Date.now() + HOUR });
+    await t.run((run) => run.db.patch("cliThreads", thread._id, { status: "completed" }));
+    const [second] = await pending();
+    await asUser.mutation(api.cli.scheduledMessages.sendNow, { scheduledMessageId: second!._id });
+    expect((await userMessages()).map((message) => message.sentBy)).toEqual([{ kind: "usageLimit" }]);
+  });
+
+  test("a failure without the usage-limit reason schedules nothing, even with the setting on", async () => {
+    const { fail, pending } = await setupFailingThread({ continueAfterUsageLimit: true });
+    await fail();
+    expect(await pending()).toEqual([]);
+  });
+
+  test("one pending continuation at a time, at most 3 in 24 hours, and the window slides", async () => {
+    const { fail, pending, t } = await setupFailingThread({ continueAfterUsageLimit: true });
+    const failAtLimit = () => fail({ reason: "usageLimit", resetsAt: Date.now() + HOUR });
+    // Fired by hand: draining would also run unrelated jobs days ahead and move the clock. The
+    // next run takes the fired message, so the thread's next failure leaves nothing queued.
+    const fireAll = async () => {
+      for (const { _id } of await pending()) {
+        await t.mutation(internal.cli.scheduledMessages.fire, { scheduledMessageId: _id });
+      }
+      await t.run(async (run) => {
+        for (const message of await run.db.query("cliMessages").collect()) {
+          if (message.role === "user" && message.processedAt === undefined) await run.db.patch("cliMessages", message._id, { processedAt: Date.now() });
+        }
+      });
+    };
+
+    await failAtLimit();
+    await failAtLimit();
+    expect(await pending()).toHaveLength(1);
+
+    for (let fired = 1; fired < 3; fired++) {
+      await fireAll();
+      await failAtLimit();
+    }
+    await fireAll();
+    await failAtLimit();
+    expect(await pending()).toEqual([]);
+
+    vi.setSystemTime(Date.now() + 24 * HOUR + 1);
+    await failAtLimit();
+    expect(await pending()).toHaveLength(1);
   });
 });

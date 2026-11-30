@@ -36,6 +36,7 @@ import type {
   RunnerExecutionOptions,
   RunnerExecutionResult,
   RunnerSandboxOptions,
+  RunFailure,
 } from "../contracts.js";
 import { RunnerExecutionError } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
@@ -631,7 +632,7 @@ function claudeResultOutcome(record: Record<string, unknown>): {
     (error) => error.includes("[ede_diagnostic]") && error.includes("stop_reason=tool_use")
   )) return { status: "interrupted" };
   const terminalErrors: Record<string, string> = {
-    blocking_limit: "Claude stopped: a usage limit blocked the request.",
+    blocking_limit: "Claude stopped: the conversation reached the context window limit.",
     rapid_refill_breaker: "Claude stopped: the context refilled too quickly after compaction.",
     prompt_too_long: "Claude stopped: the prompt exceeds the model's context window.",
     image_error: "Claude stopped: an image could not be processed.",
@@ -655,6 +656,19 @@ function claudeResultOutcome(record: Record<string, unknown>): {
     // The terminal reason alone hides what the API said (e.g. 401, connection error).
     errorText: structuredError && cause ? `${structuredError} ${cause}` : structuredError ?? cause,
   };
+}
+
+/**
+ * A subscription usage limit (OS-2662): the latest window is rejected without extra usage, and the
+ * last top-level assistant message failed with `rate_limit`. Anything else is a capacity 429.
+ */
+function usageLimitFailure(rateLimitInfo: Record<string, unknown> | undefined, lastAssistantError: unknown): RunFailure | undefined {
+  if (lastAssistantError !== "rate_limit" || rateLimitInfo?.status !== "rejected" || rateLimitInfo.isUsingOverage === true) return undefined;
+  const resetsAt = rateLimitInfo.resetsAt;
+  // Unix seconds on the wire.
+  return typeof resetsAt === "number" && Number.isFinite(resetsAt) && resetsAt > 0
+    ? { reason: "usageLimit", resetsAt: resetsAt * 1000 }
+    : { reason: "usageLimit" };
 }
 
 type SdkResultSummary = {
@@ -1022,6 +1036,9 @@ export function createClaudeCodeRunner(
       abortRequested = false;
       const stderrTail: string[] = [];
       let continuationId: string | undefined = usageCommand ? options.continuationId : undefined;
+      // Outside the try: a usage limit survives the iterator throwing after it (OS-2662).
+      let latestRateLimitInfo: Record<string, unknown> | undefined;
+      let lastAssistantError: unknown;
       let resultSummary: SdkResultSummary | null = null;
       let launchFailed = false;
 
@@ -1298,6 +1315,8 @@ export function createClaudeCodeRunner(
           syntheticAssistantText =
             readSyntheticAssistantText(message) ?? syntheticAssistantText;
           authenticationFailed ||= message.type === "assistant" && message.error === "authentication_failed";
+          if (record.type === "rate_limit_event" && isRecord(record.rate_limit_info)) latestRateLimitInfo = record.rate_limit_info;
+          if (message.type === "assistant" && record.parent_tool_use_id == null) lastAssistantError = record.error;
 
           if (!isSilentThinkingFrame(record)) {
             yield {
@@ -1363,7 +1382,7 @@ export function createClaudeCodeRunner(
               detail: authenticationFailed ? CLAUDE_LOGIN_HINT : resultSummary.errorText ?? syntheticAssistantText,
               stderrTail,
             }),
-            { continuationId }
+            { continuationId, failure: usageLimitFailure(latestRateLimitInfo, lastAssistantError) }
           );
         }
 
@@ -1391,7 +1410,7 @@ export function createClaudeCodeRunner(
             detail: error instanceof Error ? error.message : String(error),
             stderrTail,
           }),
-          { continuationId, launchFailed }
+          { continuationId, launchFailed, failure: reason === "sdk_error" && !abortRequested ? usageLimitFailure(latestRateLimitInfo, lastAssistantError) : undefined }
         );
       } finally {
         activeSteer = null;

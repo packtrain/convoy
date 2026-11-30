@@ -70,3 +70,11 @@ export const MIN_SELF_SCHEDULE_DELAY_MS = 5 * 60 * 1000;
 export const MAX_SCHEDULE_HORIZON_MS = 365 * 24 * 60 * 60 * 1000;
 /** Bounds the bytes `listPending` streams to the thread view. */
 export const MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH = 10_000;
+
+/** Usage-limit continuation (docs/specs/scheduled-thread-messages.md#usage-limit-continuation). */
+export const USAGE_LIMIT_CONTINUATION_CONTENT = "Continue where you stopped.";
+export const USAGE_LIMIT_CONTINUATION_AFTER_RESET_MS = 5 * 60 * 1000;
+/** When the CLI reported no reset time. */
+export const USAGE_LIMIT_CONTINUATION_FALLBACK_DELAY_MS = 60 * 60 * 1000;
+export const MAX_USAGE_LIMIT_CONTINUATIONS = 3;
+export const USAGE_LIMIT_CONTINUATION_WINDOW_MS = 24 * 60 * 60 * 1000;

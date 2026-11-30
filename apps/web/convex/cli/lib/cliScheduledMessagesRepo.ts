@@ -23,6 +23,21 @@ export async function listPendingScheduledMessages(
     .take(limit);
 }
 
+/** A thread's usage-limit continuations created since `since`, fired or pending. */
+export async function listUsageLimitContinuationsSince(
+  ctx: Ctx,
+  threadId: Id<"cliThreads">,
+  since: number,
+  limit: number
+): Promise<Doc<"cliScheduledMessages">[]> {
+  return await ctx.db
+    .query("cliScheduledMessages")
+    .withIndex("by_threadId_and_sentByKind_and_createdAt", (q) =>
+      q.eq("threadId", threadId).eq("sentBy.kind", "usageLimit").gte("createdAt", since)
+    )
+    .take(limit);
+}
+
 export async function insertScheduledMessage(
   ctx: MutationCtx,
   props: Pick<Doc<"cliScheduledMessages">, "threadId" | "content" | "sendAt" | "sentBy">,

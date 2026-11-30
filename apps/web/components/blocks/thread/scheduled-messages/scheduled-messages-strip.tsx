@@ -5,6 +5,7 @@ import { useState } from "react";
 import { format } from "date-fns";
 import { CalendarClock, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { MessageUsageLimitBadge } from "@/components/blocks/thread/message-sent-by-badge";
 import { QueuedMessagePreview } from "@/components/blocks/thread/queued-messages-strip";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
@@ -51,6 +52,7 @@ export function ScheduledMessagesStrip({ threadId, className }: { threadId: Id<"
             <span className="shrink-0 text-xs text-muted-foreground" title={formatAbsoluteTime(message.sendAt)}>
               {format(message.sendAt, new Date(message.sendAt).getFullYear() === thisYear ? "MMM d, p" : "MMM d, yyyy, p")}
             </span>
+            {message.sentBy?.kind === "usageLimit" && <MessageUsageLimitBadge />}
             <QueuedMessagePreview text={message.content} label="Scheduled message preview">
               <span className="min-w-0 flex-1 truncate text-sm">{message.content}</span>
             </QueuedMessagePreview>

@@ -586,8 +586,18 @@ export const cliMessageThreadSenderValidator = v.object({
   kind: v.literal("thread"),
   threadId: v.id("cliThreads"),
 });
-export const cliMessageSentByValidator = v.union(cliMessageThreadSenderValidator, v.object({ kind: v.literal("pullRequestWatch") }));
+/** Convoy queued it after a run stopped at a usage limit (OS-2662). */
+export const cliMessageUsageLimitSenderValidator = v.object({ kind: v.literal("usageLimit") });
+export const cliMessageSentByValidator = v.union(
+  cliMessageThreadSenderValidator,
+  v.object({ kind: v.literal("pullRequestWatch") }),
+  cliMessageUsageLimitSenderValidator
+);
 export type CliMessageSentBy = Infer<typeof cliMessageSentByValidator>;
+/** Who scheduled a `cliScheduledMessages` row; absent means a person. */
+export const cliScheduledMessageSenderValidator = v.union(cliMessageThreadSenderValidator, cliMessageUsageLimitSenderValidator);
+/** Why a run failed, when the CLI can tell (OS-2662). `resetsAt` is Unix ms. */
+export const cliRunFailureValidator = v.object({ reason: v.literal("usageLimit"), resetsAt: v.optional(v.number()) });
 
 // Normalized event for CLI message chunks (provider-agnostic semantic event)
 export const cliPlanStepStatusValidator = v.union(
