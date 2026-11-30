@@ -24,6 +24,12 @@ test("a failed row says one short line and keeps the full error behind its alert
   await act(async () => icon.focus());
   expect((await screen.findByRole("tooltip")).textContent).toBe(error);
 
+  // Touch has no hover or focus ring: a tap opens it too (OS-2675 UX round 1).
+  await act(async () => icon.blur());
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.click(icon);
+  expect((await screen.findByRole("tooltip")).textContent).toBe(error);
+
   // Discard still hands focus to Retry, not to the icon.
   fireEvent.click(screen.getByRole("button", { name: "Discard setup on Box" }));
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Retry setup on Box" }));

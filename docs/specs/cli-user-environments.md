@@ -190,7 +190,10 @@ under the title says so: "Convoy creates an empty folder for this project in
 the workspace on {environment}", or with Clone chosen "Convoy clones the
 repository into a new folder…". There the URL field's hint reads "A private
 GitHub repository clones only when it is connected to this project in
-Integrations settings." Set up takes focus once the defaults load, and on
+Integrations settings.", with "Integrations settings" linking the project's
+GitHub integration page in a new tab, so the popup keeps what was typed. An empty URL keeps Set up enabled; submitting marks the
+field with "Enter the repository's URL, like https://github.com/acme/app.git."
+The popup scrolls inside a short viewport and opens at its top. Set up takes focus once the defaults load, and on
 Retry. Defaults that arrive after the user has pressed a key or clicked in the
 popup leave focus where it is. A (?) beside the folder label explains it:
 "The folder on {environment} where this project's threads run. If it already
@@ -198,7 +201,9 @@ exists, Convoy uses it as it is." With Clone chosen, the second sentence reads
 "Convoy clones the repository into it, so it must be missing or empty." The
 profile key sits under a collapsed Advanced, with the hint "Names this setup in
 CLI commands, like `convoy connect --profile <key>`". Advanced opens when the
-key is rejected, and on Retry; a rejected key shows as `<key>` in the hint. Retry reopens with the failed request's source.
+key is rejected, and on Retry; a rejected key shows as `<key>` in the hint. Retry reopens with the failed request's source, scrolls the URL to its end so
+the repository name shows, and labels the error "Last attempt: …", since a
+source switch can hide the field it names.
 The defaults:
 
 | Field | Default |
@@ -310,7 +315,7 @@ user's keys keep working, and nothing is renewed.
 
 Every row stays on one line: the state is an icon, not a text line. In the
 no-profiles list a failed row reads "Setup failed"; the full error opens on
-hover or focus of the red alert icon before Retry.
+hover, focus or tap of the red alert icon before Retry.
 Enter on a row runs its action: Set up, the Retry popup, or Cancel; a click on a
 pending row cancels only through its Cancel button. A canceled setup shows a
 toast with Undo, which sends the same request again and, in the composer that
@@ -392,7 +397,7 @@ which then uses that request's source. The errors say what to change:
 
 | Failure | Error |
 |---|---|
-| Not found, no access, wrong URL | "git clone failed. Check the URL, and that the repository is public or connected to this project through the GitHub integration, then retry." |
+| Not found, no access, wrong URL | "git clone failed. Check the URL, and that the repository is public or connected to this project in Integrations settings, then retry." |
 | Folder exists | "The folder `<key>` already exists in this environment's workspace. Under Advanced, choose another profile key, then retry." |
 | Over 5 minutes | "git clone took longer than 5 minutes. Try a smaller repository, or clone it in a project shell." |
 | Cloned before from another URL | "This project is already cloned on this environment from another URL. Retry with that URL, or discard this setup." |

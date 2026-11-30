@@ -84,6 +84,7 @@ export const listOffered = query({
   args: { projectId: v.id("projects") },
   returns: v.object({
     projectName: v.string(),
+    projectAlias: v.string(),
     environments: v.array(
       v.object({
         _id: v.id("environments"),
@@ -97,13 +98,13 @@ export const listOffered = query({
   handler: async (ctx, args) => {
     const user = await getOptionalAuthenticatedUser(ctx);
     const access = user ? await authorizeProjectAccess(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD) : null;
-    if (!user || !access) return { projectName: "", environments: [] };
-    const projectName = access.project.name;
+    if (!user || !access) return { projectName: "", projectAlias: "", environments: [] };
+    const { name: projectName, alias: projectAlias } = access.project;
     const environments = await listActiveEnvironmentsByUser(ctx, user._id);
-    if (environments.length === 0) return { projectName, environments: [] };
+    if (environments.length === 0) return { projectName, projectAlias, environments: [] };
     const setUp = new Set((await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId)).map((profile) => profile.environmentId));
     const requests = new Map((await listSetupRequestsByUserAndProject(ctx, user._id, args.projectId)).map((request) => [request.environmentId, request]));
-    return { projectName, environments: environments.filter((environment) => !setUp.has(environment._id)).map((environment) => {
+    return { projectName, projectAlias, environments: environments.filter((environment) => !setUp.has(environment._id)).map((environment) => {
       const request = requests.get(environment._id);
       return {
         _id: environment._id,
