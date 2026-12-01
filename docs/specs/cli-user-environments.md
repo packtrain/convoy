@@ -170,7 +170,8 @@ The composer's working-directory dropdown lists profiles grouped as today. A
 profile with `environmentId` shows the environment's name and mode as its group
 heading, and renaming the environment renames the heading. `listByProject`
 returns them with the profile, so a locked composer shows them too. The
-selector's trigger, search and options menu use the same name. The menu's
+selector's trigger, search and options menu use the same name, and so does the
+profile's row in the sidebar's Connected CLIs, online or offline. The menu's
 Rename on such a profile renames the environment, with the dialog Settings
 uses. Its dot
 is the profile's worker session, as for any profile; until OS-2302 every set-up
