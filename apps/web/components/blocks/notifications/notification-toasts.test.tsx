@@ -1,8 +1,9 @@
 /**
  * @vitest-environment jsdom
  */
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { claimNotificationDelivery } from "@/lib/notifications/delivery-storage";
 import { freshToastItems, MAX_DELIVERY_AGE_MS, NotificationToasts, toastTitle } from "./notification-toasts";
 
@@ -10,6 +11,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   localStorage.clear();
 });
 
@@ -18,12 +20,15 @@ let pathname = "/o/acme/web";
 const toastMock = vi.fn();
 const playSoundMock = vi.fn();
 const pushMock = vi.fn();
+const dismissMock = vi.fn();
 
 vi.mock("convex/react", () => ({ useQuery: () => feed }));
 vi.mock("@/convex/_generated/api", () => ({
   api: { notifications: { core: { recent: "recent" } } },
 }));
-vi.mock("sonner", () => ({ toast: (...args: unknown[]) => toastMock(...args) }));
+vi.mock("sonner", () => ({
+  toast: Object.assign((...args: unknown[]) => toastMock(...args), { dismiss: (id: unknown) => dismissMock(id) }),
+}));
 vi.mock("@/lib/notifications/sound", () => ({
   playNotificationSound: (...args: unknown[]) => playSoundMock(...args),
 }));
@@ -213,19 +218,43 @@ describe("NotificationToasts sound (OS-1754)", () => {
 
   // Closest existing test: "plays once for an agent-run row it toasts" above
   // checks sound forwarding; this covers the clickable toast surface and target route.
-  test("stretches the View action hit area across the whole toast and opens the target link", () => {
+  test("stretches a non-button hit area across the whole toast that opens the target link", () => {
     deliver(feedRow({}));
     const options = toastMock.mock.calls[0]?.[1] as {
       classNames?: { toast?: string; actionButton?: string };
+      description?: ReactNode;
       action?: { label: string; onClick: () => void };
     };
     expect(options.classNames?.toast).toContain("cursor-pointer");
-    expect(options.classNames?.actionButton).toContain("after:absolute");
-    expect(options.classNames?.actionButton).toContain("after:inset-0");
-    expect(options.classNames?.actionButton).toContain("after:content-['']");
     expect(options.action?.label).toBe("View");
+    // Sonner never starts a swipe on a <button>, so the hit area must not be one (OS-2715).
+    expect(options.classNames?.actionButton ?? "").not.toContain("after:");
+    const { container } = render(<>{options.description}</>);
+    const hitArea = container.querySelector<HTMLElement>(".absolute.inset-0");
+    expect(hitArea).not.toBeNull();
+    expect(hitArea?.closest("button")).toBeNull();
 
-    options.action?.onClick();
+    // A drag (a swipe on desktop) ends in a click on the same element; it must not navigate.
+    fireEvent.pointerDown(hitArea!, { clientX: 10, clientY: 10 });
+    fireEvent.click(hitArea!, { clientX: 80, clientY: 10 });
+    expect(pushMock).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(hitArea!, { clientX: 10, clientY: 10 });
+    fireEvent.click(hitArea!, { clientX: 12, clientY: 11 });
     expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/o/acme/web/threads/t1" }));
+    expect(dismissMock).toHaveBeenCalledWith("n1");
+  });
+
+  // Closest existing test: "does not toast a row another tab already toasted" above;
+  // this one skips for focus, not a claim, so the sound still plays.
+  test("does not toast while the user types on a touch device, but still plays the sound", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
+    const composer = document.createElement("textarea");
+    document.body.append(composer);
+    composer.focus();
+    deliver(feedRow({}));
+    composer.remove();
+    expect(toastMock).not.toHaveBeenCalled();
+    expect(playSoundMock.mock.calls).toEqual([["thread.completed", "n1"]]);
   });
 });

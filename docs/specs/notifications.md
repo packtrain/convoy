@@ -304,7 +304,10 @@ and keeps a client-side creation-time cursor:
   {taskRef}" (e.g. "Ada moved OS-12 to In Progress") with the task title as
   description and a "View" action navigating to the task deep link. Clicking
   anywhere on the toast except its close button triggers the same "View"
-  navigation and dismisses the toast. Thread
+  navigation and dismisses the toast. The hit area is a span laid over the
+  toast, not the View button: Sonner never starts a swipe that lands on a
+  `<button>`, so a stretched button would break swipe-to-dismiss (OS-2715). A
+  press that moves past 5px is a swipe and does not navigate. Thread
   rows read "{agent label} finished a run / failed / is waiting for your
   input" with the thread title plus the `threadMessage` excerpt as
   description and View opening the thread detail. On those rows the CLI
@@ -321,6 +324,10 @@ and keeps a client-side creation-time cursor:
   sound when it thaws on the next tab switch. A *hidden* tab parked on the
   page skips without claiming — the tab the user is actually in still
   delivers.
+- **No toast while typing on a touch device** (OS-2715): with a coarse
+  pointer and an editable element focused, the on-screen keyboard is up and a
+  toast would cover the field and catch the next tap. The row is skipped
+  without a claim (it is still in the inbox); the sound still plays.
 - Rows without `orgSlug`/`projectAlias` ("No access" in the inbox) are
   skipped — a toast about an unviewable task is noise.
 - Self-actions never toast (already suppressed at fan-out). `recent` drops

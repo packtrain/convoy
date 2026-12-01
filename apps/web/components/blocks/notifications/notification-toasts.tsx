@@ -7,6 +7,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import { appRoute, useNavigation, useNavigationLocation } from "@/lib/navigation";
 import { CLI_TYPE_MAP, isCliType, renderCliIcon } from "@/lib/cli-runtime-ui/registry";
+import { isEditableHotkeyTarget } from "@/lib/browser/hotkeys";
 import { claimNotificationDelivery } from "@/lib/notifications/delivery-storage";
 import { playNotificationSound } from "@/lib/notifications/sound";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
@@ -70,6 +71,37 @@ function toastVerb(item: ToastFeedItem): string {
   }
 }
 
+/** Past this a press is a drag (a desktop swipe), not a tap. */
+const TAP_SLOP_PX = 5;
+
+/**
+ * Tap target covering the whole toast. A span, not the View button: Sonner never
+ * starts a swipe that lands on a <button> (OS-2715). View stays the keyboard path.
+ */
+function ToastHitArea({ onOpen }: { onOpen: () => void }) {
+  const pressRef = React.useRef({ x: 0, y: 0 });
+  return (
+    <span
+      aria-hidden
+      className="absolute inset-0"
+      onPointerDown={(event) => {
+        pressRef.current = { x: event.clientX, y: event.clientY };
+      }}
+      onClick={(event) => {
+        const press = pressRef.current;
+        if (Math.hypot(event.clientX - press.x, event.clientY - press.y) <= TAP_SLOP_PX) {
+          onOpen();
+        }
+      }}
+    />
+  );
+}
+
+/** An on-screen keyboard is up: a toast would cover the field and steal the next tap (OS-2715). */
+function isTypingOnTouchDevice(): boolean {
+  return window.matchMedia?.("(pointer: coarse)").matches === true && isEditableHotkeyTarget(document.activeElement);
+}
+
 /**
  * How late a row may still be delivered. Past this it is history, not news: the
  * inbox has it (OS-1754).
@@ -127,6 +159,7 @@ export function NotificationToasts() {
       cursorRef.current = feed.watermark;
       return;
     }
+    const typingOnTouch = isTypingOnTouchDevice();
     for (const item of freshToastItems(feed.items, cursorRef.current, Date.now())) {
       if (item.orgSlug === undefined || item.projectAlias === undefined) {
         continue;
@@ -146,27 +179,36 @@ export function NotificationToasts() {
         continue;
       }
       // Claimed once per row across tabs, so a tab frozen mid-run cannot replay
-      // it on wake (OS-1754). The sound claims separately, below.
-      if (claimNotificationDelivery("toast", item._id)) {
+      // it on wake (OS-1754). The sound claims separately, below. Skipped
+      // while typing on a touch device, unclaimed: the row is in the inbox.
+      if (!typingOnTouch && claimNotificationDelivery("toast", item._id)) {
+        const id = item._id;
         toast(toastTitle(item), {
-          id: item._id,
-          classNames: {
-            toast: "cursor-pointer",
-            // Stretch View's hit area across the toast; Sonner's close button
-            // sits at z-index 1 above it so close still dismisses only.
-            actionButton: "after:absolute after:inset-0 after:content-['']",
-          },
-          description:
-            item.subject.kind === "thread" ? (
-              <>
-                <span className="block truncate font-medium text-foreground">{item.snapshot.threadTitle}</span>
-                {item.snapshot.threadMessage !== undefined && (
-                  <span className="mt-0.5 line-clamp-2 block text-muted-foreground">{item.snapshot.threadMessage}</span>
-                )}
-              </>
-            ) : (
-              item.snapshot.taskTitle
-            ),
+          id,
+          classNames: { toast: "cursor-pointer" },
+          description: (
+            <>
+              {/* Sonner's close button sits at z-index 1, above the hit area. */}
+              <ToastHitArea
+                onOpen={() => {
+                  toast.dismiss(id);
+                  push(target);
+                }}
+              />
+              {item.subject.kind === "thread" ? (
+                <>
+                  <span className="block truncate font-medium text-foreground">{item.snapshot.threadTitle}</span>
+                  {item.snapshot.threadMessage !== undefined && (
+                    <span className="mt-0.5 line-clamp-2 block text-muted-foreground">
+                      {item.snapshot.threadMessage}
+                    </span>
+                  )}
+                </>
+              ) : (
+                item.snapshot.taskTitle
+              )}
+            </>
+          ),
           action: { label: "View", onClick: () => push(target) },
         });
       }
