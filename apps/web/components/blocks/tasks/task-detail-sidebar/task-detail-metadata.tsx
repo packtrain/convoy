@@ -561,7 +561,7 @@ export function TaskDetailMetadata({
               author={{ attribution: task.createdAttribution, memberName: task.createdByName ?? "Unknown", memberAvatarUrl: null }}
               className="text-muted-foreground"
             />{" "}
-            <span title={createdFullDateTime}>{createdRelativeTime}</span>
+            <span className="whitespace-nowrap" title={createdFullDateTime}>{createdRelativeTime}</span>
           </span>
         </div>
       </div>

@@ -440,7 +440,8 @@ describe("TaskDetailMetadata", () => {
       />
     );
 
-    expect(screen.getByText("Reviewer for Alice")).toBeTruthy();
+    // Popover is mocked open in this file, so the card's title repeats the label.
+    expect(screen.getByRole("button", { name: "Reviewer for Alice" })).toBeTruthy();
   });
 
   test("renders metadata rows with List between Parent and Type", () => {

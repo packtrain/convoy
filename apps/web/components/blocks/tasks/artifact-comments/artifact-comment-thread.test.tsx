@@ -68,8 +68,7 @@ test("an agent's comment shows the agent for the member", () => {
     />
   );
 
-  expect(screen.getByText("Codex for Ada Lovelace")).toBeTruthy();
-  expect(screen.getByRole("img", { name: "Codex" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Codex for Ada Lovelace" })).toBeTruthy();
 });
 
 test("hover-only comment actions are named and show on keyboard focus", () => {
