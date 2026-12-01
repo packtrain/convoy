@@ -23,6 +23,7 @@ import { getActiveTaskById, getTaskById, patchTask } from "../lib/tasksRepo";
 import { ensure } from "../../lib/shared/ensure";
 import { assertSectionInList } from "../lib/taskSectionsRepo";
 import { errors } from "../errors";
+import { attributionTokenArgs, verifyThreadContext } from "../../lib/access/threadContext";
 
 export const toParent = mutation({
   args: {
@@ -30,6 +31,7 @@ export const toParent = mutation({
     parentId: v.union(v.id("tasks"), v.null()), // null = make top-level
     rank: v.optional(v.string()), // New rank within new parent's children
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -93,6 +95,7 @@ export const toParent = mutation({
       await logTaskActivity.parentChanged(ctx, {
         taskId: args.id,
         userId: user._id,
+        attribution: await verifyThreadContext(args.attributionToken, user._id),
         oldParent,
         newParent,
       });
@@ -110,6 +113,7 @@ export const toList = mutation({
     // Destination section; omitted = No section (OS-2137).
     sectionId: v.optional(v.id("taskSections")),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: moveToListResultValidator,
   handler: async (ctx, args) => {
@@ -149,6 +153,7 @@ export const toList = mutation({
       throw new ConvexError(errors.LIST_NOT_FOUND);
     }
     const movingToSystemList = isResolvedSystemTaskList(listFilter);
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
     if (args.sectionId) {
       await assertSectionInList(ctx, { projectId, listKey: listFilter.listKey, sectionId: args.sectionId });
     }
@@ -209,6 +214,7 @@ export const toList = mutation({
           await logTaskActivity.listChanged(ctx, {
             taskId: task._id,
             userId: user._id,
+            attribution,
             oldList: oldListId ? oldListById.get(oldListId) ?? null : null,
             newList: movingToSystemList ? null : listFilter.list,
             oldListId: oldListId ?? undefined,
@@ -223,6 +229,7 @@ export const toList = mutation({
         await logTaskActivity.parentChanged(ctx, {
           taskId: root._id,
           userId: user._id,
+          attribution,
           oldParent,
           newParent: null,
         });

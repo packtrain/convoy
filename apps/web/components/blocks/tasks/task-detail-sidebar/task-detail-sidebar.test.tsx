@@ -239,7 +239,7 @@ describe("TaskDetailSidebar", () => {
 
     const priorityTrigger = screen.getByRole("button", { name: /Medium/ });
     expect(priorityTrigger.className).toContain("cursor-pointer");
-    expect(screen.getByText(/by Unknown/)).toBeDefined();
+    expect(screen.getByText("Unknown")).toBeDefined();
   });
 
   test("renders created metadata with creator, relative time, and full datetime hover", () => {
@@ -275,8 +275,9 @@ describe("TaskDetailSidebar", () => {
 
     render(<TaskDetailSidebar task={task} onClose={vi.fn()} onUpdate={vi.fn()} />);
 
-    const createdValue = screen.getByText(`by ${task.createdByName} ${createdRelativeTime}`);
-    expect(createdValue.getAttribute("title")).toBe(createdFullDateTime);
+    const createdTime = screen.getByText(createdRelativeTime);
+    expect(createdTime.parentElement?.textContent).toBe(`by ${task.createdByName} ${createdRelativeTime}`);
+    expect(createdTime.getAttribute("title")).toBe(createdFullDateTime);
   });
 
   test("renders one merged timeline where the tabs used to be", async () => {

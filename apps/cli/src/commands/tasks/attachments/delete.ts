@@ -7,6 +7,7 @@ import { parseId } from "../../../lib/id.js";
 import { runOneShotCommand } from "../../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../../lib/output.js";
 import { findTaskAttachment, listTaskAttachments, resolveTaskIdForAttachmentCommand } from "./resolve.js";
+import { threadAttributionArgs } from "../../../lib/constants.js";
 
 interface DeleteTaskAttachmentOptions extends OutputOptions {
   org?: string;
@@ -57,6 +58,7 @@ export const deleteTaskAttachmentCommand = addGlobalOptions(
 
     await client.mutation(api.tasks.attachments.deleteTaskAttachment, {
       attachmentId: parsedAttachmentId,
+      ...threadAttributionArgs(),
     });
 
     const payload = {

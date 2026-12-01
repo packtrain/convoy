@@ -2388,6 +2388,8 @@ describe("handleMcpRequest get_task", () => {
         rank: "0|abc:",
         createdBy: "user_1",
         createdByName: "Alex",
+        // Stripped until get_task prints it as a label (docs/specs/agent-attribution.md#slices).
+        createdAttribution: { kind: "thread", projectId: "project_123", threadId: "thread_1", messageId: "message_1", cliType: "codex" },
         createdAt: 60,
         updatedAt: 70,
         assigneeId: "user_legacy",

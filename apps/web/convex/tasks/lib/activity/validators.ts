@@ -3,6 +3,7 @@ import {
   changeDetailsValidator,
   eventTypeValidator,
 } from "../../../lib/contracts/taskActivity";
+import { attributionValidator } from "../../../lib/contracts/attribution";
 
 // The stored row shape is a schema contract (`lib/contracts/taskActivity.ts`);
 // re-exported so activity code reads one module.
@@ -17,6 +18,7 @@ export const taskActivityLogListItemValidator = v.object({
   _creationTime: v.number(),
   taskId: v.id("tasks"),
   userId: v.id("users"),
+  attribution: v.optional(attributionValidator),
   eventType: eventTypeValidator,
   changeDetails: v.optional(changeDetailsValidator),
   createdAt: v.number(),

@@ -114,6 +114,8 @@ describe("tasks move command", () => {
   });
 
   it("supports top-level moves", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     query.mockResolvedValueOnce(accessibleProjects).mockResolvedValueOnce({
       results: [{ ref: "WEB-1", task: { _id: "task_1" } }],
     });
@@ -128,6 +130,7 @@ describe("tasks move command", () => {
     expect(mutation).toHaveBeenCalledWith(api.tasks.core.move.toParent, {
       id: "task_1",
       parentId: null,
+      attributionToken: "signed.context",
     });
   });
 

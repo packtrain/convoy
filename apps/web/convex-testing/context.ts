@@ -38,6 +38,7 @@ import {
 } from "./builders";
 import type { OrgRole, ProjectRole } from "../lib/authz/roles";
 import { resetGenerators } from "./generators";
+import { signThreadContext } from "../convex/lib/access/threadContext";
 import type { TransactionMetrics } from "convex-test/dist/transactionMetrics";
 
 const modules = import.meta.glob("../convex/**/!(*.*.*)*.*s");
@@ -348,6 +349,20 @@ export function createTestContext(options: { transactionLimits?: Partial<Transac
         );
       });
       return result;
+    },
+
+    /**
+     * A signed CLI thread context for a Claude Code run of `userId`, and the attribution it proves
+     * (docs/specs/agent-attribution.md). Pass `threadId` for that thread's next run. Stub `THREAD_CONTEXT_SECRET` first.
+     */
+    async threadContext(userId: Id<"users">, projectId: Id<"projects">, threadId?: Id<"cliThreads">) {
+      const existing = threadId ? await t.run((runCtx) => runCtx.db.get("cliThreads", threadId)) : null;
+      const thread = existing ?? await ctx.cliThread(userId, projectId, (await ctx.cliProfile(userId, projectId))._id);
+      const message = await ctx.cliMessage(thread._id, thread.profileId, { role: "assistant" });
+      const attribution = { kind: "thread" as const, projectId, threadId: thread._id, messageId: message._id, cliType: thread.cliType };
+      const token = await signThreadContext({ ...attribution, userId, issuedAt: Date.now() });
+      if (!token) throw new Error("Stub THREAD_CONTEXT_SECRET before ctx.threadContext");
+      return { token, attribution };
     },
 
     // Create user preferences

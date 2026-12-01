@@ -41,6 +41,37 @@ test("shows the absolute date on hover over the relative time", () => {
   expect(time.getAttribute("title")).toBe(format(new Date(createdAt), "PPpp"));
 });
 
+// docs/specs/agent-attribution.md#display
+test("an agent's comment shows the agent for the member", () => {
+  const root = {
+    _id: "comment_1",
+    authorName: "Ada Lovelace",
+    authorAvatarUrl: null,
+    attribution: { kind: "thread", projectId: "proj_1", threadId: "thread_1", messageId: "message_1", cliType: "codex" },
+    content: "Looks good",
+    createdAt: Date.now(),
+    isEdited: false,
+    status: "open",
+    canEdit: false,
+    canDelete: false,
+  };
+  render(
+    <ArtifactCommentThread
+      thread={{ root, replies: [] } as never}
+      isActive={false}
+      onActivate={vi.fn()}
+      readOnly
+      onReply={vi.fn()}
+      onUpdate={vi.fn()}
+      onDelete={vi.fn()}
+      onSetStatus={vi.fn()}
+    />
+  );
+
+  expect(screen.getByText("Codex for Ada Lovelace")).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Codex" })).toBeTruthy();
+});
+
 test("hover-only comment actions are named and show on keyboard focus", () => {
   const root = {
     _id: "comment_1",

@@ -30,6 +30,7 @@ import {
 import { patchTask } from "./lib/tasksRepo";
 import { appendRank, validateRank } from "./lib/ranking";
 import { archiveTasksByIds } from "./lib/lifecycle";
+import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { logTaskActivity } from "./lib/activity/logger";
 
 const DEFAULT_LABEL_COLOR = "#3b82f6"; // blue, from the extended palette
@@ -177,6 +178,7 @@ export const remove = mutation({
     resolution: v.union(v.literal("clear"), v.literal("reassign"), v.literal("archiveTasks")),
     reassignToLabelId: v.optional(v.id("projectLabels")),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.object({ affectedTaskIds: v.array(v.id("tasks")) }),
   handler: async (ctx, args) => {
@@ -198,17 +200,18 @@ export const remove = mutation({
     const tasks = await listTasksByLabel(ctx, label.projectId, args.labelId);
     const oldLabel = { id: label._id, name: label.name, color: label.color };
     const newLabel = reassignTo ? { id: reassignTo._id, name: reassignTo.name, color: reassignTo.color } : undefined;
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
     for (const task of tasks) {
       await patchTask(ctx, task._id, { labelId: reassignTo?._id });
       if (!task.isDeleted) {
-        await logTaskActivity.labelChanged(ctx, { taskId: task._id, userId: user._id, oldLabel, newLabel });
+        await logTaskActivity.labelChanged(ctx, { taskId: task._id, userId: user._id, attribution, oldLabel, newLabel });
       }
     }
 
     if (args.resolution === "archiveTasks") {
       const idsToArchive = tasks.filter((task) => !task.isDeleted && !task.isArchived).map((task) => task._id);
       if (idsToArchive.length > 0) {
-        await archiveTasksByIds(ctx, user._id, idsToArchive);
+        await archiveTasksByIds(ctx, user._id, idsToArchive, attribution);
       }
     }
 

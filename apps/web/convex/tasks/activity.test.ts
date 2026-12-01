@@ -450,6 +450,112 @@ describe("taskActivityLogs", () => {
     });
   });
 
+  // docs/specs/agent-attribution.md: every task write a `convoy` command makes credits the agent.
+  describe("attribution", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    test("a task created, changed, moved, linked and deleted with a thread context credits the run on every entry", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const { token: attributionToken, attribution } = await ctx.threadContext(user._id, project._id);
+      const parent = await ctx.task(project._id, user._id);
+
+      const { taskId } = await asUser.mutation(api.tasks.core.create, {
+        projectId: project._id, clientId: gen.clientId(), name: "From the agent", priority: "Medium", status: "To Do", tags: [], attributionToken,
+      });
+      const labelId = await asUser.mutation(api.tasks.labels.create, { projectId: project._id, name: "Q1" });
+      const projectAgentId = await t.run((runCtx) => runCtx.db.insert("projectAgents", {
+        projectId: project._id, name: "Reviewer", normalizedName: "reviewer", appearance: { color: "#8b5cf6" },
+        createdBy: user._id, updatedBy: user._id, createdAt: 1, updatedAt: 1, isDeleted: false,
+      }));
+      await asUser.mutation(api.tasks.core.update, {
+        id: taskId, status: "In Progress", priority: "High", assigneeId: user._id, delegatedToAgentId: projectAgentId, dueDate: 1_900_000_000_000,
+        labelId, tags: ["agent"], taskTypeKey: "bug", name: "Renamed by the agent", description: "Written by the agent", attributionToken,
+      });
+      await asUser.mutation(api.tasks.core.updateExternalLink, {
+        taskId, op: "upsert", id: "commit-abc1234", link: { kind: "commit", sha: "abc1234" }, attributionToken,
+      });
+      await asUser.mutation(api.tasks.core.move.toParent, { id: taskId, parentId: parent._id, attributionToken });
+      await asUser.mutation(api.tasks.core.move.toList, { rootIds: [taskId], listRef: "BACKLOG", attributionToken });
+      expect(await t.run((runCtx) => runCtx.db.get("tasks", taskId))).toMatchObject({ createdBy: user._id, createdAttribution: attribution });
+      await asUser.mutation(api.tasks.core.remove, { id: taskId, attributionToken });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const logs = await t.run((runCtx) =>
+        runCtx.db.query("taskActivityLogs").withIndex("by_task_and_createdAt", (q) => q.eq("taskId", taskId)).collect()
+      );
+      // Scheduled log writes land in no fixed order.
+      expect(logs.map((log) => log.eventType).sort()).toEqual([
+        "assignee_changed", "created", "delegation_changed", "deleted", "description_edited", "due_date_changed", "external_link_changed",
+        "label_changed", "list_changed", "name_edited", "parent_changed", "parent_changed", "priority_changed", "status_changed",
+        "tags_changed", "type_changed",
+      ]);
+      expect(logs.every((log) => log.userId === user._id)).toBe(true);
+      expect(logs.map((log) => log.attribution)).toEqual(logs.map(() => attribution));
+    });
+
+    test("the task and its activity entries return the attribution, and a member's own change carries none", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const { token: attributionToken, attribution } = await ctx.threadContext(user._id, project._id);
+
+      const { taskId } = await asUser.mutation(api.tasks.core.create, {
+        projectId: project._id, clientId: gen.clientId(), name: "From the agent", priority: "Medium", status: "To Do", tags: [], attributionToken,
+      });
+      await asUser.mutation(api.tasks.core.update, { id: taskId, status: "Done" });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      expect((await asUser.query(api.tasks.core.getById, { id: taskId }))?.createdAttribution).toEqual(attribution);
+      const { page } = await asUser.query(api.tasks.activity.listByTask, { taskId, paginationOpts: { numItems: 10, cursor: null } });
+      expect(page.map((log) => [log.eventType, log.attribution])).toEqual([["status_changed", undefined], ["created", attribution]]);
+    });
+
+    test("a bad context credits the member and the write still lands", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id, { status: "To Do" });
+
+      await asUser.mutation(api.tasks.core.update, { id: task._id, status: "Done", attributionToken: "not.a.token" });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const [log] = await t.run((runCtx) =>
+        runCtx.db.query("taskActivityLogs").withIndex("by_task_and_createdAt", (q) => q.eq("taskId", task._id)).collect()
+      );
+      expect(log).toMatchObject({ eventType: "status_changed", userId: user._id });
+      expect(log.attribution).toBeUndefined();
+    });
+
+    test("edits by the member and by their agent, or by two runs, stay separate rows", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      const first = await ctx.threadContext(user._id, project._id);
+      // The thread's next run: same thread, another reply.
+      const second = await ctx.threadContext(user._id, project._id, first.attribution.threadId);
+
+      for (const [index, attributionToken] of [undefined, first.token, first.token, second.token, second.token, undefined].entries()) {
+        await asUser.mutation(api.tasks.core.update, { id: task._id, description: `edit ${index}`, attributionToken });
+        await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+      }
+
+      const logs = await t.run((runCtx) =>
+        runCtx.db.query("taskActivityLogs").withIndex("by_task_and_createdAt", (q) => q.eq("taskId", task._id)).collect()
+      );
+      // Each run's two edits are one burst; every change of writer, or of run, starts a row.
+      expect(logs.map((log) => log.attribution?.kind === "thread" ? log.attribution.messageId : "member")).toEqual([
+        "member", first.attribution.messageId, second.attribution.messageId, "member",
+      ]);
+    });
+  });
+
   // OS-1668: the description editor autosaves on a debounce, so one paragraph
   // used to write a row per typing pause.
   describe("coalescing", () => {

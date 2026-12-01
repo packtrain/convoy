@@ -18,6 +18,7 @@ import {
   parseOptionalTaskStatus,
   parseOptionalTaskTypeKey,
 } from "./parsers.js";
+import { threadAttributionArgs } from "../../lib/constants.js";
 
 interface CreateTaskOptions extends OutputOptions {
   name: string;
@@ -82,7 +83,7 @@ export const createTaskCommand = addGlobalOptions(
       ...(labelId !== undefined && { labelId }),
     } as Omit<FunctionArgs<typeof api.tasks.core.create>, "apiKey">;
 
-    const createResult = await client.mutation(api.tasks.core.create, createArgs);
+    const createResult = await client.mutation(api.tasks.core.create, { ...createArgs, ...threadAttributionArgs() });
     const createdTask = {
       _id: createResult.taskId,
       projectId: createResult.projectId,

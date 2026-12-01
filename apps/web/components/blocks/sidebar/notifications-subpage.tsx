@@ -6,6 +6,7 @@ import { ArrowLeft, Bell, Check, CheckCheck, CircleDot, ListFilter } from "lucid
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import { AppLink, appRoute } from "@/lib/navigation";
+import { AuthorAvatar } from "@/components/blocks/attribution";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -228,10 +229,15 @@ function NotificationRow({
 
   const content = (
     <>
-      <Avatar size="sm" className="mt-0.5">
-        {item.actorAvatarUrl ? <AvatarImage src={item.actorAvatarUrl} alt="" /> : null}
-        <AvatarFallback>{cliIcon ?? (actorName ?? "?").charAt(0).toUpperCase()}</AvatarFallback>
-      </Avatar>
+      {item.attribution ? (
+        // An agent acted for the member: its avatar, as on comments (docs/specs/agent-attribution.md#notifications).
+        <AuthorAvatar author={{ attribution: item.attribution, memberName: actorName ?? "", memberAvatarUrl: null }} compact className="mt-0.5" />
+      ) : (
+        <Avatar size="sm" className="mt-0.5">
+          {item.actorAvatarUrl ? <AvatarImage src={item.actorAvatarUrl} alt="" /> : null}
+          <AvatarFallback>{cliIcon ?? (actorName ?? "?").charAt(0).toUpperCase()}</AvatarFallback>
+        </Avatar>
+      )}
       <div className="min-w-0 flex-1">
         {/* Line 1: actor (truncates) + time/unread. Line 2: verb (wraps —
             it is the "what happened", possibly with a status pill). */}

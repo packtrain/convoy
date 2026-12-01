@@ -22,6 +22,7 @@ import {
   parseOptionalTaskTypeKey,
   validateNoConflict,
 } from "./parsers.js";
+import { threadAttributionArgs } from "../../lib/constants.js";
 
 interface UpdateTaskOptions extends OutputOptions {
   name?: string;
@@ -191,6 +192,7 @@ export const updateTaskCommand = addGlobalOptions(
       const mutationArgs = {
         id: parsedTaskId,
         ...updates,
+        ...threadAttributionArgs(),
       } as Omit<FunctionArgs<typeof api.tasks.core.update>, "apiKey">;
 
       await client.mutation(api.tasks.core.update, mutationArgs);

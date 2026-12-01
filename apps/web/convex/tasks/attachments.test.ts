@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { expect, test, describe } from "vitest";
+import { afterEach, beforeEach, expect, test, describe, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import { createTestContext, gen } from "../../convex-testing";
 import type { Id } from "../_generated/dataModel";
@@ -1158,5 +1158,48 @@ describe("project viewer attachment writes", () => {
     await expect(
       asViewer.mutation(api.tasks.attachments.deleteTaskAttachment, { attachmentId })
     ).rejects.toThrow("Permission denied: task:update");
+  });
+});
+
+// docs/specs/agent-attribution.md: recorded on the attachment, shown on its activity entries.
+describe("taskAttachments attribution", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  test("an agent's upload, move and delete are credited to the run", async () => {
+    const ctx = createTestContext();
+    const { project, user, asUser, t } = await ctx.setupProject();
+    const source = await ctx.task(project._id, user._id);
+    const target = await ctx.task(project._id, user._id);
+    const { token: attributionToken, attribution } = await ctx.threadContext(user._id, project._id);
+    const storageId = await t.run((runCtx) => runCtx.storage.store(new Blob(["attached"])));
+    await asUser.mutation(api.tasks.attachments.registerPendingUploadedAttachment, { storageId });
+
+    const attachmentId = await asUser.mutation(api.tasks.attachments.saveTaskAttachment, {
+      taskId: source._id, storageId, fileName: "log.txt", fileSize: 8, contentType: "text/plain", attributionToken,
+    });
+    expect(await t.run((runCtx) => runCtx.db.get("taskAttachments", attachmentId))).toMatchObject({ uploadedBy: user._id, attribution });
+    // Recorded, not shown: reads (and so `--json`) leave it out.
+    const [listed] = await asUser.query(api.tasks.attachments.listTaskAttachmentsByTask, { taskId: source._id });
+    expect(listed).not.toHaveProperty("attribution");
+    await asUser.mutation(api.tasks.attachments.moveTaskAttachment, { attachmentId, taskId: target._id, attributionToken });
+    await asUser.mutation(api.tasks.attachments.deleteTaskAttachment, { attachmentId, attributionToken });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+    const logs = await t.run((runCtx) => runCtx.db.query("taskActivityLogs").collect());
+    // Scheduled log writes land in no fixed order.
+    expect(logs).toHaveLength(4);
+    expect(logs.map((log) => [log.taskId, log.eventType, log.attribution])).toEqual(expect.arrayContaining([
+      [source._id, "attachment_added", attribution],
+      [source._id, "attachment_removed", attribution],
+      [target._id, "attachment_added", attribution],
+      [target._id, "attachment_removed", attribution],
+    ]));
   });
 });

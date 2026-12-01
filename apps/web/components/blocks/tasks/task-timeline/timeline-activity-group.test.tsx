@@ -62,6 +62,30 @@ describe("TimelineActivityGroup", () => {
     expect(screen.getByText("Morgan Doe")).toBeTruthy();
   });
 
+  // docs/specs/agent-attribution.md#display
+  test("an agent's row names the agent for the member, and the member's own row names only the member", () => {
+    render(
+      <TimelineActivityGroup
+        activities={[
+          activityLog({
+            _id: "activity_1" as Id<"taskActivityLogs">,
+            attribution: {
+              kind: "thread",
+              projectId: "proj_1" as Id<"projects">,
+              threadId: "thread_1" as Id<"cliThreads">,
+              messageId: "message_1" as Id<"cliMessages">,
+              cliType: "claude-code",
+            },
+          }),
+          activityLog({ _id: "activity_2" as Id<"taskActivityLogs">, eventType: "restored" }),
+        ]}
+      />
+    );
+
+    expect(screen.getByText("Claude Code for Ada Lovelace")).toBeTruthy();
+    expect(screen.getByText("Ada Lovelace")).toBeTruthy();
+  });
+
   test("renders one row per activity", () => {
     const { container } = render(
       <TimelineActivityGroup

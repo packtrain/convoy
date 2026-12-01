@@ -8,6 +8,7 @@ import {
   isRenderableActivity,
 } from "@/components/blocks/activity/activity-item";
 import type { ActivityLog } from "@/lib/tasks/types";
+import { AuthorName } from "@/components/blocks/attribution";
 
 /**
  * Consecutive activity rows on one vertical rail, icon per row (OS-1589).
@@ -68,7 +69,10 @@ function TimelineActivityRow({ activity }: { activity: ActivityLog }) {
         {icon ?? <Activity className="h-3.5 w-3.5" />}
       </span>
       <p className="flex flex-wrap items-center gap-1.5 text-sm leading-5 text-muted-foreground">
-        <span className="text-foreground">{activity.userName}</span>
+        <AuthorName
+          author={{ attribution: activity.attribution, memberName: activity.userName, memberAvatarUrl: activity.userAvatarUrl }}
+          className="text-foreground"
+        />
         {text}
         <span className="whitespace-nowrap text-xs" title={formatAbsoluteTime(activity.createdAt)}>
           · {formatDistanceToNow(new Date(activity.createdAt), { addSuffix: true })}

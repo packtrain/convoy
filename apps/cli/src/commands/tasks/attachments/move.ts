@@ -6,6 +6,7 @@ import { parseId } from "../../../lib/id.js";
 import { runOneShotCommand } from "../../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../../lib/output.js";
 import { findTaskAttachment, listTaskAttachments, resolveTaskIdForAttachmentCommand } from "./resolve.js";
+import { threadAttributionArgs } from "../../../lib/constants.js";
 
 interface MoveTaskAttachmentOptions extends OutputOptions {
   org?: string;
@@ -43,6 +44,7 @@ export const moveTaskAttachmentCommand = addGlobalOptions(
     await client.mutation(api.tasks.attachments.moveTaskAttachment, {
       attachmentId: parsedAttachmentId,
       taskId: targetTaskId,
+      ...threadAttributionArgs(),
     });
 
     const payload = {

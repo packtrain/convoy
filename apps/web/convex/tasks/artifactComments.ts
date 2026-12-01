@@ -15,6 +15,7 @@ import { ensure } from "../lib/shared/ensure";
 import { join } from "../lib/shared/join";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
+import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { deriveArtifactCommentAnchor } from "./lib/artifactComments/anchor";
 import {
   artifactCommentAnchorValidator,
@@ -120,6 +121,7 @@ export const create = mutation({
     /** Which match of anchorText to anchor to (1-based, default 1). */
     anchorOccurrence: v.optional(v.number()),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.id("artifactComments"),
   handler: async (ctx, args) => {
@@ -157,6 +159,7 @@ export const create = mutation({
         taskId: artifact.taskId,
         content,
         anchor,
+        attribution: await verifyThreadContext(args.attributionToken, user._id),
       },
       user._id
     );
@@ -172,6 +175,7 @@ export const reply = mutation({
     parentId: v.id("artifactComments"),
     content: v.string(),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.id("artifactComments"),
   handler: async (ctx, args) => {
@@ -194,6 +198,7 @@ export const reply = mutation({
         taskId: parent.taskId,
         content,
         parentId: args.parentId,
+        attribution: await verifyThreadContext(args.attributionToken, user._id),
       },
       user._id
     );

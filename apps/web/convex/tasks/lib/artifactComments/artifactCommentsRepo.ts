@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import type { ArtifactCommentAnchor } from "./validators";
+import type { Attribution } from "../../../lib/contracts/attribution";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -66,6 +67,7 @@ export async function insertArtifactComment(
     content: string;
     parentId?: Id<"artifactComments">;
     anchor?: ArtifactCommentAnchor;
+    attribution?: Attribution;
   },
   authorId: Id<"users">
 ): Promise<Id<"artifactComments">> {
@@ -75,6 +77,7 @@ export async function insertArtifactComment(
     taskId: props.taskId,
     parentId: props.parentId,
     authorId,
+    attribution: props.attribution,
     content: props.content,
     anchor: props.parentId ? undefined : props.anchor,
     status: props.parentId ? undefined : "open",

@@ -10,6 +10,7 @@ import {
   resolveOutputMode,
   type OutputOptions,
 } from "../../../../lib/output.js";
+import { threadAttributionArgs } from "../../../../lib/constants.js";
 
 interface AddArtifactCommentOptions extends OutputOptions {
   anchor: string;
@@ -46,6 +47,7 @@ export const addArtifactCommentCommand = addGlobalOptions(
       content: options.message,
       anchorText: options.anchor,
       ...(occurrence !== undefined && { anchorOccurrence: occurrence }),
+      ...threadAttributionArgs(),
     });
 
     printOutput(outputMode, { commentId }, (value) => {

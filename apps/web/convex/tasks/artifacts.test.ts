@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { createTestContext } from "../../convex-testing";
 
@@ -846,4 +846,59 @@ describe("taskArtifacts", () => {
       ).rejects.toThrow("Task not found");
     });
   });
+
+  // docs/specs/agent-attribution.md: recorded on the artifact, shown on its activity entries.
+  describe("attribution", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    test("an agent's create, update, replace, move and delete are credited to the run; a member's later edit clears updatedAttribution", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      const target = await ctx.task(project._id, user._id);
+      const { token: attributionToken, attribution } = await ctx.threadContext(user._id, project._id);
+
+      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan", content: "one", attributionToken });
+      const stored = () => t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+      expect(await stored()).toMatchObject({ createdBy: user._id, createdAttribution: attribution, updatedAttribution: attribution });
+      // Recorded, not shown: reads (and so MCP and `--json`) leave it out.
+      const read = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId });
+      const [listed] = await asUser.query(api.tasks.artifacts.listTaskArtifactsByTask, { taskId: task._id });
+      for (const row of [read, listed]) {
+        expect(row).not.toHaveProperty("createdAttribution");
+        expect(row).not.toHaveProperty("updatedAttribution");
+      }
+
+      await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, content: "two" });
+      expect((await stored())?.updatedAttribution).toBeUndefined();
+      expect((await stored())?.createdAttribution).toEqual(attribution);
+
+      await asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "two", newString: "three", attributionToken });
+      expect((await stored())?.updatedAttribution).toEqual(attribution);
+
+      await asUser.mutation(api.tasks.artifacts.moveTaskArtifact, { artifactId, taskId: target._id, attributionToken });
+      await asUser.mutation(api.tasks.artifacts.deleteTaskArtifact, { artifactId, attributionToken });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const logs = await t.run((runCtx) => runCtx.db.query("taskActivityLogs").collect());
+      // Scheduled log writes land in no fixed order.
+      expect(logs).toHaveLength(6);
+      expect(logs.map((log) => [log.taskId, log.eventType, log.attribution])).toEqual(expect.arrayContaining([
+        [task._id, "artifact_added", attribution],
+        [task._id, "artifact_updated", undefined],
+        [task._id, "artifact_updated", attribution],
+        [task._id, "artifact_removed", attribution],
+        [target._id, "artifact_added", attribution],
+        [target._id, "artifact_removed", attribution],
+      ]));
+    });
+  });
+
 });

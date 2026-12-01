@@ -1,4 +1,5 @@
 import type { Infer } from "convex/values";
+import type { Attribution } from "../../../lib/contracts/attribution";
 import type { changeDetailsValidator, eventTypeValidator } from "./validators";
 
 type EventType = Infer<typeof eventTypeValidator>;
@@ -30,4 +31,14 @@ export function coalesceSubject(
     default:
       return null;
   }
+}
+
+/** One writer: the member alone, or one run of their agent (docs/specs/agent-attribution.md#display). */
+export function isSameWriter(a: Attribution | undefined, b: Attribution | undefined): boolean {
+  return writerKey(a) === writerKey(b);
+}
+
+function writerKey(attribution: Attribution | undefined): string {
+  if (!attribution) return "member";
+  return attribution.kind === "thread" ? `thread:${attribution.messageId}` : `mcpClient:${attribution.clientName ?? ""}`;
 }

@@ -61,6 +61,8 @@ describe("tasks artifacts move command", () => {
   });
 
   it("moves an artifact to the target task", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     moveTaskArtifactCommand.setOptionValue("json", true);
     moveTaskArtifactCommand.setOptionValue("toTask", "task_2");
 
@@ -72,6 +74,7 @@ describe("tasks artifacts move command", () => {
     expect(mutation).toHaveBeenCalledWith(api.tasks.artifacts.moveTaskArtifact, {
       artifactId: "artifact_1",
       taskId: "task_2",
+      attributionToken: "signed.context",
     });
   });
 

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Archive, CircleDashed } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
+import { AuthorName } from "@/components/blocks/attribution";
 import {
   TaskRef,
   TaskRefWithType,
@@ -334,7 +335,6 @@ export function TaskDetailMetadata({
   const readOnly = readOnlyReason !== null;
   const rowTitle = readOnlyReason ?? undefined;
   const taskLabel = task.labelId ? (labelsById.get(String(task.labelId)) ?? null) : null;
-  const creatorName = task.createdByName ?? "Unknown";
   const createdAtDate = new Date(task.createdAt);
   const createdRelativeTime = formatDistanceToNow(createdAtDate, {
     addSuffix: true,
@@ -555,8 +555,13 @@ export function TaskDetailMetadata({
         {/* Created */}
         <div className="flex items-center gap-4">
           <span className="w-24 text-sm text-muted-foreground">Created</span>
-          <span className="text-sm text-muted-foreground" title={createdFullDateTime}>
-            {`by ${creatorName} ${createdRelativeTime}`}
+          <span className="text-sm text-muted-foreground">
+            by{" "}
+            <AuthorName
+              author={{ attribution: task.createdAttribution, memberName: task.createdByName ?? "Unknown", memberAvatarUrl: null }}
+              className="text-muted-foreground"
+            />{" "}
+            <span title={createdFullDateTime}>{createdRelativeTime}</span>
           </span>
         </div>
       </div>

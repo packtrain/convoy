@@ -11,7 +11,8 @@ import {
   insertTaskActivityLog,
   paginateTaskActivityLogsByTask,
 } from "./lib/taskActivityLogsRepo";
-import { ACTIVITY_COALESCE_WINDOW_MS, coalesceSubject } from "./lib/activity/coalesce";
+import { ACTIVITY_COALESCE_WINDOW_MS, coalesceSubject, isSameWriter } from "./lib/activity/coalesce";
+import { attributionValidator } from "../lib/contracts/attribution";
 import {
   changeDetailsValidator,
   eventTypeValidator,
@@ -23,7 +24,7 @@ import { hydrateTaskActivityLogs } from "./lib/activity/hydrate";
  * Internal mutation to create activity logs.
  * Called from task mutations after successful operations.
  *
- * Coalescing: a repeat of a coalescible event by the same actor on the same
+ * Coalescing: a repeat of a coalescible event by the same writer on the same
  * subject within `ACTIVITY_COALESCE_WINDOW_MS` returns the existing row instead
  * of adding one, so debounced autosave writes one row per editing burst
  * (docs/specs/task-activity-log.md#coalescing).
@@ -32,6 +33,7 @@ export const logActivity = internalMutation({
   args: {
     taskId: v.id("tasks"),
     userId: v.id("users"),
+    attribution: v.optional(attributionValidator),
     eventType: eventTypeValidator,
     changeDetails: v.optional(changeDetailsValidator),
   },
@@ -45,6 +47,7 @@ export const logActivity = internalMutation({
       if (
         newest &&
         newest.userId === args.userId &&
+        isSameWriter(newest.attribution, args.attribution) &&
         coalesceSubject(newest.eventType, newest.changeDetails) === subject &&
         Date.now() - newest.createdAt < ACTIVITY_COALESCE_WINDOW_MS
       ) {
@@ -58,6 +61,7 @@ export const logActivity = internalMutation({
     return await insertTaskActivityLog(ctx, {
       taskId: args.taskId,
       userId: args.userId,
+      attribution: args.attribution,
       eventType: args.eventType,
       changeDetails: args.changeDetails,
     });

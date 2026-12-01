@@ -99,6 +99,8 @@ describe("tasks artifacts comments commands", () => {
   });
 
   it("add creates an anchored comment with occurrence", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     mutation.mockResolvedValueOnce("comment_new");
     addArtifactCommentCommand.setOptionValue("anchor", "rollout");
     addArtifactCommentCommand.setOptionValue("occurrence", "2");
@@ -111,6 +113,7 @@ describe("tasks artifacts comments commands", () => {
       content: "Needs work",
       anchorText: "rollout",
       anchorOccurrence: 2,
+      attributionToken: "signed.context",
     });
   });
 
@@ -140,6 +143,8 @@ describe("tasks artifacts comments commands", () => {
   });
 
   it("reply maps the comment id to parentId", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     mutation.mockResolvedValueOnce("comment_reply_new");
     replyArtifactCommentCommand.setOptionValue("message", "On it");
 
@@ -148,6 +153,7 @@ describe("tasks artifacts comments commands", () => {
     expect(mutation).toHaveBeenCalledWith(api.tasks.artifactComments.reply, {
       parentId: "comment_root",
       content: "On it",
+      attributionToken: "signed.context",
     });
   });
 

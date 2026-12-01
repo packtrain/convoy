@@ -169,6 +169,8 @@ export interface Task {
   parentId: string | null; // Reference to parent task (null = top-level)
   createdBy?: string;
   createdByName?: string | null;
+  /** Set when an agent created it for `createdBy` (docs/specs/agent-attribution.md). */
+  createdAttribution?: Attribution;
   createdAt: number;
   isArchived: boolean;
   archivedAt?: number;
@@ -504,6 +506,8 @@ export interface ActivityLog {
   userId: Id<"users">;
   userName: string;
   userAvatarUrl: string | null;
+  /** Set when an agent did it for the user (docs/specs/agent-attribution.md). */
+  attribution?: Attribution;
   eventType: ActivityEventType;
   changeDetails?: ActivityChangeDetails;
   createdAt: number;

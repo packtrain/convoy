@@ -7,6 +7,7 @@ import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } 
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
 import { LIST_OPTION_DESCRIPTION, parseOptionalListIdentifier } from "./parsers.js";
 import { resolveTaskIdOrRef } from "./resolve.js";
+import { threadAttributionArgs } from "../../lib/constants.js";
 
 const MAX_MOVE_ROOTS = 25;
 
@@ -48,6 +49,7 @@ export const moveTasksToListCommand = addGlobalOptions(
     const result = await client.mutation(api.tasks.core.move.toList, {
       rootIds,
       listId,
+      ...threadAttributionArgs(),
     });
 
     printOutput(outputMode, result, (value) => {

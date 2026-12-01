@@ -8,6 +8,7 @@ import { getContentType } from "../../../lib/content-type.js";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, uploadToStorage } from "../../../lib/storage-upload.js";
 import { toSafeFileName } from "../../../lib/file-name.js";
 import type { TaskAttachmentSummary } from "./formatters.js";
+import { threadAttributionArgs } from "../../../lib/constants.js";
 
 export async function uploadTaskAttachmentFile(
   client: ConvoyClient,
@@ -48,6 +49,7 @@ export async function uploadTaskAttachmentFile(
       fileName,
       fileSize,
       contentType,
+      ...threadAttributionArgs(),
     });
 
     spinner.succeed(`Uploaded ${fileName}`);

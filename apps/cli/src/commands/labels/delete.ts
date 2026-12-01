@@ -6,6 +6,7 @@ import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
 import { resolveLabelId } from "./resolve.js";
+import { threadAttributionArgs } from "../../lib/constants.js";
 
 // CLI-friendly tokens mapped to the backend resolution enum.
 const RESOLUTIONS = {
@@ -60,6 +61,7 @@ export const deleteLabelCommand = addGlobalOptions(
       labelId,
       resolution: RESOLUTIONS[resolutionToken],
       ...(reassignToLabelId !== undefined && { reassignToLabelId }),
+      ...threadAttributionArgs(),
     });
 
     printOutput(outputMode, result, (value) => {

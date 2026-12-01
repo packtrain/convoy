@@ -110,6 +110,46 @@ describe("notifications fan-out", () => {
     });
   });
 
+  // docs/specs/agent-attribution.md#notifications
+  test("an agent's status change and comment name the agent for the member; the member gets nothing", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    const ctx = createTestContext();
+    const { user: member, org, project, asUser, t } = await ctx.setupProject({ user: { name: "Alice", avatarUrl: "https://example.com/alice.png" } });
+    const teammate = await ctx.user();
+    await ctx.orgMember(org._id, teammate._id, "member");
+    await ctx.projectMember(project._id, teammate._id, "member");
+    const task = await ctx.task(project._id, member._id, { assigneeId: teammate._id });
+    const { token: attributionToken, attribution } = await ctx.threadContext(member._id, project._id);
+
+    await asUser.mutation(api.tasks.core.update, { id: task._id, status: "In Progress", attributionToken });
+    await asUser.mutation(api.tasks.comments.create, { taskId: task._id, content: "ping", attributionToken });
+    const { taskId: created } = await asUser.mutation(api.tasks.core.create, {
+      projectId: project._id, clientId: "client_agent", name: "For you", priority: "None", status: "To Do", tags: [], assigneeId: teammate._id, attributionToken,
+    });
+    const reassigned = await ctx.task(project._id, member._id);
+    await asUser.mutation(api.tasks.core.update, { id: reassigned._id, assigneeId: teammate._id, attributionToken });
+    await drain(t);
+
+    const rows = await t.run((runCtx) => runCtx.db.query("notifications").collect());
+    expect(rows.map((row) => [row.userId, row.type, row.subject.id, row.actorUserId, row.attribution, row.snapshot.actorName])).toEqual([
+      [teammate._id, "task.status_changed", task._id, member._id, attribution, "Claude Code for Alice"],
+      [teammate._id, "task.comment_added", task._id, member._id, attribution, "Claude Code for Alice"],
+      [teammate._id, "task.created", created, member._id, attribution, "Claude Code for Alice"],
+      [teammate._id, "task.assignee_changed", reassigned._id, member._id, attribution, "Claude Code for Alice"],
+    ]);
+    // The member's photo would read as the member acting; the agent's row has none.
+    const { page } = await ctx.asUser(teammate).query(api.notifications.core.list, { organizationId: org._id, paginationOpts: { numItems: 10, cursor: null } });
+    expect(page.map((item) => [item.attribution, item.actorAvatarUrl])).toEqual(page.map(() => [attribution, undefined]));
+
+    // Deleting purges the task's rows, so read the event itself.
+    await asUser.mutation(api.tasks.core.remove, { id: task._id, attributionToken });
+    await drain(t);
+    vi.unstubAllEnvs();
+    const events = await t.run((runCtx) => runCtx.db.query("events").collect());
+    expect(events.find((event) => event.type === "task.deleted")).toMatchObject({ actorUserId: member._id, attribution });
+  });
+
   test("comment notifies the assignee when the creator comments", async () => {
     vi.useFakeTimers();
     const ctx = createTestContext();

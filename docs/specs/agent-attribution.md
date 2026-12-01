@@ -3,9 +3,10 @@
 How Convoy records and shows that an agent, not a member, wrote a comment,
 changed a task, or created an artifact (OS-2671).
 
-**Status: slice 1 built (OS-2700).** A comment made with `convoy tasks
-comments add` from a thread shows the agent. Everything else here is
-planned. Each slice under OS-2671 updates this file in the same change. Decisions:
+**Status: slices 1 and 2 built (OS-2700, OS-2701).** Task work done with
+`convoy` commands from a thread is credited to the agent: comments, task
+creation and changes, artifacts, artifact comments, attachments, and the
+actor in notifications. MCP calls and the `mcpClient` kind are planned. Each slice under OS-2671 updates this file in the same change. Decisions:
 [ADR 0016](../adr/0016-an-agents-write-keeps-its-user-and-adds-an-attribution.md)
 (storage) and
 [ADR 0017](../adr/0017-a-threads-writes-carry-a-signed-context.md) (how a
@@ -70,6 +71,17 @@ Not attributed:
 - The thread's own messages and streamed chunks.
 
 Check results already record their thread and message and are unchanged.
+
+Deleting a task writes a `deleted` activity entry for the task the command
+names, and that entry carries the attribution, so deletion needs no field of
+its own. Subtasks removed with it get no entry, for members and agents alike.
+
+`taskArtifacts.updatedAttribution` follows `updatedBy`: an edit the member
+makes clears it.
+
+"Recorded, not shown" means reads leave the field out: the artifact and
+attachment queries, and so MCP tools and `--json` output, return no
+attribution for them.
 
 ## Stored shape
 
@@ -158,6 +170,12 @@ verifies it and returns the attribution to store, or nothing.
 
 **`convoy` commands.** The CLI sets `CONVOY_THREAD_CONTEXT` on the agent
 process. A `convoy` command reads it and passes it as `attributionToken`.
+These commands pass it: `tasks create`, `update`, `delete`, `move`,
+`move-to-list`, `links add|delete`, `comments add`, `attach`,
+`attachments move|delete`, `artifacts create|update|replace|move|delete`,
+`artifacts comments add|reply`, and `labels delete`, which changes the label
+on every task that had it and can archive them. `tasks update --checklist`
+and `artifacts comments resolve` write nothing that is attributed.
 Without the variable the command is credited to the member. The CLI sends
 the argument only when the variable is set, which only a backend that mints
 contexts causes, so a new CLI still works against an older backend. Claude
@@ -245,6 +263,16 @@ The agent leads the author line.
 thread is private to its owner unless shared, and only on the route of the
 thread's own project.
 
+Where it shows:
+
+- Task comments and artifact comments: the author line.
+- Activity entries in the task timeline: the actor name, with the hover.
+- The task's "Created by …" line.
+
+The "Open thread" link shows only on task comments. The other places have no
+project route passed down yet, which the link needs; slice 3 can add it with
+the read side.
+
 Code: `apps/web/components/blocks/attribution/`.
 
 A member can edit or delete their agent's comment, because the comment's
@@ -257,7 +285,10 @@ their agent's, or when they come from different runs.
 ## Notifications
 
 - A notification about an agent's write names the agent as the actor:
-  "Reviewer for Alice commented".
+  "Reviewer for Alice commented". The fan-out writes that label into
+  `snapshot.actorName` and copies the event's `attribution` onto the row.
+  The inbox shows the same avatar as the comment author line (the Project
+  agent's, the runtime's icon, or the MCP plug) instead of the member's photo.
 - A member is not notified about their own agent's writes, as today. Whether
   that should change is tracked in OS-2696.
 
@@ -279,27 +310,25 @@ Each is one commit that can be verified by clicking in the app.
 1. A comment made with a `convoy` command from a thread shows the agent
    (built, OS-2700).
 2. The rest of the table above: task creation and changes, artifacts,
-   artifact comments, attachments, and the actor in notifications. The read
-   side too: `convoy tasks comments list` and MCP `get_task` print
-   "<agent> for <member>".
+   artifact comments, attachments, and the actor in notifications (built,
+   OS-2701).
 3. MCP calls from Claude Code and Codex threads, and the `mcpClient` kind.
+   The read side too: `convoy tasks get` and MCP `get_task` print
+   "<agent> for <member>" for comments. The label is built twice today (the
+   notification fan-out and the client); a third copy is the time to move the
+   runtime labels to root `convex/lib` and share one function.
 4. The opencode plugin.
 5. Antigravity's per-run config directory.
 
 ## Specs that change when the slices land
 
-These state today's behaviour and are updated in the slice that changes it:
+These state today's behaviour and are updated in the slice that changes it.
+Slice 2 updated [notifications.md](notifications.md),
+[task-activity-log.md](task-activity-log.md), [agents.md](agents.md),
+[cli-thread-agents.md](cli-thread-agents.md),
+[artifact-comments.md](artifact-comments.md), and
+[recurring-tasks.md](recurring-tasks.md). Still to change:
 
-- [notifications.md](notifications.md): "Agent-originated actions … behave
-  exactly like human actions".
-- [task-activity-log.md](task-activity-log.md): agent attribution listed as
-  out of scope.
-- [agents.md](agents.md) and [cli-thread-agents.md](cli-thread-agents.md):
-  attribution listed as deferred.
-- [artifact-comments.md](artifact-comments.md): agent comments "authored as
-  the API key's owner".
-- [recurring-tasks.md](recurring-tasks.md): an Occurrence's agent writes
-  "recorded as the Acting user".
 - [mcp-server.md](mcp-server.md), [cli-codex-runtime.md](cli-codex-runtime.md),
   [cli-antigravity-runtime.md](cli-antigravity-runtime.md), and the init
   spec [cli-init-command.md](cli-init-command.md).
@@ -308,8 +337,6 @@ These state today's behaviour and are updated in the slice that changes it:
 
 ## Not yet verified
 
-- Whether deleting a task writes an activity entry. If it does not, deletion
-  needs its own attribution field.
 - Codex's shell under the `workspace-write` sandbox, which cannot start in
   the dev container. Codex's docs say the environment policy does not depend
   on the sandbox.

@@ -178,6 +178,8 @@ describe("tasks links delete command", () => {
   });
 
   it("deletes a link by id", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     deleteTaskLinkCommand.setOptionValue("json", true);
     deleteTaskLinkCommand.setOptionValue("id", "github-pr-acme-app-12");
 
@@ -190,6 +192,7 @@ describe("tasks links delete command", () => {
       taskId: "task_1",
       op: "delete",
       id: "github-pr-acme-app-12",
+      attributionToken: "signed.context",
     });
   });
 });

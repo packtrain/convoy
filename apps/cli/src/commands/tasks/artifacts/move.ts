@@ -11,6 +11,7 @@ import {
   type OutputOptions,
 } from "../../../lib/output.js";
 import { resolveTaskIdForCommand } from "../resolve.js";
+import { threadAttributionArgs } from "../../../lib/constants.js";
 
 interface MoveTaskArtifactOptions extends OutputOptions {
   org?: string;
@@ -39,6 +40,7 @@ export const moveTaskArtifactCommand = addGlobalOptions(
     await client.mutation(api.tasks.artifacts.moveTaskArtifact, {
       artifactId: parsedArtifactId,
       taskId: targetTaskId,
+      ...threadAttributionArgs(),
     });
 
     const payload = {

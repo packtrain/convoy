@@ -36,7 +36,10 @@ Table `notifications` (`convex/schema.ts`):
   excerpt of the run's last assistant text, or of the prompt being waited on;
   see thread fan-out below).
   `actorName` is the acting user's name for task events and the agent/runtime
-  label for thread events. The client picks by `subject.kind`. Snapshots are
+  label for thread events. When the acting user's agent made the change, a
+  task event's `actorName` reads "Reviewer for Alice" and the row copies the
+  event's `attribution` ([agent-attribution.md](agent-attribution.md#notifications)).
+  The client picks by `subject.kind`. Snapshots are
   frozen at fan-out; a later task/thread rename does not rewrite them.
 - Indexes: `by_user_and_org` (inbox list, `_creationTime` ordering),
   `by_user_and_org_and_read` (unread list/badge),
@@ -71,8 +74,10 @@ in the ingest mutation; failures are isolated per handler by the bus.
    email), so it is distinct from day one.
 2. **Recipients**: task creator + current assignee, deduped, minus the actor
    (**self-actions never notify**). No watcher/subscriber fan-out in v1.
-   Agent-originated actions (MCP/CLI run with a user identity) behave exactly
-   like human actions. Recipients are not permission-checked at fan-out; the
+   An agent's change is the acting user's: the member is not notified about
+   their own agent's writes. Bus events carry the write's `attribution`, so
+   the row names the agent; the inbox shows the agent's avatar, as on
+   comments, in place of the member's photo. Recipients are not permission-checked at fan-out; the
    inbox degrades rows to "No access" at read time instead (see Inbox API).
 3. **Preferences**: per recipient, at least one of `inApp`/`toast` must be
    enabled (override rows, else defaults) or the row is skipped. With `inApp`

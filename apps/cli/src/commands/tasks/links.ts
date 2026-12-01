@@ -12,6 +12,7 @@ import {
   type OutputOptions,
 } from "../../lib/output.js";
 import { formatExternalLinkLine, type TaskExternalLinkSummary } from "./formatters.js";
+import { threadAttributionArgs } from "../../lib/constants.js";
 
 type UpdateExternalLinkArgs = FunctionArgs<
   typeof api.tasks.core.updateExternalLink
@@ -117,6 +118,7 @@ export const upsertTaskLinkCommand = addGlobalOptions(
       op: "upsert",
       id,
       link,
+      ...threadAttributionArgs(),
     });
 
     printOutput(outputMode, result, (value) => {
@@ -157,6 +159,7 @@ export const deleteTaskLinkCommand = addGlobalOptions(
       taskId: parsedTaskId,
       op: "delete",
       id,
+      ...threadAttributionArgs(),
     });
 
     printOutput(outputMode, result, (value) => {

@@ -4,7 +4,7 @@ import { mutation, query, type MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
 import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess } from "../lib/access/auth";
-import { verifyThreadContext } from "../lib/access/threadContext";
+import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { authorizeProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
@@ -100,6 +100,7 @@ async function createCommentCore(
   await emitEvent(ctx, {
     type: "task.comment_added",
     actorUserId: user._id,
+    attribution,
     projectId: task.projectId,
     subject: { kind: "task", id: args.taskId },
     payload: { commentId },
@@ -156,8 +157,7 @@ export const create = mutation({
     taskId: v.id("tasks"),
     content: v.string(),
     apiKey: v.optional(v.string()),
-    // The CLI thread context a `convoy` command passes (docs/specs/agent-attribution.md#how-a-write-carries-it).
-    attributionToken: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.id("taskComments"),
   handler: async (ctx, args) => createCommentCore(ctx, args),

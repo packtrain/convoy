@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { errors } from "../errors";
+import type { Attribution } from "../../lib/contracts/attribution";
 import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
 import { resolveArtifactContentType, type TaskArtifactContentType } from "./artifacts/validators";
 
@@ -86,13 +87,16 @@ export async function insertArtifact(
     source: "user" | "agent";
     runId?: string;
   },
-  userId: Id<"users">
+  userId: Id<"users">,
+  attribution?: Attribution
 ): Promise<Id<"taskArtifacts">> {
   const now = Date.now();
   return ctx.db.insert("taskArtifacts", {
     ...props,
     createdBy: userId,
     updatedBy: userId,
+    createdAttribution: attribution,
+    updatedAttribution: attribution,
     createdAt: now,
     updatedAt: now,
   });
@@ -112,11 +116,14 @@ export async function updateArtifact(
   ctx: MutationCtx,
   artifactId: Id<"taskArtifacts">,
   patch: TaskArtifactPatch,
-  userId: Id<"users">
+  userId: Id<"users">,
+  attribution?: Attribution
 ): Promise<void> {
   await ctx.db.patch("taskArtifacts", artifactId, {
     ...patch,
     updatedBy: userId,
+    // Undefined clears it: the member made this change themselves.
+    updatedAttribution: attribution,
     updatedAt: Date.now(),
   });
 }
@@ -138,12 +145,14 @@ export async function moveArtifactToTask(
   artifactId: Id<"taskArtifacts">,
   taskId: Id<"tasks">,
   fileName: string,
-  userId: Id<"users">
+  userId: Id<"users">,
+  attribution?: Attribution
 ): Promise<void> {
   await ctx.db.patch("taskArtifacts", artifactId, {
     taskId,
     fileName,
     updatedBy: userId,
+    updatedAttribution: attribution,
     updatedAt: Date.now(),
   });
   for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifactId)) {

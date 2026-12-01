@@ -12,6 +12,7 @@ import {
   type OutputOptions,
 } from "../../../lib/output.js";
 import { resolveRequiredStringInput } from "./parsers.js";
+import { threadAttributionArgs } from "../../../lib/constants.js";
 
 interface ReplaceTaskArtifactOptions extends OutputOptions {
   oldString?: string;
@@ -63,6 +64,7 @@ export const replaceTaskArtifactCommand = addGlobalOptions(
       oldString,
       newString,
       replaceAll: options.replaceAll === true,
+      ...threadAttributionArgs(),
     };
 
     await client.mutation(api.tasks.artifacts.replaceInTaskArtifact, mutationArgs);

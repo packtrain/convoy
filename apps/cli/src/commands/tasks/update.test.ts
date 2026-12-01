@@ -57,6 +57,8 @@ describe("tasks update command", () => {
   });
 
   it("passes only changed fields to tasks.update", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     updateTaskCommand.setOptionValue("name", "Updated task name");
     updateTaskCommand.setOptionValue("taskTypeKey", "feature");
     updateTaskCommand.setOptionValue("status", "Plan Review");
@@ -74,6 +76,7 @@ describe("tasks update command", () => {
       taskTypeKey: "feature",
       status: "Plan Review",
       dueDate: null,
+      attributionToken: "signed.context",
     });
     expect(query).toHaveBeenCalledWith(api.tasks.core.getById, { id: "task_123" });
   });

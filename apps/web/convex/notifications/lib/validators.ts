@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { eventSubjectValidator } from "../../lib/contracts/appEvents";
+import { attributionValidator } from "../../lib/contracts/attribution";
 import {
   notificationSnapshotValidator,
   notificationTypeValidator,
@@ -11,6 +12,7 @@ const notificationRowFields = {
   userId: v.id("users"),
   type: notificationTypeValidator,
   actorUserId: v.optional(v.id("users")),
+  attribution: v.optional(attributionValidator),
   organizationId: v.optional(v.id("organizations")),
   projectId: v.id("projects"),
   subject: eventSubjectValidator,

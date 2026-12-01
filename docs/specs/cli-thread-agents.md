@@ -272,8 +272,9 @@ context. Spec: [task-checks.md](task-checks.md#reporting-agent-side).
 ## Out of Scope
 
 - Changing or removing a thread's agent after creation (including over MCP).
-- Agent-authored attribution for messages/comments/artifacts (threads still
-  run as the connecting user; the agent is a persona, not an actor).
+- Agent-authored thread messages. Threads still run as the connecting user;
+  task work they do with `convoy` commands is credited to the agent for that
+  user ([agent-attribution.md](agent-attribution.md)).
 - `@agent` mentions in message content.
 - Delivering `description` or other agent fields to the runtime; only
   `prompt` is delivered.

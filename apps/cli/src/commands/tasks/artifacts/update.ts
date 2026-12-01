@@ -12,6 +12,7 @@ import {
   type OutputOptions,
 } from "../../../lib/output.js";
 import { resolveArtifactContent, validateRunIdOptions } from "./parsers.js";
+import { threadAttributionArgs } from "../../../lib/constants.js";
 
 interface UpdateTaskArtifactOptions extends OutputOptions {
   name?: string;
@@ -58,6 +59,7 @@ export const updateTaskArtifactCommand = addGlobalOptions(
     > = {
       artifactId: parsedArtifactId,
       ...updates,
+      ...threadAttributionArgs(),
     };
 
     await client.mutation(api.tasks.artifacts.updateTaskArtifact, mutationArgs);

@@ -3,7 +3,7 @@
 ## Scope
 
 This document defines v1 Agent templates, Project agents, and task delegation to Project agents.
-V1 does not start agent executions, bind agents to local/cloud runners, or change comment/artifact/activity attribution beyond task assignee-change and delegation-change details.
+V1 does not start agent executions or bind agents to local/cloud runners. What a thread bound to a Project agent writes is credited to that agent in [agent-attribution.md](agent-attribution.md).
 
 ## Tracking Tasks
 
@@ -261,7 +261,7 @@ delegatedToAgent:
 - Legacy stored agent-assignment activity rows (typed Project-agent assignee
   values) still validate and render.
 - The user who performed the change remains recorded through the existing activity actor field in v1.
-- Broader attribution changes for comments, artifacts, attachments, and activity actors are deferred.
+- Comments, artifacts, attachments, and activity entries an agent writes from a thread carry an attribution beside the user field ([agent-attribution.md](agent-attribution.md)).
 
 ## MCP
 
@@ -423,7 +423,6 @@ delegatedToAgent:
   agent rather than the delegating user — remains deferred.)
 - Scheduled, webhook, or automation-triggered Agent executions.
 - Local CLI or cloud runner binding for a Project agent.
-- Attribution model for agent-authored comments, artifacts, attachments, and activity logs.
 - Agent execution progress visibility in task-associated threads.
 - Automatic template sync (installed copies only refresh when a manager asks —
   see Template Versions and Refresh).

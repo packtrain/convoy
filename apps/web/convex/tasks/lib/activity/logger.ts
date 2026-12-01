@@ -1,3 +1,4 @@
+import type { Infer } from "convex/values";
 import type { MutationCtx } from "../../../_generated/server";
 import { internal } from "../../../_generated/api";
 import type { Doc, Id } from "../../../_generated/dataModel";
@@ -7,73 +8,53 @@ import type { TaskDelegatedAgentDetails, TaskUserAssigneeDetails } from "../../.
 import { getExternalLinkLabel, type TaskExternalLink } from "../../../../lib/tasks/external-links";
 import { resolveTaskTypeSummary } from "../../../lib/contracts/taskTypes";
 import { userAssigneeDetailsToActivityValue } from "../assignees";
+import type { Attribution } from "../../../lib/contracts/attribution";
+import type { changeDetailsValidator, eventTypeValidator } from "./validators";
 
-type Base = { taskId: Id<"tasks">; userId: Id<"users"> };
+type EventType = Infer<typeof eventTypeValidator>;
+type ChangeDetails = Infer<typeof changeDetailsValidator>;
+
+/** `attribution` is set when an agent made the change for `userId` (docs/specs/agent-attribution.md). */
+type Base = { taskId: Id<"tasks">; userId: Id<"users">; attribution?: Attribution };
+
+function log(ctx: MutationCtx, { taskId, userId, attribution }: Base, eventType: EventType, changeDetails?: ChangeDetails) {
+  return ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, { taskId, userId, attribution, eventType, changeDetails });
+}
 
 export const logTaskActivity = {
   async created(ctx: MutationCtx, args: Base): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "created",
-    });
+    await log(ctx, args, "created");
   },
 
   async deleted(ctx: MutationCtx, args: Base): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "deleted",
-    });
+    await log(ctx, args, "deleted");
   },
 
   async restored(ctx: MutationCtx, args: Base): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "restored",
-    });
+    await log(ctx, args, "restored");
   },
 
   async archived(ctx: MutationCtx, args: Base): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "archived",
-    });
+    await log(ctx, args, "archived");
   },
 
   async unarchived(ctx: MutationCtx, args: Base): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "unarchived",
-    });
+    await log(ctx, args, "unarchived");
   },
 
   async statusChanged(ctx: MutationCtx, args: Base & { oldValue?: Status; newValue: Status }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "status_changed",
-      changeDetails: {
-        type: "status" as const,
-        oldValue: args.oldValue,
-        newValue: args.newValue,
-      },
+    await log(ctx, args, "status_changed", {
+      type: "status" as const,
+      oldValue: args.oldValue,
+      newValue: args.newValue,
     });
   },
 
   async priorityChanged(ctx: MutationCtx, args: Base & { oldValue?: Priority; newValue: Priority }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "priority_changed",
-      changeDetails: {
-        type: "priority" as const,
-        oldValue: args.oldValue,
-        newValue: args.newValue,
-      },
+    await log(ctx, args, "priority_changed", {
+      type: "priority" as const,
+      oldValue: args.oldValue,
+      newValue: args.newValue,
     });
   },
 
@@ -84,19 +65,14 @@ export const logTaskActivity = {
       newAssignee: TaskUserAssigneeDetails;
     }
   ): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "assignee_changed",
-      changeDetails: {
-        type: "assignee" as const,
-        oldAssignee: userAssigneeDetailsToActivityValue(args.oldAssignee),
-        newAssignee: userAssigneeDetailsToActivityValue(args.newAssignee),
-        oldUserId: args.oldAssignee?.userId,
-        oldUserName: args.oldAssignee?.name ?? undefined,
-        newUserId: args.newAssignee?.userId,
-        newUserName: args.newAssignee?.name ?? undefined,
-      },
+    await log(ctx, args, "assignee_changed", {
+      type: "assignee" as const,
+      oldAssignee: userAssigneeDetailsToActivityValue(args.oldAssignee),
+      newAssignee: userAssigneeDetailsToActivityValue(args.newAssignee),
+      oldUserId: args.oldAssignee?.userId,
+      oldUserName: args.oldAssignee?.name ?? undefined,
+      newUserId: args.newAssignee?.userId,
+      newUserName: args.newAssignee?.name ?? undefined,
     });
   },
 
@@ -107,17 +83,12 @@ export const logTaskActivity = {
       newAgent: TaskDelegatedAgentDetails;
     }
   ): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "delegation_changed",
-      changeDetails: {
-        type: "delegation" as const,
-        oldAgentId: args.oldAgent?.projectAgentId,
-        oldAgentName: args.oldAgent?.name,
-        newAgentId: args.newAgent?.projectAgentId,
-        newAgentName: args.newAgent?.name,
-      },
+    await log(ctx, args, "delegation_changed", {
+      type: "delegation" as const,
+      oldAgentId: args.oldAgent?.projectAgentId,
+      oldAgentName: args.oldAgent?.name,
+      newAgentId: args.newAgent?.projectAgentId,
+      newAgentName: args.newAgent?.name,
     });
   },
 
@@ -130,20 +101,15 @@ export const logTaskActivity = {
       newListSystem?: "inbox" | "backlog";
     }
   ): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "list_changed",
-      changeDetails: {
-        type: "list" as const,
-        oldListId: args.oldList?._id ?? args.oldListId,
-        oldListRef: args.oldList?.ref,
-        oldListName: args.oldList?.name,
-        newListId: args.newList?._id,
-        newListRef: args.newList?.ref,
-        newListName: args.newList?.name,
-        newListSystem: args.newListSystem,
-      },
+    await log(ctx, args, "list_changed", {
+      type: "list" as const,
+      oldListId: args.oldList?._id ?? args.oldListId,
+      oldListRef: args.oldList?.ref,
+      oldListName: args.oldList?.name,
+      newListId: args.newList?._id,
+      newListRef: args.newList?.ref,
+      newListName: args.newList?.name,
+      newListSystem: args.newListSystem,
     });
   },
 
@@ -154,19 +120,14 @@ export const logTaskActivity = {
       newLabel?: { id: Id<"projectLabels">; name: string; color: string };
     }
   ): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "label_changed",
-      changeDetails: {
-        type: "label" as const,
-        oldLabelId: args.oldLabel?.id,
-        oldLabelName: args.oldLabel?.name,
-        oldLabelColor: args.oldLabel?.color,
-        newLabelId: args.newLabel?.id,
-        newLabelName: args.newLabel?.name,
-        newLabelColor: args.newLabel?.color,
-      },
+    await log(ctx, args, "label_changed", {
+      type: "label" as const,
+      oldLabelId: args.oldLabel?.id,
+      oldLabelName: args.oldLabel?.name,
+      oldLabelColor: args.oldLabel?.color,
+      newLabelId: args.newLabel?.id,
+      newLabelName: args.newLabel?.name,
+      newLabelColor: args.newLabel?.color,
     });
   },
 
@@ -177,43 +138,28 @@ export const logTaskActivity = {
       newParent: Doc<"tasks"> | null;
     }
   ): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "parent_changed",
-      changeDetails: {
-        type: "parent" as const,
-        oldParentId: args.oldParent?._id,
-        oldParentName: args.oldParent?.name,
-        newParentId: args.newParent?._id,
-        newParentName: args.newParent?.name,
-      },
+    await log(ctx, args, "parent_changed", {
+      type: "parent" as const,
+      oldParentId: args.oldParent?._id,
+      oldParentName: args.oldParent?.name,
+      newParentId: args.newParent?._id,
+      newParentName: args.newParent?.name,
     });
   },
 
   async dueDateChanged(ctx: MutationCtx, args: Base & { oldValue?: number; newValue?: number }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "due_date_changed",
-      changeDetails: {
-        type: "due_date" as const,
-        oldValue: args.oldValue,
-        newValue: args.newValue,
-      },
+    await log(ctx, args, "due_date_changed", {
+      type: "due_date" as const,
+      oldValue: args.oldValue,
+      newValue: args.newValue,
     });
   },
 
   async nameEdited(ctx: MutationCtx, args: Base & { oldValue: string; newValue: string }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "name_edited",
-      changeDetails: {
-        type: "name" as const,
-        oldValue: args.oldValue,
-        newValue: args.newValue,
-      },
+    await log(ctx, args, "name_edited", {
+      type: "name" as const,
+      oldValue: args.oldValue,
+      newValue: args.newValue,
     });
   },
 
@@ -223,11 +169,7 @@ export const logTaskActivity = {
    * (docs/specs/task-activity-log.md#description-description_edited).
    */
   async descriptionEdited(ctx: MutationCtx, args: Base): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "description_edited",
-    });
+    await log(ctx, args, "description_edited");
   },
 
   // No `commentAdded`: the merged timeline renders the comment itself, so the row is a
@@ -235,79 +177,49 @@ export const logTaskActivity = {
   // writing these again; the event literal stays in `eventTypeValidator` for historical rows.
 
   async attachmentAdded(ctx: MutationCtx, args: Base & { fileName: string }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "attachment_added",
-      changeDetails: {
-        type: "attachment" as const,
-        fileName: args.fileName,
-      },
+    await log(ctx, args, "attachment_added", {
+      type: "attachment" as const,
+      fileName: args.fileName,
     });
   },
 
   async attachmentRemoved(ctx: MutationCtx, args: Base & { fileName: string }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "attachment_removed",
-      changeDetails: {
-        type: "attachment" as const,
-        fileName: args.fileName,
-      },
+    await log(ctx, args, "attachment_removed", {
+      type: "attachment" as const,
+      fileName: args.fileName,
     });
   },
 
   async artifactAdded(ctx: MutationCtx, args: Base & { fileName: string }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "artifact_added",
-      changeDetails: {
-        type: "artifact" as const,
-        fileName: args.fileName,
-      },
+    await log(ctx, args, "artifact_added", {
+      type: "artifact" as const,
+      fileName: args.fileName,
     });
   },
 
   async artifactUpdated(ctx: MutationCtx, args: Base & { fileName: string }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "artifact_updated",
-      changeDetails: {
-        type: "artifact" as const,
-        fileName: args.fileName,
-      },
+    await log(ctx, args, "artifact_updated", {
+      type: "artifact" as const,
+      fileName: args.fileName,
     });
   },
 
   async tagsChanged(ctx: MutationCtx, args: Base & { added: string[]; removed: string[] }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "tags_changed",
-      changeDetails: {
-        type: "tags" as const,
-        added: args.added,
-        removed: args.removed,
-      },
+    await log(ctx, args, "tags_changed", {
+      type: "tags" as const,
+      added: args.added,
+      removed: args.removed,
     });
   },
 
   /** Takes resolved type keys; names are denormalized here so call sites stay one-liners. */
   async typeChanged(ctx: MutationCtx, args: Base & { oldKey?: string; newKey: string }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "type_changed",
-      changeDetails: {
-        type: "task_type" as const,
-        oldKey: args.oldKey,
-        oldName: args.oldKey ? resolveTaskTypeSummary(args.oldKey).name : undefined,
-        newKey: args.newKey,
-        newName: resolveTaskTypeSummary(args.newKey).name,
-      },
+    await log(ctx, args, "type_changed", {
+      type: "task_type" as const,
+      oldKey: args.oldKey,
+      oldName: args.oldKey ? resolveTaskTypeSummary(args.oldKey).name : undefined,
+      newKey: args.newKey,
+      newName: resolveTaskTypeSummary(args.newKey).name,
     });
   },
 
@@ -319,30 +231,20 @@ export const logTaskActivity = {
     ctx: MutationCtx,
     args: Base & { op: "added" | "removed" | "updated"; link: TaskExternalLink }
   ): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "external_link_changed",
-      changeDetails: {
-        type: "external_link" as const,
-        op: args.op,
-        linkId: args.link.id,
-        kind: args.link.kind,
-        label: getExternalLinkLabel(args.link),
-        url: "url" in args.link ? args.link.url : undefined,
-      },
+    await log(ctx, args, "external_link_changed", {
+      type: "external_link" as const,
+      op: args.op,
+      linkId: args.link.id,
+      kind: args.link.kind,
+      label: getExternalLinkLabel(args.link),
+      url: "url" in args.link ? args.link.url : undefined,
     });
   },
 
   async artifactRemoved(ctx: MutationCtx, args: Base & { fileName: string }): Promise<void> {
-    await ctx.scheduler.runAfter(0, internal.tasks.activity.logActivity, {
-      taskId: args.taskId,
-      userId: args.userId,
-      eventType: "artifact_removed",
-      changeDetails: {
-        type: "artifact" as const,
-        fileName: args.fileName,
-      },
+    await log(ctx, args, "artifact_removed", {
+      type: "artifact" as const,
+      fileName: args.fileName,
     });
   },
 };

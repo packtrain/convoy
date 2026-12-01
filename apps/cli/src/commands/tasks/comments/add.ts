@@ -2,11 +2,11 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { addGlobalOptions } from "../../../cli.js";
 import { api } from "../../../convex/_generated/api.js";
-import { ENV_THREAD_CONTEXT } from "../../../lib/constants.js";
 import { runOneShotCommand } from "../../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../../lib/output.js";
 import { resolveRequiredStringInput } from "../../../lib/text-input.js";
 import { resolveTaskIdForCommand } from "../resolve.js";
+import { threadAttributionArgs } from "../../../lib/constants.js";
 
 interface AddTaskCommentOptions extends OutputOptions {
   org?: string;
@@ -44,12 +44,10 @@ export const addTaskCommentCommand = addGlobalOptions(
       taskIdOrRef: taskId,
       org: options.org,
     });
-    // Set only inside a thread run, so a person's own terminal sends none (docs/specs/agent-attribution.md).
-    const attributionToken = process.env[ENV_THREAD_CONTEXT]?.trim();
     const commentId = await client.mutation(api.tasks.comments.create, {
       taskId: resolvedTaskId,
       content,
-      ...(attributionToken ? { attributionToken } : {}),
+      ...threadAttributionArgs(),
     });
 
     printOutput(outputMode, { taskId: resolvedTaskId, commentId }, (value) => {
