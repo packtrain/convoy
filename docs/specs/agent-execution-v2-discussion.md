@@ -47,26 +47,7 @@ This document captures unresolved topics for the next Agent phase. V1 is limited
 
 ## Attribution
 
-- Keep **Assignee** separate from **Attribution**.
-- Attribution should explain who or what performed an action and under whose authority.
-- Future authored records may need attribution fields for:
-  - task comments
-  - task artifacts
-  - task attachments
-  - task activity logs
-  - task creation and updates
-- A likely shape includes user attribution and agent-execution attribution:
-
-```ts
-type Attribution =
-  | { type: "user"; userId: Id<"users"> }
-  | {
-      type: "agentExecution";
-      projectAgentId: Id<"projectAgents">;
-      executionId: Id<"agentExecutions">;
-      principal: ExecutionPrincipalSummary;
-    };
-```
+Settled by OS-2671 and built: a write keeps its member in the user field and adds an optional `attribution` beside it, a `thread` or `mcpClient` snapshot. See [agent-attribution.md](agent-attribution.md) and [ADR 0016](../adr/0016-an-agents-write-keeps-its-user-and-adds-an-attribution.md). **Assignee** stays separate from **Attribution**. Open: setup rows (OS-2695), and an agent's rights on a team environment (OS-2648).
 
 ## Automation Policies
 

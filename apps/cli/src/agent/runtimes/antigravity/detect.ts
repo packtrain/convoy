@@ -1,9 +1,10 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
+import { convoyMcpHeaders, ENV_THREAD_CONTEXT, ENV_THREAD_ID, type ConvoyMcpServer } from "../../../lib/constants.js";
+import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import { withoutClaudeProviderEnv } from "../../../lib/config/provider-keys.js";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
 import { satisfiesVersionRange } from "../../sdk/versioning/provider-version.js";
@@ -84,7 +85,51 @@ export async function collectAntigravityModels(
   return models;
 }
 
-const agyRoot = () => join(homedir(), ".gemini", "antigravity-cli");
+const geminiRoot = () => join(homedir(), ".gemini");
+const agyRoot = () => join(geminiRoot(), "antigravity-cli");
+const MCP_CONFIG = "mcp_config.json";
+
+/** The fallback on a missing path; any other error rejects. */
+const ifMissing = <T>(fallback: T) => (error: NodeJS.ErrnoException): T => {
+  if (error.code === "ENOENT") return fallback;
+  throw error;
+};
+
+/**
+ * The run's `--gemini-dir`: links to every entry of `~/.gemini` and `~/.gemini/config`, but its
+ * `mcp_config.json` is the user's with `convoy` replaced by the CLI's. Mirrors agy 1.5.14.
+ * Spec: docs/specs/cli-antigravity-runtime.md#mcp.
+ */
+export async function createRunGeminiDir(convoyMcp: ConvoyMcpServer, threadContext: string | undefined): Promise<string> {
+  const source = geminiRoot();
+  // Linked, so sign-in and conversations stay in the user's directory; agy can't create it behind a link.
+  await mkdir(agyRoot(), { recursive: true });
+  const userFile = await readFile(join(source, "config", MCP_CONFIG), "utf8").catch(ifMissing(""));
+  let config: unknown = {};
+  try {
+    if (userFile.trim()) config = JSON.parse(userFile);
+  } catch {
+    // The parser's message quotes the file, which can hold the user's own keys.
+    throw new Error(`~/.gemini/config/${MCP_CONFIG} is not JSON`);
+  }
+  if (!isRecord(config)) throw new Error(`~/.gemini/config/${MCP_CONFIG} is not a JSON object`);
+  const dir = await mkdtemp(join(tmpdir(), "convoy-agy-"));
+  try {
+    await mkdir(join(dir, "config"));
+    for (const name of await readdir(source)) if (name !== "config") await symlink(join(source, name), join(dir, name));
+    for (const name of await readdir(join(source, "config")).catch(ifMissing([]))) {
+      if (name !== MCP_CONFIG) await symlink(join(source, "config", name), join(dir, "config", name));
+    }
+    // A file entry, not session/new `mcpServers`: agy 1.5.14 reports no output for a session-passed server's calls.
+    const convoy = { serverUrl: convoyMcp.url, headers: convoyMcpHeaders(convoyMcp, threadContext) };
+    const mcpServers = { ...(isRecord(config.mcpServers) ? config.mcpServers : {}), convoy };
+    await writeFile(join(dir, "config", MCP_CONFIG), JSON.stringify({ ...config, mcpServers }), { mode: 0o600 });
+    return dir;
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
 
 /** A managed key leaves `gemini-api-key` as agy's auth method, which blocks the Google sign-in until re-chosen. */
 async function keyMarkerLeft(): Promise<boolean> {

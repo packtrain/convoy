@@ -234,7 +234,7 @@ export interface CliRuntimeRunnerFactoryOptions {
    * sandbox support must fail runs fast instead of degrading silently.
    */
   sandbox?: RunnerSandboxOptions;
-  /** Supplied to Claude Code and Codex app-server runs; absent when the project could not be resolved. */
+  /** Supplied to Claude Code, Codex app-server and Antigravity runs; absent when the project could not be resolved. */
   convoyMcp?: ConvoyMcpServer;
 }
 

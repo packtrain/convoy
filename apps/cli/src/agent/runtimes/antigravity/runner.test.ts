@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { RunnerExecutionError, type ContentChunk } from "../contracts.js";
 import { threadIdentityInstruction } from "../agent-instructions.js";
 import { ANTIGRAVITY_EXECUTABLE_ENV, detectAntigravity } from "./detect.js";
+import { ANTIGRAVITY_BUILD } from "../../../commands/project/formatters.js";
 import { ANTIGRAVITY_DISABLED_MESSAGE, ANTIGRAVITY_KEY_REFUSED_MESSAGE, ANTIGRAVITY_SIGN_IN_MESSAGE, createAntigravityRunner } from "./runner.js";
 
 // Replays agy 1.5.13 ACP shapes recorded for OS-2468 (docs/specs/cli-antigravity-runtime.md).
@@ -15,6 +16,13 @@ const behavior = process.env.FAKE_BEHAVIOR ?? "happy";
 if (process.argv.includes("--version")) { process.stdout.write((process.env.FAKE_VERSION ?? "1.5.13") + "\n"); process.exit(0); }
 const record = (entry) => fs.appendFileSync(process.env.FAKE_RECORD, JSON.stringify(entry) + "\n");
 record({ argv: process.argv.slice(2), env: { thread: process.env.CONVOY_THREAD_ID ?? null, ...(process.env.CONVOY_THREAD_CONTEXT ? { context: process.env.CONVOY_THREAD_CONTEXT } : {}), key: process.env.CONVOY_API_KEY ?? null, update: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null, ...(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY ? { gemini: process.env.GEMINI_API_KEY ?? null, google: process.env.GOOGLE_API_KEY ?? null } : {}) } });
+// The per-run --gemini-dir as agy sees it at start: links, and the mcp_config.json it reads.
+const geminiDir = process.argv[process.argv.indexOf("--gemini-dir") + 1];
+if (process.argv.includes("--gemini-dir")) {
+  const entries = (dir) => Object.fromEntries(fs.readdirSync(dir).map((name) => { const at = dir + "/" + name; return [name, fs.lstatSync(at).isSymbolicLink() ? fs.readlinkSync(at) : fs.statSync(at).isDirectory() ? "dir" : "file"]; }));
+  const mcp = geminiDir + "/config/mcp_config.json";
+  record({ geminiDir: { path: geminiDir, top: entries(geminiDir), config: entries(geminiDir + "/config"), mcp: JSON.parse(fs.readFileSync(mcp, "utf8")), mode: fs.statSync(mcp).mode & 0o777 } });
+}
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 const update = (sessionId, u) => send({ method: "session/update", params: { sessionId, update: u } });
 let open = [];
@@ -175,7 +183,8 @@ type SentMessage = {
     [key: string]: unknown;
   };
 };
-type RecordedEntry = { argv?: string[]; env?: Record<string, string | null>; in?: SentMessage };
+type RecordedGeminiDir = { path: string; top: Record<string, string>; config: Record<string, string>; mcp: Record<string, unknown>; mode: number };
+type RecordedEntry = { argv?: string[]; env?: Record<string, string | null>; in?: SentMessage; geminiDir?: RecordedGeminiDir };
 
 function parse(chunk: ContentChunk): Record<string, unknown> {
   return JSON.parse(chunk.data) as Record<string, unknown>;
@@ -246,6 +255,67 @@ describe("createAntigravityRunner (fake agy)", () => {
     expect(opened!.params).toMatchObject({ cwd: tmpDir, mcpServers: [] });
     expect(opened!.params._meta?.antigravity.systemPrompt.append).toBe(`Be terse.\n\n${threadIdentityInstruction("thread_1")}`);
     expect(sent("session/prompt")[0]!.params.prompt).toEqual([{ type: "text", text: "hello" }]);
+  });
+
+  // Mirrors agy 1.5.14's layout; re-probe docs/specs/cli-antigravity-runtime.md#mcp before moving the pin.
+  it("supplies convoy through a per-run --gemini-dir and leaves the user's ~/.gemini alone", async () => {
+    const home = join(tmpDir, "home");
+    const gemini = join(home, ".gemini");
+    mkdirSync(join(gemini, "config", "projects"), { recursive: true });
+    mkdirSync(join(gemini, "antigravity-cli"));
+    mkdirSync(join(gemini, "extra"));
+    const userConfig = JSON.stringify({
+      mcpServers: { convoy: { serverUrl: "https://dev.example/api/mcp", headers: { Authorization: "Bearer user" } }, other: { serverUrl: "https://other.example" } },
+    });
+    writeFileSync(join(gemini, "config", "mcp_config.json"), userConfig);
+    writeFileSync(join(gemini, "config", "config.json"), "{}");
+    vi.stubEnv("HOME", home);
+
+    const convoyMcp = { url: "https://site.example/api/mcp?project=acme/web", apiKey: "cvy_key" };
+    const runner = createAntigravityRunner({ convoyMcp });
+    await collect(runner.execute(tmpDir, "hello", { threadId: "thread_1", threadContext: "signed.context", cliType: "antigravity" }));
+
+    const [launch, layout] = recorded();
+    const dir = layout!.geminiDir!;
+    expect(launch!.argv).toEqual(["acp", "--dangerously-skip-permissions", "--gemini-dir", dir.path]);
+    expect(dir.top).toEqual({ "antigravity-cli": join(gemini, "antigravity-cli"), extra: join(gemini, "extra"), config: "dir" });
+    expect(dir.config).toEqual({ "config.json": join(gemini, "config", "config.json"), projects: join(gemini, "config", "projects"), "mcp_config.json": "file" });
+    expect(dir.mcp).toEqual({
+      mcpServers: {
+        other: { serverUrl: "https://other.example" },
+        convoy: { serverUrl: convoyMcp.url, headers: { Authorization: "Bearer cvy_key", "X-Convoy-Thread-Context": "signed.context" } },
+      },
+    });
+    expect(dir.mode).toBe(0o600);
+    // Calls come back as call_mcp_tool, with output; a session-passed server's lose it.
+    expect(sent("session/new")[0]!.params.mcpServers).toEqual([]);
+
+    expect(readFileSync(join(gemini, "config", "mcp_config.json"), "utf8")).toBe(userConfig);
+    await vi.waitFor(() => expect(existsSync(dir.path)).toBe(false));
+    expect(existsSync(join(gemini, "antigravity-cli"))).toBe(true);
+    expect(existsSync(join(gemini, "config", "config.json"))).toBe(true);
+    expect(ANTIGRAVITY_BUILD).toBe("1.5.14");
+  });
+
+  it("starts without --gemini-dir when the user's mcp_config.json is not JSON, and with it when there is no ~/.gemini", async () => {
+    const home = join(tmpDir, "home");
+    vi.stubEnv("HOME", home);
+    const convoyMcp = { url: "https://site.example/api/mcp", apiKey: "cvy_key" };
+    await collect(createAntigravityRunner({ convoyMcp }).execute(tmpDir, "hello", { threadId: "thread_1", cliType: "antigravity" }));
+    const [fresh, layout] = recorded();
+    expect(fresh!.argv).toContain("--gemini-dir");
+    expect(layout!.geminiDir!.mcp).toEqual({ mcpServers: { convoy: { serverUrl: convoyMcp.url, headers: { Authorization: "Bearer cvy_key" } } } });
+    expect(existsSync(join(home, ".gemini", "antigravity-cli"))).toBe(true);
+
+    writeFileSync(recordFile, "");
+    mkdirSync(join(home, ".gemini", "config"));
+    writeFileSync(join(home, ".gemini", "config", "mcp_config.json"), "{ not json");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { result } = await collect(createAntigravityRunner({ convoyMcp }).execute(tmpDir, "hello", { threadId: "thread_1", cliType: "antigravity" }));
+    expect(result).toEqual({ continuationId: "sess-1" });
+    expect(recorded()[0]!.argv).toEqual(["acp", "--dangerously-skip-permissions"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('MCP writes show as "MCP client"'));
+    warn.mockRestore();
   });
 
   it("puts image blocks ahead of the prompt text", async () => {
