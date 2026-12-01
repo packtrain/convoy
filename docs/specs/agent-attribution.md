@@ -187,9 +187,10 @@ Notes per runtime:
 - **Codex.** The per-run entry loads with no config file, in an untrusted
   project, and in plan mode, and overrides a file entry key by key. Neither
   the key nor the context reaches the command line or disk. A hand-written
-  stdio `convoy` entry in the user's file would make the run fail. Tool
-  calls in workspace-write modes fail today for an unrelated reason
-  (OS-2697); the per-run entry is where its fix goes.
+  stdio `convoy` entry in the user's file would make the run fail. The
+  entry sets `default_tools_approval_mode = "approve"`, the same key
+  `convoy init` writes: without it, approval policy `never` with the
+  `workspace-write` sandbox rejects every Convoy tool call (OS-2697).
 - **Antigravity.** A `convoy` entry in the user's
   `~/.gemini/config/mcp_config.json` takes the name first, and Antigravity
   then ignores the server the CLI passes. So the CLI starts it with
