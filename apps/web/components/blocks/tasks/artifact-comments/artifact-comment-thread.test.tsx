@@ -11,8 +11,9 @@ vi.mock("./artifact-comment-composer", () => ({ ArtifactCommentComposer: () => n
 
 afterEach(cleanup);
 
-test("shows the absolute date on hover over the relative time", () => {
-  const createdAt = Date.UTC(2026, 2, 5, 14, 30);
+test("shows a short relative time, with the absolute date on hover", () => {
+  // Short ("2h ago"), so the narrow rail keeps it beside a long agent label.
+  const createdAt = Date.now() - 2 * 3_600_000;
   const root = {
     _id: "comment_1",
     authorName: "Ada Lovelace",
@@ -37,7 +38,7 @@ test("shows the absolute date on hover over the relative time", () => {
     />
   );
 
-  const time = screen.getByText(/ago$/);
+  const time = screen.getByText("2h ago");
   expect(time.getAttribute("title")).toBe(format(new Date(createdAt), "PPpp"));
 });
 

@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { useAppUser } from "@/lib/auth/hooks";
-import { formatDistanceToNow } from "date-fns";
-import { formatAbsoluteTime } from "@/lib/format-relative-time";
+import { formatAbsoluteTime, formatRelativeTime } from "@/lib/format-relative-time";
 import { Check, MoreHorizontal, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -105,7 +104,7 @@ function CommentBody({
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <AuthorName author={author} className="min-w-0 text-sm font-medium text-foreground" />
           <span className="whitespace-nowrap text-xs text-muted-foreground" title={formatAbsoluteTime(comment.createdAt)}>
-            {formatDistanceToNow(new Date(comment.createdAt), { addSuffix: true })}
+            {formatRelativeTime(comment.createdAt)}
           </span>
           {comment.isEdited && <span className="whitespace-nowrap text-xs text-muted-foreground">(edited)</span>}
         </div>

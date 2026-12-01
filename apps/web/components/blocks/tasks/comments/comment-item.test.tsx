@@ -124,14 +124,23 @@ describe("CommentItem", () => {
     // Hover, then click: pinned. Visiting the card and leaving it must not close it.
     fireEvent.pointerEnter(name, { pointerType: "mouse" });
     await screen.findByRole("dialog");
+    // A real click: the pointerdown lands outside the open card.
+    fireEvent.pointerDown(name, { pointerType: "mouse" });
     fireEvent.click(name);
-    fireEvent.pointerLeave(name, { pointerType: "mouse" });
     const pinned = screen.getByRole("dialog");
+    // Pinning takes focus into the card, as a keyboard open does, so Tab goes on from there.
+    await waitFor(() => expect(pinned.contains(document.activeElement)).toBe(true));
+    fireEvent.pointerLeave(name, { pointerType: "mouse" });
     fireEvent.pointerEnter(pinned, { pointerType: "mouse" });
     await new Promise((resolve) => setTimeout(resolve, 400));
     fireEvent.pointerLeave(pinned, { pointerType: "mouse" });
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(screen.getByRole("dialog")).toBeTruthy();
+
+    // Escape closes the pinned card and hands focus back to the name.
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(name);
   });
 
   test("the thread link shows only to the member whose agent wrote it, in the thread's own project", async () => {

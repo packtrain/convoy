@@ -65,6 +65,8 @@ describe("NotificationsSubpage", () => {
     const content = container.querySelector<HTMLElement>("[data-slot=sidebar-content]")!;
     const empty = expectEmptyState("You're all caught up", { boundary: content });
     expectVerticallyCentered(empty, content);
+    // Not the first-run line: read notifications exist behind the filter.
+    expect(empty.textContent).toContain("No unread notifications.");
   });
 
   test("an empty inbox with read items shown says there are no notifications yet", () => {

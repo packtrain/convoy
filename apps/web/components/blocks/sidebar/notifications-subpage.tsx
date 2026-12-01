@@ -164,7 +164,7 @@ export function NotificationsSubpage({
             fill
             icon={Bell}
             title={unreadOnly ? "You're all caught up" : "No notifications yet"}
-            description="Activity on your tasks and threads will appear here."
+            description={unreadOnly ? "No unread notifications." : "Activity on your tasks and threads will appear here."}
           />
         ) : (
           <div className="flex flex-col">

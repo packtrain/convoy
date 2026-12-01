@@ -325,7 +325,7 @@ The agent leads the author line.
   or returns focus, so typing elsewhere is not interrupted. A click, tap,
   Enter or Space opens it pinned: it stays until Escape, a second click or a
   click outside, and Tab reaches "Open thread". Clicking a hover-opened card
-  pins it.
+  pins it and moves focus into it.
 - **Long labels wrap**, so "for <member>" is never cut off: on the artifact
   comment rail the time moves below the name, and the inbox gives the actor
   up to two lines.
