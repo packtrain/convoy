@@ -63,11 +63,11 @@ vi.mock("./task-label-picker", () => ({
     trigger,
     onChange,
   }: {
-    trigger: ReactNode;
+    trigger: (label: null) => ReactNode;
     onChange: (labelId: string | null) => void;
   }) => (
     <div>
-      {trigger}
+      {trigger(null)}
       <button type="button" onClick={() => onChange("label_1")}>
         Q1
       </button>

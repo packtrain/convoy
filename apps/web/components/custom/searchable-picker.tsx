@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
  * Shared search + list frame for field picker dropdowns. Owns the unified keyboard
  * behavior: the input auto-focuses on mount, ArrowUp/ArrowDown cycle real focus through
  * input → items → input, Enter/Space activate, and Escape/Tab pass through so the owning
- * Radix overlay closes as usual.
+ * Radix overlay closes as usual. `onInputEnter` handles Enter while the input has focus.
  *
  * Items must be focusable elements marked with `getSearchablePickerItemProps(true)`.
  */
@@ -24,6 +24,7 @@ export function SearchablePicker({
   placeholder,
   clearLabel = "Clear search",
   listClassName,
+  onInputEnter,
   children,
 }: {
   query: string;
@@ -31,6 +32,7 @@ export function SearchablePicker({
   placeholder: string;
   clearLabel?: string;
   listClassName?: string;
+  onInputEnter?: () => void;
   children: ReactNode;
 }) {
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -45,9 +47,20 @@ export function SearchablePicker({
   return (
     <div
       ref={pickerRef}
-      onKeyDownCapture={(event) =>
-        handleSearchablePickerKeyDown(event, pickerRef.current)
-      }
+      onKeyDownCapture={(event) => {
+        if (
+          event.key === "Enter" &&
+          !event.nativeEvent.isComposing &&
+          onInputEnter &&
+          event.target === inputRef.current
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          onInputEnter();
+          return;
+        }
+        handleSearchablePickerKeyDown(event, pickerRef.current);
+      }}
     >
       <DropdownSearchInput
         ref={inputRef}

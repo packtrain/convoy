@@ -84,7 +84,15 @@ Resolutions:
 - **Task detail sidebar**: a "Label" row with a single-select picker
   (`task-label-picker.tsx`) listing project labels as colored dot + name,
   plus "No label" to clear. The picker has a fixed footer action, "Create
-  new", that opens the shared label dialog. Its search and keyboard behavior
+  new", that opens the shared label dialog. Pressing Enter in its search
+  selects the label whose name matches the query (case- and
+  whitespace-insensitive, like the server's uniqueness check). With no match it
+  closes the picker, creates a label with that name in the default color, and
+  assigns it. The trigger shows the new label's chip at once, before the
+  server answers; a failed create removes the chip and shows an error toast.
+  This applies wherever the picker shows "Create new" (table cell, sidebar,
+  bulk toolbar); the row context menu and shortcut pickers, which
+  have no create action, ignore Enter. Its search and keyboard behavior
   use the shared searchable picker and it opens in the same dropdown
   container as the status, priority and assignee pickers — see
   [searchable-picker.md](searchable-picker.md). Current value

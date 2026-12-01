@@ -2,8 +2,11 @@
 
 import type { ComponentProps, ReactNode } from "react";
 import { useState } from "react";
+import { useMutation } from "convex/react";
 import { Plus, Tag } from "lucide-react";
+import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { normalizeLabelName } from "@/convex/tasks/lib/taskLabelsRepo";
 import {
   SearchablePicker,
   SearchablePickerItem,
@@ -18,6 +21,8 @@ import { useTaskFieldMenuTrigger } from "@/lib/tasks/hooks/use-task-field-menu";
 import { Button } from "@/components/ui/button";
 import { CreateTaskLabelDialog } from "@/components/blocks/tasks/create-task-label-dialog";
 import type { ProjectLabelSummary } from "@/lib/tasks/types";
+import { DEFAULT_LABEL_COLOR } from "@/lib/tasks/constants";
+import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 export function TaskLabelChip({
@@ -45,19 +50,22 @@ export function TaskLabelChip({
 
 /**
  * Search + "No label" + project labels. Hosts pass `itemAs` to render inside
- * their own menu; `onCreate` adds the "Create new" footer.
+ * their own menu; `onCreate` adds the "Create new" footer. With `onQuickCreate`,
+ * Enter in the search picks the label with that exact name, else creates it.
  */
 export function TaskLabelPickerContent({
   labels,
   value,
   onSelect,
   onCreate,
+  onQuickCreate,
   itemAs,
 }: {
   labels: readonly ProjectLabelSummary[];
   value: Id<"projectLabels"> | null;
   onSelect: (labelId: Id<"projectLabels"> | null) => void;
   onCreate?: (query: string) => void;
+  onQuickCreate?: (name: string) => void;
   itemAs?: SearchablePickerItemComponent;
 }) {
   const [query, setQuery] = useState("");
@@ -67,6 +75,15 @@ export function TaskLabelPickerContent({
   );
   const showNoLabel = "no label".includes(normalizedQuery) || normalizedQuery === "";
 
+  const handleInputEnter = () => {
+    const name = query.trim();
+    if (!name) return;
+    const key = normalizeLabelName(name);
+    const match = labels.find((label) => normalizeLabelName(label.name) === key);
+    if (match) onSelect(match._id);
+    else onQuickCreate?.(name);
+  };
+
   return (
     <>
       <SearchablePicker
@@ -75,6 +92,7 @@ export function TaskLabelPickerContent({
         placeholder="Search labels..."
         clearLabel="Clear label search"
         listClassName="max-h-56"
+        onInputEnter={onQuickCreate ? handleInputEnter : undefined}
       >
         {!showNoLabel && filteredLabels.length === 0 ? (
           <div className="px-2 py-1.5 text-sm text-muted-foreground">
@@ -135,9 +153,12 @@ export function TaskLabelPickerContent({
   );
 }
 
+type TriggerLabel = Pick<ProjectLabelSummary, "name" | "color">;
+
 /**
  * Single-select label picker in the shared field dropdown. Labels come from
  * the shared project labels query; pass them in, never query per instance.
+ * `trigger` gets the label to show, including one still being created.
  */
 export function TaskLabelPicker({
   projectId,
@@ -156,7 +177,7 @@ export function TaskLabelPicker({
   labels: readonly ProjectLabelSummary[];
   value: Id<"projectLabels"> | null;
   onChange: (labelId: Id<"projectLabels"> | null) => void;
-  trigger: ReactNode;
+  trigger: (label: TriggerLabel | null) => ReactNode;
   /** Controlled open state, so a shortcut can open the picker. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -173,6 +194,27 @@ export function TaskLabelPicker({
   };
   const fieldTriggerProps = useTaskFieldMenuTrigger({ open, onOpenChange: setOpen });
   const [createName, setCreateName] = useState<string | null>(null);
+  const createLabel = useMutation(api.tasks.labels.create);
+  const [pendingLabel, setPendingLabel] = useState<TriggerLabel | null>(null);
+  const shownLabel = pendingLabel ?? labels.find((label) => label._id === value) ?? null;
+
+  const quickCreate = (name: string) => {
+    if (!projectId) return;
+    const pending = { name, color: DEFAULT_LABEL_COLOR };
+    const clearPending = () => setPendingLabel((current) => (current === pending ? null : current));
+    setOpen(false);
+    setPendingLabel(pending);
+    createLabel({ projectId, name }).then(
+      (labelId) => {
+        onChange(labelId);
+        clearPending();
+      },
+      (error: unknown) => {
+        clearPending();
+        showConvexErrorToast(error, "Failed to create label");
+      }
+    );
+  };
 
   const handleSelect = (labelId: Id<"projectLabels"> | null) => {
     if (labelId !== value) {
@@ -187,7 +229,7 @@ export function TaskLabelPicker({
     <>
       <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild {...fieldTriggerProps}>
-          {trigger}
+          {trigger(shownLabel)}
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align={align}
@@ -208,6 +250,7 @@ export function TaskLabelPicker({
                   }
                 : undefined
             }
+            onQuickCreate={projectId ? quickCreate : undefined}
           />
         </DropdownMenuContent>
       </DropdownMenu>

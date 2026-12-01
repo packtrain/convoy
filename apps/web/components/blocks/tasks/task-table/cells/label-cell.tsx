@@ -32,15 +32,15 @@ export function LabelCell({ projectId, labelId, labels, labelsById, onLabelChang
       value={labelId}
       onChange={onLabelChange}
       align="start"
-      trigger={
+      trigger={(shownLabel) => (
         <button
           type="button"
           className="cursor-pointer w-full h-9 flex items-center overflow-hidden px-2 focus:outline-none"
-          title={label ? `Label: ${label.name}` : "Set label"}
+          title={shownLabel ? `Label: ${shownLabel.name}` : "Set label"}
           onClick={(e) => e.stopPropagation()}
         >
-          {label ? (
-            <TaskLabelChip label={label} />
+          {shownLabel ? (
+            <TaskLabelChip label={shownLabel} />
           ) : (
             <>
               <EmptyValue />
@@ -48,7 +48,7 @@ export function LabelCell({ projectId, labelId, labels, labelsById, onLabelChang
             </>
           )}
         </button>
-      }
+      )}
     />
   );
 }

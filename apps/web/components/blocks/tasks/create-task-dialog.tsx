@@ -552,7 +552,7 @@ export function CreateTaskDialog({
                 onChange={setLabelId}
                 align="center"
                 sideOffset={8}
-                trigger={
+                trigger={() => (
                   <Button
                     type="button"
                     variant="ghost"
@@ -567,7 +567,7 @@ export function CreateTaskDialog({
                     )}
                     <ChevronDown className="h-3 w-3 text-muted-foreground" />
                   </Button>
-                }
+                )}
               />
               <ProjectSelectorDropdown
                 projects={projectOptions}

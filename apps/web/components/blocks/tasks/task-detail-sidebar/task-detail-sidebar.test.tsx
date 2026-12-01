@@ -68,6 +68,7 @@ vi.mock("convex/react", async (importOriginal) => {
   return {
     ...actual,
     useQuery: useQueryMock,
+    useMutation: () => vi.fn(),
   };
 });
 

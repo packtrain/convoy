@@ -12,7 +12,7 @@ import {
 import type { TaskExternalLink } from "@/lib/tasks/external-links";
 import { getDefaultTaskTypeSummary } from "@/lib/tasks/task-types";
 
-vi.mock("convex/react", () => ({ useQuery: () => undefined }));
+vi.mock("convex/react", () => ({ useQuery: () => undefined, useMutation: () => vi.fn() }));
 
 function createTask(overrides: Partial<Task> = {}): Task {
   return {

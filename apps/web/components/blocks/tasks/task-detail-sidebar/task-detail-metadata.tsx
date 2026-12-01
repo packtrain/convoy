@@ -486,15 +486,15 @@ export function TaskDetailMetadata({
               labels={labels}
               value={task.labelId ?? null}
               onChange={(labelId) => onUpdate(task._id, { labelId })}
-              trigger={
+              trigger={(shownLabel) => (
                 <button className="cursor-pointer flex items-center gap-2 text-sm hover:opacity-80">
-                  {taskLabel ? (
-                    <TaskLabelChip label={taskLabel} />
+                  {shownLabel ? (
+                    <TaskLabelChip label={shownLabel} />
                   ) : (
                     <span className="text-muted-foreground">Add label</span>
                   )}
                 </button>
-              }
+              )}
               align="start"
             />
           )}

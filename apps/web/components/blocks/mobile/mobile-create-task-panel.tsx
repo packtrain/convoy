@@ -474,7 +474,7 @@ export function MobileCreateTaskPanel({
               onChange={setLabelId}
               align="center"
               sideOffset={8}
-              trigger={
+              trigger={() => (
                 <Button
                   type="button"
                   variant="ghost"
@@ -489,7 +489,7 @@ export function MobileCreateTaskPanel({
                   )}
                   <ChevronDown className="h-3 w-3 text-muted-foreground" />
                 </Button>
-              }
+              )}
             />
             <CompactProjectSelector
               projects={projectOptions}

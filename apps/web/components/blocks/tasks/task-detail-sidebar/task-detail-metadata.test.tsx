@@ -89,6 +89,7 @@ vi.mock("next/link", () => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
+  useMutation: () => vi.fn(),
 }));
 
 vi.mock("@/components/blocks/tasks/task-ref-with-type", () => ({

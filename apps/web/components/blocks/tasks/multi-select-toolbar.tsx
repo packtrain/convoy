@@ -214,7 +214,7 @@ export function MultiSelectToolbar({
                   align="center"
                   side="top"
                   sideOffset={8}
-                  trigger={
+                  trigger={() => (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -224,7 +224,7 @@ export function MultiSelectToolbar({
                       <Tag className="h-4 w-4 text-muted-foreground" />
                       <ChevronDown className="h-3 w-3 text-muted-foreground" />
                     </Button>
-                  }
+                  )}
                 />
               </TooltipExt>
             ) : null}

@@ -19,7 +19,8 @@ picker stays consistent.
   last item lands on the search input rather than wrapping straight to the
   first item.
 - Enter or Space activates the focused item. While the input is focused,
-  Space types a space and Enter does nothing.
+  Space types a space and Enter does nothing, unless the picker passes
+  `onInputEnter` (the label picker uses it to create a label).
 - Escape closes the owning overlay (dropdown/popover) and resets the query;
   Tab is left to the overlay's default handling.
 
