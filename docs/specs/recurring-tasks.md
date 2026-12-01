@@ -217,6 +217,9 @@ agent automation and Workflow Prompt steps do. It holds:
 - CLI type, model, effort, and mode overrides. They apply to a single thread.
   A Workflow run takes them from the workflow.
 
+A Trigger stores the same composer ([Triggers → Stored composer](triggers.md#stored-composer)),
+so the two share one validator. Whichever ships first adds it.
+
 The composer's agent is the task's delegated agent. Changing one changes the
 other. Picking an agent seeds the composer as the new-thread composer does
 (`buildProjectAgentDraftPatch`): its automation prompt fills an empty

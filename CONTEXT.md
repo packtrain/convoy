@@ -136,8 +136,20 @@ The action that creates an Occurrence immediately, outside the Slots, even while
 _Avoid_: Trigger, manual run
 
 **Acting user**:
-The user a Recurrence acts as when it creates Occurrences and starts threads: the member who made the Task recurring, or whoever last picked its CLI profile.
-_Avoid_: Owner, runner, creator; Execution principal until OS-1040 defines it for Recurrences
+The user a Recurrence or a Trigger acts as when it creates Occurrences and starts threads: the member who set it up, or whoever last picked its CLI profile.
+_Avoid_: Owner, runner, creator; Execution principal until OS-1040 defines it for Recurrences and Triggers
+
+**Trigger**:
+A project rule that starts a CLI thread when a Trigger event matches it. It has one event kind with its filter, a stored thread composer, and an Acting user.
+_Avoid_: Automation (agent automation starts a thread on delegation), watch (a Pull request watch messages an existing thread), webhook, hook
+
+**Trigger event**:
+Something that happened outside Convoy that a Trigger reacts to, such as GitHub checks failing on a branch or a pull request opening. A webhook only tells Convoy to look; the state is read from the platform.
+_Avoid_: Webhook, alert, incident
+
+**Trigger run**:
+One CLI thread a Trigger started for one subject of a Trigger event, such as one commit on a branch or one pull request. A Trigger starts at most one per subject.
+_Avoid_: Execution, firing, Occurrence
 
 **Inactive project**:
 A project no member has opened in the web app for 60 days. Its Recurring tasks are paused. Unrelated to an Archived project.
@@ -176,7 +188,7 @@ A named question about a Task's work from the project catalog, such as "All test
 _Avoid_: Test, gate, Checkpoint
 
 **GitHub check**:
-A check run or commit status GitHub reports on a pull request's head commit, such as a Vercel deployment. Not a Check: it comes from CI, not from an agent.
+A check run or commit status GitHub reports on a commit, such as a Vercel deployment. Convoy reads them on a pull request's head and, for a Trigger, on a branch's head. Not a Check: it comes from CI, not from an agent.
 _Avoid_: Check (unqualified) on the pull request page
 
 **Pull request check**:
@@ -621,6 +633,12 @@ _Avoid_: Run detail page, full run view
 - A **Recurrence** may start a **CLI thread** or a **Workflow run** on each **Occurrence**. Without that, an Occurrence is a plain **Task** for a person.
 - The **Project agent** of a **Recurrence**'s thread is always the one the **Recurring task** is assigned to.
 - Archiving a project pauses its **Recurring tasks**, and so does becoming an **Inactive project**. Neither is undone automatically.
+- A **Trigger** belongs to one project and has exactly one **Acting user**. While that user cannot start threads in the project, every **Trigger event** is skipped, until another member saves the Trigger's composer and becomes its Acting user.
+- A **Trigger event** starts a new **CLI thread**, never a **Task**. The Trigger's prompt tells the agent to find or create the Task.
+- A **Trigger** starts at most one **Trigger run** per subject, and at most 10 an hour.
+- A **Trigger run**'s **CLI thread** is an ordinary thread of the **Acting user**. Deleting the **Trigger** leaves it.
+- A **Trigger** on pull requests may start Guide runs in place of plain threads. The **Acting user** is the requester of each **Guide** it starts, and a later commit gets a **Follow-up guide**.
+- A Pull request watch messages a thread about its **Attached pull request**; a **Trigger** starts a thread for a branch no thread is watching, or for a new pull request.
 - A **Task** stores its current container as a list key.
 - A **List** belongs to one project.
 - Every project has a default **List**.
@@ -807,3 +825,4 @@ _Avoid_: Run detail page, full run view
 - "Repeat" is only the UI label for the control that sets a **Recurrence**. Docs and code say Recurrence.
 - "last occurrence" is ambiguous: the UI's "Last occurrence" link on an **Occurrence** points at the one created before it, while the **Latest Occurrence** is the newest one of the **Recurring task**. Name which.
 - "runner" was used for the CLI profile and Working path a **Recurrence** starts threads on, and for the user behind them. Resolved: say CLI profile and Working path, and call the user the **Acting user**. "Runs on" stays as the UI label.
+- "trigger" means two things: an **Agent trigger** is the reason an Agent execution started, and a **Trigger** is the project rule that starts a thread on a **Trigger event**. A thread a Trigger started has that Trigger as its Agent trigger. "Trigger" is also not **Run now**.

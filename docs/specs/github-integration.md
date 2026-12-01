@@ -439,6 +439,8 @@ guide in the corner menu.
   Reading PR data through Convoy-proxied tools instead of `gh` is a later
   version, as is running Guides automatically in a shared remote environment
   when a PR lands.
+  A [Trigger](triggers.md#generating-a-guide) is planned to start Guide runs
+  for each PR commit on its Acting user's machine.
 
 The agent hands the Guide back with `convoy threads submit-guide <threadId>
 <file|->`, a JSON file of `{ headSha, steps }`, or with the MCP tool

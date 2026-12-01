@@ -344,6 +344,8 @@ thread's own state decides its bucket again.
 - **Replacing a stale queued message.** When a busy thread already has an
   unclaimed watch message, a newer evaluation queues a second one, even if
   a push made the first one stale.
+- **A branch with no PR**, such as a failed deployment of `main` after a
+  direct push. A [Trigger](triggers.md) starts a thread for it.
 - **Other forges.**
 
 ## Slices

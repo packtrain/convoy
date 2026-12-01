@@ -83,6 +83,10 @@ would self-suppress the only notification recipient. Browser-driven wind-downs
 (cancel run, delete thread) set the acting user so consumers can apply
 self-action suppression.
 
+Events from outside Convoy, such as a failed GitHub check, do not go through
+the bus. Triggers handle them
+([ADR 0015](../adr/0015-triggers-are-their-own-domain.md)).
+
 Out of scope (add when a consumer needs them): restore/unarchive, priority,
 due date, label, list, parent, delegation, name/description edits, attachments,
 artifacts.
