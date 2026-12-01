@@ -176,7 +176,7 @@ export function CommentItem({ comment, onUpdate, onDelete, projectRoute }: Comme
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <AuthorName author={author} projectRoute={projectRoute} canOpenThread={comment.canEdit /* true exactly when the viewer wrote it */} />
-          <span className="text-xs text-muted-foreground" title={formatAbsoluteTime(comment.createdAt)}>{timeAgo}</span>
+          <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground" title={formatAbsoluteTime(comment.createdAt)}>{timeAgo}</span>
           {comment.isEdited && (
             <span className="text-xs text-muted-foreground">(edited)</span>
           )}

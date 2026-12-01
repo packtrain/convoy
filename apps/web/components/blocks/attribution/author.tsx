@@ -1,12 +1,13 @@
 "use client";
 
-import { Plug } from "lucide-react";
+import { useId, useRef, useState, type PointerEvent } from "react";
+import { ArrowUpRight, Plug } from "lucide-react";
 import { AgentAvatar } from "@/components/blocks/agents/agent-avatar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { Attribution } from "@/convex/lib/contracts/attribution";
-import { getAttributionActorLabel, getAuthorLabel } from "@/convex/cli/lib/runtimes/registry";
+import { getAuthorLabel } from "@/convex/cli/lib/runtimes/registry";
 import { CLI_TYPE_MAP, getCliEffortOptions, getCliModelOption, renderCliIcon } from "@/lib/cli-runtime-ui/registry";
 import { AppLink, appRoute } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
@@ -26,8 +27,12 @@ export interface AuthorProjectRoute {
 }
 
 
-/** 32px, or 24px when `compact`. */
-export function AuthorAvatar({ author, compact = false, className }: { author: Author; compact?: boolean; className?: string }) {
+/** 32px, or 24px when `compact`. Decorative: every use sits beside the author's name. */
+export function AuthorAvatar(props: { author: Author; compact?: boolean; className?: string }) {
+  return <span aria-hidden className="contents"><AuthorAvatarImage {...props} /></span>;
+}
+
+function AuthorAvatarImage({ author, compact = false, className }: { author: Author; compact?: boolean; className?: string }) {
   const { attribution } = author;
   const size = compact ? "size-6" : "size-8";
   if (attribution?.kind === "thread" && attribution.agent) {
@@ -38,7 +43,7 @@ export function AuthorAvatar({ author, compact = false, className }: { author: A
   if (attribution) {
     return (
       <Avatar className={cn("shrink-0", size, className)}>
-        <AvatarFallback className="bg-muted text-muted-foreground" role="img" aria-label={getAttributionActorLabel(attribution)}>
+        <AvatarFallback className="bg-muted text-muted-foreground">
           {attribution.kind === "thread" ? renderCliIcon(attribution.cliType, "size-4") : <Plug className="size-4" />}
         </AvatarFallback>
       </Avatar>
@@ -53,9 +58,9 @@ export function AuthorAvatar({ author, compact = false, className }: { author: A
 }
 
 /**
- * The author's name; an agent's carries a hover with runtime, model, effort, Environment, and the
+ * The author's name; an agent's opens a card with runtime, model, effort, Environment, and the
  * thread link when `canOpenThread` (only the member can open their own unshared thread).
- * `className` replaces the default text style.
+ * Hover opens it for a mouse; click, tap, Enter and Space toggle it. `className` replaces the default text style.
  */
 export function AuthorName({
   author,
@@ -65,9 +70,32 @@ export function AuthorName({
 }: { author: Author; projectRoute?: AuthorProjectRoute; canOpenThread?: boolean; className?: string }) {
   const label = getAuthorLabel(author.memberName, author.attribution);
   const { attribution } = author;
+  const titleId = useId();
+  const [open, setOpen] = useState(false);
+  // "hover": the mouse opened it and leaving closes it; "pinned": a click, tap or key opened it.
+  const mode = useRef<"closed" | "hover" | "pinned">("closed");
+  // Focus goes back to the name only if the reader opened the card on purpose.
+  const returnFocus = useRef(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   if (attribution?.kind !== "thread") {
     return <span className={className}>{label}</span>;
   }
+  const hover = (next: boolean) => (event: PointerEvent) => {
+    if (event.pointerType !== "mouse") return;
+    clearTimeout(hoverTimer.current);
+    if (mode.current === "pinned") return;
+    hoverTimer.current = setTimeout(() => {
+      if (next) {
+        mode.current = "hover";
+      } else if (mode.current === "hover") {
+        mode.current = "closed";
+        returnFocus.current = false;
+      } else {
+        return;
+      }
+      setOpen(next);
+    }, next ? 300 : 150);
+  };
   const model = attribution.model && (getCliModelOption(attribution.cliType, attribution.model)?.label ?? attribution.model);
   const effort = attribution.effort
     && (getCliEffortOptions(attribution.cliType).find((option) => option.value === attribution.effort)?.label ?? attribution.effort);
@@ -78,13 +106,50 @@ export function AuthorName({
     ...(attribution.environment ? [["Environment", attribution.environment.name] as [string, string]] : []),
   ];
   return (
-    <HoverCard openDelay={300}>
-      <HoverCardTrigger asChild>
-        <span tabIndex={0} className={cn("cursor-default rounded-sm underline decoration-dotted decoration-muted-foreground/50 underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        clearTimeout(hoverTimer.current);
+        returnFocus.current = next || mode.current === "pinned";
+        mode.current = next ? "pinned" : "closed";
+        setOpen(next);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          onPointerEnter={hover(true)}
+          onPointerLeave={hover(false)}
+          onClick={(event) => {
+            // A click on a card the hover opened pins it instead of closing it.
+            if (open && mode.current === "hover") {
+              event.preventDefault();
+              mode.current = "pinned";
+            }
+          }}
+          className={cn("cursor-pointer rounded-sm text-left underline decoration-muted-foreground decoration-dotted underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}
+        >
           {label}
-        </span>
-      </HoverCardTrigger>
-      <HoverCardContent align="start" className="w-auto min-w-48">
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-labelledby={titleId}
+        className="w-auto min-w-48 max-w-80 gap-2"
+        onPointerEnter={hover(true)}
+        onPointerLeave={hover(false)}
+        // A hover must not move focus out of what the reader is doing.
+        onOpenAutoFocus={(event) => {
+          if (mode.current === "hover") event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!returnFocus.current) event.preventDefault();
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <AuthorAvatar author={author} compact />
+          <p id={titleId} className="min-w-0 text-sm font-medium text-foreground">{label}</p>
+        </div>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
           {rows.map(([term, value]) => (
             <div key={term} className="contents">
@@ -96,12 +161,13 @@ export function AuthorName({
         {canOpenThread && projectRoute?.projectId === attribution.projectId && (
           <AppLink
             href={appRoute.projectThreadDetail(projectRoute.organizationSlug, projectRoute.projectAlias, attribution.threadId)}
-            className="mt-2 block text-xs text-primary hover:underline"
+            className="-mx-2.5 -mb-2.5 flex items-center gap-1 rounded-b-lg border-t px-2.5 py-2 text-xs font-medium text-foreground underline-offset-4 outline-none hover:bg-accent hover:underline focus-visible:bg-accent focus-visible:underline"
           >
             Open thread
+            <ArrowUpRight className="size-3.5 text-muted-foreground" aria-hidden />
           </AppLink>
         )}
-      </HoverCardContent>
-    </HoverCard>
+      </PopoverContent>
+    </Popover>
   );
 }

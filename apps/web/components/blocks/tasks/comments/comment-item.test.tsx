@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, test, expect, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { Comment } from "@/lib/tasks/types";
 import { format } from "date-fns";
@@ -85,13 +85,53 @@ describe("CommentItem", () => {
       />
     );
 
-    const name = screen.getByText("Reviewer for Test User");
     expect(screen.getByText("R")).toBeTruthy();
-    fireEvent.focus(name);
-    await waitFor(() => expect(screen.getByText("Laptop")).toBeTruthy());
-    expect(screen.getByText("Claude Code")).toBeTruthy();
-    expect(screen.getByText("High")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open thread" }).getAttribute("href")).toBe("/o/acme/WEB/threads/thread_1");
+    // A button, so keyboard and touch open the card too (Enter and Space click a button).
+    fireEvent.click(screen.getByRole("button", { name: "Reviewer for Test User" }));
+    const card = await screen.findByRole("dialog");
+    expect(within(card).getByText("Reviewer for Test User")).toBeTruthy();
+    expect(within(card).getByText("Laptop")).toBeTruthy();
+    expect(within(card).getByText("Claude Code")).toBeTruthy();
+    expect(within(card).getByText("High")).toBeTruthy();
+    const link = within(card).getByRole("link", { name: "Open thread" });
+    expect(link.getAttribute("href")).toBe("/o/acme/WEB/threads/thread_1");
+    // Tab reaches it: a hover card would set tabindex="-1" on every link inside.
+    expect(link.getAttribute("tabindex")).toBeNull();
+  });
+
+  test("a card the mouse opened leaves focus where it was; a clicked one stays while the mouse visits it", async () => {
+    render(
+      <>
+        <textarea aria-label="Composer" />
+        <CommentItem
+          comment={{ ...baseComment, attribution: { kind: "thread", projectId: "proj_1" as Id<"projects">, threadId: "thread_1" as Id<"cliThreads">, messageId: "message_1" as Id<"cliMessages">, cliType: "codex" } }}
+          onUpdate={vi.fn().mockResolvedValue(undefined)}
+          onDelete={vi.fn().mockResolvedValue(undefined)}
+        />
+      </>
+    );
+    const composer = screen.getByRole("textbox", { name: "Composer" });
+    const name = screen.getByRole("button", { name: "Codex for Test User" });
+    composer.focus();
+
+    fireEvent.pointerEnter(name, { pointerType: "mouse" });
+    const card = await screen.findByRole("dialog", { name: "Codex for Test User" });
+    fireEvent.pointerLeave(name, { pointerType: "mouse" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(composer);
+    expect(card.isConnected).toBe(false);
+
+    // Hover, then click: pinned. Visiting the card and leaving it must not close it.
+    fireEvent.pointerEnter(name, { pointerType: "mouse" });
+    await screen.findByRole("dialog");
+    fireEvent.click(name);
+    fireEvent.pointerLeave(name, { pointerType: "mouse" });
+    const pinned = screen.getByRole("dialog");
+    fireEvent.pointerEnter(pinned, { pointerType: "mouse" });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    fireEvent.pointerLeave(pinned, { pointerType: "mouse" });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
   test("the thread link shows only to the member whose agent wrote it, in the thread's own project", async () => {
@@ -116,8 +156,7 @@ describe("CommentItem", () => {
     // A teammate cannot open the member's thread; a task in another project would get the wrong route.
     for (const [comment, projectId] of [[{ ...baseComment, canEdit: false, attribution }, "proj_1"], [{ ...baseComment, attribution }, "proj_2"]] as const) {
       renderFor(comment, projectId);
-      expect(screen.getByRole("img", { name: "Codex" })).toBeTruthy();
-      fireEvent.focus(screen.getByText("Codex for Test User"));
+      fireEvent.click(screen.getByRole("button", { name: "Codex for Test User" }));
       await waitFor(() => expect(screen.getByText("Laptop")).toBeTruthy());
       expect(screen.queryByRole("link", { name: "Open thread" })).toBeNull();
       cleanup();
@@ -148,7 +187,8 @@ describe("CommentItem", () => {
       />
     );
     expect(screen.getByText("GPT-5.5 for Test User")).toBeTruthy();
-    expect(screen.getByRole("img", { name: "GPT-5.5" })).toBeTruthy();
+    // The avatar sits beside the name, so a screen reader reads the label once.
+    expect(screen.queryByRole("img", { name: "GPT-5.5" })).toBeNull();
 
     rerender(
       <CommentItem comment={baseComment} onUpdate={vi.fn().mockResolvedValue(undefined)} onDelete={vi.fn().mockResolvedValue(undefined)} />

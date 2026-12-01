@@ -314,16 +314,27 @@ The agent leads the author line.
   MCP client.
 - **Text:** "Reviewer for Alice", "Opus 4.7 for Alice", "MCP client for
   Alice".
-- **Hover:** runtime, model, effort, Environment, and a link to the thread. The thread view has no way to open
-  at one message yet, so the link opens the thread; the stored `messageId`
-  is there for when it does. The link shows only to the member, since a
-thread is private to its owner unless shared, and only on the route of the
-thread's own project.
+- **Details card:** the author avatar and full label, then runtime, model,
+  effort, Environment, and a link to the thread. The thread view has no way to
+  open at one message yet, so the link opens the thread; the stored
+  `messageId` is there for when it does. The link shows only to the member,
+  since a thread is private to its owner unless shared, and only on the route
+  of the thread's own project.
+- **Opening the card:** the agent's name is a button. Hovering it with a mouse
+  opens the card after 300 ms, and leaving closes it; such a card never takes
+  or returns focus, so typing elsewhere is not interrupted. A click, tap,
+  Enter or Space opens it pinned: it stays until Escape, a second click or a
+  click outside, and Tab reaches "Open thread". Clicking a hover-opened card
+  pins it.
+- **Long labels wrap**, so "for <member>" is never cut off: on the artifact
+  comment rail the time moves below the name, and the inbox gives the actor
+  up to two lines.
+- The avatar is decorative (`aria-hidden`); the name carries the label once.
 
 Where it shows:
 
 - Task comments and artifact comments: the author line.
-- Activity entries in the task timeline: the actor name, with the hover.
+- Activity entries in the task timeline: the actor name, with the card.
 - The task's "Created by …" line.
 
 The "Open thread" link shows only on task comments. The other places have no

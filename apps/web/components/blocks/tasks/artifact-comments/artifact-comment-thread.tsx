@@ -99,14 +99,16 @@ function CommentBody({
 
   return (
     <div className="group/comment">
-      <div className="flex items-center gap-2">
+      <div className="flex items-start gap-2">
         <AuthorAvatar author={author} compact />
-        <AuthorName author={author} className="truncate text-sm font-medium text-foreground" />
-        <span className="shrink-0 text-xs text-muted-foreground" title={formatAbsoluteTime(comment.createdAt)}>
-          {formatDistanceToNow(new Date(comment.createdAt), { addSuffix: true })}
-        </span>
-        {comment.isEdited && <span className="shrink-0 text-xs text-muted-foreground">(edited)</span>}
-        <span className="flex-1" />
+        {/* Wraps instead of truncating, so the narrow rail keeps "for <member>"; the time drops below a long name. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <AuthorName author={author} className="min-w-0 text-sm font-medium text-foreground" />
+          <span className="whitespace-nowrap text-xs text-muted-foreground" title={formatAbsoluteTime(comment.createdAt)}>
+            {formatDistanceToNow(new Date(comment.createdAt), { addSuffix: true })}
+          </span>
+          {comment.isEdited && <span className="whitespace-nowrap text-xs text-muted-foreground">(edited)</span>}
+        </div>
         {headerAction}
         {!readOnly && (comment.canEdit || comment.canDelete) && !isEditing && (
           <DropdownMenu>

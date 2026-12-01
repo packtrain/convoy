@@ -239,10 +239,10 @@ function NotificationRow({
         </Avatar>
       )}
       <div className="min-w-0 flex-1">
-        {/* Line 1: actor (truncates) + time/unread. Line 2: verb (wraps —
-            it is the "what happened", possibly with a status pill). */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground">
+        {/* Line 1: actor (up to two lines, so "<agent> for <member>" keeps the member) + time/unread.
+            Line 2: verb (wraps — it is the "what happened", possibly with a status pill). */}
+        <div className="flex items-start justify-between gap-2">
+          <span className="line-clamp-2 min-w-0 flex-1 text-sm text-sidebar-foreground" title={actorName ?? undefined}>
             {actorName ?? "Someone"}
           </span>
           <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
