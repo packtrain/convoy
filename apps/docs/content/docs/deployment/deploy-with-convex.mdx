@@ -35,6 +35,7 @@ In the Convex dashboard, select your deployment and go to **Settings → Environ
 | `EMAIL_FROM` | No | Verified sender address (e.g. `Convoy <noreply@convoy.build>`) |
 | `RESEND_API_KEY` | No | Resend API key for transactional email |
 | `SUPPORT_EMAIL` | No | Help address named at the bottom of every email. Unset leaves that line out |
+| `THREAD_CONTEXT_SECRET` | No | Random string, set once (`openssl rand -hex 32`). With it, a comment an agent writes from a thread shows the agent. Unset, it shows the member |
 | `NEXT_PUBLIC_APP_URL` | Convex Auth | App URL with scheme, for invitation, sign-up and reset links. Defaults to `https://app.convoy.build` |
 
 "Convex Auth" in the Required column means required in that mode. See

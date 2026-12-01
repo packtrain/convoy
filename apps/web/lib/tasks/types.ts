@@ -1,5 +1,6 @@
 import { RowData } from "@tanstack/react-table";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { Attribution } from "@/convex/lib/contracts/attribution";
 import { BACKLOG_SYSTEM_LIST } from "@/lib/task-lists/system-lists";
 import { Status as StatusValues, type Status as StatusType } from "./status";
 import {
@@ -523,6 +524,8 @@ export interface Comment {
   _creationTime: number;
   taskId: Id<"tasks">;
   authorId: Id<"users">;
+  /** Set when an agent wrote it for the author (docs/specs/agent-attribution.md). */
+  attribution?: Attribution;
   authorName: string;
   authorAvatarUrl: string | null;
   content: string;

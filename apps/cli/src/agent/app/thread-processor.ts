@@ -822,6 +822,7 @@ export function createMessageHandler(
             return runRunner.execute(workingDirectory, runExecution.prompt, {
               cliType: chat.cliType,
               threadId: chat._id as string,
+              threadContext: started.threadContext,
               continuationId: resume?.continuationId,
               forkTurnId: resume?.forkTurnId,
               cliMode,

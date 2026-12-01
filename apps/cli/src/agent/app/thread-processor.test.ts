@@ -1496,7 +1496,7 @@ describe("message-handler", () => {
     });
   });
 
-  it("passes the latest Claude model from user messages to runner execution", async () => {
+  it("passes the latest Claude model and the run's thread context to runner execution", async () => {
     const msg1 = makeUserMessage({
       _id: "msg_user_1" as UnprocessedUserMessage["_id"],
       cliModel: "sonnet",
@@ -1521,6 +1521,7 @@ describe("message-handler", () => {
           assistantMessageId: "msg_assistant_1",
           runId: "run_1",
           resolvedCliModel: "claude-opus-4-6",
+          threadContext: "signed.context",
         };
       }
       return null;
@@ -1538,6 +1539,7 @@ describe("message-handler", () => {
           continuationId: "session-prev",
           cliModel: "opus",
           resolvedCliModel: "claude-opus-4-6",
+          threadContext: "signed.context",
         })
       );
     });

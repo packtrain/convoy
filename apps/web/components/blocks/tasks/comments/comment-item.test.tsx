@@ -61,6 +61,89 @@ describe("CommentItem", () => {
     expect(actions.className).toContain("group-focus-within:opacity-100");
   });
 
+  // docs/specs/agent-attribution.md#display
+  test("an agent's comment shows the Project agent for the member, with the run in the hover", async () => {
+    render(
+      <CommentItem
+        comment={{
+          ...baseComment,
+          attribution: {
+            kind: "thread",
+            projectId: "proj_1" as Id<"projects">,
+            threadId: "thread_1" as Id<"cliThreads">,
+            messageId: "message_1" as Id<"cliMessages">,
+            cliType: "claude-code",
+            model: "opus",
+            effort: "high",
+            agent: { projectAgentId: "agent_1" as Id<"projectAgents">, name: "Reviewer", color: "#8b5cf6" },
+            environment: { environmentId: "env_1" as Id<"environments">, name: "Laptop" },
+          },
+        }}
+        onUpdate={vi.fn().mockResolvedValue(undefined)}
+        onDelete={vi.fn().mockResolvedValue(undefined)}
+        projectRoute={{ projectId: "proj_1" as Id<"projects">, organizationSlug: "acme", projectAlias: "WEB" }}
+      />
+    );
+
+    const name = screen.getByText("Reviewer for Test User");
+    expect(screen.getByText("R")).toBeTruthy();
+    fireEvent.focus(name);
+    await waitFor(() => expect(screen.getByText("Laptop")).toBeTruthy());
+    expect(screen.getByText("Claude Code")).toBeTruthy();
+    expect(screen.getByText("High")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open thread" }).getAttribute("href")).toBe("/o/acme/WEB/threads/thread_1");
+  });
+
+  test("the thread link shows only to the member whose agent wrote it, in the thread's own project", async () => {
+    const attribution = {
+      kind: "thread" as const,
+      projectId: "proj_1" as Id<"projects">,
+      threadId: "thread_1" as Id<"cliThreads">,
+      messageId: "message_1" as Id<"cliMessages">,
+      cliType: "codex" as const,
+      environment: { environmentId: "env_1" as Id<"environments">, name: "Laptop" },
+    };
+    const renderFor = (comment: Comment, projectId: string) =>
+      render(
+        <CommentItem
+          comment={comment}
+          onUpdate={vi.fn().mockResolvedValue(undefined)}
+          onDelete={vi.fn().mockResolvedValue(undefined)}
+          projectRoute={{ projectId: projectId as Id<"projects">, organizationSlug: "acme", projectAlias: "WEB" }}
+        />
+      );
+
+    // A teammate cannot open the member's thread; a task in another project would get the wrong route.
+    for (const [comment, projectId] of [[{ ...baseComment, canEdit: false, attribution }, "proj_1"], [{ ...baseComment, attribution }, "proj_2"]] as const) {
+      renderFor(comment, projectId);
+      expect(screen.getByRole("img", { name: "Codex" })).toBeTruthy();
+      fireEvent.focus(screen.getByText("Codex for Test User"));
+      await waitFor(() => expect(screen.getByText("Laptop")).toBeTruthy());
+      expect(screen.queryByRole("link", { name: "Open thread" })).toBeNull();
+      cleanup();
+    }
+  });
+
+  test("a thread with no Project agent shows its runtime; a member's own comment shows the member", () => {
+    const { rerender } = render(
+      <CommentItem
+        comment={{
+          ...baseComment,
+          attribution: { kind: "thread", projectId: "proj_1" as Id<"projects">, threadId: "thread_1" as Id<"cliThreads">, messageId: "message_1" as Id<"cliMessages">, cliType: "codex" },
+        }}
+        onUpdate={vi.fn().mockResolvedValue(undefined)}
+        onDelete={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    expect(screen.getByText("Codex for Test User")).toBeTruthy();
+
+    rerender(
+      <CommentItem comment={baseComment} onUpdate={vi.fn().mockResolvedValue(undefined)} onDelete={vi.fn().mockResolvedValue(undefined)} />
+    );
+    expect(screen.getByText("Test User")).toBeTruthy();
+    expect(screen.queryByText(/ for Test User/)).toBeNull();
+  });
+
   test("shows the absolute date on hover over the relative time", () => {
     const createdAt = Date.UTC(2026, 2, 5, 14, 30);
     render(

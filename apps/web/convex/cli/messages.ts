@@ -165,6 +165,9 @@ import {
 import { resolveSlashCommandComposerContent } from "../lib/slashCommands/composer";
 import { slashCommandComposerDocumentValidator } from "../lib/contracts/slashCommands";
 import { getActiveProjectById } from "../projects/lib/projectsRepo";
+import { isThreadContextEnabled, signThreadContext } from "../lib/access/threadContext";
+import { getProjectAgentById } from "../agents/lib/projectAgentsRepo";
+import { getEnvironmentById } from "./lib/environmentsRepo";
 
 // Content block validator
 const contentBlockValidator = v.object({
@@ -1956,8 +1959,43 @@ async function resolveWorktreeSetupForRun(
     : { status: "unapproved", repoKey };
 }
 
+/** The run's signed CLI thread context (docs/specs/agent-attribution.md); at most two point reads, none when attribution is off. */
+async function mintThreadContext(
+  ctx: MutationCtx,
+  run: {
+    chat: Doc<"cliThreads">;
+    session: Doc<"cliSessions">;
+    userId: Id<"users">;
+    messageId: Id<"cliMessages">;
+    model: string | undefined;
+    effort: string | undefined;
+    now: number;
+  },
+): Promise<string | null> {
+  if (!isThreadContextEnabled()) return null;
+  const { chat, session } = run;
+  // A deleted agent falls back to the runtime's name rather than a placeholder that would stick.
+  const agent = chat.projectAgentId ? await getProjectAgentById(ctx, chat.projectAgentId) : null;
+  const environment = session.environmentId ? await getEnvironmentById(ctx, session.environmentId) : null;
+  return signThreadContext({
+    kind: "thread",
+    projectId: chat.projectId,
+    threadId: chat._id,
+    messageId: run.messageId,
+    cliType: chat.cliType,
+    ...(run.model !== undefined ? { model: run.model } : {}),
+    ...(run.effort !== undefined ? { effort: run.effort } : {}),
+    ...(agent && !agent.isDeleted ? { agent: { projectAgentId: agent._id, name: agent.name, color: agent.appearance.color } } : {}),
+    ...(environment ? { environment: { environmentId: environment._id, name: environment.name } } : {}),
+    userId: run.userId,
+    issuedAt: run.now,
+  });
+}
+
 const startRunResponseReturns = {
   assistantMessageId: v.id("cliMessages"),
+  // Absent when attribution is off; the CLI hands it to the agent as CONVOY_THREAD_CONTEXT.
+  threadContext: v.optional(v.string()),
   runId: v.string(),
   workspace: v.optional(cliExecutionWorkspaceValidator),
   worktreeSetup: v.optional(worktreeSetupForRunValidator),
@@ -2103,10 +2141,15 @@ async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseA
       });
     }
     const worktreeSetup = await resolveWorktreeSetupForRun(ctx, chat.projectId, principal.userId, workspace);
+    const threadContext = await mintThreadContext(ctx, {
+      chat, session, userId: principal.userId, messageId: assistantMessageId,
+      model: resolvedCliModel ?? latestMessage?.cliModel, effort: resolvedCliEffort ?? latestMessage?.cliEffort, now,
+    });
     return {
       assistantMessageId,
       runId,
       workspace,
+      ...(threadContext ? { threadContext } : {}),
       ...(worktreeSetup ? { worktreeSetup } : {}),
       ...(resolvedCliModel !== undefined ? { resolvedCliModel } : {}),
       ...(resolvedCliEffort !== undefined ? { resolvedCliEffort } : {}),

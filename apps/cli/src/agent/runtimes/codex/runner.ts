@@ -13,7 +13,7 @@ import {
 } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
 import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
-import { ENV_THREAD_ID } from "../../../lib/constants.js";
+import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
 import { withoutClaudeProviderEnv } from "../../../lib/config/provider-keys.js";
 
 /** Env var override for the Codex executable path. */
@@ -117,13 +117,15 @@ export async function resolveCodexExecutablePath(): Promise<{
   });
 }
 
-export function buildCodexSubprocessEnv(threadId: string): NodeJS.ProcessEnv {
+export function buildCodexSubprocessEnv(threadId: string, threadContext?: string): NodeJS.ProcessEnv {
   // Claude's provider key is not Codex's (OS-2105).
   const env = withoutClaudeProviderEnv(process.env);
   // The API key must never leak into the agent subprocess environment.
   delete env.CONVOY_API_KEY;
   // Thread identity (OS-1223).
   env[ENV_THREAD_ID] = threadId;
+  // Credits the run's `convoy` commands to the thread (docs/specs/agent-attribution.md).
+  if (threadContext) env[ENV_THREAD_CONTEXT] = threadContext;
   return env;
 }
 
@@ -220,7 +222,7 @@ export function createCodexRunner(runnerOptions?: {
 
       const child = spawn(executable.command, args, {
         cwd: workingDirectory,
-        env: buildCodexSubprocessEnv(options.threadId),
+        env: buildCodexSubprocessEnv(options.threadId, options.threadContext),
         stdio: ["pipe", "pipe", "pipe"],
         // Own process group so aborts can kill the wrapper and the native
         // binary together (see killCodexProcess).

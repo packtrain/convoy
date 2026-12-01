@@ -12,7 +12,7 @@ import {
 } from "../contracts.js";
 import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import { getDebugLevel } from "../debug.js";
-import { ENV_THREAD_ID } from "../../../lib/constants.js";
+import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
 import type { CursorAuth } from "../../../lib/config/credentials/validators.js";
 import { discoverCursorCommands } from "./commands.js";
 import { supportsTrustFlag, unsupportedManagedKeyVersion } from "./detect.js";
@@ -91,7 +91,7 @@ export async function resolveCursorExecutablePath(): Promise<{
   });
 }
 
-export function buildCursorSubprocessEnv(threadId: string, auth?: CursorAuth): NodeJS.ProcessEnv {
+export function buildCursorSubprocessEnv(threadId: string, auth?: CursorAuth, threadContext?: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   // The API key must never leak into the agent subprocess environment.
   delete env.CONVOY_API_KEY;
@@ -103,6 +103,8 @@ export function buildCursorSubprocessEnv(threadId: string, auth?: CursorAuth): N
   }
   // Thread identity (OS-1223).
   env[ENV_THREAD_ID] = threadId;
+  // Credits the run's `convoy` commands to the thread (docs/specs/agent-attribution.md).
+  if (threadContext) env[ENV_THREAD_CONTEXT] = threadContext;
   return env;
 }
 
@@ -209,7 +211,7 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
 
       const child = spawn(executable.command, args, {
         cwd: workingDirectory,
-        env: buildCursorSubprocessEnv(options.threadId, cursorAuth),
+        env: buildCursorSubprocessEnv(options.threadId, cursorAuth, options.threadContext),
         stdio: ["pipe", "pipe", "pipe"],
         // Own process group so aborts can kill the wrapper and the native
         // binary together (see killCursorProcess).

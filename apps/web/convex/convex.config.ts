@@ -29,6 +29,8 @@ const app = defineApp({
     // Google sign-in (docs/specs/auth-adapters.md#configuration). Unset means off.
     AUTH_GOOGLE_CLIENT_ID: v.optional(v.string()),
     AUTH_GOOGLE_CLIENT_SECRET: v.optional(v.string()),
+    // Signs the CLI thread context (docs/specs/agent-attribution.md). Unset means agent attribution is off.
+    THREAD_CONTEXT_SECRET: v.optional(v.string()),
   },
 });
 // Convex Auth (docs/specs/auth-adapters.md). Mounted in every auth mode; empty outside `convex`.

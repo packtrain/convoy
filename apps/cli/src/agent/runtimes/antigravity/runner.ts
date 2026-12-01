@@ -162,7 +162,7 @@ export function createAntigravityRunner(factoryOptions: { partialStreaming?: boo
       const args = options.cliMode === "default" ? ["acp"] : ["acp", "--dangerously-skip-permissions"];
       const child = spawn(executable.command, args, {
         cwd: workingDirectory,
-        env: buildAntigravitySubprocessEnv(options.threadId, auth),
+        env: buildAntigravitySubprocessEnv(options.threadId, auth, options.threadContext),
         stdio: ["pipe", "pipe", "pipe"],
         detached: process.platform !== "win32",
       });

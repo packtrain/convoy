@@ -129,6 +129,8 @@ npx convex env set CLERK_JWT_ISSUER_DOMAIN "https://convex.invalid"
 # npx convex env set AUTH_EMAIL_VERIFICATION required
 # npx convex env set RESEND_API_KEY "$RESEND_API_KEY"
 # npx convex env set EMAIL_FROM "$EMAIL_FROM"
+# Credits an agent's writes to its thread; set once, unset turns that off:
+npx convex env set THREAD_CONTEXT_SECRET "$(openssl rand -hex 32)"
 pnpm convex:deploy   # convex deploy, then starts pending data migrations
 
 # 4. Build and start the web app

@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values";
+import { attributionValidator } from "../../../lib/contracts/attribution";
 
 const taskCommentAttachmentSummaryValidator = v.object({
   _id: v.id("taskCommentAttachments"),
@@ -13,6 +14,7 @@ export const taskCommentListItemValidator = v.object({
   _creationTime: v.number(),
   taskId: v.id("tasks"),
   authorId: v.id("users"),
+  attribution: v.optional(attributionValidator),
   content: v.string(),
   createdAt: v.number(),
   updatedAt: v.number(),

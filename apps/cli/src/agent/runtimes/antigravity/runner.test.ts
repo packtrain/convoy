@@ -14,7 +14,7 @@ const readline = require("node:readline");
 const behavior = process.env.FAKE_BEHAVIOR ?? "happy";
 if (process.argv.includes("--version")) { process.stdout.write((process.env.FAKE_VERSION ?? "1.5.13") + "\n"); process.exit(0); }
 const record = (entry) => fs.appendFileSync(process.env.FAKE_RECORD, JSON.stringify(entry) + "\n");
-record({ argv: process.argv.slice(2), env: { thread: process.env.CONVOY_THREAD_ID ?? null, key: process.env.CONVOY_API_KEY ?? null, update: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null, ...(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY ? { gemini: process.env.GEMINI_API_KEY ?? null, google: process.env.GOOGLE_API_KEY ?? null } : {}) } });
+record({ argv: process.argv.slice(2), env: { thread: process.env.CONVOY_THREAD_ID ?? null, ...(process.env.CONVOY_THREAD_CONTEXT ? { context: process.env.CONVOY_THREAD_CONTEXT } : {}), key: process.env.CONVOY_API_KEY ?? null, update: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null, ...(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY ? { gemini: process.env.GEMINI_API_KEY ?? null, google: process.env.GOOGLE_API_KEY ?? null } : {}) } });
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 const update = (sessionId, u) => send({ method: "session/update", params: { sessionId, update: u } });
 let open = [];
@@ -209,7 +209,7 @@ describe("createAntigravityRunner (fake agy)", () => {
   it("streams a turn: session marker, closed segments, compacted tool updates and the prompt result", async () => {
     const runner = createAntigravityRunner({ partialStreaming: false });
     const { chunks, result } = await collect(
-      runner.execute(tmpDir, "hello", { threadId: "thread_1", cliType: "antigravity", agentPrompt: "Be terse." })
+      runner.execute(tmpDir, "hello", { threadId: "thread_1", threadContext: "signed.context", cliType: "antigravity", agentPrompt: "Be terse." })
     );
 
     expect(result).toEqual({ continuationId: "sess-1" });
@@ -238,7 +238,7 @@ describe("createAntigravityRunner (fake agy)", () => {
 
     const [launch] = recorded();
     expect(launch!.argv).toEqual(["acp", "--dangerously-skip-permissions"]);
-    expect(launch!.env).toEqual({ thread: "thread_1", key: null, update: "1" });
+    expect(launch!.env).toEqual({ thread: "thread_1", context: "signed.context", key: null, update: "1" });
     const [init] = sent("initialize");
     expect(init!.params.clientCapabilities).toEqual({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
     const [opened] = sent("session/new");

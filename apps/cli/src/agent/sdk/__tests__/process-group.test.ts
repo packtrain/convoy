@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { once } from "node:events";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { killProcessGroup, killThreadProcesses, parseDarwinPsEnvs, prepareWorkerProcess } from "../runtime/process-group.js";
 import { createFakeChildProcess } from "./test-helpers.js";
@@ -107,6 +107,16 @@ describe("process group", () => {
       [101, ["HOME=/Users/me", "CONVOY_THREAD_ID=t1"]],
       [102, ["HOME=/Users/me"]],
     ]));
+  });
+
+  it("drops a parent run's thread context, so a run never inherits another's attribution", () => {
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "parent.context");
+    try {
+      prepareWorkerProcess("darwin");
+      expect(process.env.CONVOY_THREAD_CONTEXT).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it.runIf(process.platform === "linux")("raises the OOM score so the kernel picks agents before the service", () => {
