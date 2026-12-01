@@ -77,6 +77,8 @@ export function AuthorName({
   // Focus goes back to the name only if the reader opened the card on purpose.
   const returnFocus = useRef(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   if (attribution?.kind !== "thread") {
     return <span className={className}>{label}</span>;
   }
@@ -117,14 +119,17 @@ export function AuthorName({
     >
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           onPointerEnter={hover(true)}
           onPointerLeave={hover(false)}
           onClick={(event) => {
-            // A click on a card the hover opened pins it instead of closing it.
+            // A click on a card the hover opened pins it and takes focus in, as a keyboard open does.
             if (open && mode.current === "hover") {
               event.preventDefault();
               mode.current = "pinned";
+              returnFocus.current = true;
+              contentRef.current?.focus();
             }
           }}
           className={cn("cursor-pointer rounded-sm text-left underline decoration-muted-foreground decoration-dotted underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}
@@ -133,6 +138,7 @@ export function AuthorName({
         </button>
       </PopoverTrigger>
       <PopoverContent
+        ref={contentRef}
         align="start"
         aria-labelledby={titleId}
         className="w-auto min-w-48 max-w-80 gap-2"
@@ -141,6 +147,10 @@ export function AuthorName({
         // A hover must not move focus out of what the reader is doing.
         onOpenAutoFocus={(event) => {
           if (mode.current === "hover") event.preventDefault();
+        }}
+        // A press on the name is not "outside": Radix would then skip returning focus to it on Escape.
+        onInteractOutside={(event) => {
+          if (triggerRef.current?.contains(event.target as Node)) event.preventDefault();
         }}
         onCloseAutoFocus={(event) => {
           if (!returnFocus.current) event.preventDefault();
