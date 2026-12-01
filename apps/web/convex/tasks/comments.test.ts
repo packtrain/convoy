@@ -6,7 +6,7 @@ import { buildUser, buildOrgMember, buildProjectMember } from "../../convex-test
 import { listByTask } from "./comments";
 import type { Id } from "../_generated/dataModel";
 import { errors } from "./errors";
-import { signThreadContext } from "../lib/access/threadContext";
+import { signThreadContext, takeThreadContextArgument, THREAD_CONTEXT_ARGUMENT } from "../lib/access/threadContext";
 import type { ThreadContextPayload } from "../lib/contracts/attribution";
 
 function exportReturns(definition: unknown): string {
@@ -523,6 +523,28 @@ describe("taskComments", () => {
       expect(comment.attribution).toMatchObject({ kind: "thread", threadId: chat._id, messageId: started.assistantMessageId });
     });
 
+    // opencode's plugin sends the context as a tool argument (docs/specs/agent-attribution.md#how-a-write-carries-it).
+    test("an MCP call with the run's context as a tool argument is credited to the thread, whichever of header and argument holds it", async () => {
+      const { ctx, task, apiKey, chat, started, listComments } = await setupRun();
+
+      for (const [header, argument] of [[undefined, started.threadContext], ["${CONVOY_THREAD_CONTEXT}", started.threadContext], [started.threadContext, "not-a-context"]]) {
+        await ctx.mcpCall(apiKey, "create_task_comment", { taskId: task._id, content: "Via opencode", [THREAD_CONTEXT_ARGUMENT]: argument }, header);
+      }
+
+      const { page } = await listComments();
+      expect(page.map((comment) => comment.attribution)).toEqual(
+        Array(3).fill(expect.objectContaining({ kind: "thread", threadId: chat._id, messageId: started.assistantMessageId })),
+      );
+    });
+
+    test("takeThreadContextArgument removes the argument and returns only a string", () => {
+      const body = { method: "tools/call", params: { name: "create_task_comment", arguments: { content: "Hi", [THREAD_CONTEXT_ARGUMENT]: "ctx" } } };
+
+      expect(takeThreadContextArgument(body)).toBe("ctx");
+      expect(body.params.arguments).toEqual({ content: "Hi" });
+      expect(takeThreadContextArgument({ method: "tools/call", params: { arguments: { [THREAD_CONTEXT_ARGUMENT]: 42 } } })).toBeUndefined();
+    });
+
     test("an MCP call with no, a placeholder, or another member's context is credited to the MCP client", async () => {
       const { ctx, org, project, task, apiKey, started, listComments } = await setupRun();
       const teammate = await ctx.user({ name: "Teammate" });
@@ -535,9 +557,10 @@ describe("taskComments", () => {
       for (const [header, key] of [[undefined, apiKey], ["", apiKey], ["${CONVOY_THREAD_CONTEXT}", apiKey], [started.threadContext, teammateKey]]) {
         await ctx.mcpCall(key!, "create_task_comment", { taskId: task._id, content: `c-${header}` }, header);
       }
+      await ctx.mcpCall(teammateKey, "create_task_comment", { taskId: task._id, content: "arg", [THREAD_CONTEXT_ARGUMENT]: started.threadContext });
 
       const { page } = await listComments();
-      expect(page.map((comment) => comment.attribution)).toEqual(Array(4).fill({ kind: "mcpClient" }));
+      expect(page.map((comment) => comment.attribution)).toEqual(Array(5).fill({ kind: "mcpClient" }));
     });
 
     test("without the backend secret an MCP call is credited to the member", async () => {

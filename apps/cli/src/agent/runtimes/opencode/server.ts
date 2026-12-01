@@ -109,13 +109,31 @@ const SLOT_OPTIONS: { [S in OpencodeSlot]: (key: NonNullable<OpencodeKeys[S]>) =
   },
 };
 
+/** The Convoy plugin (plugin.ts), next to this module in `src` and `dist` alike. */
+export const ATTRIBUTION_PLUGIN = new URL(`./plugin.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url).href;
+
+/** Adds the plugin to an inline config; one that is not a plain JSON object is left as it is. */
+function withAttributionPlugin(content: string | undefined): string | undefined {
+  let config: unknown;
+  try {
+    config = content ? JSON.parse(content) : {};
+  } catch {
+    config = undefined;
+  }
+  if (typeof config !== "object" || config === null || Array.isArray(config)) {
+    console.log("[OpenCode] OPENCODE_CONFIG_CONTENT is not plain JSON, so the Convoy plugin is left out; writes from opencode threads are credited to you or the MCP client");
+    return content;
+  }
+  const plugins: unknown = (config as { plugin?: unknown }).plugin;
+  return JSON.stringify({ ...config, plugin: [...(Array.isArray(plugins) ? plugins : []), ATTRIBUTION_PLUGIN] });
+}
+
 function buildOpencodeSubprocessEnv(password: string, auth?: OpencodeAuth): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   // The API key must never leak into the agent subprocess environment.
   delete env.CONVOY_API_KEY;
-  // No CONVOY_THREAD_ID here (OS-1223): this server is shared across
-  // threads, so a per-thread env var is impossible — opencode gets thread
-  // identity via first-message prompt injection only.
+  // No per-thread env here (OS-1223): this server is shared across threads. Thread
+  // identity rides in the first message; the Convoy plugin sets each session's context.
   delete env.OPENCODE_SERVER_USERNAME;
   env.OPENCODE_SERVER_PASSWORD = password;
   if (auth) {
@@ -131,6 +149,8 @@ function buildOpencodeSubprocessEnv(password: string, auth?: OpencodeAuth): Node
       provider: Object.fromEntries(keys.map(([slot, key]) => [slot, { options: SLOT_OPTIONS[slot](key) }])),
     });
   }
+  // Inline config adds to the user's own config and plugins (docs/specs/agent-attribution.md).
+  env.OPENCODE_CONFIG_CONTENT = withAttributionPlugin(env.OPENCODE_CONFIG_CONTENT);
   return env;
 }
 

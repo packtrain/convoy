@@ -44,6 +44,8 @@ export interface OpencodeClientLike {
     model?: OpencodeModelRef;
     variant?: string;
   }): Promise<void>;
+  /** Merges keys into the session's metadata (the Convoy plugin reads it); throws when a build drops them. */
+  setSessionMetadata(sessionID: string, metadata: Record<string, unknown>): Promise<void>;
   /** Names of commands available in the session's directory. */
   listCommands(): Promise<string[]>;
   /**
@@ -140,6 +142,17 @@ export function connectOpencode(args: {
           : {}),
         ...(input.variant ? { variant: input.variant } : {}),
       });
+    },
+
+    async setSessionMetadata(sessionID, metadata) {
+      // opencode replaces the whole bag, so keep what other writers stored.
+      const current = requireData((await client.session.get({ sessionID })).data, "session.get").metadata;
+      const result = await client.session.update({ sessionID, metadata: { ...current, ...metadata } });
+      // 1.14.19 answers 200 and drops metadata; 1.18.18 and later keep it.
+      const kept = requireData(result.data, "session.update").metadata ?? {};
+      if (Object.entries(metadata).some(([key, value]) => kept[key] !== value)) {
+        throw new Error("this OpenCode build did not keep the session metadata; upgrade OpenCode");
+      }
     },
 
     async listCommands() {

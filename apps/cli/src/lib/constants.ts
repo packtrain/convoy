@@ -48,6 +48,10 @@ export function threadAttributionArgs(): { attributionToken?: string } {
 
 /** Carries the run's CLI thread context on Convoy MCP calls; the backend reads the same name. */
 export const HEADER_THREAD_CONTEXT = "X-Convoy-Thread-Context";
+/** opencode's stand-in for the header: a tool argument the MCP endpoint strips (docs/specs/agent-attribution.md). */
+export const ARG_THREAD_CONTEXT = "_convoyThreadContext";
+/** The opencode session metadata key that holds the run's CLI thread context. */
+export const OPENCODE_METADATA_THREAD_CONTEXT = "convoyThreadContext";
 
 /** The Convoy MCP server the CLI supplies to a thread's runtime (docs/specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run). */
 export interface ConvoyMcpServer {

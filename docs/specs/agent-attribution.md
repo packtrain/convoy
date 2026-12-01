@@ -3,12 +3,12 @@
 How Convoy records and shows that an agent, not a member, wrote a comment,
 changed a task, or created an artifact (OS-2671).
 
-**Status: slices 1 to 3 built (OS-2700, OS-2701, OS-2702).** Task work done
-from a thread is credited to the agent, through `convoy` commands and through
-MCP tool calls from Claude Code and Codex app-server: comments, task creation
-and changes, artifacts, artifact comments, attachments, and the actor in
-notifications. An MCP call from outside any thread is credited to the MCP
-client. opencode and Antigravity MCP calls are planned. Each slice under
+**Status: slices 1 to 4 built (OS-2700, OS-2701, OS-2702, OS-2703).** Task
+work done from a thread is credited to the agent, through `convoy` commands and
+through MCP tool calls from Claude Code, Codex app-server and opencode:
+comments, task creation and changes, artifacts, artifact comments,
+attachments, and the actor in notifications. An MCP call from outside any
+thread is credited to the MCP client. Antigravity MCP calls are planned. Each slice under
 OS-2671 updates this file in the same change. Decisions:
 [ADR 0016](../adr/0016-an-agents-write-keeps-its-user-and-adds-an-attribution.md)
 (storage) and
@@ -184,13 +184,16 @@ and `artifacts comments resolve` write nothing that is attributed.
 Without the variable the command is credited to the member. The CLI sends
 the argument only when the variable is set, which only a backend that mints
 contexts causes, so a new CLI still works against an older backend. Claude
-Code, Codex, Cursor, and Antigravity set the variable (slice 1); opencode
-waits for its plugin (slice 4). A worker drops an inherited `CONVOY_THREAD_CONTEXT` at start,
+Code, Codex, Cursor, and Antigravity set the variable (slice 1); for opencode
+the Convoy plugin sets it per session (slice 4). A worker drops an inherited `CONVOY_THREAD_CONTEXT` at start,
 so a worker run inside a thread never passes that thread's context on.
 
 **MCP tool calls.** The request carries the context in the header
-`X-Convoy-Thread-Context`. The MCP endpoint (`apps/web/convex/http.ts`)
-checks it once per request with `resolveMcpAttributionToken`: a context
+`X-Convoy-Thread-Context`, or, from opencode, in the tool argument
+`_convoyThreadContext`. The MCP endpoint (`apps/web/convex/http.ts`) takes
+that argument out of every `tools/call` before the tool runs, whether or not
+the header is set, and uses it when the header holds no valid context. It
+checks the header, then the argument, once per request with `resolveMcpAttributionToken`: a context
 valid for the key's member is passed on as is. Anything else (no header, an
 empty value, an unexpanded placeholder, another member's context) gets an
 `mcpClient` attribution the endpoint signs itself, so a mutation only ever
@@ -241,7 +244,7 @@ against a fake MCP server that logged request headers.
 | Codex, app-server (built) | same | the full `mcp_servers.convoy` entry in the `config` of `thread/start`, `thread/resume`, and `thread/fork` | 0.169.0, live turns |
 | Codex, exec | same | not supplied; calls are credited as `mcpClient` | 0.169.0 |
 | Antigravity | same | the server in `mcpServers` of `session/new` and `session/resume`, with Antigravity started on a per-run config directory | 1.5.14, live turns |
-| opencode | a Convoy plugin sets the variable per session (`shell.env` hook) | the plugin adds the context to each tool call as a hidden argument (`tool.execute.before` hook) | 1.19.5, live turns, two threads at once |
+| opencode (built) | a Convoy plugin sets the variable per session (`shell.env` hook) | not supplied: the `convoy init` entry, and the plugin adds the context to each `convoy_*` tool call as the argument `_convoyThreadContext` (`tool.execute.before` hook) | 1.19.5, live turns, two threads at once |
 | Cursor | same as Claude Code | none: `convoy init` has no Cursor target (OS-2698) | 2026.11.13, no live turn |
 
 Notes per runtime:
@@ -270,12 +273,31 @@ Notes per runtime:
   starts Antigravity without the flag and MCP calls are credited as
   `mcpClient`. This mirrors Antigravity's directory layout, so a test pins
   the tested version.
-- **opencode.** One `opencode serve` process serves every thread, so
-  nothing per run can go in its environment. The CLI loads the plugin
-  through `OPENCODE_CONFIG_CONTENT` and writes the run's context to the
-  session's metadata; the plugin reads it by session id, including for
-  subagent sessions. The MCP endpoint strips the hidden argument before the
-  tool runs.
+- **opencode (built).** One `opencode serve` process serves every thread,
+  so nothing per run can go in its environment. The CLI lists the plugin
+  (`apps/cli/src/agent/runtimes/opencode/plugin.ts`) in
+  `OPENCODE_CONFIG_CONTENT`, appended to any inline config and plugins the
+  user already set; an inline config that is not plain JSON is left as it is,
+  without the plugin, and the CLI logs that. After creating or resuming the
+  session, the runner merges the run's context into the session's metadata
+  under `convoyThreadContext`, or `""` for a run without one so the last run's
+  is not reused. Other keys in the metadata are kept. opencode 1.14.19 answers
+  that write with success and drops the metadata; the runner checks the saved
+  session and treats that as a failed write. 1.18.18 and 1.19.5 keep it. A
+  failed write is logged and the run goes on. Its writes are then credited to
+  the member or the MCP client, or, on a resumed session, to the previous
+  run of the same thread. The plugin reads the metadata by session id on
+  every hook call, following `parentID` for subagent sessions. It adds the
+  argument only to tools of the MCP server named `convoy`, the name
+  `convoy init` writes. Tool ids are `<server>_<tool>`, so the plugin reads
+  the configured servers and skips a tool that a longer name such as
+  `convoy_staging` could own. Other servers never see the context. The CLI
+  does not supply the server to opencode: the shared process would put the
+  API key in the agent's shell environment. Session metadata never reaches
+  the model: on 1.19.5 a marker in it appeared in neither the system prompt
+  nor the messages, and the added argument is not saved in the session's
+  history. The hooks were probed on that build, so a test pins
+  `TESTED_OPENCODE_PACKAGE`.
 - **Cursor.** Its shell passes the parent environment through, so `convoy`
   commands are attributed. That rests on reading its bundle; the dev
   container has no Cursor login.
@@ -346,7 +368,7 @@ Each is one commit that can be verified by clicking in the app.
 3. MCP calls from Claude Code and Codex threads, and the `mcpClient` kind.
    The read side too: `convoy tasks get` and MCP `get_task` print
    "<agent> for <member>" for comments (built, OS-2702).
-4. The opencode plugin.
+4. The opencode plugin (built, OS-2703).
 5. Antigravity's per-run config directory.
 
 ## Specs that change when the slices land
@@ -361,7 +383,8 @@ Slice 2 updated [notifications.md](notifications.md),
 - [cli-antigravity-runtime.md](cli-antigravity-runtime.md) (slice 5). Slice 3
   updated [mcp-server.md](mcp-server.md),
   [cli-codex-runtime.md](cli-codex-runtime.md), and
-  [cli-init-command.md](cli-init-command.md).
+  [cli-init-command.md](cli-init-command.md). Slice 4 updated
+  [cli-opencode-runtime.md](cli-opencode-runtime.md) and mcp-server.md.
 - [agent-execution-v2-discussion.md](agent-execution-v2-discussion.md):
   attribution leaves its open topics.
 
@@ -372,10 +395,9 @@ Slice 2 updated [notifications.md](notifications.md),
   on the sandbox.
 - Whether Antigravity ever saves its main config by replacing the file. That
   would write into the per-run directory and miss the user's real file.
-- Whether opencode's session metadata can reach the model's prompt. A
-  private file keyed by session id is the alternative store.
 - A live Cursor turn.
-- Slice 3 settled `X-Convoy-Thread-Context`; slice 1 settled
+- Slice 4 settled `_convoyThreadContext` and `convoyThreadContext`; slice 3
+  settled `X-Convoy-Thread-Context`; slice 1 settled
   `CONVOY_THREAD_CONTEXT`, `attributionToken`, and `THREAD_CONTEXT_SECRET`. `CONVOY_THREAD_CONTEXT` must not be renamed to
   end in `TOKEN`, `KEY`, or `SECRET`: Codex has an opt-in filter that drops
   such variables.

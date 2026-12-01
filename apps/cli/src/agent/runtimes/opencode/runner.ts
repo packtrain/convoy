@@ -18,6 +18,7 @@ import {
 import { getRecord, getString, safeJsonParse } from "./json.js";
 import { getOpencodeServer, type OpencodeServerHandle } from "./server.js";
 import type { OpencodeAuth } from "../../../lib/config/credentials/validators.js";
+import { OPENCODE_METADATA_THREAD_CONTEXT } from "../../../lib/constants.js";
 
 /** No SDK events for this long mid-run fails the run. */
 const IDLE_TIMEOUT_MS = 600_000;
@@ -647,6 +648,10 @@ export function createOpencodeRunner(
           sessionId = session.id;
         }
         activeSessionId = sessionId;
+        // The Convoy plugin credits this run's commands and MCP calls from it; "" clears the last run's (plugin.ts).
+        await client
+          .setSessionMetadata(sessionId, { [OPENCODE_METADATA_THREAD_CONTEXT]: options.threadContext ?? "" })
+          .catch((error: unknown) => console.log(`[OpenCode] Could not record this run's thread context; its Convoy writes may be credited to the previous run, to you, or to the MCP client: ${error instanceof Error ? error.message : String(error)}`));
 
         if (options.runtimeCommand) {
           const runtimeCommand = options.runtimeCommand;

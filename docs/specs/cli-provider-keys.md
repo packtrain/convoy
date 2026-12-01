@@ -682,7 +682,9 @@ convoy keys unassign --profile a --runtime opencode --native-login
   sets `OPENCODE_AUTH_CONTENT={}` and an inline `OPENCODE_CONFIG_CONTENT` with
   `enabled_providers` set to the assigned slots and
   `provider.<slot>.options.{apiKey, baseURL}`, with the base URL pinned to
-  `https://api.openai.com/v1` or `https://api.anthropic.com/v1`. Checked with
+  `https://api.openai.com/v1` or `https://api.anthropic.com/v1`. The same
+  inline config also lists the Convoy plugin under `plugin`, as every opencode
+  server's does ([agent-attribution.md](agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run)). Checked with
   OpenCode 1.18.18 and 1.19.5 against a fake upstream:
   - A cached `oauth` entry in the project's auth.json wins over any API key,
     including one in inline config. It sent the ChatGPT access token to the
