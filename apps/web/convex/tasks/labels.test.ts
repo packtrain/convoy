@@ -230,6 +230,30 @@ describe("taskLabels", () => {
       expect(untouched?.labelId).toBeUndefined();
     });
   });
+
+  // docs/specs/agent-attribution.md: `convoy labels delete` from a thread changes tasks the member never touched.
+  test("remove with a thread context credits the run on every task it changes", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { user, project, asUser, t } = await ctx.setupProject();
+      const { token: attributionToken, attribution } = await ctx.threadContext(user._id, project._id);
+      const labelId = await asUser.mutation(api.tasks.labels.create, { projectId: project._id, name: "Sunset" });
+      const task = await ctx.task(project._id, user._id, { labelId });
+
+      await asUser.mutation(api.tasks.labels.remove, { labelId, resolution: "archiveTasks", attributionToken });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const logs = await t.run((runCtx) =>
+        runCtx.db.query("taskActivityLogs").withIndex("by_task_and_createdAt", (q) => q.eq("taskId", task._id)).collect()
+      );
+      expect(logs.map((log) => [log.eventType, log.attribution]).sort()).toEqual([["archived", attribution], ["label_changed", attribution]]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe("tasks.core with labels", () => {

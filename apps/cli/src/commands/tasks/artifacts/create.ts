@@ -12,6 +12,7 @@ import {
 } from "../../../lib/output.js";
 import { resolveTaskIdForCommand } from "../resolve.js";
 import { resolveArtifactContent } from "./parsers.js";
+import { threadAttributionArgs } from "../../../lib/constants.js";
 
 const ARTIFACT_CONTENT_TYPES = ["markdown", "html"] as const;
 type ArtifactContentType = (typeof ARTIFACT_CONTENT_TYPES)[number];
@@ -82,7 +83,7 @@ export const createTaskArtifactCommand = addGlobalOptions(
 
     const artifactId = await client.mutation(
       api.tasks.artifacts.createTaskArtifact,
-      createArgs
+      { ...createArgs, ...threadAttributionArgs() }
     );
 
     const artifact = await client.query(api.tasks.artifacts.getTaskArtifact, {

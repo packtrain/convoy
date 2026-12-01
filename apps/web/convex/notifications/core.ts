@@ -78,7 +78,8 @@ async function toFeedItems(
       return {
         ...row,
         ...(project && org ? { orgSlug: org.slug, projectAlias: project.alias } : {}),
-        ...(actor?.avatarUrl !== undefined ? { actorAvatarUrl: actor.avatarUrl } : {}),
+        // An agent's row shows the agent, not the member's photo (docs/specs/agent-attribution.md#notifications).
+        ...(actor?.avatarUrl !== undefined && !row.attribution ? { actorAvatarUrl: actor.avatarUrl } : {}),
       };
     });
 }

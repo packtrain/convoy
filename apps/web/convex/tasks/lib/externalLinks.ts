@@ -3,6 +3,7 @@ import type { MutationCtx } from "../../_generated/server";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { logTaskActivity } from "./activity/logger";
+import type { Attribution } from "../../lib/contracts/attribution";
 import { patchTask } from "./tasksRepo";
 import {
   EXTERNAL_LINK_COMMIT_SHA_REGEX,
@@ -166,7 +167,8 @@ export async function applyAndLogExternalLinkOp(
   ctx: MutationCtx,
   task: Doc<"tasks">,
   args: { op: "upsert" | "delete"; id: string; link?: TaskExternalLinkInput },
-  userId: Id<"users">
+  userId: Id<"users">,
+  attribution?: Attribution
 ): Promise<StoredExternalLink[]> {
   const existing = task.externalLinks ?? [];
   const next = await applyExternalLinkOp(existing, args);
@@ -185,6 +187,6 @@ export async function applyAndLogExternalLinkOp(
   if (!changed) return existing;
 
   await patchTask(ctx, task._id, { externalLinks: next });
-  await logTaskActivity.externalLinkChanged(ctx, { taskId: task._id, userId, ...changed });
+  await logTaskActivity.externalLinkChanged(ctx, { taskId: task._id, userId, attribution, ...changed });
   return next;
 }

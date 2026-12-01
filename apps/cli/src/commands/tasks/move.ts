@@ -7,6 +7,7 @@ import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } 
 import { resolveProjectIdFromCommand } from "../../lib/project-resolution.js";
 import { isTaskRef, parseScopedTaskRef } from "./parsers.js";
 import { resolveTaskIdOrRef } from "./resolve.js";
+import { threadAttributionArgs } from "../../lib/constants.js";
 
 interface MoveTaskOptions extends OutputOptions {
   org?: string;
@@ -62,6 +63,7 @@ export const moveTaskCommand = addGlobalOptions(
     await client.mutation(api.tasks.core.move.toParent, {
       id: taskId,
       parentId,
+      ...threadAttributionArgs(),
     });
 
     const payload = {

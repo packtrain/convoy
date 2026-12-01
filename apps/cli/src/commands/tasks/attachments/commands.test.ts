@@ -152,6 +152,8 @@ describe("task attachment commands", () => {
   }
 
   it("uploads files through signed storage URLs and saves task attachments", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     mockUploadMutations();
 
     await Reflect.get(attachTaskCommand, "_actionHandler").call(attachTaskCommand, ["task_1", ["note.txt"]]);
@@ -172,6 +174,7 @@ describe("task attachment commands", () => {
       fileName: "note.txt",
       fileSize: 5,
       contentType: "text/plain",
+      attributionToken: "signed.context",
     });
   });
 
@@ -286,6 +289,8 @@ describe("task attachment commands", () => {
   });
 
   it("confirms before deleting an attachment", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     query.mockResolvedValueOnce([
       {
         _id: "attachment_1",
@@ -308,10 +313,12 @@ describe("task attachment commands", () => {
       message: 'Delete attachment "note.txt"?',
       default: false,
     });
-    expect(mutation).toHaveBeenCalledWith(api.tasks.attachments.deleteTaskAttachment, { attachmentId: "attachment_1" });
+    expect(mutation).toHaveBeenCalledWith(api.tasks.attachments.deleteTaskAttachment, { attachmentId: "attachment_1", attributionToken: "signed.context" });
   });
 
   it("moves an attachment to another task", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     query.mockResolvedValueOnce([
       {
         _id: "attachment_1",
@@ -337,6 +344,7 @@ describe("task attachment commands", () => {
     expect(mutation).toHaveBeenCalledWith(api.tasks.attachments.moveTaskAttachment, {
       attachmentId: "attachment_1",
       taskId: "task_2",
+      attributionToken: "signed.context",
     });
   });
 

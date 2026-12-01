@@ -38,6 +38,8 @@ export const MCP_DETAIL_TASK_STRIPPED_FIELDS = new Set([
   "rank",
   "createdBy",
   "createdByName",
+  // Slice 3 prints it as "<agent> for <member>" (docs/specs/agent-attribution.md#slices).
+  "createdAttribution",
   "assigneeId",
   "assigneeName",
   "assigneeAvatarUrl",

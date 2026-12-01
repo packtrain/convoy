@@ -6,6 +6,7 @@ import { taskDelegatedAgentDetailsValidator, taskUserAssigneeDetailsValidator } 
 import { taskExternalLinkValidator } from "../../lib/contracts/taskExternalLinks";
 import { agentThreadWorkEntryValidator } from "../../lib/contracts/agentThreadWork";
 import { taskTypeSummaryValidator } from "../../lib/contracts/taskTypes";
+import { attributionValidator } from "../../lib/contracts/attribution";
 import { mcpTaskListSummaryValidator, structuredTaskListValidator } from "./lists/validators";
 import type { Status } from "@/lib/tasks/status";
 import type { Priority } from "@/lib/tasks/priority";
@@ -97,6 +98,7 @@ export const taskReturnValidator = v.object({
   rank: v.string(),
   createdBy: v.id("users"),
   createdByName: v.union(v.string(), v.null()),
+  createdAttribution: v.optional(attributionValidator),
   createdAt: v.number(),
   updatedAt: v.number(),
   taskType: taskTypeSummaryValidator,

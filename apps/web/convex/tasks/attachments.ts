@@ -12,6 +12,7 @@ import {
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
 import { isSafeFileName } from "../lib/shared/strings";
+import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { logTaskActivity } from "./lib/activity/logger";
 import { errors } from "./errors";
 import { taskAttachmentRowValidator } from "./lib/attachments/validators";
@@ -81,6 +82,7 @@ export const saveTaskAttachment = mutation({
     fileSize: v.number(),
     contentType: v.string(),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.id("taskAttachments"),
   handler: async (ctx, args) => {
@@ -102,6 +104,7 @@ export const saveTaskAttachment = mutation({
 
     // Only the uploader may attach the blob, and only once (OS-1901).
     await claimPendingUpload(ctx, user._id, args.storageId, args.fileSize);
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
 
     // Insert attachment
     const attachmentId = await insertTaskAttachment(
@@ -112,6 +115,7 @@ export const saveTaskAttachment = mutation({
         fileName: args.fileName,
         fileSize: args.fileSize,
         contentType: args.contentType,
+        attribution,
       },
       user._id
     );
@@ -125,10 +129,10 @@ export const saveTaskAttachment = mutation({
       { bumpUpdatedAt: false }
     );
 
-    // Log activity
     await logTaskActivity.attachmentAdded(ctx, {
       taskId: args.taskId,
       userId: user._id,
+      attribution,
       fileName: args.fileName,
     });
 
@@ -174,10 +178,12 @@ export const listTaskAttachmentsByTask = query({
 
     // Get URLs for all attachments
     return Promise.all(
-      attachments.map(async (attachment) => ({
-        ...attachment,
-        url: await ctx.storage.getUrl(attachment.storageId),
-      }))
+      // Attribution is recorded, not shown (docs/specs/agent-attribution.md).
+      attachments.map(async (row) => {
+        const { attribution: _attribution, ...attachment } = row;
+        void _attribution;
+        return { ...attachment, url: await ctx.storage.getUrl(attachment.storageId) };
+      })
     );
   },
 });
@@ -192,6 +198,7 @@ export const moveTaskAttachment = mutation({
     attachmentId: v.id("taskAttachments"),
     taskId: v.id("tasks"),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -230,14 +237,17 @@ export const moveTaskAttachment = mutation({
       field: "attachmentCount",
     });
 
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
     await logTaskActivity.attachmentRemoved(ctx, {
       taskId: task._id,
       userId: user._id,
+      attribution,
       fileName: attachment.fileName,
     });
     await logTaskActivity.attachmentAdded(ctx, {
       taskId: args.taskId,
       userId: user._id,
+      attribution,
       fileName: attachment.fileName,
     });
 
@@ -253,6 +263,7 @@ export const deleteTaskAttachment = mutation({
   args: {
     attachmentId: v.id("taskAttachments"),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -290,10 +301,10 @@ export const deleteTaskAttachment = mutation({
       { bumpUpdatedAt: false }
     );
 
-    // Log activity
     await logTaskActivity.attachmentRemoved(ctx, {
       taskId: attachment.taskId,
       userId: user._id,
+      attribution: await verifyThreadContext(args.attributionToken, user._id),
       fileName,
     });
 

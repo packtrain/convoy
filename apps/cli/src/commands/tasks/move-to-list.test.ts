@@ -98,6 +98,8 @@ describe("tasks move-to-list command", () => {
   });
 
   it("supports raw IDs, Backlog, and strict JSON output", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     query.mockResolvedValueOnce(accessibleProjects);
     const result = {
       taskIds: ["task_1"],
@@ -120,6 +122,7 @@ describe("tasks move-to-list command", () => {
     expect(mutation).toHaveBeenCalledWith(api.tasks.core.move.toList, {
       rootIds: ["task_1"],
       listId: "BACKLOG",
+      attributionToken: "signed.context",
     });
     const output = vi.mocked(console.log).mock.calls.at(-1)?.[0];
     expect(JSON.parse(String(output))).toEqual(result);

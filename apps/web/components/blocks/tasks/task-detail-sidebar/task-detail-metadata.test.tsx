@@ -420,6 +420,29 @@ describe("TaskDetailMetadata", () => {
     expect(tagsLabel.compareDocumentPosition(createdLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  // docs/specs/agent-attribution.md#display
+  test("a task an agent created shows the agent for the member in the Created row", () => {
+    render(
+      <TaskDetailMetadata
+        task={createTask({
+          createdByName: "Alice",
+          createdAttribution: {
+            kind: "thread",
+            projectId,
+            threadId: "thread_1" as Id<"cliThreads">,
+            messageId: "message_1" as Id<"cliMessages">,
+            cliType: "codex",
+            agent: { projectAgentId: "agent_1" as Id<"projectAgents">, name: "Reviewer", color: "#8b5cf6" },
+          },
+        })}
+        projectId={projectId}
+        onUpdate={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Reviewer for Alice")).toBeTruthy();
+  });
+
   test("renders metadata rows with List between Parent and Type", () => {
     const task = createTask({
       parentId: "task_parent",

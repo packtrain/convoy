@@ -30,6 +30,8 @@ import { resolveOptionalProjectTaskList } from "./lib/lists/resolution";
 import { logTaskActivity } from "./lib/activity/logger";
 import { emitEvent, emitEvents } from "../lib/events";
 import type { AppEvent } from "../lib/contracts/appEvents";
+import type { Attribution } from "../lib/contracts/attribution";
+import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { REF_QUERY_REGEX, MAX_REFS_PER_CALL } from "./lib/constants";
 import { DEFAULT_CLOSED_TASKS_LIMIT, MAX_CLOSED_TASKS_LIMIT } from "../lib/constants";
 import {
@@ -480,11 +482,13 @@ export const create = mutation({
     sectionId: v.optional(v.id("taskSections")),
     rank: v.optional(v.string()),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: createTaskResultValidator,
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_CREATE);
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
     const splitArgs = applyAutoSetOwner({
       splitArgs: { assigneeId: resolveMeAssignee(args.assigneeId, user._id), delegatedToAgentId: args.delegatedToAgentId },
       currentAssigneeId: undefined,
@@ -566,15 +570,13 @@ export const create = mutation({
       sectionId: args.sectionId,
       rank,
       createdBy: user._id,
+      createdAttribution: attribution,
     });
-    // Log activity
-    await logTaskActivity.created(ctx, {
-      taskId,
-      userId: user._id,
-    });
+    await logTaskActivity.created(ctx, { taskId, userId: user._id, attribution });
     await emitEvent(ctx, {
       type: "task.created",
       actorUserId: user._id,
+      attribution,
       projectId: args.projectId,
       subject: { kind: "task", id: taskId },
       payload: {},
@@ -673,21 +675,24 @@ async function logTaskUpdateChanges(
     updateArgs: TaskUpdateArgs;
     resolvedSplit: TaskAssigneeSplit | null;
     userId: Id<"users">;
+    attribution: Attribution | undefined;
   }
 ): Promise<void> {
-  const { task, updateArgs, resolvedSplit, userId } = args;
+  const { task, updateArgs, resolvedSplit, userId, attribution } = args;
   const events: AppEvent[] = [];
 
   if (updateArgs.status !== undefined && updateArgs.status !== task.status) {
     await logTaskActivity.statusChanged(ctx, {
       taskId: task._id,
       userId,
+      attribution,
       oldValue: task.status,
       newValue: updateArgs.status,
     });
     events.push({
       type: "task.status_changed",
       actorUserId: userId,
+      attribution,
       projectId: task.projectId,
       subject: { kind: "task", id: task._id },
       payload: { oldStatus: task.status, newStatus: updateArgs.status },
@@ -698,6 +703,7 @@ async function logTaskUpdateChanges(
     await logTaskActivity.priorityChanged(ctx, {
       taskId: task._id,
       userId,
+      attribution,
       oldValue: task.priority,
       newValue: updateArgs.priority,
     });
@@ -713,12 +719,14 @@ async function logTaskUpdateChanges(
       await logTaskActivity.assigneeChanged(ctx, {
         taskId: task._id,
         userId,
+        attribution,
         oldAssignee,
         newAssignee,
       });
       events.push({
         type: "task.assignee_changed",
         actorUserId: userId,
+        attribution,
         projectId: task.projectId,
         subject: { kind: "task", id: task._id },
         payload: { oldAssigneeId: oldSplit.assigneeId, newAssigneeId: resolvedSplit.assigneeId },
@@ -732,6 +740,7 @@ async function logTaskUpdateChanges(
       await logTaskActivity.delegationChanged(ctx, {
         taskId: task._id,
         userId,
+        attribution,
         oldAgent,
         newAgent,
       });
@@ -747,6 +756,7 @@ async function logTaskUpdateChanges(
       await logTaskActivity.dueDateChanged(ctx, {
         taskId: task._id,
         userId,
+        attribution,
         oldValue: oldDueDate,
         newValue: newDueDate ?? undefined,
       });
@@ -764,6 +774,7 @@ async function logTaskUpdateChanges(
       await logTaskActivity.labelChanged(ctx, {
         taskId: task._id,
         userId,
+        attribution,
         oldLabel: oldLabel ? { id: oldLabel._id, name: oldLabel.name, color: oldLabel.color } : undefined,
         newLabel: newLabel ? { id: newLabel._id, name: newLabel.name, color: newLabel.color } : undefined,
       });
@@ -773,7 +784,7 @@ async function logTaskUpdateChanges(
   if (updateArgs.tags !== undefined) {
     const { added, removed } = diffTags(task.tags, updateArgs.tags);
     if (added.length > 0 || removed.length > 0) {
-      await logTaskActivity.tagsChanged(ctx, { taskId: task._id, userId, added, removed });
+      await logTaskActivity.tagsChanged(ctx, { taskId: task._id, userId, attribution, added, removed });
     }
   }
 
@@ -783,7 +794,7 @@ async function logTaskUpdateChanges(
     const oldKey = resolveTaskTypeKey(task.taskTypeKey);
     const newKey = resolveTaskTypeKey(updateArgs.taskTypeKey);
     if (oldKey !== newKey) {
-      await logTaskActivity.typeChanged(ctx, { taskId: task._id, userId, oldKey, newKey });
+      await logTaskActivity.typeChanged(ctx, { taskId: task._id, userId, attribution, oldKey, newKey });
     }
   }
 
@@ -791,13 +802,14 @@ async function logTaskUpdateChanges(
     await logTaskActivity.nameEdited(ctx, {
       taskId: task._id,
       userId,
+      attribution,
       oldValue: task.name,
       newValue: updateArgs.name,
     });
   }
 
   if (updateArgs.description !== undefined && updateArgs.description !== task.description) {
-    await logTaskActivity.descriptionEdited(ctx, { taskId: task._id, userId });
+    await logTaskActivity.descriptionEdited(ctx, { taskId: task._id, userId, attribution });
   }
 
   await emitEvents(ctx, events);
@@ -819,6 +831,7 @@ export const update = mutation({
     sectionId: v.optional(v.union(v.id("taskSections"), v.null())),
     rank: v.optional(v.string()),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -856,6 +869,7 @@ export const update = mutation({
         updateArgs,
         resolvedSplit,
         userId: user._id,
+        attribution: await verifyThreadContext(args.attributionToken, user._id),
       });
     }
 
@@ -903,6 +917,7 @@ export const updateExternalLink = mutation({
     id: v.string(),
     link: v.optional(taskExternalLinkInputValidator),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.object({
     taskId: v.id("tasks"),
@@ -913,7 +928,8 @@ export const updateExternalLink = mutation({
     const task = await ensure(getActiveTaskById(ctx, args.taskId)).notNull(errors.TASK_NOT_FOUND);
     await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
 
-    const externalLinks = await applyAndLogExternalLinkOp(ctx, task, args, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const externalLinks = await applyAndLogExternalLinkOp(ctx, task, args, user._id, attribution);
     return { taskId: task._id, externalLinks };
   },
 });
@@ -950,6 +966,7 @@ export const remove = mutation({
     // If not provided, defaults to "delete_all" for tasks with children
     cascadeMode: v.optional(v.union(v.literal("delete_all"), v.literal("keep_children"))),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: deleteTasksResultValidator,
   handler: async (ctx, args) => {
@@ -997,14 +1014,12 @@ export const remove = mutation({
       deletedIds.add(args.id);
     }
 
-    // Log activity
-    await logTaskActivity.deleted(ctx, {
-      taskId: args.id,
-      userId: user._id,
-    });
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    await logTaskActivity.deleted(ctx, { taskId: args.id, userId: user._id, attribution });
     await emitEvent(ctx, {
       type: "task.deleted",
       actorUserId: user._id,
+      attribution,
       projectId: task.projectId,
       subject: { kind: "task", id: args.id },
       payload: {},

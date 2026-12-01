@@ -77,6 +77,8 @@ describe("tasks artifacts update command", () => {
   });
 
   it("updates an artifact and refetches it", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     updateTaskArtifactCommand.setOptionValue("name", "Updated Plan");
     updateTaskArtifactCommand.setOptionValue("contentFile", "/tmp/plan.md");
     updateTaskArtifactCommand.setOptionValue("clearContent", false);
@@ -95,6 +97,7 @@ describe("tasks artifacts update command", () => {
       name: "Updated Plan",
       content: "# File plan",
       runId: null,
+      attributionToken: "signed.context",
     });
     expect(query).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",

@@ -5,6 +5,8 @@ export default defineConfig({
     globals: true,
     environment: "node",
     setupFiles: ["src/__tests__/setup.ts"],
+    // `vi.stubEnv` never leaks into the next test.
+    unstubEnvs: true,
     include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
     coverage: {
       provider: "v8",

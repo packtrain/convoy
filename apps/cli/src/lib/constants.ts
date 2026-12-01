@@ -39,5 +39,11 @@ export const ENV_THREAD_ID = "CONVOY_THREAD_ID";
  * Must not end in TOKEN, KEY or SECRET: Codex can filter those out.
  */
 export const ENV_THREAD_CONTEXT = "CONVOY_THREAD_CONTEXT";
+
+/** The run's CLI thread context as mutation args; set only inside a thread run (docs/specs/agent-attribution.md). */
+export function threadAttributionArgs(): { attributionToken?: string } {
+  const attributionToken = process.env[ENV_THREAD_CONTEXT]?.trim();
+  return attributionToken ? { attributionToken } : {};
+}
 /** Set on each worker so a process sweep only reaches what that worker started (OS-2678). */
 export const ENV_WORKER_ID = "CONVOY_WORKER_ID";

@@ -185,8 +185,8 @@ and starts threads. Every Recurrence has one, with or without a thread.
   asks them to pick their own CLI profile and path first.
 - Open Occurrences and threads that already started are not touched.
 - The agent's comments, status changes, and PRs on an Occurrence are recorded
-  as the Acting user, like every agent thread today. A separate agent actor is
-  tracked in OS-1040.
+  as the Acting user. Those made with `convoy` commands also show the thread's
+  agent for the Acting user ([agent-attribution.md](agent-attribution.md)).
 
 ### Thread
 

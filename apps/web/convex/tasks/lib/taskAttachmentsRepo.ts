@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { Attribution } from "../../lib/contracts/attribution";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -33,6 +34,7 @@ export async function insertTaskAttachment(
     fileName: string;
     fileSize: number;
     contentType: string;
+    attribution?: Attribution;
   },
   uploadedBy: Id<"users">
 ): Promise<Id<"taskAttachments">> {

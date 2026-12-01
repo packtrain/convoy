@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values";
+import { attributionValidator } from "../../../lib/contracts/attribution";
 
 /**
  * A comment's range anchor (roots only): the selected snippet plus surrounding
@@ -24,6 +25,7 @@ export const artifactCommentListItemValidator = v.object({
   taskId: v.id("tasks"),
   parentId: v.optional(v.id("artifactComments")),
   authorId: v.id("users"),
+  attribution: v.optional(attributionValidator),
   content: v.string(),
   anchor: v.optional(artifactCommentAnchorValidator),
   status: v.optional(artifactCommentStatusValidator),

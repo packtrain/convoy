@@ -28,6 +28,7 @@ interface TaskRecord {
   parentId?: string | null;
   createdBy?: string;
   createdByName?: string | null;
+  createdAttribution?: Task["createdAttribution"];
   createdAt: number;
   isArchived: boolean;
   archivedAt?: number | null;
@@ -70,6 +71,7 @@ export function useMappedTasks<TTaskRecord extends TaskRecord>(
       parentId: task.parentId ? String(task.parentId) : null,
       createdBy: task.createdBy ? String(task.createdBy) : undefined,
       createdByName: task.createdByName ?? null,
+      createdAttribution: task.createdAttribution,
       createdAt: task.createdAt,
       isArchived: task.isArchived,
       archivedAt: task.archivedAt ?? undefined,

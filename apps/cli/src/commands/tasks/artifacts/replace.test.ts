@@ -84,6 +84,8 @@ describe("tasks artifacts replace command", () => {
   });
 
   it("replaces inline strings and refetches the artifact", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     replaceTaskArtifactCommand.setOptionValue("oldString", "old");
     replaceTaskArtifactCommand.setOptionValue("newString", "new");
     replaceTaskArtifactCommand.setOptionValue("replaceAll", true);
@@ -99,6 +101,7 @@ describe("tasks artifacts replace command", () => {
       oldString: "old",
       newString: "new",
       replaceAll: true,
+      attributionToken: "signed.context",
     });
     expect(query).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",

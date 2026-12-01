@@ -21,6 +21,7 @@ import { deletePendingScheduledMessagesForThread } from "../../lib/cliScheduledM
 import { settleGuideRun } from "../../../integrations/github/lib/integrationPullRequestGuidesRepo";
 import { mergeLastUsedCli, type CliMessageSelection } from "../../lib/lastUsedCli";
 import { CLI_RUNTIME_LABELS } from "../../lib/runtimes/registry";
+import type { Attribution } from "../../../lib/contracts/attribution";
 import {
   deriveContainerAggregateStatus,
   deriveContainerChecksOnly,
@@ -80,6 +81,12 @@ export function normalizeThreadId(ctx: Ctx, raw: string): Id<"cliThreads"> | nul
 export async function getThreadActorLabel(ctx: Ctx, thread: Doc<"cliThreads">): Promise<string> {
   const agent = thread.projectAgentId ? await getProjectAgentById(ctx, thread.projectAgentId) : null;
   return agent && !agent.isDeleted ? agent.name : CLI_RUNTIME_LABELS[thread.cliType];
+}
+
+/** The same label from a stored attribution snapshot: no reads (docs/specs/agent-attribution.md). */
+export function getAttributionActorLabel(attribution: Attribution): string {
+  if (attribution.kind === "mcpClient") return attribution.clientName ?? "MCP client";
+  return attribution.agent?.name ?? CLI_RUNTIME_LABELS[attribution.cliType];
 }
 
 type ThreadSortBy = "created" | "lastActivity";

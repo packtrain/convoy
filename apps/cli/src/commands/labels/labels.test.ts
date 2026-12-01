@@ -155,6 +155,8 @@ describe("labels commands", () => {
   });
 
   it("maps 'archive' to the backend archiveTasks resolution", async () => {
+    // Inside a thread run: it changes tasks, so it credits the agent (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     query.mockResolvedValueOnce(accessibleProjects).mockResolvedValueOnce(labels);
     mutation.mockResolvedValueOnce({ affectedTaskIds: ["task_1"] });
     deleteLabelCommand.setOptionValue("resolution", "archive");
@@ -164,6 +166,7 @@ describe("labels commands", () => {
     expect(mutation).toHaveBeenCalledWith(api.tasks.labels.remove, {
       labelId: "label_bug",
       resolution: "archiveTasks",
+      attributionToken: "signed.context",
     });
   });
 

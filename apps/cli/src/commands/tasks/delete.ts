@@ -10,6 +10,7 @@ import {
   resolveOutputMode,
   type OutputOptions,
 } from "../../lib/output.js";
+import { threadAttributionArgs } from "../../lib/constants.js";
 
 interface DeleteTaskOptions extends OutputOptions {
   cascade?: string;
@@ -43,6 +44,7 @@ export const deleteTaskCommand = addGlobalOptions(
       ...(options.cascade !== undefined && {
         cascadeMode: options.cascade,
       }),
+      ...threadAttributionArgs(),
     });
 
     printOutput(outputMode, result, (value) => {

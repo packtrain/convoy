@@ -637,6 +637,8 @@ export default defineSchema({
     artifactCount: v.optional(v.number()),
     rank: v.string(),
     createdBy: v.id("users"),
+    // Set when an agent created it for `createdBy` (docs/specs/agent-attribution.md).
+    createdAttribution: v.optional(attributionValidator),
     createdAt: v.number(),
     updatedAt: v.number(),
     isDeleted: v.boolean(),
@@ -688,6 +690,9 @@ export default defineSchema({
     runId: v.optional(v.string()),
     createdBy: v.id("users"),
     updatedBy: v.id("users"),
+    // Recorded, not shown (docs/specs/agent-attribution.md).
+    createdAttribution: v.optional(attributionValidator),
+    updatedAttribution: v.optional(attributionValidator),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -711,6 +716,8 @@ export default defineSchema({
     fileSize: v.number(), // bytes
     contentType: v.string(), // MIME type
     uploadedBy: v.id("users"),
+    // Recorded, not shown (docs/specs/agent-attribution.md).
+    attribution: v.optional(attributionValidator),
     uploadedAt: v.number(),
   })
     .index("by_task", ["taskId"])
@@ -731,6 +738,8 @@ export default defineSchema({
     userId: v.id("users"),
     type: notificationTypeValidator,
     actorUserId: v.optional(v.id("users")),
+    // Set when the actor's agent did it (docs/specs/agent-attribution.md#notifications).
+    attribution: v.optional(attributionValidator),
     organizationId: v.optional(v.id("organizations")),
     projectId: v.id("projects"),
     subject: eventSubjectValidator,
@@ -757,6 +766,8 @@ export default defineSchema({
   taskActivityLogs: defineTable({
     taskId: v.id("tasks"),
     userId: v.id("users"), // Who performed the action
+    // Set when an agent did it for `userId` (docs/specs/agent-attribution.md).
+    attribution: v.optional(attributionValidator),
     eventType: eventTypeValidator,
     changeDetails: v.optional(changeDetailsValidator),
     createdAt: v.number(),
@@ -804,6 +815,8 @@ export default defineSchema({
     taskId: v.id("tasks"), // denormalized for permission resolution
     parentId: v.optional(v.id("artifactComments")), // absent = root; present = reply to a root (flat)
     authorId: v.id("users"),
+    // Set when an agent wrote it for `authorId` (docs/specs/agent-attribution.md).
+    attribution: v.optional(attributionValidator),
     content: v.string(),
     // Comment anchor (roots only): the selected snippet plus surrounding
     // context, copied at creation. Offsets are search hints, not authoritative.

@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import { createTestContext } from "../../convex-testing";
 import type { Id } from "../_generated/dataModel";
@@ -530,4 +530,31 @@ describe("project viewer artifact comments", () => {
       })
     ).rejects.toThrow("Permission denied");
   });
+
+  // docs/specs/agent-attribution.md: the comment's author line shows the agent.
+  describe("attribution", () => {
+    beforeEach(() => {
+      vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    test("a root and a reply made with a thread context return the attribution; the member's own reply has none", async () => {
+      const { ctx, project, user, asUser, artifactId } = await setupArtifact();
+      const { token: attributionToken, attribution } = await ctx.threadContext(user._id, project._id);
+
+      const rootId = await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "Agent root", anchor, attributionToken });
+      await asUser.mutation(api.tasks.artifactComments.reply, { parentId: rootId, content: "Agent reply", attributionToken });
+      await asUser.mutation(api.tasks.artifactComments.reply, { parentId: rootId, content: "Member reply" });
+
+      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      expect(comments.map((comment) => [comment.content, comment.authorId, comment.canEdit, comment.attribution])).toEqual([
+        ["Agent root", user._id, true, attribution],
+        ["Agent reply", user._id, true, attribution],
+        ["Member reply", user._id, true, undefined],
+      ]);
+    });
+  });
+
 });

@@ -72,6 +72,8 @@ describe("tasks create command", () => {
   });
 
   it("passes parsed create args to tasks.create", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     createTaskCommand.setOptionValue("name", "CLI manual test");
     createTaskCommand.setOptionValue("org", "acme");
     createTaskCommand.setOptionValue("taskTypeKey", "bug");
@@ -94,6 +96,7 @@ describe("tasks create command", () => {
         status: "Triage",
         dueDate: Date.parse("2026-03-31"),
         tags: ["cli", "test"],
+        attributionToken: "signed.context",
       })
     );
     expect(typeof mutation.mock.calls[0]?.[1]?.clientId).toBe("string");

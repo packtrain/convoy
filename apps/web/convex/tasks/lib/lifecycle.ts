@@ -5,6 +5,7 @@ import { ProjectPermission } from "@/lib/authz/permissions";
 import { ConvexError } from "convex/values";
 import { logTaskActivity } from "./activity/logger";
 import { emitEvents } from "../../lib/events";
+import type { Attribution } from "../../lib/contracts/attribution";
 import { requireAuthorizedProject } from "../../lib/access/permissions";
 import { getDescendants, getRootTask } from "./tree";
 import {
@@ -22,7 +23,8 @@ import { findSystemTaskListByListKey } from "@/lib/task-lists/system-lists";
 export async function archiveTasksByIds(
   ctx: MutationCtx,
   userId: Id<"users">,
-  ids: Id<"tasks">[]
+  ids: Id<"tasks">[],
+  attribution?: Attribution
 ): Promise<{ archivedRootIds: Id<"tasks">[] }> {
   const tasks = await Promise.all(ids.map((id) => getTaskById(ctx, id)));
   const validTaskMap = new Map<string, Doc<"tasks">>();
@@ -61,6 +63,7 @@ export async function archiveTasksByIds(
       detachParent: false,
       archivedIds,
       archivedRootIds,
+      attribution,
     });
   }
 
@@ -78,6 +81,7 @@ export async function archiveTasksByIds(
       detachParent: true,
       archivedIds,
       archivedRootIds,
+      attribution,
     });
   }
 
@@ -87,6 +91,7 @@ export async function archiveTasksByIds(
     archivedRootIds.map((taskId) => ({
       type: "task.archived" as const,
       actorUserId: userId,
+      attribution,
       projectId,
       subject: { kind: "task" as const, id: taskId },
       payload: {},
@@ -105,9 +110,10 @@ async function archiveTaskSubtree(
     detachParent: boolean;
     archivedIds: Set<string>;
     archivedRootIds: Id<"tasks">[];
+    attribution?: Attribution;
   }
 ): Promise<void> {
-  const { archivedAt, detachParent, archivedIds, archivedRootIds } = options;
+  const { archivedAt, detachParent, archivedIds, archivedRootIds, attribution } = options;
   if (archivedIds.has(task._id)) return;
 
   await patchTask(ctx, task._id, {
@@ -133,6 +139,7 @@ async function archiveTaskSubtree(
   await logTaskActivity.archived(ctx, {
     taskId: task._id,
     userId,
+    attribution,
   });
 }
 

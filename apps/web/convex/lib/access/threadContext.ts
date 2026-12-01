@@ -1,4 +1,5 @@
 import { validate } from "convex-helpers/validators";
+import { v } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import { env } from "../../_generated/server";
 import {
@@ -12,6 +13,9 @@ import {
  * The signed CLI thread context (docs/specs/agent-attribution.md#the-signed-cli-thread-context):
  * `<base64url JSON>.<base64url HMAC-SHA256>`. Signed, not encrypted; no lifetime.
  */
+
+/** Spread into a mutation's args: the CLI thread context a `convoy` command passes (docs/specs/agent-attribution.md#how-a-write-carries-it). */
+export const attributionTokenArgs = { attributionToken: v.optional(v.string()) };
 
 function secret(): string | undefined {
   return env.THREAD_CONTEXT_SECRET?.trim() || undefined;

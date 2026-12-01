@@ -18,6 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { AuthorAvatar, AuthorName } from "@/components/blocks/attribution";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -78,6 +79,7 @@ function CommentBody({
   onUpdate: ThreadCallbacks["onUpdate"];
   onDelete: ThreadCallbacks["onDelete"];
 }) {
+  const author = { attribution: comment.attribution, memberName: comment.authorName, memberAvatarUrl: comment.authorAvatarUrl };
   const [isEditing, setIsEditing] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -98,8 +100,8 @@ function CommentBody({
   return (
     <div className="group/comment">
       <div className="flex items-center gap-2">
-        <CommentAvatar name={comment.authorName} url={comment.authorAvatarUrl} />
-        <span className="truncate text-sm font-medium text-foreground">{comment.authorName}</span>
+        <AuthorAvatar author={author} compact />
+        <AuthorName author={author} className="truncate text-sm font-medium text-foreground" />
         <span className="shrink-0 text-xs text-muted-foreground" title={formatAbsoluteTime(comment.createdAt)}>
           {formatDistanceToNow(new Date(comment.createdAt), { addSuffix: true })}
         </span>

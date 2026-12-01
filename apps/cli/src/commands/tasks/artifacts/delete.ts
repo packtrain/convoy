@@ -10,6 +10,7 @@ import {
   resolveOutputMode,
   type OutputOptions,
 } from "../../../lib/output.js";
+import { threadAttributionArgs } from "../../../lib/constants.js";
 
 type DeleteTaskArtifactOptions = OutputOptions;
 
@@ -25,6 +26,7 @@ export const deleteTaskArtifactCommand = addGlobalOptions(
     const parsedArtifactId = parseId(artifactId, "artifactId");
     await client.mutation(api.tasks.artifacts.deleteTaskArtifact, {
       artifactId: parsedArtifactId,
+      ...threadAttributionArgs(),
     });
 
     const payload = {

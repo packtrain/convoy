@@ -82,7 +82,7 @@ export async function insertTaskComment(
   return ctx.db.insert("taskComments", {
     taskId: props.taskId,
     authorId,
-    ...(props.attribution ? { attribution: props.attribution } : {}),
+    attribution: props.attribution,
     content: props.content,
     createdAt: now,
     updatedAt: now,

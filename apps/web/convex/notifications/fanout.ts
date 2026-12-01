@@ -5,7 +5,8 @@ import type { NotificationSnapshot, NotificationType } from "../lib/contracts/no
 import { getTaskById } from "../tasks/lib/tasksRepo";
 import { getProjectById } from "../projects/lib/projectsRepo";
 import { getUserById } from "../users/lib/usersRepo";
-import { getThreadActorLabel, getThreadById } from "../cli/threads/lib/cliThreadsRepo";
+import { getAttributionActorLabel, getThreadActorLabel, getThreadById } from "../cli/threads/lib/cliThreadsRepo";
+import type { Attribution } from "../lib/contracts/attribution";
 import { expandCliNormalizedEvent } from "../cli/lib/chunks/normalizedEvents";
 import { isForeignNarrativeSource } from "../lib/contracts/validators";
 import { listLatestStoredChunksByMessage } from "../cli/lib/cliMessageChunksRepo";
@@ -72,6 +73,7 @@ async function insertForRecipients(
       userId,
       type: args.type,
       actorUserId: event.actorUserId,
+      attribution: event.attribution,
       organizationId: args.organizationId,
       projectId: args.projectId,
       subject: event.subject,
@@ -79,6 +81,11 @@ async function insertForRecipients(
       snapshot: args.snapshot,
     });
   }
+}
+
+/** "Reviewer for Alice" when the member's agent acted (docs/specs/agent-attribution.md#notifications). */
+function actorLabel(memberName: string, attribution: Attribution | undefined): string {
+  return attribution ? `${getAttributionActorLabel(attribution)} for ${memberName}` : memberName;
 }
 
 /**
@@ -119,7 +126,7 @@ async function fanOutTaskEvent(ctx: MutationCtx, event: TaskEvent): Promise<void
       taskRef: `${project.alias}-${task.refNumber}`,
       taskTitle: task.name,
       ...(task.taskTypeKey !== undefined ? { taskTypeKey: task.taskTypeKey } : {}),
-      ...(actor ? { actorName: actor.name } : {}),
+      ...(actor ? { actorName: actorLabel(actor.name, event.attribution) } : {}),
       ...(event.type === "task.status_changed" ? { newStatus: event.payload.newStatus } : {}),
     },
   });

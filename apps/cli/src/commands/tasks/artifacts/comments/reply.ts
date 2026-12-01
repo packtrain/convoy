@@ -10,6 +10,7 @@ import {
   resolveOutputMode,
   type OutputOptions,
 } from "../../../../lib/output.js";
+import { threadAttributionArgs } from "../../../../lib/constants.js";
 
 interface ReplyArtifactCommentOptions extends OutputOptions {
   message: string;
@@ -29,6 +30,7 @@ export const replyArtifactCommentCommand = addGlobalOptions(
     const replyId = await client.mutation(api.tasks.artifactComments.reply, {
       parentId: parseId(commentId, "commentId"),
       content: options.message,
+      ...threadAttributionArgs(),
     });
 
     printOutput(outputMode, { commentId: replyId }, (value) => {

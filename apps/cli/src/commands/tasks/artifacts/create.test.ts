@@ -88,6 +88,8 @@ describe("tasks artifacts create command", () => {
   });
 
   it("creates an artifact with inline content and refetches it", async () => {
+    // Inside a thread run (docs/specs/agent-attribution.md).
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     createTaskArtifactCommand.setOptionValue("name", "Plan");
     createTaskArtifactCommand.setOptionValue("content", "# Plan");
     createTaskArtifactCommand.setOptionValue("runId", "run_1");
@@ -103,6 +105,7 @@ describe("tasks artifacts create command", () => {
       name: "Plan",
       content: "# Plan",
       runId: "run_1",
+      attributionToken: "signed.context",
     });
     expect(query).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",

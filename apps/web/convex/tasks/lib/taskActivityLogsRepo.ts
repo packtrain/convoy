@@ -3,6 +3,7 @@ import type { PaginationOptions, PaginationResult } from "convex/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { eventTypeValidator, changeDetailsValidator } from "./activity/validators";
+import type { Attribution } from "../../lib/contracts/attribution";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -90,6 +91,7 @@ export async function insertTaskActivityLog(
   props: {
     taskId: Id<"tasks">;
     userId: Id<"users">;
+    attribution?: Attribution;
     eventType: EventType;
     changeDetails?: ChangeDetails;
   }
@@ -97,6 +99,7 @@ export async function insertTaskActivityLog(
   return ctx.db.insert("taskActivityLogs", {
     taskId: props.taskId,
     userId: props.userId,
+    attribution: props.attribution,
     eventType: props.eventType,
     changeDetails: props.changeDetails,
     createdAt: Date.now(),

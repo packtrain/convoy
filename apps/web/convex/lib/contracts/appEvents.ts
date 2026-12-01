@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values";
+import { attributionValidator } from "./attribution";
 import { statusValidator } from "./validators";
 
 const taskSubjectValidator = v.object({ kind: v.literal("task"), id: v.id("tasks") });
@@ -10,6 +11,8 @@ export const eventSubjectValidator = v.union(taskSubjectValidator, threadSubject
 const common = {
   // Optional so future system-originated events (automations, schedulers) fit.
   actorUserId: v.optional(v.id("users")),
+  // Set when the actor's agent did it (docs/specs/agent-attribution.md).
+  attribution: v.optional(attributionValidator),
   projectId: v.optional(v.id("projects")),
 };
 // Per-kind bases so an impossible pairing (a thread event with a task

@@ -266,7 +266,11 @@ Agents read, write, reply to, and resolve artifact comments through MCP tools
 
 - The backend functions (`listByArtifact`, `create`, `reply`, `setStatus`)
   accept an optional `apiKey`; agent-created comments are authored as the API
-  key's owner. `update`/`remove` remain web-only.
+  key's owner. `create` and `reply` also take `attributionToken`: a comment
+  made with a `convoy` command from a thread stores `attribution`, and its
+  author line shows the agent for the owner
+  ([agent-attribution.md](agent-attribution.md)). `update`/`remove` remain
+  web-only.
 - Agents provide a bare `anchorText` (+ optional 1-based `occurrence`); the
   server derives prefix/suffix context and offset hints from the artifact's
   markdown source. Web anchors are captured from rendered text instead — for
@@ -277,8 +281,8 @@ Agents read, write, reply to, and resolve artifact comments through MCP tools
 
 ## Non-Goals (v1)
 
-- AI answering a comment (v2). Leave a seam: `setStatus`/reply plumbing and an
-  author/attribution field able to represent an agent later.
+- AI answering a comment (v2). The seam is there: `setStatus`/reply plumbing
+  and `artifactComments.attribution`.
 - HTML Artifact comments.
 - Nested replies (replies-to-replies).
 - Comment-level (non-artifact) or cross-artifact comments.

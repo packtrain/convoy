@@ -54,8 +54,16 @@ export const replaceInTaskArtifactResultValidator = v.union(
   })
 );
 
+/** The artifact as reads return it: attribution is recorded, not shown (docs/specs/agent-attribution.md). */
+export function toTaskArtifact(artifact: Doc<"taskArtifacts">) {
+  const { createdAttribution: _created, updatedAttribution: _updated, ...shown } = artifact;
+  void _created;
+  void _updated;
+  return shown;
+}
+
 export function toTaskArtifactSummary(artifact: Doc<"taskArtifacts">) {
-  const { content: _content, ...summary } = artifact;
+  const { content: _content, ...summary } = toTaskArtifact(artifact);
   void _content;
   return summary;
 }
