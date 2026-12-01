@@ -155,18 +155,19 @@ function OfflineProfileRows({ profiles, compactLayout }: { profiles: CliProfile[
     <>
       {profiles.map((profile) => {
         const command = profile.profileKey ? `${INTERACTIVE_CONNECT_COMMAND} --profile ${profile.profileKey}` : INTERACTIVE_CONNECT_COMMAND;
+        const name = profile.environment?.name ?? profile.name;
         return (
-          <div key={profile._id} role="group" aria-label={profile.name} className={rowClassName(compactLayout)}>
+          <div key={profile._id} role="group" aria-label={name} className={rowClassName(compactLayout)}>
             <AgentAvatar agent={{ userName: user?.name ?? "", userAvatarUrl: user?.avatarUrl, isOnline: false }} />
             <div className="flex min-w-0 flex-1 flex-col">
               <div className="flex min-w-0 items-center gap-1.5">
-                <span className={ROW_TITLE_CLASS}>{profile.name}</span>
+                <span className={ROW_TITLE_CLASS}>{name}</span>
                 {profile.profileKey && (
                   <span className="shrink-0 rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">{profile.profileKey}</span>
                 )}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button type="button" aria-label={`Actions for ${profile.name}`} className={ROW_ICON_BUTTON_CLASS}>
+                    <button type="button" aria-label={`Actions for ${name}`} className={ROW_ICON_BUTTON_CLASS}>
                       <MoreHorizontal className="size-3.5" />
                     </button>
                   </DropdownMenuTrigger>

@@ -184,7 +184,11 @@ describe("ThreadConnectedClisSection", () => {
   test("lists offline profiles below the online CLIs", () => {
     useQueryMock.mockImplementation(sessionsOr([session({ profileId: "profile_online", name: "Online Agent" })]));
     useCliProfilesMock.mockReturnValue({
-      profiles: [profile({ _id: "profile_online", name: "Online profile", isOnline: true }), profile({ _id: "p_sandbox", name: "Sandbox" })],
+      profiles: [
+        profile({ _id: "profile_online", name: "Online profile", isOnline: true }),
+        profile({ _id: "p_sandbox", name: "Sandbox" }),
+        profile({ _id: "p_env", name: "62be01fa6dc2", profileKey: "mfp", environment: { name: "iso-test" } }),
+      ],
     });
 
     renderSection();
@@ -193,6 +197,8 @@ describe("ThreadConnectedClisSection", () => {
     const offline = screen.getByRole("group", { name: "Sandbox" });
     expect(online.compareDocumentPosition(offline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Online profile" })).toBeNull();
+    // A profile on an environment reads as the environment, as in the working-directory dropdown (OS-2675).
+    expect(screen.getByRole("group", { name: "iso-test" }).textContent).not.toContain("62be01fa6dc2");
   });
 
   test("offline row keeps the online row's layout: actions on the title line, time under them", () => {

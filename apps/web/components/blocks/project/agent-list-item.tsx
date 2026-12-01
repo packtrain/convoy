@@ -123,8 +123,9 @@ export function AgentListItem({ agent, onClick, profileDetails, hideAvatar = fal
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
+            {/* An environment's profile reads as the environment, as in the working-directory dropdown. */}
             <span className="truncate text-sm font-medium leading-tight">
-              {agent.name}
+              {profileDetails?.environmentName ?? agent.name}
             </span>
             {agent.profileKey && (
               <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-mono text-muted-foreground">

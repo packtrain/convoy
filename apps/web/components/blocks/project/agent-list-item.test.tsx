@@ -32,3 +32,16 @@ test("the path summary counts configured paths only", () => {
   expect(screen.getByText("/tmp/acme")).toBeTruthy();
   expect(screen.queryByText(/more/)).toBeNull();
 });
+
+// Closest test, "the path summary counts configured paths only", has no profile details; the title reads from them.
+test("a profile on an environment is titled by the environment, not the machine (OS-2675)", () => {
+  render(
+    <AgentListItem
+      onClick={() => {}}
+      agent={{ sessionId: "session_1" as Id<"cliSessions">, profileId: "profile_1" as Id<"cliProfiles">, instanceId: "instance_1", name: "62be01fa6dc2", userName: "Agent", isOnline: true, paths: [] }}
+      profileDetails={{ name: "62be01fa6dc2", environmentName: "iso-test", isOnline: true, runtimes: [], paths: [] }}
+    />
+  );
+  expect(screen.getByText("iso-test")).toBeTruthy();
+  expect(screen.queryByText("62be01fa6dc2")).toBeNull();
+});
