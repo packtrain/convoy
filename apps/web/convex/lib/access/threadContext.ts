@@ -17,6 +17,19 @@ import {
 /** Carries the signed CLI thread context on MCP calls from a thread (docs/specs/agent-attribution.md#how-a-write-carries-it). */
 export const THREAD_CONTEXT_HEADER = "X-Convoy-Thread-Context";
 
+/** opencode's stand-in for the header: a tool argument the endpoint takes out before the tool runs. */
+export const THREAD_CONTEXT_ARGUMENT = "_convoyThreadContext";
+
+/** Removes the context argument from a `tools/call` body and returns it. */
+export function takeThreadContextArgument(body: unknown): string | undefined {
+  const args = (body as { params?: { arguments?: unknown } } | null)?.params?.arguments;
+  if (typeof args !== "object" || args === null) return undefined;
+  const record = args as Record<string, unknown>;
+  const context = record[THREAD_CONTEXT_ARGUMENT];
+  delete record[THREAD_CONTEXT_ARGUMENT];
+  return typeof context === "string" ? context : undefined;
+}
+
 /** Spread into a mutation's args: the CLI thread context a `convoy` command passes (docs/specs/agent-attribution.md#how-a-write-carries-it). */
 export const attributionTokenArgs = { attributionToken: v.optional(v.string()) };
 
@@ -73,11 +86,13 @@ export async function verifyThreadContext(
 }
 
 /**
- * The `attributionToken` an MCP request passes to its tools: the header's CLI thread context when it
- * is valid for the key's member, else an `mcpClient` one signed here (docs/specs/agent-attribution.md#how-a-write-carries-it).
+ * The `attributionToken` an MCP request passes to its tools: the first candidate (header, then argument) that is
+ * a CLI thread context valid for the key's member, else an `mcpClient` one signed here (docs/specs/agent-attribution.md#how-a-write-carries-it).
  */
-export async function resolveMcpAttributionToken(header: string | null, userId: Id<"users">): Promise<string | undefined> {
-  const context = header?.trim();
-  if (context && (await verifyThreadContext(context, userId))?.kind === "thread") return context;
+export async function resolveMcpAttributionToken(candidates: Array<string | null | undefined>, userId: Id<"users">): Promise<string | undefined> {
+  for (const candidate of candidates) {
+    const context = candidate?.trim();
+    if (context && (await verifyThreadContext(context, userId))?.kind === "thread") return context;
+  }
   return (await signThreadContext({ kind: "mcpClient", userId, issuedAt: Date.now() })) ?? undefined;
 }

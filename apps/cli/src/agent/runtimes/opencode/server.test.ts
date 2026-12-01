@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import type { ChildProcess } from "node:child_process";
 import {
+  ATTRIBUTION_PLUGIN,
   createOpencodeServerManager,
   managedKeyRefusal,
   parseServerListeningUrl,
@@ -206,16 +207,34 @@ describe("createOpencodeServerManager", () => {
     }
   });
 
-  it("leaves a native server's own auth and config alone", async () => {
+  it("leaves a native server's own auth and config alone, adding only the Convoy plugin", async () => {
     process.env.OPENCODE_CONFIG = "/home/convoy/custom.json";
     try {
       const { env, manager } = await start();
       expect(env.OPENCODE_CONFIG).toBe("/home/convoy/custom.json");
       expect(env.OPENCODE_AUTH_CONTENT).toBeUndefined();
-      expect(env.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+      expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT!)).toEqual({ plugin: [ATTRIBUTION_PLUGIN] });
       await manager.shutdown();
     } finally {
       delete process.env.OPENCODE_CONFIG;
+    }
+  });
+
+  // docs/specs/agent-attribution.md: the plugin adds to the user's config and plugins.
+  it("appends the plugin to a native server's own inline config, and leaves one it cannot parse", async () => {
+    for (const [inline, expected] of [
+      ['{"model":"openai/gpt-5","plugin":["my-plugin"]}', { model: "openai/gpt-5", plugin: ["my-plugin", ATTRIBUTION_PLUGIN] }],
+      ["{ // jsonc\n }", undefined],
+    ] as const) {
+      process.env.OPENCODE_CONFIG_CONTENT = inline;
+      try {
+        const { env, manager } = await start();
+        if (expected) expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT!)).toEqual(expected);
+        else expect(env.OPENCODE_CONFIG_CONTENT).toBe(inline);
+        await manager.shutdown();
+      } finally {
+        delete process.env.OPENCODE_CONFIG_CONTENT;
+      }
     }
   });
 
@@ -237,6 +256,7 @@ describe("createOpencodeServerManager", () => {
           openai: { options: { apiKey: "sk-openai-sentinel", baseURL: "https://api.openai.com/v1" } },
           anthropic: { options: { apiKey: "sk-ant-sentinel", baseURL: "https://api.anthropic.com/v1" } },
         },
+        plugin: [ATTRIBUTION_PLUGIN],
       });
       expect(spawnImpl.mock.calls[0][1].join(" ")).not.toContain("sentinel");
       await manager.shutdown();
@@ -262,6 +282,7 @@ describe("createOpencodeServerManager", () => {
           openai: { options: { apiKey: "sk-openai-sentinel", baseURL: "https://api.openai.com/v1" } },
           "amazon-bedrock": { options: { apiKey: "bedrock-sentinel", region: "eu-west-1", endpoint: url, baseURL: url } },
         },
+        plugin: [ATTRIBUTION_PLUGIN],
       });
       await manager.shutdown();
     } finally {
@@ -284,7 +305,7 @@ describe("createOpencodeServerManager", () => {
   it("enables no provider on a disabled server", async () => {
     const { env, manager } = await start({ mode: "disabled" });
     expect(env.OPENCODE_AUTH_CONTENT).toBe("{}");
-    expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT!)).toEqual({ enabled_providers: [], provider: {} });
+    expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT!)).toEqual({ enabled_providers: [], provider: {}, plugin: [ATTRIBUTION_PLUGIN] });
     await manager.shutdown();
   });
 

@@ -78,6 +78,7 @@ type FakeClientCalls = {
     variant?: string;
   }>;
   listCommands: number;
+  setSessionMetadata: Array<{ sessionID: string; metadata: Record<string, unknown> }>;
   compactSession: Array<{ sessionID: string; model: unknown }>;
   getSessionModel: string[];
   getDefaultModel: number;
@@ -92,6 +93,7 @@ type FakeClientOptions = {
   commands?: string[];
   commandAsyncError?: Error;
   compactSessionError?: Error;
+  setSessionMetadataError?: Error;
   /** Session model returned by session.get; null = the session has none. */
   sessionModel?: OpencodeModelRef | null;
   /** Provider default used when neither the run nor the session has a model. */
@@ -111,6 +113,7 @@ function createFakeClient(events: FakeEvent[], options?: FakeClientOptions): {
     promptAsync: [],
     commandAsync: [],
     listCommands: 0,
+    setSessionMetadata: [],
     compactSession: [],
     getSessionModel: [],
     getDefaultModel: 0,
@@ -158,6 +161,10 @@ function createFakeClient(events: FakeEvent[], options?: FakeClientOptions): {
       if (options?.commandAsyncError) {
         throw options.commandAsyncError;
       }
+    },
+    async setSessionMetadata(sessionID, metadata) {
+      calls.setSessionMetadata.push({ sessionID, metadata });
+      if (options?.setSessionMetadataError) throw options.setSessionMetadataError;
     },
     async listCommands() {
       calls.listCommands += 1;
@@ -618,6 +625,22 @@ describe("createOpencodeRunner", () => {
     ]);
     expect(streamedChunkTypes(chunks)).toEqual(["message.part.updated"]);
     expect(result).toEqual({ continuationId: "ses_1" });
+    // No context this run: the empty value clears a previous run's (docs/specs/agent-attribution.md).
+    expect(calls.setSessionMetadata).toEqual([{ sessionID: "ses_1", metadata: { convoyThreadContext: "" } }]);
+  });
+
+  // A resumed session keeps the last run's context, so the log can't promise the member.
+  it("still runs when the session metadata cannot be written, and says who may be credited", async () => {
+    const { runner } = createRunnerWithFakeClient([busyEvent(), textPart("prt_1", "hi", { end: true }), idleEvent()], {
+      setSessionMetadataError: new Error("400"),
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const { result } = await collectChunks(runner.execute("/tmp/wd", "p", { ...baseOptions, continuationId: "ses_1", threadContext: "ctx" }));
+
+    expect(result).toEqual({ continuationId: "ses_1" });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("may be credited to the previous run, to you, or to the MCP client: 400"));
+    log.mockRestore();
   });
 
   it("reuses the continuation session without creating a new one", async () => {
@@ -638,11 +661,13 @@ describe("createOpencodeRunner", () => {
       runner.execute("/tmp/wd", "again", {
         ...baseOptions,
         continuationId: "ses_resume",
+        threadContext: "ctx-run-2",
       }),
     );
 
     expect(fake.calls.createSession).toHaveLength(0);
     expect(fake.calls.promptAsync[0].sessionID).toBe("ses_resume");
+    expect(fake.calls.setSessionMetadata).toEqual([{ sessionID: "ses_resume", metadata: { convoyThreadContext: "ctx-run-2" } }]);
     expect(result).toEqual({ continuationId: "ses_resume" });
   });
 

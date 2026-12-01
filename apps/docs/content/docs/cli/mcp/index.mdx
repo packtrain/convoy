@@ -16,7 +16,9 @@ MCP endpoint and authenticate through OAuth or a user API key.
 Inside a Convoy thread, the Convoy CLI connects Claude Code and Codex to the
 MCP server itself, so what the agent writes shows the agent as its author.
 For thread runs, that connection replaces a `convoy` entry in your project's
-MCP config. A write from any other MCP client shows "MCP client for" you.
+MCP config. opencode threads use the `convoy` server that `convoy init`
+added, and a Convoy plugin credits their writes to the thread. A write from
+any other MCP client shows "MCP client for" you.
 
 ## Connect with OAuth (Claude Code)
 

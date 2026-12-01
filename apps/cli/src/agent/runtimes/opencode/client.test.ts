@@ -40,4 +40,34 @@ describe("connectOpencode", () => {
     expect(seen.length).toBeGreaterThanOrEqual(2);
     for (const headers of seen) expect(headers.authorization).toBe(expected);
   });
+
+  // docs/specs/agent-attribution.md: other writers' keys survive, and a build that drops metadata is an error.
+  // New test: the password test's server answers one canned body and keeps no session.
+  it("merges the session metadata and fails when the server drops it", async () => {
+    for (const keepsMetadata of [true, false]) {
+      let stored: Record<string, unknown> = { other: 1 };
+      server = createServer((req, res) => {
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+          if (req.method === "PATCH" && keepsMetadata) stored = JSON.parse(body).metadata;
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ id: "ses_1", metadata: stored }));
+        });
+      });
+      await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+      const client = connectOpencode({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, directory: "/work", password: "pw" });
+
+      const write = client.setSessionMetadata("ses_1", { convoyThreadContext: "ctx" });
+
+      if (keepsMetadata) {
+        await write;
+        expect(stored).toEqual({ other: 1, convoyThreadContext: "ctx" });
+      } else {
+        await expect(write).rejects.toThrow("did not keep the session metadata");
+      }
+      await new Promise<void>((resolve) => server!.close(() => resolve()));
+      server = undefined;
+    }
+  });
 });

@@ -130,8 +130,12 @@ A tool's write records who made it besides the member
 
 - A call from a thread carries the signed CLI thread context in the header
   `X-Convoy-Thread-Context`. The Convoy CLI supplies the server with that
-  header to Claude Code and Codex app-server runs.
-- The endpoint checks the header on each `tools/call`. When it is missing,
+  header to Claude Code and Codex app-server runs. opencode can't send a
+  per-run header, so its Convoy plugin puts the context in the tool argument
+  `_convoyThreadContext`. The endpoint takes that argument out of every
+  `tools/call` before the tool runs, and uses it when the header holds no
+  valid context.
+- The endpoint checks the context on each `tools/call`. When it is missing,
   empty, an unexpanded placeholder, or not valid for the key's member, the
   endpoint signs an `mcpClient` attribution itself, shown as "MCP client". The
   API key's name is never used for it.
