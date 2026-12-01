@@ -43,11 +43,12 @@ export function BoardSwimlanes<TGroup extends BoardSwimlaneGroup>({
       )}
     >
       <div className="flex min-h-full min-w-max flex-col" style={trackStyle}>
-        <div className="sticky top-0 z-20 flex px-[3.75vw] md:px-0">
+        {/* The row carries the bottom line so it spans past the last column, like the row headers. */}
+        <div className="sticky top-0 z-20 flex border-b border-border px-[3.75vw] md:px-0">
           {columns.map((column) => (
             <div
               key={column.id}
-              className={cn(BOARD_HEADER_CLASS, "w-[92.5vw] flex-none snap-center gap-2 border-r md:w-80 md:snap-align-none", FIRST_LANE_CLASS)}
+              className={cn(BOARD_HEADER_CLASS, "w-[92.5vw] flex-none border-b-0 snap-center gap-2 border-r md:w-80 md:snap-align-none", FIRST_LANE_CLASS)}
             >
               {column.metadata ? (
                 <span className="flex shrink-0 items-center gap-2">{column.metadata}</span>
