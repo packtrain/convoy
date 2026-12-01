@@ -124,7 +124,7 @@ describe("CommentItem", () => {
     }
   });
 
-  test("a thread with no Project agent shows its runtime; a member's own comment shows the member", () => {
+  test("a thread with no Project agent shows its model, else its runtime; a member's own comment shows the member", () => {
     const { rerender } = render(
       <CommentItem
         comment={{
@@ -136,6 +136,19 @@ describe("CommentItem", () => {
       />
     );
     expect(screen.getByText("Codex for Test User")).toBeTruthy();
+
+    rerender(
+      <CommentItem
+        comment={{
+          ...baseComment,
+          attribution: { kind: "thread", projectId: "proj_1" as Id<"projects">, threadId: "thread_1" as Id<"cliThreads">, messageId: "message_1" as Id<"cliMessages">, cliType: "codex", model: "gpt-5.5" },
+        }}
+        onUpdate={vi.fn().mockResolvedValue(undefined)}
+        onDelete={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    expect(screen.getByText("GPT-5.5 for Test User")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "GPT-5.5" })).toBeTruthy();
 
     rerender(
       <CommentItem comment={baseComment} onUpdate={vi.fn().mockResolvedValue(undefined)} onDelete={vi.fn().mockResolvedValue(undefined)} />

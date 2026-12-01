@@ -6,6 +6,7 @@ import type { McpTaskArtifactSummary, McpTaskFileSummary } from "./artifacts/for
 import type { McpTaskCommentSummary } from "./comments/formatters";
 import type { McpSubtaskSummary } from "./formatters";
 import type { TaskRecordWithId } from "./resolution";
+import { getAuthorLabel } from "../../../cli/threads/lib/cliThreadsRepo";
 
 //TODO: move to config file
 const MCP_COMMENTS_PAGE_SIZE = 50;
@@ -92,7 +93,8 @@ export async function getTaskResources(ctx: ActionCtx, apiKey: string, taskId: I
     comments: commentPageData.rows.map((comment) => ({
       _id: comment._id,
       authorId: comment.authorId,
-      authorName: comment.authorName,
+      // "Codex for Sam" for an agent's comment (docs/specs/agent-attribution.md#display).
+      authorName: getAuthorLabel(comment.authorName, comment.attribution),
       content: comment.content,
       createdAt: comment.createdAt,
       updatedAt: comment.updatedAt,

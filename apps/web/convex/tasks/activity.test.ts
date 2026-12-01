@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { expect, test, describe, vi, beforeEach, afterEach } from "vitest";
 import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { createTestContext, gen } from "../../convex-testing";
 import { ACTIVITY_COALESCE_WINDOW_MS } from "./lib/activity/coalesce";
 
@@ -499,6 +500,34 @@ describe("taskActivityLogs", () => {
         "tags_changed", "type_changed",
       ]);
       expect(logs.every((log) => log.userId === user._id)).toBe(true);
+      expect(logs.map((log) => log.attribution)).toEqual(logs.map(() => attribution));
+    });
+
+    test("the same writes through MCP tools with the context header credit the run on every entry", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const { token, attribution } = await ctx.threadContext(user._id, project._id);
+      const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      const parent = await ctx.task(project._id, user._id);
+      const labelId = await asUser.mutation(api.tasks.labels.create, { projectId: project._id, name: "Q1" });
+      const call = (name: string, args: Record<string, unknown>) => ctx.mcpCall(key, name, { projectId: project._id, ...args }, token);
+
+      const { taskId } = (await call("create_task", { name: "From MCP", label: "Q1" })) as { taskId: Id<"tasks"> };
+      await call("update_task", { taskId, status: "In Progress" });
+      await call("update_task_link", { taskId, op: "upsert", id: "commit-abc1234", link: { kind: "commit", sha: "abc1234" } });
+      await call("move_task", { taskId, parentId: parent._id });
+      await call("move_tasks_to_list", { taskIds: [taskId], listId: "BACKLOG" });
+      await call("delete_task_label", { labelId });
+      expect(await t.run((runCtx) => runCtx.db.get("tasks", taskId))).toMatchObject({ createdAttribution: attribution });
+      await call("delete_task", { taskId });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const logs = await t.run((runCtx) =>
+        runCtx.db.query("taskActivityLogs").withIndex("by_task_and_createdAt", (q) => q.eq("taskId", taskId)).collect()
+      );
+      expect(logs.map((log) => log.eventType)).toEqual(expect.arrayContaining([
+        "created", "status_changed", "external_link_changed", "parent_changed", "list_changed", "label_changed", "deleted",
+      ]));
       expect(logs.map((log) => log.attribution)).toEqual(logs.map(() => attribution));
     });
 

@@ -5,8 +5,7 @@ import type { NotificationSnapshot, NotificationType } from "../lib/contracts/no
 import { getTaskById } from "../tasks/lib/tasksRepo";
 import { getProjectById } from "../projects/lib/projectsRepo";
 import { getUserById } from "../users/lib/usersRepo";
-import { getAttributionActorLabel, getThreadActorLabel, getThreadById } from "../cli/threads/lib/cliThreadsRepo";
-import type { Attribution } from "../lib/contracts/attribution";
+import { getAuthorLabel, getThreadActorLabel, getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 import { expandCliNormalizedEvent } from "../cli/lib/chunks/normalizedEvents";
 import { isForeignNarrativeSource } from "../lib/contracts/validators";
 import { listLatestStoredChunksByMessage } from "../cli/lib/cliMessageChunksRepo";
@@ -83,11 +82,6 @@ async function insertForRecipients(
   }
 }
 
-/** "Reviewer for Alice" when the member's agent acted (docs/specs/agent-attribution.md#notifications). */
-function actorLabel(memberName: string, attribution: Attribution | undefined): string {
-  return attribution ? `${getAttributionActorLabel(attribution)} for ${memberName}` : memberName;
-}
-
 /**
  * Task events: recipients are task creator + current assignee, minus the
  * actor (self-actions never notify). No permission checks here — the inbox
@@ -126,7 +120,7 @@ async function fanOutTaskEvent(ctx: MutationCtx, event: TaskEvent): Promise<void
       taskRef: `${project.alias}-${task.refNumber}`,
       taskTitle: task.name,
       ...(task.taskTypeKey !== undefined ? { taskTypeKey: task.taskTypeKey } : {}),
-      ...(actor ? { actorName: actorLabel(actor.name, event.attribution) } : {}),
+      ...(actor ? { actorName: getAuthorLabel(actor.name, event.attribution) } : {}),
       ...(event.type === "task.status_changed" ? { newStatus: event.payload.newStatus } : {}),
     },
   });

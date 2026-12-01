@@ -62,9 +62,11 @@ other docs cite these numbers.
    While a background job runs, the thread queues every incoming message, so
    neither the user nor other agents can reach you. Stop the server as soon as
    you're done with it, and always before you wait on replies.
-6. **Always use the `mcp__convoy__*` (prod) tools.** `convoy-dev` points at
-   the dev environment — use `mcp__convoy-dev__*` only when the user
-   explicitly asks for it, for testing. Never for real work.
+6. **Always use the `mcp__convoy__*` tools.** In a thread they point at the
+   deployment its Convoy CLI is connected to: prod normally, dev in the
+   `sandbox/` devcontainer. `convoy-dev` points at the dev environment — use
+   `mcp__convoy-dev__*` only when the user explicitly asks for it, for
+   testing. Never for real work.
 7. **Read [Specs-first workflow](docs/agents/specs-first-workflow.md) before
    implementing any feature or behavior change.** Specs in `docs/specs/` are
    authoritative and must be updated in the same change.

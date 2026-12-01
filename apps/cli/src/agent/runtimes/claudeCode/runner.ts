@@ -41,7 +41,7 @@ import type {
 import { RunnerExecutionError } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
 import { threadIdentityInstruction } from "../agent-instructions.js";
-import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
+import { convoyMcpHeaders, ENV_THREAD_CONTEXT, ENV_THREAD_ID, type ConvoyMcpServer } from "../../../lib/constants.js";
 import { readClaudeUsage } from "./usage/index.js";
 import { killProcessGroup } from "../../sdk/runtime/process-group.js";
 
@@ -913,6 +913,8 @@ export interface ClaudeCodeRunnerOptions {
   sandbox?: RunnerSandboxOptions;
   /** Managed credential from the project launcher (OS-2108). */
   claudeAuth?: ClaudeAuth;
+  /** Written to a private `--mcp-config` file per run, so the key stays off argv and env. */
+  convoyMcp?: ConvoyMcpServer;
 }
 
 const SETTINGS_DIR_PATTERN = /^convoy-claude-settings-(\d+)-/;
@@ -1110,13 +1112,22 @@ export function createClaudeCodeRunner(
           sandbox: runnerOptions?.sandbox,
           providerEnv: claudeAuthEnv(runnerOptions?.claudeAuth),
         });
-        // Provider settings carry keys, so they go in a private file, never in argv.
+        // Provider settings and the Convoy MCP server carry keys, so they go in private files, never in argv.
         const settings = queryOptions.extraArgs?.settings;
-        if (settings) {
+        const convoyMcp = runnerOptions?.convoyMcp;
+        if (settings || convoyMcp) {
           settingsDir = mkdtempSync(path.join(os.tmpdir(), `convoy-claude-settings-${process.pid}-`));
+        }
+        if (settingsDir && settings) {
           const settingsFile = path.join(settingsDir, "settings.json");
           writeFileSync(settingsFile, settings, { mode: 0o600 });
           queryOptions.extraArgs = { ...queryOptions.extraArgs, settings: settingsFile };
+        }
+        if (settingsDir && convoyMcp) {
+          const mcpFile = path.join(settingsDir, "mcp.json");
+          const server = { type: "http", url: convoyMcp.url, headers: convoyMcpHeaders(convoyMcp, options.threadContext) };
+          writeFileSync(mcpFile, JSON.stringify({ mcpServers: { convoy: server } }), { mode: 0o600 });
+          queryOptions.extraArgs = { ...queryOptions.extraArgs, "mcp-config": mcpFile };
         }
         if (usageCommand) {
           delete queryOptions.resume;

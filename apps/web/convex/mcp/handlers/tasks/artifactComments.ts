@@ -4,6 +4,7 @@ import type { ActionCtx } from "../../../_generated/server";
 import type { ArtifactCommentListItem } from "../../../tasks/lib/artifactComments/validators";
 import { should, throwInvalidParams } from "../../lib/should";
 import type { ToolHandler } from "../context";
+import { getAuthorLabel } from "../../../cli/threads/lib/cliThreadsRepo";
 
 const COMMENT_STATUSES = ["open", "resolved"] as const;
 const MAX_STATUS_BATCH = 100;
@@ -11,7 +12,7 @@ const MAX_STATUS_BATCH = 100;
 function toReplySummary(comment: ArtifactCommentListItem) {
   return {
     commentId: comment._id,
-    authorName: comment.authorName,
+    authorName: getAuthorLabel(comment.authorName, comment.attribution),
     content: comment.content,
     createdAt: comment.createdAt,
     isEdited: comment.isEdited,
@@ -59,7 +60,7 @@ export const handleListArtifactComments: ToolHandler = async ({ ctx, apiKey, arg
   return { threads: await fetchArtifactCommentThreads(ctx, apiKey, artifactId, status) };
 };
 
-export const handleCreateArtifactComment: ToolHandler = async ({ ctx, apiKey, args }) => {
+export const handleCreateArtifactComment: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
   const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
   const content = should.beTrimmedString(args, "content");
   const anchorText = should.beString(args, "anchorText");
@@ -71,11 +72,12 @@ export const handleCreateArtifactComment: ToolHandler = async ({ ctx, apiKey, ar
     anchorText,
     ...(occurrence !== undefined && { anchorOccurrence: occurrence }),
     apiKey,
+    attributionToken,
   });
   return { commentId };
 };
 
-export const handleReplyToArtifactComment: ToolHandler = async ({ ctx, apiKey, args }) => {
+export const handleReplyToArtifactComment: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
   const parentId = should.beId<"artifactComments">(args, "commentId");
   const content = should.beTrimmedString(args, "content");
 
@@ -83,6 +85,7 @@ export const handleReplyToArtifactComment: ToolHandler = async ({ ctx, apiKey, a
     parentId,
     content,
     apiKey,
+    attributionToken,
   });
   return { commentId };
 };

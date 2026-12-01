@@ -197,6 +197,7 @@ export const handleGetTasks: ToolHandler = async ({
 export const handleCreateTask: ToolHandler = async ({
   ctx,
   apiKey,
+  attributionToken,
   args,
   getProjectId,
 }) => {
@@ -251,6 +252,7 @@ export const handleCreateTask: ToolHandler = async ({
     ...(listId ? { listId } : {}),
     ...(labelId !== undefined ? { labelId } : {}),
     apiKey,
+    attributionToken,
   });
 
   const organization = await ctx.runQuery(
@@ -271,6 +273,7 @@ export const handleCreateTask: ToolHandler = async ({
 export const handleUpdateTask: ToolHandler = async ({
   ctx,
   apiKey,
+  attributionToken,
   args,
   getProjectId,
 }) => {
@@ -333,12 +336,14 @@ export const handleUpdateTask: ToolHandler = async ({
     ...(tags !== undefined && { tags }),
     ...(labelId !== undefined ? { labelId } : {}),
     apiKey,
+    attributionToken,
   });
 };
 
 export const handleUpdateTaskLink: ToolHandler = async ({
   ctx,
   apiKey,
+  attributionToken,
   args,
   getProjectId,
 }) => {
@@ -364,12 +369,14 @@ export const handleUpdateTaskLink: ToolHandler = async ({
     id,
     ...(link !== undefined && { link }),
     apiKey,
+    attributionToken,
   });
 };
 
 export const handleMoveTask: ToolHandler = async ({
   ctx,
   apiKey,
+  attributionToken,
   args,
   getProjectId,
 }) => {
@@ -401,6 +408,7 @@ export const handleMoveTask: ToolHandler = async ({
     id: taskId,
     parentId,
     apiKey,
+    attributionToken,
   });
 
   return {
@@ -412,6 +420,7 @@ export const handleMoveTask: ToolHandler = async ({
 export const handleDeleteTask: ToolHandler = async ({
   ctx,
   apiKey,
+  attributionToken,
   args,
   getProjectId,
 }) => {
@@ -433,5 +442,6 @@ export const handleDeleteTask: ToolHandler = async ({
     id: taskId,
     cascadeMode,
     apiKey,
+    attributionToken,
   });
 };

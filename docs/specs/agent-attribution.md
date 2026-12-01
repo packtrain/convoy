@@ -3,10 +3,13 @@
 How Convoy records and shows that an agent, not a member, wrote a comment,
 changed a task, or created an artifact (OS-2671).
 
-**Status: slices 1 and 2 built (OS-2700, OS-2701).** Task work done with
-`convoy` commands from a thread is credited to the agent: comments, task
-creation and changes, artifacts, artifact comments, attachments, and the
-actor in notifications. MCP calls and the `mcpClient` kind are planned. Each slice under OS-2671 updates this file in the same change. Decisions:
+**Status: slices 1 to 3 built (OS-2700, OS-2701, OS-2702).** Task work done
+from a thread is credited to the agent, through `convoy` commands and through
+MCP tool calls from Claude Code and Codex app-server: comments, task creation
+and changes, artifacts, artifact comments, attachments, and the actor in
+notifications. An MCP call from outside any thread is credited to the MCP
+client. opencode and Antigravity MCP calls are planned. Each slice under
+OS-2671 updates this file in the same change. Decisions:
 [ADR 0016](../adr/0016-an-agents-write-keeps-its-user-and-adds-an-attribution.md)
 (storage) and
 [ADR 0017](../adr/0017-a-threads-writes-carry-a-signed-context.md) (how a
@@ -25,11 +28,12 @@ A write made from a thread shows the agent as its author and names the member
 it worked for:
 
 - A thread bound to a Project agent shows that agent: "Reviewer for Alice".
-- A thread with no Project agent shows its CLI runtime: "Claude Code for
-  Alice".
-- A write through the MCP server from outside any thread shows the MCP
-  client: "Claude Desktop for Alice", or "MCP client for Alice" when the
-  client's name is unknown.
+- A thread with no Project agent shows its model with the runtime's icon:
+  "Opus 4.7 for Alice". A run with no recorded model shows the runtime:
+  "Claude Code for Alice".
+- A write through the MCP server from outside any thread shows "MCP client
+  for Alice". The client is never named from its API key: a member can
+  rename a key, and a key name says nothing reliable about the client.
 - A `convoy` command a person types in their own terminal shows the person.
 
 ## Kinds
@@ -37,8 +41,8 @@ it worked for:
 | Kind | When | Label |
 |---|---|---|
 | none (field absent) | A member wrote it in the app, or with a `convoy` command outside a thread | the member |
-| `thread` | The write carried a valid CLI thread context | Project agent name, else the runtime's name |
-| `mcpClient` | The write came through `/api/mcp` with no CLI thread context | the client's name, else "MCP client" |
+| `thread` | The write carried a valid CLI thread context | Project agent name, else the model's label, else the runtime's name |
+| `mcpClient` | The write came through `/api/mcp` with no CLI thread context | "MCP client" (`clientName` is in the shape but nothing sets it yet) |
 
 There is no kind for a Recurrence or a Trigger. The thread one of them
 starts is an ordinary thread of the Acting user, so its writes are credited
@@ -119,7 +123,7 @@ export const attributionValidator = v.union(
 ```
 
 - A deleted Project agent is left out, so the label falls back to the
-  runtime's name.
+  model, then the runtime's name.
 - Names and the agent's colour are a snapshot. Renaming or deleting a
   Project agent, an Environment, or a thread does not change a stored row.
 - The ids are for links: the author line links to the thread at that
@@ -147,7 +151,8 @@ Thread run and returns it to the Convoy CLI with the run.
 Verifying a write:
 
 1. The signature must be valid.
-2. The payload must match the current shape (`threadContextPayloadValidator`),
+2. The payload must match the current shape (`attributionTokenPayloadValidator`:
+   a thread context, or the endpoint's own `mcpClient` token),
    so a token minted before a shape change cannot fail the insert.
 3. The context's member must be the API key's member.
 4. If any fails, or the context is empty or an unexpanded placeholder,
@@ -184,12 +189,27 @@ waits for its plugin (slice 4). A worker drops an inherited `CONVOY_THREAD_CONTE
 so a worker run inside a thread never passes that thread's context on.
 
 **MCP tool calls.** The request carries the context in the header
-`X-Convoy-Thread-Context`. The MCP endpoint (`apps/web/convex/http.ts`,
-`apps/web/convex/mcp/`) passes it to the mutation. When a request has no
-context, the endpoint signs an `mcpClient` attribution itself and passes
-that, so a mutation only ever sees the one argument. The client's name comes
-from the key when it was minted by MCP sign-in (`apiKeys.kind:
-"mcp-oauth"`, named after the client); otherwise it is absent.
+`X-Convoy-Thread-Context`. The MCP endpoint (`apps/web/convex/http.ts`)
+checks it once per request with `resolveMcpAttributionToken`: a context
+valid for the key's member is passed on as is. Anything else (no header, an
+empty value, an unexpanded placeholder, another member's context) gets an
+`mcpClient` attribution the endpoint signs itself, so a mutation only ever
+sees the one argument. Only `tools/call` requests sign one. Every tool that
+writes an attributed row (`apps/web/convex/mcp/handlers/tasks/`) passes it as
+`attributionToken`. The signed `mcpClient` payload is
+`{ kind, userId, issuedAt }`, verified like a thread context.
+
+A thread on a CLI older than 0.201.0 gets no supplied server, so its MCP
+writes read "MCP client for Alice" while its `convoy` commands read the
+agent. Upgrading the CLI fixes it.
+
+**Reads.** `get_task`, `list_artifact_comments` and `get_task_artifact`
+(MCP), and `convoy tasks get --comments`, print an agent's comment author as
+"GPT-5.5 for Sam". One function builds the label: `getAuthorLabel` in
+`convex/cli/lib/runtimes/registry.ts`, beside the runtime and model labels.
+The web author line imports it, and backend domains reach it through
+`cli/threads/lib/cliThreadsRepo.ts`. The CLI cannot import the backend and
+keeps a copy that prints the model id, since it has no model labels.
 
 **Rights do not change.** A write is checked against the member's
 permissions exactly as today.
@@ -201,13 +221,24 @@ start: its address, the API key header, and the context header. The entry
 `convoy init` writes is only for running a runtime by hand. Nothing depends
 on a user running `convoy init` again.
 
+The address is the one `convoy init` builds,
+`<site>/api/mcp?project=<org>/<alias>`. The connect process resolves it once
+per registration from `projects.core.listAccessible`, so a renamed project
+alias takes effect on the next connect. The key is the connect key, the same
+member the context names. If the lookup fails or misses the project, the URL
+uses the project id (`?project=<id>`), which keeps the tools and loses only
+the link-format hints in the server's instructions. The connect output prints
+the URL it supplies, since it overrides a `convoy` entry the project's own
+config may point elsewhere. The supplied entry follows the deployment the CLI
+is connected to: a CLI on prod gives prod, a CLI on dev gives dev.
+
 Each runtime takes it differently. All of this was probed on 2026-12-01
 against a fake MCP server that logged request headers.
 
 | Runtime | `convoy` commands | MCP calls | Probed on |
 |---|---|---|---|
-| Claude Code | variable on the spawned process | a private per-run config file in the runner's settings directory, passed by path with `--mcp-config` | 2.1.325, SDK 0.3.295, live turns |
-| Codex, app-server | same | the full `mcp_servers.convoy` entry in the `config` of `thread/start` and `thread/resume` | 0.169.0, live turns |
+| Claude Code (built) | variable on the spawned process | a private per-run config file in the runner's settings directory, passed by path with `--mcp-config` | 2.1.325, SDK 0.3.295, live turns |
+| Codex, app-server (built) | same | the full `mcp_servers.convoy` entry in the `config` of `thread/start`, `thread/resume`, and `thread/fork` | 0.169.0, live turns |
 | Codex, exec | same | not supplied; calls are credited as `mcpClient` | 0.169.0 |
 | Antigravity | same | the server in `mcpServers` of `session/new` and `session/resume`, with Antigravity started on a per-run config directory | 1.5.14, live turns |
 | opencode | a Convoy plugin sets the variable per session (`shell.env` hook) | the plugin adds the context to each tool call as a hidden argument (`tool.execute.before` hook) | 1.19.5, live turns, two threads at once |
@@ -224,7 +255,9 @@ Notes per runtime:
 - **Codex.** The per-run entry loads with no config file, in an untrusted
   project, and in plan mode, and overrides a file entry key by key. Neither
   the key nor the context reaches the command line or disk. A hand-written
-  stdio `convoy` entry in the user's file would make the run fail. The
+  stdio `convoy` entry in the user's file would make the run fail, so when
+  opening the thread fails with the entry, the CLI logs why and opens it
+  again without, and MCP writes read "MCP client". The
   entry sets `default_tools_approval_mode = "approve"`, the same key
   `convoy init` writes: without it, approval policy `never` with the
   `workspace-write` sandbox rejects every Convoy tool call (OS-2697).
@@ -254,10 +287,9 @@ The agent leads the author line.
 - **Avatar:** the Project agent's avatar (name initials on its colour), or
   the runtime's icon when there is no Project agent, or a generic icon for an
   MCP client.
-- **Text:** "Reviewer for Alice", "Claude Code for Alice", "Claude Desktop
-  for Alice".
-- **Hover:** runtime, model, effort, Environment, and a link to the thread.
-  The model is not in the line itself. The thread view has no way to open
+- **Text:** "Reviewer for Alice", "Opus 4.7 for Alice", "MCP client for
+  Alice".
+- **Hover:** runtime, model, effort, Environment, and a link to the thread. The thread view has no way to open
   at one message yet, so the link opens the thread; the stored `messageId`
   is there for when it does. The link shows only to the member, since a
 thread is private to its owner unless shared, and only on the route of the
@@ -270,8 +302,7 @@ Where it shows:
 - The task's "Created by …" line.
 
 The "Open thread" link shows only on task comments. The other places have no
-project route passed down yet, which the link needs; slice 3 can add it with
-the read side.
+project route passed down yet, which the link needs.
 
 Code: `apps/web/components/blocks/attribution/`.
 
@@ -299,9 +330,9 @@ their agent's, or when they come from different runs.
 - Project setup rows (OS-2695).
 - A Convoy MCP server for Cursor threads (OS-2698).
 - Supplying the MCP server on Codex's exec transport.
-- Naming an MCP client that has no sign-in key. A signed session id returned
-  at `initialize` could carry the client's name; add it if generic labels
-  turn out to be common.
+- Naming an MCP client. The API key's name is not used. A signed session id
+  returned at `initialize` could carry the client's `clientInfo.name`; add it
+  if generic labels turn out to be common.
 
 ## Slices
 
@@ -314,9 +345,7 @@ Each is one commit that can be verified by clicking in the app.
    OS-2701).
 3. MCP calls from Claude Code and Codex threads, and the `mcpClient` kind.
    The read side too: `convoy tasks get` and MCP `get_task` print
-   "<agent> for <member>" for comments. The label is built twice today (the
-   notification fan-out and the client); a third copy is the time to move the
-   runtime labels to root `convex/lib` and share one function.
+   "<agent> for <member>" for comments (built, OS-2702).
 4. The opencode plugin.
 5. Antigravity's per-run config directory.
 
@@ -329,9 +358,10 @@ Slice 2 updated [notifications.md](notifications.md),
 [artifact-comments.md](artifact-comments.md), and
 [recurring-tasks.md](recurring-tasks.md). Still to change:
 
-- [mcp-server.md](mcp-server.md), [cli-codex-runtime.md](cli-codex-runtime.md),
-  [cli-antigravity-runtime.md](cli-antigravity-runtime.md), and the init
-  spec [cli-init-command.md](cli-init-command.md).
+- [cli-antigravity-runtime.md](cli-antigravity-runtime.md) (slice 5). Slice 3
+  updated [mcp-server.md](mcp-server.md),
+  [cli-codex-runtime.md](cli-codex-runtime.md), and
+  [cli-init-command.md](cli-init-command.md).
 - [agent-execution-v2-discussion.md](agent-execution-v2-discussion.md):
   attribution leaves its open topics.
 
@@ -345,8 +375,7 @@ Slice 2 updated [notifications.md](notifications.md),
 - Whether opencode's session metadata can reach the model's prompt. A
   private file keyed by session id is the alternative store.
 - A live Cursor turn.
-- `X-Convoy-Thread-Context` is a proposal; slice 3 settles it. Slice 1
-  settled `CONVOY_THREAD_CONTEXT`, `attributionToken`, and
-  `THREAD_CONTEXT_SECRET`. `CONVOY_THREAD_CONTEXT` must not be renamed to
+- Slice 3 settled `X-Convoy-Thread-Context`; slice 1 settled
+  `CONVOY_THREAD_CONTEXT`, `attributionToken`, and `THREAD_CONTEXT_SECRET`. `CONVOY_THREAD_CONTEXT` must not be renamed to
   end in `TOKEN`, `KEY`, or `SECRET`: Codex has an opt-in filter that drops
   such variables.

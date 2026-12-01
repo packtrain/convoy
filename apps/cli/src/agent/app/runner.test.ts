@@ -102,7 +102,8 @@ vi.mock("./worktree-op-processor.js", () => ({
   })),
 }));
 
-vi.mock("../../lib/url.js", () => ({
+vi.mock("../../lib/url.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/url.js")>()),
   toConvexSiteUrl: toConvexSiteUrlMock,
   resolveConvexSiteUrl: async () => toConvexSiteUrlMock(),
 }));
@@ -305,6 +306,29 @@ describe("agent-runner shutdown lifecycle", () => {
     } finally {
       logSpy.mockRestore();
     }
+  });
+
+  // docs/specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run
+  it.each([
+    { label: "found", projects: [{ _id: "project_123", alias: "OS", organizationSlug: "acme" }], expected: { url: "https://example.convex.site/api/mcp?project=acme/OS", apiKey: "api_test_123" } },
+    { label: "not accessible", projects: [], expected: { url: "https://example.convex.site/api/mcp?project=project_123", apiKey: "api_test_123" } },
+    { label: "unreadable", projects: new Error("offline"), expected: { url: "https://example.convex.site/api/mcp?project=project_123", apiKey: "api_test_123" } },
+  ])("hands runners the project's Convoy MCP server when the project is $label", async ({ projects, expected }) => {
+    queryMock.mockImplementation(async (ref: unknown) => {
+      if (getFunctionName(ref as never) !== "projects/core:listAccessible") return [{ _id: "profile_123" }];
+      if (projects instanceof Error) throw projects;
+      return projects;
+    });
+    const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "api_test_123", projectId: "project_123", paths: ["/tmp/repo"] });
+
+    const runPromise = runner.run();
+    await vi.waitFor(() => expect(createMessageHandlerMock).toHaveBeenCalled());
+    const runnerFactory = (createMessageHandlerMock.mock.calls[0] as unknown[])[0] as (cliType: string) => unknown;
+    runnerFactory("claude-code");
+    const { createRunnerForCliType } = await import("../runtimes/registry.js");
+    expect(createRunnerForCliType).toHaveBeenCalledWith("claude-code", expect.objectContaining({ convoyMcp: expected }));
+    await runner.stop();
+    await runPromise;
   });
 
   it("gives the Convex client the Claude and Codex provider tokens to redact", async () => {

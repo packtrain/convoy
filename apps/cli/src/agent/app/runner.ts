@@ -17,7 +17,8 @@ import { createMessageHandler, type MessageHandler } from "./thread-processor.js
 import { createInteractionRouter } from "./interaction-router.js";
 import { createWorktreeOpProcessor } from "./worktree-op-processor.js";
 import { getGitRemoteUrl } from "../../lib/git/index.js";
-import { resolveConvexSiteUrl, toConvexSiteUrl } from "../../lib/url.js";
+import { buildMcpUrl, resolveConvexSiteUrl, toConvexSiteUrl } from "../../lib/url.js";
+import type { ConvoyMcpServer } from "../../lib/constants.js";
 import { getCliVersion } from "../../lib/version.js";
 import { satisfiesVersionRange } from "../sdk/versioning/provider-version.js";
 import { EXIT_FATAL, EXIT_SESSION_REPLACED, emitConnectEvent, exitAfterFlush, type ConnectFailureReason } from "../../lib/connect-events.js";
@@ -176,6 +177,21 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
 
   // Asked from the backend on each registration; the guess only until then.
   let httpBaseUrl = toConvexSiteUrl(convexUrl);
+  // Resolved on each registration; a renamed project alias takes effect on the next one.
+  let convoyMcp: ConvoyMcpServer | undefined;
+
+  /** The project's MCP endpoint as `convoy init` builds it; by project id when the lookup fails, which loses only the link format hints. */
+  async function resolveConvoyMcp(): Promise<ConvoyMcpServer> {
+    const fallback = { url: `${httpBaseUrl}/api/mcp?project=${encodeURIComponent(projectId)}`, apiKey };
+    try {
+      const projects = await client!.query(api.projects.core.listAccessible, {});
+      const project = projects.find((candidate: { _id: string }) => candidate._id === projectId);
+      return project ? { url: buildMcpUrl(httpBaseUrl, project.organizationSlug, project.alias), apiKey } : fallback;
+    } catch (error) {
+      console.log(chalk.dim(`[MCP] Project lookup failed (${error instanceof Error ? error.message : String(error)}); using the project id`));
+      return fallback;
+    }
+  }
 
   /**
    * Register the agent with the backend
@@ -268,6 +284,9 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     const data = (await response.json()) as { sessionId: string; profileId: string };
     sessionId = data.sessionId;
     profileId = data.profileId;
+    convoyMcp = await resolveConvoyMcp();
+    // Overrides a `convoy` entry in the project's MCP config for thread runs (docs/specs/agent-attribution.md).
+    console.log(chalk.dim(`[MCP] Claude Code and Codex threads get convoy at ${convoyMcp.url}`));
     emitConnectEvent({ event: "status", status: "online", sessionId, versions: Object.fromEntries(availableClis.map(cli => [cli.type, cli.version])) });
     console.log(chalk.green("✓") + " Agent registered");
     console.log(chalk.dim(`[Registered] Instance: ${instanceId.slice(0, 8)}..., Profile: ${profileId.slice(0, 8)}...`));
@@ -473,6 +492,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           antigravityAuth: options.antigravityAuth,
           opencodeAuth: options.opencodeAuth,
           sandbox,
+          convoyMcp,
         }),
       client!,
       sessionId!,

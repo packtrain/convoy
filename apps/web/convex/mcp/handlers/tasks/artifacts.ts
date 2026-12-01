@@ -49,6 +49,7 @@ export const handleGetTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) 
 export const handleCreateTaskArtifact: ToolHandler = async ({
   ctx,
   apiKey,
+  attributionToken,
   args,
   getProjectId,
 }) => {
@@ -72,10 +73,11 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
     ...(contentType !== undefined && { contentType }),
     ...(runId !== undefined && { runId }),
     apiKey,
+    attributionToken,
   });
 };
 
-export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) => {
+export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
   const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
   const name = should.beOptionalString(args, "name");
   const content = should.beOptionalString(args, "content");
@@ -87,10 +89,11 @@ export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, args 
     ...(content !== undefined && { content }),
     ...(runId !== undefined && { runId }),
     apiKey,
+    attributionToken,
   });
 };
 
-export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) => {
+export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
   const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
   const oldString = should.beString(args, "oldString");
   const newString = args.newString;
@@ -106,6 +109,7 @@ export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, ar
     newString,
     replaceAll: replaceAll ?? false,
     apiKey,
+    attributionToken,
   });
 
   if (result.ok === false) {
@@ -121,6 +125,7 @@ export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, ar
 export const handleMoveTaskArtifact: ToolHandler = async ({
   ctx,
   apiKey,
+  attributionToken,
   args,
   getProjectId,
 }) => {
@@ -138,13 +143,15 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
     artifactId,
     taskId,
     apiKey,
+    attributionToken,
   });
 };
 
-export const handleDeleteTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) => {
+export const handleDeleteTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
   const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
   return ctx.runMutation(api.tasks.artifacts.deleteTaskArtifact, {
     artifactId,
     apiKey,
+    attributionToken,
   });
 };

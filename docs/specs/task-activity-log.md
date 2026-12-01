@@ -257,8 +257,8 @@ the `useTaskActivity` hook that owned it.
 ## Attribution
 
 `taskActivityLogs.userId` is required and stays the member. A change an
-agent made with a `convoy` command from a thread also stores `attribution`,
-and the row reads "Claude Code for Alice"
+agent made from a thread, with a `convoy` command or an MCP tool, also stores
+`attribution`, and the row reads "Opus 4.7 for Alice"
 ([agent-attribution.md](agent-attribution.md)). Coalescing joins rows only
 from one writer: the member alone, or one run of their agent. PR-derived link
 rows carry no attribution yet, so they show the thread owner.

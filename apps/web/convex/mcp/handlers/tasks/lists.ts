@@ -148,7 +148,7 @@ export const handleUpdateTaskList: ToolHandler = async ({ ctx, apiKey, args, get
   return { listId: list._id };
 };
 
-export const handleMoveTasksToList: ToolHandler = async ({ ctx, apiKey, args, getProjectId }) => {
+export const handleMoveTasksToList: ToolHandler = async ({ ctx, apiKey, attributionToken, args, getProjectId }) => {
   const projectId = await getProjectId();
   const taskIdentifiers = should.beStringArray(args, "taskIds", 25);
   // Identifier grammar is validated by the tasks domain (resolveOptionalProjectTaskList).
@@ -166,5 +166,6 @@ export const handleMoveTasksToList: ToolHandler = async ({ ctx, apiKey, args, ge
     rootIds,
     listId: listIdentifier,
     apiKey,
+    attributionToken,
   });
 };

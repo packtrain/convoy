@@ -63,3 +63,16 @@ describe("API key usage touch on HTTP routes (OS-2626)", () => {
     expect(h.usageCalls()).toBe(1);
   });
 });
+
+// docs/specs/agent-attribution.md#how-a-write-carries-it
+test("an MCP request that calls no tool signs no attribution", async () => {
+  vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+  const h = await setup(undefined);
+  const sign = vi.spyOn(crypto.subtle, "sign");
+
+  await routes["/api/mcp"](h);
+  await h.post("/api/mcp", { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+
+  expect(sign).not.toHaveBeenCalled();
+  vi.unstubAllEnvs();
+});

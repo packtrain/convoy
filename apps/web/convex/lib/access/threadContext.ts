@@ -3,16 +3,19 @@ import { v } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import { env } from "../../_generated/server";
 import {
-  threadContextPayloadValidator,
-  toThreadAttribution,
-  type ThreadAttribution,
-  type ThreadContextPayload,
+  attributionTokenPayloadValidator,
+  toAttribution,
+  type Attribution,
+  type AttributionTokenPayload,
 } from "../contracts/attribution";
 
 /**
- * The signed CLI thread context (docs/specs/agent-attribution.md#the-signed-cli-thread-context):
- * `<base64url JSON>.<base64url HMAC-SHA256>`. Signed, not encrypted; no lifetime.
+ * Signed attribution tokens (docs/specs/agent-attribution.md#the-signed-cli-thread-context): a CLI thread
+ * context, or the MCP endpoint's own `mcpClient` one. `<base64url JSON>.<base64url HMAC-SHA256>`; signed, not encrypted; no lifetime.
  */
+
+/** Carries the signed CLI thread context on MCP calls from a thread (docs/specs/agent-attribution.md#how-a-write-carries-it). */
+export const THREAD_CONTEXT_HEADER = "X-Convoy-Thread-Context";
 
 /** Spread into a mutation's args: the CLI thread context a `convoy` command passes (docs/specs/agent-attribution.md#how-a-write-carries-it). */
 export const attributionTokenArgs = { attributionToken: v.optional(v.string()) };
@@ -40,7 +43,7 @@ function hmacKey(key: string): Promise<CryptoKey> {
 }
 
 /** Null when the backend has no secret: attribution is off. */
-export async function signThreadContext(payload: ThreadContextPayload): Promise<string | null> {
+export async function signThreadContext(payload: AttributionTokenPayload): Promise<string | null> {
   const key = secret();
   if (!key) return null;
   const body = toBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
@@ -52,7 +55,7 @@ export async function signThreadContext(payload: ThreadContextPayload): Promise<
 export async function verifyThreadContext(
   token: string | undefined,
   userId: Id<"users">,
-): Promise<ThreadAttribution | undefined> {
+): Promise<Attribution | undefined> {
   const key = secret();
   if (!key || !token) return undefined;
   try {
@@ -62,9 +65,19 @@ export async function verifyThreadContext(
     if (!valid) return undefined;
     const payload: unknown = JSON.parse(new TextDecoder().decode(fromBase64Url(body)));
     // A token minted before a shape change must not fail the insert.
-    if (!validate(threadContextPayloadValidator, payload)) return undefined;
-    return payload.userId === userId ? toThreadAttribution(payload) : undefined;
+    if (!validate(attributionTokenPayloadValidator, payload)) return undefined;
+    return payload.userId === userId ? toAttribution(payload) : undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The `attributionToken` an MCP request passes to its tools: the header's CLI thread context when it
+ * is valid for the key's member, else an `mcpClient` one signed here (docs/specs/agent-attribution.md#how-a-write-carries-it).
+ */
+export async function resolveMcpAttributionToken(header: string | null, userId: Id<"users">): Promise<string | undefined> {
+  const context = header?.trim();
+  if (context && (await verifyThreadContext(context, userId))?.kind === "thread") return context;
+  return (await signThreadContext({ kind: "mcpClient", userId, issuedAt: Date.now() })) ?? undefined;
 }

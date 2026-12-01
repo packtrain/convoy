@@ -1,5 +1,6 @@
 import type { ClaudeAuth, CodexAuth, CursorAuth, AntigravityAuth, OpencodeAuth } from "../../lib/config/credentials/validators.js";
 import type { CodexProviderKey } from "../../lib/config/types.js";
+import type { ConvoyMcpServer } from "../../lib/constants.js";
 /**
  * Thread/message mode. `agent` is the legacy full-access value
  * (bypassPermissions); the rest map 1:1 to provider permission modes.
@@ -233,6 +234,8 @@ export interface CliRuntimeRunnerFactoryOptions {
    * sandbox support must fail runs fast instead of degrading silently.
    */
   sandbox?: RunnerSandboxOptions;
+  /** Supplied to Claude Code and Codex app-server runs; absent when the project could not be resolved. */
+  convoyMcp?: ConvoyMcpServer;
 }
 
 /**

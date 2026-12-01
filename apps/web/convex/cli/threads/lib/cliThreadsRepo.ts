@@ -21,7 +21,6 @@ import { deletePendingScheduledMessagesForThread } from "../../lib/cliScheduledM
 import { settleGuideRun } from "../../../integrations/github/lib/integrationPullRequestGuidesRepo";
 import { mergeLastUsedCli, type CliMessageSelection } from "../../lib/lastUsedCli";
 import { CLI_RUNTIME_LABELS } from "../../lib/runtimes/registry";
-import type { Attribution } from "../../../lib/contracts/attribution";
 import {
   deriveContainerAggregateStatus,
   deriveContainerChecksOnly,
@@ -83,11 +82,8 @@ export async function getThreadActorLabel(ctx: Ctx, thread: Doc<"cliThreads">): 
   return agent && !agent.isDeleted ? agent.name : CLI_RUNTIME_LABELS[thread.cliType];
 }
 
-/** The same label from a stored attribution snapshot: no reads (docs/specs/agent-attribution.md). */
-export function getAttributionActorLabel(attribution: Attribution): string {
-  if (attribution.kind === "mcpClient") return attribution.clientName ?? "MCP client";
-  return attribution.agent?.name ?? CLI_RUNTIME_LABELS[attribution.cliType];
-}
+// Cross-domain callers reach the attribution label through this repo.
+export { getAuthorLabel } from "../../lib/runtimes/registry";
 
 type ThreadSortBy = "created" | "lastActivity";
 

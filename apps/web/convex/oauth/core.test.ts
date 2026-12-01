@@ -1,4 +1,4 @@
-import { expect, test, describe } from "vitest";
+import { expect, test, describe, vi, afterEach } from "vitest";
 import { api, internal } from "../_generated/api";
 import { createTestContext } from "../../convex-testing";
 import { hashApiKey } from "../lib/access/apiKeys";
@@ -15,6 +15,8 @@ async function registerClient(t: TestT, redirectUris = ["http://localhost:33418/
     redirectUris,
   });
 }
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("oauth", () => {
   describe("register", () => {
@@ -260,6 +262,26 @@ describe("oauth", () => {
       // validateByKey surfaces the kind so non-MCP surfaces can reject it
       const validated = await t.query(internal.apiKeys.core.validateByKey, { apiKey: result.accessToken });
       expect(validated?.kind).toBe("mcp-oauth");
+    });
+
+    // docs/specs/agent-attribution.md#how-a-write-carries-it
+    test("a write through the minted key is credited to an MCP client, never named from the key", async () => {
+      vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      const { clientId } = await registerClient(t);
+      const redirectUri = "http://localhost:33418/callback";
+      const codeChallenge = await s256Challenge(CODE_VERIFIER);
+      const { redirectTo } = await asUser.mutation(api.oauth.core.approve, { clientId, redirectUri, codeChallenge, responseType: "code" });
+      const code = new URL(redirectTo).searchParams.get("code")!;
+      const result = await t.mutation(internal.oauth.core.token, { code, clientId, redirectUri, codeVerifier: CODE_VERIFIER });
+      if (!result.ok) throw new Error("token exchange failed");
+
+      await ctx.mcpCall(result.accessToken, "create_task_comment", { taskId: task._id, content: "Hi" });
+
+      const { page } = await asUser.query(api.tasks.comments.listByTask, { taskId: task._id, paginationOpts: { numItems: 1, cursor: null } });
+      expect(page[0].attribution).toEqual({ kind: "mcpClient" });
     });
 
     test("oauth mints past 100 existing keys", async () => {

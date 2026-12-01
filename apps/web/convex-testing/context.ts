@@ -38,7 +38,7 @@ import {
 } from "./builders";
 import type { OrgRole, ProjectRole } from "../lib/authz/roles";
 import { resetGenerators } from "./generators";
-import { signThreadContext } from "../convex/lib/access/threadContext";
+import { signThreadContext, THREAD_CONTEXT_HEADER } from "../convex/lib/access/threadContext";
 import type { TransactionMetrics } from "convex-test/dist/transactionMetrics";
 
 const modules = import.meta.glob("../convex/**/!(*.*.*)*.*s");
@@ -363,6 +363,27 @@ export function createTestContext(options: { transactionLimits?: Partial<Transac
       const token = await signThreadContext({ ...attribution, userId, issuedAt: Date.now() });
       if (!token) throw new Error("Stub THREAD_CONTEXT_SECRET before ctx.threadContext");
       return { token, attribution };
+    },
+
+    /** A `tools/call` to /api/mcp on `apiKey`, with the CLI thread context header when given; returns the tool's parsed JSON. */
+    async mcpCall(apiKey: string, name: string, args: Record<string, unknown>, threadContext?: string): Promise<unknown> {
+      const response = await t.fetch("/api/mcp", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          ...(threadContext !== undefined && { [THREAD_CONTEXT_HEADER]: threadContext }),
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      });
+      const body = (await response.json()) as { result?: { content: { text: string }[] }; error?: { message: string } };
+      if (!body.result) throw new Error(`${name}: ${body.error?.message ?? response.status}`);
+      const text = body.result.content[0]?.text;
+      try {
+        return JSON.parse(text);
+      } catch {
+        return text;
+      }
     },
 
     // Create user preferences

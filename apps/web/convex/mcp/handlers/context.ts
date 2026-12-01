@@ -6,6 +6,8 @@ export type ToolHandlerContext = {
   apiKey: string;
   args: Record<string, unknown>;
   defaultProjectParam: string | undefined;
+  /** Signed attribution for writes; spread into every mutation that takes one (docs/specs/agent-attribution.md). */
+  attributionToken?: string;
   /** Cached resolver: explicit `projectId` arg → URL default → throw. */
   getProjectId: () => Promise<Id<"projects">>;
   /** Cached resolver: explicit `organization` arg → resolved project's organization. */

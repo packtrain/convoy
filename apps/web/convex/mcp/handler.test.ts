@@ -2388,7 +2388,7 @@ describe("handleMcpRequest get_task", () => {
         rank: "0|abc:",
         createdBy: "user_1",
         createdByName: "Alex",
-        // Stripped until get_task prints it as a label (docs/specs/agent-attribution.md#slices).
+        // Stripped: get_task labels comment authors only (docs/specs/agent-attribution.md#how-a-write-carries-it).
         createdAttribution: { kind: "thread", projectId: "project_123", threadId: "thread_1", messageId: "message_1", cliType: "codex" },
         createdAt: 60,
         updatedAt: 70,
@@ -2436,6 +2436,7 @@ describe("handleMcpRequest get_task", () => {
             authorId: "user_2",
             authorName: "Sam",
             authorAvatarUrl: "https://avatars.example/sam.png",
+            attribution: { kind: "thread", projectId: "project_123", threadId: "thread_1", messageId: "message_1", cliType: "codex", model: "gpt-5.5" },
             content: "Looks good to me",
             createdAt: 400,
             updatedAt: 420,
@@ -2515,7 +2516,7 @@ describe("handleMcpRequest get_task", () => {
         {
           _id: "comment_1",
           authorId: "user_2",
-          authorName: "Sam",
+          authorName: "GPT-5.5 for Sam",
           content: "Looks good to me",
           createdAt: 400,
           updatedAt: 420,
@@ -5732,8 +5733,9 @@ describe("handleMcpRequest artifact comments", () => {
     });
   });
 
-  test("list_artifact_comments groups replies under their root", async () => {
-    const { ctx, runQuery } = createActionCtx([ROOT_COMMENT, REPLY_COMMENT]);
+  test("list_artifact_comments groups replies under their root and labels an agent's reply", async () => {
+    const agentReply = { ...REPLY_COMMENT, attribution: { kind: "thread", projectId: "p", threadId: "t", messageId: "m", cliType: "codex" } };
+    const { ctx, runQuery } = createActionCtx([ROOT_COMMENT, agentReply]);
 
     const response = await handleMcpRequest(ctx, "sk_user_test", {
       jsonrpc: "2.0",
@@ -5764,7 +5766,7 @@ describe("handleMcpRequest artifact comments", () => {
           replies: [
             {
               commentId: "comment_reply",
-              authorName: "Robin",
+              authorName: "Codex for Robin",
               content: "Agreed",
               createdAt: 200,
               isEdited: false,

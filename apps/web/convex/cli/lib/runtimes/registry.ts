@@ -3,6 +3,7 @@ import type {
   CliNormalizedEvent,
   CodexModelState,
 } from "@/convex/lib/contracts/validators";
+import type { Attribution } from "@/convex/lib/contracts/attribution";
 import type {
   CodexUsageCursor,
   CostUsageExtraction,
@@ -179,6 +180,19 @@ export const CLI_RUNTIME_LABELS: Record<CliRuntimeSlug, string> =
   Object.fromEntries(
     CLI_RUNTIME_SLUGS.map((slug) => [slug, RUNTIME_DEFINITIONS[slug].label]),
   ) as Record<CliRuntimeSlug, string>;
+
+/** Who wrote a row besides its member: the Project agent, else the model, else the runtime (docs/specs/agent-attribution.md#display). */
+export function getAttributionActorLabel(attribution: Attribution): string {
+  if (attribution.kind === "mcpClient") return attribution.clientName ?? "MCP client";
+  if (attribution.agent) return attribution.agent.name;
+  if (attribution.model) return getCliModelOption({ cliType: attribution.cliType, value: attribution.model })?.label ?? attribution.model;
+  return CLI_RUNTIME_LABELS[attribution.cliType];
+}
+
+/** "Reviewer for Alice" when the member's agent wrote it, else the member's name. */
+export function getAuthorLabel(memberName: string, attribution: Attribution | undefined): string {
+  return attribution ? `${getAttributionActorLabel(attribution)} for ${memberName}` : memberName;
+}
 
 export function getSupportedCliTypes(): readonly CliRuntimeSlug[] {
   return CLI_RUNTIME_SLUGS;

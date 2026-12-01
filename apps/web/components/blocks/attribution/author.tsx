@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { Attribution } from "@/convex/lib/contracts/attribution";
+import { getAttributionActorLabel, getAuthorLabel } from "@/convex/cli/lib/runtimes/registry";
 import { CLI_TYPE_MAP, getCliEffortOptions, getCliModelOption, renderCliIcon } from "@/lib/cli-runtime-ui/registry";
 import { AppLink, appRoute } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
@@ -24,14 +25,6 @@ export interface AuthorProjectRoute {
   projectAlias: string;
 }
 
-function agentLabel(attribution: Attribution): string {
-  if (attribution.kind === "mcpClient") return attribution.clientName ?? "MCP client";
-  return attribution.agent?.name ?? CLI_TYPE_MAP[attribution.cliType];
-}
-
-function authorLabel({ attribution, memberName }: Author): string {
-  return attribution ? `${agentLabel(attribution)} for ${memberName}` : memberName;
-}
 
 /** 32px, or 24px when `compact`. */
 export function AuthorAvatar({ author, compact = false, className }: { author: Author; compact?: boolean; className?: string }) {
@@ -45,7 +38,7 @@ export function AuthorAvatar({ author, compact = false, className }: { author: A
   if (attribution) {
     return (
       <Avatar className={cn("shrink-0", size, className)}>
-        <AvatarFallback className="bg-muted text-muted-foreground" role="img" aria-label={agentLabel(attribution)}>
+        <AvatarFallback className="bg-muted text-muted-foreground" role="img" aria-label={getAttributionActorLabel(attribution)}>
           {attribution.kind === "thread" ? renderCliIcon(attribution.cliType, "size-4") : <Plug className="size-4" />}
         </AvatarFallback>
       </Avatar>
@@ -70,7 +63,7 @@ export function AuthorName({
   canOpenThread = false,
   className = "text-sm font-medium text-foreground",
 }: { author: Author; projectRoute?: AuthorProjectRoute; canOpenThread?: boolean; className?: string }) {
-  const label = authorLabel(author);
+  const label = getAuthorLabel(author.memberName, author.attribution);
   const { attribution } = author;
   if (attribution?.kind !== "thread") {
     return <span className={className}>{label}</span>;
