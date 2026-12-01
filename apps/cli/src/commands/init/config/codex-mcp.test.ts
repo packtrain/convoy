@@ -37,6 +37,9 @@ describe("codex mcp config", () => {
     const parsed = readCodexMcpConfig(tmpDir);
     expect(parsed).toBeDefined();
     expect(hasCodexConvoyServer(parsed)).toBe(true);
+    // Without this, approval policy `never` + workspace-write rejects every call (OS-2697).
+    const convoy = (parsed?.mcp_servers as Record<string, Record<string, unknown>>).convoy;
+    expect(convoy.default_tools_approval_mode).toBe("approve");
   });
 
   it("merges with existing non-convoy servers", () => {

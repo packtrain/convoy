@@ -56,6 +56,7 @@ Should contain:
 [mcp_servers.convoy]
 url = "https://<deployment>.convex.site/api/mcp?project=<org-slug>/<ALIAS>"
 http_headers = { Authorization = "Bearer sk_user_..." }
+default_tools_approval_mode = "approve"
 ```
 
 ---

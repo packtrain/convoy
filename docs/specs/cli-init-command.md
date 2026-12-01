@@ -77,7 +77,13 @@ Where:
 [mcp_servers.convoy]
 url = "https://your-deployment.convex.site/api/mcp?project=acme/WEB"
 http_headers = { Authorization = "Bearer sk_user_..." }
+default_tools_approval_mode = "approve"
 ```
+
+Codex needs `default_tools_approval_mode = "approve"`: under approval policy
+`never` with the `workspace-write` sandbox (the bridge's auto, don't-ask and
+isolated agent modes), it rejects any Convoy tool call it would otherwise ask
+about (OS-2697). The devcontainer installer writes the same entry.
 
 ### Merge Behavior
 

@@ -84,7 +84,8 @@ export function upsertCodexConvoyServer(
   const existingTable = config[tableKey];
   const table: AnyRecord = isRecord(existingTable) ? { ...existingTable } : {};
 
-  table.convoy = server;
+  // Codex rejects unannotated MCP calls under approval `never` + workspace-write (OS-2697).
+  table.convoy = { ...server, default_tools_approval_mode: "approve" };
   config[tableKey] = table;
   return config;
 }
