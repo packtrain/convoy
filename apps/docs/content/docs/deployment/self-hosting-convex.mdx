@@ -102,7 +102,8 @@ targets a self-hosted backend when `CONVEX_SELF_HOSTED_URL` and
 
 ```bash
 cd ../apps/web
-set -a; source ../../self-hosted/.env; set +a
+# Load .env without shell parsing: the admin key contains `|`
+while IFS= read -r line; do case "$line" in ""|"#"*) ;; *) export "$line" ;; esac; done < ../../self-hosted/.env
 # If apps/web/.env.local exists (dev checkout), its CONVEX_DEPLOYMENT
 # conflicts with self-hosted deploys — clear it for these commands:
 export CONVEX_DEPLOYMENT=
