@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { writeFileSync } from "fs";
 import { readdir, readFile } from "fs/promises";
 
-import { ENV_THREAD_ID, ENV_WORKER_ID } from "../../../lib/constants.js";
+import { ENV_THREAD_CONTEXT, ENV_THREAD_ID, ENV_WORKER_ID } from "../../../lib/constants.js";
 
 import type { ChildProcess } from "child_process";
 
@@ -149,9 +149,11 @@ export function parseDarwinPsEnvs(argv: string, withEnv: string): Map<number, st
   return envs;
 }
 
-/** Worker start: tags the environment every runtime and tool inherits, and on Linux makes the OOM killer pick them before the service or sshd. */
+/** Worker start: tags the environment every runtime and tool inherits, drops a parent run's thread context, and on Linux makes the OOM killer pick them before the service or sshd. */
 export function prepareWorkerProcess(platform: NodeJS.Platform = process.platform): void {
   process.env[ENV_WORKER_ID] = workerId;
+  // A worker started inside a thread must not hand that run's attribution to its own runs.
+  delete process.env[ENV_THREAD_CONTEXT];
   if (platform !== "linux") return;
   try {
     writeFileSync("/proc/self/oom_score_adj", "300");

@@ -379,7 +379,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
         ],
         {
           cwd: workingDirectory,
-          env: codexProviderEnv(managedAuthEnv(buildCodexSubprocessEnv(options.threadId), codexAuth), codexProvider),
+          env: codexProviderEnv(managedAuthEnv(buildCodexSubprocessEnv(options.threadId, options.threadContext), codexAuth), codexProvider),
           stdio: ["pipe", "pipe", "pipe"],
           // Own process group so aborts can kill the wrapper and the native
           // binary together (see killCodexProcess).

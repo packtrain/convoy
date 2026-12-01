@@ -43,6 +43,7 @@ type Env = {
   readonly GITHUB_APP_WEBHOOK_SECRET: string | undefined;
   readonly RESEND_API_KEY: string | undefined;
   readonly SUPPORT_EMAIL: string | undefined;
+  readonly THREAD_CONTEXT_SECRET: string | undefined;
 };
 
 /**

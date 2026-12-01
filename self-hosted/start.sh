@@ -27,6 +27,10 @@ env_set() {
 if [ -z "$(env_get INSTANCE_SECRET)" ]; then
   env_set INSTANCE_SECRET "$(openssl rand -hex 32)"
 fi
+# Signs the context that credits an agent's writes to its thread (docs/specs/agent-attribution.md).
+if [ -z "$(env_get THREAD_CONTEXT_SECRET)" ]; then
+  env_set THREAD_CONTEXT_SECRET "$(openssl rand -hex 32)"
+fi
 
 # --- Auth mode --------------------------------------------------------------
 AUTH_MODE="$(env_get AUTH_MODE)"
@@ -163,8 +167,9 @@ if ! docker compose run --rm --no-deps \
   -e AUTH_EMAIL_VERIFICATION="$(env_get AUTH_EMAIL_VERIFICATION)" \
   -e RESEND_API_KEY="$(env_get RESEND_API_KEY)" \
   -e EMAIL_FROM="$(env_get EMAIL_FROM)" \
+  -e THREAD_CONTEXT_SECRET="$(env_get THREAD_CONTEXT_SECRET)" \
   web sh -c 'cd apps/web && for k in AUTH_MODE CLERK_JWT_ISSUER_DOMAIN NEXT_PUBLIC_APP_URL \
-      AUTH_GOOGLE_CLIENT_ID AUTH_GOOGLE_CLIENT_SECRET AUTH_EMAIL_VERIFICATION RESEND_API_KEY EMAIL_FROM; do
+      AUTH_GOOGLE_CLIENT_ID AUTH_GOOGLE_CLIENT_SECRET AUTH_EMAIL_VERIFICATION RESEND_API_KEY EMAIL_FROM THREAD_CONTEXT_SECRET; do
     v="$(printenv "$k")"
     if [ -n "$v" ]; then npx convex env set "$k" "$v"; else npx convex env remove "$k"; fi || exit 1
   done && node scripts/convexDeploy.mjs -y'; then

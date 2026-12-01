@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { formatAbsoluteTime } from "@/lib/format-relative-time";
 import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { AuthorAvatar, AuthorName, type AuthorProjectRoute } from "@/components/blocks/attribution";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/custom/spinner";
 import {
@@ -41,9 +41,11 @@ interface CommentItemProps {
   comment: Comment;
   onUpdate: (commentId: Id<"taskComments">, content: string) => Promise<void>;
   onDelete: (commentId: Id<"taskComments">) => Promise<void>;
+  /** Links an agent author to its thread; absent outside a project route. */
+  projectRoute?: AuthorProjectRoute;
 }
 
-export function CommentItem({ comment, onUpdate, onDelete }: CommentItemProps) {
+export function CommentItem({ comment, onUpdate, onDelete, projectRoute }: CommentItemProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(comment.content);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -52,6 +54,7 @@ export function CommentItem({ comment, onUpdate, onDelete }: CommentItemProps) {
   const [isOverflowing, setIsOverflowing] = useState(false);
   const commentBodyRef = useRef<HTMLDivElement>(null);
 
+  const author = { attribution: comment.attribution, memberName: comment.authorName, memberAvatarUrl: comment.authorAvatarUrl };
   const timeAgo = formatDistanceToNow(new Date(comment.createdAt), {
     addSuffix: true,
   });
@@ -168,18 +171,11 @@ export function CommentItem({ comment, onUpdate, onDelete }: CommentItemProps) {
 
   return (
     <div className="group flex gap-3">
-      <Avatar className="h-8 w-8 shrink-0">
-        <AvatarImage src={comment.authorAvatarUrl ?? undefined} />
-        <AvatarFallback className="text-xs">
-          {comment.authorName.slice(0, 2).toUpperCase()}
-        </AvatarFallback>
-      </Avatar>
+      <AuthorAvatar author={author} />
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-foreground">
-            {comment.authorName}
-          </span>
+          <AuthorName author={author} projectRoute={projectRoute} canOpenThread={comment.canEdit /* true exactly when the viewer wrote it */} />
           <span className="text-xs text-muted-foreground" title={formatAbsoluteTime(comment.createdAt)}>{timeAgo}</span>
           {comment.isEdited && (
             <span className="text-xs text-muted-foreground">(edited)</span>

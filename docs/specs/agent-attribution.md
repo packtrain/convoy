@@ -3,8 +3,9 @@
 How Convoy records and shows that an agent, not a member, wrote a comment,
 changed a task, or created an artifact (OS-2671).
 
-**Status: planned.** Nothing here is built yet. Each slice under OS-2671
-updates this file in the same change. Decisions:
+**Status: slice 1 built (OS-2700).** A comment made with `convoy tasks
+comments add` from a thread shows the agent. Everything else here is
+planned. Each slice under OS-2671 updates this file in the same change. Decisions:
 [ADR 0016](../adr/0016-an-agents-write-keeps-its-user-and-adds-an-attribution.md)
 (storage) and
 [ADR 0017](../adr/0017-a-threads-writes-carry-a-signed-context.md) (how a
@@ -77,6 +78,7 @@ One shared validator in `apps/web/convex/lib/contracts/attribution.ts`:
 ```ts
 const threadAttributionValidator = v.object({
   kind: v.literal("thread"),
+  projectId: v.id("projects"),           // the thread's, for its link
   threadId: v.id("cliThreads"),
   messageId: v.id("cliMessages"),        // the reply that wrote it
   cliType: cliTypeValidator,
@@ -104,10 +106,15 @@ export const attributionValidator = v.union(
 );
 ```
 
+- A deleted Project agent is left out, so the label falls back to the
+  runtime's name.
 - Names and the agent's colour are a snapshot. Renaming or deleting a
   Project agent, an Environment, or a thread does not change a stored row.
 - The ids are for links: the author line links to the thread at that
-  message.
+  message. `projectId` is the thread's project, which can differ from the
+  row's when an agent writes to another project's task.
+- `model` and `effort` are the selection recorded on the reply, the same
+  values the thread view shows.
 - No new indexes. Nothing queries by attribution.
 - Old rows are not backfilled. `taskArtifacts.source` is left as it is.
 
@@ -128,14 +135,21 @@ Thread run and returns it to the Convoy CLI with the run.
 Verifying a write:
 
 1. The signature must be valid.
-2. The context's member must be the API key's member.
-3. If either fails, or the context is empty or an unexpanded placeholder,
+2. The payload must match the current shape (`threadContextPayloadValidator`),
+   so a token minted before a shape change cannot fail the insert.
+3. The context's member must be the API key's member.
+4. If any fails, or the context is empty or an unexpanded placeholder,
    the write is credited as if it carried none. A bad context never fails a
    write.
 
-When the backend secret is not set, no context is minted and every write is
-credited to the member. A self-hosted install turns attribution on by
-setting the secret; `self-hosted/` documents it.
+The backend secret is the Convex environment variable
+`THREAD_CONTEXT_SECRET`. When it is not set, no context is minted and every
+write is credited to the member. `self-hosted/start.sh` generates one on the
+first run and sets it on every deploy; the manual steps in
+`self-hosted/README.md` set it by hand. Nothing shows it.
+
+Code: `apps/web/convex/lib/access/threadContext.ts` signs and verifies;
+`startRunResponse` returns the context as `threadContext`.
 
 ## How a write carries it
 
@@ -144,7 +158,12 @@ verifies it and returns the attribution to store, or nothing.
 
 **`convoy` commands.** The CLI sets `CONVOY_THREAD_CONTEXT` on the agent
 process. A `convoy` command reads it and passes it as `attributionToken`.
-Without the variable the command is credited to the member.
+Without the variable the command is credited to the member. The CLI sends
+the argument only when the variable is set, which only a backend that mints
+contexts causes, so a new CLI still works against an older backend. Claude
+Code, Codex, Cursor, and Antigravity set the variable (slice 1); opencode
+waits for its plugin (slice 4). A worker drops an inherited `CONVOY_THREAD_CONTEXT` at start,
+so a worker run inside a thread never passes that thread's context on.
 
 **MCP tool calls.** The request carries the context in the header
 `X-Convoy-Thread-Context`. The MCP endpoint (`apps/web/convex/http.ts`,
@@ -219,8 +238,14 @@ The agent leads the author line.
   MCP client.
 - **Text:** "Reviewer for Alice", "Claude Code for Alice", "Claude Desktop
   for Alice".
-- **Hover:** runtime, model, effort, Environment, and a link to the thread
-  at the message that wrote it. The model is not in the line itself.
+- **Hover:** runtime, model, effort, Environment, and a link to the thread.
+  The model is not in the line itself. The thread view has no way to open
+  at one message yet, so the link opens the thread; the stored `messageId`
+  is there for when it does. The link shows only to the member, since a
+thread is private to its owner unless shared, and only on the route of the
+thread's own project.
+
+Code: `apps/web/components/blocks/attribution/`.
 
 A member can edit or delete their agent's comment, because the comment's
 `authorId` is still the member. Filters by creator include what a member's
@@ -251,9 +276,12 @@ their agent's, or when they come from different runs.
 
 Each is one commit that can be verified by clicking in the app.
 
-1. A comment made with a `convoy` command from a thread shows the agent.
+1. A comment made with a `convoy` command from a thread shows the agent
+   (built, OS-2700).
 2. The rest of the table above: task creation and changes, artifacts,
-   artifact comments, attachments, and the actor in notifications.
+   artifact comments, attachments, and the actor in notifications. The read
+   side too: `convoy tasks comments list` and MCP `get_task` print
+   "<agent> for <member>".
 3. MCP calls from Claude Code and Codex threads, and the `mcpClient` kind.
 4. The opencode plugin.
 5. Antigravity's per-run config directory.
@@ -290,8 +318,8 @@ These state today's behaviour and are updated in the slice that changes it:
 - Whether opencode's session metadata can reach the model's prompt. A
   private file keyed by session id is the alternative store.
 - A live Cursor turn.
-- The names `CONVOY_THREAD_CONTEXT`, `X-Convoy-Thread-Context`,
-  `attributionToken`, and the backend secret's name are proposals; slice 1
-  settles them. `CONVOY_THREAD_CONTEXT` must not be renamed to end in
-  `TOKEN`, `KEY`, or `SECRET`: Codex has an opt-in filter that drops such
-  variables.
+- `X-Convoy-Thread-Context` is a proposal; slice 3 settles it. Slice 1
+  settled `CONVOY_THREAD_CONTEXT`, `attributionToken`, and
+  `THREAD_CONTEXT_SECRET`. `CONVOY_THREAD_CONTEXT` must not be renamed to
+  end in `TOKEN`, `KEY`, or `SECRET`: Codex has an opt-in filter that drops
+  such variables.

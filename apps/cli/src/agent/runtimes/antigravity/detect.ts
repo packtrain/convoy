@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { ENV_THREAD_ID } from "../../../lib/constants.js";
+import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
 import { withoutClaudeProviderEnv } from "../../../lib/config/provider-keys.js";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
 import { satisfiesVersionRange } from "../../sdk/versioning/provider-version.js";
@@ -48,7 +48,7 @@ const GOOGLE_ENV = [
   "GOOGLE_CLOUD_QUOTA_PROJECT", "GOOGLE_GENAI_USE_VERTEXAI", "GCLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT",
 ];
 
-export function buildAntigravitySubprocessEnv(threadId?: string, auth?: AntigravityAuth): NodeJS.ProcessEnv {
+export function buildAntigravitySubprocessEnv(threadId?: string, auth?: AntigravityAuth, threadContext?: string): NodeJS.ProcessEnv {
   const env = withoutClaudeProviderEnv(process.env);
   delete env.CONVOY_API_KEY;
   if (auth?.mode === "managed") {
@@ -56,6 +56,8 @@ export function buildAntigravitySubprocessEnv(threadId?: string, auth?: Antigrav
     env.GEMINI_API_KEY = auth.secret;
   }
   if (threadId) env[ENV_THREAD_ID] = threadId;
+  // Credits the run's `convoy` commands to the thread (docs/specs/agent-attribution.md).
+  if (threadContext) env[ENV_THREAD_CONTEXT] = threadContext;
   env.AGY_CLI_DISABLE_AUTO_UPDATE = "1";
   return env;
 }

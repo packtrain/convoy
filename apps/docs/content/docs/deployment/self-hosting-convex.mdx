@@ -119,6 +119,8 @@ npx convex env set CLERK_JWT_ISSUER_DOMAIN "https://convex.invalid"
 # npx convex env set RESEND_API_KEY "re_..."
 # npx convex env set EMAIL_FROM "Convoy <noreply@yourdomain>"
 # npx convex env set SUPPORT_EMAIL "help@yourdomain"
+# Credits an agent's writes to its thread; set once, unset turns it off:
+npx convex env set THREAD_CONTEXT_SECRET "$(openssl rand -hex 32)"
 pnpm convex:deploy   # convex deploy, then starts pending data migrations
 ```
 

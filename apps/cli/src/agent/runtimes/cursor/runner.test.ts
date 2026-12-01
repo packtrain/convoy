@@ -459,4 +459,8 @@ describe("buildCursorSubprocessEnv", () => {
       delete process.env.CONVOY_API_KEY;
     }
   });
+
+  it("sets the run's thread context", () => {
+    expect(buildCursorSubprocessEnv("thread_test", undefined, "signed.context").CONVOY_THREAD_CONTEXT).toBe("signed.context");
+  });
 });

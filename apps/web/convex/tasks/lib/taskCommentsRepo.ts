@@ -1,6 +1,7 @@
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { Attribution } from "../../lib/contracts/attribution";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -74,13 +75,14 @@ export async function takeTaskCommentsByTaskBefore(
  */
 export async function insertTaskComment(
   ctx: MutationCtx,
-  props: { taskId: Id<"tasks">; content: string },
+  props: { taskId: Id<"tasks">; content: string; attribution?: Attribution },
   authorId: Id<"users">
 ): Promise<Id<"taskComments">> {
   const now = Date.now();
   return ctx.db.insert("taskComments", {
     taskId: props.taskId,
     authorId,
+    ...(props.attribution ? { attribution: props.attribution } : {}),
     content: props.content,
     createdAt: now,
     updatedAt: now,

@@ -896,12 +896,13 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     });
 
     const runner = createClaudeCodeRunner({ createQuery });
-    await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
+    await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", threadContext: "signed.context", cliType: "claude-code" }));
 
     const env = calls[0]?.options?.env;
     expect(env).toBeDefined();
     expect(env).toHaveProperty("CONVOY_API_KEY", undefined);
     expect(env?.CONVOY_THREAD_ID).toBe("thread_test");
+    expect(env?.CONVOY_THREAD_CONTEXT).toBe("signed.context");
     expect(typeof env?.HOME).toBe("string");
   });
 

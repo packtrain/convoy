@@ -33,7 +33,7 @@ export function TimelineBlockRow({
     // is why `comment_added` activity rows are retired.
     return (
       <div className="py-3">
-        <CommentItem comment={block.comment} onUpdate={onUpdateComment} onDelete={onDeleteComment} />
+        <CommentItem comment={block.comment} onUpdate={onUpdateComment} onDelete={onDeleteComment} projectRoute={threadContext} />
       </div>
     );
   }

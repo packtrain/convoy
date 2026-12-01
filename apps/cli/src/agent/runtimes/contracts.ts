@@ -73,6 +73,8 @@ export interface RunnerExecutionOptions {
    * so the agent can reference its own thread via MCP thread tools.
    */
   threadId: string;
+  /** Signed CLI thread context from run start; set on the runtime as CONVOY_THREAD_CONTEXT. Absent when attribution is off. */
+  threadContext?: string;
   continuationId?: string;
   /** Codex: `continuationId` is another thread's session; fork it through this turn instead of resuming (OS-2073). */
   forkTurnId?: string;

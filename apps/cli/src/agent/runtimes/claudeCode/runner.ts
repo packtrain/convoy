@@ -41,7 +41,7 @@ import type {
 import { RunnerExecutionError } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
 import { threadIdentityInstruction } from "../agent-instructions.js";
-import { ENV_THREAD_ID } from "../../../lib/constants.js";
+import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
 import { readClaudeUsage } from "./usage/index.js";
 import { killProcessGroup } from "../../sdk/runtime/process-group.js";
 
@@ -304,7 +304,7 @@ function formatRunFailure(params: {
   return parts.join(" ");
 }
 
-function buildClaudeSubprocessEnv(threadId: string): Record<string, string | undefined> {
+function buildClaudeSubprocessEnv(threadId: string, threadContext?: string): Record<string, string | undefined> {
   let homedirFallback: string | undefined;
   try {
     homedirFallback = os.homedir();
@@ -330,6 +330,8 @@ function buildClaudeSubprocessEnv(threadId: string): Record<string, string | und
     CLAUDE_AGENT_SDK_CLIENT_APP: "convoy-cli",
     // Thread identity (OS-1223).
     [ENV_THREAD_ID]: threadId,
+    // Credits the run's `convoy` commands to the thread (docs/specs/agent-attribution.md).
+    [ENV_THREAD_CONTEXT]: threadContext,
   };
 
   if (!home) {
@@ -612,7 +614,7 @@ function buildQueryOptions(params: {
         }
       : {}),
     ...(settingsJson ? { extraArgs: { settings: settingsJson } } : {}),
-    env: { ...buildClaudeSubprocessEnv(options.threadId), ...params.providerEnv },
+    env: { ...buildClaudeSubprocessEnv(options.threadId, options.threadContext), ...params.providerEnv },
     stderr: (data: string) => {
       appendStderrTail(params.stderrTail, data);
       debugLog("stderr", data);

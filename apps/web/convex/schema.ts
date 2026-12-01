@@ -58,6 +58,7 @@ import {
   codexModelStateValidator,
   cliProfilePathKindValidator,
 } from "./lib/contracts/validators";
+import { attributionValidator } from "./lib/contracts/attribution";
 import { taskExternalLinkValidator } from "./lib/contracts/taskExternalLinks";
 import { agentThreadWorkEntryValidator } from "./lib/contracts/agentThreadWork";
 import { codexUsageCursorValidator, costModelUsageValidator } from "./lib/contracts/costUsage";
@@ -766,6 +767,8 @@ export default defineSchema({
   taskComments: defineTable({
     taskId: v.id("tasks"),
     authorId: v.id("users"),
+    // Set when an agent wrote it for `authorId` (docs/specs/agent-attribution.md).
+    attribution: v.optional(attributionValidator),
     content: v.string(),
     createdAt: v.number(),
     updatedAt: v.number(),

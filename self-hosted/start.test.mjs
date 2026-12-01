@@ -53,6 +53,17 @@ test("skipping the email stops asking", () => {
   assert.doesNotMatch(r.docker, /claimDemoUser/);
 });
 
+test("an install gets a thread context secret once and sets it on the backend", () => {
+  const { run, env } = install("INSTANCE_SECRET=x\nCONVEX_SELF_HOSTED_ADMIN_KEY=k\nAUTH_MODE=convex\nAUTH_EMAIL_VERIFICATION=off\n");
+  assert.equal(run("").status, 0);
+  const secret = env().match(/^THREAD_CONTEXT_SECRET=([0-9a-f]{64})$/m)?.[1];
+  assert.ok(secret, env());
+  const r = run("");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(env(), new RegExp(`^THREAD_CONTEXT_SECRET=${secret}$`, "m"));
+  assert.match(r.docker, new RegExp(`-e THREAD_CONTEXT_SECRET=${secret} .*for k in .*THREAD_CONTEXT_SECRET`, "s"));
+});
+
 test("the deploy starts data migrations", () => {
   const { run } = install("INSTANCE_SECRET=x\nCONVEX_SELF_HOSTED_ADMIN_KEY=k\nAUTH_MODE=convex\nAUTH_EMAIL_VERIFICATION=off\n");
   const r = run("");

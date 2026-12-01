@@ -4,6 +4,7 @@ import { mutation, query, type MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
 import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { verifyThreadContext } from "../lib/access/threadContext";
 import { authorizeProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
@@ -61,6 +62,7 @@ async function createCommentCore(
     taskId: Id<"tasks">;
     content: string;
     apiKey?: string;
+    attributionToken?: string;
     attachments?: CreateCommentAttachmentInput[];
   }
 ) {
@@ -73,7 +75,8 @@ async function createCommentCore(
 
   await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.COMMENT_CREATE);
 
-  const commentId = await insertTaskComment(ctx, { taskId: args.taskId, content: args.content }, user._id);
+  const attribution = await verifyThreadContext(args.attributionToken, user._id);
+  const commentId = await insertTaskComment(ctx, { taskId: args.taskId, content: args.content, attribution }, user._id);
 
   for (const attachment of args.attachments ?? []) {
     // Only the uploader may attach the blob, and only once (OS-1901).
@@ -153,6 +156,8 @@ export const create = mutation({
     taskId: v.id("tasks"),
     content: v.string(),
     apiKey: v.optional(v.string()),
+    // The CLI thread context a `convoy` command passes (docs/specs/agent-attribution.md#how-a-write-carries-it).
+    attributionToken: v.optional(v.string()),
   },
   returns: v.id("taskComments"),
   handler: async (ctx, args) => createCommentCore(ctx, args),

@@ -43,6 +43,8 @@ describe("tasks comments add command", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // A person's terminal: no thread run around the command.
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "");
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     resetCommandOptions(addTaskCommentCommand);
     Reflect.set(addTaskCommentCommand, "optsWithGlobals", () => ({
@@ -68,6 +70,7 @@ describe("tasks comments add command", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     if (tempDirectory) {
       rmSync(tempDirectory, { recursive: true, force: true });
       tempDirectory = undefined;
@@ -91,6 +94,20 @@ describe("tasks comments add command", () => {
     expect(mutation).toHaveBeenCalledWith(api.tasks.comments.create, {
       taskId: "task_12",
       content: "Ready to review.",
+    });
+  });
+
+  it("passes the thread context from inside a thread run", async () => {
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", " signed.context ");
+    mutation.mockResolvedValueOnce("comment_3");
+    addTaskCommentCommand.setOptionValue("message", "From the agent.");
+
+    await Reflect.get(addTaskCommentCommand, "_actionHandler").call(addTaskCommentCommand, ["task_3"]);
+
+    expect(mutation).toHaveBeenCalledWith(api.tasks.comments.create, {
+      taskId: "task_3",
+      content: "From the agent.",
+      attributionToken: "signed.context",
     });
   });
 

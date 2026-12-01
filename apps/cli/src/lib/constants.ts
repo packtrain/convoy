@@ -33,5 +33,11 @@ export const ENV_PROFILE = "CONVOY_PROFILE";
  * Convoy thread ID the run belongs to (OS-1223).
  */
 export const ENV_THREAD_ID = "CONVOY_THREAD_ID";
+/**
+ * Set on the spawned runtime: the run's signed CLI thread context, which a
+ * `convoy` command passes so its write is credited to the thread (docs/specs/agent-attribution.md).
+ * Must not end in TOKEN, KEY or SECRET: Codex can filter those out.
+ */
+export const ENV_THREAD_CONTEXT = "CONVOY_THREAD_CONTEXT";
 /** Set on each worker so a process sweep only reaches what that worker started (OS-2678). */
 export const ENV_WORKER_ID = "CONVOY_WORKER_ID";

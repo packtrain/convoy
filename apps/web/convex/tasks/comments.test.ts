@@ -1,11 +1,13 @@
 /// <reference types="vite/client" />
-import { expect, test, describe } from "vitest";
+import { afterEach, beforeEach, expect, test, describe, vi } from "vitest";
 import { api } from "../_generated/api";
 import { createTestContext } from "../../convex-testing";
 import { buildUser, buildOrgMember, buildProjectMember } from "../../convex-testing/builders";
 import { listByTask } from "./comments";
 import type { Id } from "../_generated/dataModel";
 import { errors } from "./errors";
+import { signThreadContext } from "../lib/access/threadContext";
+import type { ThreadContextPayload } from "../lib/contracts/attribution";
 
 function exportReturns(definition: unknown): string {
   if (typeof definition !== "function" || !("exportReturns" in definition) || typeof definition.exportReturns !== "function") {
@@ -395,6 +397,120 @@ describe("taskComments", () => {
           apiKey: key,
         })
       ).rejects.toThrow("Permission denied");
+    });
+  });
+
+  // docs/specs/agent-attribution.md
+  describe("attribution", () => {
+    beforeEach(() => {
+      vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    /** A live Claude Code run bound to a Project agent on an Environment, started on the member's key. */
+    async function setupRun({ agentDeleted = false } = {}) {
+      const ctx = createTestContext();
+      const { org, project, user, asUser, t } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      const { key: apiKey, id: apiKeyId } = await asUser.mutation(api.apiKeys.core.create, {
+        name: "CLI Key",
+        expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+      });
+      const { projectAgentId, environmentId } = await t.run(async (runCtx) => {
+        const now = Date.now();
+        const projectAgentId = await runCtx.db.insert("projectAgents", {
+          projectId: project._id, name: "Reviewer", normalizedName: "reviewer", appearance: { color: "#8b5cf6" },
+          createdBy: user._id, updatedBy: user._id, createdAt: now, updatedAt: now, isDeleted: agentDeleted,
+        });
+        const environmentId = await runCtx.db.insert("environments", {
+          userId: user._id, scope: "user", name: "Laptop", mode: "shared", apiKeyId, availability: "all", createdAt: now, isDeleted: false,
+        });
+        return { projectAgentId, environmentId };
+      });
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const session = await ctx.cliSession(profile._id, apiKeyId, { environmentId });
+      const chat = await ctx.cliThread(user._id, project._id, profile._id, {
+        status: "pending", hasPendingUserMessages: true, projectAgentId,
+      });
+      const userMessageId = await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "comment on the task", cliModel: "opus" });
+      await t.mutation(api.cli.threads.runControl.claimThread, { threadId: chat._id, sessionId: session._id, leaseMs: 60_000, apiKey });
+      const started = await t.mutation(api.cli.messages.startRunResponse, {
+        threadId: chat._id, sessionId: session._id, userMessageIds: [userMessageId], apiKey,
+      });
+      const listComments = () => asUser.query(api.tasks.comments.listByTask, { taskId: task._id, paginationOpts: { numItems: 10, cursor: null } });
+      return { ctx, org, project, user, t, task, apiKey, chat, started, projectAgentId, environmentId, listComments };
+    }
+
+    test("a comment made with the run's context is credited to the thread, for the member", async () => {
+      const { t, task, apiKey, chat, started, user, projectAgentId, environmentId, listComments } = await setupRun();
+      expect(started.threadContext).toEqual(expect.any(String));
+
+      await t.mutation(api.tasks.comments.create, { taskId: task._id, content: "Done", apiKey, attributionToken: started.threadContext });
+
+      const [comment] = (await listComments()).page;
+      expect(comment.authorId).toBe(user._id);
+      expect(comment.canEdit).toBe(true);
+      expect(comment.attribution).toEqual({
+        kind: "thread",
+        projectId: chat.projectId,
+        threadId: chat._id,
+        messageId: started.assistantMessageId,
+        cliType: "claude-code",
+        model: "opus",
+        agent: { projectAgentId, name: "Reviewer", color: "#8b5cf6" },
+        environment: { environmentId, name: "Laptop" },
+      });
+    });
+
+    test("an altered, foreign, or placeholder context is ignored and never fails the write", async () => {
+      const { ctx, org, project, t, task, apiKey, started, listComments } = await setupRun();
+      const [body, signature] = started.threadContext!.split(".");
+      const forged = `${btoa(JSON.stringify({ ...JSON.parse(atob(body.replace(/-/g, "+").replace(/_/g, "/"))), cliType: "codex" })).replace(/=+$/, "")}.${signature}`;
+      const teammate = await ctx.user({ name: "Teammate" });
+      await ctx.orgMember(org._id, teammate._id, "member");
+      await ctx.projectMember(project._id, teammate._id, "member");
+      const { key: teammateKey } = await ctx.asUser(teammate).mutation(api.apiKeys.core.create, {
+        name: "Teammate key", expiresAt: Date.now() + 60_000,
+      });
+
+      for (const [token, key] of [[forged, apiKey], ["$CONVOY_THREAD_CONTEXT", apiKey], ["", apiKey], ["not.a.token", apiKey], [started.threadContext!, teammateKey]]) {
+        await t.mutation(api.tasks.comments.create, { taskId: task._id, content: token, apiKey: key, attributionToken: token });
+      }
+
+      const { page } = await listComments();
+      expect(page).toHaveLength(5);
+      expect(page.map((comment) => comment.attribution)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    });
+
+    test("a correctly signed context of an old shape stores nothing and the comment still lands", async () => {
+      const { t, task, apiKey, user, chat, started, listComments } = await setupRun();
+      const stale = await signThreadContext({
+        kind: "thread", threadId: chat._id, messageId: started.assistantMessageId, cliType: "claude-code", userId: user._id, issuedAt: 1,
+      } as unknown as ThreadContextPayload);
+
+      await t.mutation(api.tasks.comments.create, { taskId: task._id, content: "Stale", apiKey, attributionToken: stale! });
+
+      const [comment] = (await listComments()).page;
+      expect(comment.content).toBe("Stale");
+      expect(comment.attribution).toBeUndefined();
+    });
+
+    test("a deleted Project agent falls back to the runtime instead of a placeholder name", async () => {
+      const { t, task, apiKey, started, listComments } = await setupRun({ agentDeleted: true });
+
+      await t.mutation(api.tasks.comments.create, { taskId: task._id, content: "After", apiKey, attributionToken: started.threadContext });
+
+      const [comment] = (await listComments()).page;
+      expect(comment.attribution).toMatchObject({ kind: "thread", cliType: "claude-code" });
+      expect(comment.attribution).not.toHaveProperty("agent");
+    });
+
+    test("without the backend secret no context is minted", async () => {
+      vi.stubEnv("THREAD_CONTEXT_SECRET", "");
+      const { started } = await setupRun();
+      expect(started.threadContext).toBeUndefined();
     });
   });
 

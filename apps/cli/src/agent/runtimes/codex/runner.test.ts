@@ -447,6 +447,10 @@ describe("buildCodexSubprocessEnv", () => {
     }
   });
 
+  it("sets the run's thread context", () => {
+    expect(buildCodexSubprocessEnv("thread_test", "signed.context").CONVOY_THREAD_CONTEXT).toBe("signed.context");
+  });
+
   it("does not inherit the Claude provider key injected by connect (OS-2105)", async () => {
     vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", undefined);
     vi.stubEnv("AWS_REGION", "eu-west-1");

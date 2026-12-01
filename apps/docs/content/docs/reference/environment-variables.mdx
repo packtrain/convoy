@@ -28,6 +28,7 @@ Convoy uses environment variables across three different contexts. Each variable
 | `GITHUB_APP_CLIENT_ID` | Yes | — | — |
 | `GITHUB_APP_CLIENT_SECRET` | Yes | — | — |
 | `GITHUB_APP_WEBHOOK_SECRET` | Yes | — | — |
+| `THREAD_CONTEXT_SECRET` | Yes | — | — |
 | `CONVEX_DEPLOY_KEY` | — | Yes (if integrated build) | — |
 | `NEXT_PUBLIC_CONVEX_URL` | — | Yes (if separate deploy) | Yes |
 | `NEXT_PUBLIC_AUTH_MODE` | — | Yes | Yes |
@@ -71,6 +72,7 @@ Set these in the Convex dashboard under **Settings → Environment Variables** f
 | `GITHUB_APP_CLIENT_ID` | No | The App's OAuth client ID, used to verify the connecting admin |
 | `GITHUB_APP_CLIENT_SECRET` | No | The App's OAuth client secret |
 | `GITHUB_APP_WEBHOOK_SECRET` | No | Secret GitHub signs webhook deliveries with |
+| `THREAD_CONTEXT_SECRET` | No | Any long random string, e.g. `openssl rand -hex 32`. With it, a comment an agent writes from a thread shows the agent for its member. Unset, every write shows the member |
 
 ## Web Hosting Variables
 
