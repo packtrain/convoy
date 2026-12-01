@@ -24,7 +24,7 @@ Code that names agy lives in the `antigravity` folders. The `acp` folders hold p
 
 ## Execution
 
-One `agy acp` process per run, with `--dangerously-skip-permissions` in Act mode only (see [Modes](#modes)), spawned detached in the run's working directory. Convoy passes neither `--gemini-dir` nor `--app-data-dir`, so runs use the user's own profile and sign-in under `~/.gemini/antigravity-cli`.
+One `agy acp` process per run, with `--dangerously-skip-permissions` in Act mode only (see [Modes](#modes)), spawned detached in the run's working directory. A thread run gets `--gemini-dir <dir>`, a per-run directory that links to the user's `~/.gemini` (see [MCP](#mcp)). Convoy never passes `--app-data-dir`, so runs use the user's own profile and sign-in under `~/.gemini/antigravity-cli`.
 
 Child environment: the CLI's env minus `CONVOY_API_KEY` and a managed Claude provider's variables, plus `CONVOY_THREAD_ID` and `AGY_CLI_DISABLE_AUTO_UPDATE=1`.
 
@@ -176,7 +176,26 @@ The Antigravity part (`normalizeAntigravityChunk`) maps agy's tool `name` onto t
 
 ## MCP
 
-`convoy init --cli antigravity` sets agy up, like every other runtime. The runner sends `mcpServers: []` in `session/new`, and agy loads its servers from its own config. Spec: [cli-init-command.md](cli-init-command.md#antigravity).
+`convoy init --cli antigravity` sets agy up for running it by hand, like every other runtime. Spec: [cli-init-command.md](cli-init-command.md#antigravity). Inside a thread the Convoy CLI supplies the `convoy` server itself, with the run's CLI thread context, so MCP writes are credited to the thread ([agent-attribution.md](agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run)).
+
+**The per-run config directory (OS-2704, CLI 0.203.0).** A `convoy` entry in the user's `mcp_config.json` takes the name before a server passed in `session/new`, and agy ignores `"disabled": true` there. So before spawning, the runner builds `<tmp>/convoy-agy-*` (mode 0700) and starts `agy acp --gemini-dir <dir>`:
+
+- `<dir>/<entry>` links to each entry of `~/.gemini` except `config`. `~/.gemini/antigravity-cli` is created first if it is missing, since agy can't create it behind a dangling link. Sign-in, conversations and settings stay in the user's directory.
+- `<dir>/config/` is a real directory that links to each entry of `~/.gemini/config` except `mcp_config.json`.
+- `<dir>/config/mcp_config.json` (mode 0600) is the user's file with `mcpServers.convoy` replaced by `{ serverUrl, headers: { Authorization, X-Convoy-Thread-Context } }`. Other keys and servers are kept. An empty or missing user file counts as `{}`.
+- `session/new` and `session/resume` still send `mcpServers: []`. agy 1.5.14 reports a session-passed server's calls as `mcp_<server>_<tool>` with no `rawOutput` or `content` under any server shape, capability or flag, so the thread view would lose their output. A file entry's calls arrive as `call_mcp_tool` with output (verified).
+- The runner deletes the directory once agy exits. The user's files are never written.
+- If building it fails (a user `mcp_config.json` that is not a JSON object, a failed link), the CLI logs a warning that does not quote the file and starts agy without the flag. MCP writes are then credited as "MCP client".
+- A thread run with no resolved Convoy MCP server (the connect lookup failed) gets no flag.
+
+Verified on agy 1.5.14 (2026-12-01, fake MCP server logging headers, investigation artifact on OS-2704): only the supplied `convoy` and the user's other servers get requests. Both headers reach every MCP request, `tools/call` included. Only the OAuth discovery GETs go without them, as for any server. A session resumes across runs with and without the flag. Neither the key nor the context shows up in `~/.gemini/antigravity-cli` (conversation db, logs, `mcp/`, `brain/`). `mcp/convoy/<tool>.json` is shared through the link and holds tool schemas only. `session/set_config_option`, `session/set_mode` and approved tool calls wrote nothing under `config/`.
+
+What the layout does not cover:
+
+- `agy plugin` and `agy mcp` save by write and rename, which would turn a link into a private copy that dies with the run. They read `$HOME/.gemini`, never `--gemini-dir`, so an agent running them in its shell writes the user's real files.
+- agy records step output paths under `<dir>/antigravity-cli/brain/...` with the per-run path, which dangles once the directory is gone. Resumed turns did not need them.
+- The layout mirrors 1.5.14. `runner.test.ts` pins `ANTIGRAVITY_BUILD`, so a new build is probed before the pin moves.
+
 
 - agy 1.5.14 reads MCP servers only from `~/.gemini/config/mcp_config.json` and from enabled plugins. A `mcp_config.json` in the workspace, in `.agents/` or in `.gemini/config/` is ignored (verified with `agy mcp list`).
 - `agy mcp add --header "Authorization: Bearer <key>" convoy <url>` writes `{ "mcpServers": { "convoy": { "disabled": false, "headers": { "Authorization": "Bearer <key>" }, "serverUrl": "<url>" } } }` (verified in a scratch home).

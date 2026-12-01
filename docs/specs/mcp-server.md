@@ -130,7 +130,7 @@ A tool's write records who made it besides the member
 
 - A call from a thread carries the signed CLI thread context in the header
   `X-Convoy-Thread-Context`. The Convoy CLI supplies the server with that
-  header to Claude Code and Codex app-server runs. opencode can't send a
+  header to Claude Code, Codex app-server and Antigravity runs. opencode can't send a
   per-run header, so its Convoy plugin puts the context in the tool argument
   `_convoyThreadContext`. The endpoint takes that argument out of every
   `tools/call` before the tool runs, and uses it when the header holds no

@@ -3,13 +3,13 @@
 How Convoy records and shows that an agent, not a member, wrote a comment,
 changed a task, or created an artifact (OS-2671).
 
-**Status: slices 1 to 4 built (OS-2700, OS-2701, OS-2702, OS-2703).** Task
+**Status: built (OS-2700 to OS-2704).** Task
 work done from a thread is credited to the agent, through `convoy` commands and
-through MCP tool calls from Claude Code, Codex app-server and opencode:
+through MCP tool calls from Claude Code, Codex app-server, opencode and
+Antigravity:
 comments, task creation and changes, artifacts, artifact comments,
 attachments, and the actor in notifications. An MCP call from outside any
-thread is credited to the MCP client. Antigravity MCP calls are planned. Each slice under
-OS-2671 updates this file in the same change. Decisions:
+thread is credited to the MCP client. Decisions:
 [ADR 0016](../adr/0016-an-agents-write-keeps-its-user-and-adds-an-attribution.md)
 (storage) and
 [ADR 0017](../adr/0017-a-threads-writes-carry-a-signed-context.md) (how a
@@ -243,7 +243,7 @@ against a fake MCP server that logged request headers.
 | Claude Code (built) | variable on the spawned process | a private per-run config file in the runner's settings directory, passed by path with `--mcp-config` | 2.1.325, SDK 0.3.295, live turns |
 | Codex, app-server (built) | same | the full `mcp_servers.convoy` entry in the `config` of `thread/start`, `thread/resume`, and `thread/fork` | 0.169.0, live turns |
 | Codex, exec | same | not supplied; calls are credited as `mcpClient` | 0.169.0 |
-| Antigravity | same | the server in `mcpServers` of `session/new` and `session/resume`, with Antigravity started on a per-run config directory | 1.5.14, live turns |
+| Antigravity (built) | same | the `convoy` entry in the `mcp_config.json` of a per-run config directory, passed with `--gemini-dir` | 1.5.14, live turns |
 | opencode (built) | a Convoy plugin sets the variable per session (`shell.env` hook) | not supplied: the `convoy init` entry, and the plugin adds the context to each `convoy_*` tool call as the argument `_convoyThreadContext` (`tool.execute.before` hook) | 1.19.5, live turns, two threads at once |
 | Cursor | same as Claude Code | none: `convoy init` has no Cursor target (OS-2698) | 2026.11.13, no live turn |
 
@@ -264,15 +264,18 @@ Notes per runtime:
   entry sets `default_tools_approval_mode = "approve"`, the same key
   `convoy init` writes: without it, approval policy `never` with the
   `workspace-write` sandbox rejects every Convoy tool call (OS-2697).
-- **Antigravity.** A `convoy` entry in the user's
-  `~/.gemini/config/mcp_config.json` takes the name first, and Antigravity
-  then ignores the server the CLI passes. So the CLI starts it with
-  `agy acp --gemini-dir <dir>`, where `<dir>` links to everything in the
-  user's directory except that its `mcp_config.json` leaves out `convoy`.
-  The user's file is never edited. If building the directory fails, the CLI
-  starts Antigravity without the flag and MCP calls are credited as
-  `mcpClient`. This mirrors Antigravity's directory layout, so a test pins
-  the tested version.
+- **Antigravity (built).** A `convoy` entry in the user's
+  `~/.gemini/config/mcp_config.json` takes the name before a server passed
+  in `session/new`. And agy reports no output for a session-passed server's
+  calls, so the thread view would show them without a result. So the CLI
+  starts it with `agy acp --gemini-dir <dir>`, where `<dir>` links to
+  everything in the user's directory, and its `mcp_config.json` is the
+  user's with `convoy` replaced by the CLI's entry and headers. The file is
+  private to the run and deleted when agy exits. The user's file is never
+  edited. If building the directory fails, the CLI starts Antigravity
+  without the flag and MCP calls are credited as `mcpClient`. This mirrors
+  Antigravity's directory layout, so a test pins the tested version. Details:
+  [cli-antigravity-runtime.md](cli-antigravity-runtime.md#mcp).
 - **opencode (built).** One `opencode serve` process serves every thread,
   so nothing per run can go in its environment. The CLI lists the plugin
   (`apps/cli/src/agent/runtimes/opencode/plugin.ts`) in
@@ -369,7 +372,7 @@ Each is one commit that can be verified by clicking in the app.
    The read side too: `convoy tasks get` and MCP `get_task` print
    "<agent> for <member>" for comments (built, OS-2702).
 4. The opencode plugin (built, OS-2703).
-5. Antigravity's per-run config directory.
+5. Antigravity's per-run config directory (built, OS-2704).
 
 ## Specs that change when the slices land
 
@@ -378,23 +381,20 @@ Slice 2 updated [notifications.md](notifications.md),
 [task-activity-log.md](task-activity-log.md), [agents.md](agents.md),
 [cli-thread-agents.md](cli-thread-agents.md),
 [artifact-comments.md](artifact-comments.md), and
-[recurring-tasks.md](recurring-tasks.md). Still to change:
-
-- [cli-antigravity-runtime.md](cli-antigravity-runtime.md) (slice 5). Slice 3
-  updated [mcp-server.md](mcp-server.md),
-  [cli-codex-runtime.md](cli-codex-runtime.md), and
-  [cli-init-command.md](cli-init-command.md). Slice 4 updated
-  [cli-opencode-runtime.md](cli-opencode-runtime.md) and mcp-server.md.
-- [agent-execution-v2-discussion.md](agent-execution-v2-discussion.md):
-  attribution leaves its open topics.
+[recurring-tasks.md](recurring-tasks.md). Slice 3 updated
+[mcp-server.md](mcp-server.md), [cli-codex-runtime.md](cli-codex-runtime.md),
+and [cli-init-command.md](cli-init-command.md). Slice 4 updated
+[cli-opencode-runtime.md](cli-opencode-runtime.md) and mcp-server.md. Slice 5
+updated [cli-antigravity-runtime.md](cli-antigravity-runtime.md) and
+mcp-server.md and
+[agent-execution-v2-discussion.md](agent-execution-v2-discussion.md), whose
+open attribution topics it settles.
 
 ## Not yet verified
 
 - Codex's shell under the `workspace-write` sandbox, which cannot start in
   the dev container. Codex's docs say the environment policy does not depend
   on the sandbox.
-- Whether Antigravity ever saves its main config by replacing the file. That
-  would write into the per-run directory and miss the user's real file.
 - A live Cursor turn.
 - Slice 4 settled `_convoyThreadContext` and `convoyThreadContext`; slice 3
   settled `X-Convoy-Thread-Context`; slice 1 settled

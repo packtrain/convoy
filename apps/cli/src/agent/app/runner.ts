@@ -286,7 +286,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     profileId = data.profileId;
     convoyMcp = await resolveConvoyMcp();
     // Overrides a `convoy` entry in the project's MCP config for thread runs (docs/specs/agent-attribution.md).
-    console.log(chalk.dim(`[MCP] Claude Code and Codex threads get convoy at ${convoyMcp.url}`));
+    console.log(chalk.dim(`[MCP] Claude Code, Codex and Antigravity threads get convoy at ${convoyMcp.url}`));
     emitConnectEvent({ event: "status", status: "online", sessionId, versions: Object.fromEntries(availableClis.map(cli => [cli.type, cli.version])) });
     console.log(chalk.green("✓") + " Agent registered");
     console.log(chalk.dim(`[Registered] Instance: ${instanceId.slice(0, 8)}..., Profile: ${profileId.slice(0, 8)}...`));

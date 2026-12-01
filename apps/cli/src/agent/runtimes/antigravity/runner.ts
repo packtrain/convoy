@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { rm } from "node:fs/promises";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import {
   RunnerExecutionError,
@@ -20,7 +21,10 @@ import {
 } from "../acp/client.js";
 import { JsonRpcError } from "../json-rpc.js";
 import type { AntigravityAuth } from "../../../lib/config/credentials/validators.js";
-import { GEMINI_API_KEY_METHOD, buildAntigravitySubprocessEnv, killProcessGroup, resolveAntigravityExecutablePath } from "./detect.js";
+import type { ConvoyMcpServer } from "../../../lib/constants.js";
+import {
+  GEMINI_API_KEY_METHOD, buildAntigravitySubprocessEnv, createRunGeminiDir, killProcessGroup, resolveAntigravityExecutablePath,
+} from "./detect.js";
 import { createAntigravityInteractions } from "./interactions.js";
 import { compactToolUpdate } from "./streaming.js";
 
@@ -127,7 +131,12 @@ export async function applyModelSelection(
   return current.find((option) => option.category === "model")?.currentValue || undefined;
 }
 
-export function createAntigravityRunner(factoryOptions: { partialStreaming?: boolean; antigravityAuth?: AntigravityAuth }): CliRuntimeRunner {
+export function createAntigravityRunner(factoryOptions: {
+  partialStreaming?: boolean;
+  antigravityAuth?: AntigravityAuth;
+  /** Written into a private per-run `--gemini-dir`, so the key stays off argv and env. */
+  convoyMcp?: ConvoyMcpServer;
+}): CliRuntimeRunner {
   const partialStreaming = factoryOptions.partialStreaming ?? false;
   const auth = factoryOptions.antigravityAuth;
   let aborted = false;
@@ -160,6 +169,14 @@ export function createAntigravityRunner(factoryOptions: { partialStreaming?: boo
       const executable = await resolveAntigravityExecutablePath();
       // Ask to approve is agy's own `default` session mode; Act is the spawn flag.
       const args = options.cliMode === "default" ? ["acp"] : ["acp", "--dangerously-skip-permissions"];
+      const convoyMcp = factoryOptions.convoyMcp;
+      const geminiDir = convoyMcp
+        ? await createRunGeminiDir(convoyMcp, options.threadContext).catch((error: unknown) => {
+            console.warn(`[Antigravity] no per-run config (${error instanceof Error ? error.message : String(error)}); MCP writes show as "MCP client"`);
+            return undefined;
+          })
+        : undefined;
+      if (geminiDir) args.push("--gemini-dir", geminiDir);
       const child = spawn(executable.command, args, {
         cwd: workingDirectory,
         env: buildAntigravitySubprocessEnv(options.threadId, auth, options.threadContext),
@@ -171,6 +188,8 @@ export function createAntigravityRunner(factoryOptions: { partialStreaming?: boo
         child.once("close", () => resolve());
         child.once("error", () => resolve());
       });
+      // After exit: agy may outlive the run by the abort grace period.
+      if (geminiDir) void exited.then(() => rm(geminiDir, { recursive: true, force: true })).catch(() => {});
 
       const stderrTail: string[] = [];
       child.stderr?.setEncoding("utf8").on("data", (data: string) => {
