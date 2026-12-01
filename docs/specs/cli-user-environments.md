@@ -237,8 +237,9 @@ service could not report runs again at the next heartbeat round. A source the
 service's CLI doesn't know fails with "Update the CLI" instead of setting up an
 empty folder. A backend without set-up requests leaves the subscription closed
 until the next heartbeat round, and never stops the service. Success makes no call:
-the worker's next register on the environment key creates the profile and
-deletes the request in the same mutation. A request runs once per service
+the worker's next register on the environment key, or in isolated mode on a
+worker key minted from it, creates the profile and deletes the request in the
+same mutation. A request runs once per service
 process unless it failed, so a restarted service runs a still-pending request
 again, and `project add` reuses the registration it already saved.
 
