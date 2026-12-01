@@ -138,6 +138,7 @@ export const handleUpdateTaskLabel: ToolHandler = async ({
 export const handleDeleteTaskLabel: ToolHandler = async ({
   ctx,
   apiKey,
+  attributionToken,
   args,
   getProjectId,
 }) => {
@@ -170,5 +171,6 @@ export const handleDeleteTaskLabel: ToolHandler = async ({
     resolution,
     ...(reassignToLabelId !== undefined && { reassignToLabelId }),
     apiKey,
+    attributionToken,
   });
 };

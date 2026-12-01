@@ -512,6 +512,43 @@ describe("taskComments", () => {
       const { started } = await setupRun();
       expect(started.threadContext).toBeUndefined();
     });
+
+    test("an MCP call with the run's context header is credited to the thread", async () => {
+      const { ctx, task, apiKey, chat, started, listComments } = await setupRun();
+
+      await ctx.mcpCall(apiKey, "create_task_comment", { taskId: task._id, content: "Via MCP" }, started.threadContext);
+
+      const [comment] = (await listComments()).page;
+      expect(comment.content).toBe("Via MCP");
+      expect(comment.attribution).toMatchObject({ kind: "thread", threadId: chat._id, messageId: started.assistantMessageId });
+    });
+
+    test("an MCP call with no, a placeholder, or another member's context is credited to the MCP client", async () => {
+      const { ctx, org, project, task, apiKey, started, listComments } = await setupRun();
+      const teammate = await ctx.user({ name: "Teammate" });
+      await ctx.orgMember(org._id, teammate._id, "member");
+      await ctx.projectMember(project._id, teammate._id, "member");
+      const { key: teammateKey } = await ctx.asUser(teammate).mutation(api.apiKeys.core.create, {
+        name: "Teammate key", expiresAt: Date.now() + 60_000,
+      });
+
+      for (const [header, key] of [[undefined, apiKey], ["", apiKey], ["${CONVOY_THREAD_CONTEXT}", apiKey], [started.threadContext, teammateKey]]) {
+        await ctx.mcpCall(key!, "create_task_comment", { taskId: task._id, content: `c-${header}` }, header);
+      }
+
+      const { page } = await listComments();
+      expect(page.map((comment) => comment.attribution)).toEqual(Array(4).fill({ kind: "mcpClient" }));
+    });
+
+    test("without the backend secret an MCP call is credited to the member", async () => {
+      const { ctx, task, apiKey, listComments } = await setupRun();
+      vi.stubEnv("THREAD_CONTEXT_SECRET", "");
+
+      await ctx.mcpCall(apiKey, "create_task_comment", { taskId: task._id, content: "No secret" });
+
+      const [comment] = (await listComments()).page;
+      expect(comment.attribution).toBeUndefined();
+    });
   });
 
   describe("update", () => {

@@ -85,6 +85,12 @@ Codex needs `default_tools_approval_mode = "approve"`: under approval policy
 isolated agent modes), it rejects any Convoy tool call it would otherwise ask
 about (OS-2697). The devcontainer installer writes the same entry.
 
+These files are for running a runtime by hand. Inside a thread, the Convoy CLI
+supplies its own `convoy` entry to Claude Code and Codex app-server on every
+run, with the run's CLI thread context as a header, and that entry wins over
+the file's. Thread runs do not need `convoy init` to have run
+([agent-attribution.md](agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run)).
+
 ### Merge Behavior
 
 - For each selected target file:

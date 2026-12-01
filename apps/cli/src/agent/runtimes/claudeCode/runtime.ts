@@ -106,6 +106,7 @@ function createRunner(options: CliRuntimeRunnerFactoryOptions) {
     includePartialMessages: options.partialStreaming ?? false,
     sandbox: options.sandbox,
     claudeAuth: options.claudeAuth,
+    convoyMcp: options.convoyMcp,
   });
 }
 

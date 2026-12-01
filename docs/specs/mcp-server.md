@@ -123,6 +123,25 @@ Authentication uses user-scoped API keys passed as Bearer tokens.
 4. On success, user ID, API key ID, and current API key scope are threaded to downstream permission checks
 5. API key usage is recorded via throttled internal helpers; updates are best-effort and not guaranteed on every request
 
+### Attribution
+
+A tool's write records who made it besides the member
+([agent-attribution.md](agent-attribution.md#how-a-write-carries-it)):
+
+- A call from a thread carries the signed CLI thread context in the header
+  `X-Convoy-Thread-Context`. The Convoy CLI supplies the server with that
+  header to Claude Code and Codex app-server runs.
+- The endpoint checks the header on each `tools/call`. When it is missing,
+  empty, an unexpanded placeholder, or not valid for the key's member, the
+  endpoint signs an `mcpClient` attribution itself, shown as "MCP client". The
+  API key's name is never used for it.
+- Either way, every attributed tool passes the token to its mutation as
+  `attributionToken`, and a bad one never fails the call. Without
+  `THREAD_CONTEXT_SECRET` nothing is signed and writes show the member.
+- `get_task`, `list_artifact_comments` and `get_task_artifact` label an
+  agent's comment author "GPT-5.5 for Sam"; the other reads leave attribution
+  out.
+
 ### Permission Enforcement
 
 API keys authenticate a user but do not grant any special permissions. All tool calls go through the standard Convex permission system:

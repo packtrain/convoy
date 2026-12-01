@@ -26,6 +26,7 @@ import {
 } from "./lib/http/registerBody";
 import { jsonError, jsonResponse } from "./lib/http/responses";
 import { API_KEY_USAGE_MIN_INTERVAL_MS, isLastUsedAtStale } from "./lib/access/apiKeys";
+import { resolveMcpAttributionToken, THREAD_CONTEXT_HEADER } from "./lib/access/threadContext";
 import { handleGithubWebhook } from "./integrations/github/httpHandlers";
 
 const http = httpRouter();
@@ -79,7 +80,12 @@ async function handleMcpPost(ctx: ActionCtx, request: Request): Promise<Response
 
   // Handle MCP request
   try {
-    const response = await handleMcpRequest(ctx, apiKey, body, request.url);
+    // Only a tool call can write, so only it pays for the HMAC.
+    const isToolCall = typeof body === "object" && body !== null && "method" in body && body.method === "tools/call";
+    const attributionToken = isToolCall
+      ? await resolveMcpAttributionToken(request.headers.get(THREAD_CONTEXT_HEADER), auth.userId)
+      : undefined;
+    const response = await handleMcpRequest(ctx, apiKey, body, request.url, attributionToken);
 
     // Record API key usage; skip the mutation while the stamp is fresh (OS-2626)
     if (isLastUsedAtStale(auth, API_KEY_USAGE_MIN_INTERVAL_MS)) {

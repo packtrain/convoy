@@ -178,7 +178,8 @@ export async function callTool(
   ctx: ActionCtx,
   apiKey: string,
   params: ToolCallParams,
-  defaultProjectParam: string | undefined
+  defaultProjectParam: string | undefined,
+  attributionToken?: string
 ): Promise<ToolResult> {
   const args = params.arguments ?? {};
   const getProjectId = createProjectIdGetter(ctx, args, defaultProjectParam, apiKey);
@@ -187,6 +188,7 @@ export async function callTool(
     apiKey,
     args,
     defaultProjectParam,
+    attributionToken,
     getProjectId,
     getOrganizationId: createOrganizationIdGetter(ctx, args, getProjectId, apiKey),
   };

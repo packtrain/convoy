@@ -35,7 +35,8 @@ export async function dispatch(
   ctx: ActionCtx,
   apiKey: string,
   request: McpRequest,
-  defaultProjectParam: string | undefined
+  defaultProjectParam: string | undefined,
+  attributionToken?: string
 ): Promise<JsonRpcResponse | null> {
   const { id, method, params } = request;
 
@@ -108,7 +109,7 @@ export async function dispatch(
         }
 
         try {
-          const toolResult = await callTool(ctx, apiKey, parsed.value, defaultProjectParam);
+          const toolResult = await callTool(ctx, apiKey, parsed.value, defaultProjectParam, attributionToken);
           return JsonRpc.ok(id, toolResult);
         } catch (error) {
           if (error instanceof InvalidParamsError) {

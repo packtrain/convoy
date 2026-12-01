@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
 
 
@@ -898,6 +899,32 @@ describe("taskArtifacts", () => {
         [target._id, "artifact_added", attribution],
         [target._id, "artifact_removed", attribution],
       ]));
+    });
+
+    test("the artifact and artifact comment MCP tools credit the run from the context header", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      const target = await ctx.task(project._id, user._id);
+      const { token, attribution } = await ctx.threadContext(user._id, project._id);
+      const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      const call = (name: string, args: Record<string, unknown>) => ctx.mcpCall(key, name, args, token);
+
+      const artifactId = (await call("create_task_artifact", { taskId: task._id, name: "Plan", content: "one" })) as Id<"taskArtifacts">;
+      const { commentId } = (await call("create_artifact_comment", { artifactId, content: "Why?", anchorText: "one" })) as { commentId: Id<"artifactComments"> };
+      const { commentId: replyId } = (await call("reply_to_artifact_comment", { commentId, content: "Because" })) as { commentId: Id<"artifactComments"> };
+      await call("update_task_artifact", { artifactId, content: "two" });
+      await call("replace_in_task_artifact", { artifactId, oldString: "two", newString: "three" });
+      await call("move_task_artifact", { artifactId, taskId: target._id });
+      const comments = await t.run((runCtx) => Promise.all([commentId, replyId].map((id) => runCtx.db.get("artifactComments", id))));
+      expect(comments.map((comment) => comment?.attribution)).toEqual([attribution, attribution]);
+      expect(await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId))).toMatchObject({ createdAttribution: attribution, updatedAttribution: attribution });
+      await call("delete_task_artifact", { artifactId });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const logs = await t.run((runCtx) => runCtx.db.query("taskActivityLogs").collect());
+      expect(logs.length).toBeGreaterThan(0);
+      expect(logs.map((log) => log.attribution)).toEqual(logs.map(() => attribution));
     });
   });
 

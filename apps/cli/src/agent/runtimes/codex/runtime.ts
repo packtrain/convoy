@@ -58,6 +58,7 @@ export const codexRuntime: CliRuntimeDefinition = {
           codexProvider: options.codexProvider,
           partialStreaming: options.partialStreaming,
           sandbox: options.sandbox,
+          convoyMcp: options.convoyMcp,
         })
       : createCodexRunner({ sandbox: options.sandbox }),
   normalizeCliModel(model) {

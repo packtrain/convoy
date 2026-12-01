@@ -234,6 +234,38 @@ describe("tasks get command", () => {
             canEdit: true,
             canDelete: true,
           },
+          {
+            _id: "comment_2",
+            _creationTime: 2,
+            taskId: "task_1",
+            authorId: "user_1",
+            content: "Agent note",
+            createdAt: 1700000000001,
+            updatedAt: 1700000000001,
+            isEdited: false,
+            authorName: "Alex",
+            authorAvatarUrl: null,
+            attribution: { kind: "thread", projectId: "p", threadId: "t", messageId: "m", cliType: "codex", model: "gpt-5.5" },
+            attachments: [],
+            canEdit: true,
+            canDelete: true,
+          },
+          {
+            _id: "comment_3",
+            _creationTime: 3,
+            taskId: "task_1",
+            authorId: "user_1",
+            content: "Desktop note",
+            createdAt: 1700000000002,
+            updatedAt: 1700000000002,
+            isEdited: false,
+            authorName: "Alex",
+            authorAvatarUrl: null,
+            attribution: { kind: "mcpClient", clientName: "Claude Desktop" },
+            attachments: [],
+            canEdit: true,
+            canDelete: true,
+          },
         ],
         isDone: false,
         continueCursor: "next",
@@ -252,8 +284,11 @@ describe("tasks get command", () => {
         },
       },
     ]);
-    expect(output).toContain("  Comments: 1+");
-    expect(output).toContain("Comments (showing latest 1; more available):");
+    expect(output).toContain("  Comments: 3+");
+    expect(output).toContain("Comments (showing latest 3; more available):");
+    // docs/specs/agent-attribution.md#display
+    expect(output).toMatch(/^ {2}- gpt-5.5 for Alex at .*: Agent note$/m);
+    expect(output).toMatch(/^ {2}- Claude Desktop for Alex at .*: Desktop note$/m);
     expect(output).toContain("Alex");
     expect(output).toContain("First fix note Second line");
     expect(output).not.toContain("First fix note\nSecond line");

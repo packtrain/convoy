@@ -10,6 +10,12 @@ Two Convoy MCP servers are configured: `convoy` (prod) and `convoy-dev`.
 - Use `mcp__convoy-dev__*` **only** for testing newly built functionality
   against the dev environment.
 
+Inside a thread, the Convoy CLI supplies its own `convoy` server to Claude Code
+and Codex, and it replaces the `.mcp.json` entry. It points at the deployment
+the CLI is connected to, so `mcp__convoy__*` is prod in a prod thread and dev
+in a `sandbox/` thread. The connect output prints the URL. See
+[agent attribution](../specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run).
+
 ## Updating MCP tools
 
 When adding, removing, or renaming MCP tools, update all MCP-facing setup

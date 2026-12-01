@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { emitConnectEvent } from "../../../lib/connect-events.js";
 import type { CodexAuth } from "../../../lib/config/credentials/validators.js";
 import type { CodexProviderKey } from "../../../lib/config/types.js";
+import { convoyMcpHeaders, type ConvoyMcpServer } from "../../../lib/constants.js";
 import {
   CODEX_AWS_PROVIDER_IDS, assertCodexProvider, checkNativeCodexAuth, authenticateCodex, codexProviderArgs,
   codexProviderEnv, codexProviderLabel, codexSecret, managedAuthArgs, managedAuthEnv, redactAuthParams,
@@ -226,6 +227,8 @@ async function openThread(
     continuationId?: string;
     forkTurnId?: string;
     developerInstructions?: string;
+    /** The run's `mcp_servers.convoy` entry (docs/specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run). */
+    convoyMcpEntry?: Record<string, unknown>;
   }
 ): Promise<OpenedThread> {
   // Agent prompt delivery (system-append, OS-1138): `developerInstructions` appends the bound
@@ -241,6 +244,7 @@ async function openThread(
     ...(options.developerInstructions
       ? { developerInstructions: options.developerInstructions }
       : {}),
+    ...(options.convoyMcpEntry ? { config: { "mcp_servers.convoy": options.convoyMcpEntry } } : {}),
   };
   // A branched thread's session belongs to its parent: fork it through the copied turn (OS-2073).
   const opened = options.forkTurnId
@@ -314,6 +318,8 @@ export function createCodexAppServerRunner(factoryOptions?: {
   codexProvider?: CodexProviderKey;
   partialStreaming?: boolean;
   sandbox?: RunnerSandboxOptions;
+  /** Passed per thread in `config`; the key reaches neither argv nor disk. */
+  convoyMcp?: ConvoyMcpServer;
   /** Test override for the goal continuation watchdog. */
   goalContinuationMs?: number;
 }): CliRuntimeRunner {
@@ -752,7 +758,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
         ]
           .filter((part): part is string => typeof part === "string" && part.length > 0)
           .join("\n\n");
-        const opened = await openThread(rpc, {
+        const openOptions = {
           workingDirectory,
           permissions,
           runModel: options.resolvedCliModel,
@@ -769,7 +775,23 @@ export function createCodexAppServerRunner(factoryOptions?: {
           continuationId: options.continuationId,
           forkTurnId: options.forkTurnId,
           developerInstructions,
-        });
+        };
+        const convoyMcpEntry = factoryOptions?.convoyMcp && {
+          url: factoryOptions.convoyMcp.url,
+          http_headers: convoyMcpHeaders(factoryOptions.convoyMcp, options.threadContext),
+          // Without it, approval `never` + workspace-write rejects every Convoy tool call (OS-2697).
+          default_tools_approval_mode: "approve",
+        };
+        let opened: OpenedThread;
+        try {
+          opened = await openThread(rpc, { ...openOptions, convoyMcpEntry });
+        } catch (error) {
+          if (!convoyMcpEntry) throw error;
+          // Codex merges the entry into the user's `[mcp_servers.convoy]` key by key; a stdio entry there breaks it.
+          const reason = (error instanceof Error ? error.message : String(error)).replaceAll(convoyMcpEntry.http_headers.Authorization, "[redacted]");
+          console.warn(`[Codex] thread open failed with Convoy's MCP entry (${reason}); retrying with mcp_servers.convoy from your config.toml, so MCP writes show as "MCP client"`);
+          opened = await openThread(rpc, openOptions);
+        }
         threadId = opened.threadId;
         for (const notification of pendingNotifications.splice(0)) {
           onNotification(notification.method, notification.params);

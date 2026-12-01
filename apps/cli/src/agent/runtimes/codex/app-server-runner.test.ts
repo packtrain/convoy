@@ -337,9 +337,11 @@ rl.on("line", (line) => {
   if (msg.method === "account/read" && behavior === "usage-auth-notifications") notify("account/updated", {authMode:"chatgpt",planType:"plus"});
   if (msg.method === "account/read") {send({id:msg.id,result:{account:{type:authenticated?"apiKey":"chatgpt",email:"test@example.com"}}});return;}
   if (msg.method === "thread/start" || msg.method === "thread/resume" || msg.method === "thread/fork") {
+    // A hand-written stdio \`convoy\` entry in config.toml: the per-thread url entry no longer parses.
+    if (process.env.FAKE_REJECT_CONFIG && msg.params.config) {send({id:msg.id,error:{message:"invalid transport in mcp_servers.convoy"}});return;}
     if (behavior.startsWith("managed") && (!authenticated || msg.params.modelProvider !== "openai")) {send({id:msg.id,error:{message:"thread opened before authentication"}});return;}
     openParams = { method: msg.method, developerInstructions: msg.params.developerInstructions ?? null,
-      ...(msg.method === "thread/fork" ? { lastTurnId: msg.params.lastTurnId } : {}) };
+      ...(msg.method === "thread/fork" ? { lastTurnId: msg.params.lastTurnId } : {}), ...(msg.params.config ? { config: msg.params.config } : {}) };
     const threadId = msg.method === "thread/resume" ? msg.params.threadId : msg.method === "thread/fork" ? "t-fork-1" : "t-app-1";
     if (behavior === "early-notifications") {
       notify("thread/tokenUsage/updated", { threadId, tokenUsage: { total: { totalTokens: 77 } } });
@@ -1642,7 +1644,7 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
 
   describe("agent prompt delivery (developerInstructions)", () => {
     type InstructionsEcho = {
-      open: { method: string; developerInstructions: string | null; lastTurnId?: string } | null;
+      open: { method: string; developerInstructions: string | null; lastTurnId?: string; config?: unknown } | null;
       collaborationDeveloperInstructions: string | null;
     };
 
@@ -1653,9 +1655,10 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
       forkTurnId?: string;
       cliMode?: "plan";
       resolvedCliModel?: string;
-    }): Promise<InstructionsEcho> {
+      threadContext?: string;
+    }, factoryOptions?: Parameters<typeof createCodexAppServerRunner>[0]): Promise<InstructionsEcho> {
       process.env.FAKE_BEHAVIOR = "echo-instructions";
-      const runner = createCodexAppServerRunner();
+      const runner = createCodexAppServerRunner(factoryOptions);
       const { chunks } = await collectChunks(
         runner.execute(tmpDir, "hi", {
           threadId: "thread_test",
@@ -1700,6 +1703,51 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
         lastTurnId: "turn-7",
         developerInstructions: `You are a reviewer.\n\n${IDENTITY_LINE}`,
       });
+    });
+
+    // docs/specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run
+    it.each([
+      { continuationId: undefined, forkTurnId: undefined, method: "thread/start" },
+      { continuationId: "t-resume-9", forkTurnId: undefined, method: "thread/resume" },
+      { continuationId: "t-parent", forkTurnId: "turn-7", method: "thread/fork" },
+    ])(
+      "supplies the Convoy MCP server with the key and the run's context on $method",
+      async ({ continuationId, forkTurnId, method }) => {
+        const echo = await runAndReadEcho(
+          { continuationId, forkTurnId, threadContext: "ctx.sig" },
+          { convoyMcp: { url: "https://x.convex.site/api/mcp?project=acme/OS", apiKey: "sk_user_k" } },
+        );
+        expect(echo.open).toMatchObject({
+          method,
+          config: {
+            "mcp_servers.convoy": {
+              url: "https://x.convex.site/api/mcp?project=acme/OS",
+              http_headers: { Authorization: "Bearer sk_user_k", "X-Convoy-Thread-Context": "ctx.sig" },
+              default_tools_approval_mode: "approve",
+            },
+          },
+        });
+      },
+    );
+
+    it("opens the thread without the Convoy entry when Codex rejects it, and says why", async () => {
+      vi.stubEnv("FAKE_REJECT_CONFIG", "1");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const echo = await runAndReadEcho({ threadContext: "ctx.sig" }, { convoyMcp: { url: "https://x.convex.site/api/mcp", apiKey: "sk_user_k" } });
+        expect(echo.open).toMatchObject({ method: "thread/start" });
+        expect(echo.open).not.toHaveProperty("config");
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("mcp_servers.convoy"));
+        expect(JSON.stringify(warn.mock.calls)).not.toContain("sk_user_k");
+      } finally {
+        warn.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("supplies no MCP server when the CLI has none to give", async () => {
+      const echo = await runAndReadEcho({ threadContext: "ctx.sig" });
+      expect(echo.open).not.toHaveProperty("config");
     });
 
     it("sends the thread identity as developerInstructions without an agent prompt (OS-1223)", async () => {

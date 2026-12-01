@@ -1,5 +1,6 @@
 import { api } from "../../convex/_generated/api.js";
 import type { FunctionReturnType } from "convex/server";
+import { MANAGED_RUNTIME_LABELS, type KeyRuntime } from "../../lib/config/credentials/validators.js";
 
 type TaskCore = NonNullable<FunctionReturnType<typeof api.tasks.core.getById>>;
 type TaskCommentPage = FunctionReturnType<typeof api.tasks.comments.listByTask>;
@@ -45,9 +46,21 @@ export function formatAgentThreadWorkLine(entry: AgentThreadWorkSummary): string
   return `[${entry.status}] ${entry.threadTitle} (${entry.threadId}) ${entry.cliType} ${entry.userName}${agentSuffix}`;
 }
 
+/**
+ * "Reviewer for Alex": the Project agent, else the model, else the runtime (docs/specs/agent-attribution.md#display).
+ * The CLI has no model labels, so it prints the model id; threads run only the managed runtimes.
+ */
+function formatAuthor({ authorName, attribution }: TaskCommentSummary): string {
+  if (!attribution) return authorName;
+  const agent = attribution.kind === "mcpClient"
+    ? attribution.clientName ?? "MCP client"
+    : attribution.agent?.name ?? attribution.model ?? MANAGED_RUNTIME_LABELS[attribution.cliType as KeyRuntime] ?? attribution.cliType;
+  return `${agent} for ${authorName}`;
+}
+
 export function formatCommentSummaryLine(comment: TaskCommentSummary): string {
   const createdAt = new Date(comment.createdAt).toISOString();
   const editedSuffix = comment.isEdited ? " (edited)" : "";
   const content = comment.content.replace(/\s+/g, " ").trim();
-  return `${comment.authorName} at ${createdAt}${editedSuffix}: ${content}`;
+  return `${formatAuthor(comment)} at ${createdAt}${editedSuffix}: ${content}`;
 }

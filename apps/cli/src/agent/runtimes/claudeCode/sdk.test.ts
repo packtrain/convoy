@@ -69,9 +69,10 @@ function createQueryMock(behavior: FakeQueryBehavior = {}) {
 
   const createQuery = vi.fn((params: QueryParams): Query => {
     calls.push(params);
-    const settings = params.options?.extraArgs?.settings;
-    if (typeof settings === "string" && existsSync(settings))
-      settingsFiles.push({ path: settings, content: readFileSync(settings, "utf8"), mode: statSync(settings).mode & 0o777 });
+    for (const file of [params.options?.extraArgs?.settings, params.options?.extraArgs?.["mcp-config"]]) {
+      if (typeof file === "string" && existsSync(file))
+        settingsFiles.push({ path: file, content: readFileSync(file, "utf8"), mode: statSync(file).mode & 0o777 });
+    }
 
     async function* stream(): AsyncGenerator<SDKMessage, void> {
       if (behavior.launchInMissingDirectory) {
@@ -345,6 +346,33 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     } finally {
       delete process.env.CONVOY_CLAUDE_PROVIDER_ENV;
     }
+  });
+
+  // docs/specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run
+  it("supplies the Convoy MCP server through a private --mcp-config file, never argv or env", async () => {
+    const { createQuery, calls, settingsFiles } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
+    const runner = createClaudeCodeRunner({ createQuery, convoyMcp: { url: "https://x.convex.site/api/mcp?project=acme/OS", apiKey: "sk_user_k" } });
+    await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", threadContext: "ctx.sig" }));
+
+    const options = calls[0]!.options!;
+    const mcpConfig = options.extraArgs?.["mcp-config"];
+    expect(mcpConfig).toMatch(/mcp\.json$/);
+    expect(options.extraArgs?.settings).toBeUndefined();
+    expect(JSON.stringify(options.env)).not.toContain("sk_user_k");
+    expect(settingsFiles).toEqual([{
+      path: mcpConfig,
+      content: JSON.stringify({
+        mcpServers: {
+          convoy: {
+            type: "http",
+            url: "https://x.convex.site/api/mcp?project=acme/OS",
+            headers: { Authorization: "Bearer sk_user_k", "X-Convoy-Thread-Context": "ctx.sig" },
+          },
+        },
+      }),
+      mode: 0o600,
+    }]);
+    expect(existsSync(mcpConfig!)).toBe(false);
   });
 
   it("names the settings folder after its process and sweeps folders a dead CLI left behind (OS-2016)", async () => {

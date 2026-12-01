@@ -45,5 +45,19 @@ export function threadAttributionArgs(): { attributionToken?: string } {
   const attributionToken = process.env[ENV_THREAD_CONTEXT]?.trim();
   return attributionToken ? { attributionToken } : {};
 }
+
+/** Carries the run's CLI thread context on Convoy MCP calls; the backend reads the same name. */
+export const HEADER_THREAD_CONTEXT = "X-Convoy-Thread-Context";
+
+/** The Convoy MCP server the CLI supplies to a thread's runtime (docs/specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run). */
+export interface ConvoyMcpServer {
+  url: string;
+  apiKey: string;
+}
+
+/** Its request headers: the API key, and the run's CLI thread context when attribution is on. */
+export function convoyMcpHeaders(server: ConvoyMcpServer, threadContext: string | undefined): Record<string, string> {
+  return { Authorization: `Bearer ${server.apiKey}`, ...(threadContext && { [HEADER_THREAD_CONTEXT]: threadContext }) };
+}
 /** Set on each worker so a process sweep only reaches what that worker started (OS-2678). */
 export const ENV_WORKER_ID = "CONVOY_WORKER_ID";

@@ -37,11 +37,21 @@ export const threadContextPayloadValidator = v.object({
   issuedAt: v.number(),
 });
 
-export type ThreadAttribution = Infer<typeof threadAttributionValidator>;
+/** What the MCP endpoint signs for a request with no CLI thread context. */
+const mcpClientTokenPayloadValidator = v.object({
+  ...mcpClientAttributionValidator.fields,
+  userId: v.id("users"),
+  issuedAt: v.number(),
+});
+
+/** Any signed attribution token: a CLI thread context or the MCP endpoint's own. */
+export const attributionTokenPayloadValidator = v.union(threadContextPayloadValidator, mcpClientTokenPayloadValidator);
+
 export type Attribution = Infer<typeof attributionValidator>;
 export type ThreadContextPayload = Infer<typeof threadContextPayloadValidator>;
+export type AttributionTokenPayload = Infer<typeof attributionTokenPayloadValidator>;
 
-/** The stored attribution: the payload without whose run it is and when. */
-export function toThreadAttribution(payload: ThreadContextPayload): ThreadAttribution {
-  return parse(threadAttributionValidator, payload);
+/** The stored attribution: the payload without whose it is and when. */
+export function toAttribution(payload: AttributionTokenPayload): Attribution {
+  return payload.kind === "thread" ? parse(threadAttributionValidator, payload) : parse(mcpClientAttributionValidator, payload);
 }
