@@ -107,6 +107,7 @@ function createRunner(options: CliRuntimeRunnerFactoryOptions) {
     sandbox: options.sandbox,
     claudeAuth: options.claudeAuth,
     convoyMcp: options.convoyMcp,
+    claudeProviderEnv: options.claudeProviderEnv,
   });
 }
 

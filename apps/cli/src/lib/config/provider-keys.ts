@@ -65,8 +65,8 @@ export function resolveProviderKeyByName(name: string): ResolvedProviderKey {
 }
 
 /**
- * Environment the CLI process (and every spawned agent) gets when a provider key is
- * assigned. Mirrors a manual Claude Code Bedrock/Mantle setup; explicit "0"/"1" flags so
+ * Environment the Claude Code child gets when a provider key is assigned; connect hands it
+ * to the Claude runner as a value, never through the CLI's own env (OS-2705). Mirrors a manual Claude Code Bedrock/Mantle setup; explicit "0"/"1" flags so
  * machine-level config cannot bleed in.
  *
  * `anthropic` emits only the "0" flags: they travel through `--settings`, which outranks
@@ -106,67 +106,3 @@ export function claudeAuthEnv(auth?: ClaudeAuth): Record<string, string> | undef
     };
   return buildProviderKeyEnv({ provider: auth.mode, token: auth.secret, region: auth.region });
 }
-
-/**
- * Marker env var carrying the provider env as JSON from `convoy connect`
- * to the Claude Code runner, which re-sends it via the `--settings` CLI
- * layer (see buildProviderSettingsJson).
- */
-export const CLAUDE_PROVIDER_ENV_VAR = "CONVOY_CLAUDE_PROVIDER_ENV";
-
-/** Values the Claude override replaced, so Codex children still see the machine's own env. */
-const envBeforeProviderKey = new Map<string, string | undefined>();
-
-export function applyProviderKeyEnv(env: Record<string, string>): void {
-  for (const name of [...Object.keys(env), CLAUDE_PROVIDER_ENV_VAR]) {
-    if (!envBeforeProviderKey.has(name)) envBeforeProviderKey.set(name, process.env[name]);
-  }
-  Object.assign(process.env, env, {
-    [CLAUDE_PROVIDER_ENV_VAR]: JSON.stringify(env),
-  });
-}
-
-/** `env` with the Claude provider override undone: Codex never inherits Claude's key (OS-2105). */
-export function withoutClaudeProviderEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const result = { ...env };
-  for (const [name, value] of envBeforeProviderKey) {
-    if (value === undefined) delete result[name];
-    else result[name] = value;
-  }
-  return result;
-}
-
-/**
- * Claude Code applies `env` from ~/.claude/settings.json ON TOP of its process
- * environment, so inherited vars alone lose to machine settings. Command-line
- * `--settings` outranks user settings, so the runner re-sends the provider env through
- * that layer; the user's file is never modified. Undefined when the marker is absent or
- * malformed.
- */
-export function buildProviderSettingsJson(
-  markerValue: string | undefined
-): string | undefined {
-  const env = parseProviderKeyEnv(markerValue);
-  return env ? JSON.stringify({ env }) : undefined;
-}
-
-/** Parse the marker value back into the injected provider env. */
-export function parseProviderKeyEnv(
-  markerValue: string | undefined
-): Record<string, string> | undefined {
-  if (!markerValue) {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(markerValue) as Record<string, unknown>;
-    const env = Object.fromEntries(
-      Object.entries(parsed).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string"
-      )
-    );
-    return Object.keys(env).length > 0 ? env : undefined;
-  } catch {
-    return undefined;
-  }
-}
-

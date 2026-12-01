@@ -43,10 +43,7 @@ export {
   resolveProfileProviderKey,
   resolveProviderKeyByName,
   buildProviderKeyEnv,
-  applyProviderKeyEnv,
-  buildProviderSettingsJson,
   providerRequiresToken,
-  CLAUDE_PROVIDER_ENV_VAR,
   PROVIDER_LABELS,
   type ResolvedProviderKey,
 } from "./provider-keys.js";

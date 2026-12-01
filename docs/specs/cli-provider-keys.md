@@ -64,9 +64,10 @@ Assignment changes take effect on the next `convoy connect`.
   that doesn't match a `[keys.*]` entry is the same fatal error as above.
   Resolution order: `--provider-key` flag → profile `provider_key` → none
   (machine's own Claude config).
-- The key's env is injected into the CLI **process env** before runtime
-  detection and before any agent spawns, so detection, the registered
-  `availableClis` provider metadata, and every agent subprocess all agree:
+- Connect hands the key's env to the Claude runner as a value, the way managed
+  keys travel (CLI 0.203.1, OS-2705). The CLI's own process env never changes.
+  Claude detection, the registered `availableClis` provider metadata and the
+  Claude Code child all use this env:
   - `bedrock` / `mantle`:
     - `CLAUDE_CODE_USE_BEDROCK=1`
     - `CLAUDE_CODE_USE_MANTLE=1` (mantle) / `0` (bedrock)
@@ -81,14 +82,14 @@ Assignment changes take effect on the next `convoy connect`.
     - No token var and no region: an `AWS_BEARER_TOKEN_BEDROCK` inherited
       from the environment needs no unsetting, because Claude Code ignores a
       stored token while the flags are off — the same rule detection applies.
-- Process env alone is **not** enough for the spawned Claude Code: the
+- The Claude Code child gets the env in its process env, but that alone is
+  **not** enough: the
   runner loads `settingSources: ["user", "project", "local"]`, and Claude
   Code applies `env` from `~/.claude/settings.json` ON TOP of its process
   env — a machine that pins `CLAUDE_CODE_USE_BEDROCK=0` there would silently
   revert the run to claude.ai and fail Bedrock model names. Command-line
-  settings outrank user settings, so connect also stores the provider env
-  as JSON in `CONVOY_CLAUDE_PROVIDER_ENV`, and the Claude runner re-sends
-  it per run through the `--settings` flag. The user's settings.json is
+  settings outrank user settings, so the Claude runner also sends the provider
+  env per run through the `--settings` flag. The user's settings.json is
   **never modified**; only these variables are overridden, all other settings
   still apply.
 - `--settings` gets a file path, never the JSON itself, because the env holds
@@ -163,6 +164,12 @@ applies immediately.
 - `config.toml` is written with mode `0600` (directory `0700`).
 - Tokens never leave the machine: they are not part of agent registration,
   heartbeats, or any Convex table.
+- Only the Claude Code child gets the Claude key's env (OS-2705). Cursor,
+  OpenCode, Codex, Antigravity, Workflow Bash steps and the git and `gh`
+  helpers inherit the CLI's env, which holds only the machine's own values.
+  Before CLI 0.203.1 connect wrote the key into that env, so those children saw
+  it, and OpenCode listed `amazon-bedrock` models on Claude's AWS account.
+  Claude Code's own Bash tool can still read its key.
 - Agent output can still quote a token (an agent that runs `env`, an error
   that echoes a request). The connect process's Convex client replaces the
   Claude key's token, the Codex AWS token and a managed Codex key, and their
@@ -231,11 +238,11 @@ codex_provider_key = "work-mantle"   # Codex; absent = this machine's Codex conf
 - The token never enters the CLI process env, registration or heartbeats. The
   runner factory receives it and puts `AWS_BEARER_TOKEN_BEDROCK` and
   `AWS_REGION` into the Codex child env only.
-- Codex children also drop the env that Claude's key injected
-  (`AWS_BEARER_TOKEN_BEDROCK`, `AWS_REGION`, `CLAUDE_CODE_USE_*` and the
-  `--settings` marker are restored to the machine's original values). A
-  profile with a Claude Mantle key and no Codex key therefore runs native Codex,
-  never Claude's AWS account.
+- Claude's key never enters the CLI process env, so Codex children see the
+  machine's own `AWS_BEARER_TOKEN_BEDROCK`, `AWS_REGION` and `CLAUDE_CODE_USE_*`.
+  A profile with a Claude Mantle key and no Codex key therefore runs native
+  Codex, never Claude's AWS account. Before CLI 0.203.1 connect wrote Claude's
+  key into its own env and Codex children undid it.
 - Provider selection is a per-process override: `-c model_provider="amazon-bedrock"`
   for Mantle, `-c model_provider="amazon-bedrock-runtime"` plus
   `-c web_search="disabled"` for Bedrock Runtime. `~/.codex/config.toml` and

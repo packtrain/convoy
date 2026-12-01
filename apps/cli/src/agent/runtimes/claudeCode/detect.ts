@@ -4,11 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { promisify } from "util";
 import type { CliRuntimeDetectOptions, DetectedCli } from "../contracts.js";
-import {
-  CLAUDE_PROVIDER_ENV_VAR,
-  claudeAuthEnv,
-  parseProviderKeyEnv,
-} from "../../../lib/config/provider-keys.js";
+import { claudeAuthEnv } from "../../../lib/config/provider-keys.js";
 import type { ClaudeCodeProvider } from "./models.js";
 
 const execFileAsync = promisify(execFile);
@@ -65,7 +61,7 @@ function getSettingsEnvValue(
 
 export function detectProvider(
   settings: ClaudeSettings | null,
-  providerEnv = parseProviderKeyEnv(process.env[CLAUDE_PROVIDER_ENV_VAR])
+  providerEnv?: Record<string, string>
 ): ClaudeCodeProvider {
   // Mirror Claude Code's own per-variable layering, or the detected provider won't match the
   // backend the spawned agent talks to: `--settings` (the env `connect` or a managed key injects) >
@@ -143,7 +139,7 @@ export async function detectClaudeCode(options?: CliRuntimeDetectOptions): Promi
     return {
       type: "claude-code",
       version,
-      provider: detectProvider(settings, claudeAuthEnv(options?.claudeAuth)),
+      provider: detectProvider(settings, claudeAuthEnv(options?.claudeAuth) ?? options?.claudeProviderEnv),
     };
   } catch {
     return null;

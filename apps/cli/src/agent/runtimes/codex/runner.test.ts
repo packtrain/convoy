@@ -451,20 +451,12 @@ describe("buildCodexSubprocessEnv", () => {
     expect(buildCodexSubprocessEnv("thread_test", "signed.context").CONVOY_THREAD_CONTEXT).toBe("signed.context");
   });
 
-  it("does not inherit the Claude provider key injected by connect (OS-2105)", async () => {
-    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", undefined);
-    vi.stubEnv("AWS_REGION", "eu-west-1");
-    vi.stubEnv("CONVOY_CLAUDE_PROVIDER_ENV", undefined);
-    const { applyProviderKeyEnv, buildProviderKeyEnv } = await import("../../../lib/config/provider-keys.js");
+  it("keeps the machine's own Bedrock token (OS-2705)", () => {
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "machine-token");
     try {
-      applyProviderKeyEnv(buildProviderKeyEnv({ provider: "mantle", token: "claude-token", region: "us-east-1" }));
-      const env = buildCodexSubprocessEnv("thread_test");
-      expect(env.AWS_BEARER_TOKEN_BEDROCK).toBeUndefined();
-      expect(env.AWS_REGION).toBe("eu-west-1");
-      expect(env.CONVOY_CLAUDE_PROVIDER_ENV).toBeUndefined();
+      expect(buildCodexSubprocessEnv("thread_test").AWS_BEARER_TOKEN_BEDROCK).toBe("machine-token");
     } finally {
       vi.unstubAllEnvs();
-      for (const name of ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_MANTLE", "CONVOY_CLAUDE_PROVIDER_ENV"]) delete process.env[name];
     }
   });
 });

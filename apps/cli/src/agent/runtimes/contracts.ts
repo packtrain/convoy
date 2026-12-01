@@ -222,6 +222,8 @@ export interface CliRuntimeRunnerFactoryOptions {
   codexProvider?: CodexProviderKey;
   /** Managed Claude Code credential; only the Claude child sees it (OS-2108). */
   claudeAuth?: ClaudeAuth;
+  /** Profile provider key env; only the Claude child sees it (OS-2705). */
+  claudeProviderEnv?: Record<string, string>;
   /** Managed Cursor key; only the cursor-agent child sees it (OS-2017). */
   cursorAuth?: CursorAuth;
   /** Managed Gemini key; only the agy child sees it (OS-2476). */
@@ -326,6 +328,7 @@ export interface DetectedCli {
 export interface CliRuntimeDetectOptions {
   codexProvider?: CodexProviderKey;
   claudeAuth?: ClaudeAuth;
+  claudeProviderEnv?: Record<string, string>;
   antigravityAuth?: AntigravityAuth;
   opencodeAuth?: OpencodeAuth;
 }

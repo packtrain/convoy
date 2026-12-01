@@ -19,8 +19,6 @@ import {
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
 import {
-  CLAUDE_PROVIDER_ENV_VAR,
-  buildProviderSettingsJson,
   claudeAuthEnv,
 } from "../../../lib/config/provider-keys.js";
 import type { ClaudeAuth } from "../../../lib/config/credentials/validators.js";
@@ -522,7 +520,7 @@ function buildQueryOptions(params: {
   canUseTool: CanUseTool | null;
   onElicitation: ClaudeAgentOptions["onElicitation"];
   sandbox?: RunnerSandboxOptions;
-  /** Managed credential env (OS-2108); replaces the connect marker. */
+  /** Managed credential or profile provider key env (OS-2108, OS-2705). */
   providerEnv?: Record<string, string>;
 }): ClaudeAgentOptions {
   const { options } = params;
@@ -530,13 +528,11 @@ function buildQueryOptions(params: {
   const isPlanMode = permissionMode === "plan";
   const isBypass = permissionMode === "bypassPermissions";
 
-  // Profile provider key (Bedrock/Mantle): the env inherited from connect is
-  // not enough — settingSources loads ~/.claude/settings.json, whose `env`
-  // overrides process env inside Claude Code. `--settings` outranks user
-  // settings, so the provider env is re-sent through that layer too.
+  // The child env alone is not enough: settingSources loads ~/.claude/settings.json, whose
+  // `env` overrides process env inside Claude Code. `--settings` outranks user settings.
   const providerSettingsJson = params.providerEnv
     ? JSON.stringify({ env: params.providerEnv })
-    : buildProviderSettingsJson(process.env[CLAUDE_PROVIDER_ENV_VAR]);
+    : undefined;
   // Ultracode is a session setting, not an SDK effort level; it runs at xhigh.
   const isUltracode = options.resolvedCliEffort === "ultracode";
   const settingsJson = isUltracode
@@ -915,6 +911,8 @@ export interface ClaudeCodeRunnerOptions {
   claudeAuth?: ClaudeAuth;
   /** Written to a private `--mcp-config` file per run, so the key stays off argv and env. */
   convoyMcp?: ConvoyMcpServer;
+  /** Profile provider key env from connect, used when there is no `claudeAuth` (OS-2705). */
+  claudeProviderEnv?: Record<string, string>;
 }
 
 const SETTINGS_DIR_PATTERN = /^convoy-claude-settings-(\d+)-/;
@@ -1110,7 +1108,7 @@ export function createClaudeCodeRunner(
           canUseTool,
           onElicitation,
           sandbox: runnerOptions?.sandbox,
-          providerEnv: claudeAuthEnv(runnerOptions?.claudeAuth),
+          providerEnv: claudeAuthEnv(runnerOptions?.claudeAuth) ?? runnerOptions?.claudeProviderEnv,
         });
         // Provider settings and the Convoy MCP server carry keys, so they go in private files, never in argv.
         const settings = queryOptions.extraArgs?.settings;

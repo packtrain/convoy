@@ -54,6 +54,7 @@ import {
   runConnect,
 } from "./workflow.js";
 import { MAX_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
+import { buildProviderKeyEnv } from "../../lib/config/provider-keys.js";
 
 describe("connect command concurrency", () => {
   let tmpDirs: string[] = [];
@@ -694,14 +695,18 @@ describe("connect command concurrency", () => {
       expect(loggedLines()).not.toContain("aws-token");
     });
 
-    it("hands the Claude key token to the runner for redaction", async () => {
+    it("hands the Claude key to the runner as a value, never to the process env (OS-2705)", async () => {
       const env = { ...process.env };
       try {
         await connectUsingProfile({ ...base, providerKey: { name: "claude-mantle", key: { provider: "mantle", token: "claude-token" } } });
+        expect(process.env).toEqual(env);
       } finally {
         process.env = env;
       }
-      expect(createAgentRunnerMock).toHaveBeenCalledWith(expect.objectContaining({ claudeProviderToken: "claude-token" }));
+      expect(createAgentRunnerMock).toHaveBeenCalledWith(expect.objectContaining({
+        claudeProviderToken: "claude-token",
+        claudeProviderEnv: buildProviderKeyEnv({ provider: "mantle", token: "claude-token" }),
+      }));
     });
 
     it("refuses the exec transport instead of downgrading", async () => {

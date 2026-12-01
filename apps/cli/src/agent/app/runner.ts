@@ -48,6 +48,8 @@ export interface AgentRunnerOptions {
   opencodeAuth?: OpencodeAuth;
   /** Token of the profile's Claude provider key, redacted from uploads. */
   claudeProviderToken?: string;
+  /** Env of the profile's Claude provider key; only the Claude child sees it (OS-2705). */
+  claudeProviderEnv?: Record<string, string>;
   /** AWS provider assigned to Codex (OS-2105); requires app-server. */
   codexProvider?: CodexProviderKey;
   codexAppServer?: boolean;
@@ -198,7 +200,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
    */
   async function registerAgent(takeOver = force): Promise<void> {
     httpBaseUrl = await resolveConvexSiteUrl(convexUrl);
-    const availableClis: DetectedCli[] = await detectAvailableClis({ codexProvider: options.codexProvider, claudeAuth: options.claudeAuth,
+    const availableClis: DetectedCli[] = await detectAvailableClis({ codexProvider: options.codexProvider, claudeAuth: options.claudeAuth, claudeProviderEnv: options.claudeProviderEnv,
       antigravityAuth: options.antigravityAuth, opencodeAuth: options.opencodeAuth });
 
     if (!streamFile && availableClis.length === 0) {
@@ -488,6 +490,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           codexAuth: options.codexAuth,
           codexProvider: options.codexProvider,
           claudeAuth: options.claudeAuth,
+          claudeProviderEnv: options.claudeProviderEnv,
           cursorAuth: options.cursorAuth,
           antigravityAuth: options.antigravityAuth,
           opencodeAuth: options.opencodeAuth,

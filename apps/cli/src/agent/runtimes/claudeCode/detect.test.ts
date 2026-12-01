@@ -1,25 +1,30 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { CLAUDE_PROVIDER_ENV_VAR } from "../../../lib/config/provider-keys.js";
-import { detectProvider } from "./detect.js";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { buildProviderKeyEnv } from "../../../lib/config/provider-keys.js";
+import { detectClaudeCode, detectProvider } from "./detect.js";
+
+vi.mock("child_process", () => ({
+  execFile: (_cmd: string, _args: string[], callback: (error: null, result: { stdout: string }) => void) =>
+    callback(null, { stdout: "2.1.0 (Claude Code)" }),
+}));
 
 const MANTLE = "CLAUDE_CODE_USE_MANTLE";
 const BEDROCK = "CLAUDE_CODE_USE_BEDROCK";
 const BEDROCK_TOKEN = "AWS_BEARER_TOKEN_BEDROCK";
-const PROVIDER_ENV = CLAUDE_PROVIDER_ENV_VAR;
 
 describe("detectProvider", () => {
   const original = {
     [MANTLE]: process.env[MANTLE],
     [BEDROCK]: process.env[BEDROCK],
     [BEDROCK_TOKEN]: process.env[BEDROCK_TOKEN],
-    [PROVIDER_ENV]: process.env[PROVIDER_ENV],
   };
 
   beforeEach(() => {
     delete process.env[MANTLE];
     delete process.env[BEDROCK];
     delete process.env[BEDROCK_TOKEN];
-    delete process.env[PROVIDER_ENV];
   });
 
   afterEach(() => {
@@ -76,12 +81,11 @@ describe("detectProvider", () => {
   test("injected provider-key env wins over a settings opt-out", () => {
     // `convoy connect` re-sends this env through `--settings`, which
     // outranks the user settings file inside Claude Code.
-    process.env[PROVIDER_ENV] = JSON.stringify({ [BEDROCK]: "1" });
-    expect(detectProvider({ env: { [BEDROCK]: "0" } })).toBe("bedrock");
+    expect(detectProvider({ env: { [BEDROCK]: "0" } }, { [BEDROCK]: "1" })).toBe("bedrock");
   });
 
   test("a managed credential's env wins over process and settings env (OS-2108)", () => {
-    process.env[PROVIDER_ENV] = JSON.stringify({ [BEDROCK]: "0", [MANTLE]: "0" });
+    process.env[BEDROCK] = "0";
     expect(detectProvider({ env: { [BEDROCK]: "0" } }, { [BEDROCK]: "1", [MANTLE]: "1" })).toBe("mantle");
   });
 
@@ -89,9 +93,8 @@ describe("detectProvider", () => {
     // The `anthropic` provider key exists for exactly this case: settings
     // enable Mantle and a token is inherited, yet the run must be claude.ai.
     process.env[BEDROCK_TOKEN] = "token";
-    process.env[PROVIDER_ENV] = JSON.stringify({ [BEDROCK]: "0", [MANTLE]: "0" });
     expect(
-      detectProvider({ env: { [BEDROCK]: "1", [MANTLE]: "1" } })
+      detectProvider({ env: { [BEDROCK]: "1", [MANTLE]: "1" } }, buildProviderKeyEnv({ provider: "anthropic" }))
     ).toBe("anthropic");
   });
 
@@ -112,5 +115,29 @@ describe("detectProvider", () => {
         model: "us.anthropic.claude-sonnet-5",
       })
     ).toBe("anthropic");
+  });
+});
+
+describe("detectClaudeCode", () => {
+  let home: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "convoy-detect-"));
+    mkdirSync(join(home, ".claude"));
+    writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ env: { [BEDROCK]: "1", [BEDROCK_TOKEN]: "machine" } }));
+    vi.stubEnv("HOME", home);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("reports the profile key's provider over a Bedrock machine (OS-2705)", async () => {
+    await expect(detectClaudeCode()).resolves.toMatchObject({ provider: "bedrock" });
+    await expect(detectClaudeCode({ claudeProviderEnv: buildProviderKeyEnv({ provider: "anthropic" }) }))
+      .resolves.toMatchObject({ provider: "anthropic" });
+    await expect(detectClaudeCode({ claudeProviderEnv: buildProviderKeyEnv({ provider: "mantle", token: "t" }) }))
+      .resolves.toMatchObject({ provider: "mantle" });
   });
 });

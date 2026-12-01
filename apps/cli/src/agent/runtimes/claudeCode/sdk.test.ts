@@ -324,28 +324,25 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     expect(data).toContain("real thought");
   });
 
-  it("re-sends the profile provider env via a private --settings file, never argv", async () => {
+  it("gives the profile provider env to the Claude child and a private --settings file, never argv (OS-2705)", async () => {
     const providerEnv = {
       CLAUDE_CODE_USE_BEDROCK: "1",
       CLAUDE_CODE_USE_MANTLE: "0",
       AWS_BEARER_TOKEN_BEDROCK: "tok-secret",
     };
-    process.env.CONVOY_CLAUDE_PROVIDER_ENV = JSON.stringify(providerEnv);
-    try {
-      const { createQuery, calls, settingsFiles } = createQueryMock({
-        messages: [SESSION_MESSAGE, SUCCESS_RESULT],
-      });
+    const { createQuery, calls, settingsFiles } = createQueryMock({
+      messages: [SESSION_MESSAGE, SUCCESS_RESULT],
+    });
 
-      const runner = createClaudeCodeRunner({ createQuery });
-      await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
+    const runner = createClaudeCodeRunner({ createQuery, claudeProviderEnv: providerEnv });
+    await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
 
-      const settings = calls[0]?.options?.extraArgs?.settings;
-      expect(settings).not.toContain("tok-secret");
-      expect(settingsFiles).toEqual([{ path: settings, content: JSON.stringify({ env: providerEnv }), mode: 0o600 }]);
-      expect(existsSync(settings!)).toBe(false);
-    } finally {
-      delete process.env.CONVOY_CLAUDE_PROVIDER_ENV;
-    }
+    expect(calls[0]?.options).toMatchObject({ env: providerEnv });
+    expect(calls[0]?.options?.env).not.toHaveProperty("CONVOY_CLAUDE_PROVIDER_ENV");
+    const settings = calls[0]?.options?.extraArgs?.settings;
+    expect(settings).not.toContain("tok-secret");
+    expect(settingsFiles).toEqual([{ path: settings, content: JSON.stringify({ env: providerEnv }), mode: 0o600 }]);
+    expect(existsSync(settings!)).toBe(false);
   });
 
   // docs/specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run
@@ -382,15 +379,13 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     mkdirSync(dead, { recursive: true });
     mkdirSync(live, { recursive: true });
     try {
-      process.env.CONVOY_CLAUDE_PROVIDER_ENV = JSON.stringify({ CLAUDE_CODE_USE_BEDROCK: "1" });
       const { createQuery, calls } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
-      const runner = createClaudeCodeRunner({ createQuery });
+      const runner = createClaudeCodeRunner({ createQuery, claudeProviderEnv: { CLAUDE_CODE_USE_BEDROCK: "1" } });
       expect(existsSync(dead)).toBe(false);
       expect(existsSync(live)).toBe(true);
       await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
       expect(basename(join(calls[0]!.options!.extraArgs!.settings!, ".."))).toMatch(new RegExp(`^convoy-claude-settings-${process.pid}-`));
     } finally {
-      delete process.env.CONVOY_CLAUDE_PROVIDER_ENV;
       rmSync(dead, { recursive: true, force: true });
       rmSync(live, { recursive: true, force: true });
     }
@@ -398,19 +393,14 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
 
   it("runs ultracode as xhigh effort plus the ultracode setting, merged with the provider env", async () => {
     const providerEnv = { CLAUDE_CODE_USE_BEDROCK: "1" };
-    process.env.CONVOY_CLAUDE_PROVIDER_ENV = JSON.stringify(providerEnv);
-    try {
-      const { createQuery, calls, settingsFiles } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
-      const runner = createClaudeCodeRunner({ createQuery });
-      await drain(runner.execute("/repo", "prompt", {
-        threadId: "thread_test", cliType: "claude-code", resolvedCliEffort: "ultracode",
-      }));
+    const { createQuery, calls, settingsFiles } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
+    const runner = createClaudeCodeRunner({ createQuery, claudeProviderEnv: providerEnv });
+    await drain(runner.execute("/repo", "prompt", {
+      threadId: "thread_test", cliType: "claude-code", resolvedCliEffort: "ultracode",
+    }));
 
-      expect(calls[0]?.options).toMatchObject({ effort: "xhigh" });
-      expect(settingsFiles[0]?.content).toBe(JSON.stringify({ env: providerEnv, ultracode: true }));
-    } finally {
-      delete process.env.CONVOY_CLAUDE_PROVIDER_ENV;
-    }
+    expect(calls[0]?.options).toMatchObject({ effort: "xhigh" });
+    expect(settingsFiles[0]?.content).toBe(JSON.stringify({ env: providerEnv, ultracode: true }));
   });
 
   it("gives a managed AWS credential to the Claude child only, and refuses a disabled one (OS-2108)", async () => {

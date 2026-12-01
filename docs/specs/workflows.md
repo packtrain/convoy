@@ -435,7 +435,8 @@ executable Step is bash creates its thread here — at the approval hold when
 its mode holds, else at dispatch — so the run's worktree is in place before
 the first script (the CLI creates a pending worktree before any run). The CLI
 claims the message like any run but hands it to its script runner instead of
-the agent runtime: `bash -c` in the run's working directory, stdout/stderr
+the agent runtime: `bash -c` in the run's working directory, with the CLI's
+env minus `CONVOY_API_KEY`, stdout/stderr
 streamed as `convoy_script_output` chunks (rendered as text whatever runtime
 the thread has), killed at the Step's timeout or by Stop. The agent session is
 untouched — no continuation id is read or written, and the continuation lookup

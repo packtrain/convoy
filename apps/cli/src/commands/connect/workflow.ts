@@ -14,7 +14,6 @@ import {
   resolveProfileProviderKey,
   resolveProviderKeyByName,
   buildProviderKeyEnv,
-  applyProviderKeyEnv,
   PROVIDER_LABELS,
   type Profile,
   type ResolvedProviderKey,
@@ -86,6 +85,8 @@ interface RunConnectConfig {
   antigravityAuth?: AntigravityAuth;
   opencodeAuth?: OpencodeAuth;
   claudeProviderToken?: string;
+  /** Env of the profile's Claude key, for the Claude child only (OS-2705). */
+  claudeProviderEnv?: Record<string, string>;
   codexProvider?: CodexProviderKey;
   codexAppServer?: boolean;
   jsonEvents?: boolean;
@@ -165,16 +166,6 @@ async function resolveOrExit<T>(resolve: () => T): Promise<T> {
     // exitAfterFlush terminates asynchronously; never resume the caller.
     return new Promise<never>(() => {});
   }
-}
-
-/**
- * Inject the provider key's env into this process before anything detects
- * runtimes or spawns agents: detection reads process env first, every agent
- * subprocess inherits it, and the Claude runner re-sends it via `--settings`
- * so a conflicting ~/.claude/settings.json `env` cannot override it.
- */
-function activateProviderKey(providerKey: ResolvedProviderKey): void {
-  applyProviderKeyEnv(buildProviderKeyEnv(providerKey.key));
 }
 
 export function parseConnectConcurrencyOption(
@@ -286,7 +277,6 @@ export async function connectUsingProfile(
         `Provider: ${PROVIDER_LABELS[config.providerKey.key.provider]} ("${config.providerKey.name}")`
       )
     );
-    activateProviderKey(config.providerKey);
   }
   if (config.codexProviderKey && codexProvider) {
     console.log(
@@ -319,6 +309,7 @@ export async function connectUsingProfile(
     partialStreaming: config.partialStreaming,
     isolated: config.isolated,
     claudeProviderToken: config.providerKey?.key.token,
+    claudeProviderEnv: config.providerKey && buildProviderKeyEnv(config.providerKey.key),
     codexProvider,
     codexAppServer: config.codexAppServer,
     jsonEvents: config.jsonEvents,
@@ -494,6 +485,7 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
       antigravityAuth: config.antigravityAuth,
       opencodeAuth: config.opencodeAuth,
       claudeProviderToken: config.claudeProviderToken,
+      claudeProviderEnv: config.claudeProviderEnv,
       codexProvider: config.codexProvider,
       signedOutClis: sharedLoggedOut,
     });

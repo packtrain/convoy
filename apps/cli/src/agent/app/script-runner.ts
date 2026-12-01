@@ -29,7 +29,8 @@ export interface ScriptRunnerOptions {
 function defaultSpawn(script: string, cwd: string, env?: Record<string, string>): ChildProcess {
   return spawn("bash", ["-c", script], {
     cwd,
-    env: { ...process.env, ...env },
+    // The API key must never leak into the script's environment.
+    env: { ...process.env, CONVOY_API_KEY: undefined, ...env },
     stdio: ["ignore", "pipe", "pipe"],
     // Its own process group, so a timeout or Stop takes the script's children too.
     detached: process.platform !== "win32",

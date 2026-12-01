@@ -14,7 +14,6 @@ import {
 import { getDebugLevel } from "../debug.js";
 import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
-import { withoutClaudeProviderEnv } from "../../../lib/config/provider-keys.js";
 
 /** Env var override for the Codex executable path. */
 export const CODEX_EXECUTABLE_ENV = "CONVOY_CODEX_EXECUTABLE";
@@ -118,8 +117,7 @@ export async function resolveCodexExecutablePath(): Promise<{
 }
 
 export function buildCodexSubprocessEnv(threadId: string, threadContext?: string): NodeJS.ProcessEnv {
-  // Claude's provider key is not Codex's (OS-2105).
-  const env = withoutClaudeProviderEnv(process.env);
+  const env = { ...process.env };
   // The API key must never leak into the agent subprocess environment.
   delete env.CONVOY_API_KEY;
   // Thread identity (OS-1223).

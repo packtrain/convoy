@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { appendTail, createScriptRunner, SCRIPT_OUTPUT_CHUNK_TYPE } from "./script-runner.js";
 import type { ContentChunk, RunnerExecutionResult } from "../runtimes/contracts.js";
 import { createFakeChildProcess } from "../sdk/__tests__/test-helpers.js";
@@ -32,6 +32,16 @@ describe("script runner (OS-1886)", () => {
   it("adds the request's env vars to the CLI's own environment", async () => {
     const { result } = await run('echo "$CONVOY_BRANCH:${PATH:+has-path}"', 10_000, { CONVOY_BRANCH: "feat/x" });
     expect(result.scriptResult?.outputTail).toContain("feat/x:has-path\n");
+  });
+
+  it("never hands the script the CLI's Convoy API key (OS-2705)", async () => {
+    vi.stubEnv("CONVOY_API_KEY", "sk_user_secret");
+    try {
+      const { result } = await run('echo "key=${CONVOY_API_KEY:-none}"');
+      expect(result.scriptResult?.outputTail).toContain("key=none\n");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("kills the script at its timeout and says so", async () => {

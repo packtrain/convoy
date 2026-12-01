@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { convoyMcpHeaders, ENV_THREAD_CONTEXT, ENV_THREAD_ID, type ConvoyMcpServer } from "../../../lib/constants.js";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
-import { withoutClaudeProviderEnv } from "../../../lib/config/provider-keys.js";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
 import { satisfiesVersionRange } from "../../sdk/versioning/provider-version.js";
 import type { AntigravityAuth } from "../../../lib/config/credentials/validators.js";
@@ -50,7 +49,7 @@ const GOOGLE_ENV = [
 ];
 
 export function buildAntigravitySubprocessEnv(threadId?: string, auth?: AntigravityAuth, threadContext?: string): NodeJS.ProcessEnv {
-  const env = withoutClaudeProviderEnv(process.env);
+  const env = { ...process.env };
   delete env.CONVOY_API_KEY;
   if (auth?.mode === "managed") {
     for (const name of GOOGLE_ENV) delete env[name];
