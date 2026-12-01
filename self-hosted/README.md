@@ -114,7 +114,8 @@ docker compose exec backend ./generate_admin_key.sh
 
 # 3. Deploy Convoy's functions and schema to your backend (from repo root)
 cd ../apps/web
-set -a; source ../../self-hosted/.env; set +a
+# Load .env without shell parsing: the admin key contains `|`
+while IFS= read -r line; do case "$line" in ""|"#"*) ;; *) export "$line" ;; esac; done < ../../self-hosted/.env
 export CONVEX_DEPLOYMENT=   # a dev .env.local's CONVEX_DEPLOYMENT conflicts otherwise
 npx convex env set AUTH_MODE "$AUTH_MODE"
 npx convex env set NEXT_PUBLIC_APP_URL "$APP_URL"   # for links the backend builds
