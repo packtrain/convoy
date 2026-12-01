@@ -344,8 +344,8 @@ through the project header or settings List management UI first.
 - Moving into or out of Backlog changes List membership only. It does not alter
   workflow status and does not cascade status changes.
 - Task tags are not modified by List moves.
-- List moves clear task sections unless the move picks a destination section;
-  see [task-sections.md](task-sections.md#moving-between-lists).
+- List moves clear task sections (moved tasks land in No section); see
+  [task-sections.md](task-sections.md#moving-between-lists).
 - List moves create one activity log entry per task whose List membership changes.
 - Activity for moving into Backlog renders the next location as `Backlog`.
 - The task right-click context menu also exposes a direct **"Move to backlog"**

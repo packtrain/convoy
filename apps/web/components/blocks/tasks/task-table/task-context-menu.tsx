@@ -363,13 +363,13 @@ export function TaskContextMenu({
             autoFocusSearch
             Item={ContextMenuItem}
             itemClassName="h-7"
-            onMoveToList={(listRef, sectionId) => {
+            onMoveToList={(listRef) => {
               if (isSelectionScope) {
-                taskListMove.moveSelectionToList?.(listRef, sectionId);
+                taskListMove.moveSelectionToList?.(listRef);
                 return;
               }
 
-              taskListMove.moveTaskToList?.(task._id, listRef, sectionId);
+              taskListMove.moveTaskToList?.(task._id, listRef);
             }}
           />
         </ContextMenuSubContent>

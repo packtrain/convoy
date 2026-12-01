@@ -172,7 +172,7 @@ export interface TaskOperations {
   bulkUpdatePriority: (ids: string[], priority: Priority) => void;
   bulkUpdateDueDate: (ids: string[], dueDate: number | null) => void;
   bulkUpdateTaskType: (ids: string[], taskTypeKey: string | null) => void;
-  moveToList?: (rootIds: string[], listRef: string, sectionId?: Id<"taskSections">) => void;
+  moveToList?: (rootIds: string[], listRef: string) => void;
   bulkArchive?: (ids: string[]) => void;
   bulkUnarchive?: (ids: string[]) => void;
   bulkDelete: (ids: string[]) => void;
@@ -456,9 +456,9 @@ export function TaskDetailSidebar({
   const operationMoveToList = taskOperations?.moveToList;
   const contextMoveToList = taskListMove.moveTaskToList;
   const handleMoveTaskToList = operationMoveToList
-    ? (listRef: string, sectionId?: Id<"taskSections">) => operationMoveToList([task._id], listRef, sectionId)
+    ? (listRef: string) => operationMoveToList([task._id], listRef)
     : contextMoveToList
-      ? (listRef: string, sectionId?: Id<"taskSections">) => contextMoveToList(task._id, listRef, sectionId)
+      ? (listRef: string) => contextMoveToList(task._id, listRef)
       : undefined;
 
   // Subtask table controller (only if we have the necessary props)

@@ -44,7 +44,6 @@ describe("task sections", () => {
     ]);
     expect((await asUser.query(api.tasks.sections.list, { projectId, listRef: "SPRINT" })).map((s) => s.name)).toEqual(["Design"]);
     expect((await asUser.query(api.tasks.sections.list, { projectId, listRef: "BACKLOG" })).map((s) => s.name)).toEqual(["Later"]);
-    expect(await asUser.query(api.tasks.sections.listByProject, { projectId })).toHaveLength(4);
 
     await asUser.mutation(api.tasks.sections.update, { sectionId: b, name: "Ship", color: null });
     const first = (await asUser.query(api.tasks.sections.list, { projectId }))[0];
@@ -109,27 +108,18 @@ describe("task sections", () => {
     expect(await asUser.query(api.tasks.sections.list, { projectId: project._id })).toEqual([]);
   });
 
-  test("moving to another List clears sections by default, or sets a validated destination section", async () => {
+  test("moving to another List puts the moved tasks in No section", async () => {
     const { project, asUser, createTask, getTask } = await setup();
     const projectId = project._id;
     const source = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Design" });
-    const target = await asUser.mutation(api.tasks.sections.create, { projectId, listRef: "SPRINT", name: "Design" });
+    await asUser.mutation(api.tasks.sections.create, { projectId, listRef: "SPRINT", name: "Design" });
     const { taskId: parent } = await createTask({ sectionId: source });
     const { taskId: child } = await createTask({ parentId: parent });
-
-    await expect(
-      asUser.mutation(api.tasks.core.move.toList, { rootIds: [parent], listRef: "SPRINT", sectionId: source })
-    ).rejects.toThrow("Section belongs to a different List");
-    expect((await getTask(parent))?.sectionId).toBe(source);
 
     // Same-named sections never match implicitly.
     await asUser.mutation(api.tasks.core.move.toList, { rootIds: [parent], listRef: "SPRINT" });
     expect((await getTask(parent))?.sectionId).toBeUndefined();
     expect((await getTask(child))?.parentId).toBe(parent);
-
-    await asUser.mutation(api.tasks.core.move.toList, { rootIds: [parent], listRef: "BACKLOG" });
-    await asUser.mutation(api.tasks.core.move.toList, { rootIds: [parent], listRef: "SPRINT", sectionId: target });
-    expect((await getTask(parent))?.sectionId).toBe(target);
     expect((await getTask(child))?.listKey).toBe((await getTask(parent))?.listKey);
   });
 
@@ -235,7 +225,6 @@ describe("task sections", () => {
     await expect(asUser.mutation(api.tasks.sections.create, { projectId, listRef: "BACKLOG", name: "Over" })).rejects.toThrow(
       "Projects can have up to 100 sections"
     );
-    expect(await asUser.query(api.tasks.sections.listByProject, { projectId })).toHaveLength(100);
   });
 
   test("removing a List deletes its sections", async () => {

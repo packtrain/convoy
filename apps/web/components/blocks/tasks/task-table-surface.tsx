@@ -47,7 +47,7 @@ interface TaskTableSurfaceOps {
   setParent: (id: string, parentId: string | null, rank?: string) => void;
   setParentMultiple: (ids: string[], parentId: string | null, afterTaskId?: string) => void;
   duplicateTask: (id: string) => string | null;
-  moveToList?: (rootIds: string[], listRef: string, sectionId?: Id<"taskSections">) => void;
+  moveToList?: (rootIds: string[], listRef: string) => void;
   moveActiveToList?: (listRef: string) => void;
   inputRefs: RefObject<Map<string, HTMLInputElement> | null>;
   focusInput: (id: string, cursorPosition?: "start" | "end") => void;
@@ -194,8 +194,8 @@ export function TaskTableSurface({
     [updateTask]
   );
   const handleContextMoveTaskToList = useCallback(
-    (taskId: string, listRef: string, sectionId?: Id<"taskSections">) => {
-      moveToList?.([taskId], listRef, sectionId);
+    (taskId: string, listRef: string) => {
+      moveToList?.([taskId], listRef);
     },
     [moveToList]
   );

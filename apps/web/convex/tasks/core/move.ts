@@ -21,7 +21,6 @@ import { getAppendRankForParent, getTopRootRankForList } from "../lib/ranking";
 import { getDescendants, getRootTask, isDescendantOf } from "../lib/tree";
 import { getActiveTaskById, getTaskById, patchTask } from "../lib/tasksRepo";
 import { ensure } from "../../lib/shared/ensure";
-import { assertSectionInList } from "../lib/taskSectionsRepo";
 import { errors } from "../errors";
 import { attributionTokenArgs, verifyThreadContext } from "../../lib/access/threadContext";
 
@@ -110,8 +109,6 @@ export const toList = mutation({
     rootIds: v.array(v.id("tasks")),
     listId: v.optional(v.string()),
     listRef: v.optional(v.string()),
-    // Destination section; omitted = No section (OS-2137).
-    sectionId: v.optional(v.id("taskSections")),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
   },
@@ -154,9 +151,6 @@ export const toList = mutation({
     }
     const movingToSystemList = isResolvedSystemTaskList(listFilter);
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    if (args.sectionId) {
-      await assertSectionInList(ctx, { projectId, listKey: listFilter.listKey, sectionId: args.sectionId });
-    }
 
     const subtrees = await Promise.all(
       validRootTasks.map(async (root) => [root, ...(await getDescendants(ctx, root._id))])
@@ -204,7 +198,6 @@ export const toList = mutation({
         if (task._id === root._id) {
           patchData.parentId = undefined;
           patchData.rank = rootRank;
-          patchData.sectionId = args.sectionId;
         }
 
         await patchTask(ctx, task._id, patchData);

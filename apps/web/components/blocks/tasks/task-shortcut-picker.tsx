@@ -149,11 +149,11 @@ function AnchoredPicker({
         resultsController={taskListMove.resultsController}
         selectedListRef={taskListMove.selectedListRef}
         autoFocusSearch
-        onMoveToList={(listRef, sectionId) => {
+        onMoveToList={(listRef) => {
           if (tasks.length > 1 && taskListMove.moveSelectionToList) {
-            taskListMove.moveSelectionToList(listRef, sectionId);
+            taskListMove.moveSelectionToList(listRef);
           } else {
-            for (const task of tasks) moveTaskToList(String(task._id), listRef, sectionId);
+            for (const task of tasks) moveTaskToList(String(task._id), listRef);
           }
         }}
         onAfterSelect={close}

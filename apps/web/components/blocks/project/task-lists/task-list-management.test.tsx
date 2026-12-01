@@ -179,9 +179,6 @@ beforeEach(() => {
     if (functionName === getFunctionName(api.projects.members.getMyRole)) {
       return "project-admin";
     }
-    if (functionName === getFunctionName(api.tasks.sections.listByProject)) {
-      return [];
-    }
     return undefined;
   });
   useMutationMock.mockImplementation((fn: unknown) => {

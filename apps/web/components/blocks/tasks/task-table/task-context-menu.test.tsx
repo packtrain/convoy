@@ -274,7 +274,7 @@ describe("TaskContextMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: /^move selected to$/i }));
     fireEvent.click(screen.getByRole("button", { name: /^sprint$/i }));
 
-    expect(moveSelectionToList).toHaveBeenCalledWith("SPRINT", undefined);
+    expect(moveSelectionToList).toHaveBeenCalledWith("SPRINT");
   });
 
   test("shows Move to submenu for a single task", () => {
@@ -299,7 +299,7 @@ describe("TaskContextMenu", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^sprint$/i }));
 
-    expect(moveTaskToList).toHaveBeenCalledWith(baseTask._id, "SPRINT", undefined);
+    expect(moveTaskToList).toHaveBeenCalledWith(baseTask._id, "SPRINT");
   });
 
   test("disables the current task List in the single-task Move to submenu", () => {
@@ -368,7 +368,7 @@ describe("TaskContextMenu", () => {
 
     fireEvent.click(sprintItem);
 
-    expect(moveTaskToList).toHaveBeenCalledWith(baseTask._id, "SPRINT", undefined);
+    expect(moveTaskToList).toHaveBeenCalledWith(baseTask._id, "SPRINT");
   });
 
   test("hides Move to submenu when List moves are disabled", () => {

@@ -347,7 +347,6 @@ export function MobileTaskList({
                   <MoveToListMenuContent
                     projectId={projectId}
                     selectedListRef={moveSourceListRef}
-                    skipSections
                     onMoveToList={(listRef) => onMoveActiveToList?.(listRef)}
                   />
                 </DropdownMenuSubContent>

@@ -76,8 +76,8 @@ export function useTaskBulkActions({
   );
 
   const moveToList = useCallback(
-    (rootIds: string[], listRef: string, sectionId?: Id<"taskSections">) => {
-      moveToListMutation({ rootIds: rootIds as Id<"tasks">[], listRef, sectionId }).catch(toastMutationRejection);
+    (rootIds: string[], listRef: string) => {
+      moveToListMutation({ rootIds: rootIds as Id<"tasks">[], listRef }).catch(toastMutationRejection);
     },
     [moveToListMutation]
   );

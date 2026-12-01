@@ -55,7 +55,7 @@ interface TaskDetailHeaderProps {
   projectId?: Id<"projects">;
   taskListResultsController?: TaskListResultsController;
   selectedListRef?: string | null;
-  onMoveToList?: (listRef: string, sectionId?: Id<"taskSections">) => void;
+  onMoveToList?: (listRef: string) => void;
   variant?: "default" | "thread-workspace";
   organizationSlug?: string;
   projectAlias?: string;

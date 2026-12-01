@@ -12,9 +12,8 @@ import type { Task, TaskTreeNode } from "@/lib/tasks/types";
 import { ThreadComposerTaskDropZone } from "@/components/blocks/thread/thread-composer-task-drop-zone";
 import { readTaskDragPayload } from "@/lib/tasks/task-drag";
 
-const { capturedCardProps, capturedMoveMenuProps } = vi.hoisted(() => ({
+const { capturedCardProps } = vi.hoisted(() => ({
   capturedCardProps: [] as KanbanCardProps[],
-  capturedMoveMenuProps: [] as { skipSections?: boolean }[],
 }));
 
 // The card's own rendering is covered by kanban-card.test.tsx; here we assert
@@ -45,10 +44,7 @@ vi.mock("@/lib/tasks/hooks/use-project-labels", () => ({
 vi.mock(
   "@/components/blocks/project/task-lists/move-to-list-menu-content",
   () => ({
-    MoveToListMenuContent: (props: { skipSections?: boolean }) => {
-      capturedMoveMenuProps.push(props);
-      return null;
-    },
+    MoveToListMenuContent: () => null,
   })
 );
 
@@ -363,13 +359,6 @@ test("mobile task list exposes Collapse all", async () => {
   fireEvent.pointerDown(screen.getByRole("button", { name: "Task list actions" }), { button: 0, ctrlKey: false });
   fireEvent.click(await screen.findByRole("menuitem", { name: "Collapse all" }));
   expect(onCollapseAll).toHaveBeenCalledTimes(1);
-});
-
-test("Move active to skips the section step, since it always lands in No section", async () => {
-  renderList([], { onMoveActiveToList: vi.fn(), activeRootTaskCount: 2 });
-  fireEvent.pointerDown(screen.getByRole("button", { name: "Task list actions" }), { button: 0, ctrlKey: false });
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Move active to" }));
-  expect(capturedMoveMenuProps.at(-1)?.skipSections).toBe(true);
 });
 
 test("read-only viewers get only Collapse all in the header menu", async () => {

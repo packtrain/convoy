@@ -16,8 +16,8 @@ interface TaskListMoveContextValue {
   projectId?: Id<"projects">;
   selectedListRef: string | null;
   resultsController?: TaskListResultsController;
-  moveTaskToList?: (taskId: string, listRef: string, sectionId?: Id<"taskSections">) => void;
-  moveSelectionToList?: (listRef: string, sectionId?: Id<"taskSections">) => void;
+  moveTaskToList?: (taskId: string, listRef: string) => void;
+  moveSelectionToList?: (listRef: string) => void;
   isEnabled: boolean;
 }
 
@@ -27,8 +27,8 @@ interface TaskListMoveProviderProps {
   enabled: boolean;
   resultsController?: TaskListResultsController;
   selectedListRef: string | null;
-  moveTaskToList?: (taskId: string, listRef: string, sectionId?: Id<"taskSections">) => void;
-  moveSelectionToList?: (listRef: string, sectionId?: Id<"taskSections">) => void;
+  moveTaskToList?: (taskId: string, listRef: string) => void;
+  moveSelectionToList?: (listRef: string) => void;
 }
 
 const TaskListMoveContext = createContext<TaskListMoveContextValue | null>(null);

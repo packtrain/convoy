@@ -34,15 +34,12 @@ rules are in [task-list-grouping.md](task-list-grouping.md).
 
 ## Moving between Lists
 
-- A move to another List clears the section of every moved task by default.
-- The "Move to" menu loads the project's sections while open; List rows stay
-  disabled until they load. Choosing a List that has sections opens a second
-  step: a "Section in {List}" back row, "No section", then the List's
-  sections. Choosing a List without sections moves at once, as before.
-- The chosen section is validated against the destination List and applied in
-  the same mutation as the move. A section from another List is rejected.
-- "Move to backlog", "Move active to", sidebar drops and the task detail List
-  field always move to No section. "Move active to" skips the section step.
+- A move to another List clears the section of every moved task: moved tasks
+  land in No section.
+- Every move ("Move to", "Move to backlog", "Move active to", sidebar drops,
+  the task detail List field, CLI, MCP) moves at once, with no section step.
+  The move mutation takes no destination section; the menu's section step was
+  removed on 2026-12-01, and users regroup tasks in the destination List.
 
 ## Grouping
 

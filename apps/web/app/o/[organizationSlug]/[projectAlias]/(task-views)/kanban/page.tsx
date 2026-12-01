@@ -212,8 +212,8 @@ export default function KanbanPage() {
   );
 
   const handleContextMoveTaskToList = useCallback(
-    (taskId: string, listRef: string, sectionId?: Id<"taskSections">) => {
-      moveToList?.([taskId], listRef, sectionId);
+    (taskId: string, listRef: string) => {
+      moveToList?.([taskId], listRef);
     },
     [moveToList]
   );

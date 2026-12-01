@@ -60,20 +60,6 @@ export const list = query({
   },
 });
 
-/** Sections of every List, for the move menu's destination-section step. */
-export const listByProject = query({
-  args: { projectId: v.id("projects") },
-  returns: v.array(v.object({ ...taskSectionValidator.fields, listKey: v.string() })),
-  handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx);
-    if (!auth) return [];
-    const access = await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW);
-    if (!access) return [];
-    const sections = await listSectionsByProject(ctx, args.projectId);
-    return sections.map((section) => ({ ...toTaskSection(section), listKey: section.listKey }));
-  },
-});
-
 /** Appends a section to the end of the List. */
 export const create = mutation({
   args: {

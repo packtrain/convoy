@@ -273,7 +273,6 @@ export function createColumns(
                       <MoveToListMenuContent
                         projectId={projectId}
                         selectedListRef={moveSourceListRef}
-                        skipSections
                         autoFocusSearch
                         onMoveToList={(listRef) => onMoveActiveToList?.(listRef)}
                       />

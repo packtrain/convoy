@@ -143,7 +143,7 @@ interface UseTaskTableControllerOptions {
   bulkUpdateTaskType: (ids: string[], taskTypeKey: string | null) => void;
   bulkArchive: (ids: string[]) => void;
   bulkUnarchive?: (ids: string[]) => void;
-  moveToList?: (rootIds: string[], listRef: string, sectionId?: Id<"taskSections">) => void;
+  moveToList?: (rootIds: string[], listRef: string) => void;
   moveClosedToBottom?: (rootIds: string[]) => void;
   bulkDelete: (ids: string[]) => void;
   duplicateTask: (id: string) => string | null;
@@ -1245,14 +1245,14 @@ export function useTaskTableController({
   );
 
   const handleMoveSelectedToList = useCallback(
-    (listRef: string, sectionId?: Id<"taskSections">) => {
+    (listRef: string) => {
       if (!moveToList) return;
 
       const rootTasks = getRootSelectedTasks(Array.from(selectedIds));
       const rootIds = rootTasks.map((task) => String(task._id));
       if (rootIds.length === 0) return;
 
-      moveToList(rootIds, listRef, sectionId);
+      moveToList(rootIds, listRef);
       clearSelection();
     },
     [clearSelection, getRootSelectedTasks, moveToList, selectedIds]
