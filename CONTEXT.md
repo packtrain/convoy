@@ -244,8 +244,8 @@ The user or Agent currently responsible for a Task.
 _Avoid_: Owner
 
 **Attribution**:
-The user or Agent execution credited for creating or changing project work.
-_Avoid_: Assignee, actor when precision matters
+Who is credited for creating or changing project work: a user, or a CLI thread or MCP client together with the user it acted for.
+_Avoid_: Assignee, actor when precision matters; Agent execution as the thing credited
 
 **Agent trigger**:
 The reason an Agent execution started, such as a user action, schedule, or webhook.
@@ -368,7 +368,7 @@ A project conversation routed to one CLI runtime through a selected CLI profile 
 _Avoid_: Chat as the product term, Agent execution
 
 **CLI thread context**:
-The current CLI thread identity and related metadata supplied by the Convoy CLI runner to the spawned CLI runtime.
+The current CLI thread identity and related metadata supplied by the Convoy CLI runner to the spawned CLI runtime. Convoy issues it for each Thread run, and a write that carries it is credited to that thread.
 _Avoid_: MCP tool argument when referring to injected runtime context
 
 **Thread run**:
@@ -609,6 +609,12 @@ _Avoid_: Run detail page, full run view
 - Task assignee change history records typed **Assignee** values, while broader **Attribution** remains separate.
 - Task assignee selection lists existing **Project agents** but does not create them inline in v1.
 - **Attribution** is separate from **Assignee** because it records who performed an action and under what authority, not who owns the work.
+- An **Attribution** credits a user, a **CLI thread**, or an **MCP client**. A thread or MCP client is always credited together with the user it acted for.
+- A **CLI thread** is credited under its **Project agent**'s name, or its **CLI runtime**'s name when it has none.
+- A write is credited to a **CLI thread** only when it carries that thread's **CLI thread context**.
+- An **Attribution** keeps the names as they were when the work was written; later renames and deletions do not change it.
+- **Attribution** never changes what a write is allowed to do: a thread's write is checked against its user's rights.
+- A **Recurrence** or **Trigger** is never credited itself; the **CLI thread** it starts is, for the **Acting user**.
 - V1 **Agent** and **Project agent** assignment does not include **Agent execution** orchestration.
 - A **Task** belongs to exactly one current **List**.
 - A **Subtask** is a **Task**.
@@ -804,6 +810,7 @@ _Avoid_: Run detail page, full run view
 
 ## Flagged ambiguities
 
+- "attribution" once credited an **Agent execution**, which needs a Project agent. Resolved: **Attribution** credits the **CLI thread**, with or without a Project agent. Agent execution stays an open OS-1040 topic.
 - "agent" was ambiguous: CLI runtime language used it for connected execution surfaces, MCP discussion used it for any tool caller, while task assignment needs an organization-owned actor. Resolved: **Agent** is the organization-owned template, **Project agent** is the editable project-local copy, **Agent execution** is a concrete run, and **MCP client** is the generic tool caller.
 - "list" was ambiguous: existing product language used `List` for a table-like rendering mode, while OS-819 used "lists" for task containers. Resolved: use **Table** and **Board** for rendering modes, and **List** for task containers.
 - Previous list names are not stored as tags; task list changes are recorded as **List move activity**.
