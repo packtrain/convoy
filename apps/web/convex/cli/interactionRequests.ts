@@ -15,7 +15,7 @@ import {
   cliInteractionKindValidator,
   cliInteractionStatusValidator,
 } from "../lib/contracts/validators";
-import { getAccessibleThread, requireSessionOwnership } from "./lib/permissions";
+import { getAccessibleThreadAccess, requireSessionOwnership } from "./lib/permissions";
 import { assertThreadClaimedBySession } from "./lib/claims";
 import { getSessionById } from "./lib/cliSessionsRepo";
 import { getThreadById, getThreadClaimLeaseExpiresAt, setThreadHasPendingInteraction } from "./threads/lib/cliThreadsRepo";
@@ -308,7 +308,7 @@ export const listPendingByThread = query({
       return [];
     }
 
-    const chat = await getAccessibleThread(ctx, user._id, args.threadId);
+    const chat = await getAccessibleThreadAccess(ctx, user._id, args.threadId);
     if (!chat) {
       return [];
     }

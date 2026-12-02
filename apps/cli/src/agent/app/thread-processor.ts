@@ -30,6 +30,13 @@ import { formatWorkspaceNotice, resolveRunWorkspace } from "./workspace-resoluti
 import { resolveExecutionWorkspace, workingDirectoryExists } from "../../lib/git/worktrees.js";
 
 const CLAIM_LEASE_MS = 120_000;
+
+/** `heartbeatClaim` refused a renewal: the lease expired or another session holds the claim. */
+class ClaimLeaseLostError extends Error {
+  constructor() {
+    super("Lost chat claim lease");
+  }
+}
 const CLAIM_HEARTBEAT_MS = 30_000;
 const ATTACHMENT_CACHE_GC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const CLI_SHUTDOWN_REASON = "CLI stopped during response generation";
@@ -306,7 +313,7 @@ export function createMessageHandler(
       debugClaimEvent("lease_lost", {
         threadId: threadId as string,
       });
-      throw new Error("Lost chat claim lease");
+      throw new ClaimLeaseLostError();
     }
 
     debugClaimEvent("heartbeat_ok", {
@@ -1049,9 +1056,11 @@ export function createMessageHandler(
 
           const errorMessage = error instanceof Error ? error.message : String(error);
 
-          let claimStillActive = true;
+          // A refused renewal is the server's lease check; the claim query reads no lease (OS-2615).
+          // The cast undoes TS narrowing: the heartbeat timer's closure assigns the variable.
+          let claimStillActive = !((claimHeartbeatError as Error | null) instanceof ClaimLeaseLostError);
           try {
-            claimStillActive = await client.query(api.cli.threads.runControl.isClaimActiveForSession, {
+            claimStillActive &&= await client.query(api.cli.threads.runControl.isClaimActiveForSession, {
               threadId: chat._id,
               sessionId: typedSessionId,
               messageId: started.assistantMessageId,

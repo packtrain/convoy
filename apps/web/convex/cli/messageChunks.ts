@@ -2,7 +2,8 @@ import { query, type QueryCtx } from "../_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedUser } from "../lib/access/auth";
-import { getViewableThread } from "./lib/permissions";
+import { getViewableThreadAccess } from "./lib/permissions";
+import type { ThreadAccess } from "./threads/lib/cliThreadsRepo";
 import { resolveChunkReadEvent } from "./lib/chunks/normalizedEvents";
 import { mergeOrderedChunkGroups } from "./lib/chunks/chunkOrder";
 import {
@@ -80,9 +81,9 @@ type ReadRow = {
 async function resolveReadableThread(
   ctx: QueryCtx,
   threadId: Id<"cliThreads">
-): Promise<Doc<"cliThreads"> | null> {
+): Promise<ThreadAccess | null> {
   const user = await getAuthenticatedUser(ctx);
-  const viewable = await getViewableThread(ctx, user._id, threadId);
+  const viewable = await getViewableThreadAccess(ctx, user._id, threadId);
   return viewable?.thread ?? null;
 }
 

@@ -11,6 +11,7 @@ import {
   getThreadClaimLeaseExpiresAt,
   getThreadCodexUsageCursor,
   setThreadCodexUsageCursor,
+  syncThreadAccess,
 } from "./cli/threads/lib/cliThreadsRepo";
 
 /** Define data migrations here with `migrations.define` and list them in `runAll`. */
@@ -62,9 +63,18 @@ export const moveThreadClaimLeases = migrations.define({
   },
 });
 
+/** OS-2615: give every thread its `cliThreadAccess` row; readers fall back to the thread row until then. */
+export const backfillThreadAccess = migrations.define({
+  table: "cliThreads",
+  migrateOne: async (ctx, thread) => {
+    await syncThreadAccess(ctx, thread._id);
+  },
+});
+
 const RUN_ALL = [
   internal.migrations.migrateLegacySessionHeartbeats,
   internal.migrations.moveThreadClaimLeases,
+  internal.migrations.backfillThreadAccess,
 ];
 
 /** Every deploy calls this (docs/specs/automatic-migrations.md). An empty list throws, so keep one entry. */

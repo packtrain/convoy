@@ -714,10 +714,9 @@ export const isClaimActiveForSession = query({
       return false;
     }
 
-    const now = Date.now();
+    // No lease read: a renewal must not re-run this subscription. Spec: cli-bridge.md#claim-lease.
     return chat.claimedBySessionId === args.sessionId &&
-      (args.messageId === undefined || chat.activeAssistantMessageId === args.messageId) &&
-      !(await isThreadClaimExpired(ctx, chat, now));
+      (args.messageId === undefined || chat.activeAssistantMessageId === args.messageId);
   },
 });
 

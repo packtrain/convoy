@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { hasProjectAccess } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
-import { getAccessibleThread } from "./lib/permissions";
+import { getAccessibleThreadAccess } from "./lib/permissions";
 import { runtimeSlashCommandValidator } from "./lib/runtimes/validators";
 import {
   RUNTIME_FACT_SLASH_COMMANDS,
@@ -28,7 +28,7 @@ export const getThreadRuntimeCommands = query({
       return [];
     }
 
-    const chat = await getAccessibleThread(ctx, user._id, args.threadId);
+    const chat = await getAccessibleThreadAccess(ctx, user._id, args.threadId);
     if (!chat) {
       return [];
     }

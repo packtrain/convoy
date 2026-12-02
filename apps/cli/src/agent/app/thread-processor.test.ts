@@ -2709,6 +2709,44 @@ describe("message-handler", () => {
     });
   });
 
+  // The claim query reads no lease (OS-2615), so after a long sleep it can still answer true.
+  it("treats a refused claim heartbeat as a lost claim even when the claim query answers true", async () => {
+    vi.useFakeTimers();
+    try {
+      let aborted = false;
+      setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+      const mutate = mockMutation.getMockImplementation()!;
+      let runStarted = false;
+      mockMutation.mockImplementation(async (fn, args) => {
+        runStarted ||= isSameFunction(fn, api.cli.messages.startRunResponse);
+        // The lease expired mid-run: the server refuses every renewal from here on.
+        return runStarted && isSameFunction(fn, api.cli.threads.runControl.heartbeatClaim) ? false : mutate(fn, args);
+      });
+      (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
+        yield* [];
+        while (!aborted) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 100));
+        }
+        return {} satisfies RunnerExecutionResult;
+      });
+      (mockRunner.abort as ReturnType<typeof vi.fn>).mockImplementation(() => {
+        aborted = true;
+      });
+
+      const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+      handler.enqueueChat(makePendingChat());
+      await vi.advanceTimersByTimeAsync(31_000);
+      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+
+      const calls = (reference: unknown) => mockMutation.mock.calls.filter(([fn]) => isSameFunction(fn, reference));
+      expect(calls(api.cli.messages.fail)).toHaveLength(0);
+      expect(calls(api.cli.threads.runControl.acknowledgeStop)).toHaveLength(1);
+      expect(killThreadProcesses).toHaveBeenCalledWith(["chat_test123"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ["claude-code", false], ["codex", false], ["claude-code", true], ["codex", true],
   ] as const)("%s acknowledges only successful shutdown, failure=%s", async (cliType, shutdownFails) => {

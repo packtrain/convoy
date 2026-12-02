@@ -29,7 +29,7 @@ import {
   updateScheduledMessage,
 } from "./lib/cliScheduledMessagesRepo";
 import { getThreadById } from "./threads/lib/cliThreadsRepo";
-import { getAccessibleThread, requireThreadOwnership, requireThreadSender } from "./lib/permissions";
+import { getAccessibleThreadAccess, requireThreadOwnership, requireThreadSender } from "./lib/permissions";
 import { isContainerThread } from "./lib/watchStatus";
 
 const scheduledMessageValidator = v.object({
@@ -155,7 +155,7 @@ export const listPending = query({
   returns: v.array(scheduledMessageValidator),
   handler: async (ctx, args) => {
     const access = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
-    const thread = access ? await getAccessibleThread(ctx, access.user._id, args.threadId) : null;
+    const thread = access ? await getAccessibleThreadAccess(ctx, access.user._id, args.threadId) : null;
     if (!access || !thread || !(await hasProjectAccess(ctx, access.principal, thread.projectId, ProjectPermission.CLI_THREAD))) {
       return [];
     }

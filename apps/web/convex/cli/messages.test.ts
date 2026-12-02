@@ -5193,7 +5193,7 @@ describe("cliMessages", () => {
     });
 
     test("listSteerRequestedUserMessages returns only steer-requested queued messages for the claiming session", async () => {
-      const { asUser, t, chat, session, apiKeyResult, ctx, queuedMessageId } = await setupStreamingRun();
+      const { asUser, t, chat, session, apiKeyResult, ctx, queuedMessageId, started } = await setupStreamingRun();
 
       // A second queued message without a steer request stays invisible.
       await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "just queued" });
@@ -5224,8 +5224,7 @@ describe("cliMessages", () => {
       });
       expect(otherView).toEqual([]);
 
-      // Lease expiry silences the query for the old claimant, even with claim identity still set:
-      // the CLI steers before `consumeSteeredMessages` re-checks the lease.
+      // The query reads no lease, so a renewal re-runs nothing (OS-2615); consuming enforces it.
       await t.run(async (runCtx) => {
         const lease = await runCtx.db.query("cliThreadClaimLeases").withIndex("by_threadId", (q) => q.eq("threadId", chat._id)).unique();
         await runCtx.db.patch("cliThreadClaimLeases", lease!._id, { expiresAt: Date.now() - 1000 });
@@ -5235,7 +5234,14 @@ describe("cliMessages", () => {
         sessionId: session._id,
         apiKey: apiKeyResult.key,
       });
-      expect(expiredView).toEqual([]);
+      expect(expiredView).toHaveLength(1);
+      await expect(t.mutation(api.cli.messages.consumeSteeredMessages, {
+        threadId: chat._id,
+        sessionId: session._id,
+        assistantMessageId: started.assistantMessageId,
+        userMessageIds: [queuedMessageId],
+        apiKey: apiKeyResult.key,
+      })).rejects.toThrow(errors.CHAT_NOT_CLAIMED_BY_SESSION);
     });
 
     test("consumeSteeredMessages stamps messages into the active run and recomputes pending flag", async () => {

@@ -23,7 +23,7 @@ import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permis
 import {
   assertThreadOwnedByUser,
   getAccessibleThread,
-  getViewableThread,
+  getViewableThreadAccess,
   requireMessageClaimedBySession,
   requireSessionOwnership,
   requireThreadClaimedBySession,
@@ -1094,7 +1094,7 @@ export const listByThread = query({
       return EMPTY_PAGE;
     }
 
-    const viewable = await getViewableThread(ctx, user._id, args.threadId);
+    const viewable = await getViewableThreadAccess(ctx, user._id, args.threadId);
     if (!viewable) {
       return EMPTY_PAGE;
     }
@@ -1139,7 +1139,7 @@ export const listEnvelopesByThread = query({
       return { envelopes: [], hasOlderEnvelopes: false };
     }
 
-    const viewable = await getViewableThread(ctx, user._id, args.threadId);
+    const viewable = await getViewableThreadAccess(ctx, user._id, args.threadId);
     if (!viewable) {
       return { envelopes: [], hasOlderEnvelopes: false };
     }
@@ -1191,7 +1191,7 @@ export const listRecentSummaries = query({
 
     // `auth.principal`, never `auth.user._id`: a bare id carries no `apiKeyScope`,
     // so a scoped key's boundary would be resolved and then ignored.
-    const viewable = await getViewableThread(ctx, auth.principal, threadId);
+    const viewable = await getViewableThreadAccess(ctx, auth.principal, threadId);
     if (!viewable) {
       return [];
     }
@@ -1230,7 +1230,7 @@ export const getRunDiffSummary = query({
       return null;
     }
 
-    const viewable = await getViewableThread(ctx, user._id, message.threadId);
+    const viewable = await getViewableThreadAccess(ctx, user._id, message.threadId);
     if (!viewable) {
       return null;
     }
@@ -1261,7 +1261,7 @@ export const getMessageAttachmentUrls = query({
       return [];
     }
 
-    const viewable = await getViewableThread(ctx, user._id, message.threadId);
+    const viewable = await getViewableThreadAccess(ctx, user._id, message.threadId);
     if (!viewable) {
       return [];
     }
@@ -1284,7 +1284,7 @@ export const listAgentAttachmentsByThread = query({
   returns: v.array(v.object({ messageId: v.id("cliMessages"), attachments: v.array(cliMessageAttachmentMetadataValidator) })),
   handler: async (ctx, args) => {
     const auth = await getOptionalAuthenticatedAccess(ctx);
-    if (!auth || !(await getViewableThread(ctx, auth.principal, args.threadId))) {
+    if (!auth || !(await getViewableThreadAccess(ctx, auth.principal, args.threadId))) {
       return [];
     }
 
@@ -1786,7 +1786,8 @@ export const listSteerRequestedUserMessages = query({
       return [];
     }
 
-    if (chat.claimedBySessionId !== args.sessionId || (await isThreadClaimExpired(ctx, chat, Date.now()))) {
+    // No lease read, as in `isClaimActiveForSession`; `consumeSteeredMessages` checks it.
+    if (chat.claimedBySessionId !== args.sessionId) {
       return [];
     }
 
@@ -2779,7 +2780,7 @@ export const listServiceRuns = query({
   returns: paginationResultValidator(serviceRunValidator),
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
-    const view = await ensure(getViewableThread(ctx, principal, args.threadId)).notNull(errors.THREAD_NOT_FOUND);
+    const view = await ensure(getViewableThreadAccess(ctx, principal, args.threadId)).notNull(errors.THREAD_NOT_FOUND);
     ensure(view.thread.projectId).eq(args.projectId, errors.SERVICE_PROFILE_MISMATCH);
     const page = await paginateAssistantMessages(ctx, args.threadId, { ...args.paginationOpts, numItems: clampPageSize(args.paginationOpts.numItems, { min: 1, max: 50, default: 20 }) });
     return { ...page, page: page.page.map(toServiceRun) };
@@ -2791,7 +2792,7 @@ export const getServiceRunLogs = query({
   returns: v.object({ run: serviceRunValidator, page: v.array(v.object({ order: v.number(), eventJson: v.string(), truncated: v.boolean(), bytes: v.optional(v.number()), length: v.optional(v.number()), nextOffset: v.optional(v.number()), fidelity: v.optional(v.string()) })), cursor: v.number(), hasMore: v.boolean(), raw: v.optional(v.boolean()), latest: v.optional(v.number()) }),
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
-    const view = await ensure(getViewableThread(ctx, principal, args.threadId)).notNull(errors.THREAD_NOT_FOUND);
+    const view = await ensure(getViewableThreadAccess(ctx, principal, args.threadId)).notNull(errors.THREAD_NOT_FOUND);
     ensure(view.thread.projectId).eq(args.projectId, errors.SERVICE_PROFILE_MISMATCH);
     const message = await ensure(getMessageById(ctx, args.messageId)).notNull(errors.MESSAGE_NOT_FOUND);
     ensure(message.threadId).eq(args.threadId, errors.MESSAGE_NOT_FOUND);

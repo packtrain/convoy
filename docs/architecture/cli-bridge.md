@@ -64,13 +64,30 @@ lease renewal must not write it.
   (`resetThreadClaim`: release, stop, delete, disconnect, watchdog) deletes it.
   The same reset settles a `pending` thread with an empty queue to
   `completed`, so a queue emptied mid-claim can't leave it reading busy.
-- **Readers.** Only claim gates read the row: `claimThread`, `heartbeatClaim`,
-  `isClaimActiveForSession`, `assertThreadClaimedBySession` (start, append,
-  complete, fail, interaction requests, worktree ops), steer availability,
-  `listSteerRequestedUserMessages` and `streamingWatchdogTick`. The CLI's two
-  claim subscriptions (`isClaimActiveForSession`, `listSteerRequestedUserMessages`)
-  still re-run on each renewal: the CLI steers before `consumeSteeredMessages`
-  re-checks the lease, so the steering query must hide an expired claim.
+- **Readers.** Only claim gates in mutations read the row: `claimThread`,
+  `heartbeatClaim`, `assertThreadClaimedBySession` (start, append, complete,
+  fail, interaction requests, worktree ops, `consumeSteeredMessages`), steer
+  availability and `streamingWatchdogTick`. No subscribed query reads it, so a
+  renewal re-runs no subscription (OS-2615). `getExecutionWorkspace` reads it,
+  but the CLI calls it once, not as a subscription.
+- **Claim queries ignore expiry.** The CLI's two claim subscriptions,
+  `isClaimActiveForSession` and `listSteerRequestedUserMessages`, check only
+  `claimedBySessionId` (and `activeAssistantMessageId`). A query re-runs on
+  writes, not on time, so its expiry check only fired when some other write
+  re-ran it. An expired lease still ends the run: the next `heartbeatClaim`
+  returns false and the CLI aborts, and the watchdog fails a streaming run
+  within `STREAM_WATCHDOG_INTERVAL_MS`, which clears the claim and re-runs
+  both queries. In the gap, a CLI may inject a steer that
+  `consumeSteeredMessages` then rejects. The message stays queued and runs as
+  the next turn, the CLI's existing "rare duplicate turn" outcome.
+- **One-shot claim checks.** The CLI also calls `isClaimActiveForSession`
+  once when a run errors, to choose between Stopped and Failed. From CLI
+  0.203.2, a `heartbeatClaim` that returned false counts as claim lost without
+  that call, so a CLI that wakes after its lease expired still sweeps the
+  run's processes and acknowledges the stop. Older CLIs, and the check after a
+  failed `startRunResponse`, can see `true` for an expired claim. They then
+  call `messages.fail`, which rejects it, and log an error. Server state is
+  the same either way.
 - **Codex usage cursor.** `cliThreadCodexUsageCursors { threadId, cursor }`
   is off the thread row for the same reason. Only `appendRunContent` reads it.
 - **Legacy fields.** `cliThreads.claimedAt`, `claimLeaseExpiresAt` and
@@ -78,6 +95,40 @@ lease renewal must not write it.
   row exists, so the deploy does not drop in-flight runs. The
   `moveThreadClaimLeases` migration moves them into rows and clears them;
   OS-2621 drops the fields and the fallback.
+
+### Thread access row
+
+OS-2615. Every per-thread query used to load the `cliThreads` row for its
+access check, so each run lifecycle write (claim, start, append fold,
+complete, release, read) re-ran all of them.
+
+- **Row.** `cliThreadAccess`, one per thread: owner, project, profile, path,
+  CLI type, deleted, shared, kind, parent, workflow run, associated task,
+  attached PR, PR checks marker and checklist. Lifecycle writes never change
+  these fields.
+- **Writes.** `cliThreadsRepo` is the only writer. Every `cliThreads` patch
+  goes through `patchThreadRow`; a patch naming an access field re-syncs the
+  row in the same mutation, and writes it only when a field differs. Each
+  insert path writes it. A delete or unshare therefore stops reads in the same
+  transaction.
+- **Readers.** `getThreadAccess`, through `getAccessibleThreadAccess` and
+  `getViewableThreadAccess` (`cli/lib/permissions.ts`): the cost summary,
+  runtime commands, thread checklist, pending interactions, the chunk queries,
+  scheduled messages (`scheduledMessages.listPending`), and the
+  `cli/messages` queries that gate on `getViewableThread` (envelopes,
+  `listByThread`, attachments, diff summaries, service runs). The
+  share check reads a group container's access row too. Anything that shows
+  status, title or claim state (`threads/core:get`, the thread lists, the two
+  claim queries above) stays on `cliThreads`.
+- **Legacy.** A thread with no row reads through `cliThreads`.
+  The `backfillThreadAccess` migration writes the missing rows. OS-2708 drops
+  the fallback once it has run in prod.
+- **Drift.** A stale row is never repaired on read: the fallback covers only a
+  missing one. After a rollback past OS-2615, or any write to `cliThreads`
+  outside the repo (dashboard edit, import), re-run `backfillThreadAccess`
+  with `reset: true`. A hard delete of a thread must delete its access row.
+- **Not yet.** The thread lists still re-run on every lifecycle write. Measure
+  them again after stream metadata leaves the row (OS-2624).
 
 ## Claiming invariants
 

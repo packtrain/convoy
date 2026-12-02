@@ -1,4 +1,4 @@
-import { makeFunctionReference, type PaginationOptions, type PaginationResult } from "convex/server";
+import { makeFunctionReference, type PaginationOptions, type PaginationResult, type WithoutSystemFields } from "convex/server";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import type { AgentThreadWorkSource } from "../../../lib/contracts/agentThreadWork";
@@ -42,7 +42,7 @@ type Ctx = QueryCtx | MutationCtx;
  * DB access for the `cliThreads` table — no caller touches `ctx.db` directly.
  * Writes are intent-named, stamp `lastActivityAt`, and mirror task association,
  * status, title and delete state into the thread's `agentThreadWork` row
- * (OS-1094, OS-2579).
+ * (OS-1094, OS-2579), and access fields into its `cliThreadAccess` row (OS-2615).
  */
 
 // ---------------------------------------------------------------------------
@@ -51,6 +51,44 @@ type Ctx = QueryCtx | MutationCtx;
 
 /** A single thread by id, or null when it no longer exists. */
 export async function getThreadById(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<"cliThreads"> | null> {
+  return ctx.db.get("cliThreads", threadId);
+}
+
+type ThreadAccessRow = WithoutSystemFields<Doc<"cliThreadAccess">>;
+type ThreadAccessField = Exclude<keyof ThreadAccessRow, "threadId">;
+
+/** The `cliThreads` fields mirrored on `cliThreadAccess`; a Record so a new column can't be missed. */
+const THREAD_ACCESS_FIELDS = Object.keys({
+  userId: true, projectId: true, profileId: true, pathId: true, cliType: true, isDeleted: true,
+  sharedAt: true, kind: true, parentThreadId: true, workflowRunId: true,
+  associatedTaskId: true, attachedPullRequest: true, pullRequestChecks: true, checklistId: true,
+} satisfies Record<ThreadAccessField, true>) as ThreadAccessField[];
+
+/** What per-thread queries read instead of the thread row (OS-2615); `_id` is the thread's. */
+export type ThreadAccess = Pick<Doc<"cliThreads">, "_id" | ThreadAccessField>;
+
+/** The thread's `cliThreadAccess` projection. Exported for the test builder, which mirrors this seam. */
+export function toThreadAccessRow(thread: Pick<Doc<"cliThreads">, "_id" | ThreadAccessField>): ThreadAccessRow {
+  return {
+    threadId: thread._id,
+    ...Object.fromEntries(THREAD_ACCESS_FIELDS.map((field) => [field, thread[field]])),
+  } as ThreadAccessRow;
+}
+
+async function getThreadAccessRow(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<"cliThreadAccess"> | null> {
+  return ctx.db.query("cliThreadAccess").withIndex("by_threadId", (q) => q.eq("threadId", threadId)).unique();
+}
+
+/**
+ * The thread's access fields without a dependency on the hot thread row, so run
+ * lifecycle writes don't re-run the caller (OS-2615). Null with neither an access row nor a thread.
+ */
+export async function getThreadAccess(ctx: Ctx, threadId: Id<"cliThreads">): Promise<ThreadAccess | null> {
+  const row = await getThreadAccessRow(ctx, threadId);
+  if (row) {
+    return { ...row, _id: row.threadId };
+  }
+  // Until the backfillThreadAccess migration has run.
   return ctx.db.get("cliThreads", threadId);
 }
 
@@ -335,6 +373,32 @@ export async function listThreadsClaimedBySession(ctx: Ctx, sessionId: Id<"cliSe
 // Writes
 // ---------------------------------------------------------------------------
 
+/**
+ * Bring the thread's `cliThreadAccess` row in line with the thread, writing only
+ * on a difference: an identical write would still re-run its readers.
+ */
+export async function syncThreadAccess(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
+  const thread = await ctx.db.get("cliThreads", threadId);
+  if (!thread) {
+    return;
+  }
+  const next = toThreadAccessRow(thread);
+  const row = await getThreadAccessRow(ctx, threadId);
+  if (!row) {
+    await ctx.db.insert("cliThreadAccess", next);
+  } else if (THREAD_ACCESS_FIELDS.some((field) => JSON.stringify(row[field]) !== JSON.stringify(next[field]))) {
+    await ctx.db.replace("cliThreadAccess", row._id, next);
+  }
+}
+
+/** The one `cliThreads` patch: a patch naming an access field also syncs `cliThreadAccess`. */
+async function patchThreadRow(ctx: MutationCtx, threadId: Id<"cliThreads">, patch: Partial<Doc<"cliThreads">>): Promise<void> {
+  await ctx.db.patch("cliThreads", threadId, patch);
+  if (THREAD_ACCESS_FIELDS.some((field) => field in patch)) {
+    await syncThreadAccess(ctx, threadId);
+  }
+}
+
 type ThreadGit = NonNullable<Doc<"cliThreads">["git"]>;
 
 /** A thread patch whose `git` part is merged into the stored object, not replaced. */
@@ -505,7 +569,7 @@ async function patchThreadWithStatusProjection(
   )) {
     effective.metadata = { ...(effective.metadata ?? current.metadata), backgroundTasks: undefined };
   }
-  await ctx.db.patch("cliThreads", threadId, {
+  await patchThreadRow(ctx, threadId, {
     ...effective,
     ...(effective.git ? { git: { ...current?.git, ...effective.git } } : {}),
     ...(current ? { statusProjection: deriveThreadStatusProjection({ ...current, ...effective }) } : {}),
@@ -697,6 +761,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     lastActivityAt: now,
     isDeleted: false,
   });
+  await syncThreadAccess(ctx, threadId);
   await syncAgentThreadWorkById(ctx, threadId, { source: thread.agentWorkSource });
   await foldInsertedChildIntoContainer(ctx, thread.parentThreadId, threadId);
   return threadId;
@@ -758,7 +823,7 @@ function containerChildFields(container: Doc<"cliThreads">, children: Doc<"cliTh
  * Containers have no lifecycle of their own: status is terminal from birth.
  */
 export async function insertGroupContainer(ctx: MutationCtx, source: Doc<"cliThreads">, now: number): Promise<Id<"cliThreads">> {
-  return ctx.db.insert("cliThreads", {
+  const threadId = await ctx.db.insert("cliThreads", {
     userId: source.userId,
     projectId: source.projectId,
     profileId: source.profileId,
@@ -787,6 +852,8 @@ export async function insertGroupContainer(ctx: MutationCtx, source: Doc<"cliThr
     lastActivityAt: now,
     isDeleted: false,
   });
+  await syncThreadAccess(ctx, threadId);
+  return threadId;
 }
 
 type WorkflowRunContainerInsert = {
@@ -831,6 +898,7 @@ export async function insertWorkflowRunContainer(ctx: MutationCtx, container: Wo
     lastActivityAt: now,
     isDeleted: false,
   });
+  await syncThreadAccess(ctx, threadId);
   await syncAgentThreadWorkById(ctx, threadId);
   return threadId;
 }
@@ -1217,12 +1285,12 @@ export async function addForkCopiesInFlight(ctx: MutationCtx, thread: Doc<"cliTh
     return;
   }
   const copiesInFlight = Math.max(0, (thread.forkedFrom.copiesInFlight ?? 0) + delta);
-  await ctx.db.patch("cliThreads", thread._id, { forkedFrom: { ...thread.forkedFrom, copiesInFlight } });
+  await patchThreadRow(ctx, thread._id, { forkedFrom: { ...thread.forkedFrom, copiesInFlight } });
 }
 
 /** Set a thread's display title (the `updateTitle` path; no activity stamp). */
 export async function setThreadTitle(ctx: MutationCtx, threadId: Id<"cliThreads">, title: string): Promise<void> {
-  await ctx.db.patch("cliThreads", threadId, { title });
+  await patchThreadRow(ctx, threadId, { title });
   await syncAgentThreadWorkById(ctx, threadId);
 }
 
@@ -1235,7 +1303,7 @@ export async function setThreadAssociatedTask(ctx: MutationCtx, threadId: Id<"cl
 
 /** Attach a PR to a thread after creation; attach-once is the caller's check. */
 export async function setThreadAttachedPullRequest(ctx: MutationCtx, threadId: Id<"cliThreads">, pullRequest: AttachedPullRequest): Promise<void> {
-  await ctx.db.patch("cliThreads", threadId, { attachedPullRequest: pullRequest });
+  await patchThreadRow(ctx, threadId, { attachedPullRequest: pullRequest });
 }
 
 /** Whether the watched PR's checks still run; writes only a flip, since every thread list reads this row. */
@@ -1247,11 +1315,11 @@ export async function setThreadPullRequestChecksRunning(ctx: MutationCtx, thread
 /** Set or clear a task-less thread's own Checklist (OS-2293). */
 /** A retried Guide moved to another thread; this one no longer writes it. */
 export async function clearThreadPullRequestGuide(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
-  await ctx.db.patch("cliThreads", threadId, { pullRequestGuide: undefined });
+  await patchThreadRow(ctx, threadId, { pullRequestGuide: undefined });
 }
 
 export async function setThreadChecklist(ctx: MutationCtx, threadId: Id<"cliThreads">, checklistId: Id<"checklists"> | undefined): Promise<void> {
-  await ctx.db.patch("cliThreads", threadId, { checklistId });
+  await patchThreadRow(ctx, threadId, { checklistId });
 }
 
 /** Set or clear the last-known PR snapshot for the thread's branch (OS-1370), or a multi-repo folder's per-repo list (OS-2523). */
@@ -1273,7 +1341,7 @@ export async function mergeThreadStreamMetadata(
   thread: Doc<"cliThreads">,
   patch: Pick<CliThreadMetadata, "plan" | "contextWindow" | "usageLimits" | "proposedPlan" | "backgroundTasks" | "stopConfirmation" | "goal">
 ): Promise<void> {
-  await ctx.db.patch("cliThreads", thread._id, {
+  await patchThreadRow(ctx, thread._id, {
     metadata: { ...thread.metadata, ...patch },
   });
 }
@@ -1293,7 +1361,7 @@ export async function setThreadLastUsedCliSelection(
     return;
   }
 
-  await ctx.db.patch("cliThreads", thread._id, {
+  await patchThreadRow(ctx, thread._id, {
     metadata: { ...thread.metadata, cli },
   });
 }
@@ -1529,7 +1597,7 @@ export async function setThreadWatchdog(
   threadId: Id<"cliThreads">,
   streamWatchdogId: Id<"_scheduled_functions"> | undefined
 ): Promise<void> {
-  await ctx.db.patch("cliThreads", threadId, { streamWatchdogId });
+  await patchThreadRow(ctx, threadId, { streamWatchdogId });
 }
 
 /**
@@ -1539,7 +1607,7 @@ export async function setThreadWatchdog(
  */
 export async function softDeleteThread(ctx: MutationCtx, threadId: Id<"cliThreads">, now: number, opts: CascadeOpts = {}): Promise<void> {
   const thread = await ctx.db.get("cliThreads", threadId);
-  await ctx.db.patch("cliThreads", threadId, { isDeleted: true, deletedAt: now });
+  await patchThreadRow(ctx, threadId, { isDeleted: true, deletedAt: now });
   await deleteCheckResultsOwnedByThread(ctx, threadId);
   await deleteWatchForThread(ctx, threadId);
   await deletePendingScheduledMessagesForThread(ctx, threadId);
@@ -1554,12 +1622,12 @@ export async function softDeleteThread(ctx: MutationCtx, threadId: Id<"cliThread
 
 /** Pin a thread to the top of the thread list (the `pin` path; OS-1173). */
 export async function pinThread(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
-  await ctx.db.patch("cliThreads", threadId, { isPinned: true, pinnedAt: Date.now() });
+  await patchThreadRow(ctx, threadId, { isPinned: true, pinnedAt: Date.now() });
 }
 
 /** Unpin a thread (the `unpin` path), clearing `pinnedAt`. */
 export async function unpinThread(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
-  await ctx.db.patch("cliThreads", threadId, { isPinned: false, pinnedAt: undefined });
+  await patchThreadRow(ctx, threadId, { isPinned: false, pinnedAt: undefined });
 }
 
 /**
@@ -1568,12 +1636,12 @@ export async function unpinThread(ctx: MutationCtx, threadId: Id<"cliThreads">):
  * the projection seam would also re-sync container denorms for nothing.
  */
 export async function shareThread(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
-  await ctx.db.patch("cliThreads", threadId, { sharedAt: Date.now() });
+  await patchThreadRow(ctx, threadId, { sharedAt: Date.now() });
 }
 
 /** Stop sharing a thread (the `unshare` path), clearing `sharedAt`. */
 export async function unshareThread(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
-  await ctx.db.patch("cliThreads", threadId, { sharedAt: undefined });
+  await patchThreadRow(ctx, threadId, { sharedAt: undefined });
 }
 
 /** Execution threads include group children, but never the container itself. */

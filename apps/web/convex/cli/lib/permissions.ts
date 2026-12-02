@@ -16,7 +16,7 @@ import { getActiveTaskById } from "../../tasks/lib/tasksRepo";
 import { getMessageById } from "./cliMessagesRepo";
 import { getCliProfileById } from "./cliProfilesRepo";
 import { getSessionById } from "./cliSessionsRepo";
-import { getThreadById } from "../threads/lib/cliThreadsRepo";
+import { getThreadAccess, getThreadById, type ThreadAccess } from "../threads/lib/cliThreadsRepo";
 import { errors } from "../errors";
 import { assertThreadClaimedBySession } from "./claims";
 import { isContainerThread } from "./watchStatus";
@@ -55,6 +55,16 @@ export async function getAccessibleThread(
   return thread;
 }
 
+/** `getAccessibleThread` on the access row, for queries that need no hot field (OS-2615). */
+export async function getAccessibleThreadAccess(
+  ctx: Ctx,
+  userId: Id<"users">,
+  threadId: Id<"cliThreads">
+): Promise<ThreadAccess | null> {
+  const thread = await getThreadAccess(ctx, threadId);
+  return thread && !thread.isDeleted && thread.userId === userId ? thread : null;
+}
+
 /**
 * Resolve a thread the caller may *read*: the owner, or a project teammate with `CLI_THREAD`
 * once shared (OS-1574). A group is shared as a unit (OS-1579) — `sharedAt` sits on the
@@ -63,7 +73,7 @@ export async function getAccessibleThread(
 *
 * The check order is load-bearing: the shared gate precedes the project check so an unshared
 * thread costs a stranger no membership lookup, and the container read is last and only for a
-* non-owner — an owner's subscriptions must not depend on a doc every Group child rewrites.
+* non-owner.
 *
 * Takes a `ProjectAccessPrincipal`, not a user id, so an API key's scope reaches the project
 * check. Bare-`user._id` call sites are legacy and enforce nothing; narrow the parameter to
@@ -74,7 +84,23 @@ export async function getViewableThread(
   principal: ProjectAccessPrincipal,
   threadId: Id<"cliThreads">
 ): Promise<{ thread: Doc<"cliThreads">; isOwner: boolean } | null> {
-  const thread = await getThreadById(ctx, threadId);
+  return resolveViewable(ctx, principal, await getThreadById(ctx, threadId));
+}
+
+/** `getViewableThread` on the access row, for queries that need no hot field (OS-2615). */
+export async function getViewableThreadAccess(
+  ctx: Ctx,
+  principal: ProjectAccessPrincipal,
+  threadId: Id<"cliThreads">
+): Promise<{ thread: ThreadAccess; isOwner: boolean } | null> {
+  return resolveViewable(ctx, principal, await getThreadAccess(ctx, threadId));
+}
+
+async function resolveViewable<T extends ThreadAccess>(
+  ctx: Ctx,
+  principal: ProjectAccessPrincipal,
+  thread: T | null
+): Promise<{ thread: T; isOwner: boolean } | null> {
   if (!thread || thread.isDeleted) {
     return null;
   }
@@ -95,19 +121,20 @@ export async function getViewableThread(
 /**
  * Is this thread covered by a share — its own, or its group's? A deleted or
  * missing container fails closed, so dissolving a group revokes its links.
+ * The container is read from its access row, which its children's writes never touch.
  *
  * Plain groups only. `share` already rejects run containers (OS-1366), but this
  * is the single seam deciding cross-user reads, so it re-checks rather than
  * leaning on a mutation-side invariant.
  */
-export async function isSharedForViewer(ctx: Ctx, thread: Doc<"cliThreads">): Promise<boolean> {
+export async function isSharedForViewer(ctx: Ctx, thread: Pick<ThreadAccess, "sharedAt" | "parentThreadId">): Promise<boolean> {
   if (thread.sharedAt !== undefined) {
     return true;
   }
   if (!thread.parentThreadId) {
     return false;
   }
-  const container = await getThreadById(ctx, thread.parentThreadId);
+  const container = await getThreadAccess(ctx, thread.parentThreadId);
   return (
     !!container &&
     !container.isDeleted &&

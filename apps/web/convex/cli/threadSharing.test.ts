@@ -1,7 +1,8 @@
-import { expect, test, describe } from "vitest";
-import { api } from "../_generated/api";
+import { expect, test, describe, vi } from "vitest";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
+import { syncThreadAccess, toThreadAccessRow } from "./threads/lib/cliThreadsRepo";
 
 function textChunk(text: string, createdAt: number) {
   return {
@@ -167,6 +168,109 @@ describe("cli thread sharing", () => {
     );
     return message;
   }
+
+  /**
+   * The cold access row (OS-2615). Not folded into `expectFullReadAccess`: that helper
+   * includes `threads.core.get`, which reads the hot row by design.
+   */
+  describe("access row (OS-2615)", () => {
+    type Fixture = Awaited<ReturnType<typeof setupSharing>>;
+
+    async function expectAccessInSync(fixture: Fixture, threadId: Id<"cliThreads">) {
+      await fixture.t.run(async (runCtx) => {
+        const row = await runCtx.db.query("cliThreadAccess").withIndex("by_threadId", (q) => q.eq("threadId", threadId)).unique();
+        const thread = await runCtx.db.get("cliThreads", threadId);
+        expect({ ...row, _id: undefined, _creationTime: undefined }).toEqual(toThreadAccessRow(thread!));
+      });
+    }
+
+    test("per-thread queries answer from the access row alone", async () => {
+      const fixture = await setupSharing({ shared: true });
+      const message = await withTranscript(fixture);
+      const key = await fixture.asOwner.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      const session = await fixture.ctx.cliSession(fixture.profile._id, key.id);
+      await fixture.t.run(async (runCtx) => {
+        const now = Date.now();
+        await runCtx.db.insert("cliRuntimeFacts", {
+          profileId: fixture.profile._id, cliType: "claude-code", pathId: "path-1", key: "slashCommands",
+          payload: JSON.stringify({ commands: ["compact"] }), reportedAt: now,
+        });
+        await runCtx.db.insert("cliInteractionRequests", {
+          threadId: fixture.thread._id, messageId: message._id, sessionId: session._id, profileId: fixture.profile._id,
+          requestId: "req-1", kind: "question", payloadJson: "{}", status: "pending",
+          expiresAt: now + 60_000, createdAt: now, updatedAt: now,
+        });
+        await runCtx.db.insert("cliScheduledMessages", { threadId: fixture.thread._id, content: "later", sendAt: now + 60_000, createdAt: now });
+        // A query that still read the thread row would now find nothing.
+        await runCtx.db.delete("cliThreads", fixture.thread._id);
+      });
+      const threadId = fixture.thread._id;
+
+      for (const as of [fixture.asOwner, fixture.asTeammate]) {
+        expect((await as.query(api.cli.messages.listEnvelopesByThread, { threadId })).envelopes).toHaveLength(1);
+        expect((await as.query(api.cli.messages.listByThread, { threadId, paginationOpts: { numItems: 10, cursor: null } })).page).toHaveLength(1);
+        expect((await as.query(api.cli.messageChunks.listWindowByThread, { threadId })).page).toHaveLength(2);
+        expect((await as.query(api.cli.messageChunks.listLiveByThread, {
+          threadId, after: { createdAt: 1000, messageId: message._id, chunkOrder: 0 },
+        })).page).toHaveLength(1);
+        expect(await as.query(api.checks.checklists.getForThread, { threadId })).not.toBeNull();
+        await expect(as.query(api.costs.core.getThreadCostSummary, { threadId })).resolves.toBeDefined();
+      }
+      // Owner-only reads.
+      expect(await fixture.asOwner.query(api.cli.facts.getThreadRuntimeCommands, { threadId })).toEqual([{ name: "compact" }]);
+      expect(await fixture.asOwner.query(api.cli.interactionRequests.listPendingByThread, { threadId })).toHaveLength(1);
+      expect(await fixture.asTeammate.query(api.cli.interactionRequests.listPendingByThread, { threadId })).toEqual([]);
+      expect(await fixture.asOwner.query(api.cli.scheduledMessages.listPending, { threadId })).toHaveLength(1);
+    });
+
+    test("every access change reaches the row in the mutation that makes it", async () => {
+      const fixture = await setupSharing();
+      const threadId = fixture.thread._id;
+      await expectAccessInSync(fixture, threadId);
+
+      await fixture.asOwner.mutation(api.cli.threads.core.share, { threadId });
+      await expectAccessInSync(fixture, threadId);
+      await fixture.asOwner.mutation(api.cli.threads.core.unshare, { threadId });
+      await expectAccessInSync(fixture, threadId);
+
+      const task = await fixture.ctx.task(fixture.project._id, fixture.owner._id);
+      await fixture.asOwner.mutation(api.cli.threads.core.attachTask, { threadId, taskId: task._id });
+      await expectAccessInSync(fixture, threadId);
+
+      const { containerId } = await fixture.asOwner.mutation(api.cli.threads.groups.addThreadToGroup, {
+        sourceThreadId: threadId, profileId: fixture.profile._id, pathId: "path-1", cliType: "claude-code", content: "Group child task",
+      });
+      await expectAccessInSync(fixture, threadId);
+      await expectAccessInSync(fixture, containerId);
+
+      await fixture.asOwner.mutation(api.cli.threads.core.remove, { threadId });
+      await expectAccessInSync(fixture, threadId);
+    });
+
+    test("syncing an unchanged thread writes nothing", async () => {
+      const fixture = await setupSharing();
+      await fixture.t.run(async (runCtx) => {
+        const replace = vi.spyOn(runCtx.db, "replace");
+        const insert = vi.spyOn(runCtx.db, "insert");
+        await syncThreadAccess(runCtx, fixture.thread._id);
+        expect(replace).not.toHaveBeenCalled();
+        expect(insert).not.toHaveBeenCalled();
+      });
+    });
+
+    test("a thread from before the backfill reads through its thread row until the migration runs", async () => {
+      const fixture = await setupSharing();
+      const legacy = await fixture.ctx.cliThread(fixture.owner._id, fixture.project._id, fixture.profile._id, {
+        pathId: "path-1", withoutAccessRow: true,
+      });
+      await fixture.ctx.cliMessage(legacy._id, fixture.profile._id, { role: "user" });
+      expect((await fixture.asOwner.query(api.cli.messages.listEnvelopesByThread, { threadId: legacy._id })).envelopes).toHaveLength(1);
+
+      await fixture.t.mutation(internal.migrations.backfillThreadAccess, { reset: true });
+
+      await expectAccessInSync(fixture, legacy._id);
+    });
+  });
 
   describe("threads.listSharedByProject (OS-1576)", () => {
     const firstPage = { numItems: 10, cursor: null };
@@ -493,12 +597,7 @@ describe("cli thread sharing", () => {
     test("teammate gets nothing from a deleted shared thread", async () => {
       const fixture = await setupSharing({ shared: true });
       const message = await withTranscript(fixture);
-      await fixture.t.run(async (runCtx) => {
-        await runCtx.db.patch("cliThreads", fixture.thread._id, {
-          isDeleted: true,
-          deletedAt: Date.now(),
-        });
-      });
+      await fixture.asOwner.mutation(api.cli.threads.core.remove, { threadId: fixture.thread._id });
 
       await expectNoReadAccess(
         fixture.asTeammate,
@@ -720,6 +819,8 @@ describe("cli thread sharing", () => {
         await runCtx.db.patch("cliThreads", fixture.thread._id, {
           parentThreadId: container._id,
         });
+        // A raw patch skips the repo seam, so it syncs the access row itself.
+        await syncThreadAccess(runCtx, fixture.thread._id);
       });
       return { ...fixture, container, groupChild };
     }
@@ -875,9 +976,11 @@ describe("cli thread sharing", () => {
       const fixture = await setupSharedGroup();
       const message = await withTranscript(fixture);
       await fixture.t.run(async (runCtx) => {
+        // Not `remove`: it would delete the children too. A raw patch syncs the access row itself.
         await runCtx.db.patch("cliThreads", fixture.container._id, {
           isDeleted: true,
         });
+        await syncThreadAccess(runCtx, fixture.container._id);
       });
 
       await expectNoReadAccess(

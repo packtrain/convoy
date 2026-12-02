@@ -30,7 +30,9 @@ No migration: absent = not shared, the correct default for every existing row.
 ## The access rule
 
 One helper owns the rule — `getViewableThread` in
-`apps/web/convex/cli/lib/permissions.ts`:
+`apps/web/convex/cli/lib/permissions.ts`, with `getViewableThreadAccess` as
+its twin on the thread's access row for queries that need no hot field
+([cli-bridge.md](../architecture/cli-bridge.md#thread-access-row)):
 
 > The **owner**, or a **project teammate with `CLI_THREAD`** when the thread
 > has `sharedAt` set — or, for a group child, when its **container** does.
@@ -316,18 +318,16 @@ backend refuses. Any surface deciding shareability for a child must read
 Worth stating plainly, because it is the only new cost in the phase and it is
 an invalidation cost, not a read cost.
 
-Per call the fallback is **one extra `db.get`** — O(1), and only for a
+Per call the fallback is **one extra indexed read** — O(1), and only for a
 non-owner on an unshared group child. `share`/`unshare` stay a single patch
 with no cascade; `getGroup` is the same one index scan it always was.
 
-The consequence is that the container document joins the read set of the six
-viewer-facing queries that resolve a child (`cli.threads.core.get` already read it).
-`syncContainerDenorms` writes the container on every child write, so a viewer
-watching one tab re-executes those queries whenever **any Group child** writes.
-Three things bound it: the trigger is run-lifecycle events, not chunks
-(`appendRunContent` never patches the thread); the results are unchanged, so
-Convex sends nothing to the client; and **owners pay nothing**, because the
-fallback sits strictly behind `!isOwner`.
+The fallback reads the container's access row (OS-2615), not the container
+document. `syncContainerDenorms` writes the container on every child write,
+but never its access row, so a viewer's queries no longer re-run when **any
+Group child** writes. `cli.threads.core.get` still reads the container
+document. **Owners pay nothing**, because the fallback sits strictly behind
+`!isOwner`.
 
 The alternative — denormalizing the flag onto children on share — would remove
 that fanout at the price of O(children ≤ `MAX_GROUP_CHILDREN`) writes per

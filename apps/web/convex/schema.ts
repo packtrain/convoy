@@ -84,6 +84,7 @@ import { appEventValidator, eventSubjectValidator } from "./lib/contracts/appEve
 import { integrationProviderValidator, integrationSetupStatusValidator } from "./lib/contracts/integrations";
 import {
   attachedPullRequestValidator,
+  pullRequestChecksRunValidator,
   guideChangesValidator,
   guideStatusValidator,
   guideStepValidator,
@@ -1009,6 +1010,27 @@ export default defineSchema({
     cursor: codexUsageCursorValidator,
   }).index("by_threadId", ["threadId"]),
 
+  // A thread's access and binding fields, which run lifecycle writes never change (OS-2615).
+  // Per-thread queries read this row instead of the hot `cliThreads` row. Mirrored by
+  // cliThreadsRepo. Spec: docs/architecture/cli-bridge.md#thread-access-row.
+  cliThreadAccess: defineTable({
+    threadId: v.id("cliThreads"),
+    userId: v.id("users"),
+    projectId: v.id("projects"),
+    profileId: v.id("cliProfiles"),
+    pathId: v.string(),
+    cliType: cliTypeValidator,
+    isDeleted: v.boolean(),
+    sharedAt: v.optional(v.number()),
+    kind: v.optional(cliThreadKindValidator),
+    parentThreadId: v.optional(v.id("cliThreads")),
+    workflowRunId: v.optional(v.id("workflowRuns")),
+    associatedTaskId: v.optional(v.id("tasks")),
+    attachedPullRequest: v.optional(attachedPullRequestValidator),
+    pullRequestChecks: v.optional(pullRequestChecksRunValidator),
+    checklistId: v.optional(v.id("checklists")),
+  }).index("by_threadId", ["threadId"]),
+
   // CLI Chats (conversations with CLIs)
   cliThreads: defineTable({
     userId: v.id("users"),
@@ -1097,7 +1119,7 @@ export default defineSchema({
     // The first PR sent or attached; never replaced (docs/specs/github-integration.md → Pull requests in threads).
     attachedPullRequest: v.optional(attachedPullRequestValidator),
     // A Pull request checks run (OS-2400): its results belong to `attachedPullRequest` at this head, set at creation.
-    pullRequestChecks: v.optional(v.object({ headSha: v.string() })),
+    pullRequestChecks: v.optional(pullRequestChecksRunValidator),
     // Marks a Guide run (OS-2412), set at creation; its `integrationPullRequestGuides` row is found by thread. The head is the one requested.
     pullRequestGuide: v.optional(v.object({ headSha: v.string() })),
     // A thread Convoy starts for a feature, kept out of the thread list (OS-2513). Set at creation, never changed. Spec: cli-thread-list.md.

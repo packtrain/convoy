@@ -4,7 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { authorizeProjectAccess, requireAuthorizedProject, type AuthenticatedAccess } from "../lib/access/permissions";
-import { getViewableThread } from "../cli/lib/permissions";
+import { getViewableThreadAccess } from "../cli/lib/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { validateTaskTypeKey } from "../lib/contracts/taskTypes";
 import { ensure } from "../lib/shared/ensure";
@@ -369,7 +369,7 @@ export const getForThread = query({
   returns: v.union(taskChecksValidator, v.null()),
   handler: async (ctx, args) => {
     const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
-    const viewable = auth ? await getViewableThread(ctx, auth.principal, args.threadId) : null;
+    const viewable = auth ? await getViewableThreadAccess(ctx, auth.principal, args.threadId) : null;
     if (!auth || !viewable) {
       return null;
     }

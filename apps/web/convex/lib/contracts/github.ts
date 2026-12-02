@@ -65,6 +65,9 @@ export const attachedPullRequestValidator = v.object({
 });
 export type AttachedPullRequest = Infer<typeof attachedPullRequestValidator>;
 
+/** Marks a Pull request checks run (OS-2400): the head its results belong to. */
+export const pullRequestChecksRunValidator = v.object({ headSha: v.string() });
+
 const GITHUB_PULL_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#]|$)/i;
 const GITHUB_PULL_REF = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
 

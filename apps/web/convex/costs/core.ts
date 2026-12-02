@@ -7,7 +7,7 @@ import { getAuthenticatedUser } from "../lib/access/auth";
 import { requireAuthorizedProject } from "../lib/access/permissions";
 import { ensure } from "../lib/shared/ensure";
 import { join } from "../lib/shared/join";
-import { getThreadById } from "../cli/threads/lib/cliThreadsRepo";
+import { getThreadAccess } from "../cli/threads/lib/cliThreadsRepo";
 import { getTaskById, getTasksByIds } from "../tasks/lib/tasksRepo";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
@@ -249,7 +249,7 @@ export const getThreadCostSummary = query({
   returns: costSummaryValidator,
   handler: async (ctx, args): Promise<CostSummary> => {
     const user = await getAuthenticatedUser(ctx);
-    const thread = await ensure(getThreadById(ctx, args.threadId)).notDeleted(
+    const thread = await ensure(getThreadAccess(ctx, args.threadId)).notDeleted(
       errors.THREAD_NOT_FOUND
     );
     await requireAuthorizedProject(

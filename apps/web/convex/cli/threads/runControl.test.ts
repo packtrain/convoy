@@ -583,11 +583,23 @@ describe("claim lease storage (OS-2550)", () => {
     await s.t.mutation(api.cli.threads.runControl.claimThread, { threadId, sessionId: s.session._id, leaseMs: 1_000, apiKey: s.key });
     await s.t.run((c) => c.db.patch("cliThreads", threadId, { claimLeaseExpiresAt: Date.now() + 60_000 }));
     await vi.advanceTimersByTimeAsync(1_100);
-    expect(await s.t.query(api.cli.threads.runControl.isClaimActiveForSession, {
-      threadId, sessionId: s.session._id, apiKey: s.key,
-    })).toBe(false);
     expect(await s.t.mutation(api.cli.threads.runControl.heartbeatClaim, {
       threadId, sessionId: s.session._id, leaseMs: 60_000, apiKey: s.key,
+    })).toBe(false);
+  });
+
+  test("isClaimActiveForSession reads no lease, so a renewal re-runs nothing (OS-2615)", async () => {
+    const s = await setup();
+    const threadId = s.chat._id;
+    await s.t.mutation(api.cli.threads.runControl.claimThread, { threadId, sessionId: s.session._id, leaseMs: 1_000, apiKey: s.key });
+    await vi.advanceTimersByTimeAsync(1_100);
+    // Expired but unreleased: the heartbeat and every claim-gated mutation reject it instead.
+    expect(await s.t.query(api.cli.threads.runControl.isClaimActiveForSession, {
+      threadId, sessionId: s.session._id, apiKey: s.key,
+    })).toBe(true);
+    await s.t.mutation(api.cli.threads.runControl.releaseClaim, { threadId, sessionId: s.session._id, apiKey: s.key });
+    expect(await s.t.query(api.cli.threads.runControl.isClaimActiveForSession, {
+      threadId, sessionId: s.session._id, apiKey: s.key,
     })).toBe(false);
   });
 
