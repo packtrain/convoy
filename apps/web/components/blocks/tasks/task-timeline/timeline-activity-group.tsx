@@ -1,7 +1,6 @@
 "use client";
 
-import { formatDistanceToNow } from "date-fns";
-import { formatAbsoluteTime } from "@/lib/format-relative-time";
+import { formatAbsoluteTime, formatRelativeTime } from "@/lib/format-relative-time";
 import { Activity } from "lucide-react";
 import {
   describeActivity,
@@ -71,11 +70,11 @@ function TimelineActivityRow({ activity }: { activity: ActivityLog }) {
       <p className="flex flex-wrap items-center gap-1.5 text-sm leading-5 text-muted-foreground">
         <AuthorName
           author={{ attribution: activity.attribution, memberName: activity.userName, memberAvatarUrl: activity.userAvatarUrl }}
-          className="text-foreground"
+          className="max-w-full truncate text-foreground"
         />
         {text}
         <span className="whitespace-nowrap text-xs" title={formatAbsoluteTime(activity.createdAt)}>
-          · {formatDistanceToNow(new Date(activity.createdAt), { addSuffix: true })}
+          · {formatRelativeTime(activity.createdAt)}
         </span>
       </p>
     </div>

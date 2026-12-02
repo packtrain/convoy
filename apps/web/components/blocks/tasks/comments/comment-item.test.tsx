@@ -59,6 +59,9 @@ describe("CommentItem", () => {
 
     const actions = screen.getByRole("button", { name: "Comment actions" });
     expect(actions.className).toContain("group-focus-within:opacity-100");
+    // On the header row, so it lines up with the name instead of the row's top.
+    expect(actions.parentElement?.textContent).toContain("Test User");
+    expect(actions.parentElement?.textContent).not.toContain("Contoso");
   });
 
   // docs/specs/agent-attribution.md#display
@@ -86,6 +89,8 @@ describe("CommentItem", () => {
     );
 
     expect(screen.getByText("R")).toBeTruthy();
+    // One line, cut with "…"; the card shows the full label.
+    expect(screen.getByRole("button", { name: "Reviewer for Test User" }).className).toContain("truncate");
     // A button, so keyboard and touch open the card too (Enter and Space click a button).
     fireEvent.click(screen.getByRole("button", { name: "Reviewer for Test User" }));
     const card = await screen.findByRole("dialog");
@@ -206,8 +211,8 @@ describe("CommentItem", () => {
     expect(screen.queryByText(/ for Test User/)).toBeNull();
   });
 
-  test("shows the absolute date on hover over the relative time", () => {
-    const createdAt = Date.UTC(2026, 2, 5, 14, 30);
+  test("shows a short relative time, with the absolute date on hover", () => {
+    const createdAt = Date.now() - 65 * 60_000;
     render(
       <CommentItem
         comment={{ ...baseComment, createdAt }}
@@ -216,7 +221,7 @@ describe("CommentItem", () => {
       />
     );
 
-    const time = screen.getByText(/ago$/);
+    const time = screen.getByText("1h ago");
     expect(time.getAttribute("title")).toBe(format(new Date(createdAt), "PPpp"));
   });
 

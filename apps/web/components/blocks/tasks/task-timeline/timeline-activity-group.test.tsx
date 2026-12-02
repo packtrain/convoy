@@ -36,11 +36,11 @@ describe("TimelineActivityGroup", () => {
     expect(container.textContent).not.toContain("performed an action");
   });
 
-  test("shows the absolute date on hover over the relative time", () => {
-    const createdAt = Date.UTC(2026, 2, 5, 14, 30);
+  test("shows a short relative time, with the absolute date on hover", () => {
+    const createdAt = Date.now() - 65 * 60_000;
     render(<TimelineActivityGroup activities={[activityLog({ createdAt })]} />);
 
-    const time = screen.getByText(/ago$/);
+    const time = screen.getByText("· 1h ago");
     expect(time.getAttribute("title")).toBe(format(new Date(createdAt), "PPpp"));
   });
 

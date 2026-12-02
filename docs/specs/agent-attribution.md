@@ -335,9 +335,10 @@ The agent leads the author line.
   Enter or Space opens it pinned: it stays until Escape, a second click or a
   click outside, and Tab reaches "Open thread". Clicking a hover-opened card
   pins it and moves focus into it.
-- **Long labels wrap**, so "for <member>" is never cut off: on the artifact
-  comment rail the time moves below the name, and the inbox gives the actor
-  up to two lines.
+- **Long labels:** on task comments and activity rows the name stays on one
+  line and ends in "…"; the details card shows the full label. On the
+  artifact comment rail the label wraps and the time moves below the name,
+  and the inbox gives the actor up to two lines.
 - The avatar is decorative (`aria-hidden`); the name carries the label once.
 
 Where it shows:

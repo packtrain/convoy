@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { formatDistanceToNow } from "date-fns";
-import { formatAbsoluteTime } from "@/lib/format-relative-time";
+import { formatAbsoluteTime, formatRelativeTime } from "@/lib/format-relative-time";
 import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { AuthorAvatar, AuthorName, type AuthorProjectRoute } from "@/components/blocks/attribution";
 import { Button } from "@/components/ui/button";
@@ -55,9 +54,7 @@ export function CommentItem({ comment, onUpdate, onDelete, projectRoute }: Comme
   const commentBodyRef = useRef<HTMLDivElement>(null);
 
   const author = { attribution: comment.attribution, memberName: comment.authorName, memberAvatarUrl: comment.authorAvatarUrl };
-  const timeAgo = formatDistanceToNow(new Date(comment.createdAt), {
-    addSuffix: true,
-  });
+  const timeAgo = formatRelativeTime(comment.createdAt);
 
   const updateOverflowState = useCallback(() => {
     const commentBody = commentBodyRef.current;
@@ -175,10 +172,46 @@ export function CommentItem({ comment, onUpdate, onDelete, projectRoute }: Comme
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <AuthorName author={author} projectRoute={projectRoute} canOpenThread={comment.canEdit /* true exactly when the viewer wrote it */} />
+          <AuthorName
+            author={author}
+            projectRoute={projectRoute}
+            canOpenThread={comment.canEdit /* true exactly when the viewer wrote it */}
+            className="min-w-0 truncate text-sm font-medium text-foreground"
+          />
           <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground" title={formatAbsoluteTime(comment.createdAt)}>{timeAgo}</span>
           {comment.isEdited && (
-            <span className="text-xs text-muted-foreground">(edited)</span>
+            <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">(edited)</span>
+          )}
+          {(comment.canEdit || comment.canDelete) && !isEditing && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Comment actions"
+                  className="-my-1 ml-auto h-6 w-6 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 transition-opacity"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {comment.canEdit && (
+                  <DropdownMenuItem onClick={() => setIsEditing(true)}>
+                    <Pencil className="h-4 w-4 mr-2" />
+                    Edit
+                  </DropdownMenuItem>
+                )}
+                {comment.canDelete && (
+                  <DropdownMenuItem
+                    onClick={() => setIsDeleting(true)}
+                    className="text-destructive focus:text-destructive"
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Delete
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
 
@@ -264,39 +297,6 @@ export function CommentItem({ comment, onUpdate, onDelete, projectRoute }: Comme
           </>
         )}
       </div>
-
-      {/* Actions dropdown - positioned on far right */}
-      {(comment.canEdit || comment.canDelete) && !isEditing && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Comment actions"
-              className="h-6 w-6 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 transition-opacity"
-            >
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {comment.canEdit && (
-              <DropdownMenuItem onClick={() => setIsEditing(true)}>
-                <Pencil className="h-4 w-4 mr-2" />
-                Edit
-              </DropdownMenuItem>
-            )}
-            {comment.canDelete && (
-              <DropdownMenuItem
-                onClick={() => setIsDeleting(true)}
-                className="text-destructive focus:text-destructive"
-              >
-                <Trash2 className="h-4 w-4 mr-2" />
-                Delete
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
 
       {/* Delete confirmation dialog */}
       <AlertDialog open={isDeleting} onOpenChange={setIsDeleting}>
