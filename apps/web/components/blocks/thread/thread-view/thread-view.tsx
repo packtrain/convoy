@@ -23,6 +23,7 @@ import type {
 import { extractLatestAskUserQuestionResponses } from "@/lib/ai-tools/ask-user-question";
 import { cliTypeSupportsSteering } from "@/lib/cli-runtime-ui/registry";
 import { mergeUsageLimits, toContextWindowUsage, toUsageLimitUsage } from "@/lib/cli-stream-ui";
+import { isPendingCompaction } from "@/lib/cli-stream-ui/runtime-notices";
 import { appRoute, href, useNavigation, withProjectTaskAndArchive } from "@/lib/navigation";
 import { getErrorMessage } from "@/lib/errors";
 import {
@@ -500,8 +501,16 @@ export function ThreadView({
       ? { sessionId: chat.claimedBySessionId, cliType: chat.cliType }
       : "skip"
   );
+  // No Steer while the run compacts context (docs/specs/cli-steering.md).
+  const isCompacting = useMemo(() => {
+    if (!isThreadStreaming) return false;
+    const lastAssistant = envelopes.findLast((message) => message.role === "assistant");
+    return lastAssistant !== undefined &&
+      (renderStateByMessageId.get(lastAssistant._id)?.parts.some(isPendingCompaction) ?? false);
+  }, [isThreadStreaming, envelopes, renderStateByMessageId]);
   const canSteer =
     isThreadStreaming &&
+    !isCompacting &&
     runtimeSupportsSteering &&
     (claimingSessionCapabilities?.supportsSteering ?? false);
 

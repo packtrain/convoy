@@ -66,6 +66,10 @@ runs (CLI 0.155.0 and newer).
   support) and subject to the same rejections as Edit. Emptying the queue of
   an unclaimed `pending` thread (CLI offline) settles it to `completed`, so
   it does not read as running with nothing queued (OS-2311).
+- Steer is hidden while the run is compacting context (the streaming
+  assistant message holds a pending `context-compaction` notice), for a
+  manual `/compact` and for auto-compaction alike. Edit and Delete stay.
+  Steer returns when the compaction completes.
 - Clicking Steer marks the message; the running CLI picks it up and injects
   it into the live run. Until consumed it shows a "Steering..." state. The
   agent usually sees the message mid-turn (absorbed at the next inference

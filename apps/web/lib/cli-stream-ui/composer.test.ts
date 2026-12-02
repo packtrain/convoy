@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { DynamicToolUIPart } from "ai";
 import { applyRowsToComposer, hideUnanchoredTaskGroups, initComposerFromStore } from "./composer";
 import { initFromSnapshot } from "./event-store";
-import { summarizeTaskNoticeGroup } from "./runtime-notices";
+import { isPendingCompaction, summarizeTaskNoticeGroup } from "./runtime-notices";
 import type { NormalizedChunkRow, ComposerState, TaskNoticeGroupPart } from "./types";
 import type { CliNormalizedEvent } from "@/convex/lib/contracts/validators";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -1314,6 +1314,7 @@ describe("composer", () => {
         },
         { type: "text", text: "after" },
       ]);
+      expect(msg.parts.some(isPendingCompaction)).toBe(false);
     });
 
     test("a pending compaction renders as a pending part until completion arrives", () => {
@@ -1337,6 +1338,8 @@ describe("composer", () => {
           pending: true,
         },
       ]);
+      // Hides the queued strip's Steer button while compaction runs.
+      expect(msg.parts.some(isPendingCompaction)).toBe(true);
     });
 
     test("repeated pending compaction ticks collapse into one part that completion resolves (OS-1909)", () => {

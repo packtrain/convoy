@@ -372,3 +372,8 @@ export function unapprovedWorktreeSetupRepoKey(part: CliUiPart): string | null {
   if (part.type !== "runtime-notice" || part.code !== "worktree-setup-unapproved") return null;
   return /`([^`]+)`/.exec(part.message)?.[1] ?? null;
 }
+
+/** A compaction still running; the queued strip hides Steer meanwhile (docs/specs/cli-steering.md). */
+export function isPendingCompaction(part: CliUiPart): boolean {
+  return part.type === "runtime-notice" && part.code === "context-compaction" && part.pending === true;
+}
