@@ -50,34 +50,31 @@ export function unsupportedManagedKeyVersion(): Promise<string | undefined> {
   return managedKeyProbe;
 }
 
-let trustFlagProbe: Promise<boolean> | null = null;
+let flagProbe: Promise<{ trust: boolean; approveMcps: boolean }> | null = null;
 
 /**
- * Whether the installed cursor-agent knows `--trust` (trust the working
- * directory). Newer builds require it to run non-interactively without
- * `--force`; older builds (2025.09.x) trust the cwd by default and reject
- * the flag. A `--help` grep is more robust than comparing date-versions
- * against an assumed release date. Memoized per process.
+ * Which optional flags the installed cursor-agent knows, read from `--help`.
+ * Older builds (2025.09.x) reject `--trust`. `--approve-mcps` loads the
+ * project's `.cursor/mcp.json` in print mode. Memoized per process.
  */
-export function supportsTrustFlag(): Promise<boolean> {
-  if (!trustFlagProbe) {
-    trustFlagProbe = (async () => {
-      try {
-        const executable = await resolveCursorExecutablePath();
-        const { stdout } = await execFileAsync(executable.command, ["--help"], {
-          timeout: 10_000,
-        });
-        return String(stdout ?? "").includes("--trust");
-      } catch {
-        return false;
-      }
-    })();
-  }
-  return trustFlagProbe;
+export function supportedCursorFlags(): Promise<{ trust: boolean; approveMcps: boolean }> {
+  flagProbe ??= (async () => {
+    try {
+      const executable = await resolveCursorExecutablePath();
+      const probe = execFileAsync(executable.command, ["--help"], { timeout: 10_000 });
+      probe.child.stdin?.end();
+      const { stdout } = await probe;
+      const help = String(stdout ?? "");
+      return { trust: help.includes("--trust"), approveMcps: help.includes("--approve-mcps") };
+    } catch {
+      return { trust: false, approveMcps: false };
+    }
+  })();
+  return flagProbe;
 }
 
-/** Test-only: reset the memoized `--trust` probe. */
+/** Test-only: reset the memoized probes. */
 export function resetTrustFlagProbeForTests(): void {
-  trustFlagProbe = null;
+  flagProbe = null;
   managedKeyProbe = null;
 }

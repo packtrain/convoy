@@ -4,7 +4,7 @@ description: Expose Convoy tasks and project context to MCP-aware AI clients.
 ---
 
 Convoy ships an MCP (Model Context Protocol) server, so AI clients like
-Claude Code, Codex, OpenCode, and Antigravity can read and write your tasks directly from the
+Claude Code, Codex, OpenCode, Antigravity, and Cursor can read and write your tasks directly from the
 editor — project-scoped task lookup and search, comments, artifacts, and
 task creation/updates. The full catalog is in the
 [`MCP tools reference`](/docs/reference/mcp-tools).
@@ -59,12 +59,18 @@ convoy init mcp --cli claude   # writes .mcp.json
 convoy init mcp --cli codex    # writes .codex/config.toml
 convoy init mcp --cli opencode # writes opencode.json
 convoy init mcp --cli antigravity # writes ~/.gemini/config/mcp_config.json
+convoy init mcp --cli cursor   # writes .cursor/mcp.json
 ```
 
 Antigravity has no project-scope MCP file, so `--cli antigravity` writes
 your user config and ignores `--output-dir`. Every agy session then uses
 the project you ran `init` in. For that reason `convoy init mcp` without
 `--cli` leaves Antigravity out.
+
+Cursor loads a server from `.cursor/mcp.json` only after you approve it.
+Run `cursor-agent mcp enable convoy` once in the repo. Convoy threads
+approve it for you. `convoy init mcp` without `--cli` leaves Cursor out
+too.
 
 Useful flags:
 

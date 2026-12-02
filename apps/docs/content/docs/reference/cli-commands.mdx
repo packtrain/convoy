@@ -267,22 +267,23 @@ require a live service and backend access. See [Persistent project service](/doc
 
 ### `convoy init mcp`
 
-Create or update MCP server config for selected CLI targets (`.mcp.json`
-and/or `.codex/config.toml`).
+Create or update MCP server config for selected CLI targets (`.mcp.json`,
+`.codex/config.toml`, `opencode.json`, `~/.gemini/config/mcp_config.json`,
+`.cursor/mcp.json`).
 
 | Flag | Purpose |
 |---|---|
-| `--cli <target...>` | Targets: `claude`, `codex` (repeat or comma-separate; default both) |
+| `--cli <target...>` | Targets: `claude`, `codex`, `opencode`, `antigravity`, `cursor` (repeat or comma-separate; default `claude`, `codex`, `opencode`) |
 | `-o, --output-dir <path>` | Directory to write config files (default: cwd) |
 | `-f, --force` | Overwrite existing config without prompting |
 
 ### `convoy init skill`
 
-Install Convoy skills for Claude Code and/or Codex.
+Install Convoy skills for Claude Code, Codex, OpenCode, Antigravity and/or Cursor.
 
 | Flag | Purpose |
 |---|---|
-| `--cli <target...>` | Targets: `claude`, `codex` (repeat or comma-separate) |
+| `--cli <target...>` | Targets: `claude`, `codex`, `opencode`, `antigravity`, `cursor` (repeat or comma-separate) |
 | `-s, --scope <scope>` | Installation scope: `project` or `user` (prompts if omitted) |
 | `--claude-method <method...>` | Claude install method(s) when more than one applies |
 | `-f, --force` | Overwrite existing skill files without prompting |

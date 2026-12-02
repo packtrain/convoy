@@ -31,7 +31,7 @@ function handleInitError(error: unknown): never {
 
 const mcpSubcommand = new Command("mcp")
   .description(
-    "Create/update MCP server config for selected CLI targets (.mcp.json, .codex/config.toml, opencode.json, ~/.gemini/config/mcp_config.json)"
+    "Create/update MCP server config for selected CLI targets (.mcp.json, .codex/config.toml, opencode.json, ~/.gemini/config/mcp_config.json, .cursor/mcp.json)"
   )
   .option(
     "-o, --output-dir <path>",
@@ -84,7 +84,7 @@ const mcpSubcommand = new Command("mcp")
   );
 
 const skillSubcommand = new Command("skill")
-  .description("Install Convoy skills for Claude Code, Codex, OpenCode and/or Antigravity")
+  .description("Install Convoy skills for Claude Code, Codex, OpenCode, Antigravity and/or Cursor")
   .option(
     "--cli <target...>",
     `CLI target(s): ${INIT_TARGETS.join(", ")} (repeat or comma-separate)`

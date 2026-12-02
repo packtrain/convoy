@@ -15,7 +15,7 @@ import { getDebugLevel } from "../debug.js";
 import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
 import type { CursorAuth } from "../../../lib/config/credentials/validators.js";
 import { discoverCursorCommands } from "./commands.js";
-import { supportsTrustFlag, unsupportedManagedKeyVersion } from "./detect.js";
+import { supportedCursorFlags, unsupportedManagedKeyVersion } from "./detect.js";
 import { resolveCursorModelName } from "./models.js";
 
 /** Env var override for the cursor-agent executable path. */
@@ -37,6 +37,8 @@ const ABORT_FORCE_KILL_MS = 5_000;
  * - `agent` (and unset) auto-allows everything (`--force`)
  * - every other mode follows the machine's Cursor permission config, with `--trust` when
  *   the installed binary supports it (newer builds require it non-interactively).
+ * `--approve-mcps` loads the project's `.cursor/mcp.json`, which print mode otherwise
+ * skips until approved. Spec: docs/specs/cli-init-command.md#cursor.
  */
 export function buildCursorAgentArgs(options: {
   cliMode?: CliMode;
@@ -44,6 +46,7 @@ export function buildCursorAgentArgs(options: {
   runEffort?: string;
   continuationId?: string;
   trustFlagSupported: boolean;
+  approveMcpsFlagSupported: boolean;
 }): string[] {
   const args = ["-p", "--output-format=stream-json"];
 
@@ -51,6 +54,10 @@ export function buildCursorAgentArgs(options: {
     args.push("--force");
   } else if (options.trustFlagSupported) {
     args.push("--trust");
+  }
+
+  if (options.approveMcpsFlagSupported) {
+    args.push("--approve-mcps");
   }
 
   if (options.runModel) {
@@ -192,15 +199,14 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
         );
       }
       const executable = await resolveCursorExecutablePath();
-      // Only guarded modes use --trust, so skip the --help probe otherwise.
-      const isForceMode =
-        options.cliMode === undefined || options.cliMode === "agent";
+      const flags = await supportedCursorFlags();
       const args = buildCursorAgentArgs({
         cliMode: options.cliMode,
         runModel: options.resolvedCliModel,
         runEffort: options.resolvedCliEffort,
         continuationId: options.continuationId,
-        trustFlagSupported: isForceMode ? false : await supportsTrustFlag(),
+        trustFlagSupported: flags.trust,
+        approveMcpsFlagSupported: flags.approveMcps,
       });
       debugLog("spawn", `${executable.command} ${args.join(" ")}`);
 

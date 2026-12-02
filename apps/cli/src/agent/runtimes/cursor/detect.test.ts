@@ -6,7 +6,7 @@ import {
   detectCursorAgent,
   parseCursorVersion,
   resetTrustFlagProbeForTests,
-  supportsTrustFlag,
+  supportedCursorFlags,
 } from "./detect.js";
 import { CURSOR_EXECUTABLE_ENV } from "./runner.js";
 
@@ -58,16 +58,16 @@ describe("cursor-agent probes (fake executable)", () => {
     });
   });
 
-  it("reports trust-flag support from --help output", async () => {
+  it("reports flag support from --help output", async () => {
     writeFakeCursorAgent(`
 if (process.argv.includes("--help")) {
-  console.log("Options:\\n  --trust  Trust the working directory");
+  console.log("Options:\\n  --approve-mcps  Approve all MCP servers\\n  --trust  Trust the working directory");
 }
 `);
-    expect(await supportsTrustFlag()).toBe(true);
+    expect(await supportedCursorFlags()).toEqual({ trust: true, approveMcps: true });
 
     resetTrustFlagProbeForTests();
     writeFakeCursorAgent(`console.log("Options:\\n  -f, --force");`);
-    expect(await supportsTrustFlag()).toBe(false);
+    expect(await supportedCursorFlags()).toEqual({ trust: false, approveMcps: false });
   });
 });

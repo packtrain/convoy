@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as TOML from "smol-toml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +7,7 @@ import { claudeDriver, getClaudeSkillDestination } from "./init/targets/claude.j
 import { codexDriver, getCodexSkillDestination } from "./init/targets/codex.js";
 import { opencodeDriver, getOpencodeSkillDestination } from "./init/targets/opencode.js";
 import { antigravityDriver, getAntigravitySkillDestination } from "./init/targets/antigravity.js";
+import { cursorDriver, getCursorSkillDestination } from "./init/targets/cursor.js";
 import { getInitDriver, getInitDrivers } from "./init/targets/registry.js";
 
 // Lets a test inspect the file right after each write, before any later chmod.
@@ -37,6 +39,7 @@ describe("init driver registry", () => {
     expect(getInitDriver("codex").id).toBe("codex");
     expect(getInitDriver("opencode").id).toBe("opencode");
     expect(getInitDriver("antigravity").id).toBe("antigravity");
+    expect(getInitDriver("cursor").id).toBe("cursor");
   });
 
   it("returns drivers in requested order", () => {
@@ -262,6 +265,56 @@ describe("opencodeDriver", () => {
       fs.readFileSync(path.join(tmpDir, "opencode.json"), "utf-8")
     ) as Record<string, Record<string, Record<string, unknown>>>;
     expect(parsed.mcp.convoy.url).toBe("x");
+  });
+});
+
+describe("cursorDriver", () => {
+  const mcpUrl = "https://example.convex.site/api/mcp?project=acme/WEB";
+  const configPath = () => path.join(tmpDir, ".cursor", "mcp.json");
+
+  it("writes .cursor/mcp.json, keeping other servers, and warns when it is not ignored", async () => {
+    fs.mkdirSync(path.join(tmpDir, ".cursor"));
+    fs.writeFileSync(configPath(), JSON.stringify({ mcpServers: { other: { command: "x" } } }), "utf-8");
+    const logs: string[] = [];
+
+    await cursorDriver.configureMcp({
+      baseDir: tmpDir,
+      mcpUrl,
+      apiKey: "sk_user_test",
+      confirmOverwrite: async () => true,
+      log: { info: (message) => logs.push(message), warn: (message) => logs.push(message) },
+    });
+
+    expect(JSON.parse(fs.readFileSync(configPath(), "utf-8"))).toEqual({
+      mcpServers: {
+        other: { command: "x" },
+        convoy: { url: mcpUrl, headers: { Authorization: "Bearer sk_user_test" } },
+      },
+    });
+    expect(logs.join("\n")).toContain("echo '.cursor/mcp.json' >> .gitignore");
+  });
+
+  it("skips overwrite when confirmation is denied", async () => {
+    fs.mkdirSync(path.join(tmpDir, ".cursor"));
+    fs.writeFileSync(configPath(), JSON.stringify({ mcpServers: { convoy: { url: "x" } } }), "utf-8");
+    fs.writeFileSync(path.join(tmpDir, ".gitignore"), ".cursor/mcp.json\n", "utf-8");
+
+    const confirmOverwrite = vi.fn(async () => false);
+    await cursorDriver.configureMcp({
+      baseDir: tmpDir,
+      mcpUrl,
+      apiKey: "sk_user_test",
+      confirmOverwrite,
+      log: { info: () => {}, warn: () => {} },
+    });
+
+    expect(confirmOverwrite).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fs.readFileSync(configPath(), "utf-8")).mcpServers.convoy.url).toBe("x");
+  });
+
+  it("shares the .agents skill copy at project scope and uses ~/.cursor/skills at user scope", () => {
+    expect(getCursorSkillDestination("project", tmpDir)).toBe(path.join(tmpDir, ".agents", "skills", "convoy"));
+    expect(getCursorSkillDestination("user", tmpDir)).toBe(path.join(os.homedir(), ".cursor", "skills", "convoy"));
   });
 });
 

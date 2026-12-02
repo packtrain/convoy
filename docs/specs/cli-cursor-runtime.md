@@ -18,7 +18,7 @@ discovery.
 ## Execution (apps/cli)
 
 - Invocation: `cursor-agent -p --output-format=stream-json
-  [--force | --trust] [--model <name>] [--resume <chatId>]`, spawned in the
+  [--force | --trust] [--approve-mcps] [--model <name>] [--resume <chatId>]`, spawned in the
   thread's working directory with the prompt written to **stdin** then EOF.
   Output is NDJSON on stdout; each line is stored as a raw chunk
   `{ type: <event type>, data: <raw line> }`.
@@ -64,8 +64,12 @@ only permission knob is `--force`.
 - `--trust` (trust the working directory) exists only on newer cursor-agent
   builds; older builds (2025.09.x) trust the cwd by default and reject the
   flag. Support is probed once per process via `cursor-agent --help` (grep
-  for `--trust`) — more robust than date-version comparison. The probe runs
-  only for Guarded runs.
+  for `--trust`) — more robust than date-version comparison.
+- `--approve-mcps` goes on every run, in both modes, when the same `--help`
+  probe lists it. Without it print mode skips an unapproved server in the
+  project's `.cursor/mcp.json`, including the `convoy` entry `convoy init
+  --cli cursor` writes ([cli-init-command.md](cli-init-command.md#cursor)).
+  `--force` does not approve MCP servers. The probe closes its stdin.
 
 ## Models
 

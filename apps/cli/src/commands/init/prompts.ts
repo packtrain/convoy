@@ -46,6 +46,11 @@ export async function resolveSkillTargets(
         name: "Antigravity",
         checked: false,
       },
+      {
+        value: "cursor",
+        name: "Cursor",
+        checked: false,
+      },
     ],
     required: true,
     loop: false,

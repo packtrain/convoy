@@ -3,6 +3,7 @@ import { claudeDriver } from "./claude.js";
 import { codexDriver } from "./codex.js";
 import { opencodeDriver } from "./opencode.js";
 import { antigravityDriver } from "./antigravity.js";
+import { cursorDriver } from "./cursor.js";
 import type { InitTargetDriver } from "./driver.js";
 
 const DRIVER_REGISTRY: Record<InitTarget, InitTargetDriver> = {
@@ -10,6 +11,7 @@ const DRIVER_REGISTRY: Record<InitTarget, InitTargetDriver> = {
   codex: codexDriver,
   opencode: opencodeDriver,
   antigravity: antigravityDriver,
+  cursor: cursorDriver,
 };
 
 export function getInitDriver(target: InitTarget): InitTargetDriver {

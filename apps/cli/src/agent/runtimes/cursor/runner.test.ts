@@ -38,24 +38,25 @@ function streamChunks(chunks: ContentChunk[]): ContentChunk[] {
 describe("buildCursorAgentArgs", () => {
   it("force-allows commands for agent and unset modes", () => {
     for (const cliMode of [undefined, "agent" as const]) {
-      expect(buildCursorAgentArgs({ cliMode, trustFlagSupported: true })).toEqual([
+      expect(buildCursorAgentArgs({ cliMode, trustFlagSupported: true, approveMcpsFlagSupported: true })).toEqual([
         "-p",
         "--output-format=stream-json",
         "--force",
+        "--approve-mcps",
       ]);
     }
   });
 
-  it("guarded modes trust the directory only when the flag is supported", () => {
+  it("guarded modes trust the directory and approve MCP servers only when the flags are supported", () => {
     expect(
-      buildCursorAgentArgs({ cliMode: "default", trustFlagSupported: true })
-    ).toEqual(["-p", "--output-format=stream-json", "--trust"]);
+      buildCursorAgentArgs({ cliMode: "default", trustFlagSupported: true, approveMcpsFlagSupported: true })
+    ).toEqual(["-p", "--output-format=stream-json", "--trust", "--approve-mcps"]);
     expect(
-      buildCursorAgentArgs({ cliMode: "default", trustFlagSupported: false })
+      buildCursorAgentArgs({ cliMode: "default", trustFlagSupported: false, approveMcpsFlagSupported: false })
     ).toEqual(["-p", "--output-format=stream-json"]);
     // Legacy/unknown modes degrade to the guarded behavior, never --force.
     expect(
-      buildCursorAgentArgs({ cliMode: "plan", trustFlagSupported: true })
+      buildCursorAgentArgs({ cliMode: "plan", trustFlagSupported: true, approveMcpsFlagSupported: false })
     ).not.toContain("--force");
   });
 
@@ -67,11 +68,13 @@ describe("buildCursorAgentArgs", () => {
         runEffort: "thinking",
         continuationId: "chat-1",
         trustFlagSupported: false,
+        approveMcpsFlagSupported: true,
       })
     ).toEqual([
       "-p",
       "--output-format=stream-json",
       "--force",
+      "--approve-mcps",
       "--model",
       "claude-sonnet-5-thinking-high",
       "--resume",
@@ -81,7 +84,7 @@ describe("buildCursorAgentArgs", () => {
 
   it("omits --model when no run model is resolved", () => {
     expect(
-      buildCursorAgentArgs({ cliMode: "agent", trustFlagSupported: false })
+      buildCursorAgentArgs({ cliMode: "agent", trustFlagSupported: false, approveMcpsFlagSupported: false })
     ).not.toContain("--model");
   });
 });

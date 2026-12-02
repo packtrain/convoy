@@ -245,7 +245,7 @@ against a fake MCP server that logged request headers.
 | Codex, exec | same | not supplied; calls are credited as `mcpClient` | 0.169.0 |
 | Antigravity (built) | same | the `convoy` entry in the `mcp_config.json` of a per-run config directory, passed with `--gemini-dir` | 1.5.14, live turns |
 | opencode (built) | a Convoy plugin sets the variable per session (`shell.env` hook) | not supplied: the `convoy init` entry, and the plugin adds the context to each `convoy_*` tool call as the argument `_convoyThreadContext` (`tool.execute.before` hook) | 1.19.5, live turns, two threads at once |
-| Cursor | same as Claude Code | none: `convoy init` has no Cursor target (OS-2698) | 2026.11.13, no live turn |
+| Cursor | same as Claude Code | the `convoy` entry `convoy init --cli cursor` writes to `.cursor/mcp.json`, plus a context header (see below) | 2026.11.13, no live turn |
 
 Notes per runtime:
 
@@ -304,6 +304,15 @@ Notes per runtime:
 - **Cursor.** Its shell passes the parent environment through, so `convoy`
   commands are attributed. That rests on reading its bundle; the dev
   container has no Cursor login.
+- **Cursor.** There is no flag to supply an MCP server for one run, so the
+  context has to come from the project file. The slice that settles the
+  variable's name adds `"X-Convoy-Thread-Context":
+  "${CONVOY_THREAD_CONTEXT:-}"` to the entry `convoy init` writes; an unset
+  variable then sends an empty header. The approval hash covers the
+  expanded header, so it changes every run, but the CLI already passes
+  `--approve-mcps` on every Cursor run (OS-2698). Entries written before
+  that slice carry no header, and their calls are credited as `mcpClient`
+  until `convoy init` runs again.
 
 ## Display
 
@@ -364,7 +373,6 @@ their agent's, or when they come from different runs.
 - An agent's rights. On a team environment they come from the environment's
   key and belong to OS-2648.
 - Project setup rows (OS-2695).
-- A Convoy MCP server for Cursor threads (OS-2698).
 - Supplying the MCP server on Codex's exec transport.
 - Naming an MCP client. The API key's name is not used. A signed session id
   returned at `initialize` could carry the client's `clientInfo.name`; add it
