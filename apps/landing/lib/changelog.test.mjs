@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { changelog, pageCount, pageEntries, pageNumbers } from './changelog.ts';
 
@@ -28,10 +28,13 @@ test('entry dates are unique ISO days, newest first', () => {
   assert.deepEqual(dates, [...dates].sort().reverse());
 });
 
-test('entry screenshots exist under public/images/changelog and have alt text', () => {
+test('entry screenshots are 2x PNGs under public/images/changelog with alt text', () => {
   for (const { date, image } of changelog.filter(e => e.image)) {
-    assert.equal(image.src, `/images/changelog/${date}.png`, date);
-    assert.ok(existsSync(new URL(`../public${image.src}`, import.meta.url)), `${image.src} is missing`);
+    assert.match(image.src, new RegExp(`^/images/changelog/${date}-[a-z0-9]+(-[a-z0-9]+)*\\.png$`), `${date}: name it <date>-<slug>.png`);
+    const file = new URL(`../public${image.src}`, import.meta.url);
+    assert.ok(existsSync(file), `${image.src} is missing`);
+    const png = readFileSync(file); // IHDR: width and height at bytes 16 and 20
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2880, 1800], `${image.src} must be 1440x900 at 2x`);
     assert.ok(image.alt.trim(), `${date} needs alt text`);
   }
 });

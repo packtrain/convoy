@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Footer } from "@/components/footer";
 import { Header } from "@/components/header";
 import { changelog, pageCount, pageEntries, pageNumbers, type ChangelogEntry } from "@/lib/changelog";
 import { site } from "@/lib/copy";
+import { Screenshot } from "./screenshot";
 
 // List pages, entry pages and pagination. Layout and format: docs/specs/landing-changelog.md.
 const LINE = "border-white/[0.07]";
@@ -63,8 +63,7 @@ function Entry({ entry, standalone = false }: { entry: ChangelogEntry; standalon
         </Title>
         <p className="mt-5 max-w-[68ch] text-[16px] leading-[1.65] text-[#c6cad3]">{entry.summary}</p>
         {entry.image ? (
-          // Captured at a 1440x900 viewport (.claude/commands/changelog.md).
-          <Image src={entry.image.src} alt={entry.image.alt} width={1440} height={900} sizes="(min-width: 1200px) 900px, 100vw" className="mt-8 h-auto w-full border border-white/10" />
+          <Screenshot src={entry.image.src} alt={entry.image.alt} />
         ) : null}
         {entry.sections.map((section) => (
           <section key={section.heading} className="mt-8">

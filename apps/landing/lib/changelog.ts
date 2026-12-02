@@ -1,5 +1,5 @@
 // Changelog entries, newest first, one per UTC day. Format and writing rules: docs/specs/landing-changelog.md.
-// Wrap code in `backticks`. Add entries with the /changelog command (.claude/commands/changelog.md).
+// Wrap code in `backticks`. Add entries with the project's /changelog prompt in Convoy.
 // Pages hold PAGE_SIZE entries: /changelog, then /changelog/page/2 and on.
 
 export type ChangelogSection = { heading: "New" | "Improvements" | "Fixes"; items: string[] };
@@ -9,11 +9,144 @@ export type ChangelogEntry = {
   title: string;
   summary: string;
   sections: ChangelogSection[];
-  /** Screenshot of the headline change, at public/images/changelog/<date>.png. */
+  /** Screenshot of the headline change, at public/images/changelog/<date>-<slug>.png. */
   image?: { src: string; alt: string };
 };
 
 export const changelog: ChangelogEntry[] = [
+  {
+    date: "2026-12-02",
+    title: "Agents get credit for their work",
+    summary:
+      "When an agent in a thread writes to Convoy, the result now names the agent and the member it works for, such as \"Claude Code for Alice\". This covers comments, new tasks, activity, artifacts and notifications, from `convoy` commands in any thread and Convoy MCP calls from Claude Code, Codex, OpenCode and Antigravity.",
+    image: { src: "/images/changelog/2026-12-02-agent-credit.png", alt: "A task's activity with a comment from Claude Code for Sam Rivera, its author card open showing the runtime and an Open thread link" },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Comments, the Created by line, activity entries and artifact comments show the agent's name next to the member's. Hover or tap the name for the runtime, model, effort and Environment, plus an Open thread link on your own agent's work.",
+          "Notifications name the agent and show its avatar, as in \"Claude Code for Alice moved a task to Done\". You still don't get notified about your own agent's changes.",
+          "A thread with no Project agent is labeled by its model, or by its runtime if the model is unknown. A Convoy MCP call from outside a Convoy thread shows as \"MCP client for Alice\".",
+          "`get_task`, the artifact comment tools and `convoy tasks get --comments` show the agent behind each comment.",
+          "`convoy init --cli cursor` adds the Convoy MCP server to the project's `.cursor/mcp.json` and installs the Convoy skill for Cursor.",
+          "Press Enter in the label picker to add the label you typed. If no label has that name, Convoy creates it.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Choosing a List in Move to moves the task right away, into No section. There's no separate section step anymore.",
+          "On a phone, notification toasts stay hidden while you type in a field, so they can't cover it. The notification still lands in your inbox.",
+          "Cursor threads now load the MCP servers in `.cursor/mcp.json` without you approving them first.",
+          "An open thread re-runs fewer queries while its agent works.",
+          "Self-hosted: agent credit needs a `THREAD_CONTEXT_SECRET`, which `self-hosted/start.sh` adds to `.env` on its next run. For a manual deploy, run `npx convex env set THREAD_CONTEXT_SECRET \"$(openssl rand -hex 32)\"`.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed Codex rejecting every Convoy MCP tool call under approval policy `never` with the `workspace-write` sandbox.",
+          "Fixed OpenCode listing Bedrock models from the AWS account behind a profile's Claude provider key. That key now reaches Claude Code only.",
+          "Fixed notification toasts that couldn't be swiped away on a phone.",
+          "Fixed the line under the swimlane column headers stopping at the last column.",
+          "Fixed the manual self-hosting deploy steps failing while loading `self-hosted/.env`.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-01",
+    title: "Isolated environments, set up on first use",
+    summary:
+      "Managed Docker and isolated Linux VM environments now appear in every project, as shared environments already do. Set up asks only for a profile key, and it can clone a repository, private GitHub repositories included.",
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Set up on an isolated environment asks for the profile key and creates an empty folder in the environment's workspace. Isolated containers need CLI 0.198.0 or later.",
+          "Clone from URL works on isolated environments. A private GitHub repository that the project's GitHub integration links clones with a one-hour token scoped to that repository.",
+          "The artifact's hover table of contents shows the artifact's name.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Enrolling an environment again, or after unenroll or Delete, keeps its isolated projects running. The service gets them new worker keys on its own.",
+          "Connected CLIs titles an environment's profile with the environment's name.",
+          "Click anywhere on a notification toast to open it.",
+          "On Linux, when memory runs out, the kernel now stops agents before the Convoy service or `sshd`.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed Stop leaving processes running that the agent had started, such as a browser and its daemon.",
+          "Fixed a thread marked done showing as unread again after later agent activity.",
+          "Fixed copy buttons covering the text of code blocks, such as an API key in settings.",
+          "Fixed the View button on notification toasts being hard to read in dark mode.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-11-30",
+    title: "Scheduled thread messages",
+    summary:
+      "You can schedule a message to a thread for later, from the CLI or MCP. With a new setting on, a Claude Code or Codex thread that stops at your plan's usage limit picks up again after the limit resets.",
+    image: { src: "/images/changelog/2026-11-30-scheduled-messages.png", alt: "A thread whose two scheduled messages wait above the composer, one for today and one for tomorrow, each with Send now and Delete" },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Schedule a message with `convoy threads send --at` or `--in`, list pending ones with `convoy threads scheduled`, and cancel one with `convoy threads unschedule`. MCP `send_thread_message` takes `sendAt`, and an agent can schedule a message to its own thread at least 5 minutes ahead.",
+          "Scheduled messages wait in the thread's queue after queued ones, each with Send now and Delete. Past three rows the list collapses to a count.",
+          "Turn on Continue after a usage limit in Settings → Agents. When a run stops at your plan's limit, Convoy sends \"Continue where you stopped.\" after the reset, up to 3 times per thread per day.",
+          "A thread or group whose pull request is still running CI shows an eye and \"Checks running\" instead of the Working spinner. This covers thread rows, group tabs, the pull request's Threads list, the task timeline and Watch Tower.",
+          "Set up on a shared environment has a Source choice, Empty folder or Clone from URL. The URL starts filled in from the git remote of your other profiles in the project.",
+          "Fix on the Conflicts card has a menu that sends the rebase message straight to one of your threads attached to the pull request.",
+          "`get_thread` and `convoy threads get` show how much of its context window the thread has used.",
+          "Convoy has a changelog, the page you're reading. Each day has its own page you can share.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Branch from here on a reply is now Fork from here.",
+          "An agent that stops at its context window says so, in the CLI and the web, so it no longer reads like a usage limit.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed a watched thread not hearing that its pull request was merged or closed when you did it yourself on GitHub.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-11-29",
+    title: "Set up projects on shared environments",
+    summary:
+      "A shared environment now shows up in the working-directory dropdown of every project where you can run threads. Choose Set up and a folder, and the machine's Convoy service adds the project and selects the new profile.",
+    image: { src: "/images/changelog/2026-11-29-shared-environment-setup.png", alt: "The Set up popup for the Lumen Mobile project on the shared environment Studio Mac mini, asking for the project folder" },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "The working-directory dropdown lists shared environments where the project isn't set up yet. Set up asks only for the folder, and you can rename an environment's group.",
+          "Convoy flags a Claude Code or Codex runtime that isn't logged in on a shared environment before you send. The picker shows a warning dot, and the runtime's submenu has the login command with a copy button.",
+          "`list_cli_profiles` and `convoy profiles list` show when a runtime isn't logged in.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Delete in Settings → Environments shows the `convoy environment unenroll` command for the machine, with `--env <name>` filled in for a managed environment.",
+          "A Claude Code login failure tells you to run `claude auth login` on the machine, and an API error shows what the API returned.",
+        ],
+      },
+    ],
+  },
   {
     date: "2026-11-28",
     title: "Projects with several repositories",
