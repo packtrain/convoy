@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { redactAuth } from "../../../lib/config/convex-client.js";
-import { checkNativeCodexAuth, authenticateCodex, managedAuthArgs, managedAuthEnv, redactAuthParams } from "./auth.js";
+import { checkNativeCodexAuth, authenticateCodex, codexProviderEnv, codexSecret, managedAuthArgs, managedAuthEnv, redactAuthParams } from "./auth.js";
 import type { JsonRpc } from "../json-rpc.js";
 const auth = { mode: "managed" as const, secret: "sentinel-api-key" };
 function rpc(
@@ -112,5 +112,15 @@ describe("native Codex authentication evidence", () => {
       await expect(probe).resolves.toBeUndefined();
       expect(vi.getTimerCount()).toBe(0);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("Codex AWS provider env", () => {
+  it("delivers a token and region, or only the region for the instance role (OS-2733)", () => {
+    const inherited = { PATH: "/bin", AWS_BEARER_TOKEN_BEDROCK: "inherited", AWS_REGION: "eu-west-1" };
+    expect(codexProviderEnv(inherited, { provider: "mantle", token: "sentinel", region: "us-east-1" }))
+      .toEqual({ PATH: "/bin", AWS_BEARER_TOKEN_BEDROCK: "sentinel", AWS_REGION: "us-east-1" });
+    expect(codexProviderEnv(inherited, { provider: "bedrock", region: "us-east-1" })).toStrictEqual({ PATH: "/bin", AWS_REGION: "us-east-1" });
+    expect(codexSecret(undefined, { provider: "bedrock", region: "us-east-1" })).toBeUndefined();
   });
 });

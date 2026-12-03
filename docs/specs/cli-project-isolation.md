@@ -312,12 +312,13 @@ Managed Anthropic keys (OS-2016) send `claudeAuth: { mode: "anthropic", secret }
 The launcher advertises `credentials-anthropic-v1` for that shape; Codex never
 accepts it.
 
-Keyless Mantle and Bedrock entries (OS-2732) send `claudeAuth: { mode:
-"mantle" | "bedrock", region, auth: "iam" }` with no secret. The launcher
+Keyless Mantle and Bedrock entries (OS-2732, OS-2733) send `claudeAuth` or
+`codexAuth` as `{ mode: "mantle" | "bedrock", region, auth: "iam" }` with no
+secret. The launcher
 advertises `credentials-iam-v1` and accepts exactly those fields for the AWS
 modes of `claudeAuth` and `codexAuth`, beside the keyed `{ mode, secret, region
 }`. The marker is explicit, so a payload that lost its secret is refused
-rather than run on the machine's role. Claude Code in the sandbox then reaches
+rather than run on the machine's role. Claude Code or Codex in the sandbox then reaches
 the instance metadata address over the shared network, as the
 [Linux boundary](#linux-boundary) allows. Every project gets the same role, so
 the role should allow Bedrock model calls only. A VM reruns `install.py` after

@@ -33,12 +33,12 @@ export type ProviderKey = z.infer<typeof ProviderKeySchema>;
 
 const REGION_REQUIRED = "Codex needs an AWS region on the key (convoy keys add <name> --region <region>)";
 
-/** Codex accepts only AWS keys, and bearer-token auth needs an explicit Region (OS-2105). */
+/** Codex accepts only AWS keys and needs an explicit Region (OS-2105); no token = the instance role (OS-2733). */
 export const CodexProviderKeySchema = z.object({
   provider: z.enum(["mantle", "bedrock"], {
     message: "Codex needs a Mantle or Bedrock key",
   }),
-  token: z.string().min(1),
+  token: z.string().min(1).optional(),
   region: z
     .string({ message: REGION_REQUIRED })
     .trim()

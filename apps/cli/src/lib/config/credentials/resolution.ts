@@ -31,8 +31,8 @@ const RUNTIME_BINDINGS: Record<ManagedRuntime, {
   field: "bindings" | "claudeBindings" | "cursorBindings" | "antigravityBindings"; capability?: string;
 } & EntryRule> = {
   codex: {
-    field: "bindings", accepts: (e) => !e.provider && !e.aws?.auth,
-    refusal: "Codex needs a managed OpenAI, Mantle or Bedrock API key; instance-role entries serve Claude Code only.",
+    field: "bindings", accepts: (e) => !e.provider,
+    refusal: "Codex needs a managed OpenAI, Mantle or Bedrock key.",
   },
   "claude-code": {
     field: "claudeBindings", capability: "credentials-claude-v1", accepts: (e) => !!e.aws || e.provider === "anthropic",
@@ -94,6 +94,15 @@ function managedSecret(data: CredentialData, current: { name?: string; revision?
   return { secret, aws };
 }
 
+type AwsPayload = { mode: "mantle" | "bedrock"; secret: string; region: string } | { mode: "mantle" | "bedrock"; region: string; auth: "iam" };
+/** An AWS entry's payload, keyed or on the instance role; any other entry goes through `keyed`. */
+function managedPayload<T>(data: CredentialData, current: { name?: string; revision?: number }, rule: EntryRule, keyed: (secret: string) => T): AwsPayload | T {
+  const { secret, aws } = managedGrant(data, current, rule);
+  if (aws?.auth) return { mode: aws.provider, region: aws.region, auth: aws.auth };
+  if (!secret) throw new Error("Managed credential revision is missing.");
+  return aws ? { mode: aws.provider, secret, region: aws.region } : keyed(secret);
+}
+
 type LaunchPayload = { codexAuth?: CodexAuth; claudeAuth?: ClaudeAuth; cursorAuth?: CursorAuth; antigravityAuth?: AntigravityAuth; opencodeAuth?: OpencodeAuth };
 
 /** What a launch delivers for `current`; pure, so the service snapshot can check capabilities. */
@@ -102,17 +111,13 @@ export function launchPayload(data: CredentialData, current: AuthDescriptor | un
   if (current && current.mode !== "native") {
     if (current.mode === "disabled") result.codexAuth = { mode: "disabled" };
     else {
-      const { secret, aws } = managedSecret(data, current, RUNTIME_BINDINGS.codex);
-      result.codexAuth = aws ? { mode: aws.provider, secret, region: aws.region } : { mode: "managed", secret };
+      result.codexAuth = managedPayload(data, current, RUNTIME_BINDINGS.codex, (secret) => ({ mode: "managed", secret }));
     }
   }
   const claude = current?.claude;
   if (claude?.mode === "disabled") result.claudeAuth = { mode: "disabled" };
   else if (claude?.mode === "managed") {
-    const { secret, aws } = managedGrant(data, claude, RUNTIME_BINDINGS["claude-code"]);
-    if (aws?.auth) result.claudeAuth = { mode: aws.provider, region: aws.region, auth: aws.auth };
-    else if (!secret) throw new Error("Managed credential revision is missing.");
-    else result.claudeAuth = aws ? { mode: aws.provider, secret, region: aws.region } : { mode: "anthropic", secret };
+    result.claudeAuth = managedPayload(data, claude, RUNTIME_BINDINGS["claude-code"], (secret) => ({ mode: "anthropic", secret }));
   }
   const cursor = current?.cursor;
   if (cursor?.mode === "disabled") result.cursorAuth = { mode: "disabled" };
@@ -138,7 +143,7 @@ export function launchCapabilities({ codexAuth, claudeAuth, cursorAuth, antigrav
     ...(codexAuth ? [codexAuth.mode === "mantle" || codexAuth.mode === "bedrock" ? "credentials-aws-v1" : "credentials-v1"] : []),
     ...(claudeAuth ? ["credentials-claude-v1"] : []),
     ...(claudeAuth?.mode === "anthropic" ? ["credentials-anthropic-v1"] : []),
-    ...(claudeAuth && "auth" in claudeAuth ? ["credentials-iam-v1"] : []),
+    ...((codexAuth && "auth" in codexAuth) || (claudeAuth && "auth" in claudeAuth) ? ["credentials-iam-v1"] : []),
     ...(cursorAuth ? ["credentials-cursor-v1"] : []),
     ...(antigravityAuth ? ["credentials-antigravity-v1"] : []),
     ...(opencodeAuth ? ["credentials-opencode-v1"] : []),
@@ -157,7 +162,7 @@ export function launchAuth(identity: string, expected?: AuthDescriptor, store = 
 /** AWS credentials reach Codex through the OS-2105 provider path, not managed OpenAI login. */
 export function connectAuth<T extends { codexAuth?: CodexAuth }>({ codexAuth, ...rest }: T) {
   const aws = codexAuth?.mode === "mantle" || codexAuth?.mode === "bedrock" ? codexAuth : undefined;
-  return { ...rest, ...(aws ? { codexProvider: { provider: aws.mode, token: aws.secret, region: aws.region } } : { codexAuth }) };
+  return { ...rest, ...(aws ? { codexProvider: { provider: aws.mode, ...("secret" in aws ? { token: aws.secret } : {}), region: aws.region } } : { codexAuth }) };
 }
 
 export function assertCredentialNames(data: CredentialData, legacy = readConfig().keys) {

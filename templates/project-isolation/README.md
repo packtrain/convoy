@@ -113,7 +113,7 @@ local services to that network. File isolation does not protect a token served
 over TCP. Every project can read the VM's instance-role credentials from the
 metadata address, so give the role Bedrock model access and nothing else. A
 keyless entry (`convoy keys add <name> --provider bedrock --auth iam
---region <region>`) then runs Claude Code on that role with no key stored on
+--region <region>`) then runs Claude Code and Codex on that role with no key stored on
 the VM. Projects have separate authentication
 files, but signing them into the same provider account does not create separately
 scoped provider credentials.
@@ -225,6 +225,11 @@ policy for nested bubblewrap, and a host-only root lifecycle helper. See
 [Managed local environments](https://docs.convoy.build/docs/cli/managed-environments)
 for setup, runtime login, updates, recovery and acceptance commands.
 The manual Dev Containers workflow above remains available.
+
+## Upgrading to CLI 0.206.0
+
+Codex takes keyless Mantle and Bedrock entries too. No launcher change: a VM
+already on the 0.205.0 launcher needs only the new CLI and a service restart.
 
 ## Upgrading to CLI 0.205.0
 

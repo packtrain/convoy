@@ -57,10 +57,19 @@ export function collectCodexDiagnostics(
 /** AWS failures never point at native login; a 403 can be IAM or model access, not the token. */
 function formatAwsFailure(clean: string, provider: CodexProviderKey): string {
   const label = codexProviderLabel(provider);
-  if (/\b401\b|invalid bearer token|unauthorized|security token.*invalid/i.test(clean)) {
+  const rejected = /\b401\b|invalid bearer token|unauthorized|security token.*invalid/i.test(clean);
+  const denied = /\b403\b|access ?denied|not authorized/i.test(clean);
+  // A keyless entry runs on the instance role (OS-2733).
+  if (!provider.token && /failed to load AWS credentials/i.test(clean)) {
+    return `${clean} Codex found no AWS credentials. Check that an IAM role is attached to this machine.`;
+  }
+  if (!provider.token && (rejected || denied)) {
+    return `${clean} ${label} refused the AWS credentials Codex used. This entry expects the machine's instance role. Check that the role allows Bedrock model calls in ${provider.region}, and that Codex has no stored Bedrock login in this project.`;
+  }
+  if (rejected) {
     return `${clean} ${label} rejected the credentials. Check or replace the token on this profile's Codex key (convoy keys list), then reconnect.`;
   }
-  if (/\b403\b|access ?denied|not authorized/i.test(clean)) {
+  if (denied) {
     return `${clean} AWS denied the request. The token, IAM permissions or model access in ${provider.region} can each cause this.`;
   }
   if (/\b404\b|model.*(?:not found|not available|unsupported|does not exist)/i.test(clean)) {
