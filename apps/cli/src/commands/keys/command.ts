@@ -15,7 +15,7 @@ import {
 } from "../../lib/config/index.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { awsRegionSchema, keyRuntimeSchema, type Binding, type CredentialMutation } from "../../lib/config/credentials/validators.js";
-import { changeCredentials, inputSecret, managedProfile, managedStatus, printManagedStatus, runManagedCommand, targeted } from "./workflow.js";
+import { changeCredentials, inputSecret, managedProfile, managedStatus, printManagedStatus, runManagedCommand, targeted, via } from "./workflow.js";
 import { addGlobalOptions } from "../../cli.js";
 
 const PROVIDERS = ["bedrock", "mantle", "anthropic"] as const;
@@ -114,7 +114,7 @@ const addCommand = new Command("add")
   .option("--from-env <name>", "Import managed key from an environment variable")
   .option("--stdin", "Read managed key from stdin")
   .option("--token <token>", "API key / bearer token (prompted if omitted; not used by anthropic)")
-  .option("--region <region>", "AWS region (e.g. us-east-1; required for Codex, not used by anthropic)")
+  .option("--region <region>", "AWS region (e.g. us-east-1; required for Codex and managed Bedrock or Mantle entries, not used by anthropic)")
   .action(
     async (
       name: string,
@@ -150,10 +150,13 @@ const addCommand = new Command("add")
             return changeCredentials({ action: "add", name, secret: await inputSecret(input) });
           }
           const region = awsRegionSchema.safeParse(options.region);
-          if (!region.success) throw new Error("Managed AWS keys need --region <region>, e.g. us-east-1.");
+          if (!region.success) throw new Error("Managed AWS entries need --region <region>, e.g. us-east-1.");
           if (iam) {
-            if (options.fromEnv || options.stdin || options.token) throw new Error("An instance-role entry stores no key. Drop --from-env, --stdin and --token.");
-            return changeCredentials({ action: "add", name, aws: { provider: aws, region: region.data, auth: "iam" } });
+            const keyFlags = [options.fromEnv && "--from-env", options.stdin && "--stdin", options.token && "--token"].filter(Boolean);
+            if (keyFlags.length) throw new Error(`An instance-role entry stores no key. Drop ${keyFlags.join(" and ")}.`);
+            const result = await changeCredentials({ action: "add", name, aws: { provider: aws, region: region.data, auth: "iam" } });
+            console.log(`Added ${name}. It uses the instance role of the machine its projects run on and stores no key. Assign it with convoy keys use ${name} --profile <key> --runtime claude-code or codex${via()}.`);
+            return result;
           }
           const secret = await inputSecret(input, `${PROVIDER_LABELS[aws]} API key`);
           return changeCredentials({ action: "add", name, secret, aws: { provider: aws, region: region.data } });
@@ -336,8 +339,11 @@ const rotateCommand = new Command("rotate")
   .option("--stdin", "Read the key from stdin")
   .action((name, opts) => runManagedCommand(async () => {
     // Only the prompt needs to know; the store refuses a key for an instance-role entry.
-    if (!opts.fromEnv && !opts.stdin && (await managedStatus()).entries.some((entry) => entry.name === name && entry.auth === "iam"))
-      return changeCredentials({ action: "rotate", name });
+    if (!opts.fromEnv && !opts.stdin && (await managedStatus()).entries.some((entry) => entry.name === name && entry.auth === "iam")) {
+      const result = await changeCredentials({ action: "rotate", name });
+      console.log(`Enabled ${name}. It uses the instance role, so there is no key to rotate.`);
+      return result;
+    }
     return changeCredentials({ action: "rotate", name, secret: await inputSecret(opts, "Replacement API key") });
   }));
 

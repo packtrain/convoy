@@ -63,7 +63,7 @@ export function managedProfile(profile?: string): string {
 export async function changeCredentials(request: CredentialMutation) {
   const target = targetEnvironment();
   if (target && request.action === "add" && request.aws?.auth)
-    throw new Error("Instance-role entries are not supported in a Docker environment. Add an API key entry instead.");
+    throw new Error("Instance-role entries are not available in a Docker environment: its firewall blocks the instance metadata address. Add an API key entry instead.");
   // The container firewall allows listed hosts only; the region decides the endpoint.
   if (target && request.action === "add" && request.aws) await targetCommands.allowDomain(target, codexAwsHost(request.aws));
   const remote = targetRemote();
@@ -180,7 +180,7 @@ export function printManagedStatus(status: Awaited<ReturnType<typeof managedStat
 }
 
 /** The target flag to repeat in follow-up hints. */
-function via() {
+export function via() {
   const remote = targetRemote(), environment = targetEnvironment();
   return remote ? ` --remote ${remote.name}` : environment ? ` --env ${environment.name}` : "";
 }

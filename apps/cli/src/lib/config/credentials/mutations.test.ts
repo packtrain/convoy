@@ -306,6 +306,8 @@ describe("keyless AWS entries on the instance role (OS-2732)", () => {
     bind("codex");
     expect(authDescriptor(store.read(), identity)).toMatchObject({ mode: "managed", name: "role", revision: 1, claude: { mode: "managed", name: "role", revision: 1 } });
     expect(() => mutateCredentials({ action: "rotate", name: "role" }, iamEnvironment, store)).toThrow("already enabled");
+    // A reused name gets advice that works for a keyless entry, not "rotate".
+    expect(() => mutateCredentials({ action: "add", name: "role", aws: iam }, iamEnvironment, store)).toThrow("Managed credential role already exists and uses the instance role. Choose another name, or assign it with keys use.");
     expect(() => mutateCredentials({ action: "rotate", name: "role", secret: "token" }, iamEnvironment, store)).toThrow("instance role");
     mutateCredentials({ action: "disable", name: "role" }, iamEnvironment, store);
     expect(authDescriptor(store.read(), identity)?.claude?.mode).toBe("disabled");

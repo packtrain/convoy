@@ -242,7 +242,7 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
       if (Object.hasOwn(config.keys ?? {}, name)) throw new Error("Managed credential name conflicts with a legacy key.");
       const entry = Object.hasOwn(data.entries, name) ? data.entries[name] : undefined;
       if (request.action === "add") {
-        if (entry) throw new Error("Managed credential already exists. Use keys rotate.");
+        if (entry) throw new Error(entry.aws?.auth ? `Managed credential ${name} already exists and uses the instance role. Choose another name, or assign it with keys use.` : "Managed credential already exists. Use keys rotate.");
         if (request.aws?.auth && !supports("credentials-iam-v1")) throw new Error(IAM_LAUNCHER);
         if (request.aws && !supports("credentials-aws-v1"))
           throw new Error("Managed AWS credentials require an updated launcher. Follow the VM upgrade instructions.");

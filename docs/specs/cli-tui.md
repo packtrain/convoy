@@ -1026,33 +1026,43 @@ hosts explain why and point to `convoy keys`. Changes need a live connection who
 The entry list shows each name, enabled state, saved assignment count, current
 revision, provider (OpenAI, Anthropic, AWS Bedrock / Mantle with its Region,
 Cursor account key or Gemini) and API key auth. A Cursor entry omits "API key"; it bills
-its Cursor account (OS-2017). A keyless instance-role entry ends in "instance
-role" in place of "API key", and Claude Code and Codex rows offer it (OS-2732,
+its Cursor account (OS-2017). A keyless instance-role entry has no revision and
+shows "instance role" before its provider, so truncation cuts the Region first:
+`team-role · enabled · 0 assigned · instance role · AWS Bedrock us-east-1`.
+Claude Code and Codex rows offer it, labelled `<name> · instance role` (OS-2732,
 OS-2733). The selected entry lists its assignments with their delivery. Key values are
-never rendered, and the status read carries none.
+never rendered, and the status read carries none. The list's subtitle reads
+"Managed credentials. Stored keys are never shown." A result note or confirmation
+names the assignments to reload, or says "No project is assigned." A disabled
+entry's hint line has no `[x] Disable`; x still answers with a note.
 
 Operations on the selected entry:
 
 - n or + Add credential opens a form in the panel: name, provider, Region for AWS
   (empty means us-east-1) and a masked API key, then a review with Add credential.
   For AWS Bedrock and Mantle an Authentication field sits between Provider and
-  Region: `(●) API key  ( ) Instance role`, switched with ←/→ or Space. Instance
+  Region: `(●) API key  ( ) Instance role`; ← picks API key, → Instance role and
+  Space toggles. Instance
   role hides the API key field and adds a keyless entry, `{ action: "add", name,
   aws: { provider, region, auth: "iam" } }` (OS-2734). Its review reads
   `· instance role`, `Key: none stored` and says every assigned project uses the
   role attached to this machine. On a Docker environment target, Instance role
   shows "Not available in a Docker environment: its firewall blocks the instance
-  metadata address." and Review refuses it.
+  metadata address. Choose API key." under the Authentication field, Review is
+  dimmed (also when focused), and Review refuses it. A name that a keyless entry already uses says to
+  choose another name or select that entry to assign projects.
   The provider row lists every choice when they fit the panel; otherwise it shows
   only the selected one as `◂ (●) <label> ▸  N of M`, so no choice is cut off. On Docker, an AWS key
   first opens its Region endpoint with the existing allow-domain helper. On Local the
   review reminds the operator to allowlist that host.
 - o Rotate is a compact popup with a masked field. It names the affected assignments
-  and says rotation re-enables a disabled entry. A keyless entry has no key: on an
-  enabled one o shows a note that there is nothing to rotate. On a disabled one the
-  hint reads `[o] Enable`, and o opens a confirmation that defaults to Cancel. Its
-  Enable button sends `rotate` with no secret. Notes that say "Rotate it to
-  re-enable" read "Press o to enable it" for a keyless entry.
+  and says rotation re-enables a disabled entry. A keyless entry has no key, so its
+  hint line has no `[o] Rotate` or `[b] Roll back`; o and b still answer with a note.
+  On a disabled one the hint reads `[o] Enable`, and o opens a confirmation that
+  defaults to Cancel. Its Enable button sends `rotate` with no secret. Notes that
+  say "Rotate it to re-enable" read "Press o to enable it" for a keyless entry, and
+  "Press Esc, then o to enable it" in its assignment editor, whose title reads
+  `Assign <name> · disabled · instance role · <provider>`, in the list row's order.
 - b Roll back selects the newest retained revision older than the current one;
   repeat to go further back. Enabled state is unchanged.
 - x Disable names the affected assignments and says keys already delivered are not

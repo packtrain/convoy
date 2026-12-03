@@ -24,7 +24,8 @@ const MARK: Record<Tone, string> = { ok: "✓ ", error: "✗ ", warn: "! ", busy
 const TONE = { ok: "success", error: "danger", warn: "warning", busy: "accent" } as const;
 /** A keyless entry has no key to rotate; o only re-enables it (OS-2734). */
 const keyless = (entry: Entry) => entry.auth === "iam";
-const reEnable = (entry: Entry) => keyless(entry) ? "Press o to enable it." : "Rotate it to re-enable.";
+// The editor ignores o, so its note leads back to the list first.
+const reEnable = (entry: Entry, editor = false) => keyless(entry) ? `Press ${editor ? "Esc, then " : ""}o to enable it.` : "Rotate it to re-enable.";
 type Popup = { kind: "rotate" | "rollback" | "disable" | "remove" | "enable"; entry: Entry } | { kind: "leave"; then?: () => void } | { kind: "reload"; profiles: string[]; saved?: number; then?: () => void };
 
 /** Environment Credentials tab, or one project's runtime assignments. Spec: docs/specs/cli-tui.md#runtime-credentials-cli-01070 */
@@ -172,7 +173,7 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
       const options = choices(row, entries, entry);
       const index = options.findIndex(option => sameBinding(option, draft[row.key] ?? row.saved));
       if (project) { setOpen(Math.max(0, index)); return; }
-      if (options.length === 1) { setMessage(note("warn", `${entry!.name} is disabled and cannot gain assignments. ${reEnable(entry!)}`)); return; }
+      if (options.length === 1) { setMessage(note("warn", `${entry!.name} is disabled and cannot gain assignments. ${reEnable(entry!, true)}`)); return; }
       setDraft(old => ({ ...old, [row.key]: options[(index + 1) % options.length] }));
       return;
     }
@@ -212,21 +213,24 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
     buttons={[{ label: "Keep editing", activate: () => setPopup(undefined) }, { label: "Discard and continue", activate: () => { setPopup(undefined); close(); popup.then?.(); } },
       { label: "Save and continue", activate: () => { setPopup(undefined); void save(() => { close(); popup.then?.(); }); } }]} />;
   if (popup) {
-    const affected = assignmentNames(assignedRows(rows, popup.entry.name));
+    const used = assignedRows(rows, popup.entry.name), affected = assignmentNames(used);
+    // A result names the reload it needs, or says nothing is assigned.
+    const then = (text: string) => used.length ? ` ${text}: ${affected}.` : " No project is assigned.";
+    const assigned = (...lines: string[]) => used.length ? [`Affected assignments: ${affected}.`, ...lines] : ["No project is assigned."];
     const heading = `${target.name} / ${popup.entry.name} · ${providerLabel(popup.entry)}`;
     const cancel = () => setPopup(undefined);
     if (popup.kind === "rotate") return <SecretDialog width={width} height={height} onCancel={cancel} label={`Rotate ${popup.entry.name}`}
-      lines={[heading, `Stores a new revision after revision ${popup.entry.revision}${popup.entry.enabled ? "" : " and re-enables this entry"}.`, `Affected assignments: ${affected}.`, "They receive the new key after [u] Reload project; running agents keep the current key until then. Earlier revisions stay available for roll back."]}
-      onSubmit={secret => void operate({ action: "rotate", name: popup.entry.name, secret }, `Rotated ${popup.entry.name}. Assigned projects receive the new revision after [u] Reload project: ${affected}.`)} />;
+      lines={[heading, `Stores a new revision after revision ${popup.entry.revision}${popup.entry.enabled ? "" : " and re-enables this entry"}.`, ...assigned("They receive the new key after [u] Reload project; running agents keep the current key until then."), "Earlier revisions stay available for roll back."]}
+      onSubmit={secret => void operate({ action: "rotate", name: popup.entry.name, secret }, `Rotated ${popup.entry.name}.${then("Assigned projects receive the new revision after [u] Reload project")}`)} />;
     const { name } = popup.entry, revision = rollbackRevision(popup.entry);
     const until = keyless(popup.entry) ? "you press o to enable it" : "you rotate the key";
     const confirm = ({
-      enable: { lines: [`Enables ${name} again. It stores no key; assigned projects use the role attached to this machine.`, `Affected assignments: ${affected}.`, "They use it after [u] Reload project."],
-        label: `Enable ${name}`, request: { action: "rotate", name }, done: `${name} enabled. Assigned projects use it after [u] Reload project: ${affected}.` },
-      rollback: { lines: [`Select retained revision ${revision} instead of revision ${popup.entry.revision}. Enabled state is unchanged.`, `Affected assignments: ${affected}.`, "They use it after [u] Reload project."],
-        label: `Roll back to revision ${revision}`, request: { action: "rollback", name, revision: revision! }, done: `${name} selects revision ${revision}. Assigned projects use it after [u] Reload project: ${affected}.` },
-      disable: { lines: [keyless(popup.entry) ? "Prevents future grants of this entry. Runs that already hold role credentials keep them until they expire." : "Prevents future grants of this key. Keys already delivered are not revoked at the provider.", `Affected assignments: ${affected}.`, `After reload their runtime is disabled until ${until} or assign another credential.`],
-        label: `Disable ${name}`, request: { action: "disable", name }, done: `${name} disabled. After [u] Reload project these runtimes are disabled until ${until} or assign another credential: ${affected}.` },
+      enable: { lines: [`Enables ${name} again. It stores no key; assigned projects use the role attached to this machine.`, ...assigned("They use it after [u] Reload project.")],
+        label: `Enable ${name}`, request: { action: "rotate", name }, done: `${name} enabled.${then("Assigned projects use it after [u] Reload project")}` },
+      rollback: { lines: [`Select retained revision ${revision} instead of revision ${popup.entry.revision}. Enabled state is unchanged.`, ...assigned("They use it after [u] Reload project.")],
+        label: `Roll back to revision ${revision}`, request: { action: "rollback", name, revision: revision! }, done: `${name} selects revision ${revision}.${then("Assigned projects use it after [u] Reload project")}` },
+      disable: { lines: [keyless(popup.entry) ? "Prevents future grants of this entry. Runs that already hold role credentials keep them until they expire." : "Prevents future grants of this key. Keys already delivered are not revoked at the provider.", ...assigned(`After reload their runtime is disabled until ${until} or assign another credential.`)],
+        label: `Disable ${name}`, request: { action: "disable", name }, done: `${name} disabled.${then(`After [u] Reload project these runtimes are disabled until ${until} or assign another credential`)}` },
       remove: { lines: [`Delete ${name}?`, "Deletes every stored revision from this environment; this cannot be undone. Keys already delivered are not revoked at the provider."],
         label: `Delete ${name}`, request: { action: "remove", name }, done: `Deleted ${name}.` },
     } satisfies Record<string, { lines: string[]; label: string; request: CredentialMutation; done: string }>)[popup.kind];
@@ -249,7 +253,7 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
   if (editorRows) {
     const capacity = Math.max(1, height - 6 - (notices.length && notices.length + 1));
     const start = Math.max(0, Math.min(focus, editorRows.length - 1) - capacity + 1);
-    const title = <Text bold wrap="truncate" color={palette.text}>{project ? `Credentials · ${plain(project)}` : `Assign ${plain(entry!.name)} · ${plain(providerLabel(entry!))} · revision ${entry!.revision}${entry!.enabled ? "" : " · disabled"}`}</Text>;
+    const title = <Text bold wrap="truncate" color={palette.text}>{project ? `Credentials · ${plain(project)}` : `Assign ${plain(entry!.name)}${entry!.enabled ? "" : " · disabled"} · ${keyless(entry!) ? `instance role · ${plain(providerLabel(entry!))}` : `${plain(providerLabel(entry!))} · revision ${entry!.revision}`}`}</Text>;
     const row = editorRows[focus];
     if (open !== undefined && row) {
       const options = choices(row, entries), first = Math.max(0, open - capacity + 1);
@@ -287,7 +291,7 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
   const start = Math.max(0, selected - capacity + 1);
   return <>
     <Text bold color={palette.text}>Runtime credentials</Text>
-    {hints(loading ? "Loading status…" : "Managed API keys stored in this environment. Values are never shown.")}
+    {hints(loading ? "Loading status…" : "Managed credentials. Stored keys are never shown.")}
     {noticeBlock}
     <Box flexDirection="column" marginTop={1}>
       {(status ? ["+ Add credential", ...entries.map(value => entryLine(value, assignedRows(rows, value.name).length))] : []).slice(start, start + capacity).map((line, i) => {
@@ -300,8 +304,10 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
       <Text bold wrap="truncate" color={palette.text}>Assignments · {plain(chosen.name)}</Text>
       {details.slice(0, 4).map((line, i) => <Text key={i} wrap="truncate" color={palette.text}>{plain(line)}</Text>)}
     </Box>}
-    {status && <Box marginTop={1} gap={2}>{(chosen ? [["[Enter]", "Assign projects", () => openRow(selected)], ["[o]", keyless(chosen) && !chosen.enabled ? "Enable" : "Rotate", () => entryCommand("o", chosen)], ["[b]", "Roll back", () => entryCommand("b", chosen)],
-      ["[x]", "Disable", () => entryCommand("x", chosen)], ["[Del]", "Delete", () => entryCommand("delete", chosen)], ["[n]", "Add", () => openRow(0)], ["[f]", "Refresh", () => void load()]] as const
+    {status && <Box marginTop={1} gap={2}>{(chosen ? ([["[Enter]", "Assign projects", () => openRow(selected)],
+      // A keyless entry has nothing to rotate or roll back; o only re-enables it, and its keys still answer with a note.
+      ...(!keyless(chosen) ? [["[o]", "Rotate", () => entryCommand("o", chosen)], ["[b]", "Roll back", () => entryCommand("b", chosen)]] : !chosen.enabled ? [["[o]", "Enable", () => entryCommand("o", chosen)]] : []),
+      ...(chosen.enabled ? [["[x]", "Disable", () => entryCommand("x", chosen)]] : []), ["[Del]", "Delete", () => entryCommand("delete", chosen)], ["[n]", "Add", () => openRow(0)], ["[f]", "Refresh", () => void load()]] as [string, string, () => void][])
       : [["[Enter/n]", "Add credential", () => openRow(0)], ["[f]", "Refresh", () => void load()]] as const).map(([hint, label, run]) => <Clickable key={hint} flexShrink={0} onClick={() => { if (busy) return; onContent(); run(); }}>{hints(`${hint} ${label}`)}</Clickable>)}</Box>}
   </>;
 }
@@ -343,11 +349,12 @@ function AddCredential({ browser, target, entries, leave, width, height, onClose
   const fields = !aws ? ["name", "provider", "secret"] as const : iam ? ["name", "provider", "auth", "region"] as const : ["name", "provider", "auth", "region", "secret"] as const;
   const labels = { name: "Name", provider: "Provider", auth: "Authentication", region: "AWS Region (default us-east-1)", secret: "API key (masked)" };
   // A Docker environment's firewall blocks the instance metadata address. Spec: docs/specs/cli-tui.md#runtime-credentials-cli-01070
-  const blocked = iam && target.credentials?.allowDomain ? "Not available in a Docker environment: its firewall blocks the instance metadata address." : undefined;
+  const blocked = iam && target.credentials?.allowDomain ? "Not available in a Docker environment: its firewall blocks the instance metadata address. Choose API key." : undefined;
   const region = form.region || "us-east-1";
   const request = (): CredentialMutation | string => {
     if (!keyNameSchema.safeParse(form.name).success) return "Name uses letters, digits, - and _, up to 80 characters.";
-    if (entries.some(entry => entry.name === form.name)) return `${form.name} already exists. Rotate it instead.`;
+    const existing = entries.find(entry => entry.name === form.name);
+    if (existing) return keyless(existing) ? `${form.name} already exists and uses the instance role. Choose another name, or select it to assign projects.` : `${form.name} already exists. Rotate it instead.`;
     if (aws && !awsRegionSchema.safeParse(region).success) return "Region must look like us-east-1.";
     if (blocked) return blocked;
     if (iam) return { action: "add", name: form.name, aws: { provider: aws!, region, auth: "iam" } };
@@ -379,7 +386,8 @@ function AddCredential({ browser, target, entries, leave, width, height, onClose
     const field = fields[index];
     const choose = key.leftArrow || key.rightArrow || input === " ";
     if (field === "provider" && choose) { setProvider(old => (old + (key.leftArrow ? providers.length - 1 : 1)) % providers.length); setError(undefined); return; }
-    if (field === "auth" && choose) { setRole(old => !old); setError(undefined); return; }
+    // A two-choice radio: ← API key, → Instance role, Space toggles.
+    if (field === "auth" && choose) { setRole(old => key.leftArrow ? false : key.rightArrow ? true : !old); setError(undefined); return; }
     if (index >= fields.length && (key.leftArrow || key.rightArrow)) { setIndex(fields.length + (key.rightArrow ? 1 : 0)); return; }
     if (key.tab || key.upArrow || key.downArrow) { setIndex(old => (old + (key.upArrow || key.shift ? count - 1 : 1)) % count); setForm(old => ({ ...old, cursor: undefined })); return; }
     if (key.return) { press(index); return; }
@@ -410,12 +418,13 @@ function AddCredential({ browser, target, entries, leave, width, height, onClose
         <Text color={index === i ? palette.accent : palette.text}>{labels[field]}</Text>
         <Text wrap="truncate" color={palette.text}>{index === i ? ">" : " "} {field === "provider" ? providerRow : field === "auth" ? `${iam ? "( )" : "(●)"} API key  ${iam ? "(●)" : "( )"} Instance role`
           : <Text backgroundColor={index === i ? palette.idle : palette.surface}>[ {index === i ? <Caret value={value} cursor={field === "secret" ? undefined : form.cursor} width={width - 8} /> : value || " "} ]</Text>}</Text>
+        {field === "auth" && blocked && <Box paddingLeft={2}><Text bold color={palette.danger}>✗ {blocked}</Text></Box>}
       </Box>;
     })}
     <Box gap={2} marginTop={1}>{(["Cancel", "Review"] as const).map((label, i) => <Clickable key={label} onClick={() => { setIndex(fields.length + i); press(fields.length + i); }}>
-      <Text bold color={index === fields.length + i ? palette.selectedText : palette.accent} backgroundColor={index === fields.length + i ? palette.selected : undefined}>{index === fields.length + i ? ">" : " "} [ {label} ]</Text>
+      <Text bold color={i && blocked ? palette.muted : index === fields.length + i ? palette.selectedText : palette.accent} backgroundColor={index === fields.length + i ? (i && blocked ? palette.idle : palette.selected) : undefined}>{index === fields.length + i ? ">" : " "} [ {label} ]</Text>
     </Clickable>)}</Box>
-    {(error ?? blocked) && <Box marginTop={1}><Text bold color={palette.danger}>✗ {error ?? blocked}</Text></Box>}
+    {error && error !== blocked && <Box marginTop={1}><Text bold color={palette.danger}>✗ {error}</Text></Box>}
     <Text color={palette.muted}>Tab/↑/↓ focus · ←/→ choose · Enter activate · Esc close</Text>
   </Box>;
 }

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   input: vi.fn(async () => ""),
   select: vi.fn(),
   targeted: false,
+  via: "",
   status: { entries: [] as Array<{ name: string; auth: string }> },
   profiles: [] as Array<{ key: string; profile: Record<string, unknown> }>,
   keys: [] as Array<{ name: string; key: Record<string, unknown> }>,
@@ -44,6 +45,7 @@ vi.mock("./workflow.js", () => ({
   printManagedStatus: vi.fn(),
   runManagedCommand: async (fn: () => unknown) => fn(),
   targeted: () => mocks.targeted,
+  via: () => mocks.via,
 }));
 vi.mock("@inquirer/prompts", () => ({ input: mocks.input, password: async () => "token", select: mocks.select }));
 let directory: string;
@@ -59,6 +61,7 @@ beforeEach(() => {
   mocks.profiles = [];
   mocks.keys = [];
   mocks.targeted = false;
+  mocks.via = "";
   mocks.status = { entries: [] };
 });
 afterEach(() => {
@@ -156,21 +159,32 @@ it("routes a Mantle or Bedrock add with --auth api-key to managed credentials (O
   expect(mocks.set).not.toHaveBeenCalled();
 });
 it("adds a keyless Mantle or Bedrock entry with --auth iam, with no key input (OS-2732)", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await run("add", "role", "--provider", "bedrock", "--auth", "iam", "--region", "us-east-1");
   expect(mocks.mutate).toHaveBeenCalledWith({ action: "add", name: "role", aws: { provider: "bedrock", region: "us-east-1", auth: "iam" } });
-  await expect(run("add", "role", "--provider", "mantle", "--auth", "iam")).rejects.toThrow("--region");
+  expect(log).toHaveBeenCalledWith("Added role. It uses the instance role of the machine its projects run on and stores no key. Assign it with convoy keys use role --profile <key> --runtime claude-code or codex.");
+  // The hint repeats the target, as the reload hint does.
+  mocks.via = " --remote vm";
+  await run("add", "role", "--provider", "bedrock", "--auth", "iam", "--region", "us-east-1");
+  expect(log).toHaveBeenLastCalledWith("Added role. It uses the instance role of the machine its projects run on and stores no key. Assign it with convoy keys use role --profile <key> --runtime claude-code or codex --remote vm.");
+  log.mockRestore();
+  await expect(run("add", "role", "--provider", "mantle", "--auth", "iam")).rejects.toThrow("Managed AWS entries need --region");
+  await expect(run("add", "role", "--provider", "mantle", "--auth", "iam", "--region", "us-east-1", "--stdin")).rejects.toThrow("An instance-role entry stores no key. Drop --stdin.");
   for (const flag of [["--stdin"], ["--from-env", "X"], ["--token", "t"]])
     await expect(run("add", "role", "--provider", "mantle", "--auth", "iam", "--region", "us-east-1", ...flag)).rejects.toThrow("no key");
   for (const provider of ["openai", "anthropic", "cursor", "gemini"])
     await expect(run("add", "role", "--provider", provider, "--auth", "iam", "--region", "us-east-1")).rejects.toThrow("--provider mantle or bedrock");
   await expect(run("add", "role", "--auth", "iam", "--region", "us-east-1")).rejects.toThrow("--provider mantle or bedrock");
-  expect(mocks.mutate).toHaveBeenCalledOnce();
+  expect(mocks.mutate).toHaveBeenCalledTimes(2);
   expect(mocks.set).not.toHaveBeenCalled();
 });
 it("rotates a keyless entry without asking for a key, and a keyed one with it (OS-2732)", async () => {
   mocks.status = { entries: [{ name: "role", auth: "iam" }, { name: "work", auth: "api-key" }] };
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await run("rotate", "role");
   expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "rotate", name: "role" });
+  expect(log).toHaveBeenCalledWith("Enabled role. It uses the instance role, so there is no key to rotate.");
+  log.mockRestore();
   await run("rotate", "work");
   expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "rotate", name: "work", secret: "dummy" });
   // Non-interactive input skips the status read; the store refuses a key for a keyless entry.

@@ -139,7 +139,7 @@ it("labels a keyless entry as the instance role and refuses one for a Docker env
   log.mockRestore();
   mocks.request.mockClear();
   mocks.target = { name: "dev" };
-  await expect(changeCredentials({ action: "add", name: "role", aws: { provider: "bedrock", region: "us-east-1", auth: "iam" } })).rejects.toThrow("Docker");
+  await expect(changeCredentials({ action: "add", name: "role", aws: { provider: "bedrock", region: "us-east-1", auth: "iam" } })).rejects.toThrow("Instance-role entries are not available in a Docker environment: its firewall blocks the instance metadata address. Add an API key entry instead.");
   expect(mocks.allow).not.toHaveBeenCalled();
   expect(mocks.request).not.toHaveBeenCalled();
 });

@@ -852,13 +852,19 @@ convoy service reload --profile a --interrupt
   `HOME` over the role. Convoy does not clear them.
 - `keys rotate` on a keyless entry asks for nothing. On a disabled entry it sets
   `enabled` and adds no revision, because rotate is the only way to re-enable
-  an entry. On an enabled one it fails with "has no key to rotate". A secret
+  an entry, and prints `Enabled <name>. It uses the instance role, so there is
+  no key to rotate.` On an enabled one it fails with "has no key to rotate". A secret
   for a keyless entry, or none for a keyed one, is refused. `--from-env` and
   `--stdin` are refused for a keyless entry. `disable`, `remove`, `use` and
   `unassign` work as for keyed entries.
+- `keys add --auth iam` prints `Added <name>. It uses the instance role of the
+  machine its projects run on and stores no key.` and the `keys use` command to
+  assign it, with the `--remote` target repeated.
 - `keys status` prints `team-bedrock: AWS Bedrock, us-east-1, instance role, no
   stored key, enabled` and reports `auth: "iam"` in `--json`. The TUI list row
-  ends in `· instance role`. The TUI adds and re-enables keyless entries too
+  reads `instance role` before the provider. `keys add` with a name a keyless
+  entry already uses says to choose another name or assign it with `keys use`.
+  The TUI adds and re-enables keyless entries too
   ([cli-tui.md](cli-tui.md#runtime-credentials-cli-01070), OS-2734).
 - New error messages start with `Managed ` so the service passes them through
   to `--remote` and TUI callers.
