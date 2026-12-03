@@ -19,6 +19,7 @@ import { reserveTaskRefNumbers } from "./taskRefCountersRepo";
 import { buildTaskSearchText } from "./searchText";
 import { getTaskAssigneeSplit } from "./assignees";
 import { resolveTaskTypeKey } from "@/lib/tasks/task-types";
+import type { Status } from "@/lib/tasks/status";
 import { getTaskListById } from "./taskListsRepo";
 import { deleteSection, listTasksBySection } from "./taskSectionsRepo";
 import { getDefaultListKey } from "./lists/resolution";
@@ -281,10 +282,11 @@ export async function removeSection(ctx: MutationCtx, sectionId: Id<"taskSection
 
 type TaskNode = { task: Doc<"tasks">; children: TaskNode[] };
 
+// A task's own Occurrences are not subtasks to copy, or each Occurrence would carry every earlier one.
 async function collectTaskTree(ctx: MutationCtx, task: Doc<"tasks">): Promise<TaskNode> {
   const children = await listChildTasks(ctx, task._id);
   const nodes: TaskNode[] = [];
-  for (const child of children) nodes.push(await collectTaskTree(ctx, child));
+  for (const child of children) if (child.occurrenceOf?.taskId !== task._id) nodes.push(await collectTaskTree(ctx, child));
   return { task, children: nodes };
 }
 
@@ -293,8 +295,8 @@ function countNodes(node: TaskNode): number {
 }
 
 /**
- * Copies a task and its subtasks as `createdBy`, reserving every ref in one counter write (OS-935).
- * Used by `tasks.core.duplicate`. Not copied: attachments, artifacts, comments, links, threads.
+ * Copies a task and its subtasks, minus its own Occurrences, as `createdBy`, reserving every ref in one counter write (OS-935).
+ * Used by `tasks.core.duplicate` and Run now. Not copied: attachments, artifacts, comments, links, threads.
  */
 export async function copyTaskTree(
   ctx: MutationCtx,
@@ -305,6 +307,10 @@ export async function copyTaskTree(
     parentId: Id<"tasks"> | undefined;
     clientId: string;
     rank: string;
+    /** Every copied task gets this status instead of its own. */
+    status?: Status;
+    /** Overrides for the root copy only. */
+    root?: Partial<Pick<Doc<"tasks">, "dueDate" | "occurrenceOf" | "createdAttribution">>;
   }
 ): Promise<{ taskId: Id<"tasks">; refNumber: number }> {
   const { project, createdBy } = args;
@@ -340,6 +346,8 @@ export async function copyTaskTree(
       sectionId: parentId ? undefined : task.sectionId,
       rank,
       createdBy,
+      ...(args.status ? { status: args.status } : {}),
+      ...(node === tree ? args.root : {}),
     });
     for (const child of node.children) {
       await copy(child, taskId, crypto.randomUUID(), child.task.rank);

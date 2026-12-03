@@ -1,6 +1,8 @@
 "use client";
 
-import { useRef, type RefObject } from "react";
+import { useMemo, useRef, type RefObject } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { Plus } from "lucide-react";
 import { useElementWidth } from "@/hooks/browser/use-element-width";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -54,7 +56,7 @@ function TaskDetailSubtaskCard({ readOnly, ...props }: KanbanCardProps & { readO
 
 export function TaskDetailSubtasks({
   task,
-  allTasks,
+  allTasks: listTasks,
   taskOperations,
   inputRefs,
   focusInput,
@@ -67,6 +69,16 @@ export function TaskDetailSubtasks({
   onAddAgentClick,
   readOnly = false,
 }: TaskDetailSubtasksProps) {
+  // Hide what the Occurrences section lists (same live query, deduplicated); their subtasks drop out with them.
+  const recurrence = useQuery(api.tasks.recurrences.core.get, task.recurrence ? { taskId: task._id } : "skip");
+  const allTasks = useMemo(() => {
+    if (!task.recurrence) return listTasks;
+    // While it loads, the link decides, so Occurrences do not flash in.
+    const tracked = recurrence ? new Set<string>(recurrence.occurrences.map((occurrence) => occurrence._id)) : null;
+    return listTasks.filter((candidate) =>
+      tracked ? !tracked.has(candidate._id) : candidate.parentId !== task._id || candidate.occurrenceOf?.taskId !== task._id
+    );
+  }, [listTasks, task._id, task.recurrence, recurrence]);
   const subtaskContainerRef = useRef<HTMLDivElement>(null);
   const sectionWidth = useElementWidth(subtaskContainerRef);
   const useCards = sectionWidth === null || sectionWidth < 768;

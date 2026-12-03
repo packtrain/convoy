@@ -3,6 +3,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { renderHook } from "@testing-library/react";
+import type { Id } from "@/convex/_generated/dataModel";
 import type { TaskExternalLink } from "@/lib/tasks/external-links";
 import { useMappedTasks } from "./use-task-view-state";
 
@@ -72,17 +73,19 @@ describe("useMappedTasks", () => {
 
   // Regression (OS-2631): same field-by-field mapper dropped recurrence, so the
   // repeat chip and the sidebar's Repeat row never showed.
-  test("preserves recurrence from the server row", () => {
+  test("preserves recurrence and occurrenceOf from the server row", () => {
     const recurrence = {
       rule: { every: 1, unit: "week" as const, weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" },
       timezone: "UTC",
       paused: false,
     };
 
-    const { result } = renderHook(() => useMappedTasks([{ ...baseRecord, recurrence }, baseRecord]));
+    const occurrenceOf = { taskId: "recurring" as Id<"tasks">, slotAt: 1 };
+    const { result } = renderHook(() => useMappedTasks([{ ...baseRecord, recurrence, occurrenceOf }, baseRecord]));
 
     expect(result.current[0].recurrence).toEqual(recurrence);
     expect(result.current[1].recurrence).toBeUndefined();
+    expect(result.current[0].occurrenceOf).toEqual(occurrenceOf);
   });
 
   // Regression (OS-1004): same field-by-field mapper dropped labelId, so

@@ -1,7 +1,7 @@
 import { RowData } from "@tanstack/react-table";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { Attribution } from "@/convex/lib/contracts/attribution";
-import type { TaskRecurrenceSummary } from "@/convex/lib/contracts/recurrences";
+import type { OccurrenceOf, TaskRecurrenceSummary } from "@/convex/lib/contracts/recurrences";
 import { BACKLOG_SYSTEM_LIST } from "@/lib/task-lists/system-lists";
 import { Status as StatusValues, type Status as StatusType } from "./status";
 import {
@@ -178,6 +178,8 @@ export interface Task {
   archivedBy?: string;
   /** Set on a Recurring task (docs/specs/recurring-tasks.md). */
   recurrence?: TaskRecurrenceSummary;
+  /** Set on an Occurrence: its Recurring task and slot. */
+  occurrenceOf?: OccurrenceOf;
 }
 
 // Fields the backend update mutation accepts (excluding `id` and `apiKey`).

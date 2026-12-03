@@ -8,26 +8,45 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { RecurrenceRule } from "@/lib/tasks/recurrence/rule";
 
 // New module, so a new file: task-detail-metadata.test.tsx mocks it and checks only its place.
-const { useQueryMock, setMock, removeMock, oneShotQueryMock } = vi.hoisted(() => ({
+const { useQueryMock, setMock, removeMock, runNowMock, oneShotQueryMock, toastMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   setMock: vi.fn(),
   removeMock: vi.fn(),
+  runNowMock: vi.fn(),
   oneShotQueryMock: vi.fn(),
+  toastMock: { success: vi.fn(), error: vi.fn() },
 }));
 
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
-  useMutation: (ref: FunctionReference<"mutation">) => (getFunctionName(ref).endsWith(":remove") ? removeMock : setMock),
+  useMutation: (ref: FunctionReference<"mutation">) => {
+    const name = getFunctionName(ref);
+    return name.endsWith(":remove") ? removeMock : name.endsWith(":runNow") ? runNowMock : setMock;
+  },
   useConvex: () => ({ query: oneShotQueryMock }),
 }));
+vi.mock("sonner", () => ({ toast: toastMock }));
+vi.mock("@/lib/navigation", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/navigation")>();
+  return {
+    ...actual,
+    AppLink: ({ href, children, className }: { href: Parameters<typeof actual.href>[0]; children: React.ReactNode; className?: string }) => (
+      <a href={actual.href(href)} className={className}>{children}</a>
+    ),
+  };
+});
 
-import { RecurrenceChip, RecurrenceFields, RecurrenceMenuItems } from "./index";
+import { RecurrenceChip, RecurrenceFields, RecurrenceMenuItems, RecurrenceOccurrences } from "./index";
 
 const taskId = "task_1" as Id<"tasks">;
 const rule: RecurrenceRule = { every: 1, unit: "week", weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" };
-const plainTask = { _id: taskId, refId: "OS-1", parentId: null };
+const plainTask = { _id: taskId, clientId: "client_1", refId: "OS-1", parentId: null, status: "To Do" as const, createdAt: 1, isArchived: false };
 const recurringTask = { ...plainTask, recurrence: { rule, timezone: "Asia/Tokyo", paused: false } };
-const stored = { _id: "rec_1", taskId, rule, timezone: "Asia/Tokyo", paused: false, firstSlotAt: 1, nextFireAt: Date.parse("2030-01-07T00:00:00Z"), updatedAt: 1 };
+const stored = {
+  _id: "rec_1", taskId, rule, timezone: "Asia/Tokyo", paused: false, firstSlotAt: 1, nextFireAt: Date.parse("2030-01-07T00:00:00Z"), updatedAt: 1,
+  actingUser: { name: "Alice", isMember: true },
+  occurrences: [] as Array<{ _id: string; clientId: string; refId: string; name: string; status: string; slotAt: number }>,
+};
 
 const click = (element: HTMLElement) => act(async () => {
   fireEvent.click(element);
@@ -41,6 +60,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   setMock.mockResolvedValue(null);
   removeMock.mockResolvedValue(null);
+  runNowMock.mockResolvedValue({ ok: true, occurrenceId: "task_2", refId: "OS-2" });
 });
 
 describe("RecurrenceFields", () => {
@@ -78,6 +98,69 @@ describe("RecurrenceFields", () => {
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
     await click(screen.getByRole("button", { name: "Remove repeat" }));
     expect(removeMock).toHaveBeenCalledWith({ taskId });
+  });
+
+  test("Run now in the popup creates an Occurrence; a gone Acting user shows the server's message", async () => {
+    useQueryMock.mockReturnValue(stored);
+    render(<RecurrenceFields task={recurringTask} />);
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByRole("button", { name: "Run now" }));
+    expect(runNowMock).toHaveBeenCalledWith({ taskId });
+    expect(toastMock.success).toHaveBeenCalledWith("Created OS-2");
+
+    runNowMock.mockResolvedValue({ ok: false, message: "Alice is no longer in this project" });
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByRole("button", { name: "Run now" }));
+    expect(toastMock.error).toHaveBeenCalledWith("Alice is no longer in this project");
+  });
+
+  test("a gone Acting user is named in the sidebar and the popup, and Save is on without a change", async () => {
+    useQueryMock.mockReturnValue({ ...stored, actingUser: { name: "Alice", isMember: false } });
+    render(<RecurrenceFields task={recurringTask} />);
+    expect(screen.getByText("Alice is no longer in this project")).toBeTruthy();
+
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    expect(screen.getAllByText("Alice is no longer in this project")).toHaveLength(2);
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock).toHaveBeenCalledWith({ taskId, rule, timezone: "Asia/Tokyo" });
+  });
+
+  test("an Occurrence shows the one before it as Last occurrence, and opens it", async () => {
+    const recurringId = "task_0" as Id<"tasks">;
+    const occurrence = (id: string, slotAt: number, createdAt = slotAt) => ({
+      ...plainTask, _id: id as Id<"tasks">, clientId: `client_${id}`, refId: `OS-${id}`, parentId: recurringId, createdAt,
+      occurrenceOf: { taskId: recurringId, slotAt },
+    });
+    const first = occurrence("10", Date.parse("2030-01-07T09:00:00Z"));
+    const second = occurrence("11", Date.parse("2030-01-14T09:00:00Z"));
+    const duplicate = occurrence("12", second.occurrenceOf.slotAt, second.createdAt + 1);
+    const other = { ...occurrence("13", Date.parse("2030-01-10T09:00:00Z")), occurrenceOf: { taskId: "task_9" as Id<"tasks">, slotAt: 1 } };
+    const onOpenTask = vi.fn();
+
+    const { rerender } = render(<RecurrenceFields task={duplicate} listTasks={[first, second, duplicate, other]} onOpenTask={onOpenTask} />);
+    await click(screen.getByRole("button", { name: /OS-11/ }));
+    expect(onOpenTask).toHaveBeenCalledWith("client_11");
+    expect(useQueryMock).toHaveBeenLastCalledWith(expect.anything(), "skip");
+
+    rerender(<RecurrenceFields task={first} listTasks={[first, second, duplicate, other]} onOpenTask={onOpenTask} />);
+    expect(screen.getByText("Last occurrence")).toBeTruthy();
+    expect(screen.getByText("None")).toBeTruthy();
+
+    // A host that loads no List cannot tell, so the row is left out.
+    rerender(<RecurrenceFields task={second} />);
+    expect(screen.queryByText("Last occurrence")).toBeNull();
+  });
+
+  test("Run now is off while the draft has unsaved changes and on a closed task", async () => {
+    useQueryMock.mockReturnValue(stored);
+    const { rerender } = render(<RecurrenceFields task={recurringTask} />);
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByRole("button", { name: "Tuesday" }));
+    expect(screen.getByRole("button", { name: "Run now" }).hasAttribute("disabled")).toBe(true);
+
+    rerender(<RecurrenceFields task={{ ...recurringTask, status: "Done" }} />);
+    await click(screen.getByRole("button", { name: "Tuesday" }));
+    expect(screen.getByRole("button", { name: "Run now" }).hasAttribute("disabled")).toBe(true);
   });
 
   test("a subtask has no Repeat row, and a read-only viewer gets no popup", () => {
@@ -124,7 +207,48 @@ describe("repeat popup", () => {
   });
 });
 
+describe("RecurrenceOccurrences", () => {
+  test("lists the Occurrences newest first; a loaded one opens in place, another through its link", async () => {
+    useQueryMock.mockReturnValue({
+      ...stored,
+      occurrences: [
+        { _id: "task_3", clientId: "client_3", refId: "OS-3", name: "Weekly review", status: "To Do", slotAt: Date.parse("2030-01-14T09:00:00Z") },
+        { _id: "task_2", clientId: "client_2", refId: "OS-2", name: "Weekly review", status: "Done", slotAt: Date.parse("2030-01-07T09:00:00Z") },
+      ],
+    });
+    const onOpenTask = vi.fn();
+    render(
+      <RecurrenceOccurrences
+        task={recurringTask}
+        listTasks={[{ _id: "task_2" as Id<"tasks"> }]}
+        onOpenTask={onOpenTask}
+        organizationSlug="acme"
+      />
+    );
+
+    const rows = screen.getAllByRole("listitem").map((row) => row.textContent);
+    expect(rows[0]).toContain("OS-3");
+    expect(rows[1]).toContain("OS-2");
+    await click(screen.getByRole("button", { name: /OS-2/ }));
+    expect(onOpenTask).toHaveBeenCalledWith("client_2");
+    expect(screen.getByRole("link", { name: /OS-3/ }).getAttribute("href")).toBe("/o/acme/OS?task=OS-3");
+  });
+
+  test("says when there are none, and renders nothing for a plain task", () => {
+    useQueryMock.mockReturnValue(stored);
+    const { rerender, container } = render(<RecurrenceOccurrences task={recurringTask} />);
+    expect(screen.getByText("No occurrences yet")).toBeTruthy();
+    rerender(<RecurrenceOccurrences task={plainTask} />);
+    expect(container.textContent).toBe("");
+  });
+});
+
 describe("RecurrenceChip", () => {
+  test("shows the warning after a failed Run now flagged it", () => {
+    render(<RecurrenceChip task={{ ...recurringTask, recurrence: { ...recurringTask.recurrence, needsAttention: true } }} />);
+    expect(screen.getByRole("button", { name: "Repeat needs attention: Every week on Mon at 09:00" })).toBeTruthy();
+  });
+
   test("reads the Recurrence once when it opens", async () => {
     oneShotQueryMock.mockResolvedValue(stored);
     render(<RecurrenceChip task={recurringTask} />);
@@ -163,8 +287,12 @@ describe("RecurrenceMenuItems", () => {
     </button>
   );
 
-  test("pauses and removes a Recurring task", async () => {
-    render(<RecurrenceMenuItems task={recurringTask} Item={Item} />);
+  test("runs, pauses and removes a Recurring task, and offers no Run now on a closed one", async () => {
+    const { rerender } = render(<RecurrenceMenuItems task={{ ...recurringTask, status: "Done" }} Item={Item} />);
+    expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
+    rerender(<RecurrenceMenuItems task={recurringTask} Item={Item} />);
+    await click(screen.getByRole("button", { name: "Run now" }));
+    expect(runNowMock).toHaveBeenCalledWith({ taskId });
     await click(screen.getByRole("button", { name: "Pause repeat" }));
     await click(screen.getByRole("button", { name: "Remove repeat" }));
     expect(setMock).toHaveBeenCalledWith({ taskId, paused: true });

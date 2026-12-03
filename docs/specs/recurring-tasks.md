@@ -10,7 +10,10 @@ Built in slices OS-2631 to OS-2642. Slice 1 (OS-2631) stores a Recurrence:
 the Repeat popup, the sidebar rows Repeat and Next, the table chip, Pause,
 Resume, Remove repeat, and `convoy tasks recurrence set | pause | resume |
 remove`. Slice 2 (OS-2632) adds the lifecycle rules in Stopping,
-Duplicating and Archived project. Nothing is created on schedule yet. The prototype at
+Duplicating and Archived project. Slice 3 (OS-2633) adds Run now, the
+Occurrences section, the "Last occurrence" row, archiving beyond 10, the
+missing Acting user warning, and `convoy tasks recurrence run` and `convoy
+tasks occurrences`. Nothing is created on schedule yet. The prototype at
 `/playground/recurring-tasks` shows the rest of the UI.
 
 ## Recurring task
@@ -22,7 +25,8 @@ which are copies of it.
 - Any top-level task can become recurring by setting Repeat on it. It keeps
   its history, comments, and artifacts. Its first Occurrence appears at the
   first slot.
-- A subtask cannot carry a Recurrence, and neither can an Occurrence.
+- A subtask cannot carry a Recurrence, and neither can an Occurrence: `set`
+  rejects one moved to the top level with "An Occurrence cannot repeat".
 - A Recurring task cannot become a subtask. Dragging it offers no nested drop
   position and no drop among subtasks or on a subtask's add row, Tab does not
   indent it, and `patchTask` rejects a parent for it with "Remove repeat
@@ -226,9 +230,21 @@ and starts threads. Every Recurrence has one, with or without a thread.
   nothing is deleted. Every slot is skipped and the Recurring task shows a
   warning, "Alice is no longer in this project", on its chip and in its
   sidebar. Run now fails with the same message.
+- "Still a member" means the Acting user still has `TASK_CREATE` in the
+  project, the right an Occurrence needs.
+- The sidebar and the popup read the warning live: `get` checks the Acting
+  user's access on every run, so it shows without a reload. The table chip
+  reads `tasks.recurrence.needsAttention`, which Run now writes when it finds
+  the Acting user gone (and slice 4 when a slot is skipped as `unavailable`).
+  The chip can lag until then. Nothing hooks member removal, because a user
+  loses access in too many ways.
 - Any member who can edit the task fixes it by opening Repeat and saving.
-  They become the Acting user. If the Recurrence starts a thread, the save
-  asks them to pick their own CLI profile and path first.
+  Save is enabled without a change while the warning shows. Any `set` from
+  another member while the Acting user is gone makes the caller the Acting
+  user, and needs `TASK_CREATE`. Every `set` clears `needsAttention`, and a
+  Run now that finds the Acting user back clears it too. If the Recurrence
+  starts a thread, the save asks them to pick their own CLI profile and path
+  first.
 - Open Occurrences and threads that already started are not touched.
 - The agent's comments, status changes, and PRs on an Occurrence are recorded
   as the Acting user. Those made with `convoy` commands also show the thread's
@@ -330,9 +346,17 @@ Set by the spawner:
 - Due date is the slot time. For Run now it is the moment Run now was used.
 - A link back to the Recurring task and the slot time.
 - A normal ref from the project counter. The whole tree reserves its refs in
-  one counter write, as `tasks.core.duplicate` does.
+  one counter write. `copyTaskTree` in `tasks/lib/lifecycle.ts` copies the
+  tree for both `tasks.core.duplicate` and the spawn, and skips a child that
+  is an Occurrence of the task it sits under. An Occurrence a user moved under
+  another task is copied with it, as a plain subtask.
+- `createdBy` is the Acting user, with a `created` activity entry and a
+  `task.created` event, so the copied assignee is notified as for any created
+  task. A scheduled spawn has nobody watching, so the notification is how the
+  assignee learns of it.
 - Rank puts it at the top of the chosen List, or first among the Recurring
-  task's subtasks.
+  task's subtasks (`getFirstRankForParent`).
+- Subtasks keep their own due dates.
 
 Not copied: attachments, artifacts, comments, external links, and
 `agentThreadWork`. An attachment row owns its stored file, so a copy would
@@ -363,6 +387,25 @@ way.
 - A steady Recurrence archives one Occurrence per spawn. The Recurrence stores the
   ids of the Occurrences it still tracks (open ones and the 10 newest closed),
   so the read is those tasks by id and `tasks` needs no new index.
+- `occurrenceIds` is in creation order, oldest first; the last one is the
+  latest. A spawn appends the new id, then walks the list newest first: it
+  drops ids whose task is gone, archived or deleted, keeps open ones and the
+  first 10 closed ones, and archives the rest. A deleted Occurrence that is
+  restored later is not tracked again.
+- The archive takes a task's subtasks with it, so a closed Occurrence that
+  has any Occurrence below it (one a user moved there) is not archived and
+  stays tracked. Its subtree is read once, as the archive would read it.
+
+Two sets answer "the Occurrences of this task". The tracked set is
+`occurrenceIds`; the archive rule, rule 3, the Occurrences section,
+`convoy tasks occurrences`, and the Subtasks section's filter read it, so a
+child is hidden from Subtasks exactly when the Occurrences section lists it.
+The link set is every task whose `occurrenceOf` names the task; the tree copy
+and "Last occurrence" read it. The two differ after Remove repeat (no
+Occurrences section, so the old Occurrences show as subtasks), after setting
+Repeat again (the new Recurrence tracks none of them), and for a restored or
+an untracked duplicated Occurrence. A spawn still never copies one, because
+the copy reads the link.
 - The Recurrence stores no count of past Occurrences.
 - Deleting the Recurring task does not touch archived Occurrences, since they
   are no longer its subtasks.
@@ -398,7 +441,16 @@ Creates an Occurrence immediately.
 - It ignores rule 3, so it works while the previous Occurrence is open.
 - It does not move the schedule and belongs to no slot. Its due date is the
   moment it was used.
-- It fails with an error when rule 4 fails.
+- It fails when rule 4 fails. `tasks.recurrences.core.runNow({ taskId,
+  apiKey?, attributionToken? })` returns `{ ok: true, occurrenceId, refId }`,
+  or `{ ok: false, message }` when the Acting user is gone. A throw would roll
+  back the `needsAttention` write, so that case is a result; the UI and the CLI
+  show its message. Other errors throw.
+- It needs `TASK_CREATE`. It works while paused, and fails with "Reopen the
+  task to run it" on a closed or archived Recurring task.
+- The Occurrence is created by the Acting user. `createdAttribution` is stored
+  only when the caller is the Acting user, since the field means that
+  member's agent ([agent-attribution.md](agent-attribution.md)).
 - The new Occurrence becomes the latest one for rule 3, so the next slot is
   skipped while it is open.
 
@@ -436,7 +488,7 @@ convoy tasks recurrence pause <taskId|ref>
 convoy tasks recurrence resume <taskId|ref>
 convoy tasks recurrence run <taskId|ref>
 convoy tasks recurrence remove <taskId|ref>
-convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]
+convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrences, newest first
 convoy tasks list --recurring
 ```
 
@@ -457,8 +509,10 @@ convoy tasks list --recurring
   default to the popup's starting rule: Monday, 09:00, day 1, January.
 - `recurrence set` rejects a subtask with "Only a top-level task can repeat".
 - `recurrence remove` on a plain task succeeds and changes nothing.
-- `recurrence pause` or `resume` on a plain task fails with "This task does
-  not repeat".
+- `recurrence pause`, `resume` or `run`, and `occurrences`, on a plain task
+  fail with "This task does not repeat".
+- `recurrence run` passes the attribution token and prints the new ref. When
+  the Acting user is gone it fails with "Alice is no longer in this project".
 - `tasks list`, `tasks search`, and `tasks get` mark a Recurring task with its
   rule, in text and as a `recurrence` field in `--json`. An Occurrence carries
   `occurrenceOf` with the Recurring task's ref.
@@ -508,11 +562,25 @@ context.
   repeat, and Delete. The task action menu, in the table and the sidebar, has
   the same Pause and Remove repeat items before Archive.
 - The Recurring task lists its Occurrences, newest first, with an info popover
-  that says older closed ones are archived.
+  that says older closed ones are archived. The section is below Subtasks and
+  shares the sidebar's live `get`, which returns the kept Occurrences (ref,
+  status, slot) that are not archived or deleted. The Subtasks section leaves
+  out the Recurring task's own Occurrences and their subtasks.
+- Run now is in the popup footer and in the task action menu. It shows
+  "Created OS-12", or the failure, as a toast. It is disabled in the popup
+  while the draft has unsaved changes, since closing on success would drop
+  them, and neither place offers it on a closed or archived task.
+- An Occurrences row opens the Occurrence in place when the view has it
+  loaded, and otherwise links to it with `appRoute.task`, for one a user moved
+  to another List.
 - A table keeps its columns. Runs shows agent threads only, and a Recurring
   task shows no next slot in Due date.
 - An Occurrence shows a link to its Recurring task ("Parent" or "Recurring
-  task") and a "Last occurrence" link to the one before it. It shows no
+  task") and a "Last occurrence" link to the one before it, or "None". The row
+  is found among the tasks the view already loaded: the Occurrence of the same
+  Recurring task with the next earlier slot, then creation time for a
+  duplicate. It costs no query; an archived predecessor is not found, and a
+  host that loads no List (the thread workspace) shows no row. It shows no
   warning about blocking the next slot, and its thread carries no Recurrence
   chip.
 - A Recurring filter in the project's task views shows the Recurring tasks of

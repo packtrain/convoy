@@ -1,3 +1,5 @@
+import { actingUserGoneMessage } from "@/lib/tasks/recurrence/errors";
+
 /**
  * User-facing error messages thrown by the tasks domain. Specs and tests
  * assert on these strings — keep them in sync with `docs/specs/`.
@@ -8,6 +10,9 @@ export const errors = {
   RECURRENCE_RULE_REQUIRED: "Set a rule and a timezone to make this task repeat",
   RECURRENCE_NOT_FOUND: "This task does not repeat",
   RECURRENCE_PARENT: "Remove repeat first",
+  RECURRENCE_RUN_CLOSED: "Reopen the task to run it",
+  RECURRENCE_OCCURRENCE: "An Occurrence cannot repeat",
+  recurrenceActingUserGone: actingUserGoneMessage,
   recurrenceTimezoneInvalid: (timezone: string) => `Unknown timezone "${timezone}"`,
   PARENT_TASK_NOT_FOUND: "Parent task not found",
   PARENT_TASK_DIFFERENT_PROJECT: "Parent task must be in the same project",

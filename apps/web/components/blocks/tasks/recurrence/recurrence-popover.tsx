@@ -20,6 +20,7 @@ import {
 } from "@/lib/tasks/recurrence/rule";
 import { NextValue } from "./recurrence-next";
 import { FormRow, RecurrenceRuleForm } from "./recurrence-rule-form";
+import { ActingUserWarning } from "./recurrence-warning";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
 
 type RecurrencePopoverProps = {
@@ -29,6 +30,8 @@ type RecurrencePopoverProps = {
   recurrence: RecurrenceReturn | null | undefined;
   /** The task copy's unit, so the loading rows match the editor's. */
   unit?: RecurrenceUnit;
+  /** False while the task is closed or archived: Run now would only fail. */
+  canRun?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
@@ -85,6 +88,7 @@ function RecurrenceEditorSkeleton({ unit }: { unit: RecurrenceUnit }) {
         <Skeleton className="h-4 w-72" />
       </div>
       <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
+        <Skeleton className="h-8 w-20" />
         <Skeleton className="h-8 w-16" />
         <Skeleton className="h-8 w-28" />
         <Skeleton className="ml-auto h-8 w-14" />
@@ -101,6 +105,7 @@ function RecurrenceEditor({
   taskId,
   refId,
   recurrence,
+  canRun = true,
   onDone,
 }: Omit<RecurrencePopoverProps, "open" | "onOpenChange" | "children" | "recurrence"> & {
   recurrence: RecurrenceReturn | null;
@@ -111,7 +116,9 @@ function RecurrenceEditor({
   const [saving, setSaving] = useState(false);
   // The popup is short-lived, so the preview counts from when it opened.
   const [now] = useState(Date.now);
-  const { save, setPaused, remove } = useRecurrenceMutations(taskId);
+  const { save, setPaused, remove, runNow } = useRecurrenceMutations(taskId);
+  // Saving makes the saver the Acting user, so Save is on even with no change.
+  const actingUserGone = recurrence !== null && !recurrence.actingUser.isMember;
 
   const changeRule = (fields: Partial<RecurrenceRule>) => setRule((current) => applyRuleChange(current, fields));
   const unchanged = recurrence !== null && rulesEqual(recurrence.rule, rule) && recurrence.timezone === timezone;
@@ -153,9 +160,14 @@ function RecurrenceEditor({
           </div>
         )}
       </div>
+      {actingUserGone ? <ActingUserWarning name={recurrence.actingUser.name} /> : null}
       <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
         {recurrence ? (
           <>
+            {/* Closing on success would drop an unsaved draft. */}
+            <Button variant="ghost" size="sm" disabled={saving || !unchanged || !canRun} onClick={() => act(runNow)}>
+              Run now
+            </Button>
             {/* Pausing sends only `paused`, so it waits until the draft is saved. */}
             <Button variant="ghost" size="sm" disabled={saving || !unchanged} onClick={() => act(() => setPaused(!recurrence.paused))}>
               {recurrence.paused ? "Resume" : "Pause"}
@@ -165,7 +177,7 @@ function RecurrenceEditor({
             </Button>
           </>
         ) : null}
-        <Button size="sm" className="ml-auto" disabled={saving || unchanged || invalid !== null} onClick={() => act(() => save({ rule, timezone }))}>
+        <Button size="sm" className="ml-auto" disabled={saving || (unchanged && !actingUserGone) || invalid !== null} onClick={() => act(() => save({ rule, timezone }))}>
           {recurrence ? "Save" : "Make recurring"}
         </Button>
       </div>

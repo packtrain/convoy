@@ -8,6 +8,7 @@ import { resolveTaskTypeKey, resolveTaskTypeSummary } from "@/lib/tasks/task-typ
 import { applyOptimisticAutoSetOwner, resolveOptimisticAssigneeSplit } from "@/lib/tasks/optimistic-assignees";
 import type { OptimisticAssigneeDetailsStore } from "./optimistic-assignee-details";
 import type { TaskListQueryArgs } from "./query-state";
+import { toTaskRecurrenceSummary } from "@/convex/lib/contracts/recurrences";
 
 export function useTaskCrudMutationHandles({
   listByProjectArgs,
@@ -109,7 +110,9 @@ export function useTaskCrudMutationHandles({
       labelId: originalTask.labelId,
       sectionId: originalTask.parentId ? null : originalTask.sectionId,
       // The copy's Recurrence starts paused (docs/specs/recurring-tasks.md#duplicating).
-      recurrence: originalTask.recurrence && { ...originalTask.recurrence, paused: true },
+      recurrence: originalTask.recurrence && toTaskRecurrenceSummary({ ...originalTask.recurrence, paused: true }),
+      // A copy of an Occurrence is another Occurrence.
+      occurrenceOf: originalTask.occurrenceOf,
       externalLinks: [],
       // Attachments/artifacts are not copied by duplicate, so the copy starts at 0.
       attachmentCount: 0,

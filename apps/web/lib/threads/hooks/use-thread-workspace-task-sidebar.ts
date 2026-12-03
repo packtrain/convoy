@@ -81,6 +81,7 @@ function normalizeTask(task: GetByRefsTaskResult | undefined): Task | undefined 
     archivedAt: task.archivedAt ?? undefined,
     archivedBy: task.archivedBy ? String(task.archivedBy) : undefined,
     recurrence: task.recurrence,
+    occurrenceOf: task.occurrenceOf,
   };
 }
 

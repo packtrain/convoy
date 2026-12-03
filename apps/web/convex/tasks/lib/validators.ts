@@ -7,7 +7,7 @@ import { taskExternalLinkValidator } from "../../lib/contracts/taskExternalLinks
 import { agentThreadWorkEntryValidator } from "../../lib/contracts/agentThreadWork";
 import { taskTypeSummaryValidator } from "../../lib/contracts/taskTypes";
 import { attributionValidator } from "../../lib/contracts/attribution";
-import { taskRecurrenceSummaryValidator } from "../../lib/contracts/recurrences";
+import { occurrenceOfValidator, taskRecurrenceSummaryValidator } from "../../lib/contracts/recurrences";
 import { mcpTaskListSummaryValidator, structuredTaskListValidator } from "./lists/validators";
 import type { Status } from "@/lib/tasks/status";
 import type { Priority } from "@/lib/tasks/priority";
@@ -112,6 +112,7 @@ export const taskReturnValidator = v.object({
   archivedBy: v.optional(v.id("users")),
   closedAt: v.optional(v.number()),
   recurrence: v.optional(taskRecurrenceSummaryValidator),
+  occurrenceOf: v.optional(occurrenceOfValidator),
 });
 
 const taskSearchResultValidator = v.object({

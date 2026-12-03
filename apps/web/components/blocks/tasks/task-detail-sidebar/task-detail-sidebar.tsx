@@ -31,6 +31,7 @@ import { showConvexErrorToast } from "@/lib/errors";
 import { MAX_ARTIFACT_CONTENT_LENGTH } from "@/convex/tasks/lib/artifacts/normalize";
 import { TaskDetailHeader } from "./task-detail-header";
 import { TaskDetailMetadata } from "./task-detail-metadata";
+import { RecurrenceOccurrences } from "@/components/blocks/tasks/recurrence";
 import type {
   AddTaskOptions,
   ReorderTasksFn,
@@ -592,6 +593,7 @@ export function TaskDetailSidebar({
                   <TaskDetailMetadata
                     task={task}
                     parentTask={parentTask}
+                    allTasks={allTasks}
                     projectId={projectId}
                     organizationSlug={organizationSlug}
                     projectAlias={projectAlias}
@@ -680,6 +682,7 @@ export function TaskDetailSidebar({
                           readOnly={readOnlyReason !== null}
                         />
                       ) : null}
+                      <RecurrenceOccurrences task={task} listTasks={allTasks} onOpenTask={onOpenSubtask} organizationSlug={organizationSlug} />
                     </>
                   ) : (
                     <SidebarFullLoadingState />

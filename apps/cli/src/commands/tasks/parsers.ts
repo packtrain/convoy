@@ -114,22 +114,20 @@ export function parseOptionalListIdentifier(
   return normalized;
 }
 
-export function parseOptionalCommentsLimit(
-  value: string | undefined,
-): number | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
+/** A `--limit` from 1 to `max`, or undefined when the flag is left out. */
+export function parseOptionalLimit(value: string | undefined, max = Number.MAX_SAFE_INTEGER, label = "limit"): number | undefined {
+  if (value === undefined) return undefined;
   const normalized = value.trim();
   const limit = Number(normalized);
-  if (!/^\d+$/.test(normalized) || limit < 1 || limit > MAX_COMMENTS_LIMIT) {
-    throw new Error(
-      `Invalid comments limit "${value}". Use an integer from 1 to ${MAX_COMMENTS_LIMIT}.`,
-    );
+  if (!/^\d+$/.test(normalized) || limit < 1 || limit > max) {
+    const range = max === Number.MAX_SAFE_INTEGER ? "a whole number from 1" : `an integer from 1 to ${max}`;
+    throw new Error(`Invalid ${label} "${value}". Use ${range}.`);
   }
-
   return limit;
+}
+
+export function parseOptionalCommentsLimit(value: string | undefined): number | undefined {
+  return parseOptionalLimit(value, MAX_COMMENTS_LIMIT, "comments limit");
 }
 
 export function parseOptionalTags(

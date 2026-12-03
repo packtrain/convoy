@@ -62,7 +62,7 @@ import {
   type TaskAssigneeSplit,
 } from "./lib/assignees";
 import { getDescendants } from "./lib/tree";
-import { deleteRecurrenceByTaskId, getRecurrenceByTaskId, insertRecurrence } from "./recurrences/lib/recurrencesRepo";
+import { deleteRecurrenceByTaskId, getRecurrenceByTaskId, insertRecurrence, trackDuplicatedOccurrence } from "./recurrences/lib/recurrencesRepo";
 import { archiveTasksByIds, copyTaskTree, unarchiveTasksByIds } from "./lib/lifecycle";
 import type { Priority } from "../../lib/tasks/priority";
 import { ensure } from "../lib/shared/ensure";
@@ -1143,7 +1143,10 @@ export const duplicate = mutation({
       parentId: sourceTask.parentId, // Keep same parent as the original
       clientId: args.newClientId,
       rank: args.newRank,
+      // A copy of an Occurrence is another Occurrence (docs/specs/recurring-tasks.md#duplicating).
+      root: { occurrenceOf: sourceTask.occurrenceOf },
     });
+    if (sourceTask.occurrenceOf) await trackDuplicatedOccurrence(ctx, sourceTask._id, sourceTask.occurrenceOf.taskId, newTaskId);
 
     // The copy's Recurrence starts paused (docs/specs/recurring-tasks.md#duplicating).
     const recurrence = sourceTask.recurrence ? await getRecurrenceByTaskId(ctx, sourceTask._id) : null;

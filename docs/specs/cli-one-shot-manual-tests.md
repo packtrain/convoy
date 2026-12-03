@@ -326,6 +326,14 @@ pnpm --filter @useconvoy/cli run dev -- tasks get WEB-12 --project WEB   # Next:
 pnpm --filter @useconvoy/cli run dev -- projects unarchive WEB   # second line: Recurring tasks stay paused
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence remove WEB-12 --project WEB
 pnpm --filter @useconvoy/cli run dev -- projects archive WEB && pnpm --filter @useconvoy/cli run dev -- projects unarchive WEB   # no second line
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --every 1w
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # ✓ Created WEB-n
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB --json   # { taskId, occurrenceId, refId }
+pnpm --filter @useconvoy/cli run dev -- tasks occurrences WEB-12 --project WEB   # newest first
+pnpm --filter @useconvoy/cli run dev -- tasks occurrences WEB-12 --project WEB --limit 1 --json
+pnpm --filter @useconvoy/cli run dev -- tasks occurrences WEB-13 --project WEB   # fails: This task does not repeat
+# Remove the Acting user from the project, then as another member:
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # fails: <name> is no longer in this project
 ```
 
 ---
