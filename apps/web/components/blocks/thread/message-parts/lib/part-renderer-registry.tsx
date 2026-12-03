@@ -54,6 +54,8 @@ export type CliUiPartRenderContext = {
   onOpenArtifact?: (artifactId: string) => void;
   /** Same, for the task ref links in task tool parts (OS-1686). */
   onOpenTaskRef?: (refId: string) => void;
+  /** The message is still streaming; its text animates in as it arrives. */
+  isMessageStreaming?: boolean;
 };
 
 export type CliUiPartRenderer = (args: {
@@ -104,14 +106,21 @@ const renderTextPart: CliUiPartRenderer = ({ part, context }) => {
   if (!isCliTextPart(part)) {
     return <UnknownPart part={part} />;
   }
-  return <TextPart part={part} onOpenTask={context.onOpenTaskRef} onOpenArtifact={context.onOpenArtifact} />;
+  return (
+    <TextPart
+      part={part}
+      isStreaming={context.isMessageStreaming}
+      onOpenTask={context.onOpenTaskRef}
+      onOpenArtifact={context.onOpenArtifact}
+    />
+  );
 };
 
 const renderReasoningPart: CliUiPartRenderer = ({ part, context }) => {
   if (!isCliReasoningPart(part)) {
     return <UnknownPart part={part} />;
   }
-  return <ReasoningPart part={part} partIndex={context.partIndex} />;
+  return <ReasoningPart part={part} partIndex={context.partIndex} isStreaming={context.isMessageStreaming} />;
 };
 
 /**

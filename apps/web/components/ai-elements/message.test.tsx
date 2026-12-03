@@ -79,6 +79,15 @@ describe("MessageResponse mermaid theme", () => {
   });
 });
 
+describe("MessageResponse streaming animation", () => {
+  test("drops the animation when streaming ends, even if the text is unchanged", () => {
+    const { rerender } = render(<MessageResponse isAnimating>{"a b"}</MessageResponse>);
+    rerender(<MessageResponse isAnimating={false}>{"a b"}</MessageResponse>);
+
+    expect(streamdownPropsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ isAnimating: false }));
+  });
+});
+
 describe("MessageResponse link safety", () => {
   test("portals the confirm dialog out of the message container (OS-2047)", async () => {
     const { container } = render(<MessageResponse>{"[docs](https://example.com/a)"}</MessageResponse>);

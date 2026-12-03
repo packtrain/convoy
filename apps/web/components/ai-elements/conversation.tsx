@@ -39,7 +39,8 @@ export const Conversation = forwardRef<ConversationHandle, ConversationProps>(
         className={cn("relative flex-1 overflow-y-hidden", className)}
         contextRef={contextRef}
         initial="instant"
-        resize="instant"
+        // Streamed batches grow the content; an instant follow jumps by each batch (OS-2694).
+        resize="smooth"
         role="log"
         {...props}
       />

@@ -333,6 +333,9 @@ const markdownComponents: NonNullable<StreamdownProps["components"]> = {
   ),
 };
 
+/** Streamed words cascade over one CLI flush window (500ms). Spec: cli-sdk-integration.md. */
+const streamAnimation = { duration: 250, easing: "ease-out", maxBacklogMs: 500 } as const;
+
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
 export const MessageResponse = memo(
@@ -390,12 +393,14 @@ export const MessageResponse = memo(
         plugins={plugins}
         shikiTheme={shikiTheme}
         mermaid={mermaidOptions}
+        animated={streamAnimation}
         {...props}
         components={components ? { ...markdownComponents, ...components } : markdownComponents}
       />
     );
   },
-  (prevProps, nextProps) => prevProps.children === nextProps.children
+  (prevProps, nextProps) =>
+    prevProps.children === nextProps.children && prevProps.isAnimating === nextProps.isAnimating
 );
 
 MessageResponse.displayName = "MessageResponse";

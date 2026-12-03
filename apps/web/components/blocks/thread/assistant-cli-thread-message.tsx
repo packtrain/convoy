@@ -301,8 +301,10 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
       getUserMessageAttachments,
       onOpenArtifact,
       onOpenTaskRef,
+      isMessageStreaming: status === "streaming",
     }),
     [
+      status,
       cliType,
       renderMessage,
       onSubmitAskUserQuestion,

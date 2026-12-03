@@ -33,6 +33,15 @@ newest content and when it preserves the user's manual scroll position.
   the bottom. Existing stick-to-bottom escape behavior remains authoritative
   until the user sends another message or explicitly uses the scroll button.
 
+## Following the Stream
+
+- While the user stays at the bottom, content growth from a streaming run
+  scrolls into view with the stick-to-bottom spring (`resize="smooth"`), not an
+  instant jump. Streamed text arrives in flush batches (see
+  `cli-sdk-integration.md`), and an instant follow moves the view one batch of
+  lines at a time (OS-2694). Opening a thread still lands on the bottom
+  instantly.
+
 ## Verification
 
 - A successful in-thread send requests a conversation scroll after the send

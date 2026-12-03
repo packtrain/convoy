@@ -160,6 +160,19 @@ describe("part-renderer-registry", () => {
     expect(screen.getByText("Hello markdown")).toBeDefined();
   });
 
+  test.each([
+    [true, 2],
+    [false, 0],
+  ])("text of a message with isMessageStreaming=%s has %i animated words", async (isMessageStreaming, words) => {
+    const message = createMessage([{ type: "text", text: "Hello markdown" }]);
+    const { container } = render(
+      <div>{renderCliUiMessagePart({ part: message.parts[0]!, context: { partIndex: 0, message, isMessageStreaming } })}</div>
+    );
+
+    await screen.findByText(/markdown/);
+    expect(container.querySelectorAll("[data-sd-animate]")).toHaveLength(words);
+  });
+
   test("renders reasoning parts collapsed by default", () => {
     const message = createMessage([{ type: "reasoning", text: "Think first" }]);
     const part = message.parts[0]!;

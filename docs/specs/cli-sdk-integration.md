@@ -149,6 +149,12 @@ Delta transport protocol (CLI → Convex):
 - Deferrable chunks (runtime-defined; Claude: `stream_event`) wait for a flush
   window: ~500ms since last flush or ~16KB buffered. Whole messages, tool
   lifecycle, and result chunks flush immediately.
+- The web hides the flush window: while a message streams, its text and
+  reasoning parts render with Streamdown's `animated` (OS-2694). New words fade
+  in one after another rather than all at once, and `maxBacklogMs: 500` lets a
+  batch's cascade run until the next flush arrives. When the message settles,
+  `isAnimating` turns off and the per-word spans go away. Change the flush
+  window and that value together.
 - Redacted thinking progress is dropped in the Claude Code runner and never
   reaches Convex: `system`/`thinking_tokens` frames and `thinking_delta`s with
   empty `thinking` (both carry only a token estimate, about one pair per second

@@ -5,9 +5,10 @@ import { TaskLinkHandlersContext, type TaskLinkHandlers } from "@/components/blo
 
 interface TextPartProps extends TaskLinkHandlers {
   part: TextUIPart;
+  isStreaming?: boolean;
 }
 
-export function TextPart({ part, onOpenTask, onOpenArtifact }: TextPartProps) {
+export function TextPart({ part, isStreaming, onOpenTask, onOpenArtifact }: TextPartProps) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -22,7 +23,7 @@ export function TextPart({ part, onOpenTask, onOpenArtifact }: TextPartProps) {
 
   return (
     <TaskLinkHandlersContext.Provider value={{ onOpenTask, onOpenArtifact }}>
-      <MessageResponse>{part.text}</MessageResponse>
+      <MessageResponse isAnimating={isStreaming}>{part.text}</MessageResponse>
     </TaskLinkHandlersContext.Provider>
   );
 }

@@ -348,7 +348,8 @@ describe("AssistantCliMessage", () => {
       </div>
     );
 
-    expect(screen.getByText("Assistant body")).toBeDefined();
+    // Streaming text animates in one span per word.
+    expect(screen.getByText((_, el) => el?.tagName === "P" && el.textContent === "Assistant body")).toBeDefined();
     expect(screen.getByText("Working")).toBeDefined();
     expect(screen.getByTestId("external-indicator")).toBeDefined();
   });

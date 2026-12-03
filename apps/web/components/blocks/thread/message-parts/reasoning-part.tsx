@@ -5,9 +5,10 @@ import { CollapsibleToolPart } from "./components/collapsible-tool-part";
 interface ReasoningPartProps {
   part: ReasoningUIPart;
   partIndex: number;
+  isStreaming?: boolean;
 }
 
-export function ReasoningPart({ part, partIndex }: ReasoningPartProps) {
+export function ReasoningPart({ part, partIndex, isStreaming }: ReasoningPartProps) {
   // Redacted thinking: show the label, but nothing to expand.
   const hasText = part.text.trim().length > 0;
 
@@ -17,7 +18,9 @@ export function ReasoningPart({ part, partIndex }: ReasoningPartProps) {
       title="Reasoning"
       hasBody={hasText}
       renderChildren={() => (
-        <MessageResponse className="text-muted-foreground">{part.text}</MessageResponse>
+        <MessageResponse className="text-muted-foreground" isAnimating={isStreaming}>
+          {part.text}
+        </MessageResponse>
       )}
     />
   );
