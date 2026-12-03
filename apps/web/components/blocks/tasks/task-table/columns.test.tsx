@@ -12,7 +12,7 @@ import {
 import type { TaskExternalLink } from "@/lib/tasks/external-links";
 import { getDefaultTaskTypeSummary } from "@/lib/tasks/task-types";
 
-vi.mock("convex/react", () => ({ useQuery: () => undefined, useMutation: () => vi.fn() }));
+vi.mock("convex/react", () => ({ useQuery: () => undefined, useMutation: () => vi.fn(), useConvex: () => ({}) }));
 
 function createTask(overrides: Partial<Task> = {}): Task {
   return {
@@ -78,11 +78,16 @@ function renderNameCell(
     showResourceCount = true,
     taskOverrides,
     onNameCellClick,
+    otherTasks = [],
+    onOpenDetails,
   }: {
     showTaskRank?: boolean;
     showResourceCount?: boolean;
     taskOverrides?: Partial<Task>;
     onNameCellClick?: () => void;
+    /** The table's other loaded rows. */
+    otherTasks?: Task[];
+    onOpenDetails?: (clientId: string) => void;
   } = {}
 ) {
   const task = createTask(taskOverrides);
@@ -110,7 +115,9 @@ function renderNameCell(
         getValue: () => task.name as never,
         table: {
           options: {
+            data: [task, ...otherTasks],
             meta: {
+              onOpenDetails,
               updateTask,
               deleteTask,
               beginInlineTaskDraft,
@@ -352,6 +359,22 @@ describe("createColumns", () => {
     );
 
     fireEvent.click(link);
+    expect(onTaskRowClick).not.toHaveBeenCalled();
+  });
+
+  test("an Occurrence's chip names its Recurring task and opens it without opening the row (OS-2635)", () => {
+    const recurring = createTask({ _id: "task-recurring" as Task["_id"], clientId: "client-recurring", refId: "OS-10", name: "Standup" });
+    const onTaskRowClick = vi.fn();
+    const onOpenDetails = vi.fn();
+    renderNameCell({
+      taskOverrides: { parentId: recurring._id, occurrenceOf: { taskId: recurring._id, slotAt: 1 } },
+      otherTasks: [recurring],
+      onNameCellClick: onTaskRowClick,
+      onOpenDetails,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open recurring task OS-10" }));
+    expect(onOpenDetails).toHaveBeenCalledWith("client-recurring");
     expect(onTaskRowClick).not.toHaveBeenCalled();
   });
 

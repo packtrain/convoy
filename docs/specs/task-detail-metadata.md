@@ -25,7 +25,8 @@ When present, metadata rows render in this order:
 
 ## Parent Row
 
-- The metadata label is `Parent`.
+- The metadata label is `Parent`, or `Recurring task` on an Occurrence whose
+  parent is its Recurring task ([recurring-tasks.md](recurring-tasks.md#ui)).
 - The value renders as `task type glyph + ref + title`.
 - The task type glyph follows the shared rendering rules from `docs/specs/task-types.md`.
 - The full row remains a single navigation target that opens the parent task in the sidebar.

@@ -554,6 +554,7 @@ export function TaskTable({
       projectLabelsById,
       canUpdateTask,
       canUseThreads,
+      onOpenDetails,
     }),
     [
       updateTask,
@@ -586,6 +587,7 @@ export function TaskTable({
       projectLabelsById,
       canUpdateTask,
       canUseThreads,
+      onOpenDetails,
     ]
   );
 

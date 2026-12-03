@@ -10,6 +10,7 @@ import { DateTimePicker } from "@/components/lingua-time/datetime-picker";
 import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { AgentThreadWorkIndicator } from "@/components/blocks/tasks/agent-thread-work/agent-thread-work-indicator";
 import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
+import { RecurrenceChip } from "@/components/blocks/tasks/recurrence";
 import { BUILT_IN_TASK_TYPES } from "@/lib/tasks/task-types";
 import { DATE_FORMAT } from "@/lib/tasks/constants";
 import { Status } from "@/lib/tasks/status";
@@ -42,12 +43,15 @@ export interface KanbanCardItem {
   task: Task;
   subtaskProgress?: SubtaskProgress;
   presentation?: KanbanCardPresentation;
+  /** On a subtask Occurrence: the Recurring task it sits under, for its chip. */
+  recurringTask?: Task;
 }
 
 export interface KanbanCardProps {
   task: Task;
   subtaskProgress?: SubtaskProgress;
   presentation?: KanbanCardPresentation;
+  recurringTask?: Task;
   projectId?: Id<"projects">;
   allowedStatuses?: TaskStatus[];
   hiddenTaskTableColumns?: readonly TaskTableColumnId[];
@@ -126,6 +130,7 @@ export const KanbanCard = memo(function KanbanCard({
   task,
   subtaskProgress,
   presentation,
+  recurringTask,
   projectId,
   allowedStatuses,
   hiddenTaskTableColumns = [],
@@ -254,6 +259,13 @@ export const KanbanCard = memo(function KanbanCard({
             />
           </div>
           {visibleLabel ? <TaskLabelChip label={visibleLabel} /> : null}
+          {recurringTask ? (
+            <RecurrenceChip
+              task={task}
+              recurringTask={recurringTask}
+              onOpenRecurringTask={onClick && (() => onClick(recurringTask))}
+            />
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <AgentThreadWorkIndicator entries={task.agentThreadWork} className="mr-1" />

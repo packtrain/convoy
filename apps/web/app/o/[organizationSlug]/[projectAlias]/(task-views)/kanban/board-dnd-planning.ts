@@ -33,7 +33,7 @@ export type BoardDropPlan =
 /** Structural subset of a Board column the planner needs. */
 export interface BoardDropColumn {
   id: string;
-  cards: ReadonlyArray<{ task: { _id: string } }>;
+  cards: ReadonlyArray<{ task: { _id: string; parentId?: string | null } }>;
   /** Grouping-field payload applied on cross-group drops; undefined = not droppable. */
   dropTarget?: TaskUpdate;
   /** Board rows: one entry per axis. Cross-cell drops write only the axes that change. */
@@ -305,8 +305,14 @@ export function planBoardDrop({
     return null;
   }
 
-  const targetCardTaskIds = getCardTaskIds(targetColumn);
-  const rankTarget = resolveRankTarget(intent, targetCardTaskIds);
+  // A subtask Occurrence's rank orders its Recurring task's subtasks: it is never moved by rank, nor
+  // used as an anchor for a root card (docs/specs/task-kanban-status-columns.md#task-visibility).
+  const isSubtask = Boolean(sourceColumn.cards.find((card) => card.task._id === sourceTaskId)?.task.parentId);
+  const targetCardTaskIds = targetColumn.cards.filter((card) => !card.task.parentId).map((card) => card.task._id);
+  const rankTarget =
+    isSubtask || (intent.type === "card" && !targetCardTaskIds.includes(intent.targetTaskId))
+      ? null
+      : resolveRankTarget(intent, targetCardTaskIds);
 
   if (targetColumn.id === sourceColumn.id) {
     if (!rankTarget || isSameGroupNoOp(sourceTaskId, rankTarget, targetCardTaskIds)) {
@@ -317,7 +323,8 @@ export function planBoardDrop({
   }
 
   const fieldUpdates = getBoardMoveUpdates(sourceColumn, targetColumn);
-  if (!fieldUpdates) {
+  // The backend rejects a section on a subtask (SECTION_SUBTASK).
+  if (!fieldUpdates || (isSubtask && fieldUpdates.sectionId)) {
     return null;
   }
 

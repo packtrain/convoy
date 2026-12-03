@@ -14,17 +14,57 @@ import { RecurrencePopover } from "./recurrence-popover";
 
 const chipClass = "flex min-w-0 shrink items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground";
 
-/** The repeat chip after a Recurring task's name. It opens the repeat popup, read once on open. */
+/** "↻ OS-12" on an Occurrence: its Recurring task's ref, opening that task. */
+function OccurrenceChip({ refId, onOpen }: { refId: string; onOpen?: () => void }) {
+  const content = (
+    <>
+      <Repeat className="size-3 shrink-0" aria-hidden="true" />
+      <span className="truncate">{refId}</span>
+    </>
+  );
+  if (!onOpen) {
+    return (
+      <span className={chipClass} title={`Occurrence of ${refId}`}>
+        {content}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-label={`Open recurring task ${refId}`}
+      title={`Occurrence of ${refId}`}
+      className={cn(chipClass, "cursor-pointer transition-colors hover:text-foreground")}
+      onClick={(event) => {
+        // The row or card around it opens the Occurrence.
+        event.stopPropagation();
+        onOpen();
+      }}
+    >
+      {content}
+    </button>
+  );
+}
+
+/**
+ * The repeat chip after a Recurring task's name, which opens the repeat popup, read once on open.
+ * On an Occurrence it names the Recurring task, which the host finds among its loaded tasks.
+ */
 export function RecurrenceChip({
   task,
   readOnly = false,
+  recurringTask,
+  onOpenRecurringTask,
 }: {
-  task: Pick<Task, "_id" | "refId" | "recurrence" | "status" | "isArchived">;
+  task: Pick<Task, "_id" | "refId" | "recurrence" | "status" | "isArchived" | "occurrenceOf">;
   readOnly?: boolean;
+  recurringTask?: Pick<Task, "refId">;
+  onOpenRecurringTask?: () => void;
 }) {
   const convex = useConvex();
   const [open, setOpen] = useState(false);
   const [recurrence, setRecurrence] = useState<RecurrenceReturn | null | undefined>(undefined);
+  if (task.occurrenceOf) return recurringTask ? <OccurrenceChip refId={recurringTask.refId} onOpen={onOpenRecurringTask} /> : null;
   const summary = task.recurrence;
   if (!summary) return null;
 

@@ -14,7 +14,9 @@ Duplicating and Archived project. Slice 3 (OS-2633) adds Run now, the
 Occurrences section, the "Last occurrence" row, archiving beyond 10, the
 missing Acting user warning, and `convoy tasks recurrence run` and `convoy
 tasks occurrences`. Slice 4 (OS-2634) adds the schedule: the cron, Skipped
-slots, the Last run row, and the `slot_skipped` activity entry. The prototype at
+slots, the Last run row, and the `slot_skipped` activity entry. Slice 5
+(OS-2635) puts Occurrences on the board and gives them the chip and the
+"Recurring task" row. The prototype at
 `/playground/recurring-tasks` shows the rest of the UI.
 
 ## Recurring task
@@ -600,8 +602,15 @@ context.
   to another List.
 - A table keeps its columns. Runs shows agent threads only, and a Recurring
   task shows no next slot in Due date.
+- An Occurrence carries a chip after its name in the table and in the footer
+  of its board card: a repeat icon and the Recurring task's ref. Clicking it
+  opens the Recurring task's sidebar. The view finds the Recurring task among
+  the tasks it loaded, with no query; when it is not there, the chip is left
+  out.
 - An Occurrence shows a link to its Recurring task ("Parent" or "Recurring
-  task") and a "Last occurrence" link to the one before it, or "None". The row
+  task") and a "Last occurrence" link to the one before it, or "None". The
+  Parent row reads "Recurring task" when the parent is the Occurrence's own
+  Recurring task; one a user moved under another task shows "Parent". The row
   is found among the tasks the view already loaded: the Occurrence of the same
   Recurring task with the next earlier slot, then creation time for a
   duplicate. It costs no query; an archived predecessor is not found, and a

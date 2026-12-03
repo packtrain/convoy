@@ -371,6 +371,28 @@ describe("TaskDetailMetadata", () => {
     expect(onOpenSubtask).toHaveBeenCalledWith(parentTask.clientId);
   });
 
+  test("labels the parent row Recurring task on an Occurrence under its Recurring task (OS-2635)", () => {
+    const parentTask = createTask({ _id: "task_parent" as Task["_id"], clientId: "task_parent", refId: "OS-42", name: "Standup" });
+    const occurrenceOf = { taskId: parentTask._id, slotAt: 1 };
+    const { rerender } = render(
+      <TaskDetailMetadata task={createTask({ parentId: "task_parent", occurrenceOf })} parentTask={parentTask} onUpdate={vi.fn()} onOpenSubtask={vi.fn()} />
+    );
+
+    expect(screen.getByText("Recurring task")).toBeTruthy();
+    expect(screen.queryByText("Parent")).toBeNull();
+
+    // Moved under another task, it shows that task as its Parent.
+    rerender(
+      <TaskDetailMetadata
+        task={createTask({ parentId: "task_parent", occurrenceOf: { taskId: "task_other" as Task["_id"], slotAt: 1 } })}
+        parentTask={parentTask}
+        onUpdate={vi.fn()}
+        onOpenSubtask={vi.fn()}
+      />
+    );
+    expect(screen.getByText("Parent")).toBeTruthy();
+  });
+
   test("omits the parent row when parent navigation is unavailable", () => {
     const task = createTask({ parentId: "task_parent" });
     const parentTask = createTask({
