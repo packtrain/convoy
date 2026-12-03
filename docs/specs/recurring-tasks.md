@@ -6,7 +6,11 @@ Recurrence, Occurrence, Skipped slot. The model and its rejected alternatives
 are in
 [ADR 0011](../adr/0011-a-recurring-task-is-a-task-with-a-recurrence.md).
 
-Not built yet. The prototype at `/playground/recurring-tasks` shows the UI.
+Built in slices OS-2631 to OS-2642. Slice 1 (OS-2631) stores a Recurrence:
+the Repeat popup, the sidebar rows Repeat and Next, the table chip, Pause,
+Resume, Remove repeat, and `convoy tasks recurrence set | pause | resume |
+remove`. Nothing is created on schedule yet. The prototype at
+`/playground/recurring-tasks` shows the rest of the UI.
 
 ## Recurring task
 
@@ -119,16 +123,29 @@ an Acting user, and, when it starts a thread, a CLI profile and working path.
   count fixed hours from the first slot, so daylight saving does not shift
   them.
 - No cron expressions.
+- The first slot is the next matching time after the Recurrence is saved; an
+  hourly rule starts at the next full hour. Saving a different rule or
+  timezone resets the first slot, so the interval counts from the new one.
+  Pause, Resume and other edits keep it.
+- A rule stores every field (`weekdays`, `dayOfMonth`, `month`, `time`) for
+  every unit, so switching the unit in the popup keeps what the user picked.
+- Weekdays are stored in ascending order, and their order never counts as a
+  change. Switching a rule without weekdays to weekly picks Monday.
 
 ### Timezone
 
 An IANA zone, taken from the browser when the Recurrence is set. The UI shows
 it next to the rule and lets the user change it. There is no project timezone.
 
-Open implementation check: nobody has confirmed that the default Convex
-runtime resolves IANA zones through `Intl`. The first slice tests it on a
-deployment. If it does not, the next-slot function moves to a Node action and
-nothing else changes.
+`set` stores the zone with its proper casing (`europe/berlin` becomes
+`Europe/Berlin`) and keeps an alias as given, since runtimes disagree on names
+such as `Europe/Kyiv` and `Europe/Kiev`. Fixed offsets such as `+05:30` are
+rejected. A wall-clock time that falls in a daylight-saving gap moves forward
+past it; one that happens twice takes the first.
+
+The default Convex runtime resolves IANA zones through `Intl` (checked on the
+dev deployment on 2026-12-03), so the next-slot function runs in a normal
+mutation. It lives in `lib/tasks/recurrence/`, which Convex and the UI share.
 
 ### Where Occurrences are created
 
@@ -407,6 +424,12 @@ convoy tasks list --recurring
 - `tasks get` prints the Recurrence, the next slot, and the last run on a
   Recurring task, and the Recurring task and the previous Occurrence on an
   Occurrence.
+- `recurrence set` on a plain task requires `--every`. The other rule flags
+  default to the popup's starting rule: Monday, 09:00, day 1, January.
+- `recurrence set` rejects a subtask with "Only a top-level task can repeat".
+- `recurrence remove` on a plain task succeeds and changes nothing.
+- `recurrence pause` or `resume` on a plain task fails with "This task does
+  not repeat".
 - `tasks list`, `tasks search`, and `tasks get` mark a Recurring task with its
   rule, in text and as a `recurrence` field in `--json`. An Occurrence carries
   `occurrenceOf` with the Recurring task's ref.
@@ -437,13 +460,24 @@ context.
 - The repeat popup, top to bottom: next slot and last run (on a Recurring
   task), the rule, a two-line preview (the rule in words, then the next three
   dates), the "Create in" picker, the "Start a thread for every occurrence"
-  switch, the composer, and a footer with Run now, Pause or Resume, and Save
-  or "Make recurring".
+  switch, the composer, and a footer with Run now, Pause or Resume, Remove
+  repeat, and Save or "Make recurring". Save stays disabled until the rule or
+  timezone changes, and while the draft cannot be stored (the reason shows in
+  place of the preview). Pause and Resume are disabled while the draft has
+  unsaved changes. The popup holds the draft; nothing is stored
+  client-side.
+- The timezone defaults to the browser's and is picked from a searchable list
+  of `Intl.supportedValuesOf("timeZone")`, with `UTC` on top. Next and the preview dates show in
+  the viewer's local time.
+- The sidebar reads the Recurrence live (`tasks.recurrences.core.get`) while
+  the task is recurring. The table chip reads it once when its popup opens; the
+  chip itself shows the rule from the task's `recurrence` copy.
 - The Recurring task's sidebar has a repeat icon at the end of the title and
   the rows Repeat (rule, then timezone), Create in (only when a List is
   chosen), Next, Last run, and Runs on (only when a thread starts). Its menu
-  has Run now, Pause or Resume, Mark done or Reopen, Remove repeat, and
-  Delete.
+  has Run now, "Pause repeat" or "Resume repeat", Mark done or Reopen, Remove
+  repeat, and Delete. The task action menu, in the table and the sidebar, has
+  the same Pause and Remove repeat items before Archive.
 - The Recurring task lists its Occurrences, newest first, with an info popover
   that says older closed ones are archived.
 - A table keeps its columns. Runs shows agent threads only, and a Recurring

@@ -14,6 +14,7 @@ import { taskAttachmentsCommand } from "./attachments/index.js";
 import { attachTaskCommand } from "./attach.js";
 import { taskCommentsCommand } from "./comments/index.js";
 import { moveTasksToListCommand } from "./move-to-list.js";
+import { taskRecurrenceCommand } from "./recurrence/index.js";
 
 export const tasksCommand = new Command("tasks")
   .alias("task")
@@ -32,4 +33,5 @@ export const tasksCommand = new Command("tasks")
   .addCommand(updateTaskCommand)
   .addCommand(moveTaskCommand)
   .addCommand(moveTasksToListCommand)
+  .addCommand(taskRecurrenceCommand)
   .addCommand(deleteTaskCommand);

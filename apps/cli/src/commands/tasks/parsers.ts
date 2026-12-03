@@ -1,3 +1,5 @@
+import type { FunctionArgs } from "convex/server";
+import type { api } from "../../convex/_generated/api.js";
 import { parseOptionalNonEmptyString } from "../../lib/parsers.js";
 
 const VALID_PRIORITIES = ["None", "Low", "Medium", "High", "Critical"] as const;
@@ -196,4 +198,55 @@ export function validateNoConflict(
   if (enabledFlag && hasValue) {
     throw new Error(message);
   }
+}
+
+/** The rule `tasks.recurrences.core.set` takes; the server validates it. */
+export type RecurrenceRule = NonNullable<FunctionArgs<typeof api.tasks.recurrences.core.set>["rule"]>;
+
+export interface RecurrenceRuleFlags {
+  every?: string;
+  at?: string;
+  on?: string;
+  day?: string;
+  month?: string;
+}
+
+/** Mirrors `DEFAULT_RECURRENCE_RULE` in `apps/web/lib/tasks/recurrence/rule.ts`, so a flag left out means the same in both. */
+const DEFAULT_RECURRENCE_RULE: RecurrenceRule = { every: 1, unit: "week", weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" };
+const RECURRENCE_UNIT_SUFFIXES: Record<string, RecurrenceRule["unit"]> = { h: "hour", d: "day", w: "week", mo: "month", y: "year" };
+export const WEEKDAY_FLAGS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+function parseIntegerFlag(value: string, flag: string, min: number, max: number): number {
+  const parsed = Number(value.trim());
+  if (!/^\d+$/.test(value.trim()) || parsed < min || parsed > max) {
+    throw new Error(`Invalid ${flag} "${value}". Use an integer from ${min} to ${max}.`);
+  }
+  return parsed;
+}
+
+/** Applies the rule flags on top of `base`, the stored rule or the default for a new Recurrence. */
+export function parseRecurrenceRule(flags: RecurrenceRuleFlags, base: RecurrenceRule | null): RecurrenceRule {
+  const rule = { ...(base ?? DEFAULT_RECURRENCE_RULE) };
+  if (flags.every !== undefined) {
+    const match = /^(\d+)(h|d|w|mo|y)$/.exec(flags.every.trim().toLowerCase());
+    if (!match) throw new Error(`Invalid --every "${flags.every}". Use <n><h|d|w|mo|y>, e.g. 1w or 2d.`);
+    rule.every = parseIntegerFlag(match[1], "--every", 1, 99);
+    rule.unit = RECURRENCE_UNIT_SUFFIXES[match[2]];
+  }
+  if (flags.at !== undefined) {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(flags.at.trim());
+    if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) throw new Error(`Invalid --at "${flags.at}". Use HH:mm.`);
+    rule.time = `${match[1].padStart(2, "0")}:${match[2]}`;
+  }
+  if (flags.on !== undefined) {
+    const days = splitValues([flags.on]).map((day) => {
+      const index = WEEKDAY_FLAGS.indexOf(day.toLowerCase().slice(0, 3));
+      if (index === -1) throw new Error(`Invalid weekday "${day}" in --on. Use ${WEEKDAY_FLAGS.join(",")}.`);
+      return index;
+    });
+    rule.weekdays = [...new Set(days)];
+  }
+  if (flags.day !== undefined) rule.dayOfMonth = parseIntegerFlag(flags.day, "--day", 1, 31);
+  if (flags.month !== undefined) rule.month = parseIntegerFlag(flags.month, "--month", 1, 12) - 1;
+  return rule;
 }

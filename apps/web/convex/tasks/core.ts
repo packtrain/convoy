@@ -61,6 +61,7 @@ import {
   type TaskAssigneeSplit,
 } from "./lib/assignees";
 import { getDescendants } from "./lib/tree";
+import { deleteRecurrenceByTaskId } from "./recurrences/lib/recurrencesRepo";
 import { archiveTasksByIds, unarchiveTasksByIds } from "./lib/lifecycle";
 import type { Priority } from "../../lib/tasks/priority";
 import { ensure } from "../lib/shared/ensure";
@@ -1115,6 +1116,7 @@ export const permanentlyDelete = internalMutation({
     }
 
     await deleteAgentThreadWorkByTask(ctx, task.projectId, args.taskId);
+    await deleteRecurrenceByTaskId(ctx, args.taskId);
     await deleteTask(ctx, args.taskId);
   },
 });

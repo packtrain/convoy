@@ -124,6 +124,29 @@ describe("tasks list command", () => {
     expect(output).toContain("[commit] abcdef1 Fix billing (commit-abcdef1)");
   });
 
+  it("marks a Recurring task with its rule in text mode", async () => {
+    query.mockReset();
+    query.mockResolvedValueOnce(accessibleProjects).mockResolvedValueOnce([
+      {
+        _id: "task_1",
+        refId: "WEB-1",
+        name: "Daily cleanup",
+        status: "To Do",
+        priority: "None",
+        externalLinks: [],
+        recurrence: { rule: { every: 2, unit: "day", weekdays: [1], dayOfMonth: 1, month: 0, time: "06:30" }, timezone: "UTC", paused: true },
+      },
+    ]);
+    listTasksCommand.setOptionValue("json", false);
+    listTasksCommand.setOptionValue("output", "text");
+    Reflect.set(listTasksCommand, "optsWithGlobals", () => ({ project: "WEB" }));
+
+    await Reflect.get(listTasksCommand, "_actionHandler").call(listTasksCommand, []);
+
+    const output = vi.mocked(console.log).mock.calls.flatMap((call) => call).join("\n");
+    expect(output).toContain("Daily cleanup (task_1) [recurring: every 2d at 06:30 UTC, paused]");
+  });
+
   it("rejects scoped List refs before listing tasks", async () => {
     listTasksCommand.setOptionValue("list", "OTHER/SPRINT-1");
     Reflect.set(listTasksCommand, "optsWithGlobals", () => ({ project: "WEB" }));

@@ -1,0 +1,43 @@
+import chalk from "chalk";
+import { Command } from "commander";
+import { addGlobalOptions } from "../../../cli.js";
+import { api } from "../../../convex/_generated/api.js";
+import { runOneShotCommand } from "../../../lib/one-shot-command.js";
+import { addOutputOptions, type OutputOptions } from "../../../lib/output.js";
+import { resolveTaskIdForCommand } from "../resolve.js";
+import { parseRecurrenceRule, type RecurrenceRuleFlags } from "../parsers.js";
+import { printRecurrence } from "./formatters.js";
+
+interface SetRecurrenceOptions extends OutputOptions, RecurrenceRuleFlags {
+  org?: string;
+  tz?: string;
+}
+
+export const setRecurrenceCommand = addGlobalOptions(
+  addOutputOptions(
+    new Command("set")
+      .description("Make a task recurring, or edit its Recurrence. Flags left out keep their stored value")
+      .argument("<taskId>", "Task ID or ref")
+      .option("--org <org>", "Organization ID or slug (used with --project alias)")
+      .option("--every <interval>", "Interval and unit: <n><h|d|w|mo|y>, e.g. 1w or 2d")
+      .option("--at <HH:mm>", "Time of day (not for hourly rules); default 09:00")
+      .option("--on <days>", "Weekdays for a weekly rule, e.g. mon,thu; default mon")
+      .option("--day <1-31>", "Day of month for monthly and yearly rules; default 1")
+      .option("--month <1-12>", "Month for a yearly rule; default 1")
+      .option("--tz <iana>", "IANA timezone; defaults to this machine's for a new Recurrence")
+  )
+).action(async (taskId: string, options: SetRecurrenceOptions, cmd: Command) => {
+  await runOneShotCommand(cmd, async ({ client, config }) => {
+    const id = await resolveTaskIdForCommand({ client, config, cmd, taskIdOrRef: taskId, org: options.org });
+    const existing = await client.query(api.tasks.recurrences.core.get, { taskId: id });
+    if (!existing && options.every === undefined) {
+      throw new Error("--every is required to make a task recurring.");
+    }
+    await client.mutation(api.tasks.recurrences.core.set, {
+      taskId: id,
+      rule: parseRecurrenceRule(options, existing?.rule ?? null),
+      timezone: options.tz ?? existing?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    await printRecurrence(client, id, options, chalk.green("✓") + (existing ? " Recurrence updated" : " Task is now recurring"));
+  });
+});

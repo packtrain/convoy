@@ -25,6 +25,7 @@ import { PRIORITY_CONFIG } from "@/lib/tasks/constants";
 import type { TaskTableColumnId } from "@/lib/tasks/task-table-columns";
 import { NameCellInput, StatusCell, PriorityCell, AssigneeCell, DueDateCell, LabelCell, TagsCell } from "./cells";
 import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
+import { RecurrenceChip } from "@/components/blocks/tasks/recurrence";
 import { BUILT_IN_TASK_TYPES } from "@/lib/tasks/task-types";
 import { isClosedStatus } from "@/lib/tasks/status-policy";
 // Import types to ensure TableMeta extension is loaded
@@ -418,6 +419,11 @@ export function createColumns(
               onKeyDown={handleKeyDown}
               isEditable={canUpdateTask}
             />
+            {task.recurrence ? (
+              <span className="mr-3 flex min-w-0 shrink">
+                <RecurrenceChip task={task} readOnly={!canUpdateTask} />
+              </span>
+            ) : null}
             {showTaskLinks ? (
               <span className="mr-3 flex shrink-0 items-center gap-2">
                 {showResources ? (

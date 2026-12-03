@@ -4,6 +4,10 @@
  */
 export const errors = {
   TASK_NOT_FOUND: "Task not found",
+  RECURRENCE_SUBTASK: "Only a top-level task can repeat",
+  RECURRENCE_RULE_REQUIRED: "Set a rule and a timezone to make this task repeat",
+  RECURRENCE_NOT_FOUND: "This task does not repeat",
+  recurrenceTimezoneInvalid: (timezone: string) => `Unknown timezone "${timezone}"`,
   PARENT_TASK_NOT_FOUND: "Parent task not found",
   PARENT_TASK_DIFFERENT_PROJECT: "Parent task must be in the same project",
   SUBTASK_UNDER_ARCHIVED: "Cannot create a subtask under an archived task",

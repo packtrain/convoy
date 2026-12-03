@@ -139,6 +139,11 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
+// Its own module with its own tests; here only its place among the rows matters.
+vi.mock("@/components/blocks/tasks/recurrence", () => ({
+  RecurrenceFields: () => <span>Repeat</span>,
+}));
+
 vi.mock("@/components/ui/popover", () => ({
   Popover: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PopoverTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -396,7 +401,7 @@ describe("TaskDetailMetadata", () => {
     expect(screen.queryByText("Parent")).toBeNull();
   });
 
-  test("renders the Tags row below Due date when route context is available", () => {
+  test("renders Repeat, then the Tags row, below Due date when route context is available", () => {
     useQueryMock.mockReturnValue([]);
 
     render(
@@ -412,12 +417,14 @@ describe("TaskDetailMetadata", () => {
     const assigneeLabel = screen.getByText("Assignee");
     const threadsLabel = screen.getAllByText("Threads")[0];
     const dueDateLabel = screen.getByText("Due date");
+    const repeatLabel = screen.getByText("Repeat");
     const tagsLabel = screen.getByText("Tags");
     const createdLabel = screen.getByText("Created");
 
     expect(assigneeLabel.compareDocumentPosition(threadsLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(threadsLabel.compareDocumentPosition(dueDateLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(dueDateLabel.compareDocumentPosition(tagsLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dueDateLabel.compareDocumentPosition(repeatLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(repeatLabel.compareDocumentPosition(tagsLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tagsLabel.compareDocumentPosition(createdLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 

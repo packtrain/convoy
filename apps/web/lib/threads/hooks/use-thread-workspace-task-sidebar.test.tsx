@@ -383,7 +383,7 @@ describe("useThreadWorkspaceTaskSidebar", () => {
     );
   });
 
-  test("preserves list, labelId, and resource fields from the lookup result", () => {
+  test("preserves list, labelId, recurrence, and resource fields from the lookup result", () => {
     const task = {
       ...createTask("OS-1"),
       list: {
@@ -397,6 +397,11 @@ describe("useThreadWorkspaceTaskSidebar", () => {
       externalLinks: [],
       attachmentCount: 2,
       artifactCount: 1,
+      recurrence: {
+        rule: { every: 1, unit: "week" as const, weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" },
+        timezone: "UTC",
+        paused: false,
+      },
     };
     selectedTaskLookup = { results: [{ task }] };
 
@@ -411,5 +416,6 @@ describe("useThreadWorkspaceTaskSidebar", () => {
     expect(result.current.detailsTask?.externalLinks).toEqual([]);
     expect(result.current.detailsTask?.attachmentCount).toBe(2);
     expect(result.current.detailsTask?.artifactCount).toBe(1);
+    expect(result.current.detailsTask?.recurrence).toEqual(task.recurrence);
   });
 });

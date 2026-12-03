@@ -19,6 +19,7 @@ import { useShowUnfinishedItems } from "@/lib/dev-mode/use-dev-mode";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { getHotkeyKeycaps, TASK_TABLE_HOTKEYS } from "@/lib/browser/hotkeys";
 import { appRoute, href, useRouteParams } from "@/lib/navigation";
+import { RecurrenceMenuItems } from "@/components/blocks/tasks/recurrence";
 
 /** Task menus grow to their widest row so labels and keycaps stay on one line. */
 export const ONE_LINE_MENU_CLASS = "w-max [&_[role=menuitem]]:whitespace-nowrap";
@@ -174,6 +175,9 @@ export function TaskActionMenuItems({
 
       <Separator />
 
+      {!isSelectionScope && readOnlyReason === null && task.recurrence ? (
+        <RecurrenceMenuItems task={task} Item={Item} />
+      ) : null}
       {isArchived ? (
         callbacks.onUnarchive && (
           <Item

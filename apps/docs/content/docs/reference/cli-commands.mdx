@@ -353,6 +353,10 @@ as an alias.
 | `--archived` | List archived tasks |
 | `--include-links` | Print each task's external links in text output |
 
+A recurring task's row ends with its rule, e.g.
+`[recurring: every 1w on mon at 09:00 Europe/Berlin]`. `tasks search` marks it
+the same way.
+
 ### `convoy tasks closed`
 
 List recently closed tasks, newest closed first, across every List, archived
@@ -389,6 +393,10 @@ teammates' runs, not just your own, so it answers "is an agent already on
 this ticket?" before you start. Pass a thread ID to
 [`convoy threads get`](#convoy-threads-get-threadid) for its runtime
 target, or `threads send` to message it.
+
+On a recurring task, `Repeat:` prints the rule and timezone and `Next:` the
+next time it is due, `paused`, or `stopped` while the task is closed or
+archived.
 
 ### `convoy tasks refs <refs...>`
 
@@ -435,6 +443,24 @@ Move 1-25 task IDs/refs to a persisted List or Backlog in one mutation.
 | Flag | Purpose |
 |---|---|
 | `--list <list>` | List ID, bare List ref, or `BACKLOG` (**required**) |
+
+### `convoy tasks recurrence set <task>`
+
+Make a top-level task repeat, or edit its schedule. On a task that already
+repeats, flags you leave out keep their value.
+
+| Flag | Purpose |
+|---|---|
+| `--every <interval>` | `<n><h\|d\|w\|mo\|y>`, e.g. `1w` or `2d` (**required** for a new repeat) |
+| `--at <HH:mm>` | Time of day; not used by hourly rules (default: `09:00`) |
+| `--on <days>` | Weekdays for a weekly rule, e.g. `mon,thu` (default: `mon`) |
+| `--day <1-31>` | Day of month for monthly and yearly rules; short months use their last day (default: `1`) |
+| `--month <1-12>` | Month for a yearly rule (default: `1`) |
+| `--tz <iana>` | Timezone, e.g. `Europe/Berlin` (default: this machine's) |
+
+`convoy tasks recurrence pause <task>` and `resume <task>` stop and restart the
+schedule; resuming continues at the next future time.
+`convoy tasks recurrence remove <task>` makes it a plain task again.
 
 ### `convoy tasks comments add <taskId>`
 

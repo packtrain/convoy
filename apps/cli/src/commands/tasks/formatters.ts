@@ -1,5 +1,6 @@
 import { api } from "../../convex/_generated/api.js";
 import type { FunctionReturnType } from "convex/server";
+import { WEEKDAY_FLAGS, type RecurrenceRule } from "./parsers.js";
 import { MANAGED_RUNTIME_LABELS, type KeyRuntime } from "../../lib/config/credentials/validators.js";
 
 type TaskCore = NonNullable<FunctionReturnType<typeof api.tasks.core.getById>>;
@@ -9,8 +10,37 @@ export type TaskArtifactSummary = FunctionReturnType<typeof api.tasks.artifacts.
 export type TaskExternalLinkSummary = TaskCore["externalLinks"][number];
 export type AgentThreadWorkSummary = NonNullable<TaskCore["agentThreadWork"]>[number];
 
-export function formatTaskSummaryLine(task: { refId: string; name: string; status: string; priority: string; _id: string }): string {
-  return `${task.refId.padEnd(10)} ${task.status.padEnd(12)} ${task.priority.padEnd(8)} ${task.name} (${task._id})`;
+export type TaskRecurrenceSummary = NonNullable<TaskCore["recurrence"]>;
+
+export function formatTaskSummaryLine(task: {
+  refId: string;
+  name: string;
+  status: string;
+  priority: string;
+  _id: string;
+  recurrence?: TaskRecurrenceSummary;
+}): string {
+  const marker = task.recurrence ? ` [recurring: ${formatRecurrence(task.recurrence)}]` : "";
+  return `${task.refId.padEnd(10)} ${task.status.padEnd(12)} ${task.priority.padEnd(8)} ${task.name} (${task._id})${marker}`;
+}
+
+/** An ISO time, "paused", or "stopped" while the task is closed or archived. */
+export function formatNextSlot(recurrence: { paused: boolean; nextFireAt: number | null }): string {
+  if (recurrence.paused) return "paused";
+  return recurrence.nextFireAt === null ? "stopped" : new Date(recurrence.nextFireAt).toISOString();
+}
+
+const RECURRENCE_UNIT_FLAGS: Record<RecurrenceRule["unit"], string> = { hour: "h", day: "d", week: "w", month: "mo", year: "y" };
+
+/** A rule in `recurrence set` flag terms, e.g. "every 1w on mon,thu at 09:00 Europe/Berlin, paused". */
+export function formatRecurrence({ rule, timezone, paused }: { rule: RecurrenceRule; timezone: string; paused: boolean }): string {
+  const parts = [`every ${rule.every}${RECURRENCE_UNIT_FLAGS[rule.unit]}`];
+  if (rule.unit === "week") parts.push(`on ${[...rule.weekdays].sort().map((day) => WEEKDAY_FLAGS[day]).join(",")}`);
+  if (rule.unit === "month") parts.push(`on day ${rule.dayOfMonth}`);
+  if (rule.unit === "year") parts.push(`on month ${rule.month + 1} day ${rule.dayOfMonth}`);
+  if (rule.unit !== "hour") parts.push(`at ${rule.time}`);
+  parts.push(timezone);
+  return `${parts.join(" ")}${paused ? ", paused" : ""}`;
 }
 
 export function formatExternalLinkLine(link: TaskExternalLinkSummary): string {

@@ -16,7 +16,10 @@ import {
   formatArtifactSummaryLine,
   formatCommentSummaryLine,
   formatExternalLinkLine,
+  formatNextSlot,
+  formatRecurrence,
 } from "./formatters.js";
+import { api } from "../../convex/_generated/api.js";
 
 interface GetTaskOptions extends OutputOptions {
   comments?: string;
@@ -42,8 +45,12 @@ export const getTaskCommand = addGlobalOptions(
     if (!task) {
       throw new Error("Task not found or not accessible.");
     }
+    // The task carries the rule; the next slot lives on the Recurrence.
+    const recurrence = task.recurrence
+      ? ((await client.query(api.tasks.recurrences.core.get, { taskId: task._id })) ?? undefined)
+      : undefined;
 
-    printOutput(outputMode, task, (value) => {
+    printOutput(outputMode, { ...task, recurrence }, (value) => {
       console.log(chalk.bold(`\n${value.refId} ${value.name}`));
       console.log(`  ID: ${value._id}`);
       console.log(`  Status: ${value.status}`);
@@ -53,6 +60,10 @@ export const getTaskCommand = addGlobalOptions(
         console.log(`  Delegated to: ${value.delegatedToAgent.name}`);
       }
       console.log(`  Due date: ${value.dueDate ? new Date(value.dueDate).toISOString() : "None"}`);
+      if (value.recurrence) {
+        console.log(`  Repeat: ${formatRecurrence(value.recurrence)}`);
+        console.log(`  Next: ${formatNextSlot(value.recurrence)}`);
+      }
 
       if (value.tags.length > 0) {
         console.log(`  Tags: ${value.tags.join(", ")}`);

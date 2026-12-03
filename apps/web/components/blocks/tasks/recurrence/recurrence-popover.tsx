@@ -1,0 +1,174 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { format } from "date-fns";
+import type { Id } from "@/convex/_generated/dataModel";
+import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  DEFAULT_RECURRENCE_RULE,
+  applyRuleChange,
+  describeRule,
+  firstSlotAfter,
+  nextSlots,
+  ruleError,
+  rulesEqual,
+  type RecurrenceRule,
+  type RecurrenceUnit,
+} from "@/lib/tasks/recurrence/rule";
+import { NextValue } from "./recurrence-next";
+import { FormRow, RecurrenceRuleForm } from "./recurrence-rule-form";
+import { useRecurrenceMutations } from "./use-recurrence-mutations";
+
+type RecurrencePopoverProps = {
+  taskId: Id<"tasks">;
+  refId: string;
+  /** The stored Recurrence, null for a plain task, undefined while it loads. */
+  recurrence: RecurrenceReturn | null | undefined;
+  /** The task copy's unit, so the loading rows match the editor's. */
+  unit?: RecurrenceUnit;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+};
+
+/** The repeat popup. It opens from the sidebar's Repeat row and the table chip, and holds the draft until Save. */
+export function RecurrencePopover({ open, onOpenChange, children, unit = "week", ...props }: RecurrencePopoverProps) {
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild onClick={(event) => event.stopPropagation()}>
+        {children}
+      </PopoverTrigger>
+      {/* Clicks bubble through the portal to the table row, so stop them here. */}
+      <PopoverContent
+        align="start"
+        className="max-h-(--radix-popover-content-available-height) w-[30rem] gap-3 overflow-y-auto p-3"
+        onClick={(event) => event.stopPropagation()}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+      >
+        {props.recurrence === undefined ? (
+          <RecurrenceEditorSkeleton unit={unit} />
+        ) : (
+          <RecurrenceEditor {...props} recurrence={props.recurrence} onDone={() => onOpenChange(false)} />
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** The editor's own rows for the rule's unit, at their heights: Next, the rule rows, the preview, and the footer. */
+function RecurrenceEditorSkeleton({ unit }: { unit: RecurrenceUnit }) {
+  return (
+    <div className="flex flex-col gap-3" aria-busy="true">
+      <div className="-mx-3 border-b border-border px-3 pb-3">
+        <FormRow label="Next">
+          <Skeleton className="h-5 w-32" />
+        </FormRow>
+      </div>
+      <FormRow label="Repeat every">
+        <Skeleton className="h-7 w-14" />
+        <Skeleton className="h-8 w-28" />
+      </FormRow>
+      {unit === "week" || unit === "month" || unit === "year" ? (
+        <FormRow label={unit === "month" ? "On day" : "On"}>
+          <Skeleton className={unit === "week" ? "h-8 w-full" : "h-8 w-32"} />
+        </FormRow>
+      ) : null}
+      <FormRow label={unit === "hour" ? "Timezone" : "At"}>
+        {unit === "hour" ? null : <Skeleton className="h-7 w-20" />}
+        <Skeleton className="h-8 flex-1" />
+      </FormRow>
+      <div className="space-y-1">
+        <Skeleton className="h-4 w-44" />
+        <Skeleton className="h-4 w-72" />
+      </div>
+      <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
+        <Skeleton className="h-8 w-16" />
+        <Skeleton className="h-8 w-28" />
+        <Skeleton className="ml-auto h-8 w-14" />
+      </div>
+    </div>
+  );
+}
+
+function browserTimezone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+function RecurrenceEditor({
+  taskId,
+  refId,
+  recurrence,
+  onDone,
+}: Omit<RecurrencePopoverProps, "open" | "onOpenChange" | "children" | "recurrence"> & {
+  recurrence: RecurrenceReturn | null;
+  onDone: () => void;
+}) {
+  const [rule, setRule] = useState<RecurrenceRule>(recurrence?.rule ?? DEFAULT_RECURRENCE_RULE);
+  const [timezone, setTimezone] = useState(recurrence?.timezone ?? browserTimezone);
+  const [saving, setSaving] = useState(false);
+  // The popup is short-lived, so the preview counts from when it opened.
+  const [now] = useState(Date.now);
+  const { save, setPaused, remove } = useRecurrenceMutations(taskId);
+
+  const changeRule = (fields: Partial<RecurrenceRule>) => setRule((current) => applyRuleChange(current, fields));
+  const unchanged = recurrence !== null && rulesEqual(recurrence.rule, rule) && recurrence.timezone === timezone;
+  // A stored rule the CLI accepted may not be valid for its new unit yet; slots would throw.
+  const invalid = ruleError(rule);
+  // The server keeps the first slot unless the rule or timezone changes, so the preview does too.
+  const upcoming = invalid
+    ? []
+    : nextSlots(rule, timezone, unchanged ? recurrence.firstSlotAt : firstSlotAfter(rule, timezone, now), now, 3);
+
+  const act = async (write: () => Promise<boolean>) => {
+    setSaving(true);
+    const ok = await write();
+    setSaving(false);
+    if (ok) onDone();
+  };
+
+  return (
+    <>
+      {recurrence ? (
+        <div className="-mx-3 border-b border-border px-3 pb-3">
+          <FormRow label="Next">
+            <NextValue recurrence={recurrence} />
+          </FormRow>
+        </div>
+      ) : (
+        <p className="text-sm font-medium">Repeat {refId}</p>
+      )}
+      <div className="flex flex-col gap-3">
+        <RecurrenceRuleForm rule={rule} timezone={timezone} onRuleChange={changeRule} onTimezoneChange={setTimezone} />
+        {invalid ? (
+          <p className="text-xs text-destructive">{invalid}</p>
+        ) : (
+          <div className="space-y-0.5 text-xs">
+            <p>{describeRule(rule)}</p>
+            <p className="text-muted-foreground">
+              Next: {upcoming.map((slot) => format(slot, rule.unit === "year" ? "MMM d, yyyy" : "EEE, MMM d, HH:mm")).join(" · ")}
+            </p>
+          </div>
+        )}
+      </div>
+      <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
+        {recurrence ? (
+          <>
+            {/* Pausing sends only `paused`, so it waits until the draft is saved. */}
+            <Button variant="ghost" size="sm" disabled={saving || !unchanged} onClick={() => act(() => setPaused(!recurrence.paused))}>
+              {recurrence.paused ? "Resume" : "Pause"}
+            </Button>
+            <Button variant="ghost" size="sm" disabled={saving} onClick={() => act(remove)}>
+              Remove repeat
+            </Button>
+          </>
+        ) : null}
+        <Button size="sm" className="ml-auto" disabled={saving || unchanged || invalid !== null} onClick={() => act(() => save({ rule, timezone }))}>
+          {recurrence ? "Save" : "Make recurring"}
+        </Button>
+      </div>
+    </>
+  );
+}

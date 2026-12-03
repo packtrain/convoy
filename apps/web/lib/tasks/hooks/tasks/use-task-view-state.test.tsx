@@ -70,6 +70,21 @@ describe("useMappedTasks", () => {
     expect(result.current[1].delegatedToAgent).toBeNull();
   });
 
+  // Regression (OS-2631): same field-by-field mapper dropped recurrence, so the
+  // repeat chip and the sidebar's Repeat row never showed.
+  test("preserves recurrence from the server row", () => {
+    const recurrence = {
+      rule: { every: 1, unit: "week" as const, weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" },
+      timezone: "UTC",
+      paused: false,
+    };
+
+    const { result } = renderHook(() => useMappedTasks([{ ...baseRecord, recurrence }, baseRecord]));
+
+    expect(result.current[0].recurrence).toEqual(recurrence);
+    expect(result.current[1].recurrence).toBeUndefined();
+  });
+
   // Regression (OS-1004): same field-by-field mapper dropped labelId, so
   // labeled tasks bucketed into the Board's "No label" column.
   test("preserves labelId from the server row and defaults it to null", () => {

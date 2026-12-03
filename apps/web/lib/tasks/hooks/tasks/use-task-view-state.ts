@@ -33,6 +33,7 @@ interface TaskRecord {
   isArchived: boolean;
   archivedAt?: number | null;
   archivedBy?: string | null;
+  recurrence?: Task["recurrence"];
 }
 
 interface UseTaskTreeStateOptions {
@@ -76,6 +77,7 @@ export function useMappedTasks<TTaskRecord extends TaskRecord>(
       isArchived: task.isArchived,
       archivedAt: task.archivedAt ?? undefined,
       archivedBy: task.archivedBy ? String(task.archivedBy) : undefined,
+      recurrence: task.recurrence,
     }));
   }, [sourceTasks]);
 }

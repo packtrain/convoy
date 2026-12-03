@@ -11,6 +11,7 @@ import {
   TASK_FIELD_DRAG_SELECTOR,
   isTaskFieldDragTarget,
 } from "@/lib/tasks/hooks/use-task-field-menu";
+import { rulesEqual } from "@/lib/tasks/recurrence/rule";
 import { COLUMN_STYLES, type ColumnStyle } from "./columns";
 import {
   TaskContextMenu,
@@ -134,6 +135,12 @@ export function areTasksEqual(a: Task, b: Task): boolean {
 
   if (!areTaskPullRequestLinksEqual(a.externalLinks, b.externalLinks)) {
     return false;
+  }
+
+  // The repeat chip.
+  if (a.recurrence !== b.recurrence) {
+    const [ra, rb] = [a.recurrence, b.recurrence];
+    if (!ra || !rb || !rulesEqual(ra.rule, rb.rule) || ra.timezone !== rb.timezone || ra.paused !== rb.paused) return false;
   }
 
   // Compare agent thread work (drives the agent-work column badges)

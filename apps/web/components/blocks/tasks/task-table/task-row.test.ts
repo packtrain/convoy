@@ -137,6 +137,19 @@ describe("shouldReuseRowContent", () => {
     expect(shouldReuseRowContent(prevProps, nextProps)).toBe(false);
   });
 
+  test("does not reuse the memoized row when the Recurrence is set, paused, or edited (OS-2631)", () => {
+    const rule = { every: 1, unit: "week" as const, weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" };
+    const recurring = createTask({ recurrence: { rule, timezone: "UTC", paused: false } });
+    const withRecurrence = (recurrence: Task["recurrence"]) => withTask(createProps("To Do|Done"), createTask({ recurrence }));
+
+    expect(shouldReuseRowContent(createProps("To Do|Done"), withTask(createProps("To Do|Done"), recurring))).toBe(false);
+    expect(shouldReuseRowContent(withTask(createProps("To Do|Done"), recurring), withRecurrence({ rule, timezone: "UTC", paused: true }))).toBe(false);
+    expect(
+      shouldReuseRowContent(withTask(createProps("To Do|Done"), recurring), withRecurrence({ rule: { ...rule, time: "10:00" }, timezone: "UTC", paused: false }))
+    ).toBe(false);
+    expect(shouldReuseRowContent(withTask(createProps("To Do|Done"), recurring), withRecurrence({ rule: { ...rule }, timezone: "UTC", paused: false }))).toBe(true);
+  });
+
   test("does not reuse the memoized row when the delegated Project agent changes", () => {
     const prevProps = withTask(
       createProps("To Do|Done"),

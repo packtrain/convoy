@@ -97,6 +97,21 @@ describe("searchByProject", () => {
       throw new Error("Expected created task to exist in search results");
     }
     expect(createdTask.createdByName).toBe(user.name);
+    expect(createdTask.recurrence).toBeUndefined();
+
+    // A Recurring task carries its rule, so `convoy tasks search` can mark it.
+    await asUser.mutation(api.tasks.recurrences.core.set, {
+      taskId,
+      rule: { every: 1, unit: "day", weekdays: [], dayOfMonth: 1, month: 0, time: "09:00" },
+      timezone: "UTC",
+    });
+    const recurring = await asUser.query(api.tasks.core.search.byProject, {
+      projectId: project._id,
+      query: "webhook",
+      archiveMode: "active",
+      paginationOpts: { numItems: 8, cursor: null },
+    });
+    expect(recurring.page.find((task) => task._id === taskId)?.recurrence?.timezone).toBe("UTC");
 
     const byRef = await asUser.query(api.tasks.core.search.byProject, {
       projectId: project._id,

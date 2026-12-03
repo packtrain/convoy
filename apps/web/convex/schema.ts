@@ -60,6 +60,7 @@ import {
 } from "./lib/contracts/validators";
 import { attributionValidator } from "./lib/contracts/attribution";
 import { taskExternalLinkValidator } from "./lib/contracts/taskExternalLinks";
+import { recurrenceRuleValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
 import { agentThreadWorkEntryValidator } from "./lib/contracts/agentThreadWork";
 import { codexUsageCursorValidator, costModelUsageValidator } from "./lib/contracts/costUsage";
 import { projectAgentAutomationValidator } from "./lib/contracts/projectAgentAutomation";
@@ -651,6 +652,8 @@ export default defineSchema({
     archivedBy: v.optional(v.id("users")),
     // When the task entered its current closed status (docs/specs/task-closed-at.md).
     closedAt: v.optional(v.number()),
+    // Copy of its taskRecurrences row on a Recurring task (docs/specs/recurring-tasks.md).
+    recurrence: v.optional(taskRecurrenceSummaryValidator),
   })
     .index("by_project_and_isDeleted_and_isArchived_and_createdAt", ["projectId", "isDeleted", "isArchived", "createdAt"])
     .index("by_project_and_isDeleted_and_isArchived_and_archivedAt", ["projectId", "isDeleted", "isArchived", "archivedAt"])
@@ -669,6 +672,29 @@ export default defineSchema({
       searchField: "searchText",
       filterFields: ["projectId", "isDeleted", "isArchived", "status", "assigneeId", "delegatedToAgentId", "listKey"],
     }),
+
+  // One row per Recurring task (docs/specs/recurring-tasks.md).
+  taskRecurrences: defineTable({
+    projectId: v.id("projects"),
+    taskId: v.id("tasks"),
+    rule: recurrenceRuleValidator,
+    timezone: v.string(), // IANA zone
+    paused: v.boolean(),
+    // The user it creates Occurrences and starts threads as.
+    actingUserId: v.id("users"),
+    // The interval counts from here; reset when the rule or timezone changes.
+    firstSlotAt: v.number(),
+    // Set only while the task is open and the Recurrence is not paused.
+    nextFireAt: v.optional(v.number()),
+    skippedSinceSpawn: v.number(),
+    // Open Occurrences plus the 10 newest closed ones.
+    occurrenceIds: v.array(v.id("tasks")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_taskId", ["taskId"])
+    .index("by_nextFireAt", ["nextFireAt"])
+    .index("by_projectId", ["projectId"]),
 
   // Per-project task ref counter (OS-934). Isolated from the `projects` document so
   // creating a task patches this narrowly-subscribed row instead of the project doc, which
