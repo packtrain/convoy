@@ -1,10 +1,17 @@
-import { format, isToday, isTomorrow } from "date-fns";
+import { format, isThisYear, isToday, isTomorrow } from "date-fns";
 import { Pause } from "lucide-react";
 import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
+import { isClosedStatus } from "@/lib/tasks/status-policy";
+import type { Task } from "@/lib/tasks/types";
 
-/** "Today, 09:00", "Tomorrow, 09:00", else "Mon, Dec 7, 09:00", in the viewer's local time. */
+/** Run now works only on an open, unarchived Recurring task. */
+export function isRunnable(task: Pick<Task, "status" | "isArchived">): boolean {
+  return !task.isArchived && !isClosedStatus(task.status);
+}
+
+/** "Today, 09:00", "Tomorrow, 09:00", else "Mon, Dec 7, 09:00" with the year when it is not this one, in local time. */
 export function formatSlot(slot: number): string {
-  const day = isToday(slot) ? "Today" : isTomorrow(slot) ? "Tomorrow" : format(slot, "EEE, MMM d");
+  const day = isToday(slot) ? "Today" : isTomorrow(slot) ? "Tomorrow" : format(slot, isThisYear(slot) ? "EEE, MMM d" : "EEE, MMM d, yyyy");
   return `${day}, ${format(slot, "HH:mm")}`;
 }
 

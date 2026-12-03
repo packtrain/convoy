@@ -17,7 +17,7 @@ When present, metadata rows render in this order:
 6. `Assignee`
 7. `Threads`
 8. `Due date`
-9. `Repeat` (top-level tasks only)
+9. `Repeat` (top-level tasks only), or `Last occurrence` on an Occurrence
 10. `Next` (only on a Recurring task)
 11. `Tags`
 12. `Links` (only when the task has external links)
@@ -90,6 +90,10 @@ module (`components/blocks/tasks/recurrence/`) renders both rows.
   archived.
 - The sidebar subscribes to `tasks.recurrences.core.get` only while the task
   is recurring.
+- When the Acting user is no longer in the project, a warning line under
+  `Next` names them.
+- On an Occurrence, `Last occurrence` replaces `Repeat`: the Occurrence before
+  it (status, ref, slot), found among the loaded tasks, or "None".
 
 ## Tags Row
 

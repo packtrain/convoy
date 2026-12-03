@@ -141,6 +141,7 @@ export function areTasksEqual(a: Task, b: Task): boolean {
   if (a.recurrence !== b.recurrence) {
     const [ra, rb] = [a.recurrence, b.recurrence];
     if (!ra || !rb || !rulesEqual(ra.rule, rb.rule) || ra.timezone !== rb.timezone || ra.paused !== rb.paused) return false;
+    if (Boolean(ra.needsAttention) !== Boolean(rb.needsAttention)) return false;
   }
 
   // Compare agent thread work (drives the agent-work column badges)

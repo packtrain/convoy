@@ -61,3 +61,15 @@ export async function syncNextFireAt(db: GenericDatabaseWriter<DataModel>, befor
 export async function listRecurrencesByProject(ctx: ReadCtx, projectId: Id<"projects">): Promise<Doc<"taskRecurrences">[]> {
   return ctx.db.query("taskRecurrences").withIndex("by_projectId", (q) => q.eq("projectId", projectId)).collect();
 }
+
+/** A duplicate of a tracked Occurrence becomes the latest one (docs/specs/recurring-tasks.md#duplicating). */
+export async function trackDuplicatedOccurrence(
+  ctx: WriteCtx,
+  sourceId: Id<"tasks">,
+  recurringTaskId: Id<"tasks">,
+  copyId: Id<"tasks">
+): Promise<void> {
+  const recurrence = await getRecurrenceByTaskId(ctx, recurringTaskId);
+  if (!recurrence?.occurrenceIds.includes(sourceId)) return;
+  await patchRecurrence(ctx, recurrence._id, { occurrenceIds: [...recurrence.occurrenceIds, copyId] });
+}

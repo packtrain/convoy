@@ -60,7 +60,7 @@ import {
 } from "./lib/contracts/validators";
 import { attributionValidator } from "./lib/contracts/attribution";
 import { taskExternalLinkValidator } from "./lib/contracts/taskExternalLinks";
-import { recurrenceRuleValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
+import { occurrenceOfValidator, recurrenceRuleValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
 import { agentThreadWorkEntryValidator } from "./lib/contracts/agentThreadWork";
 import { codexUsageCursorValidator, costModelUsageValidator } from "./lib/contracts/costUsage";
 import { projectAgentAutomationValidator } from "./lib/contracts/projectAgentAutomation";
@@ -654,6 +654,8 @@ export default defineSchema({
     closedAt: v.optional(v.number()),
     // Copy of its taskRecurrences row on a Recurring task (docs/specs/recurring-tasks.md).
     recurrence: v.optional(taskRecurrenceSummaryValidator),
+    // On an Occurrence: its Recurring task and slot (docs/specs/recurring-tasks.md#what-an-occurrence-carries).
+    occurrenceOf: v.optional(occurrenceOfValidator),
   })
     .index("by_project_and_isDeleted_and_isArchived_and_createdAt", ["projectId", "isDeleted", "isArchived", "createdAt"])
     .index("by_project_and_isDeleted_and_isArchived_and_archivedAt", ["projectId", "isDeleted", "isArchived", "archivedAt"])
@@ -687,7 +689,7 @@ export default defineSchema({
     // Set only while the task is open and the Recurrence is not paused.
     nextFireAt: v.optional(v.number()),
     skippedSinceSpawn: v.number(),
-    // Open Occurrences plus the 10 newest closed ones.
+    // Open Occurrences plus the 10 newest closed ones, oldest first; the last is the latest.
     occurrenceIds: v.array(v.id("tasks")),
     createdAt: v.number(),
     updatedAt: v.number(),

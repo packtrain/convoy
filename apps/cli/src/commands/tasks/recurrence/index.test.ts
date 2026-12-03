@@ -16,9 +16,18 @@ import { resetCommandOptions } from "../../test-helpers.js";
 import { setRecurrenceCommand } from "./set.js";
 import { pauseRecurrenceCommand, resumeRecurrenceCommand } from "./pause.js";
 import { removeRecurrenceCommand } from "./remove.js";
+import { runRecurrenceCommand } from "./run.js";
+import { occurrencesCommand } from "../occurrences.js";
 
 const rule = { every: 2, unit: "month", weekdays: [1], dayOfMonth: 15, month: 0, time: "10:00" };
-const stored = { _id: "rec_1", taskId: "task_1", rule, timezone: "Asia/Tokyo", paused: false, firstSlotAt: 1, nextFireAt: 2, updatedAt: 1 };
+const stored = {
+  _id: "rec_1", taskId: "task_1", rule, timezone: "Asia/Tokyo", paused: false, firstSlotAt: 1, nextFireAt: 2, updatedAt: 1,
+  actingUser: { name: "Alice", isMember: true },
+  occurrences: [
+    { _id: "task_3", clientId: "c3", refId: "OS-3", name: "Weekly review", status: "To Do", slotAt: Date.parse("2026-12-03T12:00:00Z") },
+    { _id: "task_2", clientId: "c2", refId: "OS-2", name: "Weekly review", status: "Done", slotAt: Date.parse("2026-11-30T09:00:00Z") },
+  ],
+};
 
 describe("tasks recurrence commands", () => {
   const query = vi.fn();
@@ -81,5 +90,34 @@ describe("tasks recurrence commands", () => {
       [api.tasks.recurrences.core.set, { taskId: "task_1", paused: false }],
       [api.tasks.recurrences.core.remove, { taskId: "task_1" }],
     ]);
+  });
+
+  it("run passes the thread context and prints the new Occurrence", async () => {
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+    mutation.mockResolvedValue({ ok: true, occurrenceId: "task_4", refId: "OS-4" });
+
+    await run(runRecurrenceCommand);
+
+    expect(mutation).toHaveBeenCalledWith(api.tasks.recurrences.core.runNow, { taskId: "task_1", attributionToken: "signed.context" });
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Created OS-4 (task_4)");
+    vi.unstubAllEnvs();
+  });
+
+  it("run fails with the server's reason when the Acting user is gone", async () => {
+    mutation.mockResolvedValue({ ok: false, message: "Alice is no longer in this project" });
+    await expect(run(runRecurrenceCommand)).rejects.toThrow("Alice is no longer in this project");
+  });
+
+  it("occurrences lists the kept Occurrences newest first, up to --limit, and rejects a plain task", async () => {
+    query.mockResolvedValue(stored);
+
+    await run(occurrencesCommand, { limit: "1" });
+
+    const output = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(output).toContain("OS-3       To Do        2026-12-03T12:00:00.000Z  Weekly review (task_3)");
+    expect(output).not.toContain("OS-2");
+    query.mockResolvedValue(null);
+    await expect(run(occurrencesCommand)).rejects.toThrow("This task does not repeat");
+    await expect(run(occurrencesCommand, { limit: "0" })).rejects.toThrow('Invalid limit "0"');
   });
 });

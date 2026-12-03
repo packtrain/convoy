@@ -298,6 +298,8 @@ function TaskListValue({
 interface TaskDetailMetadataProps {
   task: Task;
   parentTask?: Task;
+  /** The loaded tasks; an Occurrence finds the one before it here. */
+  allTasks?: readonly Task[];
   projectId?: Id<"projects">;
   organizationSlug?: string;
   projectAlias?: string;
@@ -317,6 +319,7 @@ interface TaskDetailMetadataProps {
 export function TaskDetailMetadata({
   task,
   parentTask,
+  allTasks,
   projectId,
   organizationSlug,
   projectAlias,
@@ -535,7 +538,7 @@ export function TaskDetailMetadata({
           readOnlyReason={rowTitle}
         />
 
-        <RecurrenceFields task={task} readOnlyReason={readOnlyReason} />
+        <RecurrenceFields task={task} readOnlyReason={readOnlyReason} listTasks={allTasks} onOpenTask={onOpenSubtask} />
 
         <div className="flex items-start gap-4" title={rowTitle}>
           <span className="w-24 text-sm text-muted-foreground">Tags</span>

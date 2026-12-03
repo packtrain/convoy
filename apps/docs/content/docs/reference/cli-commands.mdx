@@ -460,7 +460,19 @@ repeats, flags you leave out keep their value.
 
 `convoy tasks recurrence pause <task>` and `resume <task>` stop and restart the
 schedule; resuming continues at the next future time.
-`convoy tasks recurrence remove <task>` makes it a plain task again.
+`convoy tasks recurrence run <task>` creates a copy of the task right away, as
+its first subtask, due now. It runs even while the task is paused or the last
+copy is still open, and fails when the member the repeat acts as has left the
+project. `convoy tasks recurrence remove <task>` makes it a plain task again.
+
+### `convoy tasks occurrences <task>`
+
+List the copies a repeating task has created, newest first: ref, status, time
+and name. Older closed copies beyond the 10 newest are archived and not listed.
+
+| Flag | Purpose |
+|---|---|
+| `--limit <n>` | Show at most `n` copies |
 
 ### `convoy tasks comments add <taskId>`
 

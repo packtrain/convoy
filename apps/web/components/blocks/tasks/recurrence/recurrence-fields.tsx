@@ -8,9 +8,13 @@ import { Button } from "@/components/ui/button";
 import { describeRule } from "@/lib/tasks/recurrence/rule";
 import type { Task } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
-import { NextValue } from "./recurrence-next";
+import { StatusIcon } from "@/components/blocks/tasks/task-table/badges";
+import { formatSlot, isRunnable, NextValue } from "./recurrence-next";
 import { RecurrencePopover } from "./recurrence-popover";
+import { ActingUserWarning } from "./recurrence-warning";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
+
+type OccurrenceTask = Pick<Task, "_id" | "clientId" | "refId" | "status" | "createdAt" | "occurrenceOf">;
 
 const linkRowClass =
   "-ml-1 flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-sm transition-opacity hover:opacity-80";
@@ -24,19 +28,76 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-/** The sidebar's Repeat and Next rows. Top-level tasks only; read-only viewers see the values without the popup. */
+/** Oldest first: by slot, then by creation for a duplicate that shares its slot. */
+function compareOccurrences(a: OccurrenceTask, b: OccurrenceTask): number {
+  return (a.occurrenceOf?.slotAt ?? 0) - (b.occurrenceOf?.slotAt ?? 0) || a.createdAt - b.createdAt;
+}
+
+/** The Occurrence before this one among the loaded tasks; archived ones are not loaded. */
+function findPreviousOccurrence(task: OccurrenceTask, listTasks: readonly OccurrenceTask[]): OccurrenceTask | null {
+  let previous: OccurrenceTask | null = null;
+  for (const candidate of listTasks) {
+    if (candidate._id === task._id || candidate.occurrenceOf?.taskId !== task.occurrenceOf?.taskId) continue;
+    if (compareOccurrences(candidate, task) >= 0) continue;
+    if (!previous || compareOccurrences(candidate, previous) > 0) previous = candidate;
+  }
+  return previous;
+}
+
+function LastOccurrenceRow({
+  task,
+  listTasks,
+  onOpenTask,
+}: {
+  task: OccurrenceTask;
+  listTasks: readonly OccurrenceTask[];
+  onOpenTask?: (clientId: string) => void;
+}) {
+  const previous = findPreviousOccurrence(task, listTasks);
+  const value = previous ? (
+    <>
+      <StatusIcon status={previous.status} className="size-3.5 shrink-0" />
+      <span className="shrink-0 text-muted-foreground">{previous.refId}</span>
+      <span className="truncate">{formatSlot(previous.occurrenceOf?.slotAt ?? previous.createdAt)}</span>
+    </>
+  ) : null;
+  return (
+    <Field label="Last occurrence">
+      {!previous ? (
+        <span className="text-sm text-muted-foreground">None</span>
+      ) : onOpenTask ? (
+        <button type="button" className={linkRowClass} onClick={() => onOpenTask(previous.clientId)}>
+          {value}
+        </button>
+      ) : (
+        <span className="flex min-w-0 items-center gap-1.5 text-sm">{value}</span>
+      )}
+    </Field>
+  );
+}
+
+/**
+ * The sidebar's Repeat and Next rows on a top-level task, and the "Last occurrence" row on an Occurrence.
+ * Read-only viewers see the values without the popup.
+ */
 export function RecurrenceFields({
   task,
   readOnlyReason = null,
+  listTasks,
+  onOpenTask,
 }: {
-  task: Pick<Task, "_id" | "refId" | "parentId" | "recurrence">;
+  task: Pick<Task, "_id" | "clientId" | "refId" | "parentId" | "recurrence" | "status" | "createdAt" | "occurrenceOf" | "isArchived">;
   readOnlyReason?: string | null;
+  /** The loaded tasks, to find the Occurrence before this one. Without them the row is left out. */
+  listTasks?: readonly OccurrenceTask[];
+  onOpenTask?: (clientId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const summary = task.recurrence;
   // Live while the sidebar is open: Next changes with every save, pause and slot.
   const recurrence = useQuery(api.tasks.recurrences.core.get, summary ? { taskId: task._id } : "skip");
   const { setPaused } = useRecurrenceMutations(task._id);
+  if (task.occurrenceOf) return listTasks ? <LastOccurrenceRow task={task} listTasks={listTasks} onOpenTask={onOpenTask} /> : null;
   if (task.parentId !== null) return null;
 
   const value = summary ? (
@@ -65,6 +126,7 @@ export function RecurrenceFields({
               refId={task.refId}
               recurrence={summary ? recurrence : null}
               unit={summary?.rule.unit}
+              canRun={isRunnable(task)}
               open={open}
               onOpenChange={setOpen}
             >
@@ -89,6 +151,8 @@ export function RecurrenceFields({
           ) : null}
         </Field>
       ) : null}
+      {/* Aligned with the values: label w-24 plus gap-4. */}
+      {recurrence && !recurrence.actingUser.isMember ? <ActingUserWarning name={recurrence.actingUser.name} className="pl-28" /> : null}
     </>
   );
 }

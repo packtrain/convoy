@@ -14,6 +14,9 @@ import type { TaskOperations } from "./task-detail-sidebar";
 import { ThreadComposerTaskDropZone } from "@/components/blocks/thread/thread-composer-task-drop-zone";
 import { readTaskDragPayload } from "@/lib/tasks/task-drag";
 
+const { useQueryMock } = vi.hoisted(() => ({ useQueryMock: vi.fn() }));
+vi.mock("convex/react", () => ({ useQuery: (...args: unknown[]) => useQueryMock(...args) }));
+
 let panelWidth = 900;
 let resizePanel: () => void;
 
@@ -290,6 +293,48 @@ describe("TaskDetailSubtasks", () => {
       "priority,tags"
     );
     expect(screen.getByText("Backlog child")).toBeTruthy();
+  });
+
+  // Closest is the backlog test above; it asserts the listed children, not which ones count.
+  test("hides exactly the Occurrences the Occurrences section lists (docs/specs/recurring-tasks.md#ui)", () => {
+    const rule = { every: 1, unit: "week" as const, weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" };
+    const parent = createTask({ _id: "recurring" as Task["_id"], name: "Weekly review", recurrence: { rule, timezone: "UTC", paused: false } });
+    const own = createTask({ _id: "own" as Task["_id"], clientId: "own", name: "Agenda", parentId: parent._id });
+    const occurrenceOf = { taskId: parent._id, slotAt: 1 };
+    const tracked = createTask({ _id: "tracked" as Task["_id"], clientId: "tracked", name: "Tracked copy", parentId: parent._id, occurrenceOf });
+    const copied = createTask({ _id: "copied" as Task["_id"], clientId: "copied", name: "Copied agenda", parentId: tracked._id });
+    const untracked = createTask({ _id: "untracked" as Task["_id"], clientId: "untracked", name: "Older copy", parentId: parent._id, occurrenceOf });
+    const tasks = [parent, own, tracked, copied, untracked];
+    const renderSubtasks = (task: Task) =>
+      render(
+        <TaskDetailSubtasks
+          task={task}
+          allTasks={tasks.map((candidate) => (candidate._id === task._id ? task : candidate))}
+          taskOperations={createTaskOperations()}
+          inputRefs={createRef<Map<string, HTMLInputElement> | null>()}
+          focusInput={vi.fn()}
+        />
+      );
+
+    // While the Recurrence loads, the link decides.
+    useQueryMock.mockReturnValue(undefined);
+    const { unmount } = renderSubtasks(parent);
+    expect(screen.queryByText("Tracked copy")).toBeNull();
+    expect(screen.queryByText("Older copy")).toBeNull();
+    unmount();
+
+    useQueryMock.mockReturnValue({ occurrences: [{ _id: "tracked" }] });
+    const loaded = renderSubtasks(parent);
+    expect(screen.getByText("Agenda")).toBeTruthy();
+    expect(screen.queryByText("Tracked copy")).toBeNull();
+    expect(screen.queryByText("Copied agenda")).toBeNull();
+    expect(screen.getByText("Older copy")).toBeTruthy();
+    loaded.unmount();
+
+    // After Remove repeat there is no Occurrences section, so they are subtasks again.
+    renderSubtasks({ ...parent, recurrence: undefined });
+    expect(screen.getByText("Tracked copy")).toBeTruthy();
+    expect(useQueryMock).toHaveBeenLastCalledWith(expect.anything(), "skip");
   });
 
   describe("read-only viewer (docs/specs/read-only-viewer-ux.md)", () => {

@@ -3,6 +3,7 @@ import type { MutationCtx } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
 import { ensure } from "../../lib/shared/ensure";
 import {
+  getFirstChildTaskByRank,
   getLastChildTaskByRank,
   getRootTaskAtRankBoundary,
   getLastActiveTaskInListByRank,
@@ -50,6 +51,12 @@ export async function getAppendRankForParent(
   });
 
   return appendRank(lastRoot?.rank);
+}
+
+/** LexoRank putting a task FIRST among a parent's subtasks; `LexoRank.middle()` when it has none. */
+export async function getFirstRankForParent(ctx: MutationCtx, parentId: Id<"tasks">): Promise<string> {
+  const firstChild = await getFirstChildTaskByRank(ctx, parentId);
+  return firstChild ? LexoRank.parse(firstChild.rank).genPrev().toString() : LexoRank.middle().toString();
 }
 
 /**

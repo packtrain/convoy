@@ -178,9 +178,14 @@ process. A `convoy` command reads it and passes it as `attributionToken`.
 These commands pass it: `tasks create`, `update`, `delete`, `move`,
 `move-to-list`, `links add|delete`, `comments add`, `attach`,
 `attachments move|delete`, `artifacts create|update|replace|move|delete`,
-`artifacts comments add|reply`, and `labels delete`, which changes the label
-on every task that had it and can archive them. `tasks update --checklist`
-and `artifacts comments resolve` write nothing that is attributed.
+`artifacts comments add|reply`, `labels delete`, which changes the label
+on every task that had it and can archive them, and `tasks recurrence run`.
+Run now stores the Occurrence's `createdAttribution` only when the caller is
+the Recurrence's Acting user, who also creates it; the field means that
+member's agent. An Occurrence the schedule creates has none
+([recurring-tasks.md](recurring-tasks.md#run-now)). `tasks update --checklist`,
+`artifacts comments resolve` and `tasks recurrence set|pause|resume|remove`
+write nothing that is attributed.
 Without the variable the command is credited to the member. The CLI sends
 the argument only when the variable is set, which only a backend that mints
 contexts causes, so a new CLI still works against an older backend. Claude

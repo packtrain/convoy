@@ -378,6 +378,8 @@ import type * as tasks_lib_tree from "../tasks/lib/tree.js";
 import type * as tasks_lib_validators from "../tasks/lib/validators.js";
 import type * as tasks_lists from "../tasks/lists.js";
 import type * as tasks_recurrences_core from "../tasks/recurrences/core.js";
+import type * as tasks_recurrences_lib_constants from "../tasks/recurrences/lib/constants.js";
+import type * as tasks_recurrences_lib_lifecycle from "../tasks/recurrences/lib/lifecycle.js";
 import type * as tasks_recurrences_lib_recurrencesRepo from "../tasks/recurrences/lib/recurrencesRepo.js";
 import type * as tasks_recurrences_lib_validators from "../tasks/recurrences/lib/validators.js";
 import type * as tasks_sections from "../tasks/sections.js";
@@ -784,6 +786,8 @@ declare const fullApi: ApiFromModules<{
   "tasks/lib/validators": typeof tasks_lib_validators;
   "tasks/lists": typeof tasks_lists;
   "tasks/recurrences/core": typeof tasks_recurrences_core;
+  "tasks/recurrences/lib/constants": typeof tasks_recurrences_lib_constants;
+  "tasks/recurrences/lib/lifecycle": typeof tasks_recurrences_lib_lifecycle;
   "tasks/recurrences/lib/recurrencesRepo": typeof tasks_recurrences_lib_recurrencesRepo;
   "tasks/recurrences/lib/validators": typeof tasks_recurrences_lib_validators;
   "tasks/sections": typeof tasks_sections;

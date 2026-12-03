@@ -24,7 +24,8 @@ One-shot commands run once, print results, and exit.
 - `convoy tasks update`
 - `convoy tasks move`
 - `convoy tasks move-to-list`
-- `convoy tasks recurrence set|pause|resume|remove`
+- `convoy tasks recurrence set|pause|resume|run|remove`
+- `convoy tasks occurrences`
 - `convoy tasks comments add`
 - `convoy tasks delete`
 - `convoy tasks artifacts ...`
@@ -65,6 +66,7 @@ convoy workflows list --project WEB
 convoy tasks comments add WEB-12 --message "Ready for review" --project WEB
 convoy tasks move-to-list WEB-12 WEB-42 --list SPRINT-1 --project WEB
 convoy tasks recurrence set WEB-12 --every 1w --on mon --at 09:00 --project WEB
+convoy tasks recurrence run WEB-12 --project WEB
 ```
 
 ## Full command surface

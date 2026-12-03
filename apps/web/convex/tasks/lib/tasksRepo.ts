@@ -129,6 +129,14 @@ export async function listChildTasks(ctx: Ctx, parentId: Id<"tasks">): Promise<D
     .collect();
 }
 
+/** First (lowest-ranked) non-deleted child of a parent, or null. */
+export async function getFirstChildTaskByRank(ctx: Ctx, parentId: Id<"tasks">): Promise<Doc<"tasks"> | null> {
+  return ctx.db
+    .query("tasks")
+    .withIndex("by_parent_and_isDeleted_and_rank", (q) => q.eq("parentId", parentId).eq("isDeleted", false))
+    .first();
+}
+
 /** Last (highest-ranked) non-deleted child of a parent, or null. */
 export async function getLastChildTaskByRank(ctx: Ctx, parentId: Id<"tasks">): Promise<Doc<"tasks"> | null> {
   return ctx.db

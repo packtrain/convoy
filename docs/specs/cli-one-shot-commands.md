@@ -51,7 +51,8 @@ Commands covered:
 - `convoy tasks update <taskId> ...`
 - `convoy tasks move <taskId> ...`
 - `convoy tasks move-to-list <taskId|ref...> --list <list>`
-- `convoy tasks recurrence set|pause|resume|remove <taskId|ref> ...`
+- `convoy tasks recurrence set|pause|resume|run|remove <taskId|ref> ...`
+- `convoy tasks occurrences <taskId|ref> [--limit <n>]`
 - `convoy tasks comments add <taskId|ref> ...`
 - `convoy tasks delete <taskId> ...`
 - `convoy threads list [<containerId>]`
@@ -415,10 +416,10 @@ status changes rather than being true last-activity.
 On a Recurring task, `tasks get` also calls `tasks.recurrences.core.get`. Text
 output adds `Repeat: <rule>` in `recurrence set` flag terms and
 `Next: <ISO time>|paused|stopped`; JSON output replaces the task's `recurrence`
-summary with the full Recurrence, including `nextFireAt`. Plain tasks make no
-extra query.
+summary with the full Recurrence, including `nextFireAt`, `actingUser` and the
+kept `occurrences`. Plain tasks make no extra query.
 
-### `tasks recurrence set | pause | resume | remove`
+### `tasks recurrence set | pause | resume | run | remove`
 
 [recurring-tasks.md](recurring-tasks.md#cli) owns the behavior.
 
@@ -435,8 +436,21 @@ extra query.
 - `set`, `pause` and `resume` re-read the Recurrence and print `Repeat:` and
   `Next:` lines. JSON output is `{ taskId, recurrence }`; `remove` prints
   `recurrence: null`.
-- None of them sends an attribution token: they create no task and write no
+- `run` is Run now: it calls `tasks.recurrences.core.runNow` with the
+  attribution token and prints `✓ Created <ref> (<id>)`. JSON output is
+  `{ taskId, occurrenceId, refId }`. When the Acting user is gone the mutation
+  returns `{ ok: false, message }` and the command fails with that message,
+  "Alice is no longer in this project".
+- The others send no attribution token: they create no task and write no
   activity entry.
+
+### `tasks occurrences`
+
+`occurrences <task> [--limit <n>]` reads `tasks.recurrences.core.get` once and
+prints the kept Occurrences, newest first: ref, status, slot time in ISO, name
+and id. JSON output is `{ taskId, occurrences }`, each with `_id`, `clientId`,
+`refId`, `name`, `status` and `slotAt`. Archived Occurrences are not listed. On a plain task it fails with "This task
+does not repeat". `--limit` takes a whole number from 1.
 
 ### `tasks links upsert`
 
