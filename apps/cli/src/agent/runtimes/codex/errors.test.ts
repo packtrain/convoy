@@ -11,6 +11,23 @@ describe("Codex failure diagnostics", () => {
     expect(formatCodexFailure(message)).toBe(message);
   });
 
+  it("points AWS auth failures at the token, or at the instance role when there is none (OS-2733)", () => {
+    const keyed = { provider: "mantle" as const, token: "t", region: "us-east-1" };
+    const role = { provider: "mantle" as const, region: "us-east-1" };
+    expect(formatCodexFailure("status 401", undefined, keyed)).toContain("replace the token");
+    expect(formatCodexFailure("status 403", undefined, keyed)).toContain("The token, IAM permissions");
+    for (const message of ["status 401 Unauthorized", "status 403 AccessDenied"]) {
+      const hint = formatCodexFailure(message, undefined, role);
+      expect(hint).toContain("instance role");
+      expect(hint).toContain("us-east-1");
+      expect(hint).not.toMatch(/token|codex login/i);
+    }
+    // Codex 0.156.1 and 0.169.0 print this when the metadata server has no role.
+    const none = formatCodexFailure("stream disconnected before completion: failed to load AWS credentials: the credential provider was not enabled", undefined, role);
+    expect(none).toContain("found no AWS credentials");
+    expect(none).toContain("IAM role is attached");
+  });
+
   it("redacts split secrets before logging, retains only the recent tail, and flushes EOF", async () => {
     const stream = new PassThrough();
     const log = vi.fn();

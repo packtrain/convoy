@@ -55,9 +55,9 @@ it("detects AWS entries by provider", () => {
   expect(providerLabel(regionless)).toContain("Mantle");
 });
 
-it("offers an instance-role entry to Claude Code only and labels it (OS-2732)", () => {
+it("offers an instance-role entry to Codex and Claude Code and labels it (OS-2732, OS-2733)", () => {
   const role = { ...mantle, provider: "bedrock", auth: "iam", enabled: true };
-  expect(entryRuntimes(role)).toEqual(["claude-code"]);
+  expect(entryRuntimes(role)).toEqual(["codex", "claude-code"]);
   expect(entryLine(role, 2)).toBe("work-mantle · enabled · 2 assigned · rev 1 · AWS Bedrock us-east-1 · instance role");
 });
 

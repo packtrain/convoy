@@ -297,14 +297,14 @@ describe("keyless AWS entries on the instance role (OS-2732)", () => {
   const iamEnvironment = { ...environment, capabilities: ["credentials-v1", "credentials-aws-v1", "credentials-claude-v1", "credentials-opencode-v1", "credentials-opencode-v2", "credentials-iam-v1"] };
   const bind = (runtime: "codex" | "claude-code" | "opencode", env = iamEnvironment) =>
     mutateCredentials({ action: "bind", profile: "a", runtime, binding: { mode: "managed", name: "role" } }, env, store);
-  it("stores no secret, binds to Claude Code only, and re-enables through rotate without a new revision", () => {
+  it("stores no secret, binds to Claude Code and Codex, and re-enables through rotate without a new revision", () => {
     mutateCredentials({ action: "add", name: "role", aws: iam }, iamEnvironment, store);
     expect(store.read().entries.role).toMatchObject({ aws: iam, enabled: true, current: 1 });
     expect(store.read().entries.role?.revisions).toEqual([{ revision: 1, createdAt: expect.any(Number) }]);
-    expect(() => bind("codex")).toThrow("Codex needs");
     expect(() => bind("opencode")).toThrow("OpenCode needs");
     bind("claude-code");
-    expect(authDescriptor(store.read(), identity)).toMatchObject({ claude: { mode: "managed", name: "role", revision: 1 } });
+    bind("codex");
+    expect(authDescriptor(store.read(), identity)).toMatchObject({ mode: "managed", name: "role", revision: 1, claude: { mode: "managed", name: "role", revision: 1 } });
     expect(() => mutateCredentials({ action: "rotate", name: "role" }, iamEnvironment, store)).toThrow("already enabled");
     expect(() => mutateCredentials({ action: "rotate", name: "role", secret: "token" }, iamEnvironment, store)).toThrow("instance role");
     mutateCredentials({ action: "disable", name: "role" }, iamEnvironment, store);
@@ -319,6 +319,7 @@ describe("keyless AWS entries on the instance role (OS-2732)", () => {
     expect(() => mutateCredentials({ action: "add", name: "role", aws: iam }, older, store)).toThrow("updated launcher");
     mutateCredentials({ action: "add", name: "role", aws: iam }, iamEnvironment, store);
     expect(() => bind("claude-code", older)).toThrow("updated launcher");
+    expect(() => bind("codex", older)).toThrow("updated launcher");
     mutateCredentials({ action: "add", name: "keyed", secret: "token", aws: { provider: "bedrock", region: "us-east-1" } }, iamEnvironment, store);
     expect(() => mutateCredentials({ action: "rotate", name: "keyed" }, iamEnvironment, store)).toThrow("replacement key");
   });

@@ -803,14 +803,15 @@ convoy service reload --profile a --interrupt
 
 ## Keyless AWS entries on the instance role (OS-2732)
 
-A Mantle or Bedrock entry can hold no secret. Claude Code then signs its AWS
-calls with the machine's default credential chain, which on an EC2 VM is the
+A Mantle or Bedrock entry can hold no secret. Claude Code and Codex (OS-2733)
+then sign their AWS calls with the machine's default credential chain, which on an EC2 VM is the
 instance role. Nothing is stored, so nothing needs rotating when a member who
 could read the machine leaves. Epic: OS-2731.
 
 ```bash
 convoy keys add team-bedrock --provider bedrock --auth iam --region us-east-1
 convoy keys use team-bedrock --profile a --runtime claude-code
+convoy keys use team-bedrock --profile a --runtime codex
 convoy service reload --profile a --interrupt
 ```
 
@@ -824,19 +825,31 @@ convoy service reload --profile a --interrupt
   entry has a secret in each revision. `add` takes a secret exactly when
   `aws.auth` is absent. The schemas stay strict, so an older CLI fails closed
   on a store with a keyless entry.
-- Only Claude Code takes a keyless entry. Codex refuses it until OS-2733, and
-  OpenCode's `amazon-bedrock` slot always refuses it. Bind-time and
-  launch-time checks give the same refusal, so a hand-edited binding cannot
-  send one to another runtime. The TUI offers it in Claude Code rows only.
-- Launch delivers `claudeAuth: { mode: "mantle" | "bedrock", region, auth:
-  "iam" }`. It needs the launcher capability `credentials-iam-v1`; adding the
-  entry and binding it refuse a launcher without it. Shared registrations have
-  no launcher and skip the check.
+- Claude Code and Codex take a keyless entry. OpenCode's `amazon-bedrock` slot
+  refuses it. Bind-time and launch-time checks give the same refusal, so a
+  hand-edited binding cannot send one to OpenCode. The TUI offers it in Claude
+  Code and Codex rows.
+- Launch delivers `claudeAuth` or `codexAuth` as `{ mode: "mantle" | "bedrock",
+  region, auth: "iam" }`. It needs the launcher capability `credentials-iam-v1`
+  (Codex also needs `credentials-aws-v1`); adding the entry and binding it
+  refuse a launcher without it. Shared registrations have no launcher and skip
+  the check.
 - `claudeAuthEnv` returns the usual Bedrock or Mantle flags, `AWS_REGION`, and
   `AWS_BEARER_TOKEN_BEDROCK=""`. The empty token travels in `--settings` with
   the rest, so a token in the private home's `~/.claude/settings.json` cannot
   win. With no token, Claude Code falls back to the AWS default chain. Detection,
   the model list and the provider label are the same as for a keyed entry.
+- Codex takes the [AWS provider path](#codex-on-aws-bedrock-and-mantle-os-2105) with no token: the same
+  `model_provider` args and provider checks, and `AWS_REGION`.
+  `codexProviderEnv` removes an inherited `AWS_BEARER_TOKEN_BEDROCK` from the
+  child env, so Codex signs with the default chain. Nothing is redacted, since
+  Convoy holds no secret. A 401 or 403 points at the role's Bedrock permissions
+  in the Region and at a stored Codex Bedrock login, and "failed to load AWS
+  credentials" (no role attached) asks for a role. Neither mentions a token or
+  `codex login`. Codex
+  0.156.1 and 0.169.0 were checked against a fake metadata server.
+- Codex prefers Bedrock credentials stored by its own setup in the project's
+  `HOME` over the role. Convoy does not clear them.
 - `keys rotate` on a keyless entry asks for nothing. On a disabled entry it sets
   `enabled` and adds no revision, because rotate is the only way to re-enable
   an entry. On an enabled one it fails with "has no key to rotate". A secret
@@ -848,7 +861,8 @@ convoy service reload --profile a --interrupt
   ends in `· instance role`.
 - New error messages start with `Managed ` so the service passes them through
   to `--remote` and TUI callers.
-- The empty `AWS_BEARER_TOKEN_BEDROCK` reaches the commands the agent runs.
+- Under Claude Code, the empty `AWS_BEARER_TOKEN_BEDROCK` reaches the commands
+  the agent runs. Codex removes the variable instead.
   The AWS SDK for JavaScript (`@aws-sdk/client-bedrock-runtime` 3.1184.0) reads
   a set but empty variable as bearer auth and fails before sending, so project
   code that calls Bedrock that way fails inside a run. Run it as

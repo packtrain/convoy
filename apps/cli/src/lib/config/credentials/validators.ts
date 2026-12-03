@@ -95,17 +95,22 @@ const RUNTIME_DESCRIPTORS: Record<ManagedRuntime, (descriptor: AuthDescriptor) =
 };
 /** One runtime's part of a descriptor; Codex's is the top level. */
 export const runtimeDescriptor = (runtime: ManagedRuntime, descriptor?: AuthDescriptor) => descriptor && RUNTIME_DESCRIPTORS[runtime](descriptor);
-export const codexAuthSchema = z.discriminatedUnion("mode", [
+/** An AWS launch payload carries a key or the instance-role marker, never neither (OS-2732). */
+const awsKeyAuth = z.object({ mode: z.enum(["mantle", "bedrock"]), secret: secretSchema, region: awsRegionSchema }).strict();
+const awsRoleAuth = z.object({ mode: z.enum(["mantle", "bedrock"]), region: awsRegionSchema, auth: z.literal("iam") }).strict();
+/** Codex payload: an OpenAI or AWS key, the instance role, disabled or native (OS-2733). */
+export const codexAuthSchema = z.union([
   z.object({ mode: z.literal("managed"), secret: secretSchema }).strict(),
-  z.object({ mode: z.enum(["mantle", "bedrock"]), secret: secretSchema, region: awsRegionSchema }).strict(),
+  awsKeyAuth,
+  awsRoleAuth,
   z.object({ mode: z.literal("disabled") }).strict(),
   z.object({ mode: z.literal("native") }).strict(),
 ]);
 export type CodexAuth = z.infer<typeof codexAuthSchema>;
 /** Claude Code payload: an AWS or Anthropic key, the instance role, or disabled; native login sends none (OS-2108, OS-2016, OS-2732). */
 export const claudeAuthSchema = z.union([
-  z.object({ mode: z.enum(["mantle", "bedrock"]), secret: secretSchema, region: awsRegionSchema }).strict(),
-  z.object({ mode: z.enum(["mantle", "bedrock"]), region: awsRegionSchema, auth: z.literal("iam") }).strict(),
+  awsKeyAuth,
+  awsRoleAuth,
   z.object({ mode: z.literal("anthropic"), secret: secretSchema }).strict(),
   z.object({ mode: z.literal("disabled") }).strict(),
 ]);

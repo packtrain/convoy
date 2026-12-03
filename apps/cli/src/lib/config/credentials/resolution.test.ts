@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CredentialStore } from "./store.js";
-import { authDescriptor, launchAuth, launchCapabilities, assertCredentialNames } from "./resolution.js";
+import { authDescriptor, connectAuth, launchAuth, launchCapabilities, assertCredentialNames } from "./resolution.js";
 import { credentialStoreSchema, credentialMutationSchema } from "./validators.js";
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -207,7 +207,7 @@ it("delivers a Gemini entry to Antigravity only (OS-2476)", () => {
   expect(() => launchAuth(identity, authDescriptor(store.read(), identity), store)).toThrow("Antigravity needs");
 });
 
-it("delivers a keyless entry to Claude Code as the instance role, with credentials-iam-v1 (OS-2732)", () => {
+it("delivers a keyless entry to Claude Code and Codex as the instance role, with credentials-iam-v1 (OS-2732, OS-2733)", () => {
   const dir = mkdtempSync(join(tmpdir(), "keys-iam-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
@@ -219,9 +219,13 @@ it("delivers a keyless entry to Claude Code as the instance role, with credentia
   const payload = launchAuth(identity, authDescriptor(store.read(), identity), store);
   expect(payload).toEqual({ claudeAuth: { mode: "mantle", region: "us-east-1", auth: "iam" } });
   expect(launchCapabilities(payload)).toEqual(["credentials-claude-v1", "credentials-iam-v1"]);
-  // Hand-edited bindings never deliver a keyless entry to Codex or OpenCode.
-  store.mutate((d) => { d.bindings[identity] = { mode: "managed", name: "role" }; });
-  expect(() => launchAuth(identity, authDescriptor(store.read(), identity), store)).toThrow("Codex needs");
+  // Codex gets the same marker and reaches the AWS provider path with no token (OS-2733).
+  store.mutate((d) => { d.bindings[identity] = { mode: "managed", name: "role" }; d.claudeBindings = {}; });
+  const codex = launchAuth(identity, authDescriptor(store.read(), identity), store);
+  expect(codex).toEqual({ codexAuth: { mode: "mantle", region: "us-east-1", auth: "iam" } });
+  expect(launchCapabilities(codex)).toEqual(["credentials-aws-v1", "credentials-iam-v1"]);
+  expect(connectAuth(codex)).toEqual({ codexProvider: { provider: "mantle", region: "us-east-1" } });
+  // A hand-edited binding never delivers a keyless entry to OpenCode.
   store.mutate((d) => { d.bindings = {}; d.entries.role.aws = { provider: "bedrock", region: "us-east-1", auth: "iam" }; d.opencodeBindings = { [identity]: { "amazon-bedrock": "role" } }; });
   expect(() => launchAuth(identity, authDescriptor(store.read(), identity), store)).toThrow("OpenCode needs");
 });

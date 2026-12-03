@@ -27,9 +27,11 @@ export function codexProviderArgs(provider?: CodexProviderKey): string[] {
   ];
 }
 
+/** Without a token an inherited one is dropped, so Codex signs with the instance role (OS-2733). */
 export function codexProviderEnv(env: NodeJS.ProcessEnv, provider?: CodexProviderKey): NodeJS.ProcessEnv {
   if (!provider) return env;
-  return { ...env, AWS_BEARER_TOKEN_BEDROCK: provider.token, AWS_REGION: provider.region };
+  const { AWS_BEARER_TOKEN_BEDROCK: _inherited, ...rest } = env;
+  return { ...rest, ...(provider.token ? { AWS_BEARER_TOKEN_BEDROCK: provider.token } : {}), AWS_REGION: provider.region };
 }
 
 /** The credential to redact from Codex output, if any. */

@@ -378,7 +378,8 @@ the store. For the same reason, there is no launcher capability check, and
 key until it reloads.
 
 A keyless Mantle or Bedrock entry (`keys add --auth iam`, OS-2732) works
-here too. Claude Code signs with this account's AWS default credential chain.
+here too. Claude Code and Codex (OS-2733) sign with this account's AWS default
+credential chain.
 Under the service the worker env holds only `HOME`, `PATH`, `LANG` and `TERM`,
 so on EC2 that chain ends at the instance role, unless the account's `~/.aws`
 files configure other credentials. See [keyless AWS

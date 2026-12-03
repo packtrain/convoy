@@ -60,6 +60,21 @@ it("hands an AWS credential to Codex as its provider, never as managed OpenAI au
   expect(call.codexAuth).toBeUndefined();
 });
 
+it("hands a keyless AWS entry to Codex with no token, and refuses one that lost its secret (OS-2733)", async () => {
+  mocks.connect.mockResolvedValue(undefined);
+  const start = (codexAuth: object) => {
+    const input = new PassThrough();
+    const running = runProjectWorker(input);
+    input.write(JSON.stringify({ ...config, codexAuth }) + "\n");
+    input.end();
+    return running;
+  };
+  await start({ mode: "mantle", region: "eu-west-1", auth: "iam" });
+  expect(mocks.connect.mock.calls[0][0].codexProvider).toStrictEqual({ provider: "mantle", region: "eu-west-1" });
+  for (const lost of [{ mode: "mantle", region: "eu-west-1" }, { mode: "mantle", secret: "aws-token", region: "eu-west-1", auth: "iam" }])
+    await expect(start(lost)).rejects.toThrow("Invalid isolated worker configuration");
+});
+
 it("hands a Claude Code credential to the runner only, never to the worker env (OS-2108)", async () => {
   const input = new PassThrough();
   mocks.connect.mockResolvedValue(undefined);
