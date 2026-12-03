@@ -264,20 +264,24 @@ try {
       assert(frame.includes("Authentication") && frame.includes("(●) API key  ( ) Instance role"), frame);
       await key(TAB, RIGHT); await until("( ) API key  (●) Instance role");
       assert(!frame.includes("API key (masked)"), frame);
+      await key(RIGHT); assert(frame.includes("(●) Instance role"), "→ keeps Instance role");
       await key(" "); await until("API key (masked)");
-      await key(LEFT); await until("(●) Instance role");
+      await key(LEFT); assert(frame.includes("(●) API key"), "← keeps API key");
+      await key(RIGHT); await until("(●) Instance role");
       await key(TAB, TAB, TAB, ENTER); await until("Key: none stored");
       assert(frame.includes("Provider: AWS Bedrock · Region us-east-1 · instance role") && frame.includes("Runtimes: Codex and Claude Code · Key: none stored"), frame);
       assert(frame.includes("Every assigned project uses the role attached to this machine.") && frame.includes("If outbound access is restricted"), frame);
       await key(RIGHT, ENTER); await until("✓ Added work-r.");
       assert.deepEqual(requests, [{ action: "add", name: "work-r", aws: { provider: "bedrock", region: "us-east-1", auth: "iam" } }]);
-      await until("work-r · enabled · 0 assigned · rev 1 · AWS Bedrock us-east-1 · instance role");
+      await until("work-r · enabled · 0 assigned · instance role · AWS Bedrock us-east-1");
     } else if (scenario === "add-iam-docker") {
       // A Docker environment's firewall blocks the metadata address, so Instance role is refused there.
       await key("n"); await until("Add credential · Fixture");
       await key("w", "o", "r", "k", "-", "r", TAB, RIGHT, RIGHT, TAB, RIGHT); await until("✗ Not available in a Docker environment");
-      assert(frame.includes("firewall blocks the instance"), frame);
+      assert(frame.includes("firewall blocks the instance") && frame.includes("Choose API key."), frame);
+      assert(frame.indexOf("✗ Not available") < frame.indexOf("AWS Region"), "The error sits under Authentication");
       await key(TAB, TAB, TAB, ENTER); await settle(100);
+      assert.equal(frame.split("Not available in a Docker environment").length, 2, "Review does not repeat the error");
       assert(!frame.includes("Add credential to Fixture") && frame.includes("Not available in a Docker environment"), frame);
       await key(UP, UP, UP, LEFT); await until("API key (masked)");
       assert(!frame.includes("Not available in a Docker environment"), "API key clears the error");
@@ -285,21 +289,30 @@ try {
     } else if (scenario === "keyless") {
       // o on a keyless entry: a note while enabled, an Enable confirmation once disabled (OS-2734).
       await key(DOWN, DOWN, DOWN); await until("Assignments · team-role");
-      assert(frame.includes("team-role · enabled · 0 assigned · rev 1 · AWS Bedrock us-east-1 · instance r"), frame);
+      assert(frame.includes("team-role · enabled · 0 assigned · instance role · AWS Bedrock us-east-1"), frame);
+      assert(frame.includes("Managed credentials. Stored keys are never shown."), frame);
+      assert(!frame.includes("[o] Rotate") && !frame.includes("[b] Roll back"), "An enabled keyless entry offers neither");
       await key("o"); await until("! team-role stores no key, so there is nothing to rotate.");
       await key("x"); await until("Disable team-role");
+      assert(frame.includes("No project is assigned.") && !frame.includes("Affected assignments: none") && !frame.includes("After reload their runtime"), frame);
       await key(RIGHT, ENTER); await until("team-role · disabled");
-      assert(frame.includes("[o] Enable"), frame);
+      assert(frame.includes("✓ team-role disabled. No project is assigned."), frame);
+      assert(frame.includes("[o] Enable") && !frame.includes("[b] Roll back") && !frame.includes("[x] Disable"), frame);
       await key("x"); await until("team-role is already disabled. Press o to enable it.");
-      await key(ENTER, DOWN, " "); await until("team-role is disabled and cannot gain assignments. Press o to enable it.");
+      await key(ENTER, DOWN, " "); await until("team-role is disabled and cannot gain assignments. Press Esc, then o to");
+      assert(frame.includes("Assign team-role · disabled · instance role · AWS Bedrock us-east-1"), frame);
       await key(ESC, "o"); await until("Enable team-role");
+      assert(frame.includes("No project is assigned.") && !frame.includes("They use it after"), frame);
       await key(ENTER); await until("Assignments · team-role"); // The confirmation defaults to Cancel.
       assert.deepEqual(requests, [{ action: "disable", name: "team-role" }]);
       await key("o"); await until("Enable team-role");
-      await key(RIGHT, ENTER); await until("✓ team-role enabled.");
-      await until("team-role · enabled · 0 assigned · rev 1");
+      await key(RIGHT, ENTER); await until("✓ team-role enabled. No project is assigned.");
+      await until("team-role · enabled · 0 assigned · instance role");
       assert.deepEqual(requests, [{ action: "disable", name: "team-role" }, { action: "rotate", name: "team-role" }]);
       assert.deepEqual(entries["team-role"].retained, [1], "Enable adds no revision");
+      await key("n"); await until("Add credential · Fixture");
+      stdin.write("team-role"); await settle(60); await key(TAB, TAB, TAB, TAB, ENTER);
+      await until("team-role already exists and uses the instance role. Choose another name, or");
     } else if (scenario === "add-anthropic") {
       await key("n"); await until("Add credential · Fixture");
       await key("w", "o", "r", "k", "-", "a", TAB, RIGHT, RIGHT, RIGHT, TAB); await until("(●) Anthropic API");

@@ -8,13 +8,17 @@ export const providerLabel = (entry: Pick<Entry, "provider" | "region">) =>
 export const assignmentNames = (rows: BindingRow[]) => rows.map(row => `${row.profile} (${MANAGED_RUNTIME_LABELS[row.runtime]})`).join(", ") || "none";
 
 export function entryLine(entry: Entry, assigned: number) {
-  return `${entry.name} · ${entry.enabled ? "enabled" : "disabled"} · ${assigned} assigned · rev ${entry.revision} · ${providerLabel(entry)}${entry.auth === "iam" ? " · instance role" : entry.provider === "cursor" ? "" : " · API key"}`;
+  const head = `${entry.name} · ${entry.enabled ? "enabled" : "disabled"} · ${assigned} assigned`;
+  // A keyless entry has one revision; its auth leads so truncation cuts the Region first.
+  if (entry.auth === "iam") return `${head} · instance role · ${providerLabel(entry)}`;
+  return `${head} · rev ${entry.revision} · ${providerLabel(entry)}${entry.provider === "cursor" ? "" : " · API key"}`;
 }
 
 export function bindingLabel(binding: Binding, entries: Entry[], shared = false) {
   if (binding.mode === "native") return shared ? "Native login (this account)" : "Native login (private shell)";
   if (binding.mode === "disabled") return "Unassigned · runtime disabled";
-  return `${binding.name}${entries.find(entry => entry.name === binding.name)?.enabled === false ? " (disabled)" : ""}`;
+  const entry = entries.find(value => value.name === binding.name);
+  return `${binding.name}${entry?.auth === "iam" ? " · instance role" : ""}${entry?.enabled === false ? " (disabled)" : ""}`;
 }
 
 /** Service-reported application of the saved binding; never inferred from a save. Auth outcomes are Codex-only. */
