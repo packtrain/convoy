@@ -1,6 +1,6 @@
 import type { DataModel, Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
-import type { GenericDatabaseWriter, WithoutSystemFields } from "convex/server";
+import type { GenericDatabaseWriter, PaginationResult, WithoutSystemFields } from "convex/server";
 import { isClosedStatus } from "@/lib/tasks/status-policy";
 import { nextSlotAfter } from "@/lib/tasks/recurrence/rule";
 
@@ -17,6 +17,22 @@ export async function getRecurrenceByTaskId(ctx: ReadCtx, taskId: Id<"tasks">): 
     .query("taskRecurrences")
     .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
     .unique();
+}
+
+export async function getRecurrenceById(ctx: ReadCtx, id: Id<"taskRecurrences">): Promise<Doc<"taskRecurrences"> | null> {
+  return ctx.db.get("taskRecurrences", id);
+}
+
+/** Recurrences whose next fire time is at or before `now`; unset ones sort first and are left out. */
+export async function pageDueRecurrences(
+  ctx: ReadCtx,
+  now: number,
+  page: { numItems: number; cursor: string | null }
+): Promise<PaginationResult<Doc<"taskRecurrences">>> {
+  return ctx.db
+    .query("taskRecurrences")
+    .withIndex("by_nextFireAt", (q) => q.gte("nextFireAt", 0).lte("nextFireAt", now))
+    .paginate(page);
 }
 
 export async function insertRecurrence(ctx: MutationCtx, fields: RecurrenceInsertFields): Promise<Id<"taskRecurrences">> {

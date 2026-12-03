@@ -13,7 +13,8 @@ remove`. Slice 2 (OS-2632) adds the lifecycle rules in Stopping,
 Duplicating and Archived project. Slice 3 (OS-2633) adds Run now, the
 Occurrences section, the "Last occurrence" row, archiving beyond 10, the
 missing Acting user warning, and `convoy tasks recurrence run` and `convoy
-tasks occurrences`. Nothing is created on schedule yet. The prototype at
+tasks occurrences`. Slice 4 (OS-2634) adds the schedule: the cron, Skipped
+slots, the Last run row, and the `slot_skipped` activity entry. The prototype at
 `/playground/recurring-tasks` shows the rest of the UI.
 
 ## Recurring task
@@ -234,15 +235,15 @@ and starts threads. Every Recurrence has one, with or without a thread.
   project, the right an Occurrence needs.
 - The sidebar and the popup read the warning live: `get` checks the Acting
   user's access on every run, so it shows without a reload. The table chip
-  reads `tasks.recurrence.needsAttention`, which Run now writes when it finds
-  the Acting user gone (and slice 4 when a slot is skipped as `unavailable`).
-  The chip can lag until then. Nothing hooks member removal, because a user
+  reads `tasks.recurrence.needsAttention`. Every Run now and every slot that
+  reaches the skip rules sets it when the Acting user is gone and clears it
+  when they are back, writing the task only when it flips. The chip can lag
+  until then. Nothing hooks member removal, because a user
   loses access in too many ways.
 - Any member who can edit the task fixes it by opening Repeat and saving.
   Save is enabled without a change while the warning shows. Any `set` from
   another member while the Acting user is gone makes the caller the Acting
-  user, and needs `TASK_CREATE`. Every `set` clears `needsAttention`, and a
-  Run now that finds the Acting user back clears it too. If the Recurrence
+  user, and needs `TASK_CREATE`. Every `set` clears `needsAttention`. If the Recurrence
   starts a thread, the save asks them to pick their own CLI profile and path
   first.
 - Open Occurrences and threads that already started are not touched.
@@ -325,12 +326,27 @@ and runs when the profile connects, as manual sends do.
 | `previous_open` | The previous Occurrence is not closed. | "Skipped, OS-123 is still open" |
 | `unavailable` | The Acting user, the CLI profile, or the agent is gone. | A warning that names what is gone |
 
-- The Recurring task records the last run: slot time, outcome, reason, and
-  the Occurrence ref for a spawn. It also counts Skipped slots since the last
-  spawn, shown in a tooltip.
-- For `previous_open`, the open Occurrence gets one activity entry the first
-  time. Later skips only raise the counter, so an hourly Recurrence does not fill
-  the history.
+- The Recurring task records the last run (`taskRecurrences.lastRun`): slot
+  time, outcome, the reason for a skip, and the Occurrence for a spawn or a
+  `previous_open` skip. Run now records one too, with its own time as the
+  slot. It also counts Skipped slots since the last spawn
+  (`skippedSinceSpawn`, reset by a spawn or Run now), shown in a tooltip on
+  Last run.
+- Last run reads "Created OS-12", "Skipped, spawner was late", "Skipped, OS-12
+  is still open", or "Skipped, Alice is no longer in this project", followed by
+  the slot time. The stored skip does not name the user: once another member
+  has taken over, an `unavailable` skip reads "Skipped, the Acting user had
+  left". `tasks get` prints the same words as `Last run:`, with the count of
+  skips since the last spawn.
+- For `previous_open`, the open Occurrence gets one `slot_skipped` activity
+  entry, as the Acting user, the first time. A later skip logs again only when
+  the last run is not already a `previous_open` skip of that same Occurrence, so
+  an hourly Recurrence does not fill the history. A `late` skip in between
+  (an outage) makes the next one log again; an `unavailable` skip cannot come
+  in between, because `previous_open` outranks it.
+- Any slot that finds the Acting user gone sets `tasks.recurrence.needsAttention`,
+  whatever the skip reason, and one that finds them back clears it. Only a flip
+  writes the task.
 - No notification.
 
 ### What an Occurrence carries
@@ -456,10 +472,11 @@ Creates an Occurrence immediately.
 
 ### Mechanism
 
-- One cron every 5 minutes calls an internal mutation. It reads at most 200
-  due Recurring tasks through an index on the next fire time and schedules one
-  spawn mutation per task with `runAfter(0)`. A full page schedules the tick
-  again.
+- One cron every 5 minutes calls `tasks.recurrences.core.tick`. It reads at
+  most 200 due Recurring tasks through `by_nextFireAt` and schedules one
+  `spawnDue({ recurrenceId })` per task with `runAfter(0)`. A full page
+  schedules the tick again with its cursor and the first page's `now`, so the
+  next page continues the same range.
 - The next fire time is the processed marker. The spawn mutation re-reads the
   Recurring task and exits if the next fire time is in the future. Otherwise
   it spawns or records the Skipped slot, and sets the next fire time to the
@@ -470,6 +487,12 @@ Creates an Occurrence immediately.
   it owns `closedAt`.
 - Rule 3 is one `get` of the latest Occurrence, whose id the Recurring task
   stores. Occurrences never write back to the Recurring task.
+- After an outage that spans several slots, the next fire time jumps past now
+  in one step, so one `late` skip stands for all of them and the counter rises
+  by one.
+- A clone that throws on every try rolls back and retries each tick until the
+  slot is 15 minutes old, then shows as "Skipped, spawner was late". Nothing
+  names the task as the cause.
 - Spawns in one project contend on the ref counter. Batching spawns per
   project is the fix if that shows up. Not built.
 
@@ -566,6 +589,8 @@ context.
   shares the sidebar's live `get`, which returns the kept Occurrences (ref,
   status, slot) that are not archived or deleted. The Subtasks section leaves
   out the Recurring task's own Occurrences and their subtasks.
+- Last run shows in the sidebar below Next and in the popup header below Next.
+  It reads "None" before the first slot.
 - Run now is in the popup footer and in the task action menu. It shows
   "Created OS-12", or the failure, as a toast. It is disabled in the popup
   while the draft has unsaved changes, since closing on success would drop

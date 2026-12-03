@@ -150,7 +150,7 @@ describe("tasks get command", () => {
     expect(output.indexOf("thread_mine")).toBeLessThan(output.indexOf("thread_theirs"));
   });
 
-  it("prints a Recurring task's rule and next slot, and returns the Recurrence in json", async () => {
+  it("prints a Recurring task's rule, next slot and last run, and returns the Recurrence in json", async () => {
     const rule = { every: 1, unit: "week", weekdays: [1, 4], dayOfMonth: 1, month: 0, time: "09:00" };
     query.mockReset();
     query
@@ -162,7 +162,9 @@ describe("tasks get command", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce({ _id: "rec_1", taskId: "task_1", rule, timezone: "Europe/Berlin", paused: false, firstSlotAt: 1, nextFireAt: Date.parse("2026-12-07T08:00:00Z"), updatedAt: 1 });
+      .mockResolvedValueOnce({ _id: "rec_1", taskId: "task_1", rule, timezone: "Europe/Berlin", paused: false, firstSlotAt: 1, nextFireAt: Date.parse("2026-12-07T08:00:00Z"), updatedAt: 1,
+        actingUser: { name: "Alice", isMember: false }, skippedSinceSpawn: 2,
+        lastRun: { outcome: "skipped", reason: "unavailable", slotAt: Date.parse("2026-12-03T08:00:00Z") } });
     getTaskCommand.setOptionValue("json", false);
     getTaskCommand.setOptionValue("output", "text");
 
@@ -172,6 +174,7 @@ describe("tasks get command", () => {
     expect(query.mock.calls[4]?.[1]).toEqual({ taskId: "task_1" });
     expect(output).toContain("  Repeat: every 1w on mon,thu at 09:00 Europe/Berlin");
     expect(output).toContain("  Next: 2026-12-07T08:00:00.000Z");
+    expect(output).toContain("  Last run: skipped, Alice is no longer in this project, slot 2026-12-03T08:00:00.000Z (2 skipped since the last occurrence)");
   });
 
   it("appends artifact summaries after the summary block in text mode", async () => {

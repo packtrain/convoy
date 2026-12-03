@@ -33,7 +33,8 @@ export const eventTypeValidator = v.union(
   v.literal("tags_changed"),
   v.literal("type_changed"),
   v.literal("external_link_changed"),
-  v.literal("thread_attached")
+  v.literal("thread_attached"),
+  v.literal("slot_skipped")
 );
 
 export const changeDetailsValidator = v.union(
@@ -167,5 +168,10 @@ export const changeDetailsValidator = v.union(
     type: v.literal("thread"),
     threadId: v.id("cliThreads"),
     threadTitle: v.string(),
+  }),
+  // On an open Occurrence: the next slot of its Recurring task was skipped (docs/specs/recurring-tasks.md#skipped-slots).
+  v.object({
+    type: v.literal("slot"),
+    slotAt: v.number(),
   })
 );

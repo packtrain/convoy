@@ -60,7 +60,7 @@ import {
 } from "./lib/contracts/validators";
 import { attributionValidator } from "./lib/contracts/attribution";
 import { taskExternalLinkValidator } from "./lib/contracts/taskExternalLinks";
-import { occurrenceOfValidator, recurrenceRuleValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
+import { occurrenceOfValidator, recurrenceLastRunValidator, recurrenceRuleValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
 import { agentThreadWorkEntryValidator } from "./lib/contracts/agentThreadWork";
 import { codexUsageCursorValidator, costModelUsageValidator } from "./lib/contracts/costUsage";
 import { projectAgentAutomationValidator } from "./lib/contracts/projectAgentAutomation";
@@ -689,6 +689,7 @@ export default defineSchema({
     // Set only while the task is open and the Recurrence is not paused.
     nextFireAt: v.optional(v.number()),
     skippedSinceSpawn: v.number(),
+    lastRun: v.optional(recurrenceLastRunValidator),
     // Open Occurrences plus the 10 newest closed ones, oldest first; the last is the latest.
     occurrenceIds: v.array(v.id("tasks")),
     createdAt: v.number(),

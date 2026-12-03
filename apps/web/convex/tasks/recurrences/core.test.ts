@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FunctionArgs } from "convex/server";
 import type { Id } from "../../_generated/dataModel";
-import { api } from "../../_generated/api";
+import { api, internal } from "../../_generated/api";
 import { createTestContext } from "../../../convex-testing";
 import { signThreadContext } from "../../lib/access/threadContext";
 import type { RecurrenceRule } from "../../../lib/tasks/recurrence/rule";
@@ -363,6 +363,8 @@ describe("tasks.recurrences.core", () => {
       expect(subtasks.map((subtask) => subtask.status)).toEqual(["To Do", "To Do"]);
       expect(await childNames(ctx, subtasks[0]._id)).toEqual(["Agenda item"]);
       expect((await readRow())?.occurrenceIds).toEqual([occurrenceId]);
+      // A Run now is the last run, with its own time as the slot.
+      expect((await readRow())?.lastRun).toEqual({ outcome: "created", slotAt: occurrence?.dueDate, occurrenceId });
       await ctx.t.finishAllScheduledFunctions(vi.runAllTimers);
       const activity = await ctx.t.run((runCtx) =>
         runCtx.db.query("taskActivityLogs").withIndex("by_task_and_createdAt", (q) => q.eq("taskId", occurrenceId)).collect()
@@ -549,6 +551,181 @@ describe("tasks.recurrences.core", () => {
       await ctx.t.run((runCtx) => runCtx.db.patch("projectMembers", membership._id, { role: "member" }));
       expect((await asMember.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id })).ok).toBe(true);
       expect((await readTask())?.recurrence?.needsAttention).toBeUndefined();
+    });
+  });
+
+  describe("schedule", () => {
+    const daily = (time: string): RecurrenceRule => ({ every: 1, unit: "day", weekdays: [1], dayOfMonth: 1, month: 0, time });
+    const at = (iso: string) => Date.parse(iso);
+
+    /**
+     * Moves the clock and runs the tick with what it schedules right away. Not `runAllTimers`:
+     * a far-off job elsewhere would jump the clock and make every slot late.
+     */
+    async function runTick(ctx: TestContext, when: number) {
+      vi.setSystemTime(when);
+      await ctx.t.mutation(internal.tasks.recurrences.core.tick, {});
+      for (let round = 0; round < 4; round++) {
+        vi.advanceTimersByTime(1);
+        await ctx.t.finishInProgressScheduledFunctions();
+      }
+    }
+
+    async function setupScheduled(time = "12:03") {
+      const base = await setup();
+      await base.asUser.mutation(api.tasks.recurrences.core.set, { taskId: base.task._id, rule: daily(time), timezone: "UTC" });
+      const tickAt = (when: number) => runTick(base.ctx, when);
+      const get = () => base.asUser.query(api.tasks.recurrences.core.get, { taskId: base.task._id });
+      const readOccurrence = (id: Id<"tasks">) => base.ctx.t.run((runCtx) => runCtx.db.get("tasks", id));
+      const skipEntries = (taskId: Id<"tasks">) =>
+        base.ctx.t.run(async (runCtx) =>
+          (await runCtx.db.query("taskActivityLogs").withIndex("by_task_and_createdAt", (q) => q.eq("taskId", taskId)).collect()).filter(
+            (row) => row.eventType === "slot_skipped"
+          )
+        );
+      return { ...base, tickAt, get, readOccurrence, skipEntries };
+    }
+
+    test("saving a changed rule sets the next fire time to the first slot after now", async () => {
+      const { asUser, task, readRow } = await setupScheduled("09:00");
+      expect((await readRow())?.nextFireAt).toBe(at("2026-12-04T09:00:00Z"));
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: daily("12:03") });
+      expect((await readRow())?.nextFireAt).toBe(at("2026-12-03T12:03:00Z"));
+    });
+
+    test("a due slot creates an Occurrence due at the slot and records the last run", async () => {
+      const { tickAt, readRow, get, readOccurrence, task } = await setupScheduled();
+      await tickAt(at("2026-12-03T12:00:30Z"));
+      expect((await readRow())?.occurrenceIds).toEqual([]);
+
+      await tickAt(at("2026-12-03T12:05:00Z"));
+
+      const row = await readRow();
+      const [occurrenceId] = row?.occurrenceIds ?? [];
+      const slotAt = at("2026-12-03T12:03:00Z");
+      expect(await readOccurrence(occurrenceId)).toMatchObject({ dueDate: slotAt, occurrenceOf: { taskId: task._id, slotAt }, parentId: task._id });
+      expect(row?.nextFireAt).toBe(at("2026-12-04T12:03:00Z"));
+      const recurrence = await get();
+      expect(recurrence?.lastRun).toMatchObject({ slotAt, outcome: "created", occurrenceId, occurrenceRefId: expect.stringMatching(/-\d+$/) });
+    });
+
+    test("an open Occurrence skips later slots with one activity entry; closing it lets the next slot spawn", async () => {
+      const { asUser, tickAt, readRow, get, skipEntries } = await setupScheduled();
+      await tickAt(at("2026-12-03T12:05:00Z"));
+      const [first] = (await readRow())?.occurrenceIds ?? [];
+
+      await tickAt(at("2026-12-04T12:05:00Z"));
+      await tickAt(at("2026-12-05T12:05:00Z"));
+
+      expect((await get())?.lastRun).toMatchObject({ outcome: "skipped", reason: "previous_open", occurrenceId: first });
+      expect((await readRow())?.skippedSinceSpawn).toBe(2);
+      expect(await skipEntries(first)).toHaveLength(1);
+      expect((await readRow())?.occurrenceIds).toEqual([first]);
+
+      // A late skip in between means an outage, so the next open skip logs again.
+      await tickAt(at("2026-12-06T12:30:00Z"));
+      await tickAt(at("2026-12-07T12:05:00Z"));
+      expect(await skipEntries(first)).toHaveLength(2);
+      expect((await readRow())?.skippedSinceSpawn).toBe(4);
+
+      await asUser.mutation(api.tasks.core.update, { id: first, status: "Done" });
+      await tickAt(at("2026-12-08T12:05:00Z"));
+      expect((await readRow())?.occurrenceIds).toHaveLength(2);
+      expect((await readRow())?.skippedSinceSpawn).toBe(0);
+      expect((await get())?.lastRun?.outcome).toBe("created");
+    });
+
+    test("a slot reached more than 15 minutes late is skipped and the schedule moves on", async () => {
+      const { tickAt, readRow, get } = await setupScheduled();
+      await tickAt(at("2026-12-03T12:19:00Z"));
+      expect((await readRow())?.occurrenceIds).toEqual([]);
+      expect((await get())?.lastRun).toMatchObject({ slotAt: at("2026-12-03T12:03:00Z"), outcome: "skipped", reason: "late" });
+      expect((await readRow())?.nextFireAt).toBe(at("2026-12-04T12:03:00Z"));
+    });
+
+    test("a gone Acting user skips the slot as unavailable and flags the chip; a slot that finds them back clears it", async () => {
+      const { ctx, user, tickAt, readRow, readTask, get } = await setupScheduled();
+      const setRole = (role: "member" | "viewer") =>
+        ctx.t.run(async (runCtx) => {
+          for (const row of await runCtx.db.query("projectMembers").collect()) if (row.userId === user._id) await runCtx.db.patch("projectMembers", row._id, { role });
+        });
+      await setRole("viewer");
+      await tickAt(at("2026-12-03T12:05:00Z"));
+      expect((await readRow())?.occurrenceIds).toEqual([]);
+      expect((await get())?.lastRun).toMatchObject({ outcome: "skipped", reason: "unavailable" });
+      expect((await readTask())?.recurrence?.needsAttention).toBe(true);
+
+      await setRole("member");
+      await tickAt(at("2026-12-04T12:05:00Z"));
+      expect((await readRow())?.occurrenceIds).toHaveLength(1);
+      expect((await readTask())?.recurrence?.needsAttention).toBeUndefined();
+    });
+
+    test("late outranks an open Occurrence, which outranks a gone Acting user but still flags the chip", async () => {
+      const { ctx, user, tickAt, get, readTask } = await setupScheduled();
+      await tickAt(at("2026-12-03T12:05:00Z"));
+      await tickAt(at("2026-12-04T12:30:00Z"));
+      expect((await get())?.lastRun).toMatchObject({ reason: "late" });
+
+      await ctx.t.run(async (runCtx) => {
+        for (const row of await runCtx.db.query("projectMembers").collect()) if (row.userId === user._id) await runCtx.db.patch("projectMembers", row._id, { role: "viewer" });
+      });
+      await tickAt(at("2026-12-05T12:05:00Z"));
+      expect((await ctx.t.run((runCtx) => runCtx.db.query("taskRecurrences").first()))?.lastRun).toMatchObject({ reason: "previous_open" });
+      expect((await readTask())?.recurrence?.needsAttention).toBe(true);
+    });
+
+    test("a doubled spawn creates one Occurrence, and a paused, closed or deleted task creates none", async () => {
+      const { ctx, task, readRow } = await setupScheduled();
+      const recurrenceId = (await readRow())!._id;
+      vi.setSystemTime(at("2026-12-03T12:05:00Z"));
+      await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId });
+      await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId });
+      expect((await readRow())?.occurrenceIds).toHaveLength(1);
+
+      // Paused, but a due fire time left behind: the spawn clears it instead.
+      await ctx.t.run((runCtx) => runCtx.db.patch("taskRecurrences", recurrenceId, { paused: true, nextFireAt: at("2026-12-03T12:04:00Z") }));
+      await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId });
+      expect((await readRow())?.nextFireAt).toBeUndefined();
+      expect((await readRow())?.occurrenceIds).toHaveLength(1);
+
+      // A due fire time left on a closed, then a deleted, task: written raw so `patchTask` does not clear it.
+      for (const stop of [{ status: "Done" as const }, { status: "To Do" as const, isDeleted: true }]) {
+        await ctx.t.run(async (runCtx) => {
+          await runCtx.db.patch("taskRecurrences", recurrenceId, { paused: false, nextFireAt: at("2026-12-03T12:04:00Z") });
+          await runCtx.db.patch("tasks", task._id, stop);
+        });
+        await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId });
+        expect((await readRow())?.nextFireAt).toBeUndefined();
+        expect((await readRow())?.occurrenceIds).toHaveLength(1);
+      }
+    });
+
+    test("a full page of 200 schedules the tick again, so every due Recurrence is reached", async () => {
+      const { ctx, project, user, task, readRow } = await setupScheduled();
+      const base = (await readRow())!;
+      await ctx.t.run(async (runCtx) => {
+        for (let i = 0; i < 200; i++) {
+          // Paused rows only clear their fire time, which keeps 200 spawns cheap.
+          await runCtx.db.insert("taskRecurrences", {
+            projectId: project._id,
+            taskId: task._id,
+            rule: base.rule,
+            timezone: base.timezone,
+            paused: true,
+            actingUserId: user._id,
+            firstSlotAt: base.firstSlotAt,
+            nextFireAt: base.nextFireAt,
+            skippedSinceSpawn: 0,
+            occurrenceIds: [],
+            createdAt: NOW,
+            updatedAt: NOW,
+          });
+        }
+      });
+      await runTick(ctx, at("2026-12-03T12:05:00Z"));
+      const due = await ctx.t.run(async (runCtx) => (await runCtx.db.query("taskRecurrences").collect()).filter((row) => row.nextFireAt !== undefined));
+      expect(due.map((row) => row.nextFireAt)).toEqual([at("2026-12-04T12:03:00Z")]);
     });
   });
 });

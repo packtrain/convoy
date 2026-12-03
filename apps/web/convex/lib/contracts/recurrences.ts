@@ -37,3 +37,29 @@ export const occurrenceOfValidator = v.object({
 });
 
 export type OccurrenceOf = Infer<typeof occurrenceOfValidator>;
+
+/** Why a slot was skipped (docs/specs/recurring-tasks.md#skipped-slots). */
+export const RECURRENCE_SKIP_REASONS = ["late", "previous_open", "unavailable"] as const;
+export type RecurrenceSkipReason = (typeof RECURRENCE_SKIP_REASONS)[number];
+
+const createdRunValidator = v.object({ outcome: v.literal("created"), slotAt: v.number(), occurrenceId: v.id("tasks") });
+const skippedRunValidator = v.object({
+  outcome: v.literal("skipped"),
+  slotAt: v.number(),
+  reason: v.union(...RECURRENCE_SKIP_REASONS.map((reason) => v.literal(reason))),
+  // The open Occurrence, for `previous_open`.
+  occurrenceId: v.optional(v.id("tasks")),
+});
+
+/** `taskRecurrences.lastRun`: the last slot or Run now. */
+export const recurrenceLastRunValidator = v.union(createdRunValidator, skippedRunValidator);
+
+/** The Last run row: the stored run plus the Occurrence's ref, absent once that task is gone. */
+export const lastRunReturnValidator = v.union(
+  v.object({ ...createdRunValidator.fields, occurrenceRefId: v.optional(v.string()) }),
+  v.object({ ...skippedRunValidator.fields, occurrenceRefId: v.optional(v.string()) })
+);
+
+export type RecurrenceLastRun = Infer<typeof recurrenceLastRunValidator>;
+
+export type LastRunReturn = Infer<typeof lastRunReturnValidator>;

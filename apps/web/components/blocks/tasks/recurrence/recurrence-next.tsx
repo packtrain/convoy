@@ -1,6 +1,8 @@
 import { format, isThisYear, isToday, isTomorrow } from "date-fns";
 import { Pause } from "lucide-react";
+import type { LastRunReturn, RecurrenceSkipReason } from "@/convex/lib/contracts/recurrences";
 import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
+import { actingUserGoneMessage } from "@/lib/tasks/recurrence/errors";
 import { isClosedStatus } from "@/lib/tasks/status-policy";
 import type { Task } from "@/lib/tasks/types";
 
@@ -26,4 +28,33 @@ export function NextValue({ recurrence }: { recurrence: Pick<RecurrenceReturn, "
   }
   if (recurrence.nextFireAt === null) return <span className="text-sm text-muted-foreground">Stopped</span>;
   return <span className="truncate text-sm">{formatSlot(recurrence.nextFireAt)}</span>;
+}
+
+type SkippedRun = Extract<LastRunReturn, { outcome: "skipped" }>;
+
+type ActingUser = RecurrenceReturn["actingUser"];
+
+// Mirrored by `formatLastRun` in apps/cli/src/commands/tasks/formatters.ts.
+const SKIP_TEXT: Record<RecurrenceSkipReason, (lastRun: SkippedRun, actingUser: ActingUser) => string> = {
+  late: () => "Skipped, spawner was late",
+  previous_open: (lastRun) => `Skipped, ${lastRun.occurrenceRefId ?? "the last occurrence"} is still open`,
+  // After a takeover the current Acting user is someone else, so the stored skip names nobody.
+  unavailable: (_, actingUser) => (actingUser.isMember ? "Skipped, the Acting user had left" : `Skipped, ${actingUserGoneMessage(actingUser.name)}`),
+};
+
+/** "Created OS-12" or "Skipped, OS-12 is still open", then the slot (docs/specs/recurring-tasks.md#skipped-slots). */
+export function LastRunValue({ recurrence }: { recurrence: Pick<RecurrenceReturn, "lastRun" | "actingUser" | "skippedSinceSpawn"> }) {
+  const { lastRun, skippedSinceSpawn } = recurrence;
+  if (!lastRun) return <span className="text-sm text-muted-foreground">None</span>;
+  const text =
+    lastRun.outcome === "created"
+      ? `Created ${lastRun.occurrenceRefId ?? "an occurrence"}`
+      : SKIP_TEXT[lastRun.reason](lastRun, recurrence.actingUser);
+  const skipped = skippedSinceSpawn > 0 ? `${skippedSinceSpawn} ${skippedSinceSpawn === 1 ? "slot" : "slots"} skipped since the last occurrence` : undefined;
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-sm" title={skipped}>
+      <span className="truncate">{text}</span>
+      <span className="shrink-0 text-muted-foreground">{formatSlot(lastRun.slotAt)}</span>
+    </span>
+  );
 }

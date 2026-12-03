@@ -225,6 +225,20 @@ describe("describeActivity", () => {
     expect(container.textContent).toBe("attached thread Spike");
   });
 
+  test("renders a skipped slot with its time", () => {
+    const slotAt = new Date(new Date().getFullYear(), 11, 4, 9, 0).getTime();
+    const { container } = renderDescription(
+      activityLog({ eventType: "slot_skipped", changeDetails: { type: "slot", slotAt } })
+    );
+    expect(container.textContent).toBe("skipped the occurrence of Dec 4, 09:00 while this one was open");
+    cleanup();
+
+    const lastYear = renderDescription(
+      activityLog({ eventType: "slot_skipped", changeDetails: { type: "slot", slotAt: new Date(2020, 11, 4, 9, 0).getTime() } })
+    );
+    expect(lastYear.container.textContent).toBe("skipped the occurrence of Dec 4, 2020, 09:00 while this one was open");
+  });
+
   test("value-change events carry no icon, because the value is the glyph", () => {
     // The rail substitutes a neutral glyph for these so the gutter column
     // survives; a host that assumed a non-null icon would drop the alignment.

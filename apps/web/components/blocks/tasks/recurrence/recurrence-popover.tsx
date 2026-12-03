@@ -18,7 +18,7 @@ import {
   type RecurrenceRule,
   type RecurrenceUnit,
 } from "@/lib/tasks/recurrence/rule";
-import { NextValue } from "./recurrence-next";
+import { LastRunValue, NextValue } from "./recurrence-next";
 import { FormRow, RecurrenceRuleForm } from "./recurrence-rule-form";
 import { ActingUserWarning } from "./recurrence-warning";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
@@ -65,9 +65,12 @@ export function RecurrencePopover({ open, onOpenChange, children, unit = "week",
 function RecurrenceEditorSkeleton({ unit }: { unit: RecurrenceUnit }) {
   return (
     <div className="flex flex-col gap-3" aria-busy="true">
-      <div className="-mx-3 border-b border-border px-3 pb-3">
+      <div className="-mx-3 flex flex-col gap-2 border-b border-border px-3 pb-3">
         <FormRow label="Next">
           <Skeleton className="h-5 w-32" />
+        </FormRow>
+        <FormRow label="Last run">
+          <Skeleton className="h-5 w-40" />
         </FormRow>
       </div>
       <FormRow label="Repeat every">
@@ -139,9 +142,12 @@ function RecurrenceEditor({
   return (
     <>
       {recurrence ? (
-        <div className="-mx-3 border-b border-border px-3 pb-3">
+        <div className="-mx-3 flex flex-col gap-2 border-b border-border px-3 pb-3">
           <FormRow label="Next">
             <NextValue recurrence={recurrence} />
+          </FormRow>
+          <FormRow label="Last run">
+            <LastRunValue recurrence={recurrence} />
           </FormRow>
         </div>
       ) : (

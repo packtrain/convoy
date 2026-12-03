@@ -29,4 +29,7 @@ crons.interval("pull request watch idle evaluation", { minutes: 1 }, internal.in
 // CLI online status (OS-2549): flips silent sessions offline, deletes long-offline ones.
 crons.interval("cli offline session sweep", { seconds: 30 }, internal.cli.sessions.sweepOfflineSessions, {});
 
+// Recurring task slots (docs/specs/recurring-tasks.md#mechanism); an idle tick is one empty index read.
+crons.interval("recurring task slots", { minutes: 5 }, internal.tasks.recurrences.core.tick, {});
+
 export default crons;

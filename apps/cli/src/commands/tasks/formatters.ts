@@ -30,6 +30,29 @@ export function formatNextSlot(recurrence: { paused: boolean; nextFireAt: number
   return recurrence.nextFireAt === null ? "stopped" : new Date(recurrence.nextFireAt).toISOString();
 }
 
+type Recurrence = NonNullable<FunctionReturnType<typeof api.tasks.recurrences.core.get>>;
+type LastRun = NonNullable<Recurrence["lastRun"]>;
+
+// Mirrors `SKIP_TEXT` in apps/web/components/blocks/tasks/recurrence/recurrence-next.tsx.
+const SKIP_REASON_TEXT: Record<Extract<LastRun, { outcome: "skipped" }>["reason"], (lastRun: LastRun, actingUser: Recurrence["actingUser"]) => string> = {
+  late: () => "spawner was late",
+  previous_open: (lastRun) => `${lastRun.occurrenceRefId ?? "the last occurrence"} is still open`,
+  unavailable: (_, actingUser) => (actingUser.isMember ? "the Acting user had left" : `${actingUser.name} is no longer in this project`),
+};
+
+/** "created WEB-3, slot <iso>" or "skipped, WEB-3 is still open, slot <iso>"; "none" before the first slot. */
+export function formatLastRun(recurrence: Pick<Recurrence, "lastRun" | "actingUser" | "skippedSinceSpawn">): string {
+  const { lastRun, skippedSinceSpawn } = recurrence;
+  // Older servers return neither field.
+  if (!lastRun) return "none";
+  const slot = new Date(lastRun.slotAt).toISOString();
+  const text =
+    lastRun.outcome === "created"
+      ? `created ${lastRun.occurrenceRefId ?? "an occurrence"}`
+      : `skipped, ${SKIP_REASON_TEXT[lastRun.reason](lastRun, recurrence.actingUser)}`;
+  return `${text}, slot ${slot}${skippedSinceSpawn > 0 ? ` (${skippedSinceSpawn} skipped since the last occurrence)` : ""}`;
+}
+
 const RECURRENCE_UNIT_FLAGS: Record<RecurrenceRule["unit"], string> = { hour: "h", day: "d", week: "w", month: "mo", year: "y" };
 
 /** A rule in `recurrence set` flag terms, e.g. "every 1w on mon,thu at 09:00 Europe/Berlin, paused". */
