@@ -104,5 +104,7 @@ export function claudeAuthEnv(auth?: ClaudeAuth): Record<string, string> | undef
       ...buildProviderKeyEnv({ provider: "anthropic" }),
       ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_CUSTOM_HEADERS: "", ANTHROPIC_API_KEY: auth.secret, ANTHROPIC_BASE_URL: "https://api.anthropic.com",
     };
+  // The empty token hides one in the private home's settings, so the run signs with the instance role (OS-2732).
+  if ("auth" in auth) return { ...buildProviderKeyEnv({ provider: auth.mode, region: auth.region }), AWS_BEARER_TOKEN_BEDROCK: "" };
   return buildProviderKeyEnv({ provider: auth.mode, token: auth.secret, region: auth.region });
 }

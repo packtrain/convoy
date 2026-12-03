@@ -109,8 +109,12 @@ inside the container. The direct VM workflow uses the VM's existing network
 policy.
 
 Projects share the environment's network namespace. Do not expose unauthenticated
-local services or VM instance-role credentials to that network. File isolation
-does not protect a token served over TCP. Projects have separate authentication
+local services to that network. File isolation does not protect a token served
+over TCP. Every project can read the VM's instance-role credentials from the
+metadata address, so give the role Bedrock model access and nothing else. A
+keyless entry (`convoy keys add <name> --provider bedrock --auth iam
+--region <region>`) then runs Claude Code on that role with no key stored on
+the VM. Projects have separate authentication
 files, but signing them into the same provider account does not create separately
 scoped provider credentials.
 
@@ -221,6 +225,13 @@ policy for nested bubblewrap, and a host-only root lifecycle helper. See
 [Managed local environments](https://docs.convoy.build/docs/cli/managed-environments)
 for setup, runtime login, updates, recovery and acceptance commands.
 The manual Dev Containers workflow above remains available.
+
+## Upgrading to CLI 0.205.0
+
+The launcher accepts keyless Mantle and Bedrock entries for Claude Code
+(`credentials-iam-v1`). On a VM, install the new CLI, restart the service, and
+rerun `install.py` with the same arguments. Until then, adding a keyless entry
+or assigning one is refused; API key entries keep working.
 
 ## Upgrading to CLI 0.160.0
 

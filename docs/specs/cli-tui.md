@@ -1026,7 +1026,10 @@ hosts explain why and point to `convoy keys`. Changes need a live connection who
 The entry list shows each name, enabled state, saved assignment count, current
 revision, provider (OpenAI, Anthropic, AWS Bedrock / Mantle with its Region,
 Cursor account key or Gemini) and API key auth. A Cursor entry omits "API key"; it bills
-its Cursor account (OS-2017). The selected entry lists its assignments with their delivery. Key values are
+its Cursor account (OS-2017). A keyless instance-role entry ends in "instance
+role" in place of "API key", and only Claude Code rows offer it (OS-2732).
+Adding one, and enabling a disabled one, come to the TUI with OS-2734; until
+then, `convoy keys rotate <name>` enables it. The selected entry lists its assignments with their delivery. Key values are
 never rendered, and the status read carries none.
 
 Operations on the selected entry:

@@ -243,7 +243,7 @@ describe("managed OpenCode provider keys (OS-2018)", () => {
     const all = { ...opencodeEnvironment, capabilities: [...opencodeEnvironment.capabilities, "credentials-aws-v1", "credentials-cursor-v1"] };
     mutateCredentials({ action: "add", name: "mantle", secret: "first", aws: { provider: "mantle", region: "us-east-1" } }, all, store);
     mutateCredentials({ action: "add", name: "cursor", secret: "first", provider: "cursor" }, all, store);
-    expect(() => bind({ mode: "managed", name: "mantle" })).toThrow("OpenCode needs a managed OpenAI, Anthropic or Bedrock key.");
+    expect(() => bind({ mode: "managed", name: "mantle" })).toThrow("OpenCode needs a managed OpenAI, Anthropic or Bedrock API key.");
     expect(() => bind({ mode: "managed", name: "cursor" })).toThrow("OpenCode needs");
     mutateCredentials({ action: "add", name: "openai", secret: "first" }, all, store);
     expect(() => bind({ mode: "managed", name: "openai" }, { ...environment, capabilities: ["credentials-v1"] })).toThrow("Managed OpenCode credentials require an updated launcher");
@@ -289,5 +289,44 @@ describe("managed Gemini API keys for Antigravity (OS-2476)", () => {
     expect(() => mutateCredentials({ action: "add", name: "work", secret: "first", provider: "gemini" }, older, store)).toThrow("Managed Gemini keys require an updated launcher");
     mutateCredentials({ action: "add", name: "work", secret: "first", provider: "gemini" }, geminiEnvironment, store);
     expect(() => bind("antigravity", "work", older)).toThrow("Managed Antigravity credentials require an updated launcher");
+  });
+});
+
+describe("keyless AWS entries on the instance role (OS-2732)", () => {
+  const iam = { provider: "bedrock" as const, region: "us-east-1", auth: "iam" as const };
+  const iamEnvironment = { ...environment, capabilities: ["credentials-v1", "credentials-aws-v1", "credentials-claude-v1", "credentials-opencode-v1", "credentials-opencode-v2", "credentials-iam-v1"] };
+  const bind = (runtime: "codex" | "claude-code" | "opencode", env = iamEnvironment) =>
+    mutateCredentials({ action: "bind", profile: "a", runtime, binding: { mode: "managed", name: "role" } }, env, store);
+  it("stores no secret, binds to Claude Code only, and re-enables through rotate without a new revision", () => {
+    mutateCredentials({ action: "add", name: "role", aws: iam }, iamEnvironment, store);
+    expect(store.read().entries.role).toMatchObject({ aws: iam, enabled: true, current: 1 });
+    expect(store.read().entries.role?.revisions).toEqual([{ revision: 1, createdAt: expect.any(Number) }]);
+    expect(() => bind("codex")).toThrow("Codex needs");
+    expect(() => bind("opencode")).toThrow("OpenCode needs");
+    bind("claude-code");
+    expect(authDescriptor(store.read(), identity)).toMatchObject({ claude: { mode: "managed", name: "role", revision: 1 } });
+    expect(() => mutateCredentials({ action: "rotate", name: "role" }, iamEnvironment, store)).toThrow("already enabled");
+    expect(() => mutateCredentials({ action: "rotate", name: "role", secret: "token" }, iamEnvironment, store)).toThrow("instance role");
+    mutateCredentials({ action: "disable", name: "role" }, iamEnvironment, store);
+    expect(authDescriptor(store.read(), identity)?.claude?.mode).toBe("disabled");
+    mutateCredentials({ action: "rotate", name: "role" }, iamEnvironment, store);
+    expect(store.read().entries.role).toMatchObject({ enabled: true, current: 1, revisions: [{ revision: 1 }] });
+  });
+  it("needs a secret exactly when the entry is keyed, and the credentials-iam-v1 launcher", () => {
+    expect(() => mutateCredentials({ action: "add", name: "role", secret: "token", aws: iam }, iamEnvironment, store)).toThrow("Invalid managed credential request");
+    expect(() => mutateCredentials({ action: "add", name: "role", aws: { provider: "bedrock", region: "us-east-1" } }, iamEnvironment, store)).toThrow("Invalid managed credential request");
+    const older = { ...iamEnvironment, capabilities: iamEnvironment.capabilities.filter((c) => c !== "credentials-iam-v1") };
+    expect(() => mutateCredentials({ action: "add", name: "role", aws: iam }, older, store)).toThrow("updated launcher");
+    mutateCredentials({ action: "add", name: "role", aws: iam }, iamEnvironment, store);
+    expect(() => bind("claude-code", older)).toThrow("updated launcher");
+    mutateCredentials({ action: "add", name: "keyed", secret: "token", aws: { provider: "bedrock", region: "us-east-1" } }, iamEnvironment, store);
+    expect(() => mutateCredentials({ action: "rotate", name: "keyed" }, iamEnvironment, store)).toThrow("replacement key");
+  });
+  it("adds and binds on a shared registration without launcher capabilities", () => {
+    const shared = { name: "S", url: "https://example.convex.cloud", api_key: "k", project_id: "project", paths: ["/code/s"], project_mode: "shared" as const, project_organization: "org" };
+    fixture.config = { profiles: { s: shared } };
+    mutateCredentials({ action: "add", name: "role", aws: iam }, "shared", store);
+    mutateCredentials({ action: "bind", profile: "s", runtime: "claude-code", binding: { mode: "managed", name: "role" } }, "shared", store);
+    expect(authDescriptor(store.read(), identity)).toMatchObject({ claude: { mode: "managed", name: "role" } });
   });
 });

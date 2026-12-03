@@ -110,7 +110,7 @@ const addCommand = new Command("add")
   .description("Store a local model-provider credential or native login choice")
   .argument("<name>", "Entry name (e.g. work-bedrock, claude-sub)")
   .option("--provider <provider>", `Provider: ${PROVIDERS.join(", ")}, openai, cursor, gemini`)
-  .option("--auth <mode>", "Managed authentication mode: api-key (openai for isolated Codex, anthropic for isolated Claude Code, mantle/bedrock for both, cursor for isolated Cursor, gemini for isolated Antigravity; openai, anthropic and bedrock also serve isolated OpenCode)")
+  .option("--auth <mode>", "Managed authentication mode: iam (mantle/bedrock on this machine's AWS instance role, isolated or shared Claude Code; no key stored) or api-key (openai for isolated Codex, anthropic for isolated Claude Code, mantle/bedrock for both, cursor for isolated Cursor, gemini for isolated Antigravity; openai, anthropic and bedrock also serve isolated OpenCode)")
   .option("--from-env <name>", "Import managed key from an environment variable")
   .option("--stdin", "Read managed key from stdin")
   .option("--token <token>", "API key / bearer token (prompted if omitted; not used by anthropic)")
@@ -124,9 +124,11 @@ const addCommand = new Command("add")
       const aws = provider === "mantle" || provider === "bedrock" ? provider : undefined;
       // Plain `--provider anthropic` stays the credential-free native-login entry.
       const anthropic = provider === "anthropic" && options.auth !== undefined;
-      if (provider === "openai" || provider === "cursor" || provider === "gemini" || anthropic || (aws && options.auth)) {
+      const iam = options.auth === "iam";
+      if (provider === "openai" || provider === "cursor" || provider === "gemini" || anthropic || (aws && options.auth) || iam) {
         await runManagedCommand(async () => {
-          if (options.auth !== "api-key") throw new Error("Use --auth api-key for managed entries.");
+          if (iam && !aws) throw new Error("--auth iam needs --provider mantle or bedrock.");
+          if (options.auth !== "api-key" && !iam) throw new Error("Use --auth api-key for managed entries, or --auth iam for a Mantle or Bedrock instance role.");
           const input = { fromEnv: options.fromEnv, stdin: options.stdin, token: options.token };
           if (provider === "cursor") {
             if (options.region) throw new Error("Managed Cursor keys take no --region.");
@@ -149,6 +151,10 @@ const addCommand = new Command("add")
           }
           const region = awsRegionSchema.safeParse(options.region);
           if (!region.success) throw new Error("Managed AWS keys need --region <region>, e.g. us-east-1.");
+          if (iam) {
+            if (options.fromEnv || options.stdin || options.token) throw new Error("An instance-role entry stores no key. Drop --from-env, --stdin and --token.");
+            return changeCredentials({ action: "add", name, aws: { provider: aws, region: region.data, auth: "iam" } });
+          }
           const secret = await inputSecret(input, `${PROVIDER_LABELS[aws]} API key`);
           return changeCredentials({ action: "add", name, secret, aws: { provider: aws, region: region.data } });
         });
@@ -324,11 +330,16 @@ const statusCommand = new Command("status")
   );
 
 const rotateCommand = new Command("rotate")
-  .description("Store a replacement API key and enable the entry")
+  .description("Store a replacement API key and enable the entry; an instance-role entry is only enabled")
   .argument("<name>", "Managed key name")
   .option("--from-env <name>", "Import from an environment variable")
   .option("--stdin", "Read the key from stdin")
-  .action((name, opts) => runManagedCommand(async () => changeCredentials({ action: "rotate", name, secret: await inputSecret(opts, "Replacement API key") })));
+  .action((name, opts) => runManagedCommand(async () => {
+    // Only the prompt needs to know; the store refuses a key for an instance-role entry.
+    if (!opts.fromEnv && !opts.stdin && (await managedStatus()).entries.some((entry) => entry.name === name && entry.auth === "iam"))
+      return changeCredentials({ action: "rotate", name });
+    return changeCredentials({ action: "rotate", name, secret: await inputSecret(opts, "Replacement API key") });
+  }));
 
 const rollbackCommand = new Command("rollback")
   .description("Select a retained revision without changing enabled state")

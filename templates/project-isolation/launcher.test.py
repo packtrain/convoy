@@ -46,6 +46,25 @@ class LauncherPolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 launcher.validate_credentials({"config": {"codexAuth": auth}})
 
+    def test_keyless_aws_credentials_carry_an_explicit_iam_marker(self):
+        self.assertIn("credentials-iam-v1", launcher.CAPABILITIES)
+        for field in ["codexAuth", "claudeAuth"]:
+            for mode in ["mantle", "bedrock"]:
+                launcher.validate_credentials({"config": {field: {"mode": mode, "region": "us-east-1", "auth": "iam"}}})
+            for auth in [{"mode": "bedrock", "region": "us-east-1"},
+                         {"mode": "bedrock", "region": "us-east-1", "auth": "sso"},
+                         {"mode": "bedrock", "secret": "sentinel", "region": "us-east-1", "auth": "iam"},
+                         {"mode": "bedrock", "auth": "iam"},
+                         {"mode": "bedrock", "region": "us-east-1;id", "auth": "iam"},
+                         {"mode": "bedrock", "region": "us-east-1", "auth": "iam", "env": {}}]:
+                with self.assertRaises(ValueError):
+                    launcher.validate_credentials({"config": {field: auth}})
+        for field, auth in [("claudeAuth", {"mode": "anthropic", "auth": "iam"}),
+                            ("codexAuth", {"mode": "managed", "auth": "iam"}),
+                            ("claudeAuth", {"mode": "disabled", "auth": "iam"})]:
+            with self.assertRaises(ValueError):
+                launcher.validate_credentials({"config": {field: auth}})
+
     def test_managed_claude_credentials_are_aws_or_disabled(self):
         self.assertIn("credentials-claude-v1", launcher.CAPABILITIES)
         for auth in [{"mode": "mantle", "secret": "sentinel", "region": "us-east-1"}, {"mode": "disabled"}]:

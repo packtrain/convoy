@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   input: vi.fn(async () => ""),
   select: vi.fn(),
   targeted: false,
+  status: { entries: [] as Array<{ name: string; auth: string }> },
   profiles: [] as Array<{ key: string; profile: Record<string, unknown> }>,
   keys: [] as Array<{ name: string; key: Record<string, unknown> }>,
 }));
@@ -39,7 +40,7 @@ vi.mock("./workflow.js", () => ({
   changeCredentials: mocks.mutate,
   inputSecret: async () => "dummy",
   managedProfile: (profile: string) => profile,
-  managedStatus: async () => ({}),
+  managedStatus: vi.fn(async () => mocks.status),
   printManagedStatus: vi.fn(),
   runManagedCommand: async (fn: () => unknown) => fn(),
   targeted: () => mocks.targeted,
@@ -58,6 +59,7 @@ beforeEach(() => {
   mocks.profiles = [];
   mocks.keys = [];
   mocks.targeted = false;
+  mocks.status = { entries: [] };
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -152,6 +154,31 @@ it("routes a Mantle or Bedrock add with --auth api-key to managed credentials (O
   await run("add", "work", "--provider", "bedrock", "--auth", "api-key", "--region", "us-west-2");
   expect(mocks.mutate).toHaveBeenCalledWith({ action: "add", name: "work", secret: "dummy", aws: { provider: "bedrock", region: "us-west-2" } });
   expect(mocks.set).not.toHaveBeenCalled();
+});
+it("adds a keyless Mantle or Bedrock entry with --auth iam, with no key input (OS-2732)", async () => {
+  await run("add", "role", "--provider", "bedrock", "--auth", "iam", "--region", "us-east-1");
+  expect(mocks.mutate).toHaveBeenCalledWith({ action: "add", name: "role", aws: { provider: "bedrock", region: "us-east-1", auth: "iam" } });
+  await expect(run("add", "role", "--provider", "mantle", "--auth", "iam")).rejects.toThrow("--region");
+  for (const flag of [["--stdin"], ["--from-env", "X"], ["--token", "t"]])
+    await expect(run("add", "role", "--provider", "mantle", "--auth", "iam", "--region", "us-east-1", ...flag)).rejects.toThrow("no key");
+  for (const provider of ["openai", "anthropic", "cursor", "gemini"])
+    await expect(run("add", "role", "--provider", provider, "--auth", "iam", "--region", "us-east-1")).rejects.toThrow("--provider mantle or bedrock");
+  await expect(run("add", "role", "--auth", "iam", "--region", "us-east-1")).rejects.toThrow("--provider mantle or bedrock");
+  expect(mocks.mutate).toHaveBeenCalledOnce();
+  expect(mocks.set).not.toHaveBeenCalled();
+});
+it("rotates a keyless entry without asking for a key, and a keyed one with it (OS-2732)", async () => {
+  mocks.status = { entries: [{ name: "role", auth: "iam" }, { name: "work", auth: "api-key" }] };
+  await run("rotate", "role");
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "rotate", name: "role" });
+  await run("rotate", "work");
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "rotate", name: "work", secret: "dummy" });
+  // Non-interactive input skips the status read; the store refuses a key for a keyless entry.
+  const { managedStatus } = await import("./workflow.js");
+  vi.mocked(managedStatus).mockClear();
+  await run("rotate", "role", "--stdin");
+  expect(managedStatus).not.toHaveBeenCalled();
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "rotate", name: "role", secret: "dummy" });
 });
 it("refuses a managed AWS add without a region, and a managed OpenAI add with one (OS-2107)", async () => {
   await expect(run("add", "work", "--provider", "mantle", "--auth", "api-key")).rejects.toThrow("--region");

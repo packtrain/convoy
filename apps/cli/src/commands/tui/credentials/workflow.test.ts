@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { ManagedCredentialStatus } from "../../../lib/config/credentials/validators.js";
 import { assignedRows, bindingRows, choices, draftMutations, entryRuntimes, rollbackRevision } from "./workflow.js";
-import { delivery, draftNote, providerLabel } from "./formatters.js";
+import { delivery, draftNote, entryLine, providerLabel } from "./formatters.js";
 
 const openai = { name: "work-openai", provider: "openai", auth: "api-key", billing: "API usage", enabled: true, revision: 3, retainedRevisions: [1, 3] };
 const mantle = { name: "work-mantle", provider: "mantle", region: "us-east-1", auth: "api-key", billing: "AWS", enabled: false, revision: 1, retainedRevisions: [1] };
@@ -53,6 +53,12 @@ it("detects AWS entries by provider", () => {
   const regionless = { ...mantle, region: undefined };
   expect(entryRuntimes(regionless)).toEqual(["codex", "claude-code"]);
   expect(providerLabel(regionless)).toContain("Mantle");
+});
+
+it("offers an instance-role entry to Claude Code only and labels it (OS-2732)", () => {
+  const role = { ...mantle, provider: "bedrock", auth: "iam", enabled: true };
+  expect(entryRuntimes(role)).toEqual(["claude-code"]);
+  expect(entryLine(role, 2)).toBe("work-mantle · enabled · 2 assigned · rev 1 · AWS Bedrock us-east-1 · instance role");
 });
 
 it("offers an Anthropic entry to Claude Code only (OS-2016)", () => {

@@ -529,7 +529,7 @@ def clone_into(config, entry, clone, target, token):
 
 # clone-v2: a failed clone leaves nothing, and a web setup's clone token reaches the clone (OS-2675).
 CAPABILITIES = ["clone-v2", "credentials-v1", "credentials-aws-v1", "credentials-claude-v1", "credentials-anthropic-v1", "credentials-cursor-v1",
-                "credentials-opencode-v1", "credentials-opencode-v2", "credentials-antigravity-v1"]
+                "credentials-opencode-v1", "credentials-opencode-v2", "credentials-antigravity-v1", "credentials-iam-v1"]
 AWS_REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-[0-9]{1,2}")
 
 
@@ -568,7 +568,9 @@ def validate_auth(auth, modes):
     mode = auth.get("mode")
     require(mode in modes, "Invalid managed credential mode")
     aws = mode in {"mantle", "bedrock"}
-    allowed = {"mode", "secret", "region"} if aws else {"mode", "secret"} if mode in {"managed", "anthropic"} else {"mode"}
+    # credentials-iam-v1: an explicit marker in place of the secret, so a payload that lost its secret is refused (OS-2732).
+    iam = aws and auth.get("auth") == "iam"
+    allowed = {"mode", "region", "auth"} if iam else {"mode", "secret", "region"} if aws else {"mode", "secret"} if mode in {"managed", "anthropic"} else {"mode"}
     require(set(auth) == allowed, "Invalid managed credential fields")
     if "secret" in auth:
         validate_secret(auth["secret"])

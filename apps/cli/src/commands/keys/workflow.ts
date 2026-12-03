@@ -62,6 +62,8 @@ export function managedProfile(profile?: string): string {
 
 export async function changeCredentials(request: CredentialMutation) {
   const target = targetEnvironment();
+  if (target && request.action === "add" && request.aws?.auth)
+    throw new Error("Instance-role entries are not supported in a Docker environment. Add an API key entry instead.");
   // The container firewall allows listed hosts only; the region decides the endpoint.
   if (target && request.action === "add" && request.aws) await targetCommands.allowDomain(target, codexAwsHost(request.aws));
   const remote = targetRemote();
@@ -116,7 +118,7 @@ export async function localManagedStatus(): Promise<ManagedCredentialStatus> {
       name,
       provider: e.provider ?? e.aws?.provider ?? "openai",
       ...(e.aws ? { region: e.aws.region } : {}),
-      auth: "api-key",
+      auth: e.aws?.auth ?? "api-key",
       billing: e.aws ? "AWS" : e.provider === "cursor" ? "Cursor account" : "API usage",
       enabled: e.enabled,
       revision: e.current,
@@ -164,8 +166,10 @@ export function printManagedStatus(status: Awaited<ReturnType<typeof managedStat
     console.log(JSON.stringify(status));
     return;
   }
-  for (const entry of status.entries)
-    console.log(`${entry.name}: ${MANAGED_PROVIDER_LABELS[entry.provider] ?? entry.provider}${entry.region ? `, ${entry.region}` : entry.provider === "cursor" ? ", billed to its Cursor account" : " API usage"}, ${entry.enabled ? "enabled" : "disabled"}, revision ${entry.revision}`);
+  for (const entry of status.entries) {
+    const iam = entry.auth === "iam";
+    console.log(`${entry.name}: ${MANAGED_PROVIDER_LABELS[entry.provider] ?? entry.provider}${entry.region ? `, ${entry.region}` : entry.provider === "cursor" ? ", billed to its Cursor account" : " API usage"}${iam ? ", instance role, no stored key" : ""}, ${entry.enabled ? "enabled" : "disabled"}${iam ? "" : `, revision ${entry.revision}`}`);
+  }
   for (const project of status.projects)
     console.log(
       `${project.profiles.join(", ") || project.identity}: ${project.desired?.mode}, desired ${project.desired?.revision ?? "none"}, applied ${project.pending === undefined ? "unknown" : (project.applied?.revision ?? "none")}, ${project.state}${project.pending ? ", pending reconnect" : ""}${project.authResult ? ", " + project.authResult.result : ", not verified"}${runtimeStatus(project)}`
