@@ -16,16 +16,18 @@ import { errors } from "../errors";
 
 /**
  * The project permission, or org-level `PROJECTS_MANAGE_ALL` as an explicit
- * alternative. Null when denied. Spec: docs/specs/permissions-system.md
+ * alternative. Null when denied. An API key must have the project in scope.
+ * Spec: docs/specs/permissions-system.md
  */
 export async function authorizeProjectAuthority(
   ctx: QueryCtx | MutationCtx,
-  userId: Id<"users">,
+  principal: ProjectAccessPrincipal,
   projectId: Id<"projects">,
   permission: ProjectPermission
 ): Promise<Doc<"projects"> | null> {
   const project = await getActiveProjectById(ctx, projectId);
-  if (!project) {
+  const [userId, scope] = typeof principal === "string" ? [principal, null] : [principal.userId, principal.apiKeyScope];
+  if (!project || !apiKeyScopeAllowsProject(scope, project)) {
     return null;
   }
 
@@ -33,7 +35,7 @@ export async function authorizeProjectAuthority(
     return project;
   }
 
-  const access = await authorizeProjectAccess(ctx, userId, project, permission);
+  const access = await authorizeProjectAccess(ctx, principal, project, permission);
   return access?.project ?? null;
 }
 

@@ -417,6 +417,7 @@ export function TaskTable({
     setDropPosition,
     handleDragStart,
     handleDragOver,
+    handleAddRowDragOver,
     handleContainerDragOver,
     handleContainerDrop,
     handleDragEnd,
@@ -891,11 +892,7 @@ export function TaskTable({
                             assigneeFilter={assigneeFilter}
                             currentUserId={currentUserId}
                             isDropTarget={dropPosition?.targetId === item.clientId && draggedId !== null}
-                            onDragOver={(e: React.DragEvent) => {
-                              e.preventDefault();
-                              e.dataTransfer.dropEffect = "move";
-                              setDropPosition({ targetId: item.clientId, position: "before" });
-                            }}
+                            onDragOver={(e: React.DragEvent) => handleAddRowDragOver(e, item.clientId)}
                             onDragLeave={() => setDropPosition(null)}
                             onDrop={(e: React.DragEvent) => handleDrop(e, item.clientId)}
                             clientId={item.clientId}
@@ -1011,11 +1008,7 @@ export function TaskTable({
                     onKeyDown={onAddTaskKeyDown}
                     onBlur={onAddTaskBlur}
                     isDropTarget={dropPosition?.targetId === bottomAddRowDropTargetId && draggedId !== null}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = "move";
-                      setDropPosition({ targetId: bottomAddRowDropTargetId, position: "before" });
-                    }}
+                    onDragOver={(e) => handleAddRowDragOver(e, bottomAddRowDropTargetId)}
                     onDragLeave={() => setDropPosition(null)}
                     onDrop={(e) => handleDrop(e, bottomAddRowDropTargetId)}
                     // clientId is the keyboard-nav / input-registration identity and must stay the

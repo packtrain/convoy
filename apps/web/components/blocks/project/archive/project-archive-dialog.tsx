@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { api } from "@/convex/_generated/api";
@@ -23,6 +23,11 @@ export function ProjectArchiveDialog({
   // `project` is the caller's snapshot, so the copy doesn't flip mid-mutation.
   const archiving = !project?.isArchived;
   const label = archiving ? "Archive project" : "Unarchive project";
+  // Subscribed only while the Unarchive confirmation is open (docs/specs/recurring-tasks.md#archived-project).
+  const hasPausedRecurringTasks = useQuery(
+    api.projects.core.hasPausedRecurringTasks,
+    project && !archiving ? { id: project._id } : "skip"
+  );
 
   async function handleConfirm() {
     if (!project) {
@@ -46,10 +51,13 @@ export function ProjectArchiveDialog({
       title={label}
       description={
         archiving
-          ? `"${project?.name}" will be hidden from the sidebar and project pickers. Its tasks, threads, and links keep working, and you can unarchive it at any time.`
-          : `"${project?.name}" will show in the sidebar and project pickers again.`
+          ? `"${project?.name}" will be hidden from the sidebar and project pickers. Its tasks, threads, and links keep working, and you can unarchive it at any time. Any Recurring tasks in it are paused and stay paused after you unarchive it.`
+          : `"${project?.name}" will show in the sidebar and project pickers again.${
+              hasPausedRecurringTasks ? " Its Recurring tasks stay paused. Resume them one by one." : ""
+            }`
       }
-      busy={isBusy}
+      // Confirm waits for the paused-task answer, so the line is never skipped.
+      busy={isBusy || (!archiving && hasPausedRecurringTasks === undefined)}
       confirm={{ label, onClick: handleConfirm, autoCloseOnClick: false }}
       cancel={{ label: "Cancel" }}
     />

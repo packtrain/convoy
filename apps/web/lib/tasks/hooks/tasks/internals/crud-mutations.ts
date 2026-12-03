@@ -108,6 +108,8 @@ export function useTaskCrudMutationHandles({
       tags: [...originalTask.tags],
       labelId: originalTask.labelId,
       sectionId: originalTask.parentId ? null : originalTask.sectionId,
+      // The copy's Recurrence starts paused (docs/specs/recurring-tasks.md#duplicating).
+      recurrence: originalTask.recurrence && { ...originalTask.recurrence, paused: true },
       externalLinks: [],
       // Attachments/artifacts are not copied by duplicate, so the copy starts at 0.
       attachmentCount: 0,

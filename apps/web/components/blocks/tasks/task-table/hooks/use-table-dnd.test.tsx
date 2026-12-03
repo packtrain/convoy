@@ -481,6 +481,7 @@ describe("useTableDnd reorder drop delegation", () => {
   function renderDropHarness(tasks: Task[]) {
     const reorderTasks = vi.fn();
     const reorderMultiple = vi.fn();
+    const setParent = vi.fn();
 
     const hook = renderHook(() =>
       useTableDnd({
@@ -490,7 +491,7 @@ describe("useTableDnd reorder drop delegation", () => {
         isDndEnabled: true,
         reorderTasks,
         reorderMultiple,
-        setParent: vi.fn(),
+        setParent,
         setParentMultiple: vi.fn(),
       })
     );
@@ -498,9 +499,49 @@ describe("useTableDnd reorder drop delegation", () => {
     return {
       reorderTasks,
       reorderMultiple,
+      setParent,
       getDnd: () => hook.result.current,
     };
   }
+
+  function dragRowEvent(clientY: number): React.DragEvent {
+    const currentTarget = document.createElement("div");
+    vi.spyOn(currentTarget, "getBoundingClientRect").mockReturnValue({
+      top: 0, bottom: 40, left: 0, right: 300, width: 300, height: 40, x: 0, y: 0, toJSON: () => ({}),
+    });
+    return {
+      preventDefault: vi.fn(),
+      currentTarget,
+      clientY,
+      dataTransfer: { dropEffect: "move", types: ["application/x-multi-select"], setData: vi.fn(), getData: () => "" },
+    } as unknown as React.DragEvent;
+  }
+
+  test("a Recurring task gets no nested drop position and no drop among subtasks", () => {
+    const recurrence = { rule: { every: 1, unit: "day" as const, weekdays: [], dayOfMonth: 1, month: 0, time: "09:00" }, timezone: "UTC", paused: false };
+    const recurring = createTask({ _id: "task_r" as Task["_id"], clientId: "client-r", recurrence });
+    const parent = createTask({ _id: "task_p" as Task["_id"], clientId: "client-p", rank: "0|c" });
+    const child = createTask({ _id: "task_c" as Task["_id"], clientId: "client-c", parentId: "task_p" as Task["_id"] });
+    const harness = renderDropHarness([recurring, parent, child]);
+
+    act(() => harness.getDnd().handleDragStart(dragRowEvent(0), "client-r"));
+    act(() => harness.getDnd().handleDragOver(dragRowEvent(20), "client-p"));
+    expect(harness.getDnd().dropPosition).toEqual({ targetId: "client-p", position: "after" });
+    act(() => harness.getDnd().handleDragOver(dragRowEvent(5), "client-c"));
+    expect(harness.getDnd().dropPosition).toBeNull();
+    const addRowEvent = dragRowEvent(20);
+    act(() => harness.getDnd().handleAddRowDragOver(addRowEvent, "add-task_p"));
+    expect(harness.getDnd().dropPosition).toBeNull();
+    expect(addRowEvent.dataTransfer.dropEffect).toBe("none");
+    act(() => harness.getDnd().handleAddRowDragOver(dragRowEvent(20), "add-root"));
+    expect(harness.getDnd().dropPosition).toEqual({ targetId: "add-root", position: "before" });
+
+    // A stale "inside" indicator still drops nothing.
+    act(() => harness.getDnd().setDropPosition({ targetId: "client-p", position: "inside" }));
+    act(() => harness.getDnd().handleDrop(makeDropEvent("client-r"), "client-p"));
+    expect(harness.setParent).not.toHaveBeenCalled();
+    expect(harness.reorderTasks).not.toHaveBeenCalled();
+  });
 
   function makeDropEvent(sourceClientId: string): React.DragEvent {
     return {

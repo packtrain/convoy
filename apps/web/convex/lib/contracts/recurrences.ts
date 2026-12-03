@@ -22,3 +22,7 @@ export const taskRecurrenceSummaryValidator = v.object({
 });
 
 export type TaskRecurrenceSummary = Infer<typeof taskRecurrenceSummaryValidator>;
+
+export function toTaskRecurrenceSummary(source: TaskRecurrenceSummary): TaskRecurrenceSummary {
+  return { rule: source.rule, timezone: source.timezone, paused: source.paused };
+}

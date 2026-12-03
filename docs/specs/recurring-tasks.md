@@ -9,7 +9,8 @@ are in
 Built in slices OS-2631 to OS-2642. Slice 1 (OS-2631) stores a Recurrence:
 the Repeat popup, the sidebar rows Repeat and Next, the table chip, Pause,
 Resume, Remove repeat, and `convoy tasks recurrence set | pause | resume |
-remove`. Nothing is created on schedule yet. The prototype at
+remove`. Slice 2 (OS-2632) adds the lifecycle rules in Stopping,
+Duplicating and Archived project. Nothing is created on schedule yet. The prototype at
 `/playground/recurring-tasks` shows the rest of the UI.
 
 ## Recurring task
@@ -23,8 +24,9 @@ which are copies of it.
   first slot.
 - A subtask cannot carry a Recurrence, and neither can an Occurrence.
 - A Recurring task cannot become a subtask. Dragging it offers no nested drop
-  position, the parent pickers leave it out, and the backend rejects the move
-  with "Remove repeat first".
+  position and no drop among subtasks or on a subtask's add row, Tab does not
+  indent it, and `patchTask` rejects a parent for it with "Remove repeat
+  first". The table has no other parent picker.
 - It moves between Lists like any task, Backlog included, and keeps running.
   Its subtask Occurrences move with it, as subtasks do.
 - It uses the normal task editor, subtasks, attachments, and artifacts.
@@ -46,8 +48,14 @@ which are copies of it.
 | Delete | Creates nothing while deleted. Restore continues at the next future slot. |
 | Archive the task | Creates nothing while archived. Restoring it from the Archived List continues at the next future slot. |
 | Remove repeat | Deletes the Recurrence. The task becomes a normal task again. |
-| Archive the project | Pauses every open Recurring task in the project. Unarchiving resumes none of them. |
+| Archive the project | Pauses every Recurring task in the project. Unarchiving resumes none of them. |
 | Nobody opens the project for 60 days | Pauses the Recurring task at its next slot. Nothing resumes it automatically. |
+
+`patchTask` applies the close, delete and archive rows. When a change
+stops a Recurring task it clears the next fire time. When a change starts it
+again it sets the first slot after now, unless the Recurrence is paused. A
+status change between two open statuses leaves a due next fire time alone, so
+the spawner still reaches that slot.
 
 Pause, closing, and Remove repeat do not touch existing Occurrences. Delete
 and Archive take the Occurrences that are subtasks of the Recurring task with
@@ -63,6 +71,8 @@ the archive rule does not count them.
 
 - A copy of a Recurring task carries its Recurrence, paused, so one schedule
   never silently becomes two. The copy's Acting user is the user who made it.
+  It keeps the rule, the timezone and the first slot, so Resume lands on the
+  same slots as the original.
 - The copy does not include the Recurring task's Occurrences. Copied as plain
   subtasks they would become part of the copy's own subtasks, and so part of
   every Occurrence it creates. The spawn skips them for the same reason.
@@ -76,12 +86,31 @@ the archive rule does not count them.
 An archived project is hidden, not frozen (OS-2528), so Recurring tasks are
 paused explicitly rather than skipped by the spawner.
 
-- Archiving pauses every open, unpaused Recurring task in the project, in the
-  archive transaction. It is the same Pause a user sets by hand.
+- Archiving pauses every unpaused Recurring task in the project, in the
+  archive transaction. That includes closed, archived and deleted ones, so
+  reopening or restoring one later does not resume it. It is the same Pause a
+  user sets by hand. The task copy changes without bumping `updatedAt`.
+- Only the move from active to archived pauses. Archiving an archived project
+  again keeps a task a user resumed inside it.
+- One transaction holds every Recurring task of the project. Convex's
+  transaction limits put the ceiling in the thousands per project; past that,
+  the pause moves to a scheduled batch.
+- The Archive confirmation says "Any Recurring tasks in it are paused and stay
+  paused after you unarchive it."
 - Unarchiving resumes nothing. The Unarchive confirmation, in the web UI and
-  in `convoy projects unarchive`, says that Recurring tasks stay paused and
-  must be resumed one by one. The line shows only when the project has a
-  paused Recurring task.
+  in `convoy projects unarchive`, adds "Its Recurring tasks stay paused.
+  Resume them one by one." The CLI line names `convoy tasks recurrence
+  resume`. The line shows only when the project has a paused Recurring task.
+- `projects.core.hasPausedRecurringTasks({ apiKey?, id })` answers that. It
+  reads the project's rows through `taskRecurrences.by_projectId` and returns
+  false to a caller who cannot archive the project. The web dialog subscribes
+  only while the Unarchive confirmation is open, and its confirm button waits
+  for the answer. The CLI calls it once after the unarchive. When the call
+  fails, for example on an older server that lacks it, the CLI prints no line
+  and leaves `hasPausedRecurringTasks` out of `--json`.
+- The answer counts a paused Recurrence whose task is closed, archived or
+  deleted, so the line can show when no paused task is visible in the List.
+  Reading each task to rule that out costs more than the extra line.
 - A user can resume a Recurring task inside an archived project. The spawner
   honors it like any resume.
 
@@ -385,7 +414,7 @@ Creates an Occurrence immediately.
   first slot after now. All of that is one transaction, so a doubled spawn is
   a no-op and a failed clone retries on the next tick.
 - The next fire time is set only while the Recurring task is open, not
-  paused, and not deleted. `patchTask` in `tasks/lib/tasksRepo.ts` owns it, as
+  paused, not archived, and not deleted. `patchTask` in `tasks/lib/tasksRepo.ts` owns it, as
   it owns `closedAt`.
 - Rule 3 is one `get` of the latest Occurrence, whose id the Recurring task
   stores. Occurrences never write back to the Recurring task.

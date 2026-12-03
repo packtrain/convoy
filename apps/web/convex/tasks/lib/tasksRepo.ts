@@ -6,6 +6,9 @@ import type { Status } from "@/lib/tasks/status";
 import { isClosedStatus } from "@/lib/tasks/status-policy";
 import { internal } from "../../_generated/api";
 import { TASK_PERMANENT_DELETE_DELAY_MS } from "./constants";
+import { ConvexError } from "convex/values";
+import { errors } from "../errors";
+import { syncNextFireAt } from "../recurrences/lib/recurrencesRepo";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -298,19 +301,20 @@ export async function patchTask(
   opts?: { bumpUpdatedAt?: boolean }
 ): Promise<void> {
   const db = getTaskWriteDb(target);
-  const closedAtPatch = await resolveClosedAtPatch(db, id, patch.status);
+  const touchesLifecycle =
+    patch.status !== undefined || patch.isDeleted !== undefined || patch.isArchived !== undefined || patch.parentId !== undefined;
+  const current = touchesLifecycle ? await db.get("tasks", id) : null;
+  // A Recurring task stays top-level (docs/specs/recurring-tasks.md#recurring-task).
+  if (current?.recurrence && patch.parentId !== undefined) throw new ConvexError(errors.RECURRENCE_PARENT);
+  const closedAtPatch = resolveClosedAtPatch(current, patch.status);
   const fullPatch = { ...patch, ...closedAtPatch };
   await db.patch("tasks", id, opts?.bumpUpdatedAt === false ? fullPatch : { ...fullPatch, updatedAt: Date.now() });
+  if (current?.recurrence) await syncNextFireAt(db, current, { ...current, ...patch });
 }
 
 /** Stamp `closedAt` on a status change into a closed status, clear it on reopen (docs/specs/task-closed-at.md). */
-async function resolveClosedAtPatch(
-  db: TaskWriteDb,
-  id: Id<"tasks">,
-  status: Status | undefined
-): Promise<{ closedAt?: number | undefined }> {
+function resolveClosedAtPatch(current: Doc<"tasks"> | null, status: Status | undefined): { closedAt?: number | undefined } {
   if (status === undefined) return {};
-  const current = await db.get("tasks", id);
   if (current?.status === status) return {};
   return { closedAt: isClosedStatus(status) ? Date.now() : undefined };
 }

@@ -1270,6 +1270,8 @@ export function useTaskTableController({
 
       const rootTasks = getRootSelectedTasks(clientIds);
       if (rootTasks.length === 0) return false;
+      // A Recurring task stays top-level (docs/specs/recurring-tasks.md#recurring-task).
+      if (rootTasks.some((t) => t.recurrence)) return false;
 
       // All root tasks must share the same parent
       const firstParentId = rootTasks[0].parentId;

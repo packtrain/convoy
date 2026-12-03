@@ -168,6 +168,11 @@ caller is missing is `--org`.
 - `convoy projects archive <project>` and `convoy projects unarchive <project>`
   call `projects.core.setArchived`. `<project>` is an ID or alias; `--org`
   picks one when the alias exists in several organizations.
+- `projects unarchive` then calls `projects.core.hasPausedRecurringTasks`. When
+  it is true, the text output adds "Its Recurring tasks stay paused. Resume
+  them one by one with convoy tasks recurrence resume." and `--json` has
+  `hasPausedRecurringTasks`. When the query fails, as on an older server that
+  lacks it, the line is skipped and the key is left out.
 - Rules: [project-archive.md](project-archive.md).
 
 ### `task-types list`

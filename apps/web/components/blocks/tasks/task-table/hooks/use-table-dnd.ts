@@ -53,6 +53,7 @@ interface UseTableDndReturn {
   setDropPosition: (pos: DropPosition) => void;
   handleDragStart: (e: React.DragEvent, id: string) => void;
   handleDragOver: (e: React.DragEvent, id: string) => void;
+  handleAddRowDragOver: (e: React.DragEvent, id: string) => void;
   handleContainerDragOver: (e: React.DragEvent, container: HTMLElement | null) => void;
   handleContainerDrop: (e: React.DragEvent) => void;
   handleDragEnd: () => void;
@@ -88,10 +89,14 @@ function isMobileDragExcludedTarget(target: EventTarget | null): boolean {
   return isTaskTableInteractiveTarget(target, { allowTaskNameInputDrag: true, allowTaskCardBodyDrag: true });
 }
 
-function getRowDropPosition(element: Element, clientY: number): "before" | "inside" | "after" {
+function getRowDropPosition(element: Element, clientY: number, allowInside = true): "before" | "inside" | "after" {
   const rect = element.getBoundingClientRect();
   const y = clientY - rect.top;
   const height = rect.height;
+
+  if (!allowInside) {
+    return y < height / 2 ? "before" : "after";
+  }
 
   if (y < height * 0.25) {
     return "before";
@@ -177,6 +182,31 @@ export function useTableDnd({
   useEffect(() => {
     selectedIdsRef.current = selectedIds;
   }, [selectedIds]);
+
+  // A Recurring task stays top-level (docs/specs/recurring-tasks.md#recurring-task).
+  const dragsRecurringTask = useCallback((sourceClientId: string | null): boolean => {
+    if (!sourceClientId) return false;
+    const selected = selectedIdsRef.current;
+    const ids = selected.has(sourceClientId) && selected.size > 1 ? selected : new Set([sourceClientId]);
+    return tasksRef.current.some((task) => ids.has(task.clientId) && task.recurrence);
+  }, []);
+
+  /** Whether the drop would put the dragged rows under a parent. */
+  const dropNests = useCallback((targetClientId: string, position: "before" | "inside" | "after"): boolean => {
+    if (getTaskGroupTarget(targetClientId)) return false;
+    if (targetClientId.startsWith("add-")) return targetClientId !== "add-root";
+    if (position === "inside") return true;
+    return Boolean(tasksRef.current.find((task) => task.clientId === targetClientId)?.parentId);
+  }, []);
+
+  const resolveRowDrop = useCallback(
+    (sourceClientId: string | null, targetId: string, element: Element, clientY: number): DropPosition => {
+      const topLevelOnly = dragsRecurringTask(sourceClientId);
+      const position = getRowDropPosition(element, clientY, !topLevelOnly);
+      return topLevelOnly && dropNests(targetId, position) ? null : { targetId, position };
+    },
+    [dragsRecurringTask, dropNests]
+  );
 
   const clearMobileDrag = useCallback(() => {
     const mobileDrag = mobileDragRef.current;
@@ -280,13 +310,22 @@ export function useTableDnd({
         return;
       }
 
-      e.dataTransfer.dropEffect = "move";
-      setDropPosition({
-        targetId: id,
-        position: getRowDropPosition(e.currentTarget, e.clientY),
-      });
+      const drop = resolveRowDrop(draggedId, id, e.currentTarget, e.clientY);
+      e.dataTransfer.dropEffect = drop ? "move" : "none";
+      setDropPosition(drop);
     },
-    [resourceDrop]
+    [resourceDrop, resolveRowDrop, draggedId]
+  );
+
+  /** An add-task row takes drops "before" it, as a child of the row's parent. */
+  const handleAddRowDragOver = useCallback(
+    (e: React.DragEvent, id: string) => {
+      e.preventDefault();
+      const allowed = !(dragsRecurringTask(draggedId) && dropNests(id, "before"));
+      e.dataTransfer.dropEffect = allowed ? "move" : "none";
+      setDropPosition(allowed ? { targetId: id, position: "before" } : null);
+    },
+    [dragsRecurringTask, dropNests, draggedId]
   );
 
   const scrollContainerForPoint = useCallback(
@@ -361,7 +400,11 @@ export function useTableDnd({
       }
 
       // Validate drop target for circular reference prevention (skip for add-task targets)
-      if (!isAddTaskTarget && currentDropPosition && !isValidDropTarget(sourceClientId, targetClientId, currentDropPosition.position)) {
+      const position = currentDropPosition?.position ?? "before";
+      if (
+        (!isAddTaskTarget && currentDropPosition && !isValidDropTarget(sourceClientId, targetClientId, currentDropPosition.position)) ||
+        (dragsRecurringTask(sourceClientId) && dropNests(targetClientId, position))
+      ) {
         setDraggedId(null);
         setDropPosition(null);
         return;
@@ -389,8 +432,6 @@ export function useTableDnd({
       // Convert clientIds to _ids for server mutations
       const targetId = clientIdToId(targetClientId);
       const targetTask = tasks.find((t) => t.clientId === targetClientId);
-
-      const position = currentDropPosition?.position || "before";
 
       if (position === "inside") {
         // Make dragged task(s) children of target
@@ -435,7 +476,7 @@ export function useTableDnd({
       setDraggedId(null);
       setDropPosition(null);
     },
-    [onGroupDrop, isDndEnabled, reorderTasks, reorderMultiple, setParent, setParentMultiple, clientIdToId, tasks, isValidDropTarget]
+    [onGroupDrop, isDndEnabled, reorderTasks, reorderMultiple, setParent, setParentMultiple, clientIdToId, tasks, isValidDropTarget, dragsRecurringTask, dropNests]
   );
 
   useEffect(() => {
@@ -599,10 +640,8 @@ export function useTableDnd({
           return null;
         }
 
-        return {
-          targetId,
-          position: "before",
-        };
+        const sourceClientId = mobileDragRef.current?.sourceClientId ?? null;
+        return dragsRecurringTask(sourceClientId) && dropNests(targetId, "before") ? null : { targetId, position: "before" };
       }
 
       const rowTarget = element.closest("[data-task-row-id]");
@@ -612,15 +651,12 @@ export function useTableDnd({
           return null;
         }
 
-        return {
-          targetId,
-          position: getRowDropPosition(rowTarget, clientY),
-        };
+        return resolveRowDrop(mobileDragRef.current?.sourceClientId ?? null, targetId, rowTarget, clientY);
       }
 
       return null;
     },
-    []
+    [dragsRecurringTask, dropNests, resolveRowDrop]
   );
 
   const shouldSuppressNextClick = useCallback(() => {
@@ -814,6 +850,7 @@ export function useTableDnd({
     setDropPosition,
     handleDragStart,
     handleDragOver,
+    handleAddRowDragOver,
     handleContainerDragOver,
     handleContainerDrop,
     handleDragEnd,

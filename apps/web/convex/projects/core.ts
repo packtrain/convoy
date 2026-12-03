@@ -56,7 +56,10 @@ import {
   type ProjectUpdatePatch,
 } from "./lib/projectsRepo";
 import { insertMembership, listMembershipsForUser } from "./lib/membersRepo";
-import { requireProjectAdministration } from "./lib/permissions";
+import { authorizeProjectAuthority, requireProjectAdministration } from "./lib/permissions";
+import { toTaskRecurrenceSummary } from "../lib/contracts/recurrences";
+import { listRecurrencesByProject, patchRecurrence } from "../tasks/recurrences/lib/recurrencesRepo";
+import { patchTask } from "../tasks/lib/tasksRepo";
 import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
 import { listMembershipsForUser as listOrgMembershipsForUser } from "../organizations/lib/membersRepo";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
@@ -409,9 +412,30 @@ export const setArchived = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
-    await requireProjectAdministration(ctx, principal, args.id, ProjectPermission.PROJECT_ARCHIVE);
+    const project = await requireProjectAdministration(ctx, principal, args.id, ProjectPermission.PROJECT_ARCHIVE);
     await updateProject(ctx, args.id, { isArchived: args.isArchived });
+    // Archiving pauses every Recurring task; unarchiving resumes none (docs/specs/recurring-tasks.md#archived-project).
+    // Only on the transition, so a task resumed inside the archived project stays resumed.
+    if (args.isArchived && !project.isArchived) {
+      for (const row of await listRecurrencesByProject(ctx, args.id)) {
+        if (row.paused) continue;
+        await patchRecurrence(ctx, row._id, { paused: true, nextFireAt: undefined });
+        await patchTask(ctx, row.taskId, { recurrence: toTaskRecurrenceSummary({ ...row, paused: true }) }, { bumpUpdatedAt: false });
+      }
+    }
     return null;
+  },
+});
+
+/** Whether the project has a paused Recurring task, for the Unarchive confirmation. False to a caller who cannot archive. */
+export const hasPausedRecurringTasks = query({
+  args: { apiKey: v.optional(v.string()), id: v.id("projects") },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth) return false;
+    if (!(await authorizeProjectAuthority(ctx, auth.principal, args.id, ProjectPermission.PROJECT_ARCHIVE))) return false;
+    return (await listRecurrencesByProject(ctx, args.id)).some((row) => row.paused);
   },
 });
 

@@ -320,6 +320,12 @@ pnpm --filter @useconvoy/cli run dev -- tasks recurrence resume WEB-12 --project
 pnpm --filter @useconvoy/cli run dev -- tasks list --project WEB   # row ends with [recurring: ...]
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence remove WEB-12 --project WEB
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-13 --project WEB --at 10:00   # fails: --every is required
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --every 1d
+pnpm --filter @useconvoy/cli run dev -- projects archive WEB
+pnpm --filter @useconvoy/cli run dev -- tasks get WEB-12 --project WEB   # Next: paused
+pnpm --filter @useconvoy/cli run dev -- projects unarchive WEB   # second line: Recurring tasks stay paused
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence remove WEB-12 --project WEB
+pnpm --filter @useconvoy/cli run dev -- projects archive WEB && pnpm --filter @useconvoy/cli run dev -- projects unarchive WEB   # no second line
 ```
 
 ---

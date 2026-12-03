@@ -1,17 +1,15 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "../../_generated/server";
-import type { Doc } from "../../_generated/dataModel";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
 import { authorizeProjectAccess, requireAuthorizedProject } from "../../lib/access/permissions";
 import { ProjectPermission } from "../../../lib/authz/permissions";
-import { recurrenceRuleValidator } from "../../lib/contracts/recurrences";
+import { recurrenceRuleValidator, toTaskRecurrenceSummary } from "../../lib/contracts/recurrences";
 import { ensure } from "../../lib/shared/ensure";
-import { isClosedStatus } from "../../../lib/tasks/status-policy";
 import { firstSlotAfter, nextSlotAfter, normalizeRule, ruleError, rulesEqual } from "../../../lib/tasks/recurrence/rule";
 import { canonicalTimeZone } from "../../../lib/tasks/recurrence/timezone";
 import { errors } from "../errors";
 import { getActiveTaskById, patchTask } from "../lib/tasksRepo";
-import { deleteRecurrence, getRecurrenceByTaskId, insertRecurrence, patchRecurrence } from "./lib/recurrencesRepo";
+import { deleteRecurrence, getRecurrenceByTaskId, insertRecurrence, isTaskOpenForSlots, patchRecurrence } from "./lib/recurrencesRepo";
 import { recurrenceReturnValidator, toRecurrence } from "./lib/validators";
 
 /** The task's Recurrence, or null for a plain task. Reactive in the sidebar, read once by the table chip's popup. */
@@ -62,7 +60,7 @@ export const set = mutation({
     const now = Date.now();
     const scheduleChanged = !existing || !rulesEqual(existing.rule, rule) || existing.timezone !== timezone;
     const firstSlotAt = scheduleChanged ? firstSlotAfter(rule, timezone, now) : existing.firstSlotAt;
-    const nextFireAt = isLive(task, paused) ? nextSlotAfter(rule, timezone, firstSlotAt, now) : undefined;
+    const nextFireAt = !paused && isTaskOpenForSlots(task) ? nextSlotAfter(rule, timezone, firstSlotAt, now) : undefined;
 
     if (existing) {
       await patchRecurrence(ctx, existing._id, { rule, timezone, paused, firstSlotAt, nextFireAt });
@@ -84,7 +82,7 @@ export const set = mutation({
     const copy = task.recurrence;
     // An unchanged copy skips the write, so the task's List query does not re-run.
     if (!copy || !rulesEqual(copy.rule, rule) || copy.timezone !== timezone || copy.paused !== paused) {
-      await patchTask(ctx, task._id, { recurrence: { rule, timezone, paused } });
+      await patchTask(ctx, task._id, { recurrence: toTaskRecurrenceSummary({ rule, timezone, paused }) });
     }
     return null;
   },
@@ -104,8 +102,3 @@ export const remove = mutation({
     return null;
   },
 });
-
-/** The next fire time is set only while this holds (docs/specs/recurring-tasks.md#mechanism). */
-function isLive(task: Doc<"tasks">, paused: boolean): boolean {
-  return !paused && !task.isArchived && !isClosedStatus(task.status);
-}
