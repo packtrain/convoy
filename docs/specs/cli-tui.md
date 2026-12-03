@@ -1028,21 +1028,31 @@ revision, provider (OpenAI, Anthropic, AWS Bedrock / Mantle with its Region,
 Cursor account key or Gemini) and API key auth. A Cursor entry omits "API key"; it bills
 its Cursor account (OS-2017). A keyless instance-role entry ends in "instance
 role" in place of "API key", and Claude Code and Codex rows offer it (OS-2732,
-OS-2733).
-Adding one, and enabling a disabled one, come to the TUI with OS-2734; until
-then, `convoy keys rotate <name>` enables it. The selected entry lists its assignments with their delivery. Key values are
+OS-2733). The selected entry lists its assignments with their delivery. Key values are
 never rendered, and the status read carries none.
 
 Operations on the selected entry:
 
 - n or + Add credential opens a form in the panel: name, provider, Region for AWS
   (empty means us-east-1) and a masked API key, then a review with Add credential.
+  For AWS Bedrock and Mantle an Authentication field sits between Provider and
+  Region: `(●) API key  ( ) Instance role`, switched with ←/→ or Space. Instance
+  role hides the API key field and adds a keyless entry, `{ action: "add", name,
+  aws: { provider, region, auth: "iam" } }` (OS-2734). Its review reads
+  `· instance role`, `Key: none stored` and says every assigned project uses the
+  role attached to this machine. On a Docker environment target, Instance role
+  shows "Not available in a Docker environment: its firewall blocks the instance
+  metadata address." and Review refuses it.
   The provider row lists every choice when they fit the panel; otherwise it shows
   only the selected one as `◂ (●) <label> ▸  N of M`, so no choice is cut off. On Docker, an AWS key
   first opens its Region endpoint with the existing allow-domain helper. On Local the
   review reminds the operator to allowlist that host.
 - o Rotate is a compact popup with a masked field. It names the affected assignments
-  and says rotation re-enables a disabled entry.
+  and says rotation re-enables a disabled entry. A keyless entry has no key: on an
+  enabled one o shows a note that there is nothing to rotate. On a disabled one the
+  hint reads `[o] Enable`, and o opens a confirmation that defaults to Cancel. Its
+  Enable button sends `rotate` with no secret. Notes that say "Rotate it to
+  re-enable" read "Press o to enable it" for a keyless entry.
 - b Roll back selects the newest retained revision older than the current one;
   repeat to go further back. Enabled state is unchanged.
 - x Disable names the affected assignments and says keys already delivered are not
