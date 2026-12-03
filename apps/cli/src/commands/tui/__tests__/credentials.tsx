@@ -23,9 +23,10 @@ const reconciles: unknown[] = [];
 let statusReads = 0, failStatus = scenario === "status-error";
 const reject = scenario === "rejection";
 // In-memory stand-in for the environment's credential store and its service.
-const entries: Record<string, { region?: string; provider: string; enabled: boolean; revision: number; retained: number[] }> = {
+const entries: Record<string, { region?: string; provider: string; auth?: "iam"; enabled: boolean; revision: number; retained: number[] }> = {
   "work-openai": { provider: "openai", enabled: true, revision: 2, retained: [1, 2] },
   "work-old": { provider: "openai", enabled: true, revision: 1, retained: [1] },
+  ...(scenario === "keyless" ? { "team-role": { provider: "bedrock", region: "us-east-1", auth: "iam" as const, enabled: true, revision: 1, retained: [1] } } : {}),
 };
 const bindings: Record<string, Record<string, Binding>> = { codex: { a: { mode: "managed", name: "work-openai" }, b: { mode: "managed", name: "work-old" } }, "claude-code": {}, cursor: {}, antigravity: {} };
 const applied = structuredClone(bindings);
@@ -42,7 +43,7 @@ const status = async (): Promise<ManagedCredentialStatus> => {
   statusReads++;
   if (failStatus) { failStatus = false; throw new Error("Permission denied reading credentials-v1.json"); }
   return { service: true, compatible: scenario !== "shared-stale", configurationError: false,
-    entries: Object.entries(entries).map(([name, e]) => ({ name, provider: e.provider, ...(e.region ? { region: e.region } : {}), auth: "api-key", billing: "API usage", enabled: e.enabled, revision: e.revision, retainedRevisions: e.retained })),
+    entries: Object.entries(entries).map(([name, e]) => ({ name, provider: e.provider, ...(e.region ? { region: e.region } : {}), auth: e.auth ?? "api-key", billing: "API usage", enabled: e.enabled, revision: e.revision, retainedRevisions: e.retained })),
     projects: ["a", "b"].map(profile => ({ identity: profile.repeat(64), profiles: [profile], state: "online", verified: false,
       desired: auth(bindings, profile), applied: auth(applied, profile), pending: JSON.stringify(auth(bindings, profile)) !== JSON.stringify(auth(applied, profile)) })) };
 };
@@ -59,8 +60,8 @@ const control = serviceServer(snapshot, async request => {
   if (reject) throw new Error("Managed credentials require a registered isolated profile.");
   if (scenario === "add-rejected") throw new Error("Managed Anthropic keys require an updated launcher. Follow the VM upgrade instructions.");
   if (change.action === "bind") bindings[change.runtime ?? "codex"][change.profile] = change.binding;
-  if (change.action === "add") entries[change.name] = { provider: change.provider ?? change.aws?.provider ?? "openai", region: change.aws?.region, enabled: true, revision: 1, retained: [1] };
-  if (change.action === "rotate") { const e = entries[change.name]; e.revision = Math.max(...e.retained) + 1; e.retained.push(e.revision); e.enabled = true; }
+  if (change.action === "add") entries[change.name] = { provider: change.provider ?? change.aws?.provider ?? "openai", region: change.aws?.region, auth: change.aws?.auth, enabled: true, revision: 1, retained: [1] };
+  if (change.action === "rotate") { const e = entries[change.name]; e.enabled = true; if (!e.auth) { e.revision = Math.max(...e.retained) + 1; e.retained.push(e.revision); } }
   if (change.action === "rollback") entries[change.name].revision = change.revision;
   if (change.action === "disable") entries[change.name].enabled = false;
   if (change.action === "remove") delete entries[change.name];
@@ -68,7 +69,7 @@ const control = serviceServer(snapshot, async request => {
 }, () => {});
 await new Promise<void>(resolve => control.server.listen(socket, resolve));
 const connection = { id: "fixture", name: "Fixture", transport: "docker", endpoint: socket, ...(scenario.startsWith("shared") || scenario === "details-shared" ? { mode: "shared" as const } : {}), open: (signal: AbortSignal) => ServiceClient.open(socket, signal), shell: async () => {},
-  ...(scenario === "unsupported" ? {} : { credentials: { status, allowDomain: async (host: string) => { allowed.push(host); } } }) };
+  ...(scenario === "unsupported" ? {} : { credentials: { status, ...(scenario === "add-iam" ? {} : { allowDomain: async (host: string) => { allowed.push(host); } }) } }) };
 if (scenario === "pty") {
   // credentials-terminal.py drives the production render loop in a real PTY.
   const { run } = await import("../render.js");
@@ -245,7 +246,8 @@ try {
     } else if (scenario === "add") {
       await key("n"); await until("Add credential · Fixture");
       await key("w", "o", "r", "k", "-", "m", TAB, RIGHT, TAB); await until("AWS Region (default us-east-1)");
-      await key(TAB); // Region left empty takes the default.
+      assert(frame.includes("(●) API key  ( ) Instance role"), frame);
+      await key(TAB, TAB); // API key stays the default; Region left empty takes the default.
       stdin.write(SECRET); await settle(60); await key("q");
       await until("Region"); assert(frame.includes("**"), frame);
       await key(TAB, TAB, ENTER); await until("Allows bedrock-mantle.us-east-1.api.aws");
@@ -255,6 +257,49 @@ try {
       assert.deepEqual(allowed, ["bedrock-mantle.us-east-1.api.aws"]);
       await until("work-m · enabled · 0 assigned · rev 1 · AWS Bedrock (Mantle)");
       await until("No assignments. Enter to assign projects.");
+    } else if (scenario === "add-iam") {
+      // A VM target: Instance role drops the API key field and sends no secret (OS-2734).
+      await key("n"); await until("Add credential · Fixture");
+      await key("w", "o", "r", "k", "-", "r", TAB, RIGHT, RIGHT); await until("(●) AWS Bedrock ");
+      assert(frame.includes("Authentication") && frame.includes("(●) API key  ( ) Instance role"), frame);
+      await key(TAB, RIGHT); await until("( ) API key  (●) Instance role");
+      assert(!frame.includes("API key (masked)"), frame);
+      await key(" "); await until("API key (masked)");
+      await key(LEFT); await until("(●) Instance role");
+      await key(TAB, TAB, TAB, ENTER); await until("Key: none stored");
+      assert(frame.includes("Provider: AWS Bedrock · Region us-east-1 · instance role") && frame.includes("Runtimes: Codex and Claude Code · Key: none stored"), frame);
+      assert(frame.includes("Every assigned project uses the role attached to this machine.") && frame.includes("If outbound access is restricted"), frame);
+      await key(RIGHT, ENTER); await until("✓ Added work-r.");
+      assert.deepEqual(requests, [{ action: "add", name: "work-r", aws: { provider: "bedrock", region: "us-east-1", auth: "iam" } }]);
+      await until("work-r · enabled · 0 assigned · rev 1 · AWS Bedrock us-east-1 · instance role");
+    } else if (scenario === "add-iam-docker") {
+      // A Docker environment's firewall blocks the metadata address, so Instance role is refused there.
+      await key("n"); await until("Add credential · Fixture");
+      await key("w", "o", "r", "k", "-", "r", TAB, RIGHT, RIGHT, TAB, RIGHT); await until("✗ Not available in a Docker environment");
+      assert(frame.includes("firewall blocks the instance"), frame);
+      await key(TAB, TAB, TAB, ENTER); await settle(100);
+      assert(!frame.includes("Add credential to Fixture") && frame.includes("Not available in a Docker environment"), frame);
+      await key(UP, UP, UP, LEFT); await until("API key (masked)");
+      assert(!frame.includes("Not available in a Docker environment"), "API key clears the error");
+      assert.equal(requests.length, 0);
+    } else if (scenario === "keyless") {
+      // o on a keyless entry: a note while enabled, an Enable confirmation once disabled (OS-2734).
+      await key(DOWN, DOWN, DOWN); await until("Assignments · team-role");
+      assert(frame.includes("team-role · enabled · 0 assigned · rev 1 · AWS Bedrock us-east-1 · instance r"), frame);
+      await key("o"); await until("! team-role stores no key, so there is nothing to rotate.");
+      await key("x"); await until("Disable team-role");
+      await key(RIGHT, ENTER); await until("team-role · disabled");
+      assert(frame.includes("[o] Enable"), frame);
+      await key("x"); await until("team-role is already disabled. Press o to enable it.");
+      await key(ENTER, DOWN, " "); await until("team-role is disabled and cannot gain assignments. Press o to enable it.");
+      await key(ESC, "o"); await until("Enable team-role");
+      await key(ENTER); await until("Assignments · team-role"); // The confirmation defaults to Cancel.
+      assert.deepEqual(requests, [{ action: "disable", name: "team-role" }]);
+      await key("o"); await until("Enable team-role");
+      await key(RIGHT, ENTER); await until("✓ team-role enabled.");
+      await until("team-role · enabled · 0 assigned · rev 1");
+      assert.deepEqual(requests, [{ action: "disable", name: "team-role" }, { action: "rotate", name: "team-role" }]);
+      assert.deepEqual(entries["team-role"].retained, [1], "Enable adds no revision");
     } else if (scenario === "add-anthropic") {
       await key("n"); await until("Add credential · Fixture");
       await key("w", "o", "r", "k", "-", "a", TAB, RIGHT, RIGHT, RIGHT, TAB); await until("(●) Anthropic API");

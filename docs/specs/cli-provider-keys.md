@@ -858,7 +858,8 @@ convoy service reload --profile a --interrupt
   `unassign` work as for keyed entries.
 - `keys status` prints `team-bedrock: AWS Bedrock, us-east-1, instance role, no
   stored key, enabled` and reports `auth: "iam"` in `--json`. The TUI list row
-  ends in `· instance role`.
+  ends in `· instance role`. The TUI adds and re-enables keyless entries too
+  ([cli-tui.md](cli-tui.md#runtime-credentials-cli-01070), OS-2734).
 - New error messages start with `Managed ` so the service passes them through
   to `--remote` and TUI callers.
 - Under Claude Code, the empty `AWS_BEARER_TOKEN_BEDROCK` reaches the commands

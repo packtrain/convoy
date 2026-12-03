@@ -91,7 +91,7 @@ it.concurrent.each(["sidebar", "scope", "local", "error", "project", "draft", "s
   expect(result.stdout).toContain("Navigation checks passed: " + scenario);
 });
 
-it.concurrent.each(["unsupported", "shared", "shared-stale", "status-error", "assign", "leave", "rejection", "narrow", "narrow-forms", "vanish", "add", "add-anthropic", "add-rejected", "rotate", "disable-rollback", "remove", "project", "project-reload", "project-saved", "project-cursor", "add-gemini", "project-antigravity", "environment-reload", "mouse", "details", "details-shared", "details-narrow", "cursor"])("runtime credentials renderer: %s", async scenario => {
+it.concurrent.each(["unsupported", "shared", "shared-stale", "status-error", "assign", "leave", "rejection", "narrow", "narrow-forms", "vanish", "add", "add-iam", "add-iam-docker", "keyless", "add-anthropic", "add-rejected", "rotate", "disable-rollback", "remove", "project", "project-reload", "project-saved", "project-cursor", "add-gemini", "project-antigravity", "environment-reload", "mouse", "details", "details-shared", "details-narrow", "cursor"])("runtime credentials renderer: %s", async scenario => {
   const result = await tsx("credentials.tsx", [scenario]);
   expect(result.stdout).toContain("Credential renderer checks passed: " + scenario);
 });
