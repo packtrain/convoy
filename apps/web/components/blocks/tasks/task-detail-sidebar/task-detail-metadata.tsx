@@ -383,7 +383,9 @@ export function TaskDetailMetadata({
         {/* Parent Task */}
         {parentTask && onOpenSubtask && (
           <div className="flex items-center gap-4">
-            <span className="w-24 text-sm text-muted-foreground">Parent</span>
+            <span className="w-24 text-sm text-muted-foreground">
+              {parentTask._id === task.occurrenceOf?.taskId ? "Recurring task" : "Parent"}
+            </span>
             <button
               type="button"
               onClick={() => onOpenSubtask(parentTask.clientId)}

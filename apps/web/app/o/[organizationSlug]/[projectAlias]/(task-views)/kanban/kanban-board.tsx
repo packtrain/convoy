@@ -209,6 +209,7 @@ export function KanbanBoard({
       statusFilter,
       assigneeFilter,
       currentUserId,
+      occurrenceCards: true,
     };
     return boardRowGroupBy === "none"
       ? { rows: null, columns: buildBoardTaskColumns(args), cells: null }
@@ -407,6 +408,7 @@ export function KanbanBoard({
                 task={card.task}
                 subtaskProgress={card.subtaskProgress}
                 presentation={card.presentation}
+                recurringTask={card.recurringTask}
                 projectId={projectId}
                 allowedStatuses={allowedStatuses}
                 hiddenTaskTableColumns={hiddenTaskTableColumns}
@@ -531,6 +533,7 @@ export function KanbanBoard({
             task={activeItem.task}
             subtaskProgress={activeItem.subtaskProgress}
             presentation={activeItem.presentation}
+            recurringTask={activeItem.recurringTask}
             projectId={projectId}
             allowedStatuses={allowedStatuses}
             hiddenTaskTableColumns={hiddenTaskTableColumns}

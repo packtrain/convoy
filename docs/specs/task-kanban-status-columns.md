@@ -134,7 +134,19 @@ the project-wide default.
 
 ## Task Visibility
 
-- V1 Board cards show root tasks only.
+- V1 Board cards show root tasks only, with one exception for Recurring tasks
+  ([recurring-tasks.md](recurring-tasks.md#where-occurrences-are-created)): a
+  Recurring task has no card, and an Occurrence that is its subtask gets one,
+  with the chip that opens the Recurring task. The rule follows
+  `occurrenceOf` and the parent's `recurrence`, so after Remove repeat the task
+  gets its card back and its old Occurrences leave the Board. The table's Group
+  by keeps grouping root trees, Recurring tasks included.
+- A subtask Occurrence's card shows its own subtask progress. A drop moves it
+  between groups and never writes its rank, which orders the Recurring task's
+  subtasks; a drop within its own group does nothing. A root card never takes
+  its rank from an Occurrence card: a drop on one changes only the grouping
+  field, and a group edge resolves to the first or last root card. A subtask
+  cannot have a section, so a drop into a named section does nothing.
 - V1 does not promote subtasks into Board groups, regardless of grouping.
 - Subtask visibility on Boards is deferred to a later design pass.
 - The later design pass should consider a Board configuration for whether

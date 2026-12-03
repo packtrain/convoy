@@ -169,6 +169,13 @@ function TaskPullRequestLink({
   );
 }
 
+/** An Occurrence's Recurring task among the loaded rows; under it as a subtask, it is always there. */
+function occurrenceChipProps(task: Task, rows: readonly Task[], onOpenDetails?: (clientId: string) => void) {
+  const recurringTask = task.occurrenceOf && rows.find((row) => row._id === task.occurrenceOf?.taskId);
+  if (!recurringTask) return {};
+  return { recurringTask, onOpenRecurringTask: onOpenDetails && (() => onOpenDetails(recurringTask.clientId)) };
+}
+
 export function createColumns(
   inputRefs: RefObject<Map<string, HTMLInputElement> | null>,
   showTaskRank = false,
@@ -299,7 +306,7 @@ export function createColumns(
         );
       },
       cell: ({ row, getValue, table }) => {
-        const { updateTask, deleteTask, beginInlineTaskDraft, focusInput, getAdjacentId, toggleExpanded, defaultParentId, canUpdateTask = true } =
+        const { updateTask, deleteTask, beginInlineTaskDraft, focusInput, getAdjacentId, toggleExpanded, defaultParentId, canUpdateTask = true, onOpenDetails } =
           table.options.meta!;
         const isClosed = isClosedStatus(row.original.status);
         const taskId = row.original._id;
@@ -419,9 +426,9 @@ export function createColumns(
               onKeyDown={handleKeyDown}
               isEditable={canUpdateTask}
             />
-            {task.recurrence ? (
+            {task.recurrence || task.occurrenceOf ? (
               <span className="mr-3 flex min-w-0 shrink">
-                <RecurrenceChip task={task} readOnly={!canUpdateTask} />
+                <RecurrenceChip task={task} readOnly={!canUpdateTask} {...occurrenceChipProps(task, table.options.data, onOpenDetails)} />
               </span>
             ) : null}
             {showTaskLinks ? (

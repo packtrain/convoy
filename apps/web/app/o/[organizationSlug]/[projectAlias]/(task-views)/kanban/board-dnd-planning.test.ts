@@ -190,6 +190,50 @@ describe("planBoardDrop", () => {
     });
   });
 
+  test("moves a subtask Occurrence card by its grouping field only, keeping its rank among its siblings (OS-2635)", () => {
+    const withSubtask: BoardDropColumn[] = [
+      { id: "todo", cards: [{ task: { _id: "a" } }, { task: { _id: "occ", parentId: "recurring" } }], dropTarget: { status: "To Do" } },
+      makeColumn("done", ["f"], { status: "Done" }),
+    ];
+
+    expect(planBoardDrop({ sourceTaskId: "occ", dropId: boardCardDropId("f", "before"), columns: withSubtask })).toEqual({
+      kind: "move",
+      fieldUpdates: { status: "Done" },
+    });
+    expect(planBoardDrop({ sourceTaskId: "occ", dropId: boardCardDropId("a", "before"), columns: withSubtask })).toBeNull();
+  });
+
+  test("never anchors a root card's rank on a subtask Occurrence card (OS-2635)", () => {
+    const mixed: BoardDropColumn[] = [
+      { id: "todo", cards: [{ task: { _id: "a" } }, { task: { _id: "b" } }, { task: { _id: "occ", parentId: "recurring" } }], dropTarget: { status: "To Do" } },
+      { id: "done", cards: [{ task: { _id: "occ2", parentId: "recurring" } }, { task: { _id: "f" } }], dropTarget: { status: "Done" } },
+    ];
+    const plan = (sourceTaskId: string, dropId: string) => planBoardDrop({ sourceTaskId, dropId, columns: mixed });
+
+    expect(plan("a", boardCardDropId("occ", "after"))).toBeNull();
+    // The group edge resolves to the last root card, so a's move after b stays a real reorder.
+    expect(plan("a", boardColumnBodyDropId("todo"))).toEqual({ kind: "reorder", rankTarget: { targetTaskId: "b", position: "after" } });
+    expect(plan("a", boardColumnTopDropId("done"))).toEqual({
+      kind: "move",
+      fieldUpdates: { status: "Done" },
+      rankTarget: { targetTaskId: "f", position: "before" },
+    });
+    expect(plan("a", boardCardDropId("occ2", "before"))).toEqual({ kind: "move", fieldUpdates: { status: "Done" } });
+  });
+
+  test("refuses to drop a subtask Occurrence into a named section, which a subtask cannot have (OS-2635)", () => {
+    const sections: BoardDropColumn[] = [
+      { id: "section:none", cards: [{ task: { _id: "occ", parentId: "recurring" } }], dropTarget: { sectionId: null } },
+      makeColumn("section:s1", ["a"], { sectionId: "s1" as never }),
+    ];
+
+    expect(planBoardDrop({ sourceTaskId: "occ", dropId: boardColumnBodyDropId("section:s1"), columns: sections })).toBeNull();
+    expect(planBoardDrop({ sourceTaskId: "a", dropId: boardColumnBodyDropId("section:none"), columns: sections })).toEqual({
+      kind: "move",
+      fieldUpdates: { sectionId: null },
+    });
+  });
+
   test("maps cross-group top and bottom drops to the visible edge cards", () => {
     expect(
       planBoardDrop({

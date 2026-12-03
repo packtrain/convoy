@@ -325,6 +325,21 @@ describe("KanbanCard", () => {
     expect(onClick).toHaveBeenCalledWith(task);
   });
 
+  test("an Occurrence's chip names its Recurring task and opens it, not the Occurrence (OS-2635)", () => {
+    const recurring = makeTask({ _id: "task-recurring" as Id<"tasks">, clientId: "client-recurring", refId: "OS-10" });
+    const task = makeTask({ parentId: recurring._id, occurrenceOf: { taskId: recurring._id, slotAt: 1 } });
+    const onClick = vi.fn();
+
+    render(<KanbanCard task={task} recurringTask={recurring} onClick={onClick} />);
+    const chip = screen.getByRole("button", { name: "Open recurring task OS-10" });
+    expect(chip.textContent).toBe("OS-10");
+    expect(chip.closest("[data-kanban-card-footer]")).not.toBeNull();
+
+    fireEvent.click(chip);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledWith(recurring);
+  });
+
   test("opens details from footer display metadata and subtask progress", () => {
     const task = makeTask({ dueDate: null });
     const onClick = vi.fn();

@@ -393,6 +393,41 @@ describe("board grouping rules", () => {
         ?.cards.map((card) => card.task.refId),
     ).toEqual(["OS-2", "OS-1"]);
   });
+  test("gives a subtask Occurrence its own card with its Recurring task, and the Recurring task none (OS-2635)", () => {
+    const rule = { every: 1, unit: "week" as const, weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" };
+    const recurring = makeTask({
+      _id: "task-recurring" as Id<"tasks">,
+      refId: "OS-10",
+      recurrence: { rule, timezone: "UTC", paused: false },
+    });
+    const occurrenceOf = { taskId: recurring._id, slotAt: 1 };
+    const args = {
+      tasks: [
+        recurring,
+        makeTask({ _id: "task-occurrence" as Id<"tasks">, refId: "OS-11", parentId: recurring._id, occurrenceOf }),
+        // Its own subtasks, and a plain subtask of the Recurring task, stay off the board.
+        makeTask({ _id: "task-step" as Id<"tasks">, refId: "OS-12", parentId: "task-occurrence" as Id<"tasks"> }),
+        makeTask({ _id: "task-own" as Id<"tasks">, refId: "OS-13", parentId: recurring._id }),
+      ],
+      taskTree: [
+        makeTaskTreeNode({
+          ...recurring,
+          children: [
+            makeTaskTreeNode({ _id: "task-occurrence" as Id<"tasks">, childCount: 2, completedChildCount: 1, hasChildren: true }),
+          ],
+        }),
+      ],
+    };
+
+    const todoCards = (occurrenceCards: boolean) =>
+      buildStatusBoardColumns({ ...args, occurrenceCards }).find((column) => column.id === "todo")?.cards ?? [];
+    // The table's Group by keeps the Recurring task as the root of its group.
+    expect(todoCards(false).map((card) => card.task.refId)).toEqual(["OS-10"]);
+    const cards = todoCards(true);
+    expect(cards.map((card) => card.task.refId)).toEqual(["OS-11"]);
+    expect(cards[0].recurringTask?.refId).toBe("OS-10");
+    expect(cards[0].subtaskProgress).toEqual({ completed: 1, total: 2 });
+  });
   test("attaches direct subtask progress from the loaded task tree", () => {
     const parent = makeTask({
       _id: "task-parent" as Id<"tasks">,

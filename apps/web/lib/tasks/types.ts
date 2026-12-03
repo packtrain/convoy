@@ -356,6 +356,8 @@ declare module "@tanstack/react-table" {
     projectLabelsById?: Map<string, ProjectLabelSummary>;
     // False for read-only viewers: cells render values, not editors (docs/specs/read-only-viewer-ux.md)
     canUpdateTask?: boolean;
+    /** Opens a task's details by clientId, e.g. from an Occurrence's chip. */
+    onOpenDetails?: (clientId: string) => void;
     // False for viewers: the Runs cell shows badges but opens nothing
     canUseThreads?: boolean;
   }

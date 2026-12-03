@@ -79,10 +79,14 @@ type BoardColumnBuilderArgs = {
   statusFilter?: StatusFilterKey;
   assigneeFilter?: AssigneeFilter;
   currentUserId?: string;
+  /** Board only: a subtask Occurrence gets its own card and its Recurring task none. The table groups by root. */
+  occurrenceCards?: boolean;
 };
 
+type CardDetails = Pick<KanbanCardItem, "subtaskProgress" | "recurringTask">;
+
 type PreparedBoardTasks = {
-  progressByTaskId: Map<string, { completed: number; total: number }>;
+  cardDetails: Map<string, CardDetails>;
   visibleRootTasks: Task[];
 };
 
@@ -193,60 +197,67 @@ function getColumnPresentation(
   }
 }
 
-function buildProgressByTaskId(taskTree?: TaskTreeNode[]) {
-  return new Map(
-    (taskTree ?? [])
-      .filter((node) => node.childCount > 0)
-      .map((node) => [
-        String(node._id),
-        {
-          completed: node.completedChildCount,
-          total: node.childCount,
-        },
-      ]),
-  );
+/** Subtask progress for every node, so a subtask Occurrence's card has it too. */
+function buildCardDetails(taskTree: TaskTreeNode[] = []) {
+  const details = new Map<string, CardDetails>();
+  const visit = (nodes: TaskTreeNode[]) => {
+    for (const node of nodes) {
+      if (node.childCount > 0) {
+        details.set(String(node._id), {
+          subtaskProgress: { completed: node.completedChildCount, total: node.childCount },
+        });
+      }
+      if (node.children) visit(node.children);
+    }
+  };
+  visit(taskTree);
+  return details;
 }
 
-function getVisibleRootTasks({
+/**
+ * The tasks that get cards: root tasks. With `occurrenceCards`, Recurring tasks drop out and the
+ * Occurrences under them come in (docs/specs/recurring-tasks.md#where-occurrences-are-created).
+ */
+function prepareBoardTasks({
   tasks,
+  taskTree,
   statusFilter = "all",
   assigneeFilter = null,
   currentUserId,
-}: {
-  tasks: Task[];
-  statusFilter?: StatusFilterKey;
-  assigneeFilter?: AssigneeFilter;
-  currentUserId?: string;
-}) {
-  return tasks.filter(
-    (task) =>
-      !task.parentId &&
-      filterTaskByFilters(task, statusFilter, assigneeFilter, currentUserId),
+  occurrenceCards = false,
+}: BoardColumnBuilderArgs): PreparedBoardTasks {
+  const cardDetails = buildCardDetails(taskTree);
+  const recurringTasks = new Map(
+    tasks.filter((task) => task.recurrence).map((task) => [String(task._id), task]),
   );
-}
-
-function prepareBoardTasks(args: BoardColumnBuilderArgs): PreparedBoardTasks {
-  return {
-    progressByTaskId: buildProgressByTaskId(args.taskTree),
-    visibleRootTasks: getVisibleRootTasks(args),
-  };
+  const visibleRootTasks = tasks.filter((task) => {
+    if (!filterTaskByFilters(task, statusFilter, assigneeFilter, currentUserId)) return false;
+    if (!occurrenceCards) return !task.parentId;
+    if (!task.parentId) return !task.recurrence;
+    const recurringTask =
+      task.occurrenceOf?.taskId === task.parentId ? recurringTasks.get(String(task.parentId)) : undefined;
+    if (!recurringTask) return false;
+    cardDetails.set(String(task._id), { ...cardDetails.get(String(task._id)), recurringTask });
+    return true;
+  });
+  return { cardDetails, visibleRootTasks };
 }
 
 function toKanbanCard(
   task: Task,
-  progressByTaskId: Map<string, { completed: number; total: number }>,
+  cardDetails: PreparedBoardTasks["cardDetails"],
   presentation?: KanbanCardPresentation,
 ): KanbanCardItem {
   return {
     task,
-    subtaskProgress: progressByTaskId.get(String(task._id)),
+    ...cardDetails.get(String(task._id)),
     presentation,
   };
 }
 
 function bucketCardsByKey(
   tasks: Task[],
-  progressByTaskId: PreparedBoardTasks["progressByTaskId"],
+  cardDetails: PreparedBoardTasks["cardDetails"],
   getKey: (task: Task) => string | null | undefined,
   getPresentation?: (task: Task) => KanbanCardPresentation | undefined,
 ): Map<string, KanbanCardItem[]> {
@@ -259,7 +270,7 @@ function bucketCardsByKey(
     }
 
     const cards = cardsByKey.get(key) ?? [];
-    cards.push(toKanbanCard(task, progressByTaskId, getPresentation?.(task)));
+    cards.push(toKanbanCard(task, cardDetails, getPresentation?.(task)));
     cardsByKey.set(key, cards);
   }
 
@@ -313,33 +324,18 @@ export function getVisibleBoardColumns<
 }
 
 export function buildStatusBoardColumns({
-  tasks,
-  taskTree,
   allowedStatuses,
-  statusFilter = "all",
-  assigneeFilter = null,
-  currentUserId,
-}: {
-  tasks: Task[];
-  taskTree?: TaskTreeNode[];
+  ...args
+}: BoardColumnBuilderArgs & {
   allowedStatuses?: TaskStatus[];
-  statusFilter?: StatusFilterKey;
-  assigneeFilter?: AssigneeFilter;
-  currentUserId?: string;
 }): BoardStatusColumn[] {
-  const { progressByTaskId, visibleRootTasks } = prepareBoardTasks({
-    tasks,
-    taskTree,
-    statusFilter,
-    assigneeFilter,
-    currentUserId,
-  });
+  const { cardDetails, visibleRootTasks } = prepareBoardTasks(args);
 
   const columns = STATUS_BOARD_COLUMNS.map((column) => {
     const statusSet = new Set(column.statuses);
     const cardsByStatus = bucketCardsByKey(
       visibleRootTasks,
-      progressByTaskId,
+      cardDetails,
       (task) => (statusSet.has(task.status) ? column.id : null),
       (task) => getColumnPresentation(column, task),
     );
@@ -355,24 +351,14 @@ export function buildStatusBoardColumns({
 }
 
 export function buildAssigneeBoardColumns({
-  tasks,
-  taskTree,
   assignableUsers = [],
   projectAgents = [],
-  statusFilter = "all",
-  assigneeFilter = null,
-  currentUserId,
+  ...args
 }: BoardColumnBuilderArgs & {
   assignableUsers?: readonly BoardAssignableUser[];
   projectAgents?: readonly BoardAssignableProjectAgent[];
 }): BoardTaskColumn[] {
-  const { progressByTaskId, visibleRootTasks } = prepareBoardTasks({
-    tasks,
-    taskTree,
-    statusFilter,
-    assigneeFilter,
-    currentUserId,
-  });
+  const { cardDetails, visibleRootTasks } = prepareBoardTasks(args);
   const assignableUserIds = new Set(
     assignableUsers.map((user) => String(user._id)),
   );
@@ -388,7 +374,7 @@ export function buildAssigneeBoardColumns({
   // column; otherwise it sits in its owner's column.
   const cardsByAssignee = bucketCardsByKey(
     visibleRootTasks,
-    progressByTaskId,
+    cardDetails,
     (task) =>
       taskAssigneeToKey(task.delegatedToAgent ?? task.assignee) ?? "unassigned",
   );
@@ -525,25 +511,15 @@ function LabelColumnMetadata({ color }: { color?: string }) {
 }
 
 export function buildLabelBoardColumns({
-  tasks,
-  taskTree,
   labels = [],
-  statusFilter = "all",
-  assigneeFilter = null,
-  currentUserId,
+  ...args
 }: BoardColumnBuilderArgs & {
   labels?: readonly BoardLabel[];
 }): BoardTaskColumn[] {
-  const { progressByTaskId, visibleRootTasks } = prepareBoardTasks({
-    tasks,
-    taskTree,
-    statusFilter,
-    assigneeFilter,
-    currentUserId,
-  });
+  const { cardDetails, visibleRootTasks } = prepareBoardTasks(args);
   const cardsByLabel = bucketCardsByKey(
     visibleRootTasks,
-    progressByTaskId,
+    cardDetails,
     (task) => (task.labelId ? String(task.labelId) : NO_LABEL_COLUMN_ID),
   );
 
@@ -574,22 +550,12 @@ export function buildLabelBoardColumns({
 }
 
 export function buildPriorityBoardColumns({
-  tasks,
-  taskTree,
-  statusFilter = "all",
-  assigneeFilter = null,
-  currentUserId,
+  ...args
 }: BoardColumnBuilderArgs): BoardTaskColumn[] {
-  const { progressByTaskId, visibleRootTasks } = prepareBoardTasks({
-    tasks,
-    taskTree,
-    statusFilter,
-    assigneeFilter,
-    currentUserId,
-  });
+  const { cardDetails, visibleRootTasks } = prepareBoardTasks(args);
   const cardsByPriority = bucketCardsByKey(
     visibleRootTasks,
-    progressByTaskId,
+    cardDetails,
     (task) => task.priority,
   );
 
@@ -609,26 +575,16 @@ export function buildPriorityBoardColumns({
 }
 
 export function buildTaskTypeBoardColumns({
-  tasks,
-  taskTree,
-  statusFilter = "all",
-  assigneeFilter = null,
-  currentUserId,
+  ...args
 }: BoardColumnBuilderArgs): BoardTaskColumn[] {
-  const { progressByTaskId, visibleRootTasks } = prepareBoardTasks({
-    tasks,
-    taskTree,
-    statusFilter,
-    assigneeFilter,
-    currentUserId,
-  });
+  const { cardDetails, visibleRootTasks } = prepareBoardTasks(args);
   const builtInTypeKeys = new Set(
     BUILT_IN_TASK_TYPES.map((taskType) => taskType.key),
   );
   const legacyTypes = new Map<string, Task["taskType"]>();
   const cardsByType = bucketCardsByKey(
     visibleRootTasks,
-    progressByTaskId,
+    cardDetails,
     (task) => task.taskType.key,
   );
 
@@ -662,12 +618,12 @@ function buildSectionColumns({
 }: BoardColumnBuilderArgs & {
   sections?: readonly TaskSection[];
 }): BoardTaskColumn[] {
-  const { progressByTaskId, visibleRootTasks } = prepareBoardTasks(args);
+  const { cardDetails, visibleRootTasks } = prepareBoardTasks(args);
   const known = new Set(sections.map((section) => String(section._id)));
   // Unknown ids (deleted, or from another List mid-sync) fall back to No section.
   const cardsBySection = bucketCardsByKey(
     visibleRootTasks,
-    progressByTaskId,
+    cardDetails,
     (task) =>
       task.sectionId && known.has(String(task.sectionId))
         ? String(task.sectionId)
@@ -735,6 +691,7 @@ export function buildBoardTaskColumns({
   statusFilter,
   assigneeFilter,
   currentUserId,
+  occurrenceCards,
 }: BoardColumnBuilderArgs & {
   sections?: readonly TaskSection[];
   boardGroupBy: BoardGroupBy;
@@ -749,6 +706,7 @@ export function buildBoardTaskColumns({
     statusFilter,
     assigneeFilter,
     currentUserId,
+    occurrenceCards,
   };
 
   switch (boardGroupBy) {
