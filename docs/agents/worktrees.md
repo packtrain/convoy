@@ -69,6 +69,15 @@ pnpm worktree:setup          # preview deployment + dev data; prints the App URL
 pnpm worktree:dev            # run in the background; stop it when done
 ```
 
+To stop the server, kill `next dev` itself. Killing only the `pnpm
+worktree:dev` wrapper leaves it running on the port, and the next start fails
+with `EADDRINUSE`. The brackets keep `pkill` from matching your own shell:
+
+```bash
+set -a; source apps/web/.env.local; set +a
+pkill -f "[n]ext dev -p $WORKTREE_DEV_PORT"
+```
+
 Log in with the POST flow from [ui-verification.md](ui-verification.md),
 using `NEXT_PUBLIC_APP_URL` from the worktree's `.env.local` as the host.
 Screenshot with `playwright-cli`, attach with `convoy threads attach`, and give
