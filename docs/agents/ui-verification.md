@@ -74,6 +74,27 @@ Open the returned `url` with `playwright-cli -s=ui goto <url>`.
 Keep the same session for subsequent checks, then close it with
 `playwright-cli -s=ui close`.
 
+## Sign-in page reloads in a loop
+
+The page stays on `/auth/sign-in?__clerk_ticket=…`, `playwright-cli eval`
+fails with "Execution context was destroyed", and the dev server log prints
+`GET /api/app-version` several times a second. Clerk is fine. The dev server
+is stuck: Turbopack answers every page load with an HMR `restart` for the
+client entry chunk, and the page reloads. It can start when a freshly started
+server compiles while several pages hit it, such as browser sessions left
+open from before the restart. Once stuck, every page on that server loops, so
+a new session, another origin or a Chromium flag won't help.
+
+1. Close every session you opened (`playwright-cli list`, then
+   `playwright-cli -s=<name> close`). Ask the user to close any tab they have
+   open on the App URL.
+2. Stop the dev server, see [worktrees.md](worktrees.md#in-the-devcontainer).
+3. Start it again and open a single session.
+
+The console line `Suffixed cookie failed ... (secure-context: false)` is
+harmless on a plain http origin; Clerk falls back to unsuffixed cookies. You
+don't need `--unsafely-treat-insecure-origin-as-secure`.
+
 ## When it is unavailable
 
 If the endpoint is not configured, or the app is not already running, ask the
