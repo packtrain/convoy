@@ -63,7 +63,7 @@ import {
 } from "./lib/assignees";
 import { getDescendants } from "./lib/tree";
 import { deleteRecurrenceByTaskId, getRecurrenceByTaskId, insertRecurrence } from "./recurrences/lib/recurrencesRepo";
-import { archiveTasksByIds, unarchiveTasksByIds } from "./lib/lifecycle";
+import { archiveTasksByIds, copyTaskTree, unarchiveTasksByIds } from "./lib/lifecycle";
 import type { Priority } from "../../lib/tasks/priority";
 import { ensure } from "../lib/shared/ensure";
 import { buildPatch, clearable, mapDefined } from "../lib/shared/patch";
@@ -1122,12 +1122,6 @@ export const permanentlyDelete = internalMutation({
   },
 });
 
-// Tree node for collecting tasks before duplication
-type TaskNode = {
-  task: Doc<"tasks">;
-  children: TaskNode[];
-};
-
 export const duplicate = mutation({
   args: {
     id: v.id("tasks"),
@@ -1142,89 +1136,14 @@ export const duplicate = mutation({
 
     const { project } = await requireAuthorizedProject(ctx, user._id, sourceTask.projectId, ProjectPermission.TASK_CREATE);
 
-    // Step 1: Collect entire task tree in one pass (each task read once)
-    async function collectTaskTree(taskId: Id<"tasks">): Promise<TaskNode> {
-      const task = await getActiveTaskById(ctx, taskId);
-      if (!task) {
-        throw new Error("Task not found during collection");
-      }
-
-      const children = await listChildTasks(ctx, taskId);
-
-      const childNodes: TaskNode[] = [];
-      for (const child of children) {
-        childNodes.push(await collectTaskTree(child._id));
-      }
-
-      return { task, children: childNodes };
-    }
-
-    // Step 2: Count nodes from in-memory tree (no DB reads)
-    function countNodes(node: TaskNode): number {
-      return 1 + node.children.reduce((sum, child) => sum + countNodes(child), 0);
-    }
-
-    // Step 3: Collect the tree and reserve the whole refNumber range in one
-    // counter write (OS-935), then assign numbers in memory below.
-    const tree = await collectTaskTree(args.id);
-    const taskCount = countNodes(tree);
-    const startRefNumber = await reserveTaskRefNumbers(ctx, project._id, taskCount);
-
-    // Step 4: Duplicate from the already-loaded tree (no more counter writes)
-    let currentRefNumber = startRefNumber;
-
-    async function duplicateFromTree(
-      node: TaskNode,
-      newParentId: Id<"tasks"> | undefined,
-      clientId: string,
-      rank: string
-    ): Promise<Id<"tasks">> {
-      const refNumber = currentRefNumber++;
-      const searchText = buildTaskSearchText(project.alias, {
-        refNumber,
-        name: node.task.name,
-        description: node.task.description,
-        tags: node.task.tags,
-      });
-      const split = getTaskAssigneeSplit(node.task);
-
-      const newTaskId = await insertTask(ctx, {
-        projectId: node.task.projectId,
-        parentId: newParentId,
-        taskTypeKey: resolveTaskTypeKey(node.task.taskTypeKey),
-        clientId: clientId,
-        refNumber: refNumber,
-        name: node.task.name,
-        description: node.task.description,
-        searchText,
-        priority: node.task.priority,
-        dueDate: node.task.dueDate,
-        status: node.task.status,
-        listKey: node.task.listKey,
-        ...split,
-        tags: [...node.task.tags],
-        labelId: node.task.labelId,
-        checklistId: node.task.checklistId,
-        sectionId: newParentId ? undefined : node.task.sectionId,
-        rank: rank,
-        createdBy: user._id,
-      });
-
-      for (const childNode of node.children) {
-        const childClientId = crypto.randomUUID();
-        await duplicateFromTree(childNode, newTaskId, childClientId, childNode.task.rank);
-      }
-
-      return newTaskId;
-    }
-
-    // Start the duplication from the collected tree
-    const newTaskId = await duplicateFromTree(
-      tree,
-      sourceTask.parentId, // Keep same parent as the original
-      args.newClientId,
-      args.newRank
-    );
+    const { taskId: newTaskId } = await copyTaskTree(ctx, {
+      project,
+      source: sourceTask,
+      createdBy: user._id,
+      parentId: sourceTask.parentId, // Keep same parent as the original
+      clientId: args.newClientId,
+      rank: args.newRank,
+    });
 
     // The copy's Recurrence starts paused (docs/specs/recurring-tasks.md#duplicating).
     const recurrence = sourceTask.recurrence ? await getRecurrenceByTaskId(ctx, sourceTask._id) : null;

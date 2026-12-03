@@ -11,8 +11,14 @@ import { getDescendants, getRootTask } from "./tree";
 import {
   getTaskById,
   getRootTaskAtRankBoundary,
+  insertTask,
+  listChildTasks,
   patchTask,
 } from "./tasksRepo";
+import { reserveTaskRefNumbers } from "./taskRefCountersRepo";
+import { buildTaskSearchText } from "./searchText";
+import { getTaskAssigneeSplit } from "./assignees";
+import { resolveTaskTypeKey } from "@/lib/tasks/task-types";
 import { getTaskListById } from "./taskListsRepo";
 import { deleteSection, listTasksBySection } from "./taskSectionsRepo";
 import { getDefaultListKey } from "./lists/resolution";
@@ -271,4 +277,76 @@ export async function removeSection(ctx: MutationCtx, sectionId: Id<"taskSection
     await patchTask(ctx, task._id, { sectionId: undefined });
   }
   await deleteSection(ctx, sectionId);
+}
+
+type TaskNode = { task: Doc<"tasks">; children: TaskNode[] };
+
+async function collectTaskTree(ctx: MutationCtx, task: Doc<"tasks">): Promise<TaskNode> {
+  const children = await listChildTasks(ctx, task._id);
+  const nodes: TaskNode[] = [];
+  for (const child of children) nodes.push(await collectTaskTree(ctx, child));
+  return { task, children: nodes };
+}
+
+function countNodes(node: TaskNode): number {
+  return 1 + node.children.reduce((sum, child) => sum + countNodes(child), 0);
+}
+
+/**
+ * Copies a task and its subtasks as `createdBy`, reserving every ref in one counter write (OS-935).
+ * Used by `tasks.core.duplicate`. Not copied: attachments, artifacts, comments, links, threads.
+ */
+export async function copyTaskTree(
+  ctx: MutationCtx,
+  args: {
+    project: Doc<"projects">;
+    source: Doc<"tasks">;
+    createdBy: Id<"users">;
+    parentId: Id<"tasks"> | undefined;
+    clientId: string;
+    rank: string;
+  }
+): Promise<{ taskId: Id<"tasks">; refNumber: number }> {
+  const { project, createdBy } = args;
+  const tree = await collectTaskTree(ctx, args.source);
+  let refNumber = await reserveTaskRefNumbers(ctx, project._id, countNodes(tree));
+  const rootRefNumber = refNumber;
+
+  const copy = async (node: TaskNode, parentId: Id<"tasks"> | undefined, clientId: string, rank: string): Promise<Id<"tasks">> => {
+    const { task } = node;
+    const nodeRefNumber = refNumber++;
+    const taskId = await insertTask(ctx, {
+      projectId: task.projectId,
+      parentId,
+      taskTypeKey: resolveTaskTypeKey(task.taskTypeKey),
+      clientId,
+      refNumber: nodeRefNumber,
+      name: task.name,
+      description: task.description,
+      searchText: buildTaskSearchText(project.alias, {
+        refNumber: nodeRefNumber,
+        name: task.name,
+        description: task.description,
+        tags: task.tags,
+      }),
+      priority: task.priority,
+      dueDate: task.dueDate,
+      status: task.status,
+      listKey: task.listKey,
+      ...getTaskAssigneeSplit(task),
+      tags: [...task.tags],
+      labelId: task.labelId,
+      checklistId: task.checklistId,
+      sectionId: parentId ? undefined : task.sectionId,
+      rank,
+      createdBy,
+    });
+    for (const child of node.children) {
+      await copy(child, taskId, crypto.randomUUID(), child.task.rank);
+    }
+    return taskId;
+  };
+
+  const taskId = await copy(tree, args.parentId, args.clientId, args.rank);
+  return { taskId, refNumber: rootRefNumber };
 }
