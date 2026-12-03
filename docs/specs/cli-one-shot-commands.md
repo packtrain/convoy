@@ -51,6 +51,7 @@ Commands covered:
 - `convoy tasks update <taskId> ...`
 - `convoy tasks move <taskId> ...`
 - `convoy tasks move-to-list <taskId|ref...> --list <list>`
+- `convoy tasks recurrence set|pause|resume|remove <taskId|ref> ...`
 - `convoy tasks comments add <taskId|ref> ...`
 - `convoy tasks delete <taskId> ...`
 - `convoy threads list [<containerId>]`
@@ -338,6 +339,10 @@ tool: an agent that needs these has a shell.
   the flag (the API payload is unchanged).
 - Scoped List refs containing `/` fail fast in the CLI.
 - Status values are normalized locally and validated server-side.
+- A Recurring task's text row ends with
+  `[recurring: every 1w on mon at 09:00 Europe/Berlin]`, plus `, paused` when
+  paused. JSON rows carry the task's `recurrence` field. `tasks search` rows
+  carry the same field and marker.
 
 ### `tasks closed`
 
@@ -401,6 +406,32 @@ working this ticket?". The `threadId` feeds `threads get` / `threads send`. Two
 consequences of reading a denormalized summary: it carries no runtime target (use
 `threads get`), and its ordering is `updatedAt`, which is restamped on title and
 status changes rather than being true last-activity.
+
+On a Recurring task, `tasks get` also calls `tasks.recurrences.core.get`. Text
+output adds `Repeat: <rule>` in `recurrence set` flag terms and
+`Next: <ISO time>|paused|stopped`; JSON output replaces the task's `recurrence`
+summary with the full Recurrence, including `nextFireAt`. Plain tasks make no
+extra query.
+
+### `tasks recurrence set | pause | resume | remove`
+
+[recurring-tasks.md](recurring-tasks.md#cli) owns the behavior.
+
+- `set <task> --every <n><h|d|w|mo|y> [--at HH:mm] [--on mon,thu] [--day <1-31>] [--month <1-12>] [--tz <iana>]`
+  reads the stored Recurrence first, applies the given flags on top of it, and
+  sends the whole rule to `tasks.recurrences.core.set`. A plain task needs
+  `--every`; its other flags default to the web popup's rule (Monday, 09:00,
+  day 1, January) and `--tz` to the machine's timezone.
+- Flags are parsed locally (`--every` format, `HH:mm`, weekday names, ranges);
+  the server validates the rule and the timezone.
+- `pause` and `resume` call `set` with only `paused`; on a plain task they fail
+  with "This task does not repeat".
+- `remove` calls `tasks.recurrences.core.remove`; it succeeds on a plain task.
+- `set`, `pause` and `resume` re-read the Recurrence and print `Repeat:` and
+  `Next:` lines. JSON output is `{ taskId, recurrence }`; `remove` prints
+  `recurrence: null`.
+- None of them sends an attribution token: they create no task and write no
+  activity entry.
 
 ### `tasks links upsert`
 

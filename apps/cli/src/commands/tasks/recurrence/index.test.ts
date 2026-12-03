@@ -1,0 +1,85 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Command } from "commander";
+
+// New command group; tasks/update.test.ts covers a different mutation, so it cannot be extended.
+const { runOneShotCommandMock } = vi.hoisted(() => ({ runOneShotCommandMock: vi.fn() }));
+
+vi.mock("../../../lib/one-shot-command.js", () => ({ runOneShotCommand: runOneShotCommandMock }));
+
+vi.mock("../../../cli.js", () => ({
+  addGlobalOptions: <T extends { option: (...args: string[]) => T }>(cmd: T) =>
+    cmd.option("--profile <name>", "Profile key").option("--project <id>", "Project ID"),
+}));
+
+import { api } from "../../../convex/_generated/api.js";
+import { resetCommandOptions } from "../../test-helpers.js";
+import { setRecurrenceCommand } from "./set.js";
+import { pauseRecurrenceCommand, resumeRecurrenceCommand } from "./pause.js";
+import { removeRecurrenceCommand } from "./remove.js";
+
+const rule = { every: 2, unit: "month", weekdays: [1], dayOfMonth: 15, month: 0, time: "10:00" };
+const stored = { _id: "rec_1", taskId: "task_1", rule, timezone: "Asia/Tokyo", paused: false, firstSlotAt: 1, nextFireAt: 2, updatedAt: 1 };
+
+describe("tasks recurrence commands", () => {
+  const query = vi.fn();
+  const mutation = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    query.mockReset();
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
+      await run({
+        client: { query, mutation, subscribe: vi.fn(), close: vi.fn(), client: {} as never },
+        config: { convexUrl: "https://example.convex.cloud", apiKey: "sk_user_test", projectId: undefined },
+      });
+    });
+  });
+
+  const run = async (command: Command, options: Record<string, string> = {}) => {
+    resetCommandOptions(command);
+    for (const [key, value] of Object.entries(options)) command.setOptionValue(key, value);
+    await Reflect.get(command, "_actionHandler").call(command, ["task_1"]);
+  };
+
+  it("set on a plain task needs --every and defaults the timezone to this machine's", async () => {
+    query.mockResolvedValue(null);
+    await expect(run(setRecurrenceCommand, { at: "08:00" })).rejects.toThrow("--every is required");
+
+    await run(setRecurrenceCommand, { every: "1w", on: "fri" });
+    expect(mutation).toHaveBeenCalledWith(api.tasks.recurrences.core.set, {
+      taskId: "task_1",
+      rule: { every: 1, unit: "week", weekdays: [5], dayOfMonth: 1, month: 0, time: "09:00" },
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+  });
+
+  it("set on a Recurring task keeps the flags it was not given", async () => {
+    query.mockResolvedValue(stored);
+
+    await run(setRecurrenceCommand, { day: "20" });
+
+    expect(mutation).toHaveBeenCalledWith(api.tasks.recurrences.core.set, {
+      taskId: "task_1",
+      rule: { ...rule, dayOfMonth: 20 },
+      timezone: "Asia/Tokyo",
+    });
+    const output = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(output).toContain("Recurrence updated");
+    expect(output).toContain("Repeat: every 2mo on day 15 at 10:00 Asia/Tokyo");
+  });
+
+  it("pause, resume and remove send their one change", async () => {
+    query.mockResolvedValue(stored);
+
+    await run(pauseRecurrenceCommand);
+    await run(resumeRecurrenceCommand);
+    await run(removeRecurrenceCommand);
+
+    expect(mutation.mock.calls).toEqual([
+      [api.tasks.recurrences.core.set, { taskId: "task_1", paused: true }],
+      [api.tasks.recurrences.core.set, { taskId: "task_1", paused: false }],
+      [api.tasks.recurrences.core.remove, { taskId: "task_1" }],
+    ]);
+  });
+});

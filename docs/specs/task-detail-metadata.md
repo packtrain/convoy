@@ -17,9 +17,11 @@ When present, metadata rows render in this order:
 6. `Assignee`
 7. `Threads`
 8. `Due date`
-9. `Tags`
-10. `Links` (only when the task has external links)
-11. `Created`
+9. `Repeat` (top-level tasks only)
+10. `Next` (only on a Recurring task)
+11. `Tags`
+12. `Links` (only when the task has external links)
+13. `Created`
 
 ## Parent Row
 
@@ -74,11 +76,26 @@ When present, metadata rows render in this order:
 - Selecting a new assignee or clearing the assignee updates the visible value immediately through the shared optimistic task update flow.
 - The optimistic display includes the selected user's name and avatar when the selector has already loaded assignable project members.
 
+## Repeat and Next Rows
+
+[recurring-tasks.md](recurring-tasks.md) owns the behavior; the recurrence
+module (`components/blocks/tasks/recurrence/`) renders both rows.
+
+- `Repeat` shows on top-level tasks only. A plain task reads "Does not repeat";
+  a Recurring task shows the rule in words, then its timezone.
+- Clicking the value opens the repeat popup. Read-only viewers see the value
+  and get no popup.
+- `Next` shows on a Recurring task: the next slot in the viewer's local time,
+  "Paused" with a Resume button, or "Stopped" while the task is closed or
+  archived.
+- The sidebar subscribes to `tasks.recurrences.core.get` only while the task
+  is recurring.
+
 ## Tags Row
 
 - The metadata label is `Tags`.
 - The row renders in all task detail sidebars, including when the current task has no tags yet.
-- The row renders below `Due date` and above `Created`.
+- The row renders below `Due date` (and `Repeat` and `Next` when shown) and above `Created`.
 - The value is a dedicated tag editor component owned by the task detail sidebar implementation.
 - When tags wrap to multiple lines, the `Tags` label stays top-aligned with the editor content instead of vertically centering.
 - Existing tags render as removable chips.

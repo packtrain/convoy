@@ -89,6 +89,7 @@ async function toTaskSelectorResultsPage(
     delegatedToAgent: task.delegatedToAgent,
     createdByName: task.createdByName,
     isArchived: task.isArchived,
+    recurrence: task.recurrence,
   }));
 }
 

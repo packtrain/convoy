@@ -309,6 +309,21 @@ pnpm --filter @useconvoy/cli run dev -- tasks move-to-list WEB-12 --project WEB 
 
 ---
 
+## `tasks recurrence`
+
+```bash
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --every 1w --on mon --at 09:00 --tz Europe/Berlin
+pnpm --filter @useconvoy/cli run dev -- tasks get WEB-12 --project WEB   # Repeat and Next lines
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --tz Asia/Tokyo   # rule kept, Next moves
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence pause WEB-12 --project WEB   # Next: paused
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence resume WEB-12 --project WEB --json
+pnpm --filter @useconvoy/cli run dev -- tasks list --project WEB   # row ends with [recurring: ...]
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence remove WEB-12 --project WEB
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-13 --project WEB --at 10:00   # fails: --every is required
+```
+
+---
+
 ## `threads list`
 
 ```bash

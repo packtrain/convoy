@@ -214,6 +214,7 @@ import type * as lib_contracts_github from "../lib/contracts/github.js";
 import type * as lib_contracts_integrations from "../lib/contracts/integrations.js";
 import type * as lib_contracts_notifications from "../lib/contracts/notifications.js";
 import type * as lib_contracts_projectAgentAutomation from "../lib/contracts/projectAgentAutomation.js";
+import type * as lib_contracts_recurrences from "../lib/contracts/recurrences.js";
 import type * as lib_contracts_skills from "../lib/contracts/skills.js";
 import type * as lib_contracts_slashCommands from "../lib/contracts/slashCommands.js";
 import type * as lib_contracts_taskActivity from "../lib/contracts/taskActivity.js";
@@ -376,6 +377,9 @@ import type * as tasks_lib_timeline_validators from "../tasks/lib/timeline/valid
 import type * as tasks_lib_tree from "../tasks/lib/tree.js";
 import type * as tasks_lib_validators from "../tasks/lib/validators.js";
 import type * as tasks_lists from "../tasks/lists.js";
+import type * as tasks_recurrences_core from "../tasks/recurrences/core.js";
+import type * as tasks_recurrences_lib_recurrencesRepo from "../tasks/recurrences/lib/recurrencesRepo.js";
+import type * as tasks_recurrences_lib_validators from "../tasks/recurrences/lib/validators.js";
 import type * as tasks_sections from "../tasks/sections.js";
 import type * as tasks_timeline from "../tasks/timeline.js";
 import type * as users_core from "../users/core.js";
@@ -616,6 +620,7 @@ declare const fullApi: ApiFromModules<{
   "lib/contracts/integrations": typeof lib_contracts_integrations;
   "lib/contracts/notifications": typeof lib_contracts_notifications;
   "lib/contracts/projectAgentAutomation": typeof lib_contracts_projectAgentAutomation;
+  "lib/contracts/recurrences": typeof lib_contracts_recurrences;
   "lib/contracts/skills": typeof lib_contracts_skills;
   "lib/contracts/slashCommands": typeof lib_contracts_slashCommands;
   "lib/contracts/taskActivity": typeof lib_contracts_taskActivity;
@@ -778,6 +783,9 @@ declare const fullApi: ApiFromModules<{
   "tasks/lib/tree": typeof tasks_lib_tree;
   "tasks/lib/validators": typeof tasks_lib_validators;
   "tasks/lists": typeof tasks_lists;
+  "tasks/recurrences/core": typeof tasks_recurrences_core;
+  "tasks/recurrences/lib/recurrencesRepo": typeof tasks_recurrences_lib_recurrencesRepo;
+  "tasks/recurrences/lib/validators": typeof tasks_recurrences_lib_validators;
   "tasks/sections": typeof tasks_sections;
   "tasks/timeline": typeof tasks_timeline;
   "users/core": typeof users_core;

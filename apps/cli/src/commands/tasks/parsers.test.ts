@@ -11,6 +11,7 @@ import {
   parseOptionalTaskPriority,
   parseOptionalTaskStatus,
   parseOptionalTaskTypeKey,
+  parseRecurrenceRule,
   validateNoConflict,
 } from "./parsers.js";
 
@@ -95,5 +96,23 @@ describe("tasks parsers", () => {
   it("validates conflicts", () => {
     expect(() => validateNoConflict(true, true, "boom")).toThrow(/boom/);
     expect(() => validateNoConflict(true, false, "boom")).not.toThrow();
+  });
+
+  it("parses recurrence flags over the stored rule, or the default for a new one", () => {
+    expect(parseRecurrenceRule({ every: "1w", on: "mon,Thursday", at: "9:05" }, null)).toEqual({
+      every: 1, unit: "week", weekdays: [1, 4], dayOfMonth: 1, month: 0, time: "09:05",
+    });
+    const stored = { every: 2, unit: "month" as const, weekdays: [1], dayOfMonth: 15, month: 0, time: "10:00" };
+    expect(parseRecurrenceRule({ at: "11:30" }, stored)).toEqual({ ...stored, time: "11:30" });
+    expect(parseRecurrenceRule({ every: "1y", month: "2", day: "29" }, null)).toMatchObject({ unit: "year", month: 1, dayOfMonth: 29 });
+    expect(parseRecurrenceRule({ every: "6h" }, null)).toMatchObject({ every: 6, unit: "hour" });
+  });
+
+  it("rejects invalid recurrence flags", () => {
+    expect(() => parseRecurrenceRule({ every: "1 week" }, null)).toThrow(/Invalid --every/);
+    expect(() => parseRecurrenceRule({ every: "0d" }, null)).toThrow(/from 1 to 99/);
+    expect(() => parseRecurrenceRule({ at: "25:00" }, null)).toThrow(/Invalid --at/);
+    expect(() => parseRecurrenceRule({ on: "mon,funday" }, null)).toThrow(/Invalid weekday "funday"/);
+    expect(() => parseRecurrenceRule({ month: "13" }, null)).toThrow(/Invalid --month/);
   });
 });

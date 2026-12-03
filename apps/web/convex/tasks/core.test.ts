@@ -2874,11 +2874,16 @@ describe("unarchive", () => {
 });
 
 describe("permanentlyDelete", () => {
-  test("should hard delete task", async () => {
+  test("should hard delete task and its Recurrence", async () => {
     const ctx = createTestContext();
-    const { project, user, t } = await ctx.setupProject();
+    const { project, user, asUser, t } = await ctx.setupProject();
 
     const task = await ctx.task(project._id, user._id);
+    await asUser.mutation(api.tasks.recurrences.core.set, {
+      taskId: task._id,
+      rule: { every: 1, unit: "day", weekdays: [], dayOfMonth: 1, month: 0, time: "09:00" },
+      timezone: "UTC",
+    });
 
     // Call internal mutation directly
     await t.mutation(internal.tasks.core.permanentlyDelete, { taskId: task._id });
@@ -2886,6 +2891,7 @@ describe("permanentlyDelete", () => {
     await t.run(async (runCtx) => {
       const deleted = await runCtx.db.get("tasks", task._id);
       expect(deleted).toBeNull();
+      expect(await runCtx.db.query("taskRecurrences").collect()).toEqual([]);
     });
   });
 

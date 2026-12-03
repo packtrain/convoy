@@ -33,6 +33,7 @@ import { TaskTagsEditor } from "./task-tags-editor";
 import { TaskLabelChip, TaskLabelPicker } from "@/components/blocks/tasks/task-label-picker";
 import { useProjectLabels } from "@/lib/tasks/hooks/use-project-labels";
 import { TaskDetailLinks } from "./task-detail-links";
+import { RecurrenceFields } from "@/components/blocks/tasks/recurrence";
 import { DateTimePicker } from "@/components/lingua-time/datetime-picker";
 import { DATE_FORMAT } from "@/lib/tasks/constants";
 import { PriorityPicker } from "@/components/blocks/tasks/priority-picker";
@@ -533,6 +534,8 @@ export function TaskDetailMetadata({
           onDueDateChange={(dueDate) => onUpdate(task._id, { dueDate })}
           readOnlyReason={rowTitle}
         />
+
+        <RecurrenceFields task={task} readOnlyReason={readOnlyReason} />
 
         <div className="flex items-start gap-4" title={rowTitle}>
           <span className="w-24 text-sm text-muted-foreground">Tags</span>
