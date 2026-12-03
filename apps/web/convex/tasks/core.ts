@@ -31,6 +31,7 @@ import { logTaskActivity } from "./lib/activity/logger";
 import { emitEvent, emitEvents } from "../lib/events";
 import type { AppEvent } from "../lib/contracts/appEvents";
 import type { Attribution } from "../lib/contracts/attribution";
+import { toTaskRecurrenceSummary } from "../lib/contracts/recurrences";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { REF_QUERY_REGEX, MAX_REFS_PER_CALL } from "./lib/constants";
 import { DEFAULT_CLOSED_TASKS_LIMIT, MAX_CLOSED_TASKS_LIMIT } from "../lib/constants";
@@ -61,7 +62,7 @@ import {
   type TaskAssigneeSplit,
 } from "./lib/assignees";
 import { getDescendants } from "./lib/tree";
-import { deleteRecurrenceByTaskId } from "./recurrences/lib/recurrencesRepo";
+import { deleteRecurrenceByTaskId, getRecurrenceByTaskId, insertRecurrence } from "./recurrences/lib/recurrencesRepo";
 import { archiveTasksByIds, unarchiveTasksByIds } from "./lib/lifecycle";
 import type { Priority } from "../../lib/tasks/priority";
 import { ensure } from "../lib/shared/ensure";
@@ -1224,6 +1225,24 @@ export const duplicate = mutation({
       args.newClientId,
       args.newRank
     );
+
+    // The copy's Recurrence starts paused (docs/specs/recurring-tasks.md#duplicating).
+    const recurrence = sourceTask.recurrence ? await getRecurrenceByTaskId(ctx, sourceTask._id) : null;
+    if (recurrence) {
+      const { rule, timezone, firstSlotAt } = recurrence;
+      await insertRecurrence(ctx, {
+        projectId: project._id,
+        taskId: newTaskId,
+        rule,
+        timezone,
+        paused: true,
+        actingUserId: user._id,
+        firstSlotAt,
+        skippedSinceSpawn: 0,
+        occurrenceIds: [],
+      });
+      await patchTask(ctx, newTaskId, { recurrence: toTaskRecurrenceSummary({ rule, timezone, paused: true }) });
+    }
 
     return newTaskId;
   },

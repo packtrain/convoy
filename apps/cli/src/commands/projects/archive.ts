@@ -41,10 +41,19 @@ function setArchivedCommand(name: "archive" | "unarchive", isArchived: boolean) 
       const projects = await client.query(api.projects.core.listAccessible, {});
       const id = parseId<"projects">(resolveArchiveTarget(projects, projectRef, options.org), "projectId");
       await client.mutation(api.projects.core.setArchived, { id, isArchived });
+      // Unarchiving resumes no Recurring task (docs/specs/recurring-tasks.md#archived-project).
+      // Undefined when unknown (an older server lacks the query); the line is only a hint.
+      const hasPausedRecurringTasks: boolean | undefined = isArchived
+        ? undefined
+        : await client.query(api.projects.core.hasPausedRecurringTasks, { id }).catch(() => undefined);
 
       const alias = projects.find((project: AccessibleProject) => project._id === id)?.alias ?? id;
-      printOutput(outputMode, { projectId: id, isArchived }, () => {
+      const result = { projectId: id, isArchived, ...(hasPausedRecurringTasks !== undefined && { hasPausedRecurringTasks }) };
+      printOutput(outputMode, result, () => {
         console.log(chalk.green("✓") + ` ${isArchived ? "Archived" : "Unarchived"} ${alias}`);
+        if (hasPausedRecurringTasks) {
+          console.log("Its Recurring tasks stay paused. Resume them one by one with convoy tasks recurrence resume.");
+        }
       });
     });
   });

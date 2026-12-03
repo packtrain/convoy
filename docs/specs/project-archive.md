@@ -27,7 +27,9 @@ OS-2528. Archiving hides a project from navigation. It does not freeze it.
 - The alias stays taken. An archived project is not deleted.
 - The project's task views show "This project is archived." above the task
   list. Callers who can archive also get an Unarchive button there.
-- Recurring tasks pause on archive and stay paused on unarchive. See
+- Recurring tasks pause on archive and stay paused on unarchive. The Archive
+  confirmation says so, and the Unarchive confirmation repeats it when the
+  project has a paused one. See
   [recurring-tasks.md](recurring-tasks.md#archived-project).
 
 ## Who can archive
@@ -74,6 +76,9 @@ archived projects, flagged `isArchived`, so both commands resolve them.
 may archive without being a member, so an ID that does not resolve goes to the
 server unchanged, and the server decides. Aliases are 2 to 5 characters, so a
 longer value is treated as an ID.
+
+`projects unarchive` prints a second line when the project has a paused
+Recurring task, and `--json` carries `hasPausedRecurringTasks`.
 
 `convoy projects list` leaves archived projects out. `--archived` lists only
 the archived ones. A row from an older server with no `isArchived` counts as
