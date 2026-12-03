@@ -176,6 +176,11 @@ export const logTaskActivity = {
   // duplicate (`docs/specs/task-timeline.md`). Retired at the write site so nothing can start
   // writing these again; the event literal stays in `eventTypeValidator` for historical rows.
 
+  /** On the open Occurrence that held back a slot; logged once per Occurrence. */
+  async slotSkipped(ctx: MutationCtx, args: Base & { slotAt: number }): Promise<void> {
+    await log(ctx, args, "slot_skipped", { type: "slot" as const, slotAt: args.slotAt });
+  },
+
   async attachmentAdded(ctx: MutationCtx, args: Base & { fileName: string }): Promise<void> {
     await log(ctx, args, "attachment_added", {
       type: "attachment" as const,

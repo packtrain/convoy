@@ -10,10 +10,13 @@ import { emitEvent } from "../../../lib/events";
 import { logTaskActivity } from "../../lib/activity/logger";
 import { archiveTasksByIds, copyTaskTree } from "../../lib/lifecycle";
 import { getFirstRankForParent } from "../../lib/ranking";
-import { getTasksByIds } from "../../lib/tasksRepo";
+import { getTaskById, getTasksByIds, patchTask } from "../../lib/tasksRepo";
+import { getActiveProjectById } from "../../../projects/lib/projectsRepo";
 import { getDescendants } from "../../lib/tree";
-import { KEEP_CLOSED_OCCURRENCES } from "./constants";
-import { patchRecurrence } from "./recurrencesRepo";
+import { nextSlotAfter } from "@/lib/tasks/recurrence/rule";
+import { toTaskRecurrenceSummary } from "../../../lib/contracts/recurrences";
+import { KEEP_CLOSED_OCCURRENCES, LATE_AFTER_MS } from "./constants";
+import { isTaskOpenForSlots, patchRecurrence } from "./recurrencesRepo";
 
 type Recurrence = Pick<Doc<"taskRecurrences">, "_id" | "projectId" | "actingUserId" | "occurrenceIds">;
 
@@ -24,6 +27,64 @@ export async function isActingUserMember(ctx: QueryCtx | MutationCtx, recurrence
 
 export async function getActingUserName(ctx: QueryCtx | MutationCtx, recurrence: Recurrence): Promise<string> {
   return (await getUserById(ctx, recurrence.actingUserId))?.name ?? "The Acting user";
+}
+
+/** Flips the chip's `needsAttention` only when it changes, without moving the task's `updatedAt`. */
+export async function syncNeedsAttention(ctx: MutationCtx, task: Doc<"tasks">, available: boolean): Promise<void> {
+  const copy = task.recurrence;
+  if (!copy || available !== Boolean(copy.needsAttention)) return;
+  const flag = available ? {} : { needsAttention: true };
+  await patchTask(ctx, task._id, { recurrence: { ...toTaskRecurrenceSummary(copy), ...flag } }, { bumpUpdatedAt: false });
+}
+
+/**
+ * The cron's spawn for one due slot (docs/specs/recurring-tasks.md#when-an-occurrence-is-created).
+ * Creates the Occurrence or records the Skipped slot, then moves `nextFireAt` past now.
+ */
+export async function runDueSlot(ctx: MutationCtx, recurrence: Doc<"taskRecurrences">, slotAt: number): Promise<void> {
+  const now = Date.now();
+  const [task, project] = await Promise.all([getTaskById(ctx, recurrence.taskId), getActiveProjectById(ctx, recurrence.projectId)]);
+  // Re-armed by `patchTask` on reopen or restore, and by Resume.
+  if (!task || !project || recurrence.paused || !isTaskOpenForSlots(task)) {
+    await patchRecurrence(ctx, recurrence._id, { nextFireAt: undefined });
+    return;
+  }
+  const nextFireAt = nextSlotAfter(recurrence.rule, recurrence.timezone, recurrence.firstSlotAt, now);
+  const available = await isActingUserMember(ctx, recurrence);
+  await syncNeedsAttention(ctx, task, available);
+  const skip = await findSkip(ctx, recurrence, { slotAt, now, available });
+
+  if (skip === null) {
+    await spawnOccurrence(ctx, { project, task, recurrence, slotAt, dueDate: slotAt });
+    await patchRecurrence(ctx, recurrence._id, { nextFireAt });
+    return;
+  }
+  const occurrenceId = skip.reason === "previous_open" ? skip.occurrenceId : undefined;
+  // One entry per open Occurrence, so an hourly rule does not fill its history.
+  const last = recurrence.lastRun;
+  if (occurrenceId && !(last?.outcome === "skipped" && last.reason === "previous_open" && last.occurrenceId === occurrenceId)) {
+    await logTaskActivity.slotSkipped(ctx, { taskId: occurrenceId, userId: recurrence.actingUserId, slotAt });
+  }
+  await patchRecurrence(ctx, recurrence._id, {
+    nextFireAt,
+    skippedSinceSpawn: recurrence.skippedSinceSpawn + 1,
+    lastRun: { slotAt, outcome: "skipped", reason: skip.reason, occurrenceId },
+  });
+}
+
+type Skip = { reason: "late" | "unavailable" } | { reason: "previous_open"; occurrenceId: Id<"tasks"> };
+
+/** Rules 2 to 4, in that order; null means the slot spawns. */
+async function findSkip(
+  ctx: MutationCtx,
+  recurrence: Doc<"taskRecurrences">,
+  { slotAt, now, available }: { slotAt: number; now: number; available: boolean }
+): Promise<Skip | null> {
+  if (now - slotAt > LATE_AFTER_MS) return { reason: "late" };
+  const latestId = recurrence.occurrenceIds.at(-1);
+  const latest = latestId ? await getTaskById(ctx, latestId) : null;
+  if (latest && isTaskOpenForSlots(latest)) return { reason: "previous_open", occurrenceId: latest._id };
+  return available ? null : { reason: "unavailable" };
 }
 
 /**
@@ -63,7 +124,11 @@ export async function spawnOccurrence(
     payload: {},
   });
   const occurrenceIds = await archiveOlderOccurrences(ctx, recurrence, [...recurrence.occurrenceIds, occurrenceId], attribution);
-  await patchRecurrence(ctx, recurrence._id, { occurrenceIds });
+  await patchRecurrence(ctx, recurrence._id, {
+    occurrenceIds,
+    skippedSinceSpawn: 0,
+    lastRun: { slotAt: args.slotAt, outcome: "created", occurrenceId },
+  });
   return { occurrenceId, refNumber };
 }
 

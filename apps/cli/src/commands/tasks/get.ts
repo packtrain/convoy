@@ -16,6 +16,7 @@ import {
   formatArtifactSummaryLine,
   formatCommentSummaryLine,
   formatExternalLinkLine,
+  formatLastRun,
   formatNextSlot,
   formatRecurrence,
 } from "./formatters.js";
@@ -63,6 +64,7 @@ export const getTaskCommand = addGlobalOptions(
       if (value.recurrence) {
         console.log(`  Repeat: ${formatRecurrence(value.recurrence)}`);
         console.log(`  Next: ${formatNextSlot(value.recurrence)}`);
+        console.log(`  Last run: ${formatLastRun(value.recurrence)}`);
       }
 
       if (value.tags.length > 0) {

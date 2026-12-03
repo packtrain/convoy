@@ -77,6 +77,7 @@ Related specs: `docs/specs/task-external-links.md` (link changes),
 | `type_changed` | resolved task type key differs | `task_type` | changed type from A → B |
 | `external_link_changed` | one link added/removed/updated | `external_link` | verb + kind noun + label |
 | `thread_attached` | thread attached after creation (OS-1713) | `thread` | attached thread + title |
+| `slot_skipped` | an open Occurrence held back its Recurring task's slot | `slot` | skipped the occurrence of <slot> while this one was open |
 
 `unarchived` deliberately reads "restored this task from the archive" —
 `restored` already owns the plain wording for soft-delete restores.
@@ -243,6 +244,15 @@ catalog start disagreeing.
 - Why it exists: the timeline places a thread row at the thread's start time.
   An attached thread started before its task, so without this row the attach
   has no entry at the time it happened (`cli-thread-task-attachments.md`).
+
+### Slot skipped (`slot_skipped`)
+
+- Payload: `{ type: "slot", slotAt }`, the slot that was skipped.
+- Written on the open Occurrence, as the Acting user, the first time it holds
+  back a slot of its Recurring task (`previous_open` in
+  [recurring-tasks.md](recurring-tasks.md#skipped-slots)). Later skips while it
+  stays open log nothing, unless a `late` skip (an outage) came in between.
+- The slot shows with its year when it is not this year.
 
 ## Grouping
 

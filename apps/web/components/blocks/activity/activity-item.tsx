@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentType } from "react";
-import { format } from "date-fns";
+import { format, isThisYear } from "date-fns";
 import { StatusBadge, PriorityIcon } from "@/components/blocks/tasks/task-table/badges";
 import { isTaskStatus } from "@/lib/tasks/status-policy";
 import {
@@ -21,6 +21,7 @@ import {
   Paperclip,
   Tag,
   Tags,
+  Repeat,
 } from "lucide-react";
 import { TaskTypeGlyph } from "@/components/blocks/tasks/task-ref-with-type";
 import { EXTERNAL_LINK_PRESENTATION } from "@/lib/tasks/external-link-presentation";
@@ -378,6 +379,23 @@ export function describeActivity(activity: ActivityLog): ActivityDescriptor {
           text: (
             <>
               attached thread <span className="min-w-0 truncate font-medium text-foreground">{changeDetails.threadTitle}</span>
+            </>
+          ),
+        };
+      }
+      break;
+
+    case "slot_skipped":
+      if (changeDetails?.type === "slot") {
+        return {
+          icon: <Repeat className={GLYPH} />,
+          text: (
+            <>
+              skipped the occurrence of{" "}
+              <span className="text-foreground">
+                {format(changeDetails.slotAt, isThisYear(changeDetails.slotAt) ? "MMM d, HH:mm" : "MMM d, yyyy, HH:mm")}
+              </span>{" "}
+              while this one was open
             </>
           ),
         };

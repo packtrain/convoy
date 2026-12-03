@@ -427,6 +427,7 @@ export type ActivityEventType =
   | "type_changed"
   | "external_link_changed"
   | "thread_attached"
+  | "slot_skipped"
   | "comment_added"
   | "attachment_added"
   | "attachment_removed"
@@ -502,7 +503,8 @@ export type ActivityChangeDetails =
       label: string;
       url?: string;
     }
-  | { type: "thread"; threadId: Id<"cliThreads">; threadTitle: string };
+  | { type: "thread"; threadId: Id<"cliThreads">; threadTitle: string }
+  | { type: "slot"; slotAt: number };
 
 export interface ActivityLog {
   _id: Id<"taskActivityLogs">;

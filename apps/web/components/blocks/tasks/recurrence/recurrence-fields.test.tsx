@@ -46,6 +46,8 @@ const stored = {
   _id: "rec_1", taskId, rule, timezone: "Asia/Tokyo", paused: false, firstSlotAt: 1, nextFireAt: Date.parse("2030-01-07T00:00:00Z"), updatedAt: 1,
   actingUser: { name: "Alice", isMember: true },
   occurrences: [] as Array<{ _id: string; clientId: string; refId: string; name: string; status: string; slotAt: number }>,
+  lastRun: null as null | Record<string, unknown>,
+  skippedSinceSpawn: 0,
 };
 
 const click = (element: HTMLElement) => act(async () => {
@@ -75,17 +77,33 @@ describe("RecurrenceFields", () => {
     expect(setMock).toHaveBeenCalledWith({ taskId, rule, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   });
 
-  test("a Recurring task shows its rule and Next, and pauses from the popup", async () => {
-    useQueryMock.mockReturnValue(stored);
+  test("a Recurring task shows its rule, Next and Last run, and pauses from the popup", async () => {
+    const lastRun = { outcome: "skipped", reason: "previous_open", slotAt: Date.parse("2029-12-31T00:00:00Z"), occurrenceRefId: "OS-3" };
+    useQueryMock.mockReturnValue({ ...stored, lastRun, skippedSinceSpawn: 2 });
     render(<RecurrenceFields task={recurringTask} />);
 
     expect(screen.getByText("Asia/Tokyo")).toBeTruthy();
     expect(screen.getByText("Next")).toBeTruthy();
+    expect(screen.getByText("Skipped, OS-3 is still open").parentElement?.title).toBe("2 slots skipped since the last occurrence");
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    expect(screen.getAllByText("Skipped, OS-3 is still open")).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
     await click(screen.getByRole("button", { name: "Pause" }));
 
     expect(setMock).toHaveBeenCalledWith({ taskId, paused: true });
+  });
+
+  test("an unavailable Last run names the Acting user only while they are still gone", () => {
+    const lastRun = { outcome: "skipped", reason: "unavailable", slotAt: Date.parse("2029-12-31T00:00:00Z") };
+    useQueryMock.mockReturnValue({ ...stored, lastRun, actingUser: { name: "Alice", isMember: false } });
+    render(<RecurrenceFields task={recurringTask} />);
+    expect(screen.getByText("Skipped, Alice is no longer in this project")).toBeTruthy();
+    cleanup();
+
+    // Bob saved Repeat and took over; the stored skip is about the user before him.
+    useQueryMock.mockReturnValue({ ...stored, lastRun, actingUser: { name: "Bob", isMember: true } });
+    render(<RecurrenceFields task={recurringTask} />);
+    expect(screen.getByText("Skipped, the Acting user had left")).toBeTruthy();
   });
 
   test("a paused Recurring task reads Paused with Resume, and Remove repeat removes it", async () => {

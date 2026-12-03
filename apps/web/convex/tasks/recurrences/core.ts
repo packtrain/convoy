@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query } from "../../_generated/server";
+import { internal } from "../../_generated/api";
+import { internalMutation, mutation, query } from "../../_generated/server";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
 import { authorizeProjectAccess, requireAuthorizedProject } from "../../lib/access/permissions";
 import { ProjectPermission } from "../../../lib/authz/permissions";
@@ -9,9 +10,18 @@ import { firstSlotAfter, nextSlotAfter, normalizeRule, ruleError, rulesEqual } f
 import { canonicalTimeZone } from "../../../lib/tasks/recurrence/timezone";
 import { errors } from "../errors";
 import { attributionTokenArgs, verifyThreadContext } from "../../lib/access/threadContext";
-import { getActiveTaskById, getTasksByIds, patchTask } from "../lib/tasksRepo";
-import { getActingUserName, isActingUserMember, spawnOccurrence } from "./lib/lifecycle";
-import { deleteRecurrence, getRecurrenceByTaskId, insertRecurrence, isTaskOpenForSlots, patchRecurrence } from "./lib/recurrencesRepo";
+import { getActiveTaskById, getTaskById, getTasksByIds, patchTask } from "../lib/tasksRepo";
+import { TICK_PAGE_SIZE } from "./lib/constants";
+import { getActingUserName, isActingUserMember, runDueSlot, spawnOccurrence, syncNeedsAttention } from "./lib/lifecycle";
+import {
+  deleteRecurrence,
+  getRecurrenceById,
+  getRecurrenceByTaskId,
+  insertRecurrence,
+  isTaskOpenForSlots,
+  pageDueRecurrences,
+  patchRecurrence,
+} from "./lib/recurrencesRepo";
 import { recurrenceReturnValidator, toOccurrenceSummary, toRecurrence } from "./lib/validators";
 
 /** The task's Recurrence, or null for a plain task. Reactive in the sidebar, read once by the table chip's popup. */
@@ -35,7 +45,13 @@ export const get = query({
     const occurrences = tracked
       .flatMap((occurrence) => (occurrence && !occurrence.isArchived && !occurrence.isDeleted ? [toOccurrenceSummary(occurrence, access.project.alias)] : []))
       .reverse();
-    return toRecurrence(row, { actingUser: { name, isMember }, occurrences });
+    const lastRunId = row.lastRun?.occurrenceId;
+    // Usually the latest tracked one; an untracked one costs one read.
+    const lastRunTask = lastRunId ? (tracked.find((occurrence) => occurrence?._id === lastRunId) ?? (await getTaskById(ctx, lastRunId))) : null;
+    const lastRun = row.lastRun
+      ? { ...row.lastRun, occurrenceRefId: lastRunTask ? `${access.project.alias}-${lastRunTask.refNumber}` : undefined }
+      : null;
+    return toRecurrence(row, { actingUser: { name, isMember }, occurrences, lastRun });
   },
 });
 
@@ -119,13 +135,10 @@ export const runNow = mutation({
     const { project } = await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_CREATE);
     const recurrence = await ensure(getRecurrenceByTaskId(ctx, task._id)).notNull(errors.RECURRENCE_NOT_FOUND);
     ensure(isTaskOpenForSlots(task)).isTrue(errors.RECURRENCE_RUN_CLOSED);
-    const copy = await ensure(task.recurrence).notNull(errors.RECURRENCE_NOT_FOUND);
+    await ensure(task.recurrence).notNull(errors.RECURRENCE_NOT_FOUND);
 
     const available = await isActingUserMember(ctx, recurrence);
-    if (available === Boolean(copy.needsAttention)) {
-      const flag = available ? {} : { needsAttention: true };
-      await patchTask(ctx, task._id, { recurrence: { ...toTaskRecurrenceSummary(copy), ...flag } }, { bumpUpdatedAt: false });
-    }
+    await syncNeedsAttention(ctx, task, available);
     if (!available) return { ok: false as const, message: errors.recurrenceActingUserGone(await getActingUserName(ctx, recurrence)) };
 
     // The field means the Acting user's agent, so another caller's token is not stored (docs/specs/agent-attribution.md).
@@ -147,6 +160,35 @@ export const remove = mutation({
     const existing = await getRecurrenceByTaskId(ctx, task._id);
     if (existing) await deleteRecurrence(ctx, existing._id);
     if (task.recurrence) await patchTask(ctx, task._id, { recurrence: undefined });
+    return null;
+  },
+});
+
+/** The cron: schedules one `spawnDue` per due Recurrence, a page at a time (docs/specs/recurring-tasks.md#mechanism). */
+export const tick = internalMutation({
+  args: { cursor: v.optional(v.string()), now: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    // A follow-up page keeps the first page's `now`, so its cursor stays on the same range.
+    const now = args.now ?? Date.now();
+    const page = await pageDueRecurrences(ctx, now, { numItems: TICK_PAGE_SIZE, cursor: args.cursor ?? null });
+    for (const row of page.page) {
+      await ctx.scheduler.runAfter(0, internal.tasks.recurrences.core.spawnDue, { recurrenceId: row._id });
+    }
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.tasks.recurrences.core.tick, { cursor: page.continueCursor, now });
+    return null;
+  },
+});
+
+/** One due slot. A doubled run finds `nextFireAt` moved past now and does nothing. */
+export const spawnDue = internalMutation({
+  args: { recurrenceId: v.id("taskRecurrences") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const recurrence = await getRecurrenceById(ctx, args.recurrenceId);
+    const slotAt = recurrence?.nextFireAt;
+    if (!recurrence || slotAt === undefined || slotAt > Date.now()) return null;
+    await runDueSlot(ctx, recurrence, slotAt);
     return null;
   },
 });

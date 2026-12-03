@@ -396,7 +396,9 @@ target, or `threads send` to message it.
 
 On a recurring task, `Repeat:` prints the rule and timezone and `Next:` the
 next time it is due, `paused`, or `stopped` while the task is closed or
-archived.
+archived. Convoy creates a copy of the task at each due time, unless the last
+copy is still open. `Last run:` prints `none`, `created <ref>`, or `skipped,
+<why>`, with the time it was due and how many times in a row it was skipped.
 
 ### `convoy tasks refs <refs...>`
 

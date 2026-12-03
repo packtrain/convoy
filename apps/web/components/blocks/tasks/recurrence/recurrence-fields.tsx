@@ -5,11 +5,12 @@ import { useQuery } from "convex/react";
 import { Repeat } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { describeRule } from "@/lib/tasks/recurrence/rule";
 import type { Task } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
 import { StatusIcon } from "@/components/blocks/tasks/task-table/badges";
-import { formatSlot, isRunnable, NextValue } from "./recurrence-next";
+import { formatSlot, isRunnable, LastRunValue, NextValue } from "./recurrence-next";
 import { RecurrencePopover } from "./recurrence-popover";
 import { ActingUserWarning } from "./recurrence-warning";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
@@ -77,7 +78,7 @@ function LastOccurrenceRow({
 }
 
 /**
- * The sidebar's Repeat and Next rows on a top-level task, and the "Last occurrence" row on an Occurrence.
+ * The sidebar's Repeat, Next and Last run rows on a top-level task, and the "Last occurrence" row on an Occurrence.
  * Read-only viewers see the values without the popup.
  */
 export function RecurrenceFields({
@@ -141,15 +142,19 @@ export function RecurrenceFields({
           )}
         </Field>
       </div>
-      {summary && recurrence ? (
-        <Field label="Next">
-          <NextValue recurrence={recurrence} />
-          {recurrence.paused && readOnlyReason === null ? (
-            <Button variant="outline" size="xs" onClick={() => void setPaused(false)}>
-              Resume
-            </Button>
-          ) : null}
-        </Field>
+      {/* Skeleton values while `get` loads; null means the row is gone. */}
+      {summary && recurrence !== null ? (
+        <>
+          <Field label="Next">
+            {recurrence ? <NextValue recurrence={recurrence} /> : <Skeleton className="h-5 w-32" />}
+            {recurrence?.paused && readOnlyReason === null ? (
+              <Button variant="outline" size="xs" onClick={() => void setPaused(false)}>
+                Resume
+              </Button>
+            ) : null}
+          </Field>
+          <Field label="Last run">{recurrence ? <LastRunValue recurrence={recurrence} /> : <Skeleton className="h-5 w-40" />}</Field>
+        </>
       ) : null}
       {/* Aligned with the values: label w-24 plus gap-4. */}
       {recurrence && !recurrence.actingUser.isMember ? <ActingUserWarning name={recurrence.actingUser.name} className="pl-28" /> : null}

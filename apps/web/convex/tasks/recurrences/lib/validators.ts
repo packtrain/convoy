@@ -1,6 +1,6 @@
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../../../_generated/dataModel";
-import { recurrenceRuleValidator } from "../../../lib/contracts/recurrences";
+import { lastRunReturnValidator, recurrenceRuleValidator } from "../../../lib/contracts/recurrences";
 import { statusValidator } from "../../../lib/contracts/validators";
 
 /** One kept Occurrence, for the sidebar's Occurrences section and `convoy tasks occurrences`. */
@@ -41,13 +41,15 @@ export const recurrenceReturnValidator = v.object({
   actingUser: v.object({ name: v.string(), isMember: v.boolean() }),
   // Kept Occurrences that are not archived or deleted, newest first.
   occurrences: v.array(occurrenceSummaryValidator),
+  lastRun: v.union(lastRunReturnValidator, v.null()),
+  skippedSinceSpawn: v.number(),
 });
 
 export type RecurrenceReturn = Infer<typeof recurrenceReturnValidator>;
 
 export function toRecurrence(
   row: Doc<"taskRecurrences">,
-  extra: Pick<RecurrenceReturn, "actingUser" | "occurrences">
+  extra: Pick<RecurrenceReturn, "actingUser" | "occurrences" | "lastRun">
 ): RecurrenceReturn {
   return {
     ...extra,
@@ -59,5 +61,6 @@ export function toRecurrence(
     firstSlotAt: row.firstSlotAt,
     nextFireAt: row.nextFireAt ?? null,
     updatedAt: row.updatedAt,
+    skippedSinceSpawn: row.skippedSinceSpawn,
   };
 }
