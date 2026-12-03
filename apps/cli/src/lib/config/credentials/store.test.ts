@@ -83,3 +83,17 @@ it("leaves an unused store absent under a symlinked home ancestor", () => {
   symlinkSync(join(dir, "real"), join(dir, "link"));
   expect(new CredentialStore(join(dir, "link", "config")).read().entries).toEqual({});
 });
+
+it("holds a keyless entry exactly when it is an instance-role entry with one secret-free revision (OS-2732)", () => {
+  const { store } = fixture();
+  const iam = { provider: "bedrock" as const, region: "us-east-1", auth: "iam" as const };
+  const entry = (aws: object, revisions: object[]) => ({ id: "id", enabled: true, current: 1, aws, revisions });
+  store.mutate((s) => { s.entries.role = entry(iam, [{ revision: 1, createdAt: 1 }]) as never; });
+  expect(store.read().entries.role?.aws).toEqual(iam);
+  for (const invalid of [
+    entry(iam, [{ revision: 1, secret: "token", createdAt: 1 }]),
+    entry(iam, [{ revision: 1, createdAt: 1 }, { revision: 2, createdAt: 2 }]),
+    entry({ provider: "bedrock", region: "us-east-1" }, [{ revision: 1, createdAt: 1 }]),
+  ])
+    expect(() => store.mutate((s) => { s.entries.bad = invalid as never; })).toThrow("Invalid managed credential update");
+});

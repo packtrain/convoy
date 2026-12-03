@@ -377,6 +377,13 @@ the store. For the same reason, there is no launcher capability check, and
 `remove` does not wait for running projects. A running project keeps a removed
 key until it reloads.
 
+A keyless Mantle or Bedrock entry (`keys add --auth iam`, OS-2732) works
+here too. Claude Code signs with this account's AWS default credential chain.
+Under the service the worker env holds only `HOME`, `PATH`, `LANG` and `TERM`,
+so on EC2 that chain ends at the instance role, unless the account's `~/.aws`
+files configure other credentials. See [keyless AWS
+entries](cli-provider-keys.md#keyless-aws-entries-on-the-instance-role-os-2732).
+
 `--env` and `--remote` targets keep their own store. Legacy `[keys.*]` entries
 and `provider_key` keep working on ordinary profiles. Shared registrations
 refuse `provider_key`, as isolated ones do, and `keys use --runtime codex|claude-code`

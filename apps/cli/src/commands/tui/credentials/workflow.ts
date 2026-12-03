@@ -6,7 +6,9 @@ import type { BindingRow, Draft, Entry, Runtime } from "./validators.js";
 const PROVIDER_RUNTIMES: Record<string, Runtime[]> = {
   openai: ["codex"], anthropic: ["claude-code"], cursor: ["cursor"], gemini: ["antigravity"], mantle: ["codex", "claude-code"], bedrock: ["codex", "claude-code"],
 };
-export const entryRuntimes = (entry: Entry): Runtime[] => Object.hasOwn(PROVIDER_RUNTIMES, entry.provider) ? PROVIDER_RUNTIMES[entry.provider] : [];
+/** An instance-role entry serves Claude Code only until Codex takes it (OS-2733). */
+export const entryRuntimes = (entry: Entry): Runtime[] =>
+  entry.auth === "iam" ? ["claude-code"] : Object.hasOwn(PROVIDER_RUNTIMES, entry.provider) ? PROVIDER_RUNTIMES[entry.provider] : [];
 export const sameBinding = (a: Binding, b: Binding) => JSON.stringify(a) === JSON.stringify(b);
 
 function toBinding(descriptor?: { mode: string; name?: string }): Binding {

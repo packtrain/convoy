@@ -22,6 +22,7 @@ import {
 } from "./validators.js";
 
 type Entry = CredentialData["entries"][string];
+const IAM_LAUNCHER = "Managed instance-role entries require an updated launcher. Follow the VM upgrade instructions.";
 type EntryRule = { accepts: (entry: Entry) => boolean; refusal: string };
 const launcherRequired = (label: string) =>
   `Managed ${label} credentials require an updated launcher. Follow the VM upgrade instructions.`;
@@ -29,7 +30,10 @@ const launcherRequired = (label: string) =>
 const RUNTIME_BINDINGS: Record<ManagedRuntime, {
   field: "bindings" | "claudeBindings" | "cursorBindings" | "antigravityBindings"; capability?: string;
 } & EntryRule> = {
-  codex: { field: "bindings", accepts: (e) => !e.provider, refusal: "Codex needs a managed OpenAI, Mantle or Bedrock key." },
+  codex: {
+    field: "bindings", accepts: (e) => !e.provider && !e.aws?.auth,
+    refusal: "Codex needs a managed OpenAI, Mantle or Bedrock API key; instance-role entries serve Claude Code only.",
+  },
   "claude-code": {
     field: "claudeBindings", capability: "credentials-claude-v1", accepts: (e) => !!e.aws || e.provider === "anthropic",
     refusal: "Claude Code needs a managed Anthropic, Mantle or Bedrock key.",
@@ -43,14 +47,14 @@ const RUNTIME_BINDINGS: Record<ManagedRuntime, {
     refusal: "Antigravity needs a managed Gemini API key.",
   },
 };
-const OPENCODE_REFUSAL = "OpenCode needs a managed OpenAI, Anthropic or Bedrock key.";
+const OPENCODE_REFUSAL = "OpenCode needs a managed OpenAI, Anthropic or Bedrock API key.";
 type Granted = { secret: string; aws?: Entry["aws"] };
 /** Per OpenCode provider slot: the entries it takes, its extra launcher capability, and its payload key (OS-2018, OS-2205). */
 const OPENCODE_SLOTS: Record<OpencodeSlot, EntryRule & { capability?: string; key: (granted: Granted) => NonNullable<OpencodeKeys[OpencodeSlot]> }> = {
   openai: { accepts: (e) => !e.provider && !e.aws, refusal: OPENCODE_REFUSAL, key: ({ secret }) => secret },
   anthropic: { accepts: (e) => e.provider === "anthropic", refusal: OPENCODE_REFUSAL, key: ({ secret }) => secret },
   "amazon-bedrock": {
-    accepts: (e) => e.aws?.provider === "bedrock", refusal: OPENCODE_REFUSAL, capability: "credentials-opencode-v2",
+    accepts: (e) => e.aws?.provider === "bedrock" && !e.aws.auth, refusal: OPENCODE_REFUSAL, capability: "credentials-opencode-v2",
     key: ({ secret, aws }) => ({ secret, region: aws!.region }),
   },
 };
@@ -75,13 +79,19 @@ export function authDescriptor(data: CredentialData, identity: string): AuthDesc
     ...(antigravity ? { antigravity } : {}), ...(opencode ? { opencode } : {}) };
 }
 
-/** The bound revision's secret; refuses an entry the runtime cannot take, such as a hand-edited binding. */
-function managedSecret(data: CredentialData, current: { name?: string; revision?: number }, rule: EntryRule): Granted {
+/** The bound revision; refuses an entry the runtime cannot take, such as a hand-edited binding. Keyless entries have no secret. */
+function managedGrant(data: CredentialData, current: { name?: string; revision?: number }, rule: EntryRule) {
   const entry = data.entries[current.name!];
-  const secret = entry?.revisions.find((r) => r.revision === current.revision)?.secret;
-  if (!secret) throw new Error("Managed credential revision is missing.");
+  const revision = entry?.revisions.find((r) => r.revision === current.revision);
+  if (!revision) throw new Error("Managed credential revision is missing.");
   if (!rule.accepts(entry)) throw new Error(rule.refusal);
-  return { secret, aws: entry.aws };
+  return { secret: revision.secret, aws: entry.aws };
+}
+
+function managedSecret(data: CredentialData, current: { name?: string; revision?: number }, rule: EntryRule): Granted {
+  const { secret, aws } = managedGrant(data, current, rule);
+  if (!secret) throw new Error("Managed credential revision is missing.");
+  return { secret, aws };
 }
 
 type LaunchPayload = { codexAuth?: CodexAuth; claudeAuth?: ClaudeAuth; cursorAuth?: CursorAuth; antigravityAuth?: AntigravityAuth; opencodeAuth?: OpencodeAuth };
@@ -99,8 +109,10 @@ export function launchPayload(data: CredentialData, current: AuthDescriptor | un
   const claude = current?.claude;
   if (claude?.mode === "disabled") result.claudeAuth = { mode: "disabled" };
   else if (claude?.mode === "managed") {
-    const { secret, aws } = managedSecret(data, claude, RUNTIME_BINDINGS["claude-code"]);
-    result.claudeAuth = aws ? { mode: aws.provider, secret, region: aws.region } : { mode: "anthropic", secret };
+    const { secret, aws } = managedGrant(data, claude, RUNTIME_BINDINGS["claude-code"]);
+    if (aws?.auth) result.claudeAuth = { mode: aws.provider, region: aws.region, auth: aws.auth };
+    else if (!secret) throw new Error("Managed credential revision is missing.");
+    else result.claudeAuth = aws ? { mode: aws.provider, secret, region: aws.region } : { mode: "anthropic", secret };
   }
   const cursor = current?.cursor;
   if (cursor?.mode === "disabled") result.cursorAuth = { mode: "disabled" };
@@ -126,6 +138,7 @@ export function launchCapabilities({ codexAuth, claudeAuth, cursorAuth, antigrav
     ...(codexAuth ? [codexAuth.mode === "mantle" || codexAuth.mode === "bedrock" ? "credentials-aws-v1" : "credentials-v1"] : []),
     ...(claudeAuth ? ["credentials-claude-v1"] : []),
     ...(claudeAuth?.mode === "anthropic" ? ["credentials-anthropic-v1"] : []),
+    ...(claudeAuth && "auth" in claudeAuth ? ["credentials-iam-v1"] : []),
     ...(cursorAuth ? ["credentials-cursor-v1"] : []),
     ...(antigravityAuth ? ["credentials-antigravity-v1"] : []),
     ...(opencodeAuth ? ["credentials-opencode-v1"] : []),
@@ -216,6 +229,7 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
         if (bound && !accepts(bound)) throw new Error(refusal);
         if (bound?.provider === "anthropic" && !supports("credentials-anthropic-v1"))
           throw new Error("Managed Anthropic keys require an updated launcher. Follow the VM upgrade instructions.");
+        if (bound?.aws?.auth && !supports("credentials-iam-v1")) throw new Error(IAM_LAUNCHER);
         data[field] = { ...data[field], [identity]: request.binding };
         return;
       }
@@ -224,6 +238,7 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
       const entry = Object.hasOwn(data.entries, name) ? data.entries[name] : undefined;
       if (request.action === "add") {
         if (entry) throw new Error("Managed credential already exists. Use keys rotate.");
+        if (request.aws?.auth && !supports("credentials-iam-v1")) throw new Error(IAM_LAUNCHER);
         if (request.aws && !supports("credentials-aws-v1"))
           throw new Error("Managed AWS credentials require an updated launcher. Follow the VM upgrade instructions.");
         if (request.provider === "anthropic" && !supports("credentials-anthropic-v1"))
@@ -238,7 +253,7 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
           id: randomUUID(),
           enabled: true,
           current: 1,
-          revisions: [{ revision: 1, secret: request.secret, createdAt: Date.now() }],
+          revisions: [{ revision: 1, ...(request.secret ? { secret: request.secret } : {}), createdAt: Date.now() }],
         };
         return;
       }
@@ -262,6 +277,14 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
         entry.current = request.revision;
         return;
       }
+      // Rotate is the only way to re-enable an entry, so a keyless one re-enables without a revision (OS-2732).
+      if (entry.aws?.auth) {
+        if (request.secret) throw new Error(`Managed credential ${name} uses the instance role and stores no key.`);
+        if (entry.enabled) throw new Error(`Managed credential ${name} is already enabled. It uses the instance role, so it has no key to rotate.`);
+        entry.enabled = true;
+        return;
+      }
+      if (!request.secret) throw new Error("Managed credential rotation needs the replacement key.");
       if (entry.revisions.length >= 32)
         throw new Error("Managed credential revision limit reached. Stop workers, unassign and recreate the entry.");
       entry.current = Math.max(...entry.revisions.map((r) => r.revision)) + 1;

@@ -8,7 +8,7 @@ export const providerLabel = (entry: Pick<Entry, "provider" | "region">) =>
 export const assignmentNames = (rows: BindingRow[]) => rows.map(row => `${row.profile} (${MANAGED_RUNTIME_LABELS[row.runtime]})`).join(", ") || "none";
 
 export function entryLine(entry: Entry, assigned: number) {
-  return `${entry.name} · ${entry.enabled ? "enabled" : "disabled"} · ${assigned} assigned · rev ${entry.revision} · ${providerLabel(entry)}${entry.provider === "cursor" ? "" : " · API key"}`;
+  return `${entry.name} · ${entry.enabled ? "enabled" : "disabled"} · ${assigned} assigned · rev ${entry.revision} · ${providerLabel(entry)}${entry.auth === "iam" ? " · instance role" : entry.provider === "cursor" ? "" : " · API key"}`;
 }
 
 export function bindingLabel(binding: Binding, entries: Entry[], shared = false) {

@@ -534,7 +534,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         apiKey,
         secrets: [
           // Isolated profiles take no provider_key, so at most one Claude token exists.
-          options.claudeProviderToken ?? (options.claudeAuth?.mode === "disabled" ? undefined : options.claudeAuth?.secret),
+          options.claudeProviderToken ?? (options.claudeAuth && "secret" in options.claudeAuth ? options.claudeAuth.secret : undefined),
           codexSecret(options.codexAuth, options.codexProvider),
           options.cursorAuth?.mode === "managed" ? options.cursorAuth.secret : undefined,
           options.antigravityAuth?.mode === "managed" ? options.antigravityAuth.secret : undefined,

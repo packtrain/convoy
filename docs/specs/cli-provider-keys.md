@@ -801,6 +801,69 @@ convoy service reload --profile a --interrupt
 - No new command. `keys rotate`, `rollback`, `disable`, `unassign` and `remove`
   work as for the other slots.
 
+## Keyless AWS entries on the instance role (OS-2732)
+
+A Mantle or Bedrock entry can hold no secret. Claude Code then signs its AWS
+calls with the machine's default credential chain, which on an EC2 VM is the
+instance role. Nothing is stored, so nothing needs rotating when a member who
+could read the machine leaves. Epic: OS-2731.
+
+```bash
+convoy keys add team-bedrock --provider bedrock --auth iam --region us-east-1
+convoy keys use team-bedrock --profile a --runtime claude-code
+convoy service reload --profile a --interrupt
+```
+
+- `keys add --auth iam` takes `--provider mantle|bedrock` and `--region` and
+  asks for nothing. It refuses `--from-env`, `--stdin`, `--token`, any other
+  provider, and `--env`: a Docker environment's firewall blocks the instance
+  metadata address. `--remote` and shared environments accept it.
+- The entry stores `aws = { provider, region, auth: "iam" }` and one revision
+  with no `secret`. The store schema holds the rule both ways: an entry has
+  `aws.auth` exactly when its single revision has no secret, and every other
+  entry has a secret in each revision. `add` takes a secret exactly when
+  `aws.auth` is absent. The schemas stay strict, so an older CLI fails closed
+  on a store with a keyless entry.
+- Only Claude Code takes a keyless entry. Codex refuses it until OS-2733, and
+  OpenCode's `amazon-bedrock` slot always refuses it. Bind-time and
+  launch-time checks give the same refusal, so a hand-edited binding cannot
+  send one to another runtime. The TUI offers it in Claude Code rows only.
+- Launch delivers `claudeAuth: { mode: "mantle" | "bedrock", region, auth:
+  "iam" }`. It needs the launcher capability `credentials-iam-v1`; adding the
+  entry and binding it refuse a launcher without it. Shared registrations have
+  no launcher and skip the check.
+- `claudeAuthEnv` returns the usual Bedrock or Mantle flags, `AWS_REGION`, and
+  `AWS_BEARER_TOKEN_BEDROCK=""`. The empty token travels in `--settings` with
+  the rest, so a token in the private home's `~/.claude/settings.json` cannot
+  win. With no token, Claude Code falls back to the AWS default chain. Detection,
+  the model list and the provider label are the same as for a keyed entry.
+- `keys rotate` on a keyless entry asks for nothing. On a disabled entry it sets
+  `enabled` and adds no revision, because rotate is the only way to re-enable
+  an entry. On an enabled one it fails with "has no key to rotate". A secret
+  for a keyless entry, or none for a keyed one, is refused. `--from-env` and
+  `--stdin` are refused for a keyless entry. `disable`, `remove`, `use` and
+  `unassign` work as for keyed entries.
+- `keys status` prints `team-bedrock: AWS Bedrock, us-east-1, instance role, no
+  stored key, enabled` and reports `auth: "iam"` in `--json`. The TUI list row
+  ends in `· instance role`.
+- New error messages start with `Managed ` so the service passes them through
+  to `--remote` and TUI callers.
+- The empty `AWS_BEARER_TOKEN_BEDROCK` reaches the commands the agent runs.
+  The AWS SDK for JavaScript (`@aws-sdk/client-bedrock-runtime` 3.1184.0) reads
+  a set but empty variable as bearer auth and fails before sending, so project
+  code that calls Bedrock that way fails inside a run. Run it as
+  `env -u AWS_BEARER_TOKEN_BEDROCK <command>`. Setting the empty value only
+  when a settings file holds a token would avoid this, but project and local
+  settings files can hold one too; revisit if users hit it.
+- Upgrade: install the CLI, restart the service, and rerun `install.py`. A
+  service on the old CLI refuses the request with "Invalid version 1 service
+  request."
+- Every project on the machine gets the same role. An agent can read the
+  temporary role credentials from the metadata address, and Convoy cannot
+  redact them from thread output because it never sees them. Give the role
+  Bedrock model access only. See
+  [project isolation](cli-project-isolation.md#managed-codex-credentials-os-2015).
+
 ## Review corrections, 0.71.1
 
 An absent store and marker do not impose Linux ownership checks on ordinary

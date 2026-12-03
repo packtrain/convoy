@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildProviderKeyEnv,
+  claudeAuthEnv,
   resolveProfileProviderKey,
   resolveProviderKeyByName,
 } from "./provider-keys.js";
@@ -64,6 +65,21 @@ describe("buildProviderKeyEnv", () => {
       CLAUDE_CODE_USE_VERTEX: "0",
       CLAUDE_CODE_USE_FOUNDRY: "0",
     });
+  });
+});
+
+// buildProviderKeyEnv's tests cover the keyed modes; a keyless entry also blanks a stored token.
+describe("claudeAuthEnv (OS-2732)", () => {
+  it("turns on Bedrock with the Region and an empty token for an instance-role entry", () => {
+    expect(claudeAuthEnv({ mode: "bedrock", region: "us-east-1", auth: "iam" })).toEqual({
+      CLAUDE_CODE_USE_BEDROCK: "1",
+      CLAUDE_CODE_USE_MANTLE: "0",
+      CLAUDE_CODE_USE_VERTEX: "0",
+      CLAUDE_CODE_USE_FOUNDRY: "0",
+      AWS_BEARER_TOKEN_BEDROCK: "",
+      AWS_REGION: "us-east-1",
+    });
+    expect(claudeAuthEnv({ mode: "mantle", region: "eu-west-1", auth: "iam" })).toMatchObject({ CLAUDE_CODE_USE_MANTLE: "1", AWS_BEARER_TOKEN_BEDROCK: "" });
   });
 });
 

@@ -206,3 +206,22 @@ it("delivers a Gemini entry to Antigravity only (OS-2476)", () => {
   });
   expect(() => launchAuth(identity, authDescriptor(store.read(), identity), store)).toThrow("Antigravity needs");
 });
+
+it("delivers a keyless entry to Claude Code as the instance role, with credentials-iam-v1 (OS-2732)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "keys-iam-"));
+  dirs.push(dir);
+  const store = new CredentialStore(dir);
+  const identity = "a".repeat(64);
+  store.mutate((d) => {
+    d.entries.role = { id: "id", enabled: true, current: 1, aws: { provider: "mantle", region: "us-east-1", auth: "iam" }, revisions: [{ revision: 1, createdAt: 1 }] };
+    d.claudeBindings = { [identity]: { mode: "managed", name: "role" } };
+  });
+  const payload = launchAuth(identity, authDescriptor(store.read(), identity), store);
+  expect(payload).toEqual({ claudeAuth: { mode: "mantle", region: "us-east-1", auth: "iam" } });
+  expect(launchCapabilities(payload)).toEqual(["credentials-claude-v1", "credentials-iam-v1"]);
+  // Hand-edited bindings never deliver a keyless entry to Codex or OpenCode.
+  store.mutate((d) => { d.bindings[identity] = { mode: "managed", name: "role" }; });
+  expect(() => launchAuth(identity, authDescriptor(store.read(), identity), store)).toThrow("Codex needs");
+  store.mutate((d) => { d.bindings = {}; d.entries.role.aws = { provider: "bedrock", region: "us-east-1", auth: "iam" }; d.opencodeBindings = { [identity]: { "amazon-bedrock": "role" } }; });
+  expect(() => launchAuth(identity, authDescriptor(store.read(), identity), store)).toThrow("OpenCode needs");
+});

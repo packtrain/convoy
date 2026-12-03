@@ -237,6 +237,36 @@ list as an ordinary profile. Codex and Claude Code keep separate assignments.
 `convoy keys unassign --runtime claude-code` turns Claude Code off for the
 project; add `--native-login` to use the project's own Claude sign-in again.
 
+### Instance-role entries on EC2
+
+CLI 0.205.0 adds a Mantle or Bedrock entry that stores no key. On an EC2 VM,
+Claude Code then signs its AWS calls with the instance role:
+
+```bash
+convoy keys add team-bedrock --provider bedrock --auth iam --region us-east-1
+convoy keys use team-bedrock --profile a --runtime claude-code
+convoy service reload --profile a --interrupt
+```
+
+`keys add` asks for nothing. `keys status` shows the entry as
+`team-bedrock: AWS Bedrock, us-east-1, instance role, no stored key, enabled`.
+It works for isolated projects on a VM and for shared projects under the
+service. After updating the CLI, restart the service and rerun `install.py`,
+since older services and launchers refuse these entries. A Docker environment (`--env`) refuses them because its firewall
+blocks the metadata address.
+
+Every project on the machine uses the same role and can read its temporary
+credentials, so give the role Bedrock model access and nothing else. Convoy
+never sees those credentials and cannot redact them from thread output.
+
+The agent's commands see an empty `AWS_BEARER_TOKEN_BEDROCK`. The AWS SDK for
+JavaScript reads that as bearer auth and fails, so run project code that calls
+Bedrock as `env -u AWS_BEARER_TOKEN_BEDROCK <command>`.
+
+Only Claude Code takes these entries for now; Codex and OpenCode refuse them.
+`convoy keys disable` stops the entry, and `convoy keys rotate` enables it
+again without asking for a key.
+
 ### Anthropic API keys
 
 CLI 0.115.0 adds managed Anthropic API keys for isolated Claude Code projects.

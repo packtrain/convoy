@@ -25,7 +25,9 @@ The root launcher never imports or executes project files as root.
 The deployment must permit unprivileged user namespaces. Missing prerequisites
 fail closed. Shared network access remains subject to environment-wide policy;
 this does not isolate unauthenticated TCP services or cloud metadata. Do not
-expose credentials through such services in a supported environment.
+expose credentials through such services in a supported environment. The one
+exception is an instance role that allows Bedrock model calls only, for keyless
+entries (OS-2732).
 
 Project execution accepts only an API key whose server-verified scope contains
 exactly that project and organization. The registration stores that key, not a
@@ -309,6 +311,17 @@ only, never to its own environment or argv.
 Managed Anthropic keys (OS-2016) send `claudeAuth: { mode: "anthropic", secret }`.
 The launcher advertises `credentials-anthropic-v1` for that shape; Codex never
 accepts it.
+
+Keyless Mantle and Bedrock entries (OS-2732) send `claudeAuth: { mode:
+"mantle" | "bedrock", region, auth: "iam" }` with no secret. The launcher
+advertises `credentials-iam-v1` and accepts exactly those fields for the AWS
+modes of `claudeAuth` and `codexAuth`, beside the keyed `{ mode, secret, region
+}`. The marker is explicit, so a payload that lost its secret is refused
+rather than run on the machine's role. Claude Code in the sandbox then reaches
+the instance metadata address over the shared network, as the
+[Linux boundary](#linux-boundary) allows. Every project gets the same role, so
+the role should allow Bedrock model calls only. A VM reruns `install.py` after
+the CLI update.
 
 Managed Cursor keys (OS-2017) send `cursorAuth: { mode: "managed", secret }` or
 `{ mode: "disabled" }`. The launcher advertises `credentials-cursor-v1` and

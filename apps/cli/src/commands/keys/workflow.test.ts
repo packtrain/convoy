@@ -124,6 +124,26 @@ it("labels a managed AWS entry with its provider and region (OS-2107)", () => {
   log.mockRestore();
 });
 
+it("labels a keyless entry as the instance role and refuses one for a Docker environment (OS-2732)", async () => {
+  mocks.request.mockRejectedValueOnce(new ServiceUnavailableError("offline"));
+  mocks.inspect.mockResolvedValueOnce({ registrations: [] });
+  vi.spyOn(CredentialStore.prototype, "read").mockReturnValueOnce({
+    version: 1, generation: 1, bindings: {},
+    entries: { "team-bedrock": { id: "id", enabled: true, current: 1, aws: { provider: "bedrock", region: "us-east-1", auth: "iam" }, revisions: [{ revision: 1, createdAt: 1 }] } },
+  });
+  const status = await managedStatus();
+  expect(status.entries[0]).toMatchObject({ provider: "bedrock", region: "us-east-1", auth: "iam" });
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  printManagedStatus(status);
+  expect(log.mock.calls.flat().join("\n")).toContain("team-bedrock: AWS Bedrock, us-east-1, instance role, no stored key, enabled");
+  log.mockRestore();
+  mocks.request.mockClear();
+  mocks.target = { name: "dev" };
+  await expect(changeCredentials({ action: "add", name: "role", aws: { provider: "bedrock", region: "us-east-1", auth: "iam" } })).rejects.toThrow("Docker");
+  expect(mocks.allow).not.toHaveBeenCalled();
+  expect(mocks.request).not.toHaveBeenCalled();
+});
+
 it("labels managed Anthropic and OpenAI entries by billing (OS-2016)", () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const entry = { auth: "api-key", billing: "API usage", enabled: true, revision: 1, retainedRevisions: [1] };

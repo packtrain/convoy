@@ -10,8 +10,8 @@ export const secretSchema = z
   .max(4096)
   .refine((s) => !/[\r\n\0]/.test(s));
 export const awsRegionSchema = z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d{1,2}$/);
-/** A Mantle or Bedrock Runtime entry for Codex or Claude Code (OS-2107); absent = OpenAI. */
-export const awsTargetSchema = z.object({ provider: z.enum(["mantle", "bedrock"]), region: awsRegionSchema }).strict();
+/** A Mantle or Bedrock Runtime entry for Codex or Claude Code (OS-2107); absent = OpenAI. `auth: "iam"` stores no key (OS-2732). */
+export const awsTargetSchema = z.object({ provider: z.enum(["mantle", "bedrock"]), region: awsRegionSchema, auth: z.literal("iam").optional() }).strict();
 /** An Anthropic API key for Claude Code (OS-2016), a Cursor account key (OS-2017) or a Gemini API key for Antigravity (OS-2476); absent = OpenAI or the `aws` target. */
 export const entryProviderSchema = z.enum(["anthropic", "cursor", "gemini"]);
 const oneProvider = { message: "An entry has either aws or provider, never both." };
@@ -22,7 +22,8 @@ export type ManagedRuntime = z.infer<typeof managedRuntimeSchema>;
 export const keyRuntimeSchema = z.enum([...managedRuntimeSchema.options, "opencode"]);
 export type KeyRuntime = z.infer<typeof keyRuntimeSchema>;
 export const MANAGED_RUNTIME_LABELS: Record<KeyRuntime, string> = { codex: "Codex", "claude-code": "Claude Code", cursor: "Cursor", antigravity: "Antigravity", opencode: "OpenCode" };
-const revision = z.object({ revision: z.number().int().positive(), secret: secretSchema, createdAt: z.number().nonnegative() }).strict();
+const revision = z.object({ revision: z.number().int().positive(), secret: secretSchema.optional(), createdAt: z.number().nonnegative() }).strict();
+const keyless = { message: "An instance-role entry has one revision and no secret; any other entry has a secret in every revision." };
 export const bindingSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("managed"), name: keyNameSchema }).strict(),
   z.object({ mode: z.literal("disabled") }).strict(),
@@ -46,6 +47,7 @@ export const credentialStoreSchema = z
         })
         .strict()
         .refine((e) => !(e.aws && e.provider), oneProvider)
+        .refine((e) => e.aws?.auth ? e.revisions.length === 1 && !e.revisions[0].secret : e.revisions.every((r) => r.secret), keyless)
     ),
     bindings: z.record(z.string().regex(/^[a-f0-9]{64}$/), bindingSchema),
     /** Claude Code bindings (OS-2108); `bindings` stays Codex's. */
@@ -100,9 +102,10 @@ export const codexAuthSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("native") }).strict(),
 ]);
 export type CodexAuth = z.infer<typeof codexAuthSchema>;
-/** Claude Code payload: an AWS or Anthropic key, or disabled; native login sends none (OS-2108, OS-2016). */
-export const claudeAuthSchema = z.discriminatedUnion("mode", [
+/** Claude Code payload: an AWS or Anthropic key, the instance role, or disabled; native login sends none (OS-2108, OS-2016, OS-2732). */
+export const claudeAuthSchema = z.union([
   z.object({ mode: z.enum(["mantle", "bedrock"]), secret: secretSchema, region: awsRegionSchema }).strict(),
+  z.object({ mode: z.enum(["mantle", "bedrock"]), region: awsRegionSchema, auth: z.literal("iam") }).strict(),
   z.object({ mode: z.literal("anthropic"), secret: secretSchema }).strict(),
   z.object({ mode: z.literal("disabled") }).strict(),
 ]);
@@ -133,9 +136,10 @@ export const opencodeAuthSchema = z.discriminatedUnion("mode", [
 export type OpencodeAuth = z.infer<typeof opencodeAuthSchema>;
 export const credentialMutationSchema = z.discriminatedUnion("action", [
   z.object({
-    action: z.literal("add"), name: keyNameSchema, secret: secretSchema, aws: awsTargetSchema.optional(), provider: entryProviderSchema.optional(),
-  }).strict().refine((r) => !(r.aws && r.provider), oneProvider),
-  z.object({ action: z.literal("rotate"), name: keyNameSchema, secret: secretSchema }).strict(),
+    action: z.literal("add"), name: keyNameSchema, secret: secretSchema.optional(), aws: awsTargetSchema.optional(), provider: entryProviderSchema.optional(),
+  }).strict().refine((r) => !(r.aws && r.provider), oneProvider).refine((r) => !r.secret === !!r.aws?.auth, keyless),
+  /** No secret only for an instance-role entry, which this re-enables (OS-2732). */
+  z.object({ action: z.literal("rotate"), name: keyNameSchema, secret: secretSchema.optional() }).strict(),
   z.object({ action: z.literal("rollback"), name: keyNameSchema, revision: z.number().int().positive() }).strict(),
   z.object({ action: z.literal("disable"), name: keyNameSchema }).strict(),
   z.object({ action: z.literal("remove"), name: keyNameSchema }).strict(),
