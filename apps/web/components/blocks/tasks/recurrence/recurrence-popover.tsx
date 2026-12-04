@@ -5,6 +5,8 @@ import { format } from "date-fns";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -21,7 +23,16 @@ import {
 import { LastRunValue, NextValue } from "./recurrence-next";
 import { FormRow, RecurrenceRuleForm } from "./recurrence-rule-form";
 import { createInKey, CreateInPicker, type CreateIn } from "./recurrence-create-in";
-import { ActingUserWarning, TargetListWarning } from "./recurrence-warning";
+import { ActingUserWarning, CliProfileWarning, TargetListWarning } from "./recurrence-warning";
+import { REMOVE_REPEAT_DESCRIPTION } from "./recurrence-menu-items";
+import {
+  isOwnTarget,
+  RecurrenceThreadComposer,
+  threadDraftKey,
+  toStoredComposer,
+  toThreadDraft,
+  type ThreadDraft,
+} from "./recurrence-thread-composer";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
 
 type RecurrencePopoverProps = {
@@ -94,9 +105,15 @@ function RecurrenceEditorSkeleton({ unit, withCreateIn }: { unit: RecurrenceUnit
         <Skeleton className="h-4 w-72" />
       </div>
       {withCreateIn ? (
-        <FormRow label="Create in">
-          <Skeleton className="h-8 w-36" />
-        </FormRow>
+        <>
+          <FormRow label="Create in">
+            <Skeleton className="h-8 w-36" />
+          </FormRow>
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-4 w-56" />
+            <Skeleton className="h-5 w-9 rounded-full" />
+          </div>
+        </>
       ) : null}
       <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
         <Skeleton className="h-8 w-20" />
@@ -131,6 +148,19 @@ function RecurrenceEditor({
   const createIn = picked === undefined ? storedCreateIn : picked;
   const createInChanged = createInKey(createIn) !== createInKey(storedCreateIn);
   const [saving, setSaving] = useState(false);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const storedStartThread = recurrence?.startThread ?? false;
+  const [startThread, setStartThread] = useState(storedStartThread);
+  const [storedThreadDraft] = useState(() => toThreadDraft(recurrence?.thread ?? null));
+  const [threadDraft, setThreadDraft] = useState<ThreadDraft>(storedThreadDraft);
+  // The composer is left out without a project, so nothing about it is checked then.
+  const canEditThread = projectId !== undefined;
+  const composerChanged = threadDraftKey(threadDraft) !== threadDraftKey(storedThreadDraft);
+  // Mounted while the composer is, with its own subscriptions, and while it holds edits.
+  const { profiles, isLoading: profilesLoading } = useCliProfiles(
+    canEditThread && (startThread || composerChanged) ? projectId : undefined,
+    { withModelCatalogs: true }
+  );
   // The popup is short-lived, so the preview counts from when it opened.
   const [now] = useState(Date.now);
   const { save, setPaused, remove, runNow } = useRecurrenceMutations(taskId);
@@ -139,7 +169,16 @@ function RecurrenceEditor({
 
   const changeRule = (fields: Partial<RecurrenceRule>) => setRule((current) => applyRuleChange(current, fields));
   const scheduleUnchanged = recurrence !== null && rulesEqual(recurrence.rule, rule) && recurrence.timezone === timezone;
-  const unchanged = scheduleUnchanged && !createInChanged;
+  const startThreadChanged = startThread !== storedStartThread;
+  const profileGone = storedStartThread && recurrence?.thread?.available === false;
+  // A change, a takeover or a gone profile needs the saver's own profile: it makes them the Acting user.
+  const needsOwnProfile =
+    canEditThread && startThread && (composerChanged || startThreadChanged || actingUserGone || profileGone || !recurrence?.thread);
+  // With the switch off the composer is hidden, so its edits are kept only when they can be stored.
+  const threadChanged = composerChanged && (startThread || isOwnTarget(threadDraft, profiles));
+  const threadProblem =
+    needsOwnProfile && !profilesLoading && !isOwnTarget(threadDraft, profiles) ? "Pick your CLI profile and path" : null;
+  const unchanged = scheduleUnchanged && !createInChanged && !threadChanged && !startThreadChanged;
   // A stored rule the CLI accepted may not be valid for its new unit yet; slots would throw.
   const invalid = ruleError(rule);
   // The server keeps the first slot unless the rule or timezone changes, so the preview does too.
@@ -153,7 +192,16 @@ function RecurrenceEditor({
     setSaving(false);
     if (ok) onDone();
   };
-  const handleSave = () => act(() => save({ rule, timezone, ...(createInChanged ? { targetList: createIn?.ref ?? null } : {}) }));
+  const handleSave = () =>
+    act(() =>
+      save({
+        rule,
+        timezone,
+        ...(createInChanged ? { targetList: createIn?.ref ?? null } : {}),
+        ...(startThreadChanged ? { startThread } : {}),
+        ...(threadChanged ? { thread: toStoredComposer(threadDraft) } : {}),
+      })
+    );
 
   return (
     <>
@@ -190,27 +238,62 @@ function RecurrenceEditor({
           {createIn?.gone ? <TargetListWarning name={createIn.name} /> : null}
         </div>
       ) : null}
+      {projectId ? (
+        <div className="flex flex-col gap-2">
+          <label className="flex items-center justify-between gap-3 text-sm">
+            Start a thread for every occurrence
+            <Switch checked={startThread} onCheckedChange={setStartThread} />
+          </label>
+          {startThread ? (
+            <>
+              <RecurrenceThreadComposer projectId={projectId} profiles={profiles} value={threadDraft} onChange={setThreadDraft} />
+              {threadProblem ? <p className="text-xs text-destructive">{threadProblem}</p> : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {actingUserGone ? <ActingUserWarning name={recurrence.actingUser.name} /> : null}
-      <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
-        {recurrence ? (
-          <>
-            {/* Closing on success would drop an unsaved draft. */}
-            <Button variant="ghost" size="sm" disabled={saving || !unchanged || !canRun} onClick={() => act(runNow)}>
-              Run now
-            </Button>
-            {/* Pausing sends only `paused`, so it waits until the draft is saved. */}
-            <Button variant="ghost" size="sm" disabled={saving || !unchanged} onClick={() => act(() => setPaused(!recurrence.paused))}>
-              {recurrence.paused ? "Resume" : "Pause"}
-            </Button>
-            <Button variant="ghost" size="sm" disabled={saving} onClick={() => act(remove)}>
-              Remove repeat
-            </Button>
-          </>
-        ) : null}
-        <Button size="sm" className="ml-auto" disabled={saving || (unchanged && !actingUserGone) || invalid !== null} onClick={handleSave}>
-          {recurrence ? "Save" : "Make recurring"}
-        </Button>
-      </div>
+      {profileGone && !actingUserGone ? <CliProfileWarning /> : null}
+      {confirmingRemove ? (
+        <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
+          <p className="mr-auto text-xs text-muted-foreground">Remove repeat? {REMOVE_REPEAT_DESCRIPTION}</p>
+          <Button variant="ghost" size="sm" disabled={saving} onClick={() => setConfirmingRemove(false)}>
+            Cancel
+          </Button>
+          <Button variant="destructive" size="sm" disabled={saving} onClick={() => act(remove)}>
+            Remove repeat
+          </Button>
+        </div>
+      ) : (
+        <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
+          {recurrence ? (
+            <>
+              {/* Closing on success would drop an unsaved draft. */}
+              <Button variant="ghost" size="sm" disabled={saving || !unchanged || !canRun} onClick={() => act(runNow)}>
+                Run now
+              </Button>
+              {/* Pausing sends only `paused`, so it waits until the draft is saved. */}
+              <Button variant="ghost" size="sm" disabled={saving || !unchanged} onClick={() => act(() => setPaused(!recurrence.paused))}>
+                {recurrence.paused ? "Resume" : "Pause"}
+              </Button>
+              {/* It also deletes the stored composer, so it asks first. */}
+              <Button variant="ghost" size="sm" disabled={saving} onClick={() => setConfirmingRemove(true)}>
+                Remove repeat
+              </Button>
+            </>
+          ) : null}
+          <Button
+            size="sm"
+            className="ml-auto"
+            disabled={
+              saving || (unchanged && !actingUserGone) || invalid !== null || threadProblem !== null || (needsOwnProfile && profilesLoading)
+            }
+            onClick={handleSave}
+          >
+            {recurrence ? "Save" : "Make recurring"}
+          </Button>
+        </div>
+      )}
     </>
   );
 }

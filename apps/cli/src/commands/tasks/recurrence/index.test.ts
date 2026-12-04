@@ -18,6 +18,7 @@ import { pauseRecurrenceCommand, resumeRecurrenceCommand } from "./pause.js";
 import { removeRecurrenceCommand } from "./remove.js";
 import { runRecurrenceCommand } from "./run.js";
 import { occurrencesCommand } from "../occurrences.js";
+import { formatLastRun } from "../formatters.js";
 
 const rule = { every: 2, unit: "month", weekdays: [1], dayOfMonth: 15, month: 0, time: "10:00" };
 const stored = {
@@ -92,6 +93,36 @@ describe("tasks recurrence commands", () => {
     await run(setRecurrenceCommand, {});
     expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Create in: a deleted List: occurrences go to the default List");
     await expect(run(setRecurrenceCommand, { list: "SPRINT", underTask: true } as never)).rejects.toThrow("Use --list or --under-task, not both");
+  });
+
+  // New: the --list test covers a different flag group.
+  it("set --start-thread with --profile-id, --path-id, --prompt and the runtime flags stores the composer over the stored one", async () => {
+    query.mockResolvedValue(null);
+    await expect(run(setRecurrenceCommand, { every: "1d", prompt: "Triage" })).rejects.toThrow("--profile-id and --path-id are required");
+
+    const thread = { prompt: { displayContent: "Old" }, profileId: "profile_1", pathId: "path_1", cliType: "codex", cliModel: "gpt-5", profileName: "laptop", path: "/code", available: true };
+    query.mockResolvedValue({ ...stored, startThread: true, thread });
+    await run(setRecurrenceCommand, { startThread: true, prompt: "Triage", cliMode: "plan" } as never);
+    expect(mutation).toHaveBeenLastCalledWith(api.tasks.recurrences.core.set, {
+      taskId: "task_1",
+      rule,
+      timezone: "Asia/Tokyo",
+      startThread: true,
+      thread: { prompt: { displayContent: "Triage" }, profileId: "profile_1", pathId: "path_1", cliType: "codex", cliModel: "gpt-5", mode: "plan" },
+    });
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Runs on: laptop · /code, as Alice");
+
+    // A new runtime drops the old one's model; --no-start-thread sends only the switch.
+    await run(setRecurrenceCommand, { cliType: "claude-code" });
+    expect(mutation.mock.lastCall?.[1].thread).toEqual({ prompt: { displayContent: "Old" }, profileId: "profile_1", pathId: "path_1", cliType: "claude-code" });
+    await run(setRecurrenceCommand, { startThread: false } as never);
+    expect(mutation).toHaveBeenLastCalledWith(api.tasks.recurrences.core.set, { taskId: "task_1", rule, timezone: "Asia/Tokyo", startThread: false });
+
+    query.mockResolvedValue({ ...stored, startThread: true, thread: { ...thread, available: false } });
+    await run(setRecurrenceCommand, {});
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("the CLI profile is gone, pass --profile-id and --path-id");
+    const lastRun = { outcome: "skipped" as const, reason: "unavailable" as const, slotAt: 0, missing: "cli_profile" as const };
+    expect(formatLastRun({ lastRun, actingUser: stored.actingUser, skippedSinceSpawn: 0 })).toBe("skipped, the CLI profile is gone, slot 1970-01-01T00:00:00.000Z");
   });
 
   it("pause, resume and remove send their one change", async () => {

@@ -10,7 +10,8 @@ import { cliThreadStatusValidator, cliTypeValidator } from "./validators";
 export const agentThreadWorkSourceValidator = v.union(
   v.literal("assignment_automation"),
   v.literal("manual_attachment"),
-  v.literal("workflow_run")
+  v.literal("workflow_run"),
+  v.literal("recurrence")
 );
 
 export const agentThreadWorkEntryValidator = v.object({

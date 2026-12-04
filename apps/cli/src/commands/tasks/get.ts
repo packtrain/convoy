@@ -20,6 +20,7 @@ import {
   formatNextSlot,
   formatTargetList,
   formatRecurrence,
+  formatRunsOn,
 } from "./formatters.js";
 import { api } from "../../convex/_generated/api.js";
 
@@ -68,6 +69,8 @@ export const getTaskCommand = addGlobalOptions(
         if (targetList) console.log(`  Create in: ${targetList}`);
         console.log(`  Next: ${formatNextSlot(value.recurrence)}`);
         console.log(`  Last run: ${formatLastRun(value.recurrence)}`);
+        const runsOn = formatRunsOn(value.recurrence);
+        if (runsOn) console.log(`  Runs on: ${runsOn}`);
       }
 
       if (value.tags.length > 0) {

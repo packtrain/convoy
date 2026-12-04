@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { CircleDashed, ListTree, Signal, Tag, UserRound } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
@@ -38,6 +38,7 @@ import {
 } from "@/lib/task-lists/system-lists";
 import { useTaskListMove } from "./task-list-move-context";
 import { VIEW_ONLY_REASON } from "@/lib/authz/use-project-permissions";
+import { RemoveRepeatDialog } from "@/components/blocks/tasks/recurrence";
 
 export interface TaskContextMenuSelectionActions {
   selectedCount: number;
@@ -161,6 +162,7 @@ export function TaskContextMenu({
     ? taskListMove.selectedListRef
     : task.list?.ref ?? taskListMove.selectedListRef;
   const { handleOpenInNewTab, handleCopyLink } = useTaskLinkActions(task.refId);
+  const [removingRepeat, setRemovingRepeat] = useState(false);
 
   const handleDuplicateTask = useCallback(() => {
     onDuplicate(task);
@@ -228,6 +230,7 @@ export function TaskContextMenu({
           ? undefined
           : handleUnarchive,
       onDelete: handleDelete,
+      onRemoveRepeat: () => setRemovingRepeat(true),
     }),
     [
       activeSelectionActions?.onArchive,
@@ -382,23 +385,29 @@ export function TaskContextMenu({
   }
 
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent
-        className={cn(isSelectionScope ? "min-w-60" : "min-w-52", ONE_LINE_MENU_CLASS)}
-      >
-        <TaskActionMenuItems
-          task={task}
-          callbacks={callbacks}
-          Item={ContextMenuItem}
-          Separator={ContextMenuSeparator}
-          actionScope={isSelectionScope ? "selection" : "task"}
-          moveToListItem={moveToListItem}
-          propertyItems={propertyItems}
-          showShortcuts={showTableHints}
-          readOnlyReason={readOnlyReason}
-        />
-      </ContextMenuContent>
-    </ContextMenu>
+    <>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+        <ContextMenuContent
+          className={cn(isSelectionScope ? "min-w-60" : "min-w-52", ONE_LINE_MENU_CLASS)}
+        >
+          <TaskActionMenuItems
+            task={task}
+            callbacks={callbacks}
+            Item={ContextMenuItem}
+            Separator={ContextMenuSeparator}
+            actionScope={isSelectionScope ? "selection" : "task"}
+            moveToListItem={moveToListItem}
+            propertyItems={propertyItems}
+            showShortcuts={showTableHints}
+            readOnlyReason={readOnlyReason}
+          />
+        </ContextMenuContent>
+      </ContextMenu>
+      {/* Outside the menu, which unmounts its items on close. */}
+      {task.recurrence ? (
+        <RemoveRepeatDialog taskId={task._id} refId={task.refId} open={removingRepeat} onOpenChange={setRemovingRepeat} />
+      ) : null}
+    </>
   );
 }

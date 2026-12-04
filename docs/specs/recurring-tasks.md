@@ -17,7 +17,12 @@ tasks occurrences`. Slice 4 (OS-2634) adds the schedule: the cron, Skipped
 slots, the Last run row, and the `slot_skipped` activity entry. Slice 5
 (OS-2635) puts Occurrences on the board and gives them the chip and the
 "Recurring task" row. Slice 6 (OS-2636) adds Create in: the picker, the List
-placement and its fallback, the sidebar row, and `--list` / `--under-task`. The
+placement and its fallback, the sidebar row, and `--list` / `--under-task`.
+Slice 7 (OS-2637) adds the thread: the switch, the composer with prompt, CLI
+profile, path and runtime pills, the Runs on row, the `unavailable` skip for a
+gone CLI profile, the thread status on Occurrences, the Remove repeat
+confirmation, and the thread flags of `recurrence set`. The agent, New
+worktree and Workflow come in slices 8 and 9. The
 prototype at
 `/playground/recurring-tasks` shows the rest of the UI.
 
@@ -56,7 +61,7 @@ which are copies of it.
 | Mark Done or Canceled | Creates nothing while closed. Reopening continues at the next future slot. |
 | Delete | Creates nothing while deleted. Restore continues at the next future slot. |
 | Archive the task | Creates nothing while archived. Restoring it from the Archived List continues at the next future slot. |
-| Remove repeat | Deletes the Recurrence. The task becomes a normal task again. |
+| Remove repeat | Deletes the Recurrence and its stored composer, after a confirmation. The task becomes a normal task again. |
 | Archive the project | Pauses every Recurring task in the project. Unarchiving resumes none of them. |
 | Nobody opens the project for 60 days | Pauses the Recurring task at its next slot. Nothing resumes it automatically. |
 
@@ -82,6 +87,9 @@ the archive rule does not count them.
   in choice, so one schedule never silently becomes two. The copy's Acting user is the user who made it.
   It keeps the rule, the timezone and the first slot, so Resume lands on the
   same slots as the original.
+- It keeps the stored composer. The switch stays on only when the duplicator
+  is the original's Acting user, since the profile is theirs; anyone else
+  turns it on with their own profile.
 - The copy does not include the Recurring task's Occurrences. Copied as plain
   subtasks they would become part of the copy's own subtasks, and so part of
   every Occurrence it creates. The spawn skips them for the same reason.
@@ -274,7 +282,8 @@ and starts threads. Every Recurrence has one, with or without a thread.
 - Any member who can edit the task fixes it by opening Repeat and saving.
   Save is enabled without a change while the warning shows. Any `set` from
   another member while the Acting user is gone makes the caller the Acting
-  user, and needs `TASK_CREATE`. Every `set` clears `needsAttention`. If the Recurrence
+  user, and needs `TASK_CREATE`. Every `set` clears `needsAttention`, except a
+  Pause that leaves the switch on with a gone CLI profile (see Thread). If the Recurrence
   starts a thread, the save asks them to pick their own CLI profile and path
   first.
 - Open Occurrences and threads that already started are not touched.
@@ -289,7 +298,15 @@ starts anything.
 
 - Off: nothing is started, and the Occurrence is a plain task for a person,
   even when the task has a delegated agent.
-- On: the CLI profile and path are required.
+- On: the CLI profile and path are required. Any `set` that leaves the switch
+  on and the Recurrence running fails with "Pick your CLI profile and path to
+  start a thread for every occurrence" while the Acting user cannot use the
+  stored profile, and so does turning the switch on. A Pause still saves and
+  keeps `needsAttention` set.
+- The stored profile is the Acting user's machine. So only the Acting user
+  turns the switch on without passing a composer; anyone else passes their
+  own profile and becomes the Acting user. Any member can still Run now,
+  Pause and Resume, as before.
 - A new Recurrence starts with the switch on when the task has a delegated
   agent, and off otherwise.
 - The stored composer is kept while the switch is off.
@@ -312,7 +329,31 @@ agent automation and Workflow Prompt steps do. It holds:
   A Workflow run takes them from the workflow.
 
 A Trigger stores the same composer ([Triggers → Stored composer](triggers.md#stored-composer)),
-so the two share one validator. Whichever ships first adds it.
+so the two share one validator, `storedComposerValidator` in
+`convex/lib/contracts/storedComposer.ts`: the prompt as composer content, the
+CLI profile, the path, the workspace, and the runtime overrides. The agent and
+the Workflow stay outside it. `taskRecurrences` stores it as `thread`, next to
+`startThread`.
+
+- `set({ startThread?, thread? })` replaces the stored composer when `thread`
+  is given. Its profile must be the caller's own, in this project, with that
+  path, and the caller needs `CLI_THREAD`. The caller becomes the Acting user.
+- The popup sends `thread` only when the composer changed, and `startThread`
+  only when the switch changed, so another member's rule edit keeps the
+  Acting user. A change to the composer, turning the switch on, a takeover, or
+  a gone profile needs the saver's own profile and path: Save stays off with
+  "Pick your CLI profile and path" until they pick one.
+- The composer stores the runtime it displays, so a thread never runs on a
+  default that changed after the save. `set` fills in `claude-code` when a
+  composer comes without one, as the CLI's can.
+- Edits made before turning the switch off are saved with it when the
+  composer holds the saver's own profile, and dropped otherwise, since the
+  hidden composer cannot ask for one.
+- `workspace` is stored from this slice and read from slice 8 (New worktree).
+  Until then every thread works in the path as is.
+- Runs on and the stored prompt are shown to everyone who can see the task,
+  like its description: the sidebar names the machine and path the
+  Recurrence runs on.
 
 The composer's agent is the task's delegated agent. Changing one changes the
 other. Picking an agent seeds the composer as the new-thread composer does
@@ -356,6 +397,13 @@ and runs when the profile connects, as manual sends do.
 | `late` | The spawner reached the slot more than 15 minutes late. | "Skipped, spawner was late" with the slot time |
 | `previous_open` | The previous Occurrence is not closed. | "Skipped, OS-123 is still open" |
 | `unavailable` | The Acting user, the CLI profile, or the agent is gone. | A warning that names what is gone |
+
+The CLI profile counts as gone when the switch is on and the stored profile is
+deleted, belongs to someone other than the Acting user, or no longer has the
+path. The skip then stores `missing: "cli_profile"`, and Last run reads
+"Skipped, the CLI profile is gone". The sidebar and the popup warn "The CLI
+profile is gone. Pick one in Repeat", Run now fails with the same words, and
+the chip's `needsAttention` flag is set as for a gone Acting user.
 
 - The Recurring task records the last run (`taskRecurrences.lastRun`): slot
   time, outcome, the reason for a skip, and the Occurrence for a spawn or a
@@ -465,13 +513,20 @@ When the switch is on (see Thread), the spawn creates the thread for the
 Occurrence in the same transaction.
 
 - The thread is created as the Acting user on the Recurrence's CLI profile and
-  path, through `createThreadCore`, the way a workflow run does.
+  path, through `internal.cli.threads.core.createForRecurrence`, which calls
+  `createThreadCore`, the way a workflow run calls `createForWorkflowLane`.
+  The checks in rule 4 run first. A throw after them rolls back the whole
+  spawn, which retries each tick until the slot is late. Known limit: a cause
+  that never clears, such as a saved prompt or Skill in the prompt that was
+  deleted, shows as "Skipped, spawner was late" with no warning; Run now shows
+  the real error.
 - The first message is the Recurrence's prompt, and the Occurrence is the
   thread's attached task. An empty prompt stays empty: the agent's automation
   prompt is not substituted. `createThreadCore` accepts an empty message when
   a task is attached.
 - CLI type, model, effort, and mode come from the Recurrence's overrides, then
-  from the agent's automation config.
+  from the agent's automation config (slice 8). Without either, the runtime is
+  `claude-code`, the composer's own default.
 - With a Workflow selected, the spawn starts a Workflow run on the Occurrence
   through the core of `workflows.runs.start`, with the prompt as its input,
   and no single thread.
@@ -535,9 +590,9 @@ create, edit, and run Recurring tasks.
 ```bash
 convoy tasks recurrence set <taskId|ref> --every <n><h|d|w|mo|y> [--at HH:mm] [--on mon,tue] [--day <1-31>] [--month <1-12>] [--tz <iana>]
                                          [--list <list> | --under-task]
-                                         [--start-thread | --no-start-thread] [--prompt <text>] [--profile <id> --path <id>]
+                                         [--start-thread | --no-start-thread] [--prompt <text>] [--profile-id <id> --path-id <id>]
                                          [--workspace local|worktree] [--workflow <id|name>]
-                                         [--cli-type <type>] [--model <model>] [--effort <effort>] [--mode <mode>]
+                                         [--cli-type <type>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
 convoy tasks recurrence pause <taskId|ref>
 convoy tasks recurrence resume <taskId|ref>
 convoy tasks recurrence run <taskId|ref>
@@ -551,9 +606,13 @@ convoy tasks list --recurring
 - `--list` is the "Create in" List. `--under-task` switches back to subtasks,
   which is also the default for a new Recurrence.
 - `--tz` defaults to the machine's timezone.
-- `--profile` and `--path` are required with `--start-thread` when none are
-  stored. They must be the caller's own, so the caller becomes the Acting
-  user.
+- `--profile-id` and `--path-id` are required with `--start-thread` when none
+  are stored. They must be the caller's own, so the caller becomes the Acting
+  user. They are named as in `threads create`, because `--profile` is the
+  global profile-key option.
+- The thread flags patch the stored composer: flags that are left out keep
+  their value, and a new `--cli-type` drops the model, effort and mode.
+  `--prompt` wraps the text as composer content.
 - The agent of the composer is the task's delegated agent, set with
   `convoy tasks update --delegate-to-agent`.
 - `tasks get` prints the Recurrence, the next slot, and the last run on a
@@ -599,8 +658,11 @@ context.
   dates), the "Create in" picker, the "Start a thread for every occurrence"
   switch, the composer, and a footer with Run now, Pause or Resume, Remove
   repeat, and Save or "Make recurring". Save stays disabled until the rule,
-  the timezone or Create in changes, and while the draft cannot be stored (the reason shows in
-  place of the preview). Pause and Resume are disabled while the draft has
+  the timezone, Create in, the switch or the composer changes, and while the
+  draft cannot be stored (the reason shows in place of the preview, or below
+  the composer for a missing profile). Remove repeat asks first in the footer,
+  because it deletes the stored composer too; the task action menu asks in a
+  dialog. Pause and Resume are disabled while the draft has
   unsaved changes. The popup holds the draft; nothing is stored
   client-side.
 - The timezone defaults to the browser's and is picked from a searchable list
@@ -611,14 +673,18 @@ context.
   chip itself shows the rule from the task's `recurrence` copy.
 - The Recurring task's sidebar has a repeat icon at the end of the title and
   the rows Repeat (rule, then timezone), Create in (only when a List is
-  chosen), Next, Last run, and Runs on (only when a thread starts). Its menu
+  chosen), Next, Last run, and Runs on (only when a thread starts): "alice-macbook ·
+  ~/code/convoy, as Alice", with the gone-profile warning below it. Its menu
   has Run now, "Pause repeat" or "Resume repeat", Mark done or Reopen, Remove
   repeat, and Delete. The task action menu, in the table and the sidebar, has
   the same Pause and Remove repeat items before Archive.
 - The Recurring task lists its Occurrences, newest first, with an info popover
   that says older closed ones are archived. The section is below Subtasks and
   shares the sidebar's live `get`, which returns the kept Occurrences (ref,
-  status, slot) that are not archived or deleted. The Subtasks section leaves
+  status, slot) that are not archived or deleted. Once a composer is stored,
+  each row also shows the status of the newest thread the Recurrence started
+  on it: `get` reads `agentThreadWork` by `by_project_and_task` for each kept
+  Occurrence, about 15 small reads, and keeps rows with source `recurrence`. The Subtasks section leaves
   out the Recurring task's own Occurrences and their subtasks.
 - Last run shows in the sidebar below Next and in the popup header below Next.
   It reads "None" before the first slot.

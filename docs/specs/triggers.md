@@ -63,9 +63,10 @@ agent's prompt on new threads and nothing else.
 
 A Recurrence stores the same things
 ([Recurring tasks → Thread](recurring-tasks.md#thread)). The two share one
-validator. Whichever ships first adds it as a schema contract in
-`convex/lib/contracts/`, next to `composerContent.ts`, and the other reuses
-it. No Workflow in a Trigger's composer in v1.
+validator, `storedComposerValidator` in
+`convex/lib/contracts/storedComposer.ts`, which the Recurrence added. It holds
+the prompt, the CLI profile and path, the workspace, and the runtime
+overrides; the Trigger adds its Project agent next to it. No Workflow in a Trigger's composer in v1.
 
 ### Default prompt
 

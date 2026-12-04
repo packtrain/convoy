@@ -26,6 +26,18 @@ vi.mock("convex/react", () => ({
   useConvex: () => ({ query: oneShotQueryMock }),
 }));
 vi.mock("sonner", () => ({ toast: toastMock }));
+// The real composer is a Tiptap editor; here it types a prompt and picks the profile's path.
+vi.mock("@/components/blocks/thread/thread-composer", () => ({
+  ThreadComposer: ({ onInputChange, selectorsProps }: { onInputChange: (text: string) => void; selectorsProps: { onPathChange: (profileId: string, pathId: string) => void } }) => (
+    <div>
+      <button type="button" onClick={() => onInputChange("Triage")}>Type prompt</button>
+      <button type="button" onClick={() => selectorsProps.onPathChange("profile_1", "path_1")}>Pick path</button>
+    </div>
+  ),
+}));
+vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
+  useCliProfiles: () => ({ profiles: [{ _id: "profile_1", name: "laptop", isOnline: true, paths: [{ id: "path_1", path: "/code", label: "code" }] }], isLoading: false }),
+}));
 // The real picker reads Lists from Convex; here only the rows the popup adds and picks matter.
 vi.mock("@/components/blocks/project/task-lists/task-list-management", () => ({
   TaskListPicker: ({ leadingRow, onSelectList }: { leadingRow: { label: string; onClick: () => void }; onSelectList: (list: { ref: string; name: string }) => void }) => (
@@ -46,7 +58,8 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
   };
 });
 
-import { RecurrenceChip, RecurrenceFields, RecurrenceMenuItems, RecurrenceOccurrences, RecurringTaskRow } from "./index";
+import { RecurrenceChip, RecurrenceFields, RecurrenceMenuItems, RecurrenceOccurrences, RecurringTaskRow, RemoveRepeatDialog } from "./index";
+import { threadDraftKey } from "./recurrence-thread-composer";
 
 const taskId = "task_1" as Id<"tasks">;
 const rule: RecurrenceRule = { every: 1, unit: "week", weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" };
@@ -58,6 +71,8 @@ const stored = {
   occurrences: [] as Array<{ _id: string; clientId: string; refId: string; name: string; status: string; slotAt: number }>,
   lastRun: null as null | Record<string, unknown>,
   skippedSinceSpawn: 0,
+  startThread: false,
+  thread: null as null | Record<string, unknown>,
 };
 
 const click = (element: HTMLElement) => act(async () => {
@@ -114,9 +129,60 @@ describe("RecurrenceFields", () => {
     useQueryMock.mockReturnValue({ ...stored, lastRun, actingUser: { name: "Bob", isMember: true } });
     render(<RecurrenceFields task={recurringTask} />);
     expect(screen.getByText("Skipped, the Acting user had left")).toBeTruthy();
+    cleanup();
+
+    useQueryMock.mockReturnValue({ ...stored, lastRun: { ...lastRun, missing: "cli_profile" } });
+    render(<RecurrenceFields task={recurringTask} />);
+    expect(screen.getByText("Skipped, the CLI profile is gone")).toBeTruthy();
   });
 
-  test("a paused Recurring task reads Paused with Resume, and Remove repeat removes it", async () => {
+  // New: no test above mounts the composer or the Runs on row.
+  test("Start a thread: Runs on and a gone profile's warning; the popup saves the switch and the picked composer", async () => {
+    const projectId = "project_1" as Id<"projects">;
+    const thread = { prompt: { displayContent: "Old" }, profileId: "profile_1", pathId: "path_1", cliType: "codex", profileName: "laptop", path: "/code", available: true };
+    useQueryMock.mockReturnValue({ ...stored, targetList: null, startThread: true, thread });
+    const { rerender } = render(<RecurrenceFields task={recurringTask} projectId={projectId} />);
+    expect(screen.getByText("laptop · /code, as Alice")).toBeTruthy();
+
+    // Off: no composer, and only the switch is sent.
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByRole("switch"));
+    expect(screen.queryByRole("button", { name: "Type prompt" })).toBeNull();
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock).toHaveBeenLastCalledWith({ taskId, rule, timezone: "Asia/Tokyo", startThread: false });
+
+    // An edit made before turning it off is kept with the switch.
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByRole("button", { name: "Type prompt" }));
+    await click(screen.getByRole("switch"));
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock).toHaveBeenLastCalledWith({
+      taskId,
+      rule,
+      timezone: "Asia/Tokyo",
+      startThread: false,
+      thread: { prompt: { displayContent: "Triage" }, profileId: "profile_1", pathId: "path_1", cliType: "codex" },
+    });
+
+    // A deleted profile: the warning shows, and Save waits for the saver's own profile.
+    useQueryMock.mockReturnValue({ ...stored, targetList: null, startThread: true, thread: { ...thread, profileId: "gone", available: false } });
+    rerender(<RecurrenceFields task={{ ...recurringTask }} projectId={projectId} />);
+    expect(screen.getByText("The CLI profile is gone. Pick one in Repeat")).toBeTruthy();
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    expect(screen.getByText("Pick your CLI profile and path")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+    await click(screen.getByRole("button", { name: "Pick path" }));
+    await click(screen.getByRole("button", { name: "Type prompt" }));
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock).toHaveBeenLastCalledWith({
+      taskId,
+      rule,
+      timezone: "Asia/Tokyo",
+      thread: { prompt: { displayContent: "Triage" }, profileId: "profile_1", pathId: "path_1", cliType: "codex" },
+    });
+  });
+
+  test("a paused Recurring task reads Paused with Resume, and Remove repeat removes it after asking", async () => {
     useQueryMock.mockReturnValue({ ...stored, paused: true, nextFireAt: null });
     render(<RecurrenceFields task={{ ...recurringTask, recurrence: { ...recurringTask.recurrence, paused: true } }} />);
 
@@ -124,6 +190,9 @@ describe("RecurrenceFields", () => {
     expect(setMock).toHaveBeenCalledWith({ taskId, paused: false });
 
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByRole("button", { name: "Remove repeat" }));
+    expect(removeMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/prompt and thread settings are deleted/)).toBeTruthy();
     await click(screen.getByRole("button", { name: "Remove repeat" }));
     expect(removeMock).toHaveBeenCalledWith({ taskId });
   });
@@ -254,6 +323,16 @@ describe("RecurrenceFields", () => {
   });
 });
 
+describe("threadDraftKey", () => {
+  test("compares refs by value, whatever their key order", () => {
+    const draft = { text: "/triage", profileId: "p", pathId: "x" };
+    const stored = { type: "slash-command", canonicalKey: "org:triage", displayLabel: "/triage", id: "c1", key: "triage", scope: "organization" };
+    const mounted = { type: "slash-command", id: "c1", scope: "organization", key: "triage", canonicalKey: "org:triage", displayLabel: "/triage" };
+    const key = (ref: object) => threadDraftKey({ ...draft, document: { version: 1, refs: [ref as never] } });
+    expect(key(stored)).toBe(key(mounted));
+  });
+});
+
 describe("repeat popup", () => {
   const openStored = async (storedRule: RecurrenceRule) => {
     useQueryMock.mockReturnValue({ ...stored, rule: storedRule });
@@ -293,7 +372,7 @@ describe("RecurrenceOccurrences", () => {
     useQueryMock.mockReturnValue({
       ...stored,
       occurrences: [
-        { _id: "task_3", clientId: "client_3", refId: "OS-3", name: "Weekly review", status: "To Do", slotAt: Date.parse("2030-01-14T09:00:00Z") },
+        { _id: "task_3", clientId: "client_3", refId: "OS-3", name: "Weekly review", status: "To Do", slotAt: Date.parse("2030-01-14T09:00:00Z"), threadStatus: "waiting_input" },
         { _id: "task_2", clientId: "client_2", refId: "OS-2", name: "Weekly review", status: "Done", slotAt: Date.parse("2030-01-07T09:00:00Z") },
       ],
     });
@@ -309,6 +388,7 @@ describe("RecurrenceOccurrences", () => {
 
     const rows = screen.getAllByRole("listitem").map((row) => row.textContent);
     expect(rows[0]).toContain("OS-3");
+    expect(rows[0]).toContain("Waiting");
     expect(rows[1]).toContain("OS-2");
     await click(screen.getByRole("button", { name: /OS-2/ }));
     expect(onOpenTask).toHaveBeenCalledWith("client_2");
@@ -401,15 +481,23 @@ describe("RecurrenceMenuItems", () => {
     </button>
   );
 
-  test("runs, pauses and removes a Recurring task, and offers no Run now on a closed one", async () => {
-    const { rerender } = render(<RecurrenceMenuItems task={{ ...recurringTask, status: "Done" }} Item={Item} />);
+  test("runs, pauses and asks before removing a Recurring task, and offers no Run now on a closed one", async () => {
+    const onRemove = vi.fn();
+    const { rerender } = render(<RecurrenceMenuItems task={{ ...recurringTask, status: "Done" }} Item={Item} onRemove={onRemove} />);
     expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
-    rerender(<RecurrenceMenuItems task={recurringTask} Item={Item} />);
+    rerender(<RecurrenceMenuItems task={recurringTask} Item={Item} onRemove={onRemove} />);
     await click(screen.getByRole("button", { name: "Run now" }));
     expect(runNowMock).toHaveBeenCalledWith({ taskId });
     await click(screen.getByRole("button", { name: "Pause repeat" }));
     await click(screen.getByRole("button", { name: "Remove repeat" }));
     expect(setMock).toHaveBeenCalledWith({ taskId, paused: true });
+    expect(onRemove).toHaveBeenCalled();
+    expect(removeMock).not.toHaveBeenCalled();
+
+    cleanup();
+    render(<RemoveRepeatDialog taskId={taskId} refId="OS-1" open onOpenChange={() => {}} />);
+    expect(screen.getByText("Remove repeat from OS-1?")).toBeTruthy();
+    await click(screen.getByRole("button", { name: "Remove repeat" }));
     expect(removeMock).toHaveBeenCalledWith({ taskId });
   });
 });

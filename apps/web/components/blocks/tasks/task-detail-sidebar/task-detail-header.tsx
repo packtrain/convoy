@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Check,
   X,
@@ -38,6 +38,7 @@ import {
   useTaskLinkActions,
   type TaskActionCallbacks,
 } from "@/components/blocks/tasks/task-action-menu-items";
+import { RemoveRepeatDialog } from "@/components/blocks/tasks/recurrence";
 import { MoveToListMenuContent } from "@/components/blocks/project/task-lists/move-to-list-menu-content";
 import type { TaskListResultsController } from "@/components/blocks/project/task-lists/use-task-list-results";
 
@@ -99,6 +100,7 @@ export function TaskDetailHeader({
       : null;
 
   const { handleOpenInNewTab, handleCopyLink } = useTaskLinkActions(task.refId);
+  const [removingRepeat, setRemovingRepeat] = useState(false);
   const moveToListProjectId = projectId && onMoveToList && !isArchived
     ? projectId
     : null;
@@ -131,6 +133,7 @@ export function TaskDetailHeader({
       onArchive,
       onUnarchive,
       onDelete,
+      onRemoveRepeat: () => setRemovingRepeat(true),
     }),
     [
       onDuplicate,
@@ -265,6 +268,9 @@ export function TaskDetailHeader({
               />
             </DropdownMenuContent>
           </DropdownMenu>
+          {task.recurrence ? (
+            <RemoveRepeatDialog taskId={task._id} refId={task.refId} open={removingRepeat} onOpenChange={setRemovingRepeat} />
+          ) : null}
           <Button
             variant="ghost"
             size="icon-sm"

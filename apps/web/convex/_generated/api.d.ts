@@ -217,6 +217,7 @@ import type * as lib_contracts_projectAgentAutomation from "../lib/contracts/pro
 import type * as lib_contracts_recurrences from "../lib/contracts/recurrences.js";
 import type * as lib_contracts_skills from "../lib/contracts/skills.js";
 import type * as lib_contracts_slashCommands from "../lib/contracts/slashCommands.js";
+import type * as lib_contracts_storedComposer from "../lib/contracts/storedComposer.js";
 import type * as lib_contracts_taskActivity from "../lib/contracts/taskActivity.js";
 import type * as lib_contracts_taskAssignees from "../lib/contracts/taskAssignees.js";
 import type * as lib_contracts_taskDescription from "../lib/contracts/taskDescription.js";
@@ -625,6 +626,7 @@ declare const fullApi: ApiFromModules<{
   "lib/contracts/recurrences": typeof lib_contracts_recurrences;
   "lib/contracts/skills": typeof lib_contracts_skills;
   "lib/contracts/slashCommands": typeof lib_contracts_slashCommands;
+  "lib/contracts/storedComposer": typeof lib_contracts_storedComposer;
   "lib/contracts/taskActivity": typeof lib_contracts_taskActivity;
   "lib/contracts/taskAssignees": typeof lib_contracts_taskAssignees;
   "lib/contracts/taskDescription": typeof lib_contracts_taskDescription;

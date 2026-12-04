@@ -39,8 +39,18 @@ const SKIP_TEXT: Record<RecurrenceSkipReason, (lastRun: SkippedRun, actingUser: 
   late: () => "Skipped, spawner was late",
   previous_open: (lastRun) => `Skipped, ${lastRun.occurrenceRefId ?? "the last occurrence"} is still open`,
   // After a takeover the current Acting user is someone else, so the stored skip names nobody.
-  unavailable: (_, actingUser) => (actingUser.isMember ? "Skipped, the Acting user had left" : `Skipped, ${actingUserGoneMessage(actingUser.name)}`),
+  unavailable: (lastRun, actingUser) =>
+    lastRun.missing === "cli_profile"
+      ? "Skipped, the CLI profile is gone"
+      : actingUser.isMember
+        ? "Skipped, the Acting user had left"
+        : `Skipped, ${actingUserGoneMessage(actingUser.name)}`,
 };
+
+/** "alice-macbook · ~/code/convoy, as Alice": where the Recurrence starts its threads. */
+export function formatRunsOn(thread: NonNullable<RecurrenceReturn["thread"]>, actingUser: ActingUser): string {
+  return `${thread.profileName ?? "A deleted CLI profile"} · ${thread.path ?? "a removed path"}, as ${actingUser.name}`;
+}
 
 /** "Created OS-12" or "Skipped, OS-12 is still open", then the slot (docs/specs/recurring-tasks.md#skipped-slots). */
 export function LastRunValue({ recurrence }: { recurrence: Pick<RecurrenceReturn, "lastRun" | "actingUser" | "skippedSinceSpawn"> }) {

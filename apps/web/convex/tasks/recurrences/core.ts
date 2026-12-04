@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "../../_generated/api";
+import type { Doc } from "../../_generated/dataModel";
 import { internalMutation, mutation, query } from "../../_generated/server";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
 import { authorizeProjectAccess, requireAuthorizedProject } from "../../lib/access/permissions";
@@ -12,7 +13,19 @@ import { errors } from "../errors";
 import { attributionTokenArgs, verifyThreadContext } from "../../lib/access/threadContext";
 import { getActiveTaskById, getTaskById, getTasksByIds, patchTask } from "../lib/tasksRepo";
 import { TICK_PAGE_SIZE } from "./lib/constants";
-import { getActingUserName, getTargetList, isActingUserMember, runDueSlot, spawnOccurrence, syncNeedsAttention } from "./lib/lifecycle";
+import {
+  findUnavailable,
+  getActingUserName,
+  getTargetList,
+  getThreadTarget,
+  isActingUserMember,
+  runDueSlot,
+  spawnOccurrence,
+  syncNeedsAttention,
+} from "./lib/lifecycle";
+import { storedComposerValidator } from "../../lib/contracts/storedComposer";
+import { DEFAULT_FALLBACK_CLI_TYPE } from "../../lib/contracts/validators";
+import { listAgentThreadWorkByTask } from "../lib/agentThreadWorkRepo";
 import { resolveOptionalProjectTaskList } from "../lib/lists/resolution";
 import {
   deleteRecurrence,
@@ -23,7 +36,7 @@ import {
   pageDueRecurrences,
   patchRecurrence,
 } from "./lib/recurrencesRepo";
-import { recurrenceReturnValidator, toOccurrenceSummary, toRecurrence } from "./lib/validators";
+import { recurrenceThreadStatus, recurrenceReturnValidator, toOccurrenceSummary, toRecurrence } from "./lib/validators";
 
 /** The task's Recurrence, or null for a plain task. Reactive in the sidebar, read once by the table chip's popup. */
 export const get = query({
@@ -38,15 +51,19 @@ export const get = query({
     if (!access) return null;
     const row = await getRecurrenceByTaskId(ctx, task._id);
     if (!row) return null;
-    const [name, isMember, tracked, target] = await Promise.all([
+    const [name, isMember, tracked, target, threadTarget] = await Promise.all([
       getActingUserName(ctx, row),
       isActingUserMember(ctx, row),
       getTasksByIds(ctx, row.occurrenceIds),
       getTargetList(ctx, row),
+      row.thread ? getThreadTarget(ctx, { ...row, thread: row.thread }) : null,
     ]);
-    const occurrences = tracked
-      .flatMap((occurrence) => (occurrence && !occurrence.isArchived && !occurrence.isDeleted ? [toOccurrenceSummary(occurrence, access.project.alias)] : []))
-      .reverse();
+    const kept = tracked.filter((occurrence): occurrence is Doc<"tasks"> => occurrence !== null && !occurrence.isArchived && !occurrence.isDeleted);
+    // About 15 small index reads, only once a composer was stored.
+    const threadStatuses = row.thread
+      ? await Promise.all(kept.map(async (occurrence) => recurrenceThreadStatus(await listAgentThreadWorkByTask(ctx, task.projectId, occurrence._id))))
+      : [];
+    const occurrences = kept.map((occurrence, i) => toOccurrenceSummary(occurrence, access.project.alias, threadStatuses[i])).reverse();
     const lastRunId = row.lastRun?.occurrenceId;
     // Usually the latest tracked one; an untracked one costs one read.
     const lastRunTask = lastRunId ? (tracked.find((occurrence) => occurrence?._id === lastRunId) ?? (await getTaskById(ctx, lastRunId))) : null;
@@ -54,7 +71,11 @@ export const get = query({
       ? { ...row.lastRun, occurrenceRefId: lastRunTask ? `${access.project.alias}-${lastRunTask.refNumber}` : undefined }
       : null;
     const targetList = target && { ref: target.ref, name: target.name, gone: target.gone };
-    return toRecurrence(row, { actingUser: { name, isMember }, occurrences, lastRun, targetList });
+    const thread =
+      row.thread && threadTarget
+        ? { ...row.thread, profileName: threadTarget.profileName, path: threadTarget.path, available: threadTarget.available }
+        : null;
+    return toRecurrence(row, { actingUser: { name, isMember }, occurrences, lastRun, targetList, thread });
   },
 });
 
@@ -67,6 +88,9 @@ export const set = mutation({
     paused: v.optional(v.boolean()),
     // "Create in": a List id or ref, or null for under the task.
     targetList: v.optional(v.union(v.string(), v.null())),
+    // "Start a thread for every occurrence", and the composer it starts. Passing one makes the caller the Acting user.
+    startThread: v.optional(v.boolean()),
+    thread: v.optional(storedComposerValidator),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
@@ -80,7 +104,9 @@ export const set = mutation({
     const existing = await getRecurrenceByTaskId(ctx, task._id);
     // A member who saves while the Acting user is gone takes over (docs/specs/recurring-tasks.md#acting-user).
     const takesOver = existing !== null && existing.actingUserId !== user._id && !(await isActingUserMember(ctx, existing));
-    if (!existing || takesOver) {
+    // Whoever picks the CLI profile becomes the Acting user, since a profile is its owner's.
+    const actingUserId = takesOver || args.thread ? user._id : (existing?.actingUserId ?? user._id);
+    if (!existing || existing.actingUserId !== actingUserId) {
       // A Recurrence creates tasks, so acting for one needs create rights too.
       await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_CREATE);
     }
@@ -99,13 +125,31 @@ export const set = mutation({
           ? undefined
           : (await ensure(resolveOptionalProjectTaskList(ctx, { projectId: task.projectId, listId: args.targetList })).notNull(errors.LIST_NOT_FOUND)).listKey;
 
+    const startThread = args.startThread ?? existing?.startThread ?? false;
+    // The stored runtime never follows a default that changes after the save.
+    const thread = args.thread ? { ...args.thread, cliType: args.thread.cliType ?? DEFAULT_FALLBACK_CLI_TYPE } : existing?.thread;
+    if (args.thread) {
+      await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.CLI_THREAD);
+      const { problem } = await getThreadTarget(ctx, { thread: args.thread, actingUserId: user._id, projectId: task.projectId });
+      ensure(problem !== "profile").isTrue(errors.RECURRENCE_PROFILE_NOT_OWNED);
+      ensure(problem !== "path").isTrue(errors.RECURRENCE_PATH_NOT_FOUND);
+    }
+    // docs/specs/recurring-tasks.md#thread: a running Recurrence, or turning the switch on, needs a profile
+    // the Acting user can start threads on. A Pause may leave it broken, flagged.
+    const target = startThread && thread ? await getThreadTarget(ctx, { thread, actingUserId, projectId: task.projectId }) : null;
+    const targetGone = startThread && !target?.available;
+    const turnsOn = args.startThread === true && !existing?.startThread;
+    ensure(targetGone && (!paused || turnsOn)).isFalse(errors.RECURRENCE_PROFILE_REQUIRED);
+    // The stored profile is the Acting user's machine, so only they turn it back on without passing theirs.
+    ensure(turnsOn && !args.thread && actingUserId !== user._id).isFalse(errors.RECURRENCE_PROFILE_REQUIRED);
+
     const now = Date.now();
     const scheduleChanged = !existing || !rulesEqual(existing.rule, rule) || existing.timezone !== timezone;
     const firstSlotAt = scheduleChanged ? firstSlotAfter(rule, timezone, now) : existing.firstSlotAt;
     const nextFireAt = !paused && isTaskOpenForSlots(task) ? nextSlotAfter(rule, timezone, firstSlotAt, now) : undefined;
 
     if (existing) {
-      await patchRecurrence(ctx, existing._id, { rule, timezone, paused, firstSlotAt, nextFireAt, targetListKey, ...(takesOver ? { actingUserId: user._id } : {}) });
+      await patchRecurrence(ctx, existing._id, { rule, timezone, paused, firstSlotAt, nextFireAt, targetListKey, startThread, thread, actingUserId });
     } else {
       await insertRecurrence(ctx, {
         projectId: task.projectId,
@@ -113,12 +157,14 @@ export const set = mutation({
         rule,
         timezone,
         paused,
-        actingUserId: user._id,
+        actingUserId,
         firstSlotAt,
         nextFireAt,
         skippedSinceSpawn: 0,
         occurrenceIds: [],
         targetListKey,
+        startThread,
+        thread,
       });
     }
 
@@ -130,10 +176,12 @@ export const set = mutation({
       !rulesEqual(copy.rule, rule) ||
       copy.timezone !== timezone ||
       copy.paused !== paused ||
-      copy.needsAttention ||
+      Boolean(copy.needsAttention) !== targetGone ||
       Boolean(copy.createsInList) !== createsInList
     ) {
-      await patchTask(ctx, task._id, { recurrence: toTaskRecurrenceSummary({ rule, timezone, paused, createsInList }) });
+      // After a save the Acting user is a member, so only a gone profile keeps the warning.
+      const flag = targetGone ? { needsAttention: true } : {};
+      await patchTask(ctx, task._id, { recurrence: { ...toTaskRecurrenceSummary({ rule, timezone, paused, createsInList }), ...flag } });
     }
     return null;
   },
@@ -141,7 +189,7 @@ export const set = mutation({
 
 /**
  * Run now: an Occurrence due now, outside the schedule (docs/specs/recurring-tasks.md#run-now).
- * A gone Acting user is returned, not thrown, so the chip's flag write commits.
+ * A gone Acting user or CLI profile is returned, not thrown, so the chip's flag write commits.
  */
 export const runNow = mutation({
   args: { taskId: v.id("tasks"), apiKey: v.optional(v.string()), ...attributionTokenArgs },
@@ -158,9 +206,9 @@ export const runNow = mutation({
     ensure(isTaskOpenForSlots(task)).isTrue(errors.RECURRENCE_RUN_CLOSED);
     await ensure(task.recurrence).notNull(errors.RECURRENCE_NOT_FOUND);
 
-    const available = await isActingUserMember(ctx, recurrence);
-    await syncNeedsAttention(ctx, task, available);
-    if (!available) return { ok: false as const, message: errors.recurrenceActingUserGone(await getActingUserName(ctx, recurrence)) };
+    const unavailable = await findUnavailable(ctx, recurrence);
+    await syncNeedsAttention(ctx, task, unavailable === null);
+    if (unavailable) return { ok: false as const, message: unavailable.message };
 
     // The field means the Acting user's agent, so another caller's token is not stored (docs/specs/agent-attribution.md).
     const attribution = recurrence.actingUserId === user._id ? await verifyThreadContext(args.attributionToken, user._id) : undefined;

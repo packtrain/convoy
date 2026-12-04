@@ -116,7 +116,7 @@ export interface TaskAgentThreadWorkEntry {
   userName: string;
   cliType: string;
   status: TaskAgentThreadWorkStatus;
-  source: "assignment_automation" | "manual_attachment" | "workflow_run";
+  source: "assignment_automation" | "manual_attachment" | "workflow_run" | "recurrence";
   // Bound Project agent identity (OS-1138); absent for unbound threads.
   projectAgentId?: Id<"projectAgents">;
   agentName?: string;

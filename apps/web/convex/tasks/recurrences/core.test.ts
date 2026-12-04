@@ -40,7 +40,7 @@ async function setup() {
     const other = await ctx.user();
     await ctx.orgMember(org._id, other._id, "member");
     await ctx.projectMember(project._id, other._id, role);
-    return ctx.asUser(other);
+    return Object.assign(ctx.asUser(other), { userId: other._id });
   };
   return { ctx, org, project, user, asUser, task, readRow, readTask, member };
 }
@@ -189,10 +189,12 @@ describe("tasks.recurrences.core", () => {
     await asUser.mutation(api.tasks.core.move.toParent, { id: task._id, parentId: null, rank: "0|hzzzzz:" });
   });
 
-  test("duplicating a Recurring task copies its Recurrence, paused, acting as the duplicator, without its Occurrences", async () => {
+  test("duplicating a Recurring task copies its Recurrence and composer, paused, acting as the duplicator, without its Occurrences", async () => {
     const { ctx, org, project, user, asUser, task } = await setup();
     await ctx.task(project._id, user._id, { name: "Agenda", parentId: task._id });
-    await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: weeklyMonday, timezone: "Asia/Tokyo" });
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const thread = { prompt: { displayContent: "Triage" }, profileId: profile._id, pathId: profile.paths[0].id };
+    await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: weeklyMonday, timezone: "Asia/Tokyo", startThread: true, thread });
     await asUser.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id });
     await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "backlog" });
     const other = await ctx.user();
@@ -208,7 +210,16 @@ describe("tasks.recurrences.core", () => {
     const row = await ctx.t.run((runCtx) =>
       runCtx.db.query("taskRecurrences").withIndex("by_taskId", (q) => q.eq("taskId", copyId)).unique()
     );
-    expect(row).toMatchObject({ projectId: project._id, paused: true, actingUserId: other._id, occurrenceIds: [], targetListKey: "system:backlog" });
+    expect(row).toMatchObject({
+      projectId: project._id,
+      paused: true,
+      actingUserId: other._id,
+      occurrenceIds: [],
+      targetListKey: "system:backlog",
+      // The duplicator is not the Acting user, so the source's profile is not theirs.
+      startThread: false,
+      thread,
+    });
     expect(row?.nextFireAt).toBeUndefined();
   });
 
@@ -801,6 +812,184 @@ describe("tasks.recurrences.core", () => {
       await runTick(ctx, at("2026-12-03T12:05:00Z"));
       const due = await ctx.t.run(async (runCtx) => (await runCtx.db.query("taskRecurrences").collect()).filter((row) => row.nextFireAt !== undefined));
       expect(due.map((row) => row.nextFireAt)).toEqual([at("2026-12-04T12:03:00Z")]);
+    });
+  });
+
+  // New block: the runNow and schedule blocks above set up no CLI profile or stored composer.
+  describe("thread", () => {
+    async function setupThread() {
+      const base = await setup();
+      const { ctx, project, user, asUser, task } = base;
+      const profile = await ctx.cliProfile(user._id, project._id, { name: "alice-macbook" });
+      const path = profile.paths[0];
+      const thread = {
+        prompt: { displayContent: "Triage the queue" },
+        profileId: profile._id,
+        pathId: path.id,
+        cliType: "codex" as const,
+        cliModel: "gpt-5",
+        mode: "plan",
+      };
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: weeklyMonday, timezone: "UTC", startThread: true, thread });
+      const get = (as = asUser) => as.query(api.tasks.recurrences.core.get, { taskId: task._id });
+      const runNow = (as = asUser) => as.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id });
+      const threadsOn = (taskId: Id<"tasks">) =>
+        ctx.t.run(async (runCtx) => (await runCtx.db.query("cliThreads").collect()).filter((row) => row.associatedTaskId === taskId));
+      const firstMessage = (threadId: Id<"cliThreads">) =>
+        ctx.t.run(async (runCtx) => (await runCtx.db.query("cliMessages").collect()).find((row) => row.threadId === threadId));
+      return { ...base, profile, path, thread, get, runNow, threadsOn, firstMessage };
+    }
+
+    test("set stores the composer and get returns it with the profile and path for Runs on", async () => {
+      const { thread, path, get, readRow } = await setupThread();
+      expect(await readRow()).toMatchObject({ startThread: true, thread });
+      expect(await get()).toMatchObject({
+        startThread: true,
+        thread: { ...thread, profileName: "alice-macbook", path: path.path, available: true },
+      });
+    });
+
+    test("Run now starts a thread on the Occurrence as the Acting user, with the prompt and the overrides", async () => {
+      const { ctx, user, profile, path, runNow, threadsOn, firstMessage, get } = await setupThread();
+
+      const result = await runNow();
+      if (!result.ok) throw new Error(result.message);
+
+      const [started] = await threadsOn(result.occurrenceId);
+      expect(started).toMatchObject({ userId: user._id, profileId: profile._id, pathId: path.id, cliType: "codex" });
+      // The model is normalized against the profile's catalog, which this test profile lacks (OS-2569).
+      const message = await firstMessage(started._id);
+      expect(message).toMatchObject({ cliType: "codex", cliMode: "plan", taskId: result.occurrenceId });
+      const chunks = await ctx.t.run(async (runCtx) => (await runCtx.db.query("cliMessageChunks").collect()).filter((row) => row.messageId === message?._id));
+      expect(chunks.map((chunk) => chunk.data)).toEqual(["Triage the queue"]);
+      // A newer thread a person attached is not the Recurrence's.
+      await ctx.t.run((runCtx) =>
+        runCtx.db.insert("agentThreadWork", {
+          projectId: started.projectId, taskId: result.occurrenceId, threadId: started._id, threadTitle: "Manual", userId: user._id, userName: "A",
+          cliType: "codex", status: "failed", source: "manual_attachment", createdAt: Date.now() + 1, updatedAt: Date.now() + 1,
+        })
+      );
+      expect((await get())?.occurrences[0]).toMatchObject({ _id: result.occurrenceId, threadStatus: "pending" });
+    });
+
+    test("an empty prompt still starts a thread, and with the switch off none starts and the composer is kept", async () => {
+      const { asUser, task, thread, runNow, threadsOn, readRow } = await setupThread();
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, prompt: { displayContent: "" } } });
+      const empty = await runNow();
+      if (!empty.ok) throw new Error(empty.message);
+      expect(await threadsOn(empty.occurrenceId)).toHaveLength(1);
+
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, startThread: false });
+      const off = await runNow();
+      if (!off.ok) throw new Error(off.message);
+      expect(await threadsOn(off.occurrenceId)).toEqual([]);
+      expect((await readRow())?.thread?.profileId).toBe(thread.profileId);
+    });
+
+    test("a due slot starts the thread on its Occurrence", async () => {
+      const { ctx, asUser, task, threadsOn, readRow } = await setupThread();
+      const daily = { ...weeklyMonday, unit: "day" as const, time: "12:03" };
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: daily });
+      vi.setSystemTime(Date.parse("2026-12-03T12:05:00Z"));
+      await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId: (await readRow())!._id });
+      const [occurrenceId] = (await readRow())?.occurrenceIds ?? [];
+      expect(await threadsOn(occurrenceId)).toHaveLength(1);
+    });
+
+    test("turning the switch on needs a composer; a member picking their own profile becomes the Acting user, another's is rejected", async () => {
+      const { ctx, project, user, asUser, task, thread, readRow, member } = await setupThread();
+      const plain = await ctx.task(project._id, user._id, { name: "Plain" });
+      await expect(
+        asUser.mutation(api.tasks.recurrences.core.set, { taskId: plain._id, rule: weeklyMonday, timezone: "UTC", startThread: true })
+      ).rejects.toThrow("Pick your CLI profile and path");
+
+      const asMember = await member("member");
+      await expect(asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread })).rejects.toThrow("your own CLI profiles");
+      // Turning it back on would start threads on the Acting user's machine, so only they can without a profile.
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, startThread: false });
+      await expect(asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, startThread: true })).rejects.toThrow("Pick your CLI profile");
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, startThread: true });
+      // Editing the rule keeps the Acting user.
+      await asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, timezone: "Asia/Tokyo" });
+      expect((await readRow())?.actingUserId).toBe(user._id);
+
+      const memberId = asMember.userId;
+      const own = await ctx.cliProfile(memberId, project._id);
+      await expect(
+        asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, profileId: own._id, pathId: "nope" } })
+      ).rejects.toThrow("That path is not on the CLI profile");
+      expect((await readRow())?.actingUserId).toBe(user._id);
+      await asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, profileId: own._id, pathId: own.paths[0].id } });
+      expect(await readRow()).toMatchObject({ actingUserId: memberId, thread: { profileId: own._id } });
+    });
+
+    // Extends nothing above: the gone-profile cases need the stored composer.
+    test("a deleted CLI profile or removed path: get warns, Run now fails and flags the chip, a slot skips, and only a Pause saves", async () => {
+      const { ctx, asUser, task, profile, get, runNow, readRow, readTask } = await setupThread();
+      const daily = { ...weeklyMonday, unit: "day" as const, time: "12:03" };
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: daily });
+      await ctx.t.run((runCtx) => runCtx.db.patch("cliProfiles", profile._id, { paths: [] }));
+      expect((await get())?.thread?.available).toBe(false);
+      await ctx.t.run((runCtx) => runCtx.db.patch("cliProfiles", profile._id, { paths: profile.paths, isDeleted: true }));
+
+      expect((await get())?.thread?.available).toBe(false);
+      expect(await runNow()).toEqual({ ok: false, message: "The CLI profile is gone. Pick one in Repeat" });
+      expect((await readTask())?.recurrence?.needsAttention).toBe(true);
+
+      vi.setSystemTime(Date.parse("2026-12-03T12:05:00Z"));
+      await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId: (await readRow())!._id });
+      expect((await readRow())?.lastRun).toMatchObject({ outcome: "skipped", reason: "unavailable", missing: "cli_profile" });
+      expect((await readRow())?.occurrenceIds).toEqual([]);
+
+      // A save that leaves it running needs a profile; a Pause does not, and keeps the chip's warning.
+      await expect(asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, timezone: "Asia/Tokyo" })).rejects.toThrow("Pick your CLI profile");
+      await expect(asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, startThread: true })).rejects.toThrow("Pick your CLI profile");
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, paused: true });
+      expect((await readTask())?.recurrence).toMatchObject({ paused: true, needsAttention: true });
+    });
+
+    // Extends nothing above: none stores a prompt with a saved-prompt ref.
+    test("a thread start that throws after the checks rolls back the whole spawn, so the slot retries", async () => {
+      const { ctx, org, user, asUser, task, thread, readRow } = await setupThread();
+      const commandId = await ctx.t.run((runCtx) =>
+        runCtx.db.insert("slashCommands", {
+          scope: "organization", organizationId: org._id, key: "triage", content: "Triage", autoExpand: false,
+          createdBy: user._id, updatedBy: user._id, createdAt: 1, updatedAt: 1, isDeleted: true,
+        })
+      );
+      const ref = { type: "slash-command" as const, id: commandId, scope: "organization" as const, key: "triage", canonicalKey: "org:triage", displayLabel: "/triage" };
+      const daily = { ...weeklyMonday, unit: "day" as const, time: "12:03" };
+      await asUser.mutation(api.tasks.recurrences.core.set, {
+        taskId: task._id,
+        rule: daily,
+        thread: { ...thread, prompt: { displayContent: "/triage", composerDocument: { version: 1, refs: [ref] } } },
+      });
+      vi.setSystemTime(Date.parse("2026-12-03T12:05:00Z"));
+      await expect(ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId: (await readRow())!._id })).rejects.toThrow();
+
+      const row = await readRow();
+      expect(row?.occurrenceIds).toEqual([]);
+      expect(row?.nextFireAt).toBe(Date.parse("2026-12-03T12:03:00Z"));
+      const children = await ctx.t.run((runCtx) => runCtx.db.query("tasks").collect());
+      expect(children.filter((child) => child.occurrenceOf)).toEqual([]);
+    });
+
+    test("taking over from a gone Acting user needs the new one's own profile while the switch is on", async () => {
+      const { ctx, project, user, task, thread, readRow, member } = await setupThread();
+      const asMember = await member("member");
+      await ctx.t.run(async (runCtx) => {
+        for (const row of await runCtx.db.query("projectMembers").collect()) if (row.userId === user._id) await runCtx.db.patch("projectMembers", row._id, { role: "viewer" });
+      });
+
+      await expect(asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, paused: false })).rejects.toThrow("Pick your CLI profile");
+      // Pausing a broken Recurrence needs no profile.
+      await asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, paused: true });
+      expect((await readRow())?.paused).toBe(true);
+
+      const memberId = asMember.userId;
+      const own = await ctx.cliProfile(memberId, project._id);
+      await asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, profileId: own._id, pathId: own.paths[0].id } });
+      expect((await readRow())?.actingUserId).toBe(memberId);
     });
   });
 });

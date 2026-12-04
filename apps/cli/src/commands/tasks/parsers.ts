@@ -1,6 +1,8 @@
-import type { FunctionArgs } from "convex/server";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api.js";
+import type { Id } from "../../convex/_generated/dataModel.js";
 import { parseOptionalNonEmptyString } from "../../lib/parsers.js";
+import { parseCliType } from "../threads/parsers.js";
 
 const VALID_PRIORITIES = ["None", "Low", "Medium", "High", "Critical"] as const;
 const VALID_ARCHIVE_MODES = ["active", "archived"] as const;
@@ -247,4 +249,39 @@ export function parseRecurrenceRule(flags: RecurrenceRuleFlags, base: Recurrence
   if (flags.day !== undefined) rule.dayOfMonth = parseIntegerFlag(flags.day, "--day", 1, 31);
   if (flags.month !== undefined) rule.month = parseIntegerFlag(flags.month, "--month", 1, 12) - 1;
   return rule;
+}
+
+export interface ThreadComposerFlags {
+  prompt?: string;
+  profileId?: string;
+  pathId?: string;
+  cliType?: string;
+  cliModel?: string;
+  cliEffort?: string;
+  cliMode?: string;
+}
+
+type StoredThread = NonNullable<NonNullable<FunctionReturnType<typeof api.tasks.recurrences.core.get>>["thread"]>;
+type ThreadArg = NonNullable<FunctionArgs<typeof api.tasks.recurrences.core.set>["thread"]>;
+
+/** The `thread` patch for `recurrence set`: given flags over the stored composer, or nothing when no flag is given. */
+export function buildThreadComposer(flags: ThreadComposerFlags, stored: StoredThread | null): { thread?: ThreadArg } {
+  const { prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode } = flags;
+  if ([prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode].every((flag) => flag === undefined)) return {};
+  const resolvedProfileId = profileId ?? stored?.profileId;
+  const resolvedPathId = pathId ?? stored?.pathId;
+  if (!resolvedProfileId || !resolvedPathId) throw new Error("--profile-id and --path-id are required when no CLI profile is stored.");
+  // A new runtime drops the model and effort chosen for the old one, as the composer does.
+  const runtimeChanged = cliType !== undefined && cliType !== stored?.cliType;
+  const thread: ThreadArg = {
+    prompt: prompt === undefined ? (stored?.prompt ?? { displayContent: "" }) : { displayContent: prompt },
+    profileId: resolvedProfileId as Id<"cliProfiles">,
+    pathId: resolvedPathId,
+    workspace: stored?.workspace,
+    cliType: parseCliType(cliType) ?? stored?.cliType,
+    cliModel: cliModel ?? (runtimeChanged ? undefined : stored?.cliModel),
+    cliEffort: cliEffort ?? (runtimeChanged ? undefined : stored?.cliEffort),
+    mode: cliMode ?? (runtimeChanged ? undefined : stored?.mode),
+  };
+  return { thread: Object.fromEntries(Object.entries(thread).filter(([, value]) => value !== undefined)) as ThreadArg };
 }

@@ -37,7 +37,12 @@ type LastRun = NonNullable<Recurrence["lastRun"]>;
 const SKIP_REASON_TEXT: Record<Extract<LastRun, { outcome: "skipped" }>["reason"], (lastRun: LastRun, actingUser: Recurrence["actingUser"]) => string> = {
   late: () => "spawner was late",
   previous_open: (lastRun) => `${lastRun.occurrenceRefId ?? "the last occurrence"} is still open`,
-  unavailable: (_, actingUser) => (actingUser.isMember ? "the Acting user had left" : `${actingUser.name} is no longer in this project`),
+  unavailable: (lastRun, actingUser) =>
+    "missing" in lastRun && lastRun.missing === "cli_profile"
+      ? "the CLI profile is gone"
+      : actingUser.isMember
+        ? "the Acting user had left"
+        : `${actingUser.name} is no longer in this project`,
 };
 
 /** "created WEB-3, slot <iso>" or "skipped, WEB-3 is still open, slot <iso>"; "none" before the first slot. */
@@ -51,6 +56,14 @@ export function formatLastRun(recurrence: Pick<Recurrence, "lastRun" | "actingUs
       ? `created ${lastRun.occurrenceRefId ?? "an occurrence"}`
       : `skipped, ${SKIP_REASON_TEXT[lastRun.reason](lastRun, recurrence.actingUser)}`;
   return `${text}, slot ${slot}${skippedSinceSpawn > 0 ? ` (${skippedSinceSpawn} skipped since the last occurrence)` : ""}`;
+}
+
+/** "laptop · /code/convoy, as Alice", with a note once the profile is gone; null when no thread starts. Older servers return no field. */
+export function formatRunsOn(recurrence: Pick<Recurrence, "startThread" | "thread" | "actingUser">): string | null {
+  const { thread } = recurrence;
+  if (!recurrence.startThread || !thread) return null;
+  const runsOn = `${thread.profileName ?? "a deleted CLI profile"} · ${thread.path ?? "a removed path"}, as ${recurrence.actingUser.name}`;
+  return thread.available ? runsOn : `${runsOn}: the CLI profile is gone, pass --profile-id and --path-id`;
 }
 
 /** "Sprint (SPRINT)", with a note once the List is gone; null under the task. Older servers return no field. */
