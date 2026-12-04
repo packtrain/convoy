@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist_Mono, Inter } from "next/font/google";
 import { ArrowRight } from "lucide-react";
-import { GitHubIcon, GLASS_PILL, Header } from "@/components/header";
+import { GitHubButton, GitHubIcon, Header } from "@/components/header";
 import { HalftoneHero } from "@/components/effects/halftone-hero";
 import { RevealOnScroll } from "@/components/effects/reveal-on-scroll";
 import { HeroPreview } from "@/components/product-preview";
@@ -35,18 +35,6 @@ const jsonLd = JSON.stringify({ "@context": "https://schema.org", "@type": "WebS
 
 const LINE = "border-white/[0.07]";
 const DIM = "text-[#8f94a1]";
-
-function GitHubButton({ label }: { label: string }) {
-  return (
-    <a
-      href={site.repoUrl}
-      className={`${GLASS_PILL} h-11 gap-2.5 pr-4 pl-5 text-[14px]`}
-    >
-      <GitHubIcon className="size-[18px]" /> {label}
-      <ArrowRight aria-hidden className="size-4 transition-transform duration-200 ease-[var(--ease-out)] group-hover:translate-x-0.5" />
-    </a>
-  );
-}
 
 const platformRows = [
   {

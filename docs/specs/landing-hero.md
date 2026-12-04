@@ -488,7 +488,9 @@ Six top-level Northstar tasks reuse hero identities. The delivery plan has
 two expandable subtasks. Table columns show Task, Status, Runs, Priority and
 Assignee. Kanban groups top-level tasks by status; subtasks stay in task details. Cards
 follow product KanbanCard, rather than Watch Tower thread cards. Colored type
-icons, status dots, owner avatars and subtask counts retain product geometry.
+icons, owner avatars and subtask counts retain product geometry. A status
+column's header shows that status's 16px icon, as product
+`buildStatusTaskColumns` does.
 The Status cell is a 14px icon and 12px label with no pill, as in the product
 `StatusCell`. Each row's completion circle is a checkbox, as in the product
 table: clicking it toggles the task between Done and To Do in local state.
@@ -555,6 +557,13 @@ highlight, not a checkmark. Search filters the rows. The menu is a mock.
 Picking a List, pressing Escape or clicking outside closes it without changing
 the List; the sidebar navigation still switches Lists in the hero. The menu
 aligns to the trigger's right edge so it stays inside the preview at 320px.
+
+`ProjectOrganizationPreview` also takes `sections`, which groups the Table
+under section header rows like product `section-header.tsx` (Compact, Tint:
+8% on the header, 4% on its rows, "No section" first), and `groupBy`, which
+sets the Board columns to status, assignee ("No assignee" first) or priority
+(Critical to None). The homepage passes neither. Both serve the Tasks and
+lists feature page ([landing-feature-pages.md](landing-feature-pages.md)).
 
 Milestone 1 has nine top-level tasks and two subtasks, enough rows to run
 under the homepage frame's fade. Backlog, Inbox, Milestone 2 and Ideas each have eight top-level tasks with

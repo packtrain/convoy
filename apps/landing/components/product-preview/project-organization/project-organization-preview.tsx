@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bug, Layers3, Sparkles, SquareCheckBig, Circle, CircleCheck, Loader, Eye, ChevronRight, Check, Plus, List, LayoutGrid, ListFilter, Search, ChevronsUp, ChevronUp, ChevronDown } from "lucide-react";
+import { Bug, Layers3, Sparkles, SquareCheckBig, Circle, CircleCheck, Loader, Eye, ChevronRight, Check, Plus, List, LayoutGrid, ListFilter, Search, ChevronsUp, ChevronUp, ChevronDown, Flame, Minus, User, type LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { TaskSidebar } from "../task-sidebar";
 import { RuntimeIcon } from "../runtime-icons";
 import { ListPicker } from "../list-picker";
@@ -10,19 +11,27 @@ import styles from "./project-organization-preview.module.css";
 
 const types = { bug: { Icon: Bug, color: "#ef4444" }, epic: { Icon: Layers3, color: "#8b5cf6" }, feature: { Icon: Sparkles, color: "#22c55e" }, task: { Icon: SquareCheckBig, color: "#64748b" } };
 const statuses = { "To Do": { Icon: Circle, color: "#898989" }, "In Progress": { Icon: Loader, color: "#f59e0b" }, "In Review": { Icon: Eye, color: "#3b82f6" }, Done: { Icon: CircleCheck, color: "#10b981" } };
-function TaskRef({ task }: { task: ProjectTask }) {
+export function TaskRef({ task }: { task: ProjectTask }) {
   const { Icon, color } = types[task.type];
   return <span className={styles.reference}><Icon style={{ color }} aria-label={task.type} />{task.id}</span>;
 }
-function Status({ task }: { task: ProjectTask }) {
-  const { Icon, color } = statuses[task.status];
-  return <span className={styles.status}><Icon style={{ color }} />{task.status}</span>;
+export function StatusIcon({ status }: { status: ProjectTask["status"] }) {
+  const { Icon, color } = statuses[status];
+  return <Icon style={{ color }} />;
 }
-function Priority({ task, compact = false }: { task: ProjectTask; compact?: boolean }) {
-  const Icon = task.priority === "High" ? ChevronsUp : task.priority === "Low" ? ChevronDown : ChevronUp;
-  return <span className={styles.priority} title={`${task.priority} priority`}><Icon style={{ color: task.priority === "High" ? "#dc2626" : task.priority === "Low" ? "#3b82f6" : "#d97706" }} />{!compact && task.priority}</span>;
+export function Status({ task }: { task: ProjectTask }) {
+  return <span className={styles.status}><StatusIcon status={task.status} />{task.status}</span>;
 }
-function Avatar({ name }: { name: string }) {
+// Product PRIORITY_CONFIG, in Board column order.
+const priorities: Record<string, { Icon: LucideIcon; color: string }> = { Critical: { Icon: Flame, color: "#e11d48" }, High: { Icon: ChevronsUp, color: "#dc2626" }, Medium: { Icon: ChevronUp, color: "#d97706" }, Low: { Icon: ChevronDown, color: "#3b82f6" }, None: { Icon: Minus, color: "var(--muted)" } };
+export function PriorityIcon({ priority }: { priority: string }) {
+  const { Icon, color } = priorities[priority];
+  return <Icon style={{ color }} />;
+}
+export function Priority({ task, compact = false }: { task: ProjectTask; compact?: boolean }) {
+  return <span className={styles.priority} title={`${task.priority} priority`}><PriorityIcon priority={task.priority} />{!compact && task.priority}</span>;
+}
+export function Avatar({ name }: { name: string }) {
   return <span className={styles.avatar} title={name} aria-label={name}>{name.trim().slice(0, 1).toUpperCase()}</span>;
 }
 function Progress({ subtasks }: { subtasks: ProjectTask[] }) {
@@ -33,8 +42,20 @@ function Run({ task }: { task: ProjectTask }) {
   return task.runtime ? <span className={styles.run}><RuntimeIcon runtime={task.runtime} /><i aria-label="Active run" /></span> : <span className={styles.muted}>—</span>;
 }
 
+export type BoardGroup = "status" | "assignee" | "priority";
+export type TableSection = { name: string; color: string; ids: string[] };
+type Column = { key: string; title: string; mark: ReactNode; has: (task: ProjectTask) => boolean };
+// Board columns per product groups.tsx: assignee and priority start with their empty value.
+const boardColumns = (group: BoardGroup, tasks: ProjectTask[]): Column[] => group === "priority"
+  ? Object.keys(priorities).map(priority => ({ key: priority, title: priority, mark: <PriorityIcon priority={priority} />, has: task => task.priority === priority }))
+  : group === "assignee"
+  ? [{ key: "none", title: "No assignee", mark: <User className={styles.muted} />, has: () => false }, ...[...new Set(tasks.map(task => task.owner))].map(owner => ({ key: owner, title: owner, mark: <Avatar name={owner} />, has: (task: ProjectTask) => task.owner === owner }))]
+  : (Object.keys(statuses) as ProjectTask["status"][]).map(status => ({ key: status, title: status, mark: <StatusIcon status={status} />, has: task => task.status === status }));
+// Section tints follow product sectionStyle (Tint): 8% on the header, 4% on its rows.
+const tint = (color: string | undefined, percent: number) => color ? { background: `color-mix(in srgb, ${color} ${percent}%, transparent)` } : undefined;
+
 // Product table, KanbanCard and task-detail-sidebar references: landing-hero.md.
-export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMode = "table", initialTaskId, onModeChange }: { listName?: string; initialMode?: "table" | "board"; initialTaskId?: string; onModeChange?: (mode: "table" | "board") => void }) {
+export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMode = "table", initialTaskId, onModeChange, groupBy = "status", sections }: { listName?: string; initialMode?: "table" | "board"; initialTaskId?: string; onModeChange?: (mode: "table" | "board") => void; groupBy?: BoardGroup; sections?: TableSection[] }) {
   const list = projectLists.find(item => item.name === listName) ?? projectLists[2];
   const [tasks, setTasks] = useState(list.tasks);
   const toggleDone = (id: string) => setTasks(items => items.map(task => task.id === id ? { ...task, status: task.status === "Done" ? "To Do" : "Done" } : task));
@@ -60,6 +81,19 @@ export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMo
   const open = (task: ProjectTask, button: HTMLButtonElement) => { userChanged.current = true; trigger.current = button; setSelected(task); };
   const close = () => { userChanged.current = true; setSelected(null); };
   const children = selected ? tasks.filter(task => task.parent === selected.id) : [];
+  const rootOf = (task: ProjectTask) => task.parent ?? task.id;
+  // "No section" always leads, as in the product (task-sections.md).
+  const groups = sections && [{ name: "No section", color: undefined, ids: tableTasks.map(rootOf).filter(id => !sections.some(section => section.ids.includes(id))) }, ...sections];
+  const row = (task: ProjectTask, style?: { background: string }) => <tr key={task.id} data-done={task.status === "Done"} style={style}>
+    <td><div className={styles.nameCell} style={task.parent ? { paddingLeft: 24 } : undefined}>
+      {task.id === "NS-139" ? <button type="button" className={styles.expand} aria-label="Toggle delivery plan subtasks" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ChevronRight style={{ transform: expanded ? "rotate(90deg)" : undefined }} /></button> : <span className={styles.expandSpace} />}
+      <label className={styles.completion}><input type="checkbox" aria-label="Complete task" checked={task.status === "Done"} onChange={() => toggleDone(task.id)} /><Check aria-hidden /></label>
+      <button type="button" className={styles.taskTitle} onClick={event => open(task, event.currentTarget)}>{task.title}</button>
+      {task.id === "NS-139" && <Progress subtasks={tasks.filter(item => item.parent === task.id)} />}
+      <TaskRef task={task} />
+    </div></td>
+    <td><Status task={task} /></td><td><Run task={task} /></td><td><Priority task={task} compact /></td><td><span className={styles.assignee}><Avatar name={task.owner} /><span className={styles.assigneeName}>{task.owner}</span></span></td>
+  </tr>;
 
   return <section className={styles.preview} aria-label="Project organization preview" data-project-view={mode}>
     <div className={styles.surface} inert={selected ? true : undefined}>
@@ -77,19 +111,13 @@ export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMo
       <div className={styles.viewport} tabIndex={0} aria-label={mode === "table" ? "Project task table" : "Project kanban board"}>
         {mode === "table" ? <table className={styles.table}>
           <thead><tr>{["Task", "Status", "Runs", "Priority", "Assignee"].map(name => <th key={name}>{name}</th>)}</tr></thead>
-          <tbody>{tableTasks.map(task => <tr key={task.id} data-done={task.status === "Done"}>
-            <td><div className={styles.nameCell} style={task.parent ? { paddingLeft: 24 } : undefined}>
-              {task.id === "NS-139" ? <button type="button" className={styles.expand} aria-label="Toggle delivery plan subtasks" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ChevronRight style={{ transform: expanded ? "rotate(90deg)" : undefined }} /></button> : <span className={styles.expandSpace} />}
-              <label className={styles.completion}><input type="checkbox" aria-label="Complete task" checked={task.status === "Done"} onChange={() => toggleDone(task.id)} /><Check aria-hidden /></label>
-              <button type="button" className={styles.taskTitle} onClick={event => open(task, event.currentTarget)}>{task.title}</button>
-              {task.id === "NS-139" && <Progress subtasks={tasks.filter(item => item.parent === task.id)} />}
-              <TaskRef task={task} />
-            </div></td>
-            <td><Status task={task} /></td><td><Run task={task} /></td><td><Priority task={task} compact /></td><td><span className={styles.assignee}><Avatar name={task.owner} /><span className={styles.assigneeName}>{task.owner}</span></span></td>
-          </tr>)}</tbody>
-        </table> : <div className={styles.board}>{(Object.keys(statuses) as ProjectTask["status"][]).map(status => <section className={styles.column} key={status}>
-          <header><i style={{ background: statuses[status].color }} /><h3>{status}</h3><span>{visible.filter(task => task.status === status).length}</span><Plus /></header>
-          {visible.filter(task => task.status === status).map(task => <button type="button" className={styles.card} data-done={task.status === "Done"} key={task.id} onClick={event => open(task, event.currentTarget)} aria-label={`Open ${task.id}: ${task.title}`}>
+          <tbody>{groups ? groups.map(group => [
+            <tr key={group.name} className={styles.sectionRow} style={tint(group.color, 8)}><td colSpan={5}><div className={styles.sectionName}><ChevronRight /><span data-muted={!group.color}>{group.name}</span></div></td></tr>,
+            ...tableTasks.filter(task => group.ids.includes(rootOf(task))).map(task => row(task, tint(group.color, 4))),
+          ]) : tableTasks.map(task => row(task))}</tbody>
+        </table> : <div className={styles.board}>{boardColumns(groupBy, tasks).map(column => <section className={styles.column} key={column.key}>
+          <header>{column.mark}<h3>{column.title}</h3><span>{visible.filter(column.has).length}</span><Plus /></header>
+          {visible.filter(column.has).map(task => <button type="button" className={styles.card} data-done={task.status === "Done"} key={task.id} onClick={event => open(task, event.currentTarget)} aria-label={`Open ${task.id}: ${task.title}`}>
             <h4>{task.title}</h4><p>{task.description}</p>
             <div className={styles.cardFooter}><TaskRef task={task} /><span className={styles.cardMeta}>{task.runtime && <Run task={task} />}{task.id === "NS-139" && <Progress subtasks={tasks.filter(item => item.parent === task.id)} />}<Priority task={task} compact /><Avatar name={task.owner} /></span></div>
           </button>)}

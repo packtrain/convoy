@@ -55,10 +55,11 @@
 .board { display:flex; align-items:stretch; min-width:max-content; min-height:100%; }
 .column { width:320px; flex-shrink:0; border-right:1px solid var(--border); padding-bottom:24px; }
 .column > header { display:flex; align-items:center; gap:8px; height:40px; padding:0 12px; margin-bottom:12px; border-bottom:1px solid var(--border); }
-.column > header i { width:8px; height:8px; border-radius:50%; }
 .column h3 { font-size:14px; font-weight:500; }
 .column > header span { border-radius:4px; background:#262626; padding:2px 6px; color:var(--muted); font-size:12px; }
-.column > header > svg { margin-left:auto; color:var(--muted); }
+.column > header > svg:last-child { margin-left:auto; color:var(--muted); }
+/* Column mark is 16px, as in product buildStatusTaskColumns. */
+.column > header > svg:first-child { width:16px; height:16px; }
 .card { display:block; width:calc(100% - 24px); border:1px solid transparent; border-radius:8px; background:#1d1d1d; text-align:left; padding:0; margin:0 12px 12px; }
 .card:hover { border-color:#ffffff30; }
 .card h4 { margin:8px 12px 0; font-size:14px; font-weight:500; line-height:1.375; }
@@ -75,3 +76,10 @@
 .table td:nth-child(5) { padding:0 16px; }
 .assignee { display:flex; align-items:center; gap:8px; min-width:0; }
 .assigneeName { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:var(--muted); }
+
+/* Section header rows: product section-header.tsx, Compact header with Tint color. */
+.sectionRow { background:#22222266; }
+.sectionName { display:flex; align-items:center; gap:4px; font-size:14px; font-weight:600; }
+.sectionName svg { width:20px; height:16px; color:var(--muted); transform:rotate(90deg); }
+.sectionName span { padding:0 6px; }
+.sectionName span[data-muted=true] { color:var(--muted); }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import Link from "next/link";
-import { ProjectOrganizationPreview } from "@/components/product-preview/project-organization";
+import { BulkSelection, EditingSubtask, FindTaskPreview, MoveToBacklogMenu, ProjectOrganizationPreview, TaskFieldsRows } from "@/components/product-preview/project-organization";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-preview-sans" });
 export const metadata: Metadata = { title: "Project organization playground · Convoy", robots: { index: false, follow: false } };
@@ -14,5 +14,11 @@ export default function ProjectOrganizationPlaygroundPage() {
       <div className="h-[560px] border-t border-white/10"><ProjectOrganizationPreview /></div>
     </section>
     <p className="mt-5 text-xs leading-5 text-[#8f94a1]">Switch views, search tasks and open their details. This is the same project view used in the hero. All changes stay in the preview.</p>
+    {/* Crops used on the Tasks and lists feature page. */}
+    <h2 className="mt-12 text-lg font-medium">Feature page crops</h2>
+    <div className="mt-4 h-[620px] overflow-hidden rounded-xl border border-white/10"><FindTaskPreview /></div>
+    <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      {[<MoveToBacklogMenu key="move" />, <TaskFieldsRows key="fields" />, <EditingSubtask key="edit" />, <BulkSelection key="bulk" />].map(crop => <div key={crop.key} className="flex h-[300px] items-center justify-center overflow-hidden rounded-xl border border-white/10 px-4">{crop}</div>)}
+    </div>
   </main>;
 }
