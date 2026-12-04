@@ -67,13 +67,15 @@ export const recurrenceReturnValidator = v.object({
     }),
     v.null()
   ),
+  // The switch is on and the task's delegated agent, which the threads run as, was deleted.
+  agentGone: v.boolean(),
 });
 
 export type RecurrenceReturn = Infer<typeof recurrenceReturnValidator>;
 
 export function toRecurrence(
   row: Doc<"taskRecurrences">,
-  extra: Pick<RecurrenceReturn, "actingUser" | "occurrences" | "lastRun" | "targetList" | "thread">
+  extra: Pick<RecurrenceReturn, "actingUser" | "occurrences" | "lastRun" | "targetList" | "thread" | "agentGone">
 ): RecurrenceReturn {
   return {
     ...extra,

@@ -1,4 +1,4 @@
-import { actingUserGoneMessage, CLI_PROFILE_GONE_MESSAGE } from "@/lib/tasks/recurrence/errors";
+import { actingUserGoneMessage, AGENT_GONE_MESSAGE, CLI_PROFILE_GONE_MESSAGE } from "@/lib/tasks/recurrence/errors";
 
 /**
  * User-facing error messages thrown by the tasks domain. Specs and tests
@@ -14,6 +14,9 @@ export const errors = {
   RECURRENCE_OCCURRENCE: "An Occurrence cannot repeat",
   recurrenceActingUserGone: actingUserGoneMessage,
   RECURRENCE_PROFILE_GONE: CLI_PROFILE_GONE_MESSAGE,
+  RECURRENCE_AGENT_GONE: AGENT_GONE_MESSAGE,
+  RECURRENCE_WORKTREE_GONE: "The path can no longer hold a worktree. Pick another in Repeat",
+  RECURRENCE_WORKTREE_PATH: "That directory cannot hold a worktree. Pick a repository or Work locally",
   RECURRENCE_PROFILE_NOT_OWNED: "Pick one of your own CLI profiles in this project",
   RECURRENCE_PATH_NOT_FOUND: "That path is not on the CLI profile",
   RECURRENCE_PROFILE_REQUIRED: "Pick your CLI profile and path to start a thread for every occurrence",

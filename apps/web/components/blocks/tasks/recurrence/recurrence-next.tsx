@@ -1,6 +1,6 @@
 import { format, isThisYear, isToday, isTomorrow } from "date-fns";
 import { Pause } from "lucide-react";
-import type { LastRunReturn, RecurrenceSkipReason } from "@/convex/lib/contracts/recurrences";
+import type { LastRunReturn, RecurrenceMissing, RecurrenceSkipReason } from "@/convex/lib/contracts/recurrences";
 import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
 import { actingUserGoneMessage } from "@/lib/tasks/recurrence/errors";
 import { isClosedStatus } from "@/lib/tasks/status-policy";
@@ -34,22 +34,26 @@ type SkippedRun = Extract<LastRunReturn, { outcome: "skipped" }>;
 
 type ActingUser = RecurrenceReturn["actingUser"];
 
+// After a takeover the current Acting user is someone else, so the stored skip names nobody.
+const MISSING_TEXT: Record<RecurrenceMissing, (actingUser: ActingUser) => string> = {
+  acting_user: (actingUser) => (actingUser.isMember ? "Skipped, the Acting user had left" : `Skipped, ${actingUserGoneMessage(actingUser.name)}`),
+  cli_profile: () => "Skipped, the CLI profile is gone",
+  agent: () => "Skipped, the agent is gone",
+  worktree: () => "Skipped, the path can no longer hold a worktree",
+};
+
 // Mirrored by `formatLastRun` in apps/cli/src/commands/tasks/formatters.ts.
 const SKIP_TEXT: Record<RecurrenceSkipReason, (lastRun: SkippedRun, actingUser: ActingUser) => string> = {
   late: () => "Skipped, spawner was late",
   previous_open: (lastRun) => `Skipped, ${lastRun.occurrenceRefId ?? "the last occurrence"} is still open`,
-  // After a takeover the current Acting user is someone else, so the stored skip names nobody.
-  unavailable: (lastRun, actingUser) =>
-    lastRun.missing === "cli_profile"
-      ? "Skipped, the CLI profile is gone"
-      : actingUser.isMember
-        ? "Skipped, the Acting user had left"
-        : `Skipped, ${actingUserGoneMessage(actingUser.name)}`,
+  // Skips stored before slice 7 name nothing, and meant the Acting user.
+  unavailable: (lastRun, actingUser) => MISSING_TEXT[lastRun.missing ?? "acting_user"](actingUser),
 };
 
-/** "alice-macbook · ~/code/convoy, as Alice": where the Recurrence starts its threads. */
+/** "alice-macbook · ~/code/convoy · new worktree, as Alice": where the Recurrence starts its threads. */
 export function formatRunsOn(thread: NonNullable<RecurrenceReturn["thread"]>, actingUser: ActingUser): string {
-  return `${thread.profileName ?? "A deleted CLI profile"} · ${thread.path ?? "a removed path"}, as ${actingUser.name}`;
+  const worktree = thread.workspace === "worktree" ? " · new worktree" : "";
+  return `${thread.profileName ?? "A deleted CLI profile"} · ${thread.path ?? "a removed path"}${worktree}, as ${actingUser.name}`;
 }
 
 /** "Created OS-12" or "Skipped, OS-12 is still open", then the slot (docs/specs/recurring-tasks.md#skipped-slots). */

@@ -46,6 +46,10 @@ export type OccurrenceOf = Infer<typeof occurrenceOfValidator>;
 export const RECURRENCE_SKIP_REASONS = ["late", "previous_open", "unavailable"] as const;
 export type RecurrenceSkipReason = (typeof RECURRENCE_SKIP_REASONS)[number];
 
+/** What an `unavailable` skip found gone. Skips stored before slice 7 have none, which means the Acting user. */
+export const RECURRENCE_MISSING = ["acting_user", "cli_profile", "agent", "worktree"] as const;
+export type RecurrenceMissing = (typeof RECURRENCE_MISSING)[number];
+
 const createdRunValidator = v.object({ outcome: v.literal("created"), slotAt: v.number(), occurrenceId: v.id("tasks") });
 const skippedRunValidator = v.object({
   outcome: v.literal("skipped"),
@@ -53,8 +57,8 @@ const skippedRunValidator = v.object({
   reason: v.union(...RECURRENCE_SKIP_REASONS.map((reason) => v.literal(reason))),
   // The open Occurrence, for `previous_open`.
   occurrenceId: v.optional(v.id("tasks")),
-  // What was gone, for `unavailable`; unset on skips stored before slice 7, which mean the Acting user.
-  missing: v.optional(v.union(v.literal("acting_user"), v.literal("cli_profile"))),
+  // What was gone, for `unavailable`.
+  missing: v.optional(v.union(...RECURRENCE_MISSING.map((missing) => v.literal(missing)))),
 });
 
 /** `taskRecurrences.lastRun`: the last slot or Run now. */

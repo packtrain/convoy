@@ -18,7 +18,7 @@ import { pauseRecurrenceCommand, resumeRecurrenceCommand } from "./pause.js";
 import { removeRecurrenceCommand } from "./remove.js";
 import { runRecurrenceCommand } from "./run.js";
 import { occurrencesCommand } from "../occurrences.js";
-import { formatLastRun } from "../formatters.js";
+import { formatLastRun, formatRunsOn } from "../formatters.js";
 
 const rule = { every: 2, unit: "month", weekdays: [1], dayOfMonth: 15, month: 0, time: "10:00" };
 const stored = {
@@ -117,12 +117,22 @@ describe("tasks recurrence commands", () => {
     expect(mutation.mock.lastCall?.[1].thread).toEqual({ prompt: { displayContent: "Old" }, profileId: "profile_1", pathId: "path_1", cliType: "claude-code" });
     await run(setRecurrenceCommand, { startThread: false } as never);
     expect(mutation).toHaveBeenLastCalledWith(api.tasks.recurrences.core.set, { taskId: "task_1", rule, timezone: "Asia/Tokyo", startThread: false });
+    // --workspace patches the composer too; only local and worktree are valid.
+    await run(setRecurrenceCommand, { workspace: "worktree" } as never);
+    expect(mutation.mock.lastCall?.[1].thread).toMatchObject({ profileId: "profile_1", cliModel: "gpt-5", workspace: "worktree" });
+    await expect(run(setRecurrenceCommand, { workspace: "cloud" } as never)).rejects.toThrow('Invalid --workspace "cloud". Use local or worktree.');
+    expect(formatRunsOn({ startThread: true, thread: { ...thread, workspace: "worktree" }, actingUser: stored.actingUser, agentGone: true })).toBe(
+      "laptop · /code · new worktree, as Alice: the agent is gone, set another with `tasks update --delegate-to-agent`"
+    );
 
     query.mockResolvedValue({ ...stored, startThread: true, thread: { ...thread, available: false } });
     await run(setRecurrenceCommand, {});
     expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("the CLI profile is gone, pass --profile-id and --path-id");
     const lastRun = { outcome: "skipped" as const, reason: "unavailable" as const, slotAt: 0, missing: "cli_profile" as const };
     expect(formatLastRun({ lastRun, actingUser: stored.actingUser, skippedSinceSpawn: 0 })).toBe("skipped, the CLI profile is gone, slot 1970-01-01T00:00:00.000Z");
+    expect(formatLastRun({ lastRun: { ...lastRun, missing: "agent" }, actingUser: stored.actingUser, skippedSinceSpawn: 0 })).toBe(
+      "skipped, the agent is gone, slot 1970-01-01T00:00:00.000Z"
+    );
   });
 
   it("pause, resume and remove send their one change", async () => {

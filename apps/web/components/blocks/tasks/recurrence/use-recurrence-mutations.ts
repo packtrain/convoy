@@ -23,7 +23,14 @@ export function useRecurrenceMutations(taskId: Id<"tasks">) {
     }
   };
   return {
-    save: (fields: { rule: RecurrenceRule; timezone: string; targetList?: string | null; startThread?: boolean; thread?: StoredComposer }) =>
+    save: (fields: {
+      rule: RecurrenceRule;
+      timezone: string;
+      targetList?: string | null;
+      startThread?: boolean;
+      thread?: StoredComposer;
+      delegatedToAgentId?: Id<"projectAgents"> | null;
+    }) =>
       run(() => setRecurrence({ taskId, ...fields }), "Could not save the repeat"),
     setPaused: (paused: boolean) => run(() => setRecurrence({ taskId, paused }), paused ? "Could not pause" : "Could not resume"),
     remove: () => run(() => removeRecurrence({ taskId }), "Could not remove the repeat"),

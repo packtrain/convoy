@@ -36,6 +36,7 @@ export const setRecurrenceCommand = addGlobalOptions(
       .option("--prompt <text>", "The thread's first message; may be empty")
       .option("--profile-id <profileId>", "Your CLI profile to start threads on (see `profiles list`); makes you the Acting user")
       .option("--path-id <pathId>", "Working path on that profile")
+      .option("--workspace <workspace>", "local: work in the path as is; worktree: a new worktree per Occurrence, branch named after its ref")
       .option("--cli-type <type>", `Runtime: ${CLI_TYPES.join(", ")}`)
       .option("--cli-model <model>", "Model for the runtime")
       .option("--cli-effort <effort>", "Reasoning effort")

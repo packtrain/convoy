@@ -418,9 +418,11 @@ output adds `Repeat: <rule>` in `recurrence set` flag terms,
 `Create in: <name> (<ref>)` when a List is chosen (with ", archived: occurrences
 go to the default List" once it is archived, or `a deleted List: occurrences go
 to the default List`), `Next: <ISO time>|paused|stopped`, `Last run:`, and
-`Runs on: <profile> · <path>, as <name>` while it starts a thread (with ": the
-CLI profile is gone, pass --profile-id and --path-id" once that profile or path
-is gone); JSON output replaces the task's `recurrence`
+`Runs on: <profile> · <path>, as <name>` while it starts a thread (" · new
+worktree" after the path with that workspace; ": the CLI profile is gone, pass
+--profile-id and --path-id" once that profile or path is gone; ": the agent is
+gone, set another with `tasks update --delegate-to-agent`" once the delegated
+agent is deleted); JSON output replaces the task's `recurrence`
 summary with the full Recurrence, including `nextFireAt`, `actingUser` and the
 kept `occurrences`. Plain tasks make no extra query.
 
@@ -438,8 +440,8 @@ kept `occurrences`. Plain tasks make no extra query.
   with "Use --list or --under-task, not both." Without either, the stored choice
   stays.
 - `--start-thread` and `--no-start-thread` send `startThread`. `--prompt
-  <text>`, `--profile-id`, `--path-id`, `--cli-type`, `--cli-model`,
-  `--cli-effort` and `--cli-mode` send `thread`: the given flags over the
+  <text>`, `--profile-id`, `--path-id`, `--workspace local|worktree`,
+  `--cli-type`, `--cli-model`, `--cli-effort` and `--cli-mode` send `thread`: the given flags over the
   stored composer, with the prompt wrapped as `{ displayContent }`. A new
   `--cli-type` drops the stored model, effort and mode. Without a stored
   profile, any of these flags needs `--profile-id` and `--path-id` ("--profile-id

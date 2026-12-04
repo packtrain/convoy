@@ -466,10 +466,15 @@ repeats, flags you leave out keep their value.
 | `--prompt <text>` | First message of each thread; may be empty |
 | `--profile-id <id>` | One of your CLI profiles (`convoy profiles list`); the repeat then acts as you |
 | `--path-id <id>` | Working path on that profile |
+| `--workspace <local\|worktree>` | `local` works in the path as is; `worktree` gives every copy's thread a new worktree, on a branch named after that copy |
 | `--cli-type <type>` | Runtime for each thread |
 | `--cli-model <model>` | Model for that runtime |
 | `--cli-effort <effort>` | Reasoning effort |
 | `--cli-mode <mode>` | Mode, e.g. `plan` |
+
+Each thread runs as the task's agent. Set it with
+`convoy tasks update <task> --delegate-to-agent <id>`; while that agent is
+deleted, the repeat skips and `run` fails until you pick another.
 
 While the chosen List is archived or deleted, new copies go to the project's
 default List. Unarchiving the List sends them there again, and picking another

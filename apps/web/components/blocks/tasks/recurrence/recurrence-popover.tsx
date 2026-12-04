@@ -2,6 +2,8 @@
 
 import { useState, type ReactNode } from "react";
 import { format } from "date-fns";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
 import { Button } from "@/components/ui/button";
@@ -23,9 +25,11 @@ import {
 import { LastRunValue, NextValue } from "./recurrence-next";
 import { FormRow, RecurrenceRuleForm } from "./recurrence-rule-form";
 import { createInKey, CreateInPicker, type CreateIn } from "./recurrence-create-in";
-import { ActingUserWarning, CliProfileWarning, TargetListWarning } from "./recurrence-warning";
+import { ActingUserWarning, AgentWarning, CliProfileWarning, TargetListWarning } from "./recurrence-warning";
 import { REMOVE_REPEAT_DESCRIPTION } from "./recurrence-menu-items";
 import {
+  applyAgentSeed,
+  canHoldWorktree,
   isOwnTarget,
   RecurrenceThreadComposer,
   threadDraftKey,
@@ -46,6 +50,8 @@ type RecurrencePopoverProps = {
   canRun?: boolean;
   /** For the "Create in" picker, which is left out without it. */
   projectId?: Id<"projects">;
+  /** The task's delegated agent, live: the composer's agent. */
+  delegatedAgentId?: Id<"projectAgents">;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
@@ -135,6 +141,7 @@ function RecurrenceEditor({
   recurrence,
   canRun = true,
   projectId,
+  delegatedAgentId,
   onDone,
 }: Omit<RecurrencePopoverProps, "open" | "onOpenChange" | "children" | "recurrence"> & {
   recurrence: RecurrenceReturn | null;
@@ -150,11 +157,34 @@ function RecurrenceEditor({
   const [saving, setSaving] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const storedStartThread = recurrence?.startThread ?? false;
-  const [startThread, setStartThread] = useState(storedStartThread);
-  const [storedThreadDraft] = useState(() => toThreadDraft(recurrence?.thread ?? null));
-  const [threadDraft, setThreadDraft] = useState<ThreadDraft>(storedThreadDraft);
   // The composer is left out without a project, so nothing about it is checked then.
   const canEditThread = projectId !== undefined;
+  // A new Recurrence on a task with a delegated agent starts with the switch on.
+  const [startThread, setStartThread] = useState(recurrence?.startThread ?? (canEditThread && delegatedAgentId !== undefined));
+  const [storedThreadDraft] = useState(() => toThreadDraft(recurrence?.thread ?? null));
+  const [threadDraft, setThreadDraft] = useState<ThreadDraft>(storedThreadDraft);
+  // Undefined until the user picks, so an untouched agent follows the task's.
+  const [pickedAgent, setPickedAgent] = useState<{ id: Id<"projectAgents"> | undefined } | undefined>(undefined);
+  const agentId = pickedAgent ? pickedAgent.id : delegatedAgentId;
+  const agentChanged = agentId !== delegatedAgentId;
+  const projectAgents = useQuery(api.agents.projectAgents.listByProject, canEditThread && startThread ? { projectId } : "skip");
+  // Bumped when an agent seeds the prompt: the editor reads its content only on mount.
+  const [composerKey, setComposerKey] = useState(0);
+  const applySeed = (from: string | undefined, to: string | undefined) => {
+    const { draft, seeded } = applyAgentSeed(threadDraft, projectAgents ?? [], { from, to });
+    setThreadDraft(draft);
+    if (seeded) setComposerKey((key) => key + 1);
+  };
+  // A new Recurrence starts seeded with the task's agent once the agents load, unless the user edited first.
+  const [seedPending, setSeedPending] = useState(recurrence === null && delegatedAgentId !== undefined);
+  if (seedPending && projectAgents) {
+    setSeedPending(false);
+    if (threadDraftKey(threadDraft) === threadDraftKey(storedThreadDraft)) applySeed(undefined, delegatedAgentId);
+  }
+  const changeAgent = (id: string | undefined) => {
+    applySeed(agentId, id);
+    setPickedAgent({ id: id as Id<"projectAgents"> | undefined });
+  };
   const composerChanged = threadDraftKey(threadDraft) !== threadDraftKey(storedThreadDraft);
   // Mounted while the composer is, with its own subscriptions, and while it holds edits.
   const { profiles, isLoading: profilesLoading } = useCliProfiles(
@@ -171,14 +201,18 @@ function RecurrenceEditor({
   const scheduleUnchanged = recurrence !== null && rulesEqual(recurrence.rule, rule) && recurrence.timezone === timezone;
   const startThreadChanged = startThread !== storedStartThread;
   const profileGone = storedStartThread && recurrence?.thread?.available === false;
+  // Your own path that cannot hold a worktree hides the choice, so it saves as Work locally, even unedited.
+  const draftToStore =
+    isOwnTarget(threadDraft, profiles) && !canHoldWorktree(threadDraft, profiles) ? { ...threadDraft, workspace: undefined } : threadDraft;
+  const threadEdited = threadDraftKey(draftToStore) !== threadDraftKey(storedThreadDraft);
   // A change, a takeover or a gone profile needs the saver's own profile: it makes them the Acting user.
   const needsOwnProfile =
-    canEditThread && startThread && (composerChanged || startThreadChanged || actingUserGone || profileGone || !recurrence?.thread);
+    canEditThread && startThread && (threadEdited || startThreadChanged || actingUserGone || profileGone || !recurrence?.thread);
   // With the switch off the composer is hidden, so its edits are kept only when they can be stored.
-  const threadChanged = composerChanged && (startThread || isOwnTarget(threadDraft, profiles));
+  const threadChanged = threadEdited && (startThread || isOwnTarget(threadDraft, profiles));
   const threadProblem =
     needsOwnProfile && !profilesLoading && !isOwnTarget(threadDraft, profiles) ? "Pick your CLI profile and path" : null;
-  const unchanged = scheduleUnchanged && !createInChanged && !threadChanged && !startThreadChanged;
+  const unchanged = scheduleUnchanged && !createInChanged && !threadChanged && !startThreadChanged && !agentChanged;
   // A stored rule the CLI accepted may not be valid for its new unit yet; slots would throw.
   const invalid = ruleError(rule);
   // The server keeps the first slot unless the rule or timezone changes, so the preview does too.
@@ -199,7 +233,8 @@ function RecurrenceEditor({
         timezone,
         ...(createInChanged ? { targetList: createIn?.ref ?? null } : {}),
         ...(startThreadChanged ? { startThread } : {}),
-        ...(threadChanged ? { thread: toStoredComposer(threadDraft) } : {}),
+        ...(threadChanged ? { thread: toStoredComposer(draftToStore) } : {}),
+        ...(agentChanged ? { delegatedToAgentId: agentId ?? null } : {}),
       })
     );
 
@@ -246,7 +281,16 @@ function RecurrenceEditor({
           </label>
           {startThread ? (
             <>
-              <RecurrenceThreadComposer projectId={projectId} profiles={profiles} value={threadDraft} onChange={setThreadDraft} />
+              <RecurrenceThreadComposer
+                key={composerKey}
+                projectId={projectId}
+                profiles={profiles}
+                value={threadDraft}
+                onChange={setThreadDraft}
+                projectAgents={projectAgents ?? []}
+                projectAgentId={agentId}
+                onProjectAgentChange={changeAgent}
+              />
               {threadProblem ? <p className="text-xs text-destructive">{threadProblem}</p> : null}
             </>
           ) : null}
@@ -254,6 +298,7 @@ function RecurrenceEditor({
       ) : null}
       {actingUserGone ? <ActingUserWarning name={recurrence.actingUser.name} /> : null}
       {profileGone && !actingUserGone ? <CliProfileWarning /> : null}
+      {startThread && recurrence?.agentGone && !agentChanged && !profileGone && !actingUserGone ? <AgentWarning /> : null}
       {confirmingRemove ? (
         <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
           <p className="mr-auto text-xs text-muted-foreground">Remove repeat? {REMOVE_REPEAT_DESCRIPTION}</p>

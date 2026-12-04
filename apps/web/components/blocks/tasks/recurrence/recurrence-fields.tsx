@@ -15,7 +15,7 @@ import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { AppLink, appRoute } from "@/lib/navigation";
 import { formatRunsOn, formatSlot, isRunnable, LastRunValue, NextValue } from "./recurrence-next";
 import { RecurrencePopover } from "./recurrence-popover";
-import { ActingUserWarning, CliProfileWarning, TargetListWarning } from "./recurrence-warning";
+import { ActingUserWarning, AgentWarning, CliProfileWarning, TargetListWarning } from "./recurrence-warning";
 import { CreateInLabel } from "./recurrence-create-in";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
 
@@ -146,7 +146,7 @@ export function RecurrenceFields({
   onOpenTask,
   projectId,
 }: {
-  task: Pick<Task, "_id" | "clientId" | "refId" | "parentId" | "recurrence" | "status" | "createdAt" | "occurrenceOf" | "isArchived">;
+  task: Pick<Task, "_id" | "clientId" | "refId" | "parentId" | "recurrence" | "status" | "createdAt" | "occurrenceOf" | "isArchived" | "delegatedToAgent">;
   projectId?: Id<"projects">;
   readOnlyReason?: string | null;
   /** The loaded tasks, to find the Occurrence before this one. Without them the row is left out. */
@@ -189,6 +189,7 @@ export function RecurrenceFields({
               unit={summary?.rule.unit}
               canRun={isRunnable(task)}
               projectId={projectId}
+              delegatedAgentId={task.delegatedToAgent?.projectAgentId}
               open={open}
               onOpenChange={setOpen}
             >
@@ -236,6 +237,7 @@ export function RecurrenceFields({
           </Field>
           {/* A gone Acting user's warning below covers it. */}
           {!recurrence.thread.available && recurrence.actingUser.isMember ? <CliProfileWarning className="pl-28" /> : null}
+          {recurrence.agentGone && recurrence.thread.available && recurrence.actingUser.isMember ? <AgentWarning className="pl-28" /> : null}
         </>
       ) : null}
       {/* Aligned with the values: label w-24 plus gap-4. */}
