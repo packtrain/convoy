@@ -876,6 +876,12 @@ describe("title derivation from content", () => {
     expect(title).toBe("Fix the login bug");
   });
 
+  // OS-2739: a model mention titles by its label, not its slug.
+  test("titles a model mention by its label", async () => {
+    const title = await createThreadWithContent("ask @[Claude Opus 5.5](model:claude-code/opus-5-5) to review");
+    expect(title).toBe("ask Claude Opus 5.5 to review");
+  });
+
   test("should use first non-empty line from multiline content", async () => {
     const title = await createThreadWithContent(
       "Fix the login bug\nThis is a detailed description\nWith multiple lines"

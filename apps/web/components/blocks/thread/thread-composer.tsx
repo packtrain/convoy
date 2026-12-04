@@ -70,6 +70,7 @@ import {
 } from "@/lib/slash-commands/composer";
 import type { ThreadComposerSerializedContent } from "@/lib/threads/draft-storage";
 import type { FileMentionContext } from "@/lib/threads/hooks/use-file-mention-search";
+import { getModelMentions, type ModelMention } from "@/lib/threads/model-mentions";
 import type { PlanProgress } from "@/lib/threads/plan-progress";
 import { supportsAttachedPullRequest } from "@/lib/threads/cli-version";
 import type { ThreadPullRequest } from "@/lib/threads/pull-request";
@@ -300,6 +301,7 @@ interface ThreadComposerTiptapInputProps {
   organizationId?: Id<"organizations">;
   runtimeSlashCommands?: RuntimeSlashCommand[];
   fileMention?: FileMentionContext | null;
+  modelMentions?: readonly ModelMention[];
   mentionApiRef?: RefObject<PromptInputMentionApi | null>;
   textareaPlaceholder: string;
   textareaDisabled: boolean;
@@ -401,6 +403,7 @@ function ThreadComposerTiptapInputBase({
   onAutoSubmit,
   runtimeSlashCommands,
   fileMention,
+  modelMentions,
   mentionApiRef,
   slashCommands,
   getPromptEditHref,
@@ -425,6 +428,7 @@ function ThreadComposerTiptapInputBase({
       slashCommands={mergedSlashCommands}
       getPromptEditHref={getPromptEditHref}
       fileMention={fileMention}
+      modelMentions={modelMentions}
       mentionApiRef={mentionApiRef}
       onChange={onInputChange}
       onComposerDocumentChange={onComposerDocumentChange}
@@ -1121,6 +1125,8 @@ function ThreadComposerContent({
       isProfileOnline: selectedProfile.isOnline,
     };
   }, [selectedProfile, selectedPath]);
+  const selectedAvailableClis = selectedProfile?.availableClis;
+  const modelMentions = useMemo(() => getModelMentions(selectedAvailableClis), [selectedAvailableClis]);
 
   useHotkey(
     PLAN_MODE_TOGGLE_SHORTCUT,
@@ -1342,6 +1348,7 @@ function ThreadComposerContent({
                   organizationId={organizationId}
                   runtimeSlashCommands={runtimeSlashCommands}
                   fileMention={fileMentionContext}
+                  modelMentions={modelMentions}
                   mentionApiRef={mentionApiRef}
                   textareaPlaceholder={textareaPlaceholder}
                   textareaDisabled={textareaDisabled}

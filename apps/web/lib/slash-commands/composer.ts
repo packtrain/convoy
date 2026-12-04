@@ -1,5 +1,6 @@
 import type { Id } from "@/convex/_generated/dataModel";
 import type { RuntimeSlashCommand } from "@/convex/cli/lib/runtimes/validators";
+import { splitModelMentions } from "@/lib/threads/model-mentions";
 
 export type SlashCommandScope = "organization" | "project" | "personal";
 
@@ -163,6 +164,7 @@ export function createEmptyThreadComposerDocument(): ThreadComposerDocument {
 type ComposerJsonNode =
   | { type: "text"; text: string }
   | { type: "slashCommand"; attrs: { [key: string]: string } }
+  | { type: "modelMention"; attrs: { [key: string]: string } }
   | { type: "paragraph"; content?: ComposerJsonNode[] };
 
 export type ComposerJsonDoc = { type: "doc"; content: ComposerJsonNode[] };
@@ -182,6 +184,10 @@ export function buildComposerJsonFromPromptContent(displayContent: string, refs:
 
   const paragraphs = displayContent.split("\n").map((line) => {
     const content: ComposerJsonNode[] = [];
+    const pushText = (text: string) =>
+      content.push(...splitModelMentions(text).map((part): ComposerJsonNode =>
+        part.type === "model" ? { type: "modelMention", attrs: { ...part.mention } } : { type: "text", text: part.value }
+      ));
     let lastIndex = 0;
 
     for (const match of line.matchAll(SLASH_COMMAND_MARKDOWN_LINK_PATTERN)) {
@@ -191,7 +197,7 @@ export function buildComposerJsonFromPromptContent(displayContent: string, refs:
       }
 
       if (match.index > lastIndex) {
-        content.push({ type: "text", text: line.slice(lastIndex, match.index) });
+        pushText(line.slice(lastIndex, match.index));
       }
       const [ref] = remainingRefs.splice(refIndex, 1);
       content.push({ type: "slashCommand", attrs: { ...ref } });
@@ -199,7 +205,7 @@ export function buildComposerJsonFromPromptContent(displayContent: string, refs:
     }
 
     if (lastIndex < line.length) {
-      content.push({ type: "text", text: line.slice(lastIndex) });
+      pushText(line.slice(lastIndex));
     }
 
     return { type: "paragraph" as const, ...(content.length > 0 ? { content } : {}) };

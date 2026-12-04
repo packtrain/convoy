@@ -11,7 +11,13 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/compone
 import { mockScrollable } from "@/test-utils/scroll";
 import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
 import { routeTarget } from "@/lib/navigation";
+import { getModelMentions } from "@/lib/threads/model-mentions";
 import { PromptInputTiptapTextarea } from "./prompt-input-tiptap-textarea";
+
+const fileSearch = vi.hoisted(() => ({ files: [] as string[] }));
+vi.mock("@/lib/threads/hooks/use-file-mention-search", () => ({
+  useFileMentionSearch: (context: unknown, query: string | null) => ({ files: context && query !== null ? fileSearch.files : [], isLoading: false }),
+}));
 
 const routerPush = vi.fn();
 vi.mock("next/navigation", () => ({
@@ -69,6 +75,7 @@ describe("PromptInputTiptapTextarea", () => {
     cleanup();
     setInput.mockClear();
     providerText = "";
+    fileSearch.files = [];
   });
 
   test.each([
@@ -184,7 +191,7 @@ describe("PromptInputTiptapTextarea", () => {
     render(
       <PromptInputTiptapTextarea
         placeholder="Ask"
-        initialContent={"> quoted\nBody text\n\n(comment c1)"}
+        initialContent={"> quoted\nBody text\n\n(comment c1)\nask @[Claude Opus 5.5](model:claude-code/opus-5-5) now"}
       />
     );
 
@@ -199,8 +206,18 @@ describe("PromptInputTiptapTextarea", () => {
         { type: "paragraph", content: [{ type: "text", text: "Body text" }] },
         { type: "paragraph" },
         { type: "paragraph", content: [{ type: "text", text: "(comment c1)" }] },
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "ask " },
+            { type: "modelMention", attrs: { runtime: "claude-code", model: "opus-5-5", label: "Claude Opus 5.5" } },
+            { type: "text", text: " now" },
+          ],
+        },
       ],
     });
+    // The restored pill hides the slug.
+    expect(textbox.textContent).toContain("ask Claude Opus 5.5 now");
   });
 
   // OS-1601: Shift+Enter inserts a hardBreak *inside* the paragraph, so the
@@ -228,6 +245,37 @@ describe("PromptInputTiptapTextarea", () => {
     // No Convex provider in unit tests, so the search stays inert and the menu
     // renders its empty state — enough to prove the trigger opened.
     expect(await screen.findByText("No files found")).toBeDefined();
+  });
+
+  // OS-2739: models sit after the files, and need no online agent.
+  test("lists models after files and inserts a model pill that serializes to a model link", async () => {
+    fileSearch.files = ["docs/opus-notes.md"];
+    const onChange = vi.fn();
+    const { editor } = await renderComposer({
+      fileMention: { profileId: "p1", pathId: "path1", isProfileOnline: true },
+      modelMentions: getModelMentions(),
+      onChange,
+    });
+
+    editor.commands.insertContent("ask @opus");
+    const rows = await screen.findAllByRole("button");
+    expect(rows.map((row) => row.textContent)).toEqual(["opus-notes.mddocs/", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
+    fireEvent.click(rows[1]);
+
+    await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("ask @[Claude Opus 5.5](model:claude-code/opus-5-5) "));
+    expect(document.querySelector("[data-model-mention] > span")?.textContent).toBe("Claude Opus 5.5");
+  });
+
+  test("lists models when the agent is offline", async () => {
+    const { textbox, editor } = await renderComposer({
+      fileMention: { profileId: "p1", pathId: "path1", isProfileOnline: false },
+      modelMentions: getModelMentions(),
+    });
+
+    editor.commands.insertContent("@haiku");
+    expect(await screen.findByRole("button", { name: /Claude Haiku 5\.5/ })).toBeDefined();
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    expect(editor.getText()).toContain("Claude Haiku 5.5");
   });
 
   // OS-2198: the menu portals outside a hosting drawer, whose scroll lock swallowed its scroll.

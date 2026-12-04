@@ -43,12 +43,17 @@ import {
 } from "@/lib/slash-commands/composer";
 import { useFileMentionSearch, type FileMentionContext } from "@/lib/threads/hooks/use-file-mention-search";
 import { isRecord } from "@/lib/type-guards";
+import { matchModelMentions, serializeModelMention, splitModelMentions, toModelMention, type ModelMention } from "@/lib/threads/model-mentions";
+import { renderCliIcon, CLI_TYPE_MAP } from "@/lib/cli-runtime-ui/registry";
+import { ModelMentionNode } from "./model-mentions";
 import { PromptInputSlashCommand } from "./prompt-input-slash-command-extension";
 import { AttachmentFileMention, AttachmentReferenceProvider, AttachmentReferencePreview } from "./attachment-references";
 import { SlashCommandPreview, useSlashCommandPreview } from "./slash-command-preview";
 
+const NO_FILES: string[] = [];
+
 interface SuggestionState {
-  /** Which trigger is active: `/` commands or `@` file mentions (OS-1144). */
+  /** Which trigger is active: `/` commands, `@` file and model mentions (OS-1144, OS-2739), `#` attachments. */
   kind: "slash" | "file" | "attachment";
   anchor: {
     left: number;
@@ -83,6 +88,8 @@ export interface PromptInputTiptapTextareaProps {
   getPromptEditHref?: (item: SlashCommandCatalogItem) => RouteTarget | null;
   /** Enables @-file-mention autocomplete against this profile/path (OS-1144). */
   fileMention?: FileMentionContext | null;
+  /** Models the `@` menu lists after the files (OS-2739). */
+  modelMentions?: readonly ModelMention[];
   /** Receives the imperative mention API while mounted (OS-1159). */
   mentionApiRef?: RefObject<PromptInputMentionApi | null>;
   onChange?: (value: string) => void;
@@ -142,6 +149,10 @@ function serializeNode(node: JSONContent, refs: ThreadComposerCommandRef[]): str
       const path = isRecord(node.attrs) && typeof node.attrs.path === "string" ? node.attrs.path : "";
       return path ? node.attrs?.kind === "attachment" ? serializeAttachmentReference(path) : `@${path}` : "";
     }
+    case "modelMention": {
+      const mention = toModelMention(node.attrs);
+      return mention ? serializeModelMention(mention) : "";
+    }
     case "paragraph":
       return (node.content ?? []).map((child) => serializeNode(child, refs)).join("");
     case "doc":
@@ -164,11 +175,11 @@ function plainTextToDoc(text: string, files: readonly { id: string; filename?: s
     content: text.split("\n").map((line) => ({
       type: "paragraph",
       ...(line ? {
-        content: splitAttachmentReferences(line, filenames).map(part => {
+        content: splitModelMentions(line).flatMap<JSONContent>(segment => segment.type === "model" ? [{ type: "modelMention", attrs: { ...segment.mention } }] : splitAttachmentReferences(segment.value, filenames).map(part => {
           if (part.type === "text") return { type: "text", text: part.value };
           const file = files.find(file => file.filename === part.filename)!;
           return { type: "fileMention", attrs: { kind: "attachment", attachmentId: file.id, path: part.filename } };
-        }),
+        })),
       } : {}),
     })),
   };
@@ -248,7 +259,7 @@ function getSuggestionPosition(suggestion: SuggestionState | null, menuItemCount
 
 function getSuggestionState(
   editor: NonNullable<ReturnType<typeof useEditor>>,
-  fileMentionEnabled: boolean
+  mentionEnabled: boolean
 ): SuggestionState | null {
   if (!editor.state.selection.empty) {
     return null;
@@ -282,7 +293,7 @@ function getSuggestionState(
     return { kind: "attachment", anchor: getCaretAnchor(editor), query: token.slice(1), range: { from: editor.state.selection.from - token.length, to: editor.state.selection.from } };
   }
 
-  if (fileMentionEnabled) {
+  if (mentionEnabled) {
     // Raw-case match: file paths are case-sensitive-ish; the CLI search
     // lowercases for matching, but the token keeps what the user typed.
     const match = /(?:^|\s)(@[^\s@]*)$/.exec(textBefore);
@@ -319,6 +330,7 @@ export function PromptInputTiptapTextarea({
   slashCommands = [],
   getPromptEditHref,
   fileMention = null,
+  modelMentions = [],
   mentionApiRef,
   onChange,
   onComposerDocumentChange,
@@ -360,18 +372,24 @@ export function PromptInputTiptapTextarea({
   // the (synchronous) suggestion state and are mirrored into a ref for the
   // keyboard handler.
   const fileMentionEnabled = fileMention?.isProfileOnline === true;
-  const fileMentionEnabledRef = useRef(fileMentionEnabled);
+  // Models need no online agent, so they keep `@` open on their own (OS-2739).
+  const mentionEnabled = fileMentionEnabled || modelMentions.length > 0;
+  const mentionEnabledRef = useRef(mentionEnabled);
   const fileQuery = suggestion?.kind === "file" ? suggestion.query : null;
-  const { files: fileResults, isLoading: isFileSearchLoading } = useFileMentionSearch(fileMention, fileQuery);
+  const fileSearch = useFileMentionSearch(fileMention, fileQuery);
+  const fileResults = fileMentionEnabled ? fileSearch.files : NO_FILES;
+  const isFileSearchLoading = fileSearch.isLoading;
   const fileResultsRef = useRef(fileResults);
+  const modelMentionsRef = useRef(modelMentions);
 
   useEffect(() => {
     slashCommandsRef.current = slashCommands;
   }, [slashCommands]);
 
   useEffect(() => {
-    fileMentionEnabledRef.current = fileMentionEnabled;
-  }, [fileMentionEnabled]);
+    mentionEnabledRef.current = mentionEnabled;
+    modelMentionsRef.current = modelMentions;
+  }, [mentionEnabled, modelMentions]);
 
   useEffect(() => {
     fileResultsRef.current = fileResults;
@@ -439,6 +457,15 @@ export function PromptInputTiptapTextarea({
       .run();
   }, []);
 
+  const selectModel = useCallback((mention: ModelMention) => {
+    const currentSuggestion = suggestionRef.current;
+    if (!currentSuggestion) return;
+    editorRef.current?.chain().focus().deleteRange(currentSuggestion.range).insertContent([
+      { type: "modelMention", attrs: { ...mention } },
+      { type: "text", text: " " },
+    ]).run();
+  }, []);
+
   const selectAttachment = useCallback((id: string) => {
     const suggestion = suggestionRef.current;
     const file = attachmentsRef.current.files.find(file => file.id === id);
@@ -472,6 +499,7 @@ export function PromptInputTiptapTextarea({
       Placeholder.configure({ placeholder, emptyNodeClass: "thread-composer-empty-node" }),
       PromptInputSlashCommand,
       AttachmentFileMention,
+      ModelMentionNode,
     ],
     content: typeof initialContent === "object" ? initialContent : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", attachments.files),
     editorProps: {
@@ -500,9 +528,10 @@ export function PromptInputTiptapTextarea({
           currentSuggestion?.kind === "slash"
             ? matchComposerSlashCommands(slashCommandsRef.current, currentSuggestion.query)
             : [];
+        const modelItems = currentSuggestion?.kind === "file" ? matchModelMentions(modelMentionsRef.current, currentSuggestion.query) : [];
         const menuLength = currentSuggestion
           ? currentSuggestion.kind === "file"
-            ? fileResultsRef.current.length
+            ? fileResultsRef.current.length + modelItems.length
             : currentSuggestion.kind === "attachment" ? attachmentItems.length : slashItems.length
           : 0;
         if (currentSuggestion && menuLength > 0) {
@@ -532,10 +561,10 @@ export function PromptInputTiptapTextarea({
                 return true;
               }
               if (currentSuggestion.kind === "file") {
-                const path = fileResultsRef.current[activeIndexRef.current] ?? fileResultsRef.current[0];
-                if (path) {
-                  selectFile(path);
-                }
+                const files = fileResultsRef.current;
+                const index = activeIndexRef.current < menuLength ? activeIndexRef.current : 0;
+                if (index < files.length) selectFile(files[index]);
+                else selectModel(modelItems[index - files.length]);
                 return true;
               }
               const item = slashItems[activeIndexRef.current] ?? slashItems[0];
@@ -595,7 +624,7 @@ export function PromptInputTiptapTextarea({
       onEditorContentChange?.(updatedEditor.getJSON());
     },
     onSelectionUpdate: ({ editor: updatedEditor }) => {
-      const nextSuggestion = getSuggestionState(updatedEditor, fileMentionEnabledRef.current);
+      const nextSuggestion = getSuggestionState(updatedEditor, mentionEnabledRef.current);
       suggestionRef.current = nextSuggestion;
       setSuggestion(nextSuggestion);
       if (!nextSuggestion) {
@@ -699,7 +728,7 @@ export function PromptInputTiptapTextarea({
     }
 
     const syncSuggestion = () => {
-      const nextSuggestion = getSuggestionState(editor, fileMentionEnabledRef.current);
+      const nextSuggestion = getSuggestionState(editor, mentionEnabledRef.current);
       suggestionRef.current = nextSuggestion;
       setSuggestion(nextSuggestion);
     };
@@ -759,7 +788,8 @@ export function PromptInputTiptapTextarea({
     [slashCommands, suggestion]
   );
   const attachmentItems = suggestion?.kind === "attachment" ? attachments.files.filter(file => (file.filename ?? "attachment").toLowerCase().includes(suggestion.query.toLowerCase())) : [];
-  const menuItemCount = suggestion?.kind === "file" ? fileResults.length : suggestion?.kind === "attachment" ? attachmentItems.length : slashItems.length;
+  const modelItems = suggestion?.kind === "file" ? matchModelMentions(modelMentions, suggestion.query) : [];
+  const menuItemCount = suggestion?.kind === "file" ? fileResults.length + modelItems.length : suggestion?.kind === "attachment" ? attachmentItems.length : slashItems.length;
 
   // Attached to the active row so keyboard navigation keeps it visible
   // inside the scrollable menu.
@@ -774,7 +804,8 @@ export function PromptInputTiptapTextarea({
 
   // An empty catalog shows nothing rather than an empty menu: a composer with no
   // Prompts, Skills, or agent commands has nothing to suggest behind `/`.
-  const isMenuOpen = suggestion !== null && (suggestion.kind === "attachment" ? attachmentItems.length > 0 : suggestion.kind === "file" || slashCommands.length > 0);
+  // With the agent offline, `@` is a models-only menu that closes when none match.
+  const isMenuOpen = suggestion !== null && (suggestion.kind === "attachment" ? attachmentItems.length > 0 : suggestion.kind === "file" ? fileMentionEnabled || modelItems.length > 0 : slashCommands.length > 0);
   const slashPreview = useSlashCommandPreview(isMenuOpen && suggestion?.kind === "slash" ? slashItems : null);
   const suggestionMenu =
     suggestion && suggestionPosition && isMenuOpen ? (
@@ -802,7 +833,7 @@ export function PromptInputTiptapTextarea({
             </AttachmentReferencePreview>
           ); })}</div>
         ) : suggestion.kind === "file" ? (
-          fileResults.length > 0 ? (
+          menuItemCount > 0 ? (
             <div className="flex flex-col gap-px">
               {fileResults.map((path, index) => {
                 const lastSlash = path.lastIndexOf("/");
@@ -826,6 +857,28 @@ export function PromptInputTiptapTextarea({
                     <span className="min-w-0 flex-1 truncate">
                       <span className="font-medium text-foreground">{base}</span>
                       {dir ? <span className="ml-2 text-muted-foreground">{dir}</span> : null}
+                    </span>
+                  </button>
+                );
+              })}
+              {modelItems.map((mention, modelIndex) => {
+                const index = fileResults.length + modelIndex;
+                return (
+                  <button
+                    key={`${mention.runtime}/${mention.model}`}
+                    ref={index === activeIndex ? activeItemRef : undefined}
+                    type="button"
+                    className={cn(
+                      "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
+                      index === activeIndex ? "bg-muted/80" : "hover:bg-muted/60"
+                    )}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => selectModel(mention)}
+                  >
+                    {renderCliIcon(mention.runtime, "size-4 shrink-0")}
+                    <span className="min-w-0 flex-1 truncate">
+                      <span className="font-medium text-foreground">{mention.label}</span>
+                      <span className="ml-2 text-muted-foreground">{CLI_TYPE_MAP[mention.runtime]}</span>
                     </span>
                   </button>
                 );

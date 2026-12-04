@@ -1,5 +1,8 @@
 export const THREAD_TITLE_MAX_LENGTH = 120;
 
+/** `@[label](model:runtime/model)`, a composer model mention (docs/specs/cli-composer-file-mentions.md#model-mentions-os-2739). */
+export const MODEL_MENTION_PATTERN = /@\[([^[\]\n]+)\]\(model:([a-z-]+)\/([^\s()]+)\)/g;
+
 /**
  * Query param on the project threads index that opens the new-thread composer
  * on mobile (where the bare index shows the thread list instead). Ignored on

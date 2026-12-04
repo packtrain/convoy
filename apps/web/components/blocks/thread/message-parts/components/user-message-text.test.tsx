@@ -24,6 +24,20 @@ describe("UserMessageText", () => {
     expect(skill.getAttribute("data-slash-command-canonical-key")).toBe("skill:pdf-tools");
   });
 
+  // OS-2739: the agent gets the slug; the thread shows a colored pill without it.
+  test("renders model mentions as provider-colored pills that hide the slug", () => {
+    const { container } = render(
+      <UserMessageText text="Ask @[Claude Opus 5.5](model:claude-code/opus-5-5) or @[Gemini 3.8 Flash](model:antigravity/gemini-3.8-flash) via [/plan](convoy://command/org:plan), not @[X](model:cursor/x)." />
+    );
+
+    container.querySelectorAll("svg").forEach((icon) => icon.remove());
+    expect(container.textContent).toBe("Ask Claude Opus 5.5 or Gemini 3.8 Flash via /plan, not @[X](model:cursor/x).");
+    const [opus, gemini] = container.querySelectorAll("[data-model-mention]");
+    expect(opus.getAttribute("data-model-provider")).toBe("anthropic");
+    expect(gemini.getAttribute("data-model-provider")).toBe("google");
+    expect(screen.getByText("/plan").classList.contains("text-info")).toBe(true);
+  });
+
   test("leaves non-command slash text and urls unwrapped", () => {
     const { container } = render(<UserMessageText text="Open /client-summary, /shrug, https://example.com/path and src/app/page.tsx" />);
 
@@ -93,6 +107,14 @@ test("replays a click after URL resolution and handles unavailable images", asyn
   query.mockReturnValue([{ storageId: "image-1", url: "https://example.com/before.png" }]);
   rerender(<UserMessageText {...props} />);
   expect(screen.getByRole("dialog").textContent).toContain("before.png");
+});
+
+test("renders model mentions next to attachment references", () => {
+  const { container } = render(
+    <UserMessageText messageId="message-1" attachments={[attachment]} text={'@[GPT-6.2 Sol](model:codex/gpt-6.2-sol) on #"before shot.png"'} />
+  );
+  expect(container.querySelector("[data-model-mention] > span")?.textContent).toBe("GPT-6.2 Sol");
+  expect(screen.getByRole("button", { name: "Preview before shot.png" })).toBeDefined();
 });
 
 test("leaves duplicate names plain and highlights documents without image actions", () => {
