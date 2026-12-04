@@ -332,6 +332,11 @@ pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WE
 pnpm --filter @useconvoy/cli run dev -- tasks occurrences WEB-12 --project WEB   # newest first
 pnpm --filter @useconvoy/cli run dev -- tasks occurrences WEB-12 --project WEB --limit 1 --json
 pnpm --filter @useconvoy/cli run dev -- tasks occurrences WEB-13 --project WEB   # fails: This task does not repeat
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --list BACKLOG   # Create in: Backlog (BACKLOG)
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # the new Occurrence is the top task of Backlog
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --list NOPE   # fails: List not found
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --list BACKLOG --under-task   # fails: not both
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --under-task   # no Create in line
 # Remove the Acting user from the project, then as another member:
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # fails: <name> is no longer in this project
 ```

@@ -18,6 +18,7 @@ import {
   formatExternalLinkLine,
   formatLastRun,
   formatNextSlot,
+  formatTargetList,
   formatRecurrence,
 } from "./formatters.js";
 import { api } from "../../convex/_generated/api.js";
@@ -63,6 +64,8 @@ export const getTaskCommand = addGlobalOptions(
       console.log(`  Due date: ${value.dueDate ? new Date(value.dueDate).toISOString() : "None"}`);
       if (value.recurrence) {
         console.log(`  Repeat: ${formatRecurrence(value.recurrence)}`);
+        const targetList = formatTargetList(value.recurrence);
+        if (targetList) console.log(`  Create in: ${targetList}`);
         console.log(`  Next: ${formatNextSlot(value.recurrence)}`);
         console.log(`  Last run: ${formatLastRun(value.recurrence)}`);
       }

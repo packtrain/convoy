@@ -43,8 +43,10 @@ export interface KanbanCardItem {
   task: Task;
   subtaskProgress?: SubtaskProgress;
   presentation?: KanbanCardPresentation;
-  /** On a subtask Occurrence: the Recurring task it sits under, for its chip. */
+  /** On an Occurrence: its Recurring task when the board loaded it, for its chip. */
   recurringTask?: Task;
+  /** The board shows the Occurrence chip; other hosts (mobile list, Subtasks) leave it out. */
+  occurrenceChip?: boolean;
 }
 
 export interface KanbanCardProps {
@@ -52,6 +54,7 @@ export interface KanbanCardProps {
   subtaskProgress?: SubtaskProgress;
   presentation?: KanbanCardPresentation;
   recurringTask?: Task;
+  occurrenceChip?: boolean;
   projectId?: Id<"projects">;
   allowedStatuses?: TaskStatus[];
   hiddenTaskTableColumns?: readonly TaskTableColumnId[];
@@ -131,6 +134,7 @@ export const KanbanCard = memo(function KanbanCard({
   subtaskProgress,
   presentation,
   recurringTask,
+  occurrenceChip,
   projectId,
   allowedStatuses,
   hiddenTaskTableColumns = [],
@@ -259,11 +263,11 @@ export const KanbanCard = memo(function KanbanCard({
             />
           </div>
           {visibleLabel ? <TaskLabelChip label={visibleLabel} /> : null}
-          {recurringTask ? (
+          {occurrenceChip && task.occurrenceOf ? (
             <RecurrenceChip
               task={task}
               recurringTask={recurringTask}
-              onOpenRecurringTask={onClick && (() => onClick(recurringTask))}
+              onOpenRecurringTask={onClick && recurringTask && (() => onClick(recurringTask))}
             />
           ) : null}
         </div>

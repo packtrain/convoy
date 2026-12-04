@@ -83,7 +83,7 @@ type BoardColumnBuilderArgs = {
   occurrenceCards?: boolean;
 };
 
-type CardDetails = Pick<KanbanCardItem, "subtaskProgress" | "recurringTask">;
+type CardDetails = Pick<KanbanCardItem, "subtaskProgress" | "recurringTask" | "occurrenceChip">;
 
 type PreparedBoardTasks = {
   cardDetails: Map<string, CardDetails>;
@@ -233,11 +233,12 @@ function prepareBoardTasks({
   const visibleRootTasks = tasks.filter((task) => {
     if (!filterTaskByFilters(task, statusFilter, assigneeFilter, currentUserId)) return false;
     if (!occurrenceCards) return !task.parentId;
-    if (!task.parentId) return !task.recurrence;
-    const recurringTask =
-      task.occurrenceOf?.taskId === task.parentId ? recurringTasks.get(String(task.parentId)) : undefined;
-    if (!recurringTask) return false;
-    cardDetails.set(String(task._id), { ...cardDetails.get(String(task._id)), recurringTask });
+    // Its subtask Occurrences have cards; with "Create in" a List, they live elsewhere and it keeps its own.
+    if (task.recurrence) return Boolean(task.recurrence.createsInList);
+    const recurringTask = task.occurrenceOf && recurringTasks.get(String(task.occurrenceOf.taskId));
+    // A subtask gets a card only as an Occurrence under its Recurring task; a root one in a List always has one.
+    if (task.parentId && (task.occurrenceOf?.taskId !== task.parentId || !recurringTask)) return false;
+    if (task.occurrenceOf) cardDetails.set(String(task._id), { ...cardDetails.get(String(task._id)), recurringTask, occurrenceChip: true });
     return true;
   });
   return { cardDetails, visibleRootTasks };

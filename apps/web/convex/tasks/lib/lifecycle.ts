@@ -309,6 +309,8 @@ export async function copyTaskTree(
     rank: string;
     /** Every copied task gets this status instead of its own. */
     status?: Status;
+    /** Every copied task goes to this List; the root lands in no section. */
+    listKey?: string;
     /** Overrides for the root copy only. */
     root?: Partial<Pick<Doc<"tasks">, "dueDate" | "occurrenceOf" | "createdAttribution">>;
   }
@@ -338,12 +340,12 @@ export async function copyTaskTree(
       priority: task.priority,
       dueDate: task.dueDate,
       status: task.status,
-      listKey: task.listKey,
+      listKey: args.listKey ?? task.listKey,
       ...getTaskAssigneeSplit(task),
       tags: [...task.tags],
       labelId: task.labelId,
       checklistId: task.checklistId,
-      sectionId: parentId ? undefined : task.sectionId,
+      sectionId: parentId || args.listKey ? undefined : task.sectionId,
       rank,
       createdBy,
       ...(args.status ? { status: args.status } : {}),

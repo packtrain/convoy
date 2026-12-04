@@ -420,7 +420,7 @@ export const setArchived = mutation({
       for (const row of await listRecurrencesByProject(ctx, args.id)) {
         if (row.paused) continue;
         await patchRecurrence(ctx, row._id, { paused: true, nextFireAt: undefined });
-        await patchTask(ctx, row.taskId, { recurrence: toTaskRecurrenceSummary({ ...row, paused: true }) }, { bumpUpdatedAt: false });
+        await patchTask(ctx, row.taskId, { recurrence: toTaskRecurrenceSummary({ ...row, paused: true, createsInList: row.targetListKey !== undefined }) }, { bumpUpdatedAt: false });
       }
     }
     return null;

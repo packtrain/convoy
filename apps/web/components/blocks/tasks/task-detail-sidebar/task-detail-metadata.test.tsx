@@ -142,6 +142,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 // Its own module with its own tests; here only its place among the rows matters.
 vi.mock("@/components/blocks/tasks/recurrence", () => ({
   RecurrenceFields: () => <span>Repeat</span>,
+  RecurringTaskRow: () => <span>Recurring task row</span>,
 }));
 
 vi.mock("@/components/ui/popover", () => ({
@@ -391,6 +392,11 @@ describe("TaskDetailMetadata", () => {
       />
     );
     expect(screen.getByText("Parent")).toBeTruthy();
+
+    // In a List, it has no parent and shows its own Recurring task row (OS-2636).
+    rerender(<TaskDetailMetadata task={createTask({ parentId: null, occurrenceOf })} onUpdate={vi.fn()} onOpenSubtask={vi.fn()} />);
+    expect(screen.getByText("Recurring task row")).toBeTruthy();
+    expect(screen.queryByText("Parent")).toBeNull();
   });
 
   test("omits the parent row when parent navigation is unavailable", () => {

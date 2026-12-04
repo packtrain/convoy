@@ -53,6 +53,15 @@ export function formatLastRun(recurrence: Pick<Recurrence, "lastRun" | "actingUs
   return `${text}, slot ${slot}${skippedSinceSpawn > 0 ? ` (${skippedSinceSpawn} skipped since the last occurrence)` : ""}`;
 }
 
+/** "Sprint (SPRINT)", with a note once the List is gone; null under the task. Older servers return no field. */
+export function formatTargetList(recurrence: Pick<Recurrence, "targetList">): string | null {
+  const list = recurrence.targetList;
+  if (!list) return null;
+  if (!list.gone) return `${list.name} (${list.ref})`;
+  const fallback = "occurrences go to the default List";
+  return list.name ? `${list.name} (${list.ref}), archived: ${fallback}` : `a deleted List: ${fallback}`;
+}
+
 const RECURRENCE_UNIT_FLAGS: Record<RecurrenceRule["unit"], string> = { hour: "h", day: "d", week: "w", month: "mo", year: "y" };
 
 /** A rule in `recurrence set` flag terms, e.g. "every 1w on mon,thu at 09:00 Europe/Berlin, paused". */

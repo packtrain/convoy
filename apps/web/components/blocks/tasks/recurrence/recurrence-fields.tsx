@@ -4,15 +4,19 @@ import { useState } from "react";
 import { useQuery } from "convex/react";
 import { Repeat } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { describeRule } from "@/lib/tasks/recurrence/rule";
 import type { Task } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
 import { StatusIcon } from "@/components/blocks/tasks/task-table/badges";
+import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
+import { AppLink, appRoute } from "@/lib/navigation";
 import { formatSlot, isRunnable, LastRunValue, NextValue } from "./recurrence-next";
 import { RecurrencePopover } from "./recurrence-popover";
-import { ActingUserWarning } from "./recurrence-warning";
+import { ActingUserWarning, TargetListWarning } from "./recurrence-warning";
+import { CreateInLabel } from "./recurrence-create-in";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
 
 type OccurrenceTask = Pick<Task, "_id" | "clientId" | "refId" | "status" | "createdAt" | "occurrenceOf">;
@@ -55,21 +59,75 @@ function LastOccurrenceRow({
   onOpenTask?: (clientId: string) => void;
 }) {
   const previous = findPreviousOccurrence(task, listTasks);
-  const value = previous ? (
+  // It may be in a List the view has not loaded, so "None" could be wrong.
+  if (!previous) return null;
+  const value = (
     <>
       <StatusIcon status={previous.status} className="size-3.5 shrink-0" />
       <span className="shrink-0 text-muted-foreground">{previous.refId}</span>
       <span className="truncate">{formatSlot(previous.occurrenceOf?.slotAt ?? previous.createdAt)}</span>
     </>
-  ) : null;
+  );
   return (
     <Field label="Last occurrence">
-      {!previous ? (
-        <span className="text-sm text-muted-foreground">None</span>
-      ) : onOpenTask ? (
+      {onOpenTask ? (
         <button type="button" className={linkRowClass} onClick={() => onOpenTask(previous.clientId)}>
           {value}
         </button>
+      ) : (
+        <span className="flex min-w-0 items-center gap-1.5 text-sm">{value}</span>
+      )}
+    </Field>
+  );
+}
+
+/**
+ * "Recurring task" on an Occurrence in a List, where a subtask shows Parent. A loaded Recurring task opens
+ * in place; otherwise one read gives its name and a link (docs/specs/recurring-tasks.md#ui).
+ */
+export function RecurringTaskRow({
+  task,
+  listTasks,
+  onOpenTask,
+  organizationSlug,
+}: {
+  task: Pick<Task, "occurrenceOf">;
+  listTasks?: readonly Pick<Task, "_id" | "clientId" | "refId" | "name" | "taskType">[];
+  onOpenTask?: (clientId: string) => void;
+  organizationSlug?: string;
+}) {
+  const recurringTaskId = task.occurrenceOf?.taskId;
+  const loaded = listTasks?.find((candidate) => candidate._id === recurringTaskId);
+  const summaries = useQuery(api.tasks.core.getSummariesByIds, recurringTaskId && !loaded ? { taskIds: [recurringTaskId] } : "skip");
+  const target = loaded ?? summaries?.[0];
+  if (!recurringTaskId || (!target && summaries)) return null;
+
+  const value = target ? (
+    <>
+      <TaskRefWithType
+        refId={target.refId}
+        taskType={target.taskType}
+        refInteractive={false}
+        className="shrink-0 gap-1.5"
+        refClassName="text-muted-foreground"
+        typeClassName="shrink-0"
+      />
+      <span className="max-w-[200px] truncate">{target.name}</span>
+    </>
+  ) : (
+    <Skeleton className="h-5 w-40" />
+  );
+  const className = "flex min-w-0 cursor-pointer items-center gap-1.5 text-sm text-foreground transition-opacity hover:opacity-80";
+  return (
+    <Field label="Recurring task">
+      {loaded && onOpenTask ? (
+        <button type="button" className={className} onClick={() => onOpenTask(loaded.clientId)}>
+          {value}
+        </button>
+      ) : target && organizationSlug ? (
+        <AppLink href={appRoute.task(organizationSlug, target.refId)} className={className}>
+          {value}
+        </AppLink>
       ) : (
         <span className="flex min-w-0 items-center gap-1.5 text-sm">{value}</span>
       )}
@@ -86,8 +144,10 @@ export function RecurrenceFields({
   readOnlyReason = null,
   listTasks,
   onOpenTask,
+  projectId,
 }: {
   task: Pick<Task, "_id" | "clientId" | "refId" | "parentId" | "recurrence" | "status" | "createdAt" | "occurrenceOf" | "isArchived">;
+  projectId?: Id<"projects">;
   readOnlyReason?: string | null;
   /** The loaded tasks, to find the Occurrence before this one. Without them the row is left out. */
   listTasks?: readonly OccurrenceTask[];
@@ -128,6 +188,7 @@ export function RecurrenceFields({
               recurrence={summary ? recurrence : null}
               unit={summary?.rule.unit}
               canRun={isRunnable(task)}
+              projectId={projectId}
               open={open}
               onOpenChange={setOpen}
             >
@@ -142,6 +203,16 @@ export function RecurrenceFields({
           )}
         </Field>
       </div>
+      {recurrence?.targetList ? (
+        <>
+          <Field label="Create in">
+            <span className="flex min-w-0 items-center gap-1.5 text-sm">
+              <CreateInLabel value={recurrence.targetList} />
+            </span>
+          </Field>
+          {recurrence.targetList.gone ? <TargetListWarning name={recurrence.targetList.name} className="pl-28" /> : null}
+        </>
+      ) : null}
       {/* Skeleton values while `get` loads; null means the row is gone. */}
       {summary && recurrence !== null ? (
         <>

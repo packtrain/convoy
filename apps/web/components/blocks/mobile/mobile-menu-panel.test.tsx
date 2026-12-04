@@ -19,7 +19,9 @@ vi.mock("@/components/blocks/sidebar/nav-user", () => ({
   NavUser: () => <div>User nav</div>,
 }));
 
-vi.mock("@/lib/navigation", () => ({
+// The real constants stay: List dialogs read them when their modules load.
+vi.mock("@/lib/navigation", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   AppLink: ({
     children,
     href,

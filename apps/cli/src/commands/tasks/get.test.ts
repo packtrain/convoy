@@ -164,6 +164,7 @@ describe("tasks get command", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce({ _id: "rec_1", taskId: "task_1", rule, timezone: "Europe/Berlin", paused: false, firstSlotAt: 1, nextFireAt: Date.parse("2026-12-07T08:00:00Z"), updatedAt: 1,
         actingUser: { name: "Alice", isMember: false }, skippedSinceSpawn: 2,
+        targetList: { ref: "SPRINT", name: "Sprint", gone: true },
         lastRun: { outcome: "skipped", reason: "unavailable", slotAt: Date.parse("2026-12-03T08:00:00Z") } });
     getTaskCommand.setOptionValue("json", false);
     getTaskCommand.setOptionValue("output", "text");
@@ -173,6 +174,7 @@ describe("tasks get command", () => {
     const output = vi.mocked(console.log).mock.calls.flatMap((call) => call).join("\n");
     expect(query.mock.calls[4]?.[1]).toEqual({ taskId: "task_1" });
     expect(output).toContain("  Repeat: every 1w on mon,thu at 09:00 Europe/Berlin");
+    expect(output).toContain("  Create in: Sprint (SPRINT), archived: occurrences go to the default List");
     expect(output).toContain("  Next: 2026-12-07T08:00:00.000Z");
     expect(output).toContain("  Last run: skipped, Alice is no longer in this project, slot 2026-12-03T08:00:00.000Z (2 skipped since the last occurrence)");
   });

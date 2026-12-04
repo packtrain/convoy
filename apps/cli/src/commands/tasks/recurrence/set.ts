@@ -11,6 +11,8 @@ import { printRecurrence } from "./formatters.js";
 interface SetRecurrenceOptions extends OutputOptions, RecurrenceRuleFlags {
   org?: string;
   tz?: string;
+  list?: string;
+  underTask?: boolean;
 }
 
 export const setRecurrenceCommand = addGlobalOptions(
@@ -25,9 +27,13 @@ export const setRecurrenceCommand = addGlobalOptions(
       .option("--day <1-31>", "Day of month for monthly and yearly rules; default 1")
       .option("--month <1-12>", "Month for a yearly rule; default 1")
       .option("--tz <iana>", "IANA timezone; defaults to this machine's for a new Recurrence")
+      .option("--list <list>", "Create Occurrences at the top of this List (ID, ref, or backlog)")
+      .option("--under-task", "Create Occurrences as subtasks of the task, the default")
   )
 ).action(async (taskId: string, options: SetRecurrenceOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
+    if (options.list !== undefined && options.underTask) throw new Error("Use --list or --under-task, not both.");
+    const targetList = options.list ?? (options.underTask ? null : undefined);
     const id = await resolveTaskIdForCommand({ client, config, cmd, taskIdOrRef: taskId, org: options.org });
     const existing = await client.query(api.tasks.recurrences.core.get, { taskId: id });
     if (!existing && options.every === undefined) {
@@ -37,6 +43,7 @@ export const setRecurrenceCommand = addGlobalOptions(
       taskId: id,
       rule: parseRecurrenceRule(options, existing?.rule ?? null),
       timezone: options.tz ?? existing?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ...(targetList !== undefined ? { targetList } : {}),
     });
     await printRecurrence(client, id, options, chalk.green("✓") + (existing ? " Recurrence updated" : " Task is now recurring"));
   });

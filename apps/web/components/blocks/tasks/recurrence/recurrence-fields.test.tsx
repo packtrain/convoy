@@ -26,6 +26,15 @@ vi.mock("convex/react", () => ({
   useConvex: () => ({ query: oneShotQueryMock }),
 }));
 vi.mock("sonner", () => ({ toast: toastMock }));
+// The real picker reads Lists from Convex; here only the rows the popup adds and picks matter.
+vi.mock("@/components/blocks/project/task-lists/task-list-management", () => ({
+  TaskListPicker: ({ leadingRow, onSelectList }: { leadingRow: { label: string; onClick: () => void }; onSelectList: (list: { ref: string; name: string }) => void }) => (
+    <div>
+      <button type="button" onClick={leadingRow.onClick}>{leadingRow.label}</button>
+      <button type="button" onClick={() => onSelectList({ ref: "SPRINT", name: "Sprint" })}>Sprint</button>
+    </div>
+  ),
+}));
 vi.mock("@/lib/navigation", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/navigation")>();
   return {
@@ -33,14 +42,15 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
     AppLink: ({ href, children, className }: { href: Parameters<typeof actual.href>[0]; children: React.ReactNode; className?: string }) => (
       <a href={actual.href(href)} className={className}>{children}</a>
     ),
+    useRouteParams: () => ({ organizationSlug: "acme" }),
   };
 });
 
-import { RecurrenceChip, RecurrenceFields, RecurrenceMenuItems, RecurrenceOccurrences } from "./index";
+import { RecurrenceChip, RecurrenceFields, RecurrenceMenuItems, RecurrenceOccurrences, RecurringTaskRow } from "./index";
 
 const taskId = "task_1" as Id<"tasks">;
 const rule: RecurrenceRule = { every: 1, unit: "week", weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" };
-const plainTask = { _id: taskId, clientId: "client_1", refId: "OS-1", parentId: null, status: "To Do" as const, createdAt: 1, isArchived: false };
+const plainTask = { _id: taskId, clientId: "client_1", refId: "OS-1", refNumber: 1, parentId: null, status: "To Do" as const, createdAt: 1, isArchived: false };
 const recurringTask = { ...plainTask, recurrence: { rule, timezone: "Asia/Tokyo", paused: false } };
 const stored = {
   _id: "rec_1", taskId, rule, timezone: "Asia/Tokyo", paused: false, firstSlotAt: 1, nextFireAt: Date.parse("2030-01-07T00:00:00Z"), updatedAt: 1,
@@ -126,6 +136,17 @@ describe("RecurrenceFields", () => {
     expect(runNowMock).toHaveBeenCalledWith({ taskId });
     expect(toastMock.success).toHaveBeenCalledWith("Created OS-2");
 
+    // A gone "Create in" List is named from what the mutation already read.
+    for (const [fallback, text] of [
+      [{ name: "Sprint" }, "Created OS-2 in the default List: Sprint is archived"],
+      [{ name: null }, "Created OS-2 in the default List: its List was deleted"],
+    ] as const) {
+      runNowMock.mockResolvedValue({ ok: true, occurrenceId: "task_2", refId: "OS-2", fallback });
+      await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+      await click(screen.getByRole("button", { name: "Run now" }));
+      expect(toastMock.success).toHaveBeenLastCalledWith(text);
+    }
+
     runNowMock.mockResolvedValue({ ok: false, message: "Alice is no longer in this project" });
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
     await click(screen.getByRole("button", { name: "Run now" }));
@@ -160,13 +181,55 @@ describe("RecurrenceFields", () => {
     expect(onOpenTask).toHaveBeenCalledWith("client_11");
     expect(useQueryMock).toHaveBeenLastCalledWith(expect.anything(), "skip");
 
+    // The one before may be in a List the view has not loaded, so none found is no row, not "None".
     rerender(<RecurrenceFields task={first} listTasks={[first, second, duplicate, other]} onOpenTask={onOpenTask} />);
-    expect(screen.getByText("Last occurrence")).toBeTruthy();
-    expect(screen.getByText("None")).toBeTruthy();
+    expect(screen.queryByText("Last occurrence")).toBeNull();
 
-    // A host that loads no List cannot tell, so the row is left out.
+    // A host that loads no List cannot tell either.
     rerender(<RecurrenceFields task={second} />);
     expect(screen.queryByText("Last occurrence")).toBeNull();
+  });
+
+  // The popup's other tests open no dropdown inside it; this one picks in the Create in picker.
+  test("Create in: the sidebar names the List and warns once it is gone; the popup saves a List or Under this task", async () => {
+    const projectId = "project_1" as Id<"projects">;
+    const openCreateIn = () => act(async () => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: /^Create in/ }), { button: 0, ctrlKey: false });
+    });
+    useQueryMock.mockReturnValue({ ...stored, targetList: null });
+    const { rerender } = render(<RecurrenceFields task={recurringTask} projectId={projectId} />);
+    expect(screen.queryByText("Create in")).toBeNull();
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    expect(screen.getByRole("button", { name: /^Create in/ }).textContent).toBe("Under this task");
+    await openCreateIn();
+    await click(screen.getByRole("button", { name: "Sprint" }));
+    expect(screen.getByRole("button", { name: "Pause" }).hasAttribute("disabled")).toBe(true);
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock).toHaveBeenLastCalledWith({ taskId, rule, timezone: "Asia/Tokyo", targetList: "SPRINT" });
+
+    useQueryMock.mockReturnValue({ ...stored, targetList: { ref: "SPRINT", name: "Sprint", gone: true } });
+    rerender(<RecurrenceFields task={{ ...recurringTask }} projectId={projectId} />);
+    expect(screen.getByText("Create in")).toBeTruthy();
+    expect(screen.getByText("Sprint is archived. Occurrences go to the default List.")).toBeTruthy();
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    expect(screen.getAllByText("Sprint is archived. Occurrences go to the default List.")).toHaveLength(2);
+    await openCreateIn();
+    await click(screen.getByRole("button", { name: "Under this task" }));
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock).toHaveBeenLastCalledWith({ taskId, rule, timezone: "Asia/Tokyo", targetList: null });
+
+    // The List is deleted while the popup is open: an untouched choice follows it, and Save leaves it out.
+    useQueryMock.mockReturnValue({ ...stored, targetList: { ref: "SPRINT", name: "Sprint", gone: false } });
+    rerender(<RecurrenceFields task={{ ...recurringTask }} projectId={projectId} />);
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    useQueryMock.mockReturnValue({ ...stored, targetList: { ref: null, name: null, gone: true } });
+    rerender(<RecurrenceFields task={{ ...recurringTask }} projectId={projectId} />);
+    expect(screen.getAllByText("The List was deleted. Occurrences go to the default List.")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /^Create in/ }).textContent).toBe("Deleted list");
+    expect(screen.getByRole("button", { name: "Run now" }).hasAttribute("disabled")).toBe(false);
+    await click(screen.getByRole("button", { name: "Tuesday" }));
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock.mock.lastCall?.[0]).not.toHaveProperty("targetList");
   });
 
   test("Run now is off while the draft has unsaved changes and on a closed task", async () => {
@@ -292,9 +355,42 @@ describe("RecurrenceChip", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
-  test("renders nothing for a plain task", () => {
-    const { container } = render(<RecurrenceChip task={plainTask} />);
+  test("renders nothing for a plain task, and links an Occurrence's unloaded Recurring task by its stored ref", () => {
+    const { container, rerender } = render(<RecurrenceChip task={plainTask} />);
     expect(container.textContent).toBe("");
+    const occurrence = { ...plainTask, refId: "OS-12", refNumber: 12, occurrenceOf: { taskId: "task_0" as Id<"tasks">, slotAt: 1, refNumber: 7 } };
+    rerender(<RecurrenceChip task={occurrence} />);
+    expect(screen.getByText("OS-7").closest("a")?.getAttribute("href")).toBe("/o/acme/OS?task=OS-7");
+    // An Occurrence from before the stored ref has no chip unless its Recurring task is loaded.
+    rerender(<RecurrenceChip task={{ ...occurrence, occurrenceOf: { taskId: "task_0" as Id<"tasks">, slotAt: 1 } }} />);
+    expect(container.textContent).toBe("");
+  });
+});
+
+// New component; the Last occurrence test above is a different row with its own lookup.
+describe("RecurringTaskRow", () => {
+  const recurringId = "task_0" as Id<"tasks">;
+  const occurrence = { occurrenceOf: { taskId: recurringId, slotAt: 1, refNumber: 7 } };
+  const taskType = { key: "task", name: "Task" } as never;
+
+  test("opens a loaded Recurring task in place, and reads one it lacks for its name and a link", async () => {
+    const onOpenTask = vi.fn();
+    const loaded = { _id: recurringId, clientId: "client_0", refId: "OS-7", name: "Standup", taskType };
+    const { rerender } = render(<RecurringTaskRow task={occurrence} listTasks={[loaded]} onOpenTask={onOpenTask} organizationSlug="acme" />);
+    expect(useQueryMock).toHaveBeenLastCalledWith(expect.anything(), "skip");
+    await click(screen.getByRole("button", { name: /Standup/ }));
+    expect(onOpenTask).toHaveBeenCalledWith("client_0");
+
+    useQueryMock.mockReturnValue([{ _id: recurringId, refId: "OS-7", name: "Standup", taskType, isArchived: false }]);
+    rerender(<RecurringTaskRow task={occurrence} listTasks={[]} onOpenTask={onOpenTask} organizationSlug="acme" />);
+    expect(useQueryMock).toHaveBeenLastCalledWith(expect.anything(), { taskIds: [recurringId] });
+    expect(screen.getByText("Recurring task")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Standup/ }).getAttribute("href")).toBe("/o/acme/OS?task=OS-7");
+
+    // Deleted or out of reach: no row.
+    useQueryMock.mockReturnValue([]);
+    rerender(<RecurringTaskRow task={occurrence} listTasks={[]} organizationSlug="acme" />);
+    expect(screen.queryByText("Recurring task")).toBeNull();
   });
 });
 

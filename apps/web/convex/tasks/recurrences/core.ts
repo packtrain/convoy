@@ -12,7 +12,8 @@ import { errors } from "../errors";
 import { attributionTokenArgs, verifyThreadContext } from "../../lib/access/threadContext";
 import { getActiveTaskById, getTaskById, getTasksByIds, patchTask } from "../lib/tasksRepo";
 import { TICK_PAGE_SIZE } from "./lib/constants";
-import { getActingUserName, isActingUserMember, runDueSlot, spawnOccurrence, syncNeedsAttention } from "./lib/lifecycle";
+import { getActingUserName, getTargetList, isActingUserMember, runDueSlot, spawnOccurrence, syncNeedsAttention } from "./lib/lifecycle";
+import { resolveOptionalProjectTaskList } from "../lib/lists/resolution";
 import {
   deleteRecurrence,
   getRecurrenceById,
@@ -37,10 +38,11 @@ export const get = query({
     if (!access) return null;
     const row = await getRecurrenceByTaskId(ctx, task._id);
     if (!row) return null;
-    const [name, isMember, tracked] = await Promise.all([
+    const [name, isMember, tracked, target] = await Promise.all([
       getActingUserName(ctx, row),
       isActingUserMember(ctx, row),
       getTasksByIds(ctx, row.occurrenceIds),
+      getTargetList(ctx, row),
     ]);
     const occurrences = tracked
       .flatMap((occurrence) => (occurrence && !occurrence.isArchived && !occurrence.isDeleted ? [toOccurrenceSummary(occurrence, access.project.alias)] : []))
@@ -51,7 +53,8 @@ export const get = query({
     const lastRun = row.lastRun
       ? { ...row.lastRun, occurrenceRefId: lastRunTask ? `${access.project.alias}-${lastRunTask.refNumber}` : undefined }
       : null;
-    return toRecurrence(row, { actingUser: { name, isMember }, occurrences, lastRun });
+    const targetList = target && { ref: target.ref, name: target.name, gone: target.gone };
+    return toRecurrence(row, { actingUser: { name, isMember }, occurrences, lastRun, targetList });
   },
 });
 
@@ -62,6 +65,8 @@ export const set = mutation({
     rule: v.optional(recurrenceRuleValidator),
     timezone: v.optional(v.string()),
     paused: v.optional(v.boolean()),
+    // "Create in": a List id or ref, or null for under the task.
+    targetList: v.optional(v.union(v.string(), v.null())),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
@@ -87,6 +92,12 @@ export const set = mutation({
     if (invalidRule) throw new ConvexError(invalidRule);
     const rule = normalizeRule(givenRule);
     const timezone = await ensure(canonicalTimeZone(givenTimezone)).notNull(errors.recurrenceTimezoneInvalid(givenTimezone));
+    const targetListKey =
+      args.targetList === undefined
+        ? existing?.targetListKey
+        : args.targetList === null
+          ? undefined
+          : (await ensure(resolveOptionalProjectTaskList(ctx, { projectId: task.projectId, listId: args.targetList })).notNull(errors.LIST_NOT_FOUND)).listKey;
 
     const now = Date.now();
     const scheduleChanged = !existing || !rulesEqual(existing.rule, rule) || existing.timezone !== timezone;
@@ -94,7 +105,7 @@ export const set = mutation({
     const nextFireAt = !paused && isTaskOpenForSlots(task) ? nextSlotAfter(rule, timezone, firstSlotAt, now) : undefined;
 
     if (existing) {
-      await patchRecurrence(ctx, existing._id, { rule, timezone, paused, firstSlotAt, nextFireAt, ...(takesOver ? { actingUserId: user._id } : {}) });
+      await patchRecurrence(ctx, existing._id, { rule, timezone, paused, firstSlotAt, nextFireAt, targetListKey, ...(takesOver ? { actingUserId: user._id } : {}) });
     } else {
       await insertRecurrence(ctx, {
         projectId: task.projectId,
@@ -107,13 +118,22 @@ export const set = mutation({
         nextFireAt,
         skippedSinceSpawn: 0,
         occurrenceIds: [],
+        targetListKey,
       });
     }
 
     const copy = task.recurrence;
     // An unchanged copy skips the write, so the task's List query does not re-run.
-    if (!copy || !rulesEqual(copy.rule, rule) || copy.timezone !== timezone || copy.paused !== paused || copy.needsAttention) {
-      await patchTask(ctx, task._id, { recurrence: toTaskRecurrenceSummary({ rule, timezone, paused }) });
+    const createsInList = targetListKey !== undefined;
+    if (
+      !copy ||
+      !rulesEqual(copy.rule, rule) ||
+      copy.timezone !== timezone ||
+      copy.paused !== paused ||
+      copy.needsAttention ||
+      Boolean(copy.createsInList) !== createsInList
+    ) {
+      await patchTask(ctx, task._id, { recurrence: toTaskRecurrenceSummary({ rule, timezone, paused, createsInList }) });
     }
     return null;
   },
@@ -126,7 +146,8 @@ export const set = mutation({
 export const runNow = mutation({
   args: { taskId: v.id("tasks"), apiKey: v.optional(v.string()), ...attributionTokenArgs },
   returns: v.union(
-    v.object({ ok: v.literal(true), occurrenceId: v.id("tasks"), refId: v.string() }),
+    // `fallback`: the "Create in" List was gone, so the Occurrence went to the default List.
+    v.object({ ok: v.literal(true), occurrenceId: v.id("tasks"), refId: v.string(), fallback: v.optional(v.object({ name: v.union(v.string(), v.null()) })) }),
     v.object({ ok: v.literal(false), message: v.string() })
   ),
   handler: async (ctx, args) => {
@@ -144,8 +165,8 @@ export const runNow = mutation({
     // The field means the Acting user's agent, so another caller's token is not stored (docs/specs/agent-attribution.md).
     const attribution = recurrence.actingUserId === user._id ? await verifyThreadContext(args.attributionToken, user._id) : undefined;
     const now = Date.now();
-    const { occurrenceId, refNumber } = await spawnOccurrence(ctx, { project, task, recurrence, slotAt: now, dueDate: now, attribution });
-    return { ok: true as const, occurrenceId, refId: `${project.alias}-${refNumber}` };
+    const { occurrenceId, refNumber, fallback } = await spawnOccurrence(ctx, { project, task, recurrence, slotAt: now, dueDate: now, attribution });
+    return { ok: true as const, occurrenceId, refId: `${project.alias}-${refNumber}`, ...(fallback ? { fallback } : {}) };
   },
 });
 

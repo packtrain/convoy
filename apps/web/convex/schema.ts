@@ -692,6 +692,8 @@ export default defineSchema({
     lastRun: v.optional(recurrenceLastRunValidator),
     // Open Occurrences plus the 10 newest closed ones, oldest first; the last is the latest.
     occurrenceIds: v.array(v.id("tasks")),
+    // "Create in": the List new Occurrences go to the top of. Unset means under the task.
+    targetListKey: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

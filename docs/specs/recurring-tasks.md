@@ -16,7 +16,9 @@ missing Acting user warning, and `convoy tasks recurrence run` and `convoy
 tasks occurrences`. Slice 4 (OS-2634) adds the schedule: the cron, Skipped
 slots, the Last run row, and the `slot_skipped` activity entry. Slice 5
 (OS-2635) puts Occurrences on the board and gives them the chip and the
-"Recurring task" row. The prototype at
+"Recurring task" row. Slice 6 (OS-2636) adds Create in: the picker, the List
+placement and its fallback, the sidebar row, and `--list` / `--under-task`. The
+prototype at
 `/playground/recurring-tasks` shows the rest of the UI.
 
 ## Recurring task
@@ -76,8 +78,8 @@ the archive rule does not count them.
 
 ### Duplicating
 
-- A copy of a Recurring task carries its Recurrence, paused, so one schedule
-  never silently becomes two. The copy's Acting user is the user who made it.
+- A copy of a Recurring task carries its Recurrence, paused, with its Create
+  in choice, so one schedule never silently becomes two. The copy's Acting user is the user who made it.
   It keeps the rule, the timezone and the first slot, so Resume lands on the
   same slots as the original.
 - The copy does not include the Recurring task's Occurrences. Copied as plain
@@ -201,20 +203,47 @@ allowed.
 - The selector behaves as in the task sidebar: search, Backlog as a target,
   Archived disabled, no row actions, and no "Create list" row. The current
   choice is highlighted. An Occurrence lands in no section.
+- The choice is `taskRecurrences.targetListKey`, the List's `listKey`; unset
+  means under the task. `set` takes `targetList`: a List ID, a bare ref or
+  `BACKLOG`, `null` for under the task, or nothing to keep it. An unknown or
+  archived List fails with "List not found". `get` returns `targetList`
+  (`ref`, `name`, `gone`) with one read of the List. `set` also writes
+  `createsInList: true` on the task's `recurrence` copy while a List is
+  chosen; the board reads it (below).
 - Every Occurrence stores a link to its Recurring task and its slot time, in
   both cases. Rule 3, the Occurrences listing, and archiving read that link,
-  never `parentId`.
+  never `parentId`. It also stores the Recurring task's ref number
+  (`occurrenceOf.refNumber`), so a view that has not loaded the Recurring task
+  can still show its ref. A task's ref number never changes.
 - An Occurrence in a List shows the link as "Recurring task" where a subtask
   shows "Parent". In tables and on the board it carries a chip with the
   Recurring task's ref, and clicking the chip opens the Recurring task.
+- In a List, the whole tree takes that List's key, and the Occurrence lands in
+  no section, even when the Recurring task sits in one.
 - Changing the choice affects new Occurrences only. Existing ones stay where
   they are.
 - If the chosen List is archived or deleted at spawn time, the Occurrence
   lands in the project default List and the Recurring task shows a warning.
+  The sidebar's Create in row and the popup read "Sprint is archived.
+  Occurrences go to the default List.", or "The List was deleted. ..." The
+  sidebar's `get` reads the List live, so its warning shows as soon as the
+  List goes, before any slot; the table chip's popup reads `get` once when it
+  opens. The choice is kept, so unarchiving the List sends Occurrences there
+  again; the user can also pick another. Run now's toast names the fallback:
+  "Created OS-12 in the default List: Sprint is archived" (or "its List was
+  deleted"). `runNow` returns `fallback: { name }` from the List the spawn
+  already read, so it costs no read; naming the default List would cost one.
+- The popup's picker follows the `targetList` it was given until the user
+  picks. In the sidebar that is live: a List archived or deleted while the
+  popup is open shows the warning there, and Save leaves `targetList` out
+  unless the user changed it.
 - The board shows root tasks only. An Occurrence in a List is a root task and
   needs no rule. An Occurrence that is a subtask gets its own card with the
-  same chip, and the Recurring task has none. The chip is the way from the
-  board to the Recurring task.
+  same chip, and the Recurring task has none: the chip is the way from the
+  board to it. A Recurring task whose Create in is a List keeps its card
+  (`recurrence.createsInList`), since its own List's board would otherwise
+  show nothing of it. Only the board shows the chip; the mobile list and the
+  Subtasks section render the same card without it.
 - A new subtask Occurrence is ranked first among the Recurring task's
   subtasks, so the newest is on top.
 
@@ -569,8 +598,8 @@ context.
   task), the rule, a two-line preview (the rule in words, then the next three
   dates), the "Create in" picker, the "Start a thread for every occurrence"
   switch, the composer, and a footer with Run now, Pause or Resume, Remove
-  repeat, and Save or "Make recurring". Save stays disabled until the rule or
-  timezone changes, and while the draft cannot be stored (the reason shows in
+  repeat, and Save or "Make recurring". Save stays disabled until the rule,
+  the timezone or Create in changes, and while the draft cannot be stored (the reason shows in
   place of the preview). Pause and Resume are disabled while the draft has
   unsaved changes. The popup holds the draft; nothing is stored
   client-side.
@@ -605,16 +634,26 @@ context.
 - An Occurrence carries a chip after its name in the table and in the footer
   of its board card: a repeat icon and the Recurring task's ref. Clicking it
   opens the Recurring task's sidebar. The view finds the Recurring task among
-  the tasks it loaded, with no query; when it is not there, the chip is left
-  out.
+  the tasks it loaded, with no query. When it is not there, as for an
+  Occurrence in another List, the chip shows the stored ref and links to the
+  task with `appRoute.task`. An Occurrence created before the ref was stored
+  has no chip then. A deleted Recurring task keeps the link: it can be
+  restored, as a deleted parent can.
+- An Occurrence in a List has a "Recurring task" row in the Parent row's place.
+  It shows the Recurring task's ref and name from the loaded tasks and opens it
+  in place; when the view has not loaded it, the sidebar subscribes to one
+  task summary while it is open (`tasks.core.getSummariesByIds`) and links
+  with `appRoute.task`.
+  A deleted Recurring task, or one the viewer cannot see, leaves the row out.
 - An Occurrence shows a link to its Recurring task ("Parent" or "Recurring
-  task") and a "Last occurrence" link to the one before it, or "None". The
+  task") and a "Last occurrence" link to the one before it. The
   Parent row reads "Recurring task" when the parent is the Occurrence's own
   Recurring task; one a user moved under another task shows "Parent". The row
   is found among the tasks the view already loaded: the Occurrence of the same
   Recurring task with the next earlier slot, then creation time for a
-  duplicate. It costs no query; an archived predecessor is not found, and a
-  host that loads no List (the thread workspace) shows no row. It shows no
+  duplicate. It costs no query. When none is found the row is left out, not
+  "None": the one before may be archived or in a List the view has not
+  loaded, and a host that loads no List (the thread workspace) cannot tell. It shows no
   warning about blocking the next slot, and its thread carries no Recurrence
   chip.
 - A Recurring filter in the project's task views shows the Recurring tasks of

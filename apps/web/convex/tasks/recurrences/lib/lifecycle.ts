@@ -1,3 +1,4 @@
+import { LexoRank } from "lexorank";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import { ProjectPermission } from "@/lib/authz/permissions";
@@ -9,7 +10,11 @@ import { getUserById } from "../../../users/lib/usersRepo";
 import { emitEvent } from "../../../lib/events";
 import { logTaskActivity } from "../../lib/activity/logger";
 import { archiveTasksByIds, copyTaskTree } from "../../lib/lifecycle";
-import { getFirstRankForParent } from "../../lib/ranking";
+import { getFirstRankForParent, getTopRootRankForList } from "../../lib/ranking";
+import { getDefaultListKey } from "../../lib/lists/resolution";
+import { getTaskListById } from "../../lib/taskListsRepo";
+import { parsePersistedTaskListKey } from "../../../lib/contracts/taskListKeys";
+import { BACKLOG_SYSTEM_LIST } from "@/lib/task-lists/system-lists";
 import { getTaskById, getTasksByIds, patchTask } from "../../lib/tasksRepo";
 import { getActiveProjectById } from "../../../projects/lib/projectsRepo";
 import { getDescendants } from "../../lib/tree";
@@ -18,7 +23,20 @@ import { toTaskRecurrenceSummary } from "../../../lib/contracts/recurrences";
 import { KEEP_CLOSED_OCCURRENCES, LATE_AFTER_MS } from "./constants";
 import { isTaskOpenForSlots, patchRecurrence } from "./recurrencesRepo";
 
-type Recurrence = Pick<Doc<"taskRecurrences">, "_id" | "projectId" | "actingUserId" | "occurrenceIds">;
+type Recurrence = Pick<Doc<"taskRecurrences">, "_id" | "projectId" | "actingUserId" | "occurrenceIds" | "targetListKey">;
+
+/** The "Create in" List, null for under the task. `gone` (archived or deleted) sends Occurrences to the default List. */
+export async function getTargetList(
+  ctx: QueryCtx | MutationCtx,
+  recurrence: Pick<Recurrence, "targetListKey">
+): Promise<{ listKey: string; ref: string | null; name: string | null; gone: boolean } | null> {
+  const listKey = recurrence.targetListKey;
+  if (!listKey) return null;
+  if (listKey === BACKLOG_SYSTEM_LIST.listKey) return { listKey, ref: BACKLOG_SYSTEM_LIST.ref, name: BACKLOG_SYSTEM_LIST.name, gone: false };
+  const listId = parsePersistedTaskListKey(listKey);
+  const list = listId ? await getTaskListById(ctx, listId) : null;
+  return { listKey, ref: list?.ref ?? null, name: list?.name ?? null, gone: !list || list.isArchived };
+}
 
 /** Rule 4's member check: the Acting user can still create tasks in the project. */
 export async function isActingUserMember(ctx: QueryCtx | MutationCtx, recurrence: Recurrence): Promise<boolean> {
@@ -88,8 +106,8 @@ async function findSkip(
 }
 
 /**
- * Creates an Occurrence of `task` as its first subtask, as the Acting user, then archives closed
- * Occurrences beyond the newest 10 (docs/specs/recurring-tasks.md#what-an-occurrence-carries).
+ * Creates an Occurrence of `task` as its first subtask or at the top of its "Create in" List, as the
+ * Acting user, then archives closed Occurrences beyond the newest 10 (docs/specs/recurring-tasks.md#what-an-occurrence-carries).
  */
 export async function spawnOccurrence(
   ctx: MutationCtx,
@@ -101,17 +119,25 @@ export async function spawnOccurrence(
     dueDate: number;
     attribution?: Attribution;
   }
-): Promise<{ occurrenceId: Id<"tasks">; refNumber: number }> {
+): Promise<{ occurrenceId: Id<"tasks">; refNumber: number; fallback?: { name: string | null } }> {
   const { task, recurrence, attribution } = args;
+  const target = await getTargetList(ctx, recurrence);
+  const listKey = target && (target.gone ? getDefaultListKey(args.project) : target.listKey);
+  const placement = listKey
+    ? { parentId: undefined, listKey, rank: LexoRank.parse(await getTopRootRankForList(ctx, task.projectId, listKey)).genPrev().toString() }
+    : { parentId: task._id, rank: await getFirstRankForParent(ctx, task._id) };
   const { taskId: occurrenceId, refNumber } = await copyTaskTree(ctx, {
     project: args.project,
     source: task,
     createdBy: recurrence.actingUserId,
-    parentId: task._id,
     clientId: crypto.randomUUID(),
-    rank: await getFirstRankForParent(ctx, task._id),
+    ...placement,
     status: Status.TODO,
-    root: { dueDate: args.dueDate, occurrenceOf: { taskId: task._id, slotAt: args.slotAt }, createdAttribution: attribution },
+    root: {
+      dueDate: args.dueDate,
+      occurrenceOf: { taskId: task._id, slotAt: args.slotAt, refNumber: task.refNumber },
+      createdAttribution: attribution,
+    },
   });
   await logTaskActivity.created(ctx, { taskId: occurrenceId, userId: recurrence.actingUserId, attribution });
   // Notifies the assignee, as a created task does; nobody may be watching a scheduled spawn.
@@ -129,7 +155,7 @@ export async function spawnOccurrence(
     skippedSinceSpawn: 0,
     lastRun: { slotAt: args.slotAt, outcome: "created", occurrenceId },
   });
-  return { occurrenceId, refNumber };
+  return { occurrenceId, refNumber, ...(target?.gone ? { fallback: { name: target.name } } : {}) };
 }
 
 /**

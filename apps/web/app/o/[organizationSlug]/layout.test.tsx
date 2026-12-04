@@ -8,7 +8,8 @@ vi.mock("convex/react", () => ({ useQuery: () => undefined }));
 vi.mock("@/lib/auth/use-app-auth-readiness", () => ({
   useAppAuthReadiness: () => ({ status: "loading", userId: null }),
 }));
-vi.mock("@/lib/navigation", () => ({ useRouteParams: () => ({}) }));
+// The real constants stay: List dialogs read them when their modules load.
+vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useRouteParams: () => ({}) }));
 vi.mock("@/lib/routing/use-last-project", () => ({ useLastProject: () => undefined }));
 vi.mock("@/components/blocks/sidebar/app-sidebar", () => ({ AppSidebar: () => null }));
 vi.mock("@/components/blocks/tasks/global-task-quick-open", () => ({ GlobalTaskQuickOpen: () => null }));

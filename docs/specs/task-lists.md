@@ -393,6 +393,10 @@ Deferred:
   and a normal workflow status.
 - New tasks cannot be created directly in the Archived List.
 - Creating a task cannot use `status = Backlog`.
+- A Recurring task can create its Occurrences at the top of a chosen List or
+  Backlog ([recurring-tasks.md](recurring-tasks.md#where-occurrences-are-created)).
+  A chosen List that is archived or deleted by then sends them to the project
+  default List; archiving or deleting a List does not touch the Recurrence.
 
 ## Backlog System List
 
@@ -526,6 +530,9 @@ Target model:
   spacing, an overflowing picker leaves roughly half of the next row visible
   at the bottom so users can discover that more Lists are available by
   scrolling.
+- `TaskListPicker` takes an optional `leadingRow` (label, icon, selected,
+  click), drawn above the system rows and filtered by search like them. The
+  repeat popup's "Create in" picker uses it for "Under this task".
 - Backlog List choice belongs to the List selector and task filtering belongs
   to the Filter control within the selected List.
 

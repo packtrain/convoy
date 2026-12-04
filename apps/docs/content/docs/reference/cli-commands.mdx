@@ -459,11 +459,17 @@ repeats, flags you leave out keep their value.
 | `--day <1-31>` | Day of month for monthly and yearly rules; short months use their last day (default: `1`) |
 | `--month <1-12>` | Month for a yearly rule (default: `1`) |
 | `--tz <iana>` | Timezone, e.g. `Europe/Berlin` (default: this machine's) |
+| `--list <list>` | Create each copy at the top of this List: List ID, bare ref, or `BACKLOG` |
+| `--under-task` | Create each copy as a subtask of the task again (the default) |
+
+While the chosen List is archived or deleted, new copies go to the project's
+default List. Unarchiving the List sends them there again, and picking another
+List changes where they go.
 
 `convoy tasks recurrence pause <task>` and `resume <task>` stop and restart the
 schedule; resuming continues at the next future time.
-`convoy tasks recurrence run <task>` creates a copy of the task right away, as
-its first subtask, due now. It runs even while the task is paused or the last
+`convoy tasks recurrence run <task>` creates a copy of the task right away, due
+now: its first subtask, or the top task of the chosen List. It runs even while the task is paused or the last
 copy is still open, and fails when the member the repeat acts as has left the
 project. `convoy tasks recurrence remove <task>` makes it a plain task again.
 
