@@ -90,6 +90,7 @@ async function toTaskSelectorResultsPage(
     createdByName: task.createdByName,
     isArchived: task.isArchived,
     recurrence: task.recurrence,
+    occurrenceOf: task.occurrenceOf,
   }));
 }
 

@@ -345,6 +345,8 @@ tool: an agent that needs these has a shell.
   the flag (the API payload is unchanged).
 - Scoped List refs containing `/` fail fast in the CLI.
 - Status values are normalized locally and validated server-side.
+- Supports `--recurring`: only Recurring tasks, from every List unless
+  `--list` is given ([recurring-tasks.md](recurring-tasks.md#cli)).
 - A Recurring task's text row ends with
   `[recurring: every 1w on mon at 09:00 Europe/Berlin]`, plus `, paused` when
   paused. JSON rows carry the task's `recurrence` field. `tasks search` rows

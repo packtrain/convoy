@@ -352,6 +352,7 @@ as an alias.
 | `--list <list>` | List ID or bare List ref |
 | `--archived` | List archived tasks |
 | `--include-links` | Print each task's external links in text output |
+| `--recurring` | Only recurring tasks, from every List unless `--list` is given. Their subtasks and occurrences are not listed; use `tasks get` or `tasks occurrences` |
 
 A recurring task's row ends with its rule, e.g.
 `[recurring: every 1w on mon at 09:00 Europe/Berlin]`. `tasks search` marks it

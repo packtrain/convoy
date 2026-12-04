@@ -15,6 +15,7 @@ interface ListTasksOptions extends OutputOptions {
   status?: string;
   list?: string;
   includeLinks?: boolean;
+  recurring?: boolean;
 }
 
 export const listTasksCommand = addGlobalOptions(
@@ -26,6 +27,10 @@ export const listTasksCommand = addGlobalOptions(
       .option("--list <list>", LIST_OPTION_DESCRIPTION)
       .option("--status <status>", "Filter by task status")
       .option("--include-links", "Print each task's external links in text output")
+      .option(
+        "--recurring",
+        "Only Recurring tasks, from every List unless --list is given. Their subtasks and Occurrences are not listed; see `tasks get` and `tasks occurrences`"
+      )
   )
 ).action(async (options: ListTasksOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
@@ -39,6 +44,7 @@ export const listTasksCommand = addGlobalOptions(
       archiveFilter: options.archived ? "archived" : undefined,
       status,
       ...(listId !== undefined && { listId }),
+      ...(options.recurring && { recurring: true }),
     } as Omit<FunctionArgs<typeof api.tasks.core.listByProject>, "apiKey">;
     const tasks = await client.query(api.tasks.core.listByProject, taskQueryArgs);
 

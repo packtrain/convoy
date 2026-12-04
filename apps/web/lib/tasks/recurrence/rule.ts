@@ -34,6 +34,12 @@ export const UNIT_LABEL: Record<RecurrenceUnit, [one: string, many: string]> = {
 export const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 /** Monday first, the order the weekday buttons and the rule text use. */
 export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+/** A unit's short form in `convoy tasks recurrence set --every` and the MCP `recurrence` argument, e.g. `2w`. */
+export const UNIT_SUFFIX: Record<RecurrenceUnit, string> = { hour: "h", day: "d", week: "w", month: "mo", year: "y" };
+
+/** Weekdays as the CLI and MCP name them, indexed like `weekdays` (0 is Sunday). */
+export const WEEKDAY_ABBREVIATIONS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 export const MONTH_NAMES = [
   "January",
   "February",

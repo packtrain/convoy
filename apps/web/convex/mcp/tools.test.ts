@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { MAX_GROUP_CHILDREN } from "@/lib/threads/constants";
 import { getToolDefinitions } from "./tools";
+import { parseRecurrenceInput } from "./lib/tasks/parsers";
 
 describe("MCP tools", () => {
   it("should return valid tool definitions", () => {
@@ -14,6 +15,17 @@ describe("MCP tools", () => {
       expect(tool.inputSchema).toBeDefined();
       expect(tool.inputSchema.type).toBe("object");
     }
+  });
+
+  it("the recurrence schema and its parser name the same fields", () => {
+    for (const name of ["create_task", "update_task"]) {
+      const properties = getToolDefinitions().find((tool) => tool.name === name)?.inputSchema.properties.recurrence as {
+        properties: Record<string, unknown>;
+      };
+      const allUnset = Object.fromEntries(Object.keys(properties.properties).map((field) => [field, undefined]));
+      expect(parseRecurrenceInput({ recurrence: allUnset }, "recurrence")).toEqual({});
+    }
+    expect(() => parseRecurrenceInput({ recurrence: { weekly: true } }, "recurrence")).toThrow("recurrence.weekly is not a recurrence field");
   });
 
   it("should include required tools", () => {
@@ -48,6 +60,7 @@ describe("MCP tools", () => {
     expect(toolNames).toContain("move_task");
     expect(toolNames).toContain("move_tasks_to_list");
     expect(toolNames).toContain("delete_task");
+    expect(toolNames).toContain("run_recurring_task");
     expect(toolNames).toContain("list_task_artifacts");
     expect(toolNames).toContain("get_task_artifact");
     expect(toolNames).toContain("create_task_artifact");

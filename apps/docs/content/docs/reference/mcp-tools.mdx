@@ -118,6 +118,13 @@ List tasks in a project.
 | `statuses` | `string[]` | No | Subset of task statuses. Omit for no status filter; pass `[]` to return no tasks. |
 | `listId` | `string` | No | Raw List ID or bare project-scoped List ref, e.g. `SPRINT-1`. |
 | `includeLinks` | `boolean` | No | Default `false`. Include each task's `externalLinks` array in the summaries. |
+| `recurring` | `boolean` | No | Only recurring tasks, from every List unless `listId` is given. Their subtasks and occurrences are not included; read them with `get_task`. |
+
+A recurring task's row has `recurrence`, its rule in the fields of
+`create_task`'s `recurrence` argument, e.g.
+`{ "every": "1d", "at": "09:00", "timezone": "Europe/Berlin", "paused": false }`.
+An occurrence has `occurrenceOf: { taskId, refId, slotAt }`, naming the
+recurring task it came from. `search_tasks` results carry both too.
 
 ### `list_closed_tasks`
 
@@ -172,6 +179,12 @@ agent) projections. When the project has Checklists, the task also has
 current result: `passed`, `warning`, `failed`, `not_performed`, or `pending`
 before any. `added` marks a Check reported outside the Checklist.
 
+On a recurring task, `recurrence` holds the rule, `nextSlotAt` (`null`
+while paused or closed), `lastRun`, the Acting user, the Create in List,
+the stored thread settings, and `occurrences`, the kept occurrences newest
+first. On an occurrence, `occurrenceOf` names the recurring task and
+`previousOccurrence` the occurrence before it.
+
 ### `get_tasks`
 
 Look up one or more tasks by task IDs or refs (e.g. `ABC-5`).
@@ -182,7 +195,7 @@ Look up one or more tasks by task IDs or refs (e.g. `ABC-5`).
 | `projectId` | `string` | When resolving bare refs without URL-configured project | |
 
 Returns results in the same order as the input identifiers. Checks active
-tasks first, then archived. Per-task payload matches `get_task`.
+tasks first, then archived. Per-task payload matches `get_task`, except that a recurring task's `recurrence` is the `list_tasks` summary and an occurrence has no `previousOccurrence`; call `get_task` for those.
 
 ### `list_project_agents`
 
@@ -500,6 +513,7 @@ Create a task (or subtask) in a project.
 | `delegatedToAgentId` | `string` \| `null` | No | Project agent ID executing the task. `null` clears delegation. |
 | `tags` | `string[]` | No | Default `[]`. |
 | `label` | `string` | No | Label ID or exact label name. |
+| `recurrence` | object | No | Makes the task recurring; see below. Not with `parentId`. |
 
 Assignment is split into two fields: `assigneeId` is the human owner
 accountable for the task, `delegatedToAgentId` the agent executing it. The
@@ -523,6 +537,32 @@ it ownerless.
 `refId`, `taskPath`, and `taskUrl` are `null` if the task was created
 but the ref or URL couldn't be resolved (e.g. missing app URL config).
 
+**Recurring tasks.** A recurring task is a schedule: at every slot it creates
+an occurrence, a new task, as its subtask or in the List `list` names. Do the
+work on the occurrences. `recurrence` has the fields of
+[`convoy tasks recurrence set`](/docs/reference/cli-commands#convoy-tasks-recurrence-set-task):
+
+| Field | Type | Notes |
+|---|---|---|
+| `every` | `string` | `<n><h\|d\|w\|mo\|y>`, e.g. `1d` or `2w`. Required for a new recurrence. |
+| `at` | `string` | Time of day `HH:mm`; not for hourly rules. Default `09:00`. |
+| `on` | `string[]` | Weekdays of a weekly rule: `mon` … `sun`. Default `["mon"]`. |
+| `day` | `integer` | Day of month for monthly and yearly rules, 1–31. Default 1. |
+| `month` | `integer` | Month of a yearly rule, 1–12. Default 1. |
+| `timezone` | `string` | IANA timezone, e.g. `Europe/Berlin`. Required for a new recurrence. |
+| `paused` | `boolean` | `true` pauses, `false` resumes. |
+| `list` | `string` \| `null` | Create occurrences at the top of this List. `null` creates them as subtasks, the default. |
+| `startThread` | `boolean` | Start a thread on every occurrence. |
+| `prompt` | `string` | The thread's first message. |
+| `profileId`, `pathId` | `string` | One of your own CLI profiles and a path on it, from `list_cli_profiles`. |
+| `workspace` | `"local"` \| `"worktree"` | `worktree` makes a new worktree per occurrence. |
+| `workflow` | `string` \| `null` | Start a run of this Workflow (ID or name) instead of a thread. `null` starts plain threads again. |
+| `cliType`, `cliModel`, `cliEffort`, `cliMode` | `string` | Runtime settings. A new `cliType` drops the stored model, effort, and mode. |
+
+If the task is created but its recurrence can't be set (a CLI profile that
+isn't yours, say), the error names the new task; fix the argument and retry
+with `update_task`.
+
 ### `update_task`
 
 Patch an existing task. Pass `null` to clear optional fields.
@@ -541,6 +581,7 @@ Patch an existing task. Pass `null` to clear optional fields.
 | `tags` | `string[]` | No | Replaces the tag list. |
 | `label` | `string` \| `null` | No | Label ID or exact label name. `null` clears. |
 | `checklist` | `string` \| `null` | No | Checklist ID or exact name. `null` means no checks. |
+| `recurrence` | object \| `null` | No | Same fields as on `create_task`, as a patch: fields you leave out keep their value. `{ "paused": true }` pauses, `{ "paused": false }` resumes, `null` removes the repeat and keeps its occurrences. |
 
 Assignment follows the same split model as `create_task`: the old `assignee`
 object argument is rejected, clearing delegation keeps the owner, changing
@@ -718,6 +759,18 @@ Soft-delete a task. Deleted tasks are permanently removed after 30 days.
 |---|---|---|---|
 | `taskId` | `string` | Yes | |
 | `cascadeMode` | `"delete_all"` \| `"keep_children"` | No | Default `delete_all`. `keep_children` reparents subtasks up one level. |
+
+### `run_recurring_task`
+
+Run now: create an occurrence of a recurring task immediately, due now, and
+start its thread if the recurrence starts one. Works while paused and does
+not move the schedule. Returns `{ occurrenceId, refId }`, plus a `note` when
+the Create in List is gone and the occurrence went to the default List.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `taskId` | `string` | Yes | The recurring task's ID or ref. |
+| `projectId` | `string` | When resolving bare refs without URL-configured project | |
 
 ---
 

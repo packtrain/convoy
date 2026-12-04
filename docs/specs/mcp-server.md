@@ -419,6 +419,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `move_task` | Move a task to a new parent or to top-level | Sometimes** |
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
 | `delete_task` | Soft-delete a task | Sometimes** |
+| `run_recurring_task` | Run now: create an Occurrence of a Recurring task immediately | Sometimes** |
 | `list_task_artifacts` | List document artifacts (markdown or html) for a task | Sometimes** |
 | `get_task_artifact` | Get one artifact by ID, optionally with comment threads | No |
 | `create_task_artifact` | Create a document artifact (markdown or html) on a task | Sometimes** |
@@ -661,6 +662,7 @@ Thin wrappers over `checks.definitions.*` and `checks.checklists.*` (see
 | `status` | string | No | — | Optional real workflow status value to include (e.g. `"Done"`) |
 | `listId` | string | No | — | Raw List ID, bare project-scoped List ref, or reserved system List ref `BACKLOG` |
 | `includeLinks` | boolean | No | `false` | Include each task's `externalLinks` array in the summaries |
+| `recurring` | boolean | No | `false` | Only Recurring tasks, from every List unless `listId` is given |
 
 Returns tasks in LexoRank order (same as the UI).
 If `status` is omitted, no status filter is applied (all statuses in the selected archive mode are returned).
@@ -674,6 +676,13 @@ Each task row is an MCP summary with only:
 - `closedAt` when set ([task-closed-at.md](task-closed-at.md))
 - `taskType: { key, name }`
 - `externalLinks` only when `includeLinks: true`
+- `recurrence` on a Recurring task: its rule in the `recurrence` argument's fields (see `create_task`), plus `timezone`, `paused` and `needsAttention` when set
+- `occurrenceOf: { taskId, refId, slotAt }` on an Occurrence, naming its Recurring task
+
+`recurring: true` lists only Recurring tasks, from every List unless `listId`
+is given, without their subtasks or Occurrences. `search_tasks` results carry
+the same two markers and take no such filter
+([recurring-tasks.md](recurring-tasks.md#mcp)).
 
 The list response intentionally omits backend and UI-only fields such as raw rank, deletion/archive internals, creation metadata, avatars, task type icon/color metadata, and full descriptions. Use `get_task` or `get_tasks` for detailed task context.
 
@@ -941,6 +950,15 @@ Returns the task plus:
   reportedAt?, added? }]`. `status` is the current result, or `pending`;
   `added` marks a Check reported outside the Checklist
   (`docs/specs/task-checks.md`). The raw `checklistId` field is stripped.
+- `recurrence` on a Recurring task, from `tasks.recurrences.core.get`: the
+  rule fields, `timezone`, `paused`, `nextSlotAt` (null while paused or
+  closed), `lastRun`, `skippedSinceLastOccurrence`, `actingUser`, `list` (the
+  Create in List, null for subtasks), `startThread`, `thread` (the stored
+  composer with its profile and path names), and `occurrences`, the kept ones
+  newest first. One extra query.
+- `occurrenceOf` on an Occurrence, and `previousOccurrence: { _id, refId,
+  status, slotAt }` when the Recurring task still repeats and keeps one before
+  it. Reads the Recurring task's Recurrence, one extra query.
 
 Detailed task responses keep user-relevant fields such as `description`, `createdAt`, `updatedAt`, and `tags`, and include both `assignee` (hydrated human owner) and `delegatedToAgent` (hydrated executing agent) projections, but omit backend and UI-only fields such as raw rank, client IDs, deletion internals, creator IDs, avatars, and task type icon/color metadata.
 Artifact and file summaries omit redundant `taskId`; artifact summaries also omit storage-oriented `fileName`. Comment summaries omit redundant `taskId`, author avatar URLs, and UI permissions such as `canEdit` / `canDelete`.
@@ -974,7 +992,7 @@ For matched tasks, includes:
 - `subtasks`: direct child tasks with basic fields (`_id`, `refId`, `name`, `status`, `priority`, `assignee`, `delegatedToAgent`, `dueDate`, `subtaskCount`). Use `get_task` on a subtask's `_id` to retrieve its full details and nested subtasks.
 - resolved `taskType: { key, name }`
 
-The task detail shape matches `get_task`, except `isArchived` is retained so callers can tell when a task was resolved through the archived fallback.
+The task detail shape matches `get_task`, except `isArchived` is retained so callers can tell when a task was resolved through the archived fallback, and `recurrence` is the `list_tasks` summary: the full Recurrence and `previousOccurrence` cost one `tasks.recurrences.core.get` per task, so only `get_task` reads them.
 
 #### create_task
 
@@ -993,6 +1011,34 @@ The task detail shape matches `get_task`, except `isArchived` is retained so cal
 | `delegatedToAgentId` | string \| null | No | — | Project agent ID executing the task; `null` clears delegation |
 | `tags` | string[] | No | `[]` | Tag strings |
 | `label` | string | No | — | Label ID or exact label name |
+| `recurrence` | object | No | — | Makes the task a Recurring task; fields below. Needs `every` and `timezone`, and cannot go with `parentId` |
+
+`recurrence` holds the flags of `convoy tasks recurrence set` as JSON
+([recurring-tasks.md](recurring-tasks.md#mcp)):
+
+| Field | Type | Flag | Description |
+|-------|------|------|-------------|
+| `every` | string | `--every` | `<n><h\|d\|w\|mo\|y>`, e.g. `1d` |
+| `at` | string | `--at` | `HH:mm`, not for hourly rules; default `09:00` |
+| `on` | string[] | `--on` | Weekdays of a weekly rule, `mon` … `sun`; default `["mon"]` |
+| `day` | integer | `--day` | Day of month, 1–31; default 1 |
+| `month` | integer | `--month` | Month of a yearly rule, 1–12; default 1 |
+| `timezone` | string | `--tz` | IANA zone. Required for a new Recurrence: the server has no machine timezone to default to |
+| `paused` | boolean | `recurrence pause` / `resume` | |
+| `list` | string \| null | `--list` / `--under-task` | Create in List; `null` creates subtasks, the default |
+| `startThread` | boolean | `--start-thread` / `--no-start-thread` | |
+| `prompt` | string | `--prompt` | |
+| `profileId`, `pathId` | string | `--profile-id`, `--path-id` | The caller's own CLI profile; the caller becomes the Acting user |
+| `workspace` | string | `--workspace` | `local` or `worktree` |
+| `workflow` | string \| null | `--workflow` / `--no-workflow` | Workflow ID or name |
+| `cliType`, `cliModel`, `cliEffort`, `cliMode` | string | same | A new `cliType` drops the stored model, effort and mode |
+
+The rule, the timezone and the tool's own parentId check run before the task
+is written. The task and its Recurrence are two mutations, so a failure in
+the second (a foreign CLI profile, say) returns
+`Created ABC-12, but its repeat was not set: <reason>. Retry with update_task.`
+`update_task` checks the argument the same way before its first write, and
+words a failed `set` after other fields changed as `Updated ABC-12, but …`.
 
 Split assignment model (OS-1335): `assigneeId` is the human owner accountable
 for the task; `delegatedToAgentId` is the agent executing it. The legacy typed
@@ -1060,6 +1106,7 @@ Creates a task comment and returns the new comment ID.
 | `tags` | string[] | No | Replaces all tags |
 | `label` | string \| null | No | Label ID or exact label name; `null` clears |
 | `checklist` | string \| null | No | Checklist ID or exact name; `null` means no checks. Calls `tasks.core.setChecklist` (`task:update`) before the other fields |
+| `recurrence` | object \| null | No | A patch over the stored Recurrence, with `create_task`'s fields: left-out fields keep their value, `{ paused: true }` pauses, `{ paused: false }` resumes, `null` removes the repeat (`tasks.recurrences.core.remove`). Written after the other fields, so a `delegatedToAgentId` in the same call is the composer's agent |
 
 Only specified fields are updated. Each change is logged in the activity trail.
 Assignment follows the split model documented under `create_task`: the legacy
@@ -1140,6 +1187,19 @@ Moves one or more existing tasks into an active project List. Parent/child overl
 | `cascadeMode` | string | No | `"delete_all"` | How to handle subtasks |
 
 Soft-delete only. Permanent deletion is scheduled after 30 days.
+
+#### run_recurring_task
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `taskId` | string | Yes | The Recurring task's ID or ref |
+| `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
+
+Run now ([recurring-tasks.md](recurring-tasks.md#run-now)): calls
+`tasks.recurrences.core.runNow` with the attribution token, as `create_task`
+does. Returns `{ occurrenceId, refId }`, plus a `note` when the Create in List
+was gone. A gone Acting user, CLI profile, agent or Workflow returns its
+message as an error.
 
 #### list_task_artifacts
 

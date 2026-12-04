@@ -45,6 +45,7 @@ export const CODEX_APPROVAL_TOOLS = [
   "move_task",
   "move_tasks_to_list",
   "delete_task",
+  "run_recurring_task",
   "list_task_artifacts",
   "get_task_artifact",
   "create_task_artifact",

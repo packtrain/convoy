@@ -61,6 +61,7 @@ export type ToolName =
   | "move_task"
   | "move_tasks_to_list"
   | "delete_task"
+  | "run_recurring_task"
   | "list_task_artifacts"
   | "get_task_artifact"
   | "create_task_artifact"
@@ -334,6 +335,35 @@ export function getToolDefinitions(
       description: "Preferred workspace: work in the selected checkout (local) or start a new worktree.",
     },
   };
+
+  // `convoy tasks recurrence set`'s flags as JSON (docs/specs/recurring-tasks.md#mcp).
+  const recurrenceProperties = {
+    every: { type: "string", description: "Interval and unit: <n><h|d|w|mo|y>, e.g. 1d or 2w. Required to make a task recurring." },
+    at: { type: "string", description: "Time of day HH:mm, not for hourly rules (default 09:00)." },
+    on: { type: "array", items: { type: "string", enum: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, description: "Weekdays of a weekly rule (default mon)." },
+    day: { type: "integer", minimum: 1, maximum: 31, description: "Day of month for monthly and yearly rules (default 1)." },
+    month: { type: "integer", minimum: 1, maximum: 12, description: "Month of a yearly rule (default 1)." },
+    timezone: { type: "string", description: "IANA timezone, e.g. Europe/Berlin. Required to make a task recurring." },
+    paused: { type: "boolean", description: "true pauses the schedule, false resumes it." },
+    list: { type: ["string", "null"], description: "Create Occurrences at the top of this List (ID, ref, or BACKLOG); null creates them as subtasks of the task, the default." },
+    startThread: { type: "boolean", description: "Start a thread on every Occurrence. Needs a stored or given profileId and pathId." },
+    prompt: { type: "string", description: "The thread's first message; may be empty." },
+    profileId: { type: "string", description: "One of your own CLI profiles in this project, from list_cli_profiles. Makes you the Acting user." },
+    pathId: { type: "string", description: "Working path on that profile." },
+    workspace: { type: "string", enum: ["local", "worktree"], description: "local works in the path; worktree makes a new worktree per Occurrence." },
+    workflow: { type: ["string", "null"], description: "Start a run of this Workflow (ID or name) on every Occurrence instead of a thread; null starts plain threads again." },
+    cliType: { type: "string", enum: [...getSupportedCliTypes()], description: "Runtime. A new one drops the stored model, effort and mode." },
+    cliModel: { type: "string", description: "Model for the runtime." },
+    cliEffort: { type: "string", description: "Reasoning effort." },
+    cliMode: { type: "string", description: "CLI mode, e.g. plan." },
+  };
+  // update_task validates the same fields; their descriptions ship once, on create_task.
+  const recurrencePatchProperties = Object.fromEntries(
+    Object.entries(recurrenceProperties).map(([field, schema]) => [field, { ...schema, description: undefined }])
+  );
+  const recurringTaskNote =
+    "A Recurring task is a schedule: at every slot it creates an Occurrence, a new task, as a subtask or in its Create in List. " +
+    "Do the work on the Occurrences, not on the Recurring task.";
 
   return [
     {
@@ -990,7 +1020,9 @@ export function getToolDefinitions(
     },
     {
       name: "list_tasks",
-      description: "List tasks in a project",
+      description:
+        "List tasks in a project. A Recurring task carries `recurrence`, its rule; an Occurrence carries `occurrenceOf`, the Recurring task it came from. " +
+        "recurring: true lists only the Recurring tasks, from every List.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1015,6 +1047,11 @@ export function getToolDefinitions(
             type: "boolean",
             description:
               "Include each task's externalLinks array (commits, branches, PRs, URLs) in the summaries (default: false)",
+          },
+          recurring: {
+            type: "boolean",
+            description:
+              "Only Recurring tasks, from every List unless listId is given. Their subtasks and Occurrences are not included; read them with get_task.",
           },
         },
       },
@@ -1056,7 +1093,8 @@ export function getToolDefinitions(
     },
     {
       name: "search_tasks",
-      description: "Search tasks in a project with pagination and optional filters",
+      description:
+        "Search tasks in a project with pagination and optional filters. Results mark a Recurring task with `recurrence` and an Occurrence with `occurrenceOf`.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1111,7 +1149,10 @@ export function getToolDefinitions(
     {
       name: "get_task",
       description:
-        "Get a specific task by ID or ref, including external links (commits, branches, PRs, URLs), artifact summaries, attached file metadata (with download URLs), latest comments (up to 50), and direct subtask summaries (each with subtaskCount for deeper nesting), and, when the project has Checklists, the Checklist in effect (`checklist`, null for no checks) with its `checks` and each Check's current `status` (passed, warning, failed, not_performed, or pending)",
+        "Get a specific task by ID or ref, including external links (commits, branches, PRs, URLs), artifact summaries, attached file metadata (with download URLs), latest comments (up to 50), and direct subtask summaries (each with subtaskCount for deeper nesting), and, when the project has Checklists, the Checklist in effect (`checklist`, null for no checks) with its `checks` and each Check's current `status` (passed, warning, failed, not_performed, or pending). " +
+        "On a Recurring task, `recurrence` holds the rule, the next slot (nextSlotAt), the last run, and the kept Occurrences, newest first; " +
+        "on an Occurrence, `occurrenceOf` names the Recurring task and `previousOccurrence` the one before it. " +
+        recurringTaskNote,
       inputSchema: {
         type: "object",
         properties: {
@@ -1156,7 +1197,7 @@ export function getToolDefinitions(
     },
     {
       name: "create_task",
-      description: "Create a new task in a project",
+      description: "Create a new task in a project. Pass `recurrence` to make it a Recurring task. " + recurringTaskNote,
       inputSchema: {
         type: "object",
         properties: {
@@ -1207,6 +1248,12 @@ export function getToolDefinitions(
             ...labelIdSchema,
             description: `${labelIdSchema.description} Optional.`,
           },
+          recurrence: {
+            type: "object",
+            description: "Make the task repeat. Needs every and timezone; not with parentId.",
+            properties: recurrenceProperties,
+            additionalProperties: false,
+          },
         },
         required: ["name"],
       },
@@ -1238,7 +1285,10 @@ export function getToolDefinitions(
     },
     {
       name: "update_task",
-      description: "Update an existing task. Pass null to clear optional fields.",
+      description:
+        "Update an existing task. Pass null to clear optional fields. " +
+        "`recurrence` makes the task repeat or patches its repeat: fields left out keep their value, " +
+        "{ paused: true } pauses, { paused: false } resumes, and null removes the repeat (its Occurrences stay).",
       inputSchema: {
         type: "object",
         properties: {
@@ -1297,6 +1347,12 @@ export function getToolDefinitions(
             description:
               `${checklistIdSchema.description} Pass null for no checks. ` +
               "Picking the task type's default Checklist makes the task follow later default changes.",
+          },
+          recurrence: {
+            type: ["object", "null"],
+            description: "Repeat patch with the fields of create_task's recurrence, or null to remove the repeat.",
+            properties: recurrencePatchProperties,
+            additionalProperties: false,
           },
         },
         required: ["taskId"],
@@ -1440,6 +1496,20 @@ export function getToolDefinitions(
             description:
               "How to handle subtasks: delete_all (default) or keep_children (move to parent)",
           },
+        },
+        required: ["taskId"],
+      },
+    },
+    {
+      name: "run_recurring_task",
+      description:
+        "Run now: create an Occurrence of a Recurring task immediately, due now, and start its thread if the repeat starts one. " +
+        "Works while paused; does not move the schedule. Returns the new Occurrence's ref.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          taskId: { type: "string", description: "The Recurring task's ID or ref (e.g. 'ABC-5')." },
+          projectId: projectIdProperty,
         },
         required: ["taskId"],
       },

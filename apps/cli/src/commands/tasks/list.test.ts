@@ -78,8 +78,9 @@ describe("tasks list command", () => {
     });
   });
 
-  it("passes --list to listByProject", async () => {
+  it("passes --list and --recurring to listByProject", async () => {
     listTasksCommand.setOptionValue("list", "SPRINT-1");
+    listTasksCommand.setOptionValue("recurring", true);
     Reflect.set(listTasksCommand, "optsWithGlobals", () => ({ project: "WEB" }));
 
     await Reflect.get(listTasksCommand, "_actionHandler").call(listTasksCommand, []);
@@ -89,6 +90,7 @@ describe("tasks list command", () => {
       archiveFilter: undefined,
       status: undefined,
       listId: "SPRINT-1",
+      recurring: true,
     });
   });
 

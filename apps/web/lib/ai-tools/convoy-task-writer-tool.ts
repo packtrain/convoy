@@ -58,6 +58,15 @@ const WRITER_KINDS = new Set<string>([
   "update_task_link",
 ]);
 
+/** update_task's `recurrence`: null removes the repeat, `{ paused }` alone pauses or resumes it. */
+function describeRecurrenceChange(recurrence: unknown): string {
+  if (recurrence === null) return "Repeat removed";
+  if (isRecord(recurrence) && Object.keys(recurrence).length === 1 && typeof recurrence.paused === "boolean") {
+    return recurrence.paused ? "Repeat paused" : "Repeat resumed";
+  }
+  return "Repeat updated";
+}
+
 // Status, priority, and label render through the real task components.
 function describeUpdateChanges(input: Record<string, unknown>): string[] {
   const changes: string[] = [];
@@ -80,6 +89,7 @@ function describeUpdateChanges(input: Record<string, unknown>): string[] {
     changes.push(tags.length > 0 ? `Tags: ${tags.join(", ")}` : "Tags cleared");
   }
   if ("description" in input) changes.push("Description updated");
+  if ("recurrence" in input) changes.push(describeRecurrenceChange(input.recurrence));
   return changes;
 }
 
