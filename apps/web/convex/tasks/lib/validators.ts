@@ -129,6 +129,7 @@ const taskSearchResultValidator = v.object({
   createdByName: v.union(v.string(), v.null()),
   isArchived: v.boolean(),
   recurrence: v.optional(taskRecurrenceSummaryValidator),
+  occurrenceOf: v.optional(occurrenceOfValidator),
 });
 
 export const taskSearchResponseValidator = paginationResultValidator(taskSearchResultValidator);

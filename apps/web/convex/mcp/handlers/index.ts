@@ -46,6 +46,7 @@ import {
   handleDeleteTask,
   handleListTaskTypes,
 } from "./tasks/core";
+import { handleRunRecurringTask } from "./tasks/recurrences";
 import {
   handleListTaskLists,
   handleCreateTaskList,
@@ -132,6 +133,7 @@ const HANDLERS: Record<ToolName, ToolHandler> = {
   move_task: handleMoveTask,
   move_tasks_to_list: handleMoveTasksToList,
   delete_task: handleDeleteTask,
+  run_recurring_task: handleRunRecurringTask,
   list_task_artifacts: handleListTaskArtifacts,
   get_task_artifact: handleGetTaskArtifact,
   create_task_artifact: handleCreateTaskArtifact,

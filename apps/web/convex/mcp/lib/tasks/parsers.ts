@@ -9,6 +9,9 @@ import {
   isTaskExternalLinkKind,
   type TaskExternalLinkInput,
 } from "@/lib/tasks/external-links";
+import { DEFAULT_RECURRENCE_RULE, ruleError, UNIT_SUFFIX, WEEKDAY_ABBREVIATIONS, type RecurrenceRule } from "@/lib/tasks/recurrence/rule";
+import type { RecurrenceThread } from "../../../lib/contracts/recurrences";
+import { getSupportedCliTypes, type CliType } from "../../../lib/contracts/validators";
 
 export type SearchTaskFilters = {
   status?: TaskStatus;
@@ -177,4 +180,125 @@ export function parseExternalLinkInput(
       };
     }
   }
+}
+
+/** The `recurrence` argument of create_task and update_task: `convoy tasks recurrence set`'s flags as JSON. */
+export type RecurrenceInput = {
+  every?: string;
+  at?: string;
+  on?: string[];
+  day?: number;
+  month?: number;
+  timezone?: string;
+  paused?: boolean;
+  // "Create in": a List, or null for subtasks under the task.
+  list?: string | null;
+  startThread?: boolean;
+  prompt?: string;
+  profileId?: string;
+  pathId?: string;
+  workspace?: "local" | "worktree";
+  // A Workflow ID or name, or null to start plain threads again.
+  workflow?: string | null;
+  cliType?: CliType;
+  cliModel?: string;
+  cliEffort?: string;
+  cliMode?: string;
+};
+
+/** Parses `args[key]`: undefined when absent, null when the caller passed null (remove the Recurrence). */
+export function parseRecurrenceInput(args: Record<string, unknown>, key: string): RecurrenceInput | null | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return value;
+  // Prefixed keys, so every message names `recurrence.<field>`.
+  const input = Object.fromEntries(Object.entries(should.beRecord(value, key)).map(([field, fieldValue]) => [`${key}.${field}`, fieldValue]));
+  const at = (field: string) => `${key}.${field}`;
+  const runtimeText = (field: string) => should.beOptionalString(input, at(field))?.trim() || undefined;
+  const recurrence: Record<keyof RecurrenceInput, unknown> = {
+    every: should.beOptionalString(input, at("every")),
+    at: should.beOptionalString(input, at("at")),
+    on: should.beOptionalStringArray(input, at("on")),
+    day: should.beOptionalInteger(input, at("day"), 1, 31),
+    month: should.beOptionalInteger(input, at("month"), 1, 12),
+    timezone: should.beOptionalString(input, at("timezone")),
+    paused: should.beOptionalBoolean(input, at("paused")),
+    list: should.beNullableString(input, at("list")),
+    startThread: should.beOptionalBoolean(input, at("startThread")),
+    prompt: should.beOptionalString(input, at("prompt")),
+    profileId: should.beOptionalId(input, at("profileId")),
+    pathId: should.beOptionalString(input, at("pathId")),
+    workspace: should.beOptionalEnum(input, at("workspace"), ["local", "worktree"] as const),
+    workflow: should.beNullableString(input, at("workflow")),
+    cliType: should.beOptionalEnum(input, at("cliType"), getSupportedCliTypes()),
+    cliModel: runtimeText("cliModel"),
+    cliEffort: runtimeText("cliEffort"),
+    cliMode: runtimeText("cliMode"),
+  };
+  const unknown = Object.keys(input).find((field) => !(field.slice(key.length + 1) in recurrence));
+  if (unknown) throwInvalidParams(`${unknown} is not a recurrence field`);
+  return Object.fromEntries(Object.entries(recurrence).filter(([, field]) => field !== undefined)) as RecurrenceInput;
+}
+
+const UNIT_BY_SUFFIX = Object.fromEntries(Object.entries(UNIT_SUFFIX).map(([unit, suffix]) => [suffix, unit])) as Record<string, RecurrenceRule["unit"]>;
+
+/** The rule fields over `base`, the stored rule or the default; the server's `ruleError` checks the ranges. */
+export function parseRecurrenceRule(input: RecurrenceInput, base: RecurrenceRule | null): RecurrenceRule {
+  if (!base && input.every === undefined) throwInvalidParams("recurrence.every is required to make a task recurring");
+  const rule = { ...(base ?? DEFAULT_RECURRENCE_RULE) };
+  if (input.every !== undefined) {
+    const match = /^(\d+)(h|d|w|mo|y)$/.exec(input.every.trim().toLowerCase());
+    if (!match) throwInvalidParams(`recurrence.every "${input.every}" must be <n><h|d|w|mo|y>, e.g. 1w or 2d`);
+    rule.every = Number(match[1]);
+    rule.unit = UNIT_BY_SUFFIX[match[2]];
+  }
+  if (input.at !== undefined) {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(input.at.trim());
+    if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) throwInvalidParams(`recurrence.at "${input.at}" must be HH:mm`);
+    rule.time = `${match[1].padStart(2, "0")}:${match[2]}`;
+  }
+  if (input.on !== undefined) {
+    const days = input.on.map((day) => {
+      const index = WEEKDAY_ABBREVIATIONS.indexOf(day.trim().toLowerCase());
+      if (index === -1) throwInvalidParams(`recurrence.on "${day}" must be one of ${WEEKDAY_ABBREVIATIONS.join(", ")}`);
+      return index;
+    });
+    rule.weekdays = [...new Set(days)];
+  }
+  if (input.day !== undefined) rule.dayOfMonth = input.day;
+  if (input.month !== undefined) rule.month = input.month - 1;
+  const invalid = ruleError(rule);
+  if (invalid) throwInvalidParams(invalid);
+  return rule;
+}
+
+/**
+ * The `thread` patch over the stored composer, or undefined when no thread field is given.
+ * Mirrors `buildThreadComposer` in apps/cli/src/commands/tasks/parsers.ts. `workflowId` is the resolved `workflow`.
+ */
+export function parseRecurrenceThread(
+  input: RecurrenceInput,
+  stored: RecurrenceThread | null,
+  workflowId: Id<"workflows"> | null | undefined
+): RecurrenceThread | undefined {
+  const { prompt, profileId, pathId, workspace, cliType, cliModel, cliEffort, cliMode } = input;
+  if ([prompt, profileId, pathId, workspace, cliType, cliModel, cliEffort, cliMode, workflowId].every((field) => field === undefined)) return undefined;
+  const resolvedProfileId = (profileId as Id<"cliProfiles"> | undefined) ?? stored?.profileId;
+  const resolvedPathId = pathId ?? stored?.pathId;
+  if (!resolvedProfileId || !resolvedPathId) {
+    throwInvalidParams("recurrence.profileId and recurrence.pathId are required when no CLI profile is stored (see list_cli_profiles)");
+  }
+  // A new runtime drops the model, effort and mode chosen for the old one, as the composer does.
+  const runtimeChanged = cliType !== undefined && cliType !== stored?.cliType;
+  const thread: RecurrenceThread = {
+    prompt: prompt === undefined ? (stored?.prompt ?? { displayContent: "" }) : { displayContent: prompt },
+    profileId: resolvedProfileId,
+    pathId: resolvedPathId,
+    workspace: workspace ?? stored?.workspace,
+    cliType: cliType ?? stored?.cliType,
+    cliModel: cliModel ?? (runtimeChanged ? undefined : stored?.cliModel),
+    cliEffort: cliEffort ?? (runtimeChanged ? undefined : stored?.cliEffort),
+    mode: cliMode ?? (runtimeChanged ? undefined : stored?.mode),
+    workflowId: workflowId === undefined ? stored?.workflowId : (workflowId ?? undefined),
+  };
+  return Object.fromEntries(Object.entries(thread).filter(([, field]) => field !== undefined)) as RecurrenceThread;
 }

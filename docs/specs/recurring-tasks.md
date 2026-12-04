@@ -728,6 +728,13 @@ convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrence
   fail with "This task does not repeat".
 - `recurrence run` passes the attribution token and prints the new ref. When
   the Acting user is gone it fails with "Alice is no longer in this project".
+- `tasks list --recurring` lists only the Recurring tasks, from every List
+  unless `--list` is given; `--status` and `--archived` still apply. It loads
+  no subtasks and no Occurrences: a caller that wants them runs `tasks get`
+  or `tasks occurrences`. `tasks.core.listByProject({ recurring: true })`
+  reads the project's `taskRecurrences` through `by_projectId` and gets each
+  task, so a project with N Recurring tasks costs one index range and N reads,
+  and only when the flag is passed.
 - `tasks list`, `tasks search`, and `tasks get` mark a Recurring task with its
   rule, in text and as a `recurrence` field in `--json`. An Occurrence carries
   `occurrenceOf` with the Recurring task's ref.
@@ -735,19 +742,38 @@ convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrence
 ## MCP
 
 MCP comes second and stays small, because every tool adds to an agent's
-context.
+context. Field tables: [mcp-server.md](mcp-server.md#create_task).
 
 - `create_task` and `update_task` take a `recurrence` argument with the same
-  fields as `recurrence set`. On `update_task` it is a patch: fields that are
-  left out keep their value, `{ paused: true }` pauses, `{ paused: false }`
-  resumes, and `null` removes the Recurrence.
-- One new tool, `run_recurring_task`, is Run now.
-- `get_task` returns the Recurrence, the next slot, the last run, and the
-  latest Occurrences on a Recurring task, and the Recurring task and the
-  previous Occurrence on an Occurrence.
+  fields as `recurrence set`, as JSON: `every`, `at`, `on` (an array), `day`,
+  `month`, `timezone` for `--tz`, `paused`, `list` (`null` for
+  `--under-task`), `startThread`, `prompt`, `profileId`, `pathId`,
+  `workspace`, `workflow` (`null` for `--no-workflow`), `cliType`,
+  `cliModel`, `cliEffort` and `cliMode`. The handlers call the same `set`
+  and `remove` the UI and CLI use.
+- On `update_task` it is a patch: fields that are left out keep their value,
+  `{ paused: true }` pauses, `{ paused: false }` resumes, and `null` removes
+  the Recurrence. `{ paused: true }` on a plain task fails with "This task
+  does not repeat".
+- A new Recurrence needs `every` and `timezone`. The server has no machine
+  timezone to default to, and a wrong guess moves every slot.
+- `create_task` checks the rule, the timezone and `parentId` before it writes
+  the task. The task and its Recurrence are two mutations, so a later failure
+  names the created task and says to retry with `update_task`.
+- One new tool, `run_recurring_task`, is Run now. It passes the attribution
+  token to `runNow`, and a `{ ok: false }` result comes back as an error.
+- Output uses the argument's own fields for the rule, so what an agent reads
+  is what it writes. `get_task` returns the Recurrence, the next slot
+  (`nextSlotAt`), the last run, and the kept Occurrences on a Recurring task,
+  and `occurrenceOf` and `previousOccurrence` on an Occurrence. Each costs one
+  `tasks.recurrences.core.get`.
 - `list_tasks` and `search_tasks` mark a Recurring task with a `recurrence`
-  summary and an Occurrence with `occurrenceOf`. Both accept
-  `recurring: true` to list only Recurring tasks.
+  summary and an Occurrence with `occurrenceOf`, which names the Recurring
+  task by ref.
+- `list_tasks` takes `recurring: true`, the same listing as `tasks list
+  --recurring`. `search_tasks` does not: filtering a search page after the
+  fact would return short pages, and a filtered search index is a schema
+  change.
 - The tool descriptions say that a Recurring task is a schedule and that work
   belongs on its Occurrences.
 
@@ -826,16 +852,19 @@ context.
   warning about blocking the next slot, and its thread carries no Recurrence
   chip.
 - There is no Recurring filter or view. A Recurring task shows in its own
-  List, and `tasks list` marks its row with the rule.
+  List, and `tasks list` marks its row with the rule. `tasks list
+  --recurring` and MCP `list_tasks` with `recurring: true` list them across
+  Lists (see CLI).
 - No explanatory banners or tags. A Recurring task's own subtasks look like
   any subtasks.
 
 ## Deferred
 
-- A Recurring filter over every List, with `convoy tasks list --recurring`.
-  Canceled on 2026-12-04 (OS-2640): its rows come from several Lists, so
-  reorder, Move to List, adding rows and the subtask tree would each need a
-  cross-List case, and loading each Recurring task's subtree adds reads.
+- A Recurring filter over every List in the web app. Canceled on 2026-12-04
+  (OS-2640): its rows come from several Lists, so reorder, Move to List,
+  adding rows and the subtask tree would each need a cross-List case, and
+  loading each Recurring task's subtree adds reads. The CLI and MCP listing
+  came back into scope the same day (OS-2641), because it loads no subtree.
 - Sharing notes or artifacts across the Occurrences of one Recurring task. The
   first design shared its artifacts by reference as "Series notes". OS-2507
   decides the approach.

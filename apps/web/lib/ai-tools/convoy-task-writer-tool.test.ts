@@ -46,6 +46,7 @@ describe("parseConvoyTaskWriterToolPart", () => {
         label: "RENDER-TEST-label",
         assignee: null,
         description: "long payload…",
+        recurrence: null,
       },
       output: textBlocks(null),
     } as const;
@@ -57,7 +58,24 @@ describe("parseConvoyTaskWriterToolPart", () => {
     expect(payload?.status).toBe("In Progress");
     expect(payload?.priority).toBe("High");
     expect(payload?.label).toBe("RENDER-TEST-label");
-    expect(payload?.changes).toEqual(["Unassigned", "Description updated"]);
+    expect(payload?.changes).toEqual(["Unassigned", "Description updated", "Repeat removed"]);
+  });
+
+  // The test above covers `recurrence: null`; these are the three other patches it cannot hold at once.
+  test.each([
+    [{ paused: true }, "Repeat paused"],
+    [{ paused: false }, "Repeat resumed"],
+    [{ at: "10:00", paused: false }, "Repeat updated"],
+  ])("update_task names the recurrence patch %o", (recurrence, change) => {
+    const payload = parseConvoyTaskWriterToolPart({
+      type: "dynamic-tool",
+      toolName: "convoy.update_task",
+      toolCallId: "call_repeat",
+      state: "output-available",
+      input: { taskId: "OS-12", recurrence },
+      output: textBlocks(null),
+    });
+    expect(payload?.changes).toEqual([change]);
   });
 
   test("move_task and delete_task summaries", () => {

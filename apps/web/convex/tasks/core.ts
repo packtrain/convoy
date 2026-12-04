@@ -63,7 +63,7 @@ import {
   type TaskAssigneeSplit,
 } from "./lib/assignees";
 import { getDescendants } from "./lib/tree";
-import { deleteRecurrenceByTaskId, getRecurrenceByTaskId, insertRecurrence, trackDuplicatedOccurrence } from "./recurrences/lib/recurrencesRepo";
+import { deleteRecurrenceByTaskId, getRecurrenceByTaskId, insertRecurrence, listRecurrencesByProject, trackDuplicatedOccurrence } from "./recurrences/lib/recurrencesRepo";
 import { archiveTasksByIds, copyTaskTree, unarchiveTasksByIds } from "./lib/lifecycle";
 import type { Priority } from "../../lib/tasks/priority";
 import { ensure } from "../lib/shared/ensure";
@@ -134,6 +134,8 @@ export const listByProject = query({
     status: v.optional(statusValidator),
     listId: v.optional(v.string()),
     listRef: v.optional(v.string()),
+    // Only Recurring tasks, from every List; their subtasks and Occurrences are not loaded (docs/specs/recurring-tasks.md#cli).
+    recurring: v.optional(v.boolean()),
     apiKey: v.optional(v.string()),
   },
   returns: v.array(taskReturnValidator),
@@ -167,7 +169,18 @@ export const listByProject = query({
     const status = args.status as Status | undefined;
 
     let filteredTasks: Doc<"tasks">[];
-    if (isArchived) {
+    if (args.recurring) {
+      // One index read plus one get per Recurring task; the List, if given, filters in memory.
+      const rows = await listRecurrencesByProject(ctx, args.projectId);
+      filteredTasks = (await getTasksByIds(ctx, rows.map((row) => row.taskId))).filter(
+        (task): task is Doc<"tasks"> =>
+          task !== null &&
+          !task.isDeleted &&
+          task.isArchived === isArchived &&
+          (!status || task.status === status) &&
+          (!filterListKey || task.listKey === filterListKey)
+      );
+    } else if (isArchived) {
       filteredTasks = status
         ? await listArchivedTasksByProjectAndStatus(ctx, args.projectId, status)
         : await listArchivedTasksByProject(ctx, args.projectId);

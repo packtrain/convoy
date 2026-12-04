@@ -2,6 +2,9 @@ import type { Id } from "../../../_generated/dataModel";
 import { is } from "@/lib/type-guards";
 import { projectTaskTypeSummary } from "./types/formatters";
 import { projectTaskListSummary } from "./lists/formatters";
+import { UNIT_SUFFIX, WEEKDAY_ABBREVIATIONS, type RecurrenceRule } from "@/lib/tasks/recurrence/rule";
+import type { OccurrenceOf, TaskRecurrenceSummary } from "../../../lib/contracts/recurrences";
+import type { RecurrenceReturn } from "../../../tasks/recurrences/lib/validators";
 
 export type McpSubtaskSummary = {
   _id: Id<"tasks">;
@@ -75,6 +78,86 @@ function projectTaskAssignee(value: unknown): unknown {
   return value;
 }
 
+/** A rule in the `recurrence` argument's own fields, so what an agent reads is what it writes. */
+export function projectRecurrenceRule(rule: RecurrenceRule): Record<string, unknown> {
+  return {
+    every: `${rule.every}${UNIT_SUFFIX[rule.unit]}`,
+    ...(rule.unit === "hour" ? {} : { at: rule.time }),
+    ...(rule.unit === "week" ? { on: rule.weekdays.map((day) => WEEKDAY_ABBREVIATIONS[day]) } : {}),
+    ...(rule.unit === "month" || rule.unit === "year" ? { day: rule.dayOfMonth } : {}),
+    ...(rule.unit === "year" ? { month: rule.month + 1 } : {}),
+  };
+}
+
+function projectRecurrenceSummary(recurrence: TaskRecurrenceSummary): Record<string, unknown> {
+  return {
+    ...projectRecurrenceRule(recurrence.rule),
+    timezone: recurrence.timezone,
+    paused: recurrence.paused,
+    ...(recurrence.needsAttention ? { needsAttention: true } : {}),
+  };
+}
+
+/** The Recurring task an Occurrence came from, by ref; the ref shares the Occurrence's project alias. */
+function projectOccurrenceOf(occurrenceOf: OccurrenceOf, refId: unknown): Record<string, unknown> {
+  const alias = typeof refId === "string" ? refId.slice(0, refId.lastIndexOf("-")) : undefined;
+  return {
+    taskId: occurrenceOf.taskId,
+    ...(alias && occurrenceOf.refNumber !== undefined ? { refId: `${alias}-${occurrenceOf.refNumber}` } : {}),
+    slotAt: occurrenceOf.slotAt,
+  };
+}
+
+/** `recurrence` and `occurrenceOf`, the two markers task output carries (docs/specs/recurring-tasks.md#mcp). */
+function projectRecurrenceMarkers(task: Record<string, unknown>): Record<string, unknown> {
+  const recurrence = task.recurrence as TaskRecurrenceSummary | undefined;
+  const occurrenceOf = task.occurrenceOf as OccurrenceOf | undefined;
+  return {
+    ...(recurrence ? { recurrence: projectRecurrenceSummary(recurrence) } : {}),
+    ...(occurrenceOf ? { occurrenceOf: projectOccurrenceOf(occurrenceOf, task.refId) } : {}),
+  };
+}
+
+/** get_task's full Recurrence: the rule, the next slot, the last run and the kept Occurrences, newest first. */
+export function projectRecurrenceDetail(recurrence: RecurrenceReturn): Record<string, unknown> {
+  const { thread } = recurrence;
+  return {
+    ...projectRecurrenceRule(recurrence.rule),
+    timezone: recurrence.timezone,
+    paused: recurrence.paused,
+    // Null while paused or while the task is closed or archived.
+    nextSlotAt: recurrence.nextFireAt,
+    lastRun: recurrence.lastRun,
+    skippedSinceLastOccurrence: recurrence.skippedSinceSpawn,
+    actingUser: recurrence.actingUser,
+    list: recurrence.targetList,
+    startThread: recurrence.startThread,
+    thread: thread && {
+      prompt: thread.prompt.displayContent,
+      profileId: thread.profileId,
+      profileName: thread.profileName,
+      pathId: thread.pathId,
+      path: thread.path,
+      available: thread.available,
+      workspace: thread.workspace ?? "local",
+      ...(thread.cliType ? { cliType: thread.cliType } : {}),
+      ...(thread.cliModel ? { cliModel: thread.cliModel } : {}),
+      ...(thread.cliEffort ? { cliEffort: thread.cliEffort } : {}),
+      ...(thread.mode ? { cliMode: thread.mode } : {}),
+      ...(thread.workflowId ? { workflow: { id: thread.workflowId, ...thread.workflow } } : {}),
+    },
+    ...(recurrence.agentGone ? { agentGone: true } : {}),
+    occurrences: recurrence.occurrences.map(({ _id, refId, name, status, slotAt, threadStatus }) => ({
+      _id,
+      refId,
+      name,
+      status,
+      slotAt,
+      ...(threadStatus ? { threadStatus } : {}),
+    })),
+  };
+}
+
 function projectTaskSummary(
   task: Record<string, unknown>,
   options: { includeLinks?: boolean } = {}
@@ -100,7 +183,7 @@ function projectTaskSummary(
     projected.externalLinks = task.externalLinks;
   }
 
-  return projected;
+  return { ...projected, ...projectRecurrenceMarkers(task) };
 }
 
 export function projectListTask(
@@ -163,7 +246,7 @@ export function projectDetailedTask(
     projected[key] = value;
   }
 
-  return projected;
+  return { ...projected, ...projectRecurrenceMarkers(task) };
 }
 
 export function projectSearchTaskResult(task: unknown): unknown {

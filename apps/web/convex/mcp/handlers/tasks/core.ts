@@ -18,6 +18,7 @@ import { appRoute } from "../../../../lib/navigation/routes";
 import { href } from "../../../../lib/navigation/target";
 import {
   parseExternalLinkInput,
+  parseRecurrenceInput,
   parseSearchTaskFilters,
   parseTaskAssigneeSplitArgs,
 } from "../../lib/tasks/parsers";
@@ -34,6 +35,7 @@ import {
 import { resolveProjectLabelId } from "./labels";
 import { resolveChecklistId } from "../checks";
 import type { ToolHandler } from "../context";
+import { buildRecurrenceWrite, getRecurrenceDetail, recurrenceWriteError, writeRecurrence } from "./recurrences";
 
 const VALID_PRIORITIES = Object.values(PriorityValues) as Array<
   (typeof PriorityValues)[keyof typeof PriorityValues]
@@ -52,6 +54,7 @@ export const handleListTasks: ToolHandler = async ({
   const projectId = await getProjectId();
   const includeArchived = args.includeArchived === true;
   const includeLinks = args.includeLinks === true;
+  const recurring = should.beOptionalBoolean(args, "recurring");
   if (args.statuses !== undefined) {
     throwInvalidParams("Use status instead of statuses; list_tasks accepts one status.");
   }
@@ -63,6 +66,7 @@ export const handleListTasks: ToolHandler = async ({
     archiveFilter: includeArchived ? "archived" : undefined,
     ...(status !== undefined && { status }),
     ...(listId ? { listId } : {}),
+    ...(recurring ? { recurring } : {}),
     apiKey,
   });
   return projectTaskListResult(result, { includeLinks });
@@ -140,11 +144,12 @@ export const handleGetTask: ToolHandler = async ({
     id: taskId,
     apiKey,
   });
-  return isTaskRecordWithId(task)
-    ? projectDetailedTask(await enrichTaskWithResources(ctx, apiKey, task), {
-        keepArchived: false,
-      })
-    : task;
+  if (!isTaskRecordWithId(task)) return task;
+  const [enriched, recurrence] = await Promise.all([
+    enrichTaskWithResources(ctx, apiKey, task),
+    getRecurrenceDetail(ctx, apiKey, task),
+  ]);
+  return { ...projectDetailedTask(enriched, { keepArchived: false }), ...recurrence };
 };
 
 export const handleGetTasks: ToolHandler = async ({
@@ -231,6 +236,9 @@ export const handleCreateTask: ToolHandler = async ({
     labelIdentifier,
     "label"
   );
+  const recurrenceInput = parseRecurrenceInput(args, "recurrence");
+  if (recurrenceInput === null) throwInvalidParams("recurrence must be an object");
+  const recurrence = recurrenceInput && (await buildRecurrenceWrite(ctx, apiKey, { projectId, parentId }, recurrenceInput));
 
   const {
     taskId,
@@ -262,6 +270,12 @@ export const handleCreateTask: ToolHandler = async ({
     }
   );
   const taskPath = href(appRoute.projectTask(organization!.slug, projectAlias, refId));
+  if (recurrence) {
+    // Two writes, not one transaction: say what exists so the agent retries the repeat alone.
+    await writeRecurrence(ctx, apiKey, taskId, recurrence).catch((error: unknown) => {
+      throw recurrenceWriteError(error, `Created ${refId}`);
+    });
+  }
   return {
     taskId,
     refId,
@@ -321,10 +335,14 @@ export const handleUpdateTask: ToolHandler = async ({
       ? await resolveChecklistId(ctx, apiKey, task.projectId, checklist, "checklist")
       : checklist;
 
+  const recurrenceInput = parseRecurrenceInput(args, "recurrence");
+  const recurrence =
+    recurrenceInput === undefined ? undefined : await buildRecurrenceWrite(ctx, apiKey, { projectId: task.projectId, taskId }, recurrenceInput);
+
   if (checklistId !== undefined) {
     await ctx.runMutation(api.tasks.core.setChecklist, { taskId, checklistId, apiKey });
   }
-  return ctx.runMutation(api.tasks.core.update, {
+  const result = await ctx.runMutation(api.tasks.core.update, {
     id: taskId,
     ...(taskName !== undefined && { name: taskName }),
     ...(taskTypeKey !== undefined && { taskTypeKey }),
@@ -338,6 +356,14 @@ export const handleUpdateTask: ToolHandler = async ({
     apiKey,
     attributionToken,
   });
+  // After the update, so a delegated agent set in the same call is the composer's agent.
+  if (recurrence) {
+    const updatedOther = Object.keys(args).some((key) => !["taskId", "projectId", "recurrence"].includes(key));
+    await writeRecurrence(ctx, apiKey, taskId, recurrence).catch((error: unknown) => {
+      throw updatedOther ? recurrenceWriteError(error, `Updated ${task.refId}`) : error;
+    });
+  }
+  return result;
 };
 
 export const handleUpdateTaskLink: ToolHandler = async ({

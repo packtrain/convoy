@@ -8691,3 +8691,177 @@ describe("attach_pull_request_to_thread", () => {
     });
   });
 });
+
+// New block: no test above drives a Recurring task, and these need the real `set`, `remove` and `runNow`.
+describe("recurring tasks against the real mutations", () => {
+  async function realCtx() {
+    const testCtx = createTestContext();
+    const { user, project, asUser, t } = await testCtx.setupProject();
+    const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "MCP repeat", expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+    const ctx = {
+      runQuery: (ref: Parameters<typeof t.query>[0], args: Parameters<typeof t.query>[1]) => t.query(ref, args),
+      runMutation: (ref: Parameters<typeof t.mutation>[0], args: Parameters<typeof t.mutation>[1]) => t.mutation(ref, args),
+    } as unknown as ActionCtx;
+    const url = `${BASE_URL}?project=${project._id}`;
+    const call = (name: string, args: Record<string, unknown>) =>
+      handleMcpRequest(ctx, key, { jsonrpc: "2.0", id: name, method: "tools/call", params: { name, arguments: args } }, url);
+    return { testCtx, user, project, asUser, t, call };
+  }
+
+  test("an agent makes a task repeat, runs it, pauses it, lists it, and removes the repeat", async () => {
+    const { call } = await realCtx();
+    const created = parseToolContentJson(
+      await call("create_task", { name: "Daily triage", recurrence: { every: "1d", at: "9:00", timezone: "Europe/Berlin" } })
+    ) as { refId: string };
+
+    const ran = await call("run_recurring_task", { taskId: created.refId });
+    expect(ran?.error).toBeUndefined();
+    const occurrence = parseToolContentJson(ran) as { refId: string; occurrenceId: string };
+    expect(occurrence.refId).not.toBe(created.refId);
+
+    expect((await call("update_task", { taskId: created.refId, recurrence: { paused: true } }))?.error).toBeUndefined();
+
+    const listed = parseToolContentJson(await call("list_tasks", {})) as Array<Record<string, unknown>>;
+    const recurring = listed.find((task) => task.refId === created.refId);
+    expect(recurring?.recurrence).toEqual({ every: "1d", at: "09:00", timezone: "Europe/Berlin", paused: true });
+    // recurring: true lists only the schedule: no plain task, no Occurrence, no subtree.
+    await call("create_task", { name: "Plain neighbour" });
+    const onlyRecurring = parseToolContentJson(await call("list_tasks", { recurring: true })) as Array<Record<string, unknown>>;
+    expect(onlyRecurring.map((task) => task.refId)).toEqual([created.refId]);
+    // Subtask Occurrences are not top-level rows, so the search marks the Occurrence.
+    const found = parseToolContentJson(await call("search_tasks", { query: "Daily triage" })) as { page: Array<Record<string, unknown>> };
+    expect(found.page.find((task) => task.refId === occurrence.refId)?.occurrenceOf).toMatchObject({ refId: created.refId });
+
+    const detail = parseToolContentJson(await call("get_task", { taskId: created.refId })) as Record<string, unknown>;
+    expect(detail.recurrence).toMatchObject({
+      every: "1d",
+      at: "09:00",
+      paused: true,
+      nextSlotAt: null,
+      lastRun: { outcome: "created", occurrenceRefId: occurrence.refId },
+      occurrences: [{ refId: occurrence.refId }],
+    });
+
+    expect((await call("update_task", { taskId: created.refId, recurrence: null }))?.error).toBeUndefined();
+    const removed = parseToolContentJson(await call("get_task", { taskId: created.refId })) as Record<string, unknown>;
+    expect(removed.recurrence).toBeUndefined();
+    // The Occurrence keeps its link after Remove repeat.
+    const kept = parseToolContentJson(await call("get_task", { taskId: occurrence.refId })) as Record<string, unknown>;
+    expect(kept.occurrenceOf).toMatchObject({ refId: created.refId });
+  });
+
+  test("get_task on an Occurrence names the one before it", async () => {
+    const { call } = await realCtx();
+    const { refId } = parseToolContentJson(
+      await call("create_task", { name: "Weekly report", recurrence: { every: "1w", on: ["fri"], timezone: "UTC" } })
+    ) as { refId: string };
+    const first = parseToolContentJson(await call("run_recurring_task", { taskId: refId })) as { refId: string };
+    await call("update_task", { taskId: first.refId, status: "Done" });
+    const second = parseToolContentJson(await call("run_recurring_task", { taskId: refId })) as { refId: string };
+
+    const detail = parseToolContentJson(await call("get_task", { taskId: second.refId })) as Record<string, unknown>;
+    expect(detail.occurrenceOf).toMatchObject({ refId });
+    expect(detail.previousOccurrence).toMatchObject({ refId: first.refId, status: "Done" });
+  });
+
+  test("a patch keeps the fields it leaves out; a thread needs the caller's own CLI profile", async () => {
+    const { testCtx, user, project, t, call } = await realCtx();
+    const { refId, taskId } = parseToolContentJson(
+      await call("create_task", { name: "Standup", recurrence: { every: "1w", on: ["mon", "thu"], at: "10:30", timezone: "UTC" } })
+    ) as { refId: string; taskId: string };
+
+    await call("update_task", { taskId: refId, recurrence: { at: "11:00" } });
+    const other = await testCtx.user();
+    const notMine = await testCtx.cliProfile(other._id, project._id);
+    const rejected = await call("update_task", {
+      taskId: refId,
+      recurrence: { startThread: true, prompt: "Run standup", profileId: notMine._id, pathId: notMine.paths[0].id },
+    });
+    expect(rejected?.error?.message).toContain("your own CLI profiles");
+
+    const mine = await testCtx.cliProfile(user._id, project._id);
+    await call("update_task", { taskId: refId, recurrence: { startThread: true, prompt: "Run standup", profileId: mine._id, pathId: mine.paths[0].id } });
+    const row = await t.run((runCtx) => runCtx.db.query("taskRecurrences").withIndex("by_taskId", (q) => q.eq("taskId", taskId as never)).unique());
+    expect(row).toMatchObject({
+      rule: { unit: "week", weekdays: [1, 4], time: "11:00" },
+      startThread: true,
+      thread: { profileId: mine._id, prompt: { displayContent: "Run standup" } },
+    });
+  });
+
+  test("create_task checks the repeat before it writes", async () => {
+    const { t, call } = await realCtx();
+    const parent = parseToolContentJson(await call("create_task", { name: "Parent" })) as { refId: string };
+
+    for (const [args, message] of [
+      [{ parentId: parent.refId, recurrence: { every: "1d", timezone: "UTC" } }, "Only a top-level task can repeat"],
+      [{ recurrence: { every: "1d" } }, "recurrence.timezone"],
+      [{ recurrence: { every: "daily", timezone: "UTC" } }, "recurrence.every"],
+      [{ recurrence: { every: "1d", timezone: "Mars/Olympus" } }, "Unknown timezone"],
+    ] as const) {
+      const response = await call("create_task", { name: "Repeat me", ...args });
+      expect(response?.error?.message).toContain(message);
+    }
+    expect(await t.run((runCtx) => runCtx.db.query("tasks").collect())).toHaveLength(1);
+  });
+
+  test("a yearly rule reads back in the fields it was written in", async () => {
+    const { call } = await realCtx();
+    const { refId } = parseToolContentJson(
+      await call("create_task", { name: "Renew domain", recurrence: { every: "1y", month: 3, day: 15, at: "08:00", timezone: "UTC" } })
+    ) as { refId: string };
+    const detail = parseToolContentJson(await call("get_task", { taskId: refId })) as { recurrence: Record<string, unknown> };
+    expect(detail.recurrence).toMatchObject({ every: "1y", month: 3, day: 15, at: "08:00", timezone: "UTC" });
+    expect(detail.recurrence.on).toBeUndefined();
+  });
+
+  test("a foreign CLI profile on create_task names the task it created", async () => {
+    const { testCtx, project, t, call } = await realCtx();
+    const other = await testCtx.user();
+    const notMine = await testCtx.cliProfile(other._id, project._id);
+    const response = await call("create_task", {
+      name: "Nightly",
+      recurrence: { every: "1d", timezone: "UTC", startThread: true, profileId: notMine._id, pathId: notMine.paths[0].id },
+    });
+    expect(response?.error?.message).toMatch(/^Created [A-Z0-9]+-\d+, but its repeat was not set: Pick one of your own CLI profiles/);
+    expect(await t.run((runCtx) => runCtx.db.query("tasks").collect())).toHaveLength(1);
+  });
+
+  test("run_recurring_task returns Run now's failure as an error, and a Workflow is picked by name", async () => {
+    const { testCtx, user, project, asUser, t, call } = await realCtx();
+    const profile = await testCtx.cliProfile(user._id, project._id);
+    const definition = {
+      lanes: [{ laneId: "lane-1", name: "Executor", type: "single" as const, defaults: { cliType: "claude-code" as const } }],
+      stages: [{ stageId: "stage-1", name: "Plan", steps: [{ stepId: "step-1", laneId: "lane-1", action: { type: "prompt" as const, content: { displayContent: "plan it" } } }] }],
+    };
+    const workflowId = await asUser.mutation(api.workflows.core.create, { projectId: project._id, name: "Release Train", definition });
+    const { refId, taskId } = parseToolContentJson(
+      await call("create_task", {
+        name: "Release",
+        recurrence: { every: "1w", timezone: "UTC", startThread: true, profileId: profile._id, pathId: profile.paths[0].id, workflow: "release train" },
+      })
+    ) as { refId: string; taskId: string };
+    const row = await t.run((runCtx) => runCtx.db.query("taskRecurrences").withIndex("by_taskId", (q) => q.eq("taskId", taskId as never)).unique());
+    expect(row?.thread?.workflowId).toBe(workflowId);
+    expect((await call("update_task", { taskId: refId, recurrence: { workflow: "Nope" } }))?.error?.message).toContain('Workflow "Nope" not found');
+
+    await t.run((runCtx) => runCtx.db.patch("cliProfiles", profile._id, { isDeleted: true }));
+    const ran = await call("run_recurring_task", { taskId: refId });
+    expect(ran?.error?.message).toBe("The CLI profile is gone. Pick one in Repeat");
+  });
+
+  test("update_task checks the repeat before it writes the other fields", async () => {
+    const { call } = await realCtx();
+    const { refId } = parseToolContentJson(await call("create_task", { name: "Before" })) as { refId: string };
+    const response = await call("update_task", { taskId: refId, name: "After", recurrence: { every: "daily", timezone: "UTC" } });
+    expect(response?.error?.message).toContain("recurrence.every");
+    expect((parseToolContentJson(await call("get_task", { taskId: refId })) as { name: string }).name).toBe("Before");
+  });
+
+  test("pause on a plain task says it does not repeat", async () => {
+    const { call } = await realCtx();
+    const { refId } = parseToolContentJson(await call("create_task", { name: "Plain" })) as { refId: string };
+    const response = await call("update_task", { taskId: refId, recurrence: { paused: true } });
+    expect(response?.error?.message).toContain("This task does not repeat");
+  });
+});

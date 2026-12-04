@@ -204,7 +204,9 @@ empty value, an unexpanded placeholder, another member's context) gets an
 `mcpClient` attribution the endpoint signs itself, so a mutation only ever
 sees the one argument. Only `tools/call` requests sign one. Every tool that
 writes an attributed row (`apps/web/convex/mcp/handlers/tasks/`) passes it as
-`attributionToken`. The signed `mcpClient` payload is
+`attributionToken`, `run_recurring_task` among them. The `recurrence`
+argument of `create_task` and `update_task` writes nothing attributed, like
+`tasks recurrence set`. The signed `mcpClient` payload is
 `{ kind, userId, issuedAt }`, verified like a thread context.
 
 A thread on a CLI older than 0.201.0 gets no supplied server, so its MCP
