@@ -4,6 +4,8 @@ The landing site in `apps/landing` has two kinds of public, indexable page: the
 English homepage at `https://convoy.build/` and the
 [changelog](landing-changelog.md) under `/changelog`. Everything else is either a
 crawler file or a noindex review page. Planning record: OS-2096.
+[Feature pages](landing-feature-pages.md) under `/features` are a third kind,
+present only in a build with `LANDING_FEATURE_PAGES=1`.
 
 ## Site constants
 
@@ -73,9 +75,10 @@ the year. "AI project management" is falling and draws unrelated intent.
 `/sitemap.xml` lists the homepage, `/changelog` and each changelog entry page,
 with no `lastmod`, priority or change frequency. A build date says nothing about whether content changed.
 
-Output is the same in every build. Vercel already sends
-`X-Robots-Tag: noindex` on preview deployments, so the app has no environment
-branch.
+Output is the same in every build with the same variables. Vercel already
+sends `X-Robots-Tag: noindex` on preview deployments, so the app has no
+environment branch. A `LANDING_FEATURE_PAGES=1` build adds each feature page
+to the sitemap after the changelog entries.
 
 `app/playground/layout.tsx` sets noindex, nofollow for every playground route,
 and each page keeps its own metadata too. Robots does not disallow
@@ -111,8 +114,8 @@ views, playgrounds included. There is no consent banner.
 `pnpm landing:build` without a server. It checks absolute canonical and social
 URLs, the title, description and search terms, card size and alt text, JSON-LD,
 crawler files, the changelog list and entry pages, all 13 playground pages,
-the 404 status, the Google tag, repository hrefs and the `LANDING_REPO_URL`
-override.
+the 404 status, the Google tag, repository hrefs, the `LANDING_REPO_URL`
+override and the feature pages for whichever way the build was toggled.
 `app/page.test.mjs` loads the built homepage with every script request aborted
 and checks that all reveal blocks are visible, with one `h1` and one `main`.
 

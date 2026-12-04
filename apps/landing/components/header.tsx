@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { FeaturesMenu } from "@/components/features-menu";
 import { Logo } from "@/components/logo";
 import { site } from "@/lib/copy";
+import { featurePages, featurePagesEnabled } from "@/lib/features";
 
 export const GLASS_PILL = "group inline-flex cursor-pointer items-center rounded-full border border-white/15 bg-white/[0.04] font-[510] text-[#f2f3f5] backdrop-blur-md transition-[background-color,border-color,transform] duration-150 ease-[var(--ease-out)] hover:border-white/25 hover:bg-white/[0.08] active:scale-[0.97] motion-reduce:active:scale-[1]";
 
@@ -21,17 +23,23 @@ const links = [
   { href: `${site.docsUrl}docs`, label: "Docs" },
 ];
 
+const LINK = "transition-colors hover:text-[#f2f3f5]";
+
 export function Header() {
   return (
     <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#08080d]/85 backdrop-blur-md">
-      <nav className="mx-auto flex h-[61px] max-w-[1200px] items-center px-6">
+      <nav className="relative mx-auto flex h-[61px] max-w-[1200px] items-center px-6">
         <Link href="/" aria-label="Convoy">
           <Logo className="h-[25px] w-auto text-[#f2f3f5]" />
         </Link>
-        <div className="ml-10 hidden gap-7 text-[14px] leading-5 text-[#8f94a1] md:flex">
-          {links.map((link) => (
-            <Link key={link.label} href={link.href} className="transition-colors hover:text-[#f2f3f5]">{link.label}</Link>
-          ))}
+        <div className="ml-10 hidden items-center gap-7 text-[14px] leading-5 text-[#8f94a1] md:flex">
+          {links.map((link) =>
+            featurePagesEnabled && link.label === "Features" ? (
+              <FeaturesMenu key={link.label} pages={featurePages} className={LINK} />
+            ) : (
+              <Link key={link.label} href={link.href} className={LINK}>{link.label}</Link>
+            ),
+          )}
         </div>
         <div className="ml-auto flex items-center gap-5">
           <a href={site.repoUrl} className={`${GLASS_PILL} h-8 gap-2 px-3.5 text-[12px]`}>

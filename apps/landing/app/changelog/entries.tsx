@@ -13,7 +13,7 @@ const LINE = "border-white/[0.07]";
 const description = "What changed in Convoy, day by day: new features, improvements and fixes.";
 const pageHref = (page: number) => (page === 1 ? "/changelog" : `/changelog/page/${page}`);
 
-const meta = (title: string, url: string, text = description): Metadata => ({
+export const meta = (title: string, url: string, text = description): Metadata => ({
   title,
   description: text,
   alternates: { canonical: url },
@@ -36,7 +36,7 @@ function Inline({ text }: { text: string }) {
   );
 }
 
-function Shell({ children }: { children: ReactNode }) {
+export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="bg-[#08080d] text-[#f2f3f5]">
       <Header />

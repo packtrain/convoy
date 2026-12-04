@@ -105,6 +105,29 @@ test('sitemap lists the homepage, changelog and entry pages without invented dat
   assert.doesNotMatch(sitemap, /lastmod|priority|changefreq/);
 });
 
+// Follows the build: LANDING_FEATURE_PAGES=1 publishes the stubs, anything else leaves them out.
+test('feature pages exist only in a LANDING_FEATURE_PAGES build', async () => {
+  const { featurePages, featurePagesEnabled } = await import('../lib/features.ts');
+  const locs = [...(await crawlerFile('sitemap')).matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  const menu = (await read('index.html')).includes('data-features-menu');
+  assert.equal(featurePages.length, 10);
+  if (!featurePagesEnabled) {
+    for (const { slug } of featurePages) await assert.rejects(read(`features/${slug}.html`), { code: 'ENOENT' }, `${slug} is not prerendered`);
+    assert.ok(!locs.some(loc => loc.includes('/features/')), 'sitemap leaves them out');
+    assert.equal(menu, false, 'header keeps the plain Features link');
+    return;
+  }
+  assert.equal(menu, true, 'header has the Features menu');
+  for (const { slug, title, tagline } of featurePages) {
+    const html = await read(`features/${slug}.html`);
+    assert.equal(new URL(html.match(/<link rel="canonical" href="([^"]+)"/)?.[1]).href, `${home}features/${slug}`, slug);
+    assert.equal(html.match(/<title>([^<]*)<\/title>/)?.[1], `${title} | Convoy`, slug);
+    assert.equal(meta(html, 'description'), `${tagline}.`.replace(/'/g, '&#x27;'), slug);
+    assert.equal(html.match(/<h1[\s>]/g)?.length, 1, `${slug}: one H1`);
+    assert.ok(locs.includes(`${home}features/${slug}`), `${slug} is in the sitemap`);
+  }
+});
+
 test('share card is a 1200 × 630 PNG under 200 KB with alt text', async () => {
   const png = await readFile(new URL('opengraph-image.png', import.meta.url));
   assert.equal(png.toString('ascii', 1, 4), 'PNG');
