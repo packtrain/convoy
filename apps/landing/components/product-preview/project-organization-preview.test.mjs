@@ -72,6 +72,25 @@ test("Project views share tasks, open details and fit both hosts", async (t) => 
     const label=await name.boundingBox();
     assert.equal(label.x-avatar.x-avatar.width,8);
   });
+  await t.test("Status cells are plain icon and label, not pills",async()=>{
+    const status=page.locator('tbody td:nth-child(2)').first().locator('span').first();
+    assert.deepEqual(await status.evaluate(el=>{const s=getComputedStyle(el);return [s.borderTopWidth,s.fontSize,el.querySelector('svg').getBoundingClientRect().width]}),['0px','12px',14]);
+  });
+  await t.test("Completion circle marks a task done and back",async()=>{
+    const row=page.locator('tbody tr').filter({hasText:'NS-152'});
+    const box=row.getByRole('checkbox',{name:'Complete task'});
+    assert.equal(await box.isChecked(),false);
+    await box.click();
+    assert.equal(await box.isChecked(),true);
+    assert.equal(await row.getAttribute('data-done'),'true');
+    assert.equal(await row.locator('td:nth-child(2)').innerText(),'Done');
+    assert.equal(await box.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(212, 212, 212)');
+    assert(await row.locator('.lucide-check').isVisible());
+    assert.equal(await page.getByLabel('2 of 2 subtasks complete').count(),1,'Parent progress follows its subtasks');
+    await box.click();
+    assert.equal(await row.locator('td:nth-child(2)').innerText(),'To Do');
+    assert.equal(await row.getAttribute('data-done'),'false');
+  });
   await t.test("Table expands subtasks and filters locally",async()=>{
     assert.equal(await page.locator('tbody tr').count(),11);
     await page.getByRole("button",{name:"Toggle delivery plan subtasks"}).click();assert.equal(await page.locator('tbody tr').count(),9);

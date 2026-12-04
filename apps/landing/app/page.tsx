@@ -96,7 +96,7 @@ export default function Home() {
             <div aria-hidden className="h-7 shrink-0" />
           </div>
           <div data-preview="hero" className={`enter pointer-events-auto relative z-20 mx-auto w-full -mb-[120px] max-w-[1760px] px-3 sm:px-6 lg:-mb-[240px] ${styles.hero} [animation-delay:240ms]`}>
-            <HeroPreview />
+            <HeroPreview autoPlay />
           </div>
 
         </section>

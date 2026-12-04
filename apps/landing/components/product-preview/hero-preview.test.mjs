@@ -7,35 +7,40 @@ import test from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 
+async function renderPreview(directory, element) {
+  await build({
+    stdin: {
+      contents: `import {createRoot} from 'react-dom/client';
+        import {HeroPreview} from './components/product-preview';
+        createRoot(document.getElementById('root')).render(${element});`,
+      resolveDir: fileURLToPath(new URL("../../", import.meta.url)),
+      loader: "tsx",
+    },
+    bundle: true,
+    outfile: join(directory, "preview.js"),
+    jsx: "automatic",
+    minify: true,
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  const css = await readFile(join(directory, "preview.css"), "utf8");
+  const js = await readFile(join(directory, "preview.js"), "utf8");
+  await writeFile(join(directory, "index.html"), `<!doctype html>
+    <html><meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>body{margin:0;padding:24px}*{box-sizing:border-box}${css}</style>
+    <div id="root"></div><script>${js}</script></html>`);
+  return new URL(`file://${join(directory, "index.html")}`).href;
+}
+
 test("hero selection, disclosure, product styles and mobile layout", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "convoy-hero-test-"));
   let browser;
   try {
-    await build({
-      stdin: {
-        contents: `import {createRoot} from 'react-dom/client';
-          import {HeroPreview} from './components/product-preview';
-          createRoot(document.getElementById('root')).render(<HeroPreview />);`,
-        resolveDir: fileURLToPath(new URL("../../", import.meta.url)),
-        loader: "tsx",
-      },
-      bundle: true,
-      outfile: join(directory, "preview.js"),
-      jsx: "automatic",
-      minify: true,
-      define: { "process.env.NODE_ENV": '"production"' },
-    });
-    const css = await readFile(join(directory, "preview.css"), "utf8");
-    const js = await readFile(join(directory, "preview.js"), "utf8");
-    await writeFile(join(directory, "index.html"), `<!doctype html>
-      <html><meta name="viewport" content="width=device-width, initial-scale=1">
-      <style>body{margin:0;padding:24px}*{box-sizing:border-box}${css}</style>
-      <div id="root"></div><script>${js}</script></html>`);
+    const url = await renderPreview(directory, "<HeroPreview />");
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1560, height: 940 } });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(new URL(`file://${join(directory, "index.html")}`).href);
+    await page.goto(url);
     await page.getByRole("heading", { level: 2, name: "Add retry handling for failed deliveries" }).waitFor();
     const composer = page.getByRole("region", { name: "Thread composer", exact:true });
     const toolGroup = page.locator("details").filter({ hasText: "3 tool calls" });
@@ -198,6 +203,53 @@ test("hero selection, disclosure, product styles and mobile layout", async (t) =
     await showThreads.click();
     await threadList.getByRole("button", {name:/NS-142/}).click();
     assert(await page.getByRole("heading", { level: 2, name: "Add retry handling for failed deliveries" }).isVisible());
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("hero autoplay tours views, pauses on hover and resumes after a cooldown", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "convoy-hero-autoplay-"));
+  let browser;
+  try {
+    const url = await renderPreview(directory, "<HeroPreview autoPlay />");
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1560, height: 940 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.clock.install();
+    await page.goto(url);
+    await page.mouse.move(1, 1);
+    const thread = page.getByRole("heading", { level: 2, name: "Add retry handling for failed deliveries" });
+    const project = page.getByRole("region", { name: "Project organization preview" });
+    const details = page.getByRole("dialog", { name: "Task details: NS-139" });
+    const watchTower = page.getByRole("region", { name: "Watch Tower board" });
+    await thread.waitFor();
+    await page.clock.runFor(4000);
+    await project.waitFor();
+    assert.equal(await details.count(), 0, "The task list step has no details open");
+    await page.clock.runFor(4000);
+    await details.waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement === document.body), true, "Autoplay never moves focus");
+    await page.clock.runFor(4000);
+    await watchTower.waitFor();
+    await page.clock.runFor(4000);
+    await thread.waitFor();
+    await page.getByRole("region", { name: "Convoy interactive product preview" }).hover();
+    await page.clock.runFor(20000);
+    assert(await thread.isVisible(), "Hovering pauses autoplay");
+    await page.mouse.move(1, 1);
+    await page.clock.runFor(9000);
+    assert(await thread.isVisible(), "Leaving starts a cooldown longer than one step");
+    await page.clock.runFor(1000);
+    await project.waitFor();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("region", { name: "Convoy interactive product preview" }).hover();
+    await page.mouse.move(1, 1);
+    await page.clock.runFor(20000);
+    assert(await project.isVisible(), "Reduced motion stops autoplay");
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

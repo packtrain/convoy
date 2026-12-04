@@ -11,7 +11,8 @@ The preview follows the product's Inter font, dark theme, 256px navigation,
 320px thread list, 56px header and 768px conversation width. Port presentation
 from the current product source without importing auth, Convex or editors.
 Users can select a thread and expand tool calls. The composer is read-only;
-the demo cannot execute agents. No looping animation or network requests.
+the demo cannot execute agents. No network requests. The homepage hero
+adds a view tour, see [Hero autoplay](#hero-autoplay); nothing else loops.
 Below 1100px omit navigation. Below 760px show only the thread view, as phone
 apps do: a header button opens the thread list as a left drawer, and picking a
 thread or the backdrop closes it. Phones get no preview tabs. Keep conversation
@@ -482,6 +483,11 @@ two expandable subtasks. Table columns show Task, Status, Runs, Priority and
 Assignee. Kanban groups top-level tasks by status; subtasks stay in task details. Cards
 follow product KanbanCard, rather than Watch Tower thread cards. Colored type
 icons, status dots, owner avatars and subtask counts retain product geometry.
+The Status cell is a 14px icon and 12px label with no pill, as in the product
+`StatusCell`. Each row's completion circle is a checkbox, as in the product
+table: clicking it toggles the task between Done and To Do in local state.
+Done rows show a filled light circle with a dark check and a struck-through,
+muted title. The parent's subtask progress counts the current statuses.
 
 Task selection opens a right detail overlay with matching metadata,
 description, resources and subtasks. Close and Escape restore trigger focus.
@@ -621,6 +627,18 @@ No live product requests or actual agent execution are introduced. Verify all
 slots on the assembled homepage, responsive overflow, hero navigation and
 independent scene interactions. Repository links, metadata and crawler files
 follow [landing-seo.md](landing-seo.md).
+
+
+## Hero autoplay
+
+The homepage hero passes `autoPlay` to `HeroPreview`. Every 4 seconds it moves
+to the next view: the thread, the project task table, the table with NS-139's
+task details open, then Watch Tower, and back to the thread. Pointer or focus
+inside the preview pauses the tour. When the pointer leaves, or focus moves
+out, it waits 10 seconds and then continues from the next view. The tour never
+moves focus. It does not run with reduced motion or below 760px, where the
+phone layout shows only the thread view. The remote-thread backdrop and the
+playground render `HeroPreview` without `autoPlay` and stay still.
 
 
 ## Environment management preview

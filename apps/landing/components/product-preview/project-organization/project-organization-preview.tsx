@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bug, Layers3, Sparkles, SquareCheckBig, Circle, CircleCheck, Loader, Eye, ChevronRight, Plus, List, LayoutGrid, ListFilter, Search, ChevronsUp, ChevronUp, ChevronDown } from "lucide-react";
+import { Bug, Layers3, Sparkles, SquareCheckBig, Circle, CircleCheck, Loader, Eye, ChevronRight, Check, Plus, List, LayoutGrid, ListFilter, Search, ChevronsUp, ChevronUp, ChevronDown } from "lucide-react";
 import { TaskSidebar } from "../task-sidebar";
 import { RuntimeIcon } from "../runtime-icons";
 import { ListPicker } from "../list-picker";
@@ -16,7 +16,7 @@ function TaskRef({ task }: { task: ProjectTask }) {
 }
 function Status({ task }: { task: ProjectTask }) {
   const { Icon, color } = statuses[task.status];
-  return <span className={styles.badge}><Icon style={{ color }} />{task.status}</span>;
+  return <span className={styles.status}><Icon style={{ color }} />{task.status}</span>;
 }
 function Priority({ task, compact = false }: { task: ProjectTask; compact?: boolean }) {
   const Icon = task.priority === "High" ? ChevronsUp : task.priority === "Low" ? ChevronDown : ChevronUp;
@@ -25,25 +25,30 @@ function Priority({ task, compact = false }: { task: ProjectTask; compact?: bool
 function Avatar({ name }: { name: string }) {
   return <span className={styles.avatar} title={name} aria-label={name}>{name.trim().slice(0, 1).toUpperCase()}</span>;
 }
-function Progress() {
-  return <span className={styles.progress}><svg viewBox="0 0 14 14" aria-label="1 of 2 subtasks complete" style={{ transform: "rotate(-90deg)" }}><circle cx="7" cy="7" r="5" fill="none" stroke="#9292924d" strokeWidth="2" /><circle cx="7" cy="7" r="5" fill="none" stroke="#10b981" strokeWidth="2" strokeLinecap="round" strokeDasharray={10 * Math.PI} strokeDashoffset={5 * Math.PI} /></svg>1/2</span>;
+function Progress({ subtasks }: { subtasks: ProjectTask[] }) {
+  const done = subtasks.filter(task => task.status === "Done").length, total = subtasks.length;
+  return <span className={styles.progress}><svg viewBox="0 0 14 14" aria-label={`${done} of ${total} subtasks complete`} style={{ transform: "rotate(-90deg)" }}><circle cx="7" cy="7" r="5" fill="none" stroke="#9292924d" strokeWidth="2" /><circle cx="7" cy="7" r="5" fill="none" stroke="#10b981" strokeWidth="2" strokeLinecap="round" strokeDasharray={10 * Math.PI} strokeDashoffset={10 * Math.PI * (1 - done / total)} /></svg>{done}/{total}</span>;
 }
 function Run({ task }: { task: ProjectTask }) {
   return task.runtime ? <span className={styles.run}><RuntimeIcon runtime={task.runtime} /><i aria-label="Active run" /></span> : <span className={styles.muted}>—</span>;
 }
 
 // Product table, KanbanCard and task-detail-sidebar references: landing-hero.md.
-export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMode = "table", onModeChange }: { listName?: string; initialMode?: "table" | "board"; onModeChange?: (mode: "table" | "board") => void }) {
+export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMode = "table", initialTaskId, onModeChange }: { listName?: string; initialMode?: "table" | "board"; initialTaskId?: string; onModeChange?: (mode: "table" | "board") => void }) {
   const list = projectLists.find(item => item.name === listName) ?? projectLists[2];
-  const tasks = list.tasks;
+  const [tasks, setTasks] = useState(list.tasks);
+  const toggleDone = (id: string) => setTasks(items => items.map(task => task.id === id ? { ...task, status: task.status === "Done" ? "To Do" : "Done" } : task));
   const [mode, setMode] = useState<"table" | "board">(initialMode);
   const changeMode = (next: "table" | "board") => { setMode(next); onModeChange?.(next); };
   const [expanded, setExpanded] = useState(true);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<ProjectTask | null>(null);
+  const [selected, setSelected] = useState<ProjectTask | null>(() => tasks.find(task => task.id === initialTaskId) ?? null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  // Only user actions move focus; an initially open task must not scroll the page to itself.
+  const userChanged = useRef(false);
   useEffect(() => {
+    if (!userChanged.current) return;
     if (selected) closeRef.current?.focus();
     else trigger.current?.focus();
   }, [selected]);
@@ -52,8 +57,8 @@ export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMo
     const order = (task: ProjectTask) => tasks.findIndex(item => item.id === (task.parent ?? task.id)) + (task.parent ? .1 + tasks.indexOf(task) / 100 : 0);
     return order(a) - order(b);
   });
-  const open = (task: ProjectTask, button: HTMLButtonElement) => { trigger.current = button; setSelected(task); };
-  const close = () => setSelected(null);
+  const open = (task: ProjectTask, button: HTMLButtonElement) => { userChanged.current = true; trigger.current = button; setSelected(task); };
+  const close = () => { userChanged.current = true; setSelected(null); };
   const children = selected ? tasks.filter(task => task.parent === selected.id) : [];
 
   return <section className={styles.preview} aria-label="Project organization preview" data-project-view={mode}>
@@ -75,9 +80,9 @@ export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMo
           <tbody>{tableTasks.map(task => <tr key={task.id} data-done={task.status === "Done"}>
             <td><div className={styles.nameCell} style={task.parent ? { paddingLeft: 24 } : undefined}>
               {task.id === "NS-139" ? <button type="button" className={styles.expand} aria-label="Toggle delivery plan subtasks" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ChevronRight style={{ transform: expanded ? "rotate(90deg)" : undefined }} /></button> : <span className={styles.expandSpace} />}
-              {task.status === "Done" ? <CircleCheck className={styles.completion} /> : <Circle className={styles.completion} />}
+              <label className={styles.completion}><input type="checkbox" aria-label="Complete task" checked={task.status === "Done"} onChange={() => toggleDone(task.id)} /><Check aria-hidden /></label>
               <button type="button" className={styles.taskTitle} onClick={event => open(task, event.currentTarget)}>{task.title}</button>
-              {task.id === "NS-139" && <Progress />}
+              {task.id === "NS-139" && <Progress subtasks={tasks.filter(item => item.parent === task.id)} />}
               <TaskRef task={task} />
             </div></td>
             <td><Status task={task} /></td><td><Run task={task} /></td><td><Priority task={task} compact /></td><td><span className={styles.assignee}><Avatar name={task.owner} /><span className={styles.assigneeName}>{task.owner}</span></span></td>
@@ -86,7 +91,7 @@ export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMo
           <header><i style={{ background: statuses[status].color }} /><h3>{status}</h3><span>{visible.filter(task => task.status === status).length}</span><Plus /></header>
           {visible.filter(task => task.status === status).map(task => <button type="button" className={styles.card} data-done={task.status === "Done"} key={task.id} onClick={event => open(task, event.currentTarget)} aria-label={`Open ${task.id}: ${task.title}`}>
             <h4>{task.title}</h4><p>{task.description}</p>
-            <div className={styles.cardFooter}><TaskRef task={task} /><span className={styles.cardMeta}>{task.runtime && <Run task={task} />}{task.id === "NS-139" && <Progress />}<Priority task={task} compact /><Avatar name={task.owner} /></span></div>
+            <div className={styles.cardFooter}><TaskRef task={task} /><span className={styles.cardMeta}>{task.runtime && <Run task={task} />}{task.id === "NS-139" && <Progress subtasks={tasks.filter(item => item.parent === task.id)} />}<Priority task={task} compact /><Avatar name={task.owner} /></span></div>
           </button>)}
         </section>)}</div>}
         {visible.length === 0 && <p className={styles.empty}>No tasks found</p>}
