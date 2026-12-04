@@ -158,6 +158,10 @@ worktree preselect — are reverted with it, edits are kept. A failed start
 (rejected version cut, unreachable machine) keeps the composer content for
 a retry.
 
+A Recurring task can also start one run per Occurrence, as its Acting user
+and with no source thread, through the same `startWorkflowRun`
+([recurring-tasks.md](recurring-tasks.md#starting-the-thread)).
+
 The new-subthread composer opened with the tab strip's "+" also offers the
 workflow selector when neither the source thread nor its container belongs to
 a workflow run, including a finished run. Sending starts the workflow in that

@@ -1,8 +1,7 @@
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../../../_generated/dataModel";
-import { lastRunReturnValidator, recurrenceRuleValidator } from "../../../lib/contracts/recurrences";
+import { lastRunReturnValidator, recurrenceRuleValidator, recurrenceThreadValidator } from "../../../lib/contracts/recurrences";
 import { cliThreadStatusValidator, statusValidator } from "../../../lib/contracts/validators";
-import { storedComposerValidator } from "../../../lib/contracts/storedComposer";
 
 type ThreadStatus = Infer<typeof cliThreadStatusValidator>;
 
@@ -32,7 +31,7 @@ export function toOccurrenceSummary(task: Doc<"tasks">, projectAlias: string, th
   };
 }
 
-/** The status of the one thread a Recurrence started on an Occurrence. */
+/** The status of the one thread a Recurrence started on an Occurrence. A Workflow run's lane threads are not it. */
 export function recurrenceThreadStatus(rows: Pick<Doc<"agentThreadWork">, "source" | "status">[]): ThreadStatus | undefined {
   return rows.find((row) => row.source === "recurrence")?.status;
 }
@@ -60,14 +59,16 @@ export const recurrenceReturnValidator = v.object({
   // The stored composer, kept while the switch is off. `available` is false once its CLI profile or path is gone.
   thread: v.union(
     v.object({
-      ...storedComposerValidator.fields,
+      ...recurrenceThreadValidator.fields,
       profileName: v.union(v.string(), v.null()),
       path: v.union(v.string(), v.null()),
       available: v.boolean(),
+      // The Workflow's pill; `gone` once it is deleted. Name is null when the row is gone too.
+      workflow: v.union(v.object({ name: v.union(v.string(), v.null()), color: v.optional(v.string()), gone: v.boolean() }), v.null()),
     }),
     v.null()
   ),
-  // The switch is on and the task's delegated agent, which the threads run as, was deleted.
+  // The switch is on without a Workflow, and the task's delegated agent, which the threads run as, was deleted.
   agentGone: v.boolean(),
 });
 

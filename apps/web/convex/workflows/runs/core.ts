@@ -7,6 +7,7 @@ import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../../li
 import { authorizeProjectAccess, requireAuthorizedProject } from "../../lib/access/permissions";
 import { ensure } from "../../lib/shared/ensure";
 import { getThreadById } from "../../cli/threads/lib/cliThreadsRepo";
+import { getUserById } from "../../users/lib/usersRepo";
 import { errors } from "../errors";
 import { getWorkflowById } from "../lib/workflowsRepo";
 import { getWorkflowVersionById } from "../lib/versionsRepo";
@@ -48,6 +49,19 @@ export const start = mutation({
   handler: async (ctx, args) => {
     const { apiKey, ...startArgs } = args;
     return startWorkflowRun(ctx, await getAuthenticatedAccess(ctx, apiKey), startArgs);
+  },
+});
+
+/** A Recurrence's Occurrence starts a run as its Acting user, whom the spawn checked (docs/specs/recurring-tasks.md#starting-the-thread). */
+export const startForRecurrence = internalMutation({
+  args: { ...startWorkflowRunArgs, userId: v.id("users") },
+  returns: v.id("workflowRuns"),
+  handler: async (ctx, args) => {
+    const { userId, ...startArgs } = args;
+    const user = await getUserById(ctx, userId);
+    if (!user) throw new Error(`Acting user ${userId} not found`);
+    const { runId } = await startWorkflowRun(ctx, { user, principal: { userId: user._id, apiKeyScope: null } }, startArgs);
+    return runId;
   },
 });
 

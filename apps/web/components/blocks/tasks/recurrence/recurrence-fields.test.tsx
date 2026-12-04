@@ -36,11 +36,13 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
     onInputChange,
     selectorsProps,
     extraSelectorTools,
+    workflowSelector,
   }: {
     initialInput: string;
     onInputChange: (text: string) => void;
     selectorsProps: { onPathChange: (profileId: string, pathId: string) => void; projectAgentId?: string; onProjectAgentChange: (id: string | undefined) => void };
     extraSelectorTools: React.ReactNode;
+    workflowSelector: React.ReactNode;
   }) => (
     <div>
       <p>Prompt: {initialInput}</p>
@@ -50,8 +52,22 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
       <button type="button" onClick={() => selectorsProps.onPathChange("profile_1", "folder_1")}>Pick folder</button>
       <button type="button" onClick={() => selectorsProps.onProjectAgentChange("agent_b")}>Pick Builder</button>
       {extraSelectorTools}
+      {workflowSelector}
     </div>
   ),
+}));
+// The real picker lists the project's workflows; here it picks one or none.
+vi.mock("@/components/blocks/workflows/workflow-selector", () => ({
+  WorkflowSelector: ({ value, onChange }: { value: { name: string } | null; onChange: (workflow: { _id: string; name: string } | null) => void }) => (
+    <div>
+      <p>Workflow: {value?.name ?? "none"}</p>
+      <button type="button" onClick={() => onChange({ _id: "wf_1", name: "Release" })}>Pick Release</button>
+      <button type="button" onClick={() => onChange(null)}>No workflow</button>
+    </div>
+  ),
+}));
+vi.mock("@/lib/routing/current-org-project-context", () => ({
+  useOptionalCurrentOrgProject: () => ({ organizationId: "org_1", organizationSlug: "acme", projectAlias: "OS" }),
 }));
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
   useCliProfiles: () => ({ profiles: [{ _id: "profile_1", name: "laptop", isOnline: true, paths: [
@@ -269,6 +285,85 @@ describe("RecurrenceFields", () => {
     await click(screen.getByRole("button", { name: /Does not repeat/ }));
     await click(screen.getByRole("button", { name: "Make recurring" }));
     expect(setMock.mock.lastCall?.[0]).not.toHaveProperty("startThread");
+  });
+
+  // The agent test above seeds from an agent; a workflow seeds from its definition, read once on pick.
+  test("a workflow pick seeds the prompt and pills and saves its id; No workflow clears both; a deleted one warns", async () => {
+    const projectId = "project_1" as Id<"projects">;
+    oneShotQueryMock.mockImplementation(async () => ({
+      _id: "wf_1",
+      name: "Release",
+      draftDefinition: {
+        runInNewWorktree: true,
+        lanes: [{ laneId: "l", name: "Executor", type: "single", defaults: { cliType: "claude-code", cliModel: "opus", cliEffort: "high", mode: "act" } }],
+        stages: [{ stageId: "s", name: "Plan", steps: [{ stepId: "p", laneId: "l", action: { type: "prompt", content: { displayContent: "plan it" } } }] }],
+      },
+    }));
+    const thread = { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", cliType: "codex", profileName: "laptop", path: "/code", available: true, workflow: null };
+    useQueryMock.mockReturnValue({ ...stored, targetList: null, startThread: true, thread });
+    render(<RecurrenceFields task={recurringTask} projectId={projectId} />);
+
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByRole("button", { name: "Pick Release" }));
+    expect(screen.getByText("Prompt: plan it")).toBeTruthy();
+    expect(screen.getByText("Workflow: Release")).toBeTruthy();
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock.mock.lastCall?.[0].thread).toEqual({
+      prompt: { displayContent: "plan it" }, profileId: "profile_1", pathId: "path_1", workspace: "worktree",
+      cliType: "claude-code", cliModel: "opus", cliEffort: "high", mode: "act", workflowId: "wf_1",
+    });
+
+    // Leaving the workflow clears its unedited prompt; an edited one stays.
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByRole("button", { name: "Pick Release" }));
+    await click(screen.getByRole("button", { name: "No workflow" }));
+    expect(screen.getByText("Prompt:")).toBeTruthy();
+    await click(screen.getByRole("button", { name: "Pick Release" }));
+    await click(screen.getByRole("button", { name: "Type prompt" }));
+    await click(screen.getByRole("button", { name: "No workflow" }));
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock.mock.lastCall?.[0].thread).toMatchObject({ prompt: { displayContent: "Triage" } });
+    // The workspace the workflow's New worktree replaced comes back.
+    expect(setMock.mock.lastCall?.[0].thread).not.toHaveProperty("workflowId");
+    expect(setMock.mock.lastCall?.[0].thread).not.toHaveProperty("workspace");
+
+    // The pick reads the workflow first: an edit made meanwhile survives, a pick that a deselect overtook is
+    // dropped, and a failed read says so.
+    cleanup();
+    const workflowDoc = await oneShotQueryMock.getMockImplementation()?.();
+    render(<RecurrenceFields task={recurringTask} projectId={projectId} />);
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    let resolvePick: (value: unknown) => void = () => {};
+    oneShotQueryMock.mockImplementationOnce(() => new Promise((resolve) => { resolvePick = resolve; }));
+    await click(screen.getByRole("button", { name: "Pick Release" }));
+    await click(screen.getByRole("button", { name: "Type prompt" }));
+    await act(async () => resolvePick(workflowDoc));
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock.mock.lastCall?.[0].thread).toMatchObject({ prompt: { displayContent: "Triage" }, workflowId: "wf_1" });
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    oneShotQueryMock.mockImplementationOnce(() => new Promise((resolve) => { resolvePick = resolve; }));
+    await click(screen.getByRole("button", { name: "Pick Release" }));
+    await click(screen.getByRole("button", { name: "No workflow" }));
+    await act(async () => resolvePick(workflowDoc));
+    expect(screen.getByText("Workflow: none")).toBeTruthy();
+    oneShotQueryMock.mockRejectedValueOnce(new Error("offline"));
+    await click(screen.getByRole("button", { name: "Pick Release" }));
+    expect(toastMock.error).toHaveBeenCalledWith("Could not load the workflow");
+    // A workflow deleted since the list loaded reads as null.
+    toastMock.error.mockClear();
+    oneShotQueryMock.mockResolvedValueOnce(null);
+    await click(screen.getByRole("button", { name: "Pick Release" }));
+    expect(toastMock.error).toHaveBeenCalledWith("Could not load the workflow");
+    expect(screen.getByText("Workflow: none")).toBeTruthy();
+
+    // A deleted workflow warns in the sidebar and the popup, and Runs on names it.
+    cleanup();
+    useQueryMock.mockReturnValue({ ...stored, targetList: null, startThread: true, thread: { ...thread, workflowId: "wf_1", workflow: { name: "Release", gone: true } } });
+    render(<RecurrenceFields task={recurringTask} projectId={projectId} />);
+    expect(screen.getByText("laptop · /code · workflow Release, as Alice")).toBeTruthy();
+    expect(screen.getAllByText("The workflow is gone. Pick another in Repeat")).toHaveLength(1);
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    expect(screen.getAllByText("The workflow is gone. Pick another in Repeat")).toHaveLength(2);
   });
 
   test("a paused Recurring task reads Paused with Resume, and Remove repeat removes it after asking", async () => {

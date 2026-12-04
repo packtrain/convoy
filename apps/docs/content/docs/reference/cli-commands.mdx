@@ -471,10 +471,15 @@ repeats, flags you leave out keep their value.
 | `--cli-model <model>` | Model for that runtime |
 | `--cli-effort <effort>` | Reasoning effort |
 | `--cli-mode <mode>` | Mode, e.g. `plan` |
+| `--workflow <workflow>` | Start a run of this Workflow on every copy instead of a thread, with the prompt as its first input; Workflow ID or name |
+| `--no-workflow` | Start a plain thread on every copy again |
 
 Each thread runs as the task's agent. Set it with
 `convoy tasks update <task> --delegate-to-agent <id>`; while that agent is
-deleted, the repeat skips and `run` fails until you pick another.
+deleted, the repeat skips and `run` fails until you pick another. A Workflow
+run takes its runtime and agents from the Workflow; while the Workflow is
+deleted, the repeat skips and `run` fails until you pick another or pass
+`--no-workflow`.
 
 While the chosen List is archived or deleted, new copies go to the project's
 default List. Unarchiving the List sends them there again, and picking another

@@ -1,6 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 import type { ReactNode } from "react";
-import { actingUserGoneMessage, AGENT_GONE_MESSAGE, CLI_PROFILE_GONE_MESSAGE } from "@/lib/tasks/recurrence/errors";
+import { actingUserGoneMessage, AGENT_GONE_MESSAGE, CLI_PROFILE_GONE_MESSAGE, WORKFLOW_GONE_MESSAGE } from "@/lib/tasks/recurrence/errors";
 import { cn } from "@/lib/utils";
 
 function RecurrenceWarning({ children, className }: { children: ReactNode; className?: string }) {
@@ -25,6 +25,11 @@ export function CliProfileWarning({ className }: { className?: string }) {
 /** The task's delegated agent was deleted: slots skip and Run now fails until someone picks another or none. */
 export function AgentWarning({ className }: { className?: string }) {
   return <RecurrenceWarning className={className}>{AGENT_GONE_MESSAGE}</RecurrenceWarning>;
+}
+
+/** The Recurrence's Workflow was deleted: slots skip and Run now fails until someone picks another or none. */
+export function WorkflowWarning({ className }: { className?: string }) {
+  return <RecurrenceWarning className={className}>{WORKFLOW_GONE_MESSAGE}</RecurrenceWarning>;
 }
 
 /** The "Create in" List is archived or deleted, so Occurrences go to the default List. */

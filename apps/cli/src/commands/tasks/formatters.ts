@@ -41,6 +41,8 @@ const MISSING_TEXT: Record<Missing, (actingUser: Recurrence["actingUser"]) => st
   cli_profile: () => "the CLI profile is gone",
   agent: () => "the agent is gone",
   worktree: () => "the path can no longer hold a worktree",
+  workflow: () => "the workflow is gone",
+  workflow_invalid: () => "the workflow cannot run",
 };
 
 // Mirrors `SKIP_TEXT` in apps/web/components/blocks/tasks/recurrence/recurrence-next.tsx.
@@ -69,8 +71,11 @@ export function formatRunsOn(recurrence: Pick<Recurrence, "startThread" | "threa
   const { thread } = recurrence;
   if (!recurrence.startThread || !thread) return null;
   const worktree = thread.workspace === "worktree" ? " · new worktree" : "";
-  const runsOn = `${thread.profileName ?? "a deleted CLI profile"} · ${thread.path ?? "a removed path"}${worktree}, as ${recurrence.actingUser.name}`;
+  // Older servers return no `workflow`.
+  const workflow = thread.workflow ? ` · workflow ${thread.workflow.name ?? "that was deleted"}` : "";
+  const runsOn = `${thread.profileName ?? "a deleted CLI profile"} · ${thread.path ?? "a removed path"}${worktree}${workflow}, as ${recurrence.actingUser.name}`;
   if (!thread.available) return `${runsOn}: the CLI profile is gone, pass --profile-id and --path-id`;
+  if (thread.workflow?.gone) return `${runsOn}: the workflow is gone, pass --workflow or --no-workflow`;
   // Older servers return no `agentGone`.
   return recurrence.agentGone ? `${runsOn}: the agent is gone, set another with \`tasks update --delegate-to-agent\`` : runsOn;
 }

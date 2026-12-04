@@ -8,3 +8,6 @@ export const CLI_PROFILE_GONE_MESSAGE = "The CLI profile is gone. Pick one in Re
 
 /** The task's delegated agent was deleted while the Recurrence starts threads as it. */
 export const AGENT_GONE_MESSAGE = "The agent is gone. Pick another in Repeat";
+
+/** The Recurrence's Workflow was deleted. */
+export const WORKFLOW_GONE_MESSAGE = "The workflow is gone. Pick another in Repeat";

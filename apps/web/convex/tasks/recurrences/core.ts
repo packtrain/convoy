@@ -5,7 +5,7 @@ import { internalMutation, mutation, query } from "../../_generated/server";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
 import { authorizeProjectAccess, requireAuthorizedProject } from "../../lib/access/permissions";
 import { ProjectPermission } from "../../../lib/authz/permissions";
-import { recurrenceRuleValidator, toTaskRecurrenceSummary } from "../../lib/contracts/recurrences";
+import { recurrenceRuleValidator, recurrenceThreadValidator, toTaskRecurrenceSummary } from "../../lib/contracts/recurrences";
 import { ensure } from "../../lib/shared/ensure";
 import { firstSlotAfter, nextSlotAfter, normalizeRule, ruleError, rulesEqual } from "../../../lib/tasks/recurrence/rule";
 import { canonicalTimeZone } from "../../../lib/tasks/recurrence/timezone";
@@ -18,13 +18,13 @@ import {
   getActingUserName,
   getTargetList,
   getThreadTarget,
+  getThreadWorkflow,
   isActingUserMember,
   isDelegatedAgentGone,
   runDueSlot,
   spawnOccurrence,
   syncNeedsAttention,
 } from "./lib/lifecycle";
-import { storedComposerValidator } from "../../lib/contracts/storedComposer";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "../../lib/contracts/validators";
 import { listAgentThreadWorkByTask } from "../lib/agentThreadWorkRepo";
 import { resolveOptionalProjectTaskList } from "../lib/lists/resolution";
@@ -52,13 +52,14 @@ export const get = query({
     if (!access) return null;
     const row = await getRecurrenceByTaskId(ctx, task._id);
     if (!row) return null;
-    const [name, isMember, tracked, target, threadTarget, agentGone] = await Promise.all([
+    const [name, isMember, tracked, target, threadTarget, workflow, agentGone] = await Promise.all([
       getActingUserName(ctx, row),
       isActingUserMember(ctx, row),
       getTasksByIds(ctx, row.occurrenceIds),
       getTargetList(ctx, row),
       row.thread ? getThreadTarget(ctx, { ...row, thread: row.thread }) : null,
-      row.startThread ? isDelegatedAgentGone(ctx, task) : false,
+      row.thread ? getThreadWorkflow(ctx, { ...row, thread: row.thread }) : null,
+      row.startThread && !row.thread?.workflowId ? isDelegatedAgentGone(ctx, task) : false,
     ]);
     const kept = tracked.filter((occurrence): occurrence is Doc<"tasks"> => occurrence !== null && !occurrence.isArchived && !occurrence.isDeleted);
     // About 15 small index reads, only once a composer was stored.
@@ -75,7 +76,13 @@ export const get = query({
     const targetList = target && { ref: target.ref, name: target.name, gone: target.gone };
     const thread =
       row.thread && threadTarget
-        ? { ...row.thread, profileName: threadTarget.profileName, path: threadTarget.path, available: threadTarget.available }
+        ? {
+            ...row.thread,
+            profileName: threadTarget.profileName,
+            path: threadTarget.path,
+            available: threadTarget.available,
+            workflow: workflow && { name: workflow.name, ...(workflow.color ? { color: workflow.color } : {}), gone: workflow.gone },
+          }
         : null;
     return toRecurrence(row, { actingUser: { name, isMember }, occurrences, lastRun, targetList, thread, agentGone });
   },
@@ -92,7 +99,7 @@ export const set = mutation({
     targetList: v.optional(v.union(v.string(), v.null())),
     // "Start a thread for every occurrence", and the composer it starts. Passing one makes the caller the Acting user.
     startThread: v.optional(v.boolean()),
-    thread: v.optional(storedComposerValidator),
+    thread: v.optional(recurrenceThreadValidator),
     // The composer's agent is the task's delegated agent; null clears it. Written in the same transaction.
     delegatedToAgentId: v.optional(v.union(v.id("projectAgents"), v.null())),
     apiKey: v.optional(v.string()),
@@ -142,6 +149,8 @@ export const set = mutation({
       ensure(problem !== "profile").isTrue(errors.RECURRENCE_PROFILE_NOT_OWNED);
       ensure(problem !== "path").isTrue(errors.RECURRENCE_PATH_NOT_FOUND);
       ensure(args.thread.workspace !== "worktree" || worktreeParent).isTrue(errors.RECURRENCE_WORKTREE_PATH);
+      const workflow = await getThreadWorkflow(ctx, { projectId: task.projectId, thread: args.thread });
+      ensure(workflow?.gone === true).isFalse(errors.RECURRENCE_WORKFLOW_NOT_FOUND);
     }
     // docs/specs/recurring-tasks.md#thread: a running Recurrence, or turning the switch on, needs a profile
     // the Acting user can start threads on. A Pause may leave it broken, flagged.

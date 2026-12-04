@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { format } from "date-fns";
-import { useQuery } from "convex/react";
+import { useConvex, useQuery } from "convex/react";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
@@ -25,10 +26,12 @@ import {
 import { LastRunValue, NextValue } from "./recurrence-next";
 import { FormRow, RecurrenceRuleForm } from "./recurrence-rule-form";
 import { createInKey, CreateInPicker, type CreateIn } from "./recurrence-create-in";
-import { ActingUserWarning, AgentWarning, CliProfileWarning, TargetListWarning } from "./recurrence-warning";
+import { ActingUserWarning, AgentWarning, CliProfileWarning, TargetListWarning, WorkflowWarning } from "./recurrence-warning";
+import type { ComposerWorkflowSelection } from "@/lib/threads/hooks/use-workflow-run-composer";
 import { REMOVE_REPEAT_DESCRIPTION } from "./recurrence-menu-items";
 import {
   applyAgentSeed,
+  applyWorkflowSeed,
   canHoldWorktree,
   isOwnTarget,
   RecurrenceThreadComposer,
@@ -36,6 +39,7 @@ import {
   toStoredComposer,
   toThreadDraft,
   type ThreadDraft,
+  type WorkflowSeedState,
 } from "./recurrence-thread-composer";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
 
@@ -185,6 +189,36 @@ function RecurrenceEditor({
     applySeed(agentId, id);
     setPickedAgent({ id: id as Id<"projectAgents"> | undefined });
   };
+  const convex = useConvex();
+  // Read after the workflow loads, so edits made meanwhile are kept; only the newest pick applies.
+  const latestDraft = useRef(threadDraft);
+  useEffect(() => {
+    latestDraft.current = threadDraft;
+  }, [threadDraft]);
+  const workflowSeed = useRef<WorkflowSeedState>({ text: null });
+  const workflowPick = useRef(0);
+  const changeWorkflow = async (next: ComposerWorkflowSelection | null) => {
+    const pick = ++workflowPick.current;
+    let workflow = null;
+    if (next) {
+      // Read once on pick, as the new-thread composer seeds from the workflow's draft.
+      try {
+        workflow = await convex.query(api.workflows.core.get, { workflowId: next._id });
+      } catch {
+        workflow = null;
+      }
+      if (pick !== workflowPick.current) return;
+      // Null: the read failed, or the workflow was deleted since the list loaded.
+      if (!workflow) {
+        toast.error("Could not load the workflow");
+        return;
+      }
+    }
+    const seed = applyWorkflowSeed(latestDraft.current, next && workflow && { ...next, draftDefinition: workflow.draftDefinition }, workflowSeed.current);
+    workflowSeed.current = seed.state;
+    setThreadDraft(seed.draft);
+    if (seed.seeded) setComposerKey((key) => key + 1);
+  };
   const composerChanged = threadDraftKey(threadDraft) !== threadDraftKey(storedThreadDraft);
   // Mounted while the composer is, with its own subscriptions, and while it holds edits.
   const { profiles, isLoading: profilesLoading } = useCliProfiles(
@@ -290,6 +324,7 @@ function RecurrenceEditor({
                 projectAgents={projectAgents ?? []}
                 projectAgentId={agentId}
                 onProjectAgentChange={changeAgent}
+                onWorkflowChange={changeWorkflow}
               />
               {threadProblem ? <p className="text-xs text-destructive">{threadProblem}</p> : null}
             </>
@@ -299,6 +334,9 @@ function RecurrenceEditor({
       {actingUserGone ? <ActingUserWarning name={recurrence.actingUser.name} /> : null}
       {profileGone && !actingUserGone ? <CliProfileWarning /> : null}
       {startThread && recurrence?.agentGone && !agentChanged && !profileGone && !actingUserGone ? <AgentWarning /> : null}
+      {startThread && recurrence?.thread?.workflow?.gone && threadDraft.workflow?._id === recurrence.thread.workflowId && !profileGone && !actingUserGone ? (
+        <WorkflowWarning />
+      ) : null}
       {confirmingRemove ? (
         <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
           <p className="mr-auto text-xs text-muted-foreground">Remove repeat? {REMOVE_REPEAT_DESCRIPTION}</p>

@@ -8,7 +8,6 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { firstPromptStepOf } from "@/convex/lib/contracts/workflowDefinition";
 import type { ThreadComposerAttachedTask, ThreadComposerSubmitMessage } from "@/components/blocks/thread/thread-composer";
-import { getDefaultCliEffort, getDefaultCliModel, getDefaultMode } from "@/lib/cli-runtime-ui/registry";
 import { appRoute, useNavigation } from "@/lib/navigation";
 import { buildComposerJsonFromPromptContent } from "@/lib/slash-commands/composer";
 import {
@@ -18,6 +17,7 @@ import {
   type BaseRefSelection,
 } from "@/lib/threads/base-ref-selection";
 import type { ThreadComposerDraft, ThreadDraftPatch } from "@/lib/threads/draft-storage";
+import { workflowDraftSeed } from "@/lib/threads/draft-flow";
 
 /** What the composer's workflow pill holds: enough for the trigger label + the start call. */
 export interface ComposerWorkflowSelection {
@@ -98,39 +98,30 @@ export function useWorkflowRunComposer({
     }
     seededWorkflowIdRef.current = workflow._id;
 
-    const definition = workflow.draftDefinition;
-    const promptStep = firstPromptStepOf(definition)?.action;
+    const seed = workflowDraftSeed(workflow.draftDefinition);
     const currentText = draft?.text ?? "";
     // Text the user typed before selecting is theirs — only an empty composer
     // or a previous workflow's untouched prefill is replaced.
     const seedText = currentText === "" || currentText === seededTextRef.current;
-    const text = promptStep?.content.displayContent ?? "";
+    const text = seed.prompt?.displayContent ?? "";
     if (seedText) {
       seededTextRef.current = text;
     }
-    if (definition.runInNewWorktree && !preSeedBaseRefRef.current) {
+    if (seed.runInNewWorktree && !preSeedBaseRefRef.current) {
       preSeedBaseRefRef.current = { previous: draft?.baseRef };
     }
-    const defaults = definition.lanes[0]?.defaults;
     setDraft({
       ...(seedText
         ? {
             text,
-            composerContent: buildComposerJsonFromPromptContent(text, promptStep?.content.composerDocument?.refs ?? []),
+            composerContent: buildComposerJsonFromPromptContent(text, seed.prompt?.composerDocument?.refs ?? []),
             seedCount: (draft?.seedCount ?? 0) + 1,
           }
         : {}),
-      ...(defaults
-        ? {
-            cliType: defaults.cliType,
-            cliModel: defaults.cliModel ?? getDefaultCliModel(defaults.cliType),
-            cliEffort: defaults.cliEffort ?? getDefaultCliEffort(defaults.cliType),
-            mode: promptStep?.overrides?.mode ?? defaults.mode ?? getDefaultMode(defaults.cliType),
-          }
-        : {}),
+      ...(seed.runtime ?? {}),
       // Same preselection the spec asks of `runInNewWorktree` workflows: a
       // fresh worktree whose branch name resolves at submit.
-      ...(definition.runInNewWorktree ? { baseRef: SEEDED_BASE_REF } : {}),
+      ...(seed.runInNewWorktree ? { baseRef: SEEDED_BASE_REF } : {}),
     });
   }, [draft?.baseRef, draft?.seedCount, draft?.text, selectedWorkflow, setDraft, workflow]);
 

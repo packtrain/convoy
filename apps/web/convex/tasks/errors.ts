@@ -1,4 +1,4 @@
-import { actingUserGoneMessage, AGENT_GONE_MESSAGE, CLI_PROFILE_GONE_MESSAGE } from "@/lib/tasks/recurrence/errors";
+import { actingUserGoneMessage, AGENT_GONE_MESSAGE, CLI_PROFILE_GONE_MESSAGE, WORKFLOW_GONE_MESSAGE } from "@/lib/tasks/recurrence/errors";
 
 /**
  * User-facing error messages thrown by the tasks domain. Specs and tests
@@ -15,6 +15,9 @@ export const errors = {
   recurrenceActingUserGone: actingUserGoneMessage,
   RECURRENCE_PROFILE_GONE: CLI_PROFILE_GONE_MESSAGE,
   RECURRENCE_AGENT_GONE: AGENT_GONE_MESSAGE,
+  RECURRENCE_WORKFLOW_GONE: WORKFLOW_GONE_MESSAGE,
+  RECURRENCE_WORKFLOW_NOT_FOUND: "Workflow not found",
+  recurrenceWorkflowInvalid: (reason: string) => `The workflow cannot run: ${reason}`,
   RECURRENCE_WORKTREE_GONE: "The path can no longer hold a worktree. Pick another in Repeat",
   RECURRENCE_WORKTREE_PATH: "That directory cannot hold a worktree. Pick a repository or Work locally",
   RECURRENCE_PROFILE_NOT_OWNED: "Pick one of your own CLI profiles in this project",
