@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { internal } from "../../_generated/api";
+import { api, internal } from "../../_generated/api";
 import type { Doc } from "../../_generated/dataModel";
 import { internalMutation, mutation, query } from "../../_generated/server";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
@@ -19,6 +19,7 @@ import {
   getTargetList,
   getThreadTarget,
   isActingUserMember,
+  isDelegatedAgentGone,
   runDueSlot,
   spawnOccurrence,
   syncNeedsAttention,
@@ -51,12 +52,13 @@ export const get = query({
     if (!access) return null;
     const row = await getRecurrenceByTaskId(ctx, task._id);
     if (!row) return null;
-    const [name, isMember, tracked, target, threadTarget] = await Promise.all([
+    const [name, isMember, tracked, target, threadTarget, agentGone] = await Promise.all([
       getActingUserName(ctx, row),
       isActingUserMember(ctx, row),
       getTasksByIds(ctx, row.occurrenceIds),
       getTargetList(ctx, row),
       row.thread ? getThreadTarget(ctx, { ...row, thread: row.thread }) : null,
+      row.startThread ? isDelegatedAgentGone(ctx, task) : false,
     ]);
     const kept = tracked.filter((occurrence): occurrence is Doc<"tasks"> => occurrence !== null && !occurrence.isArchived && !occurrence.isDeleted);
     // About 15 small index reads, only once a composer was stored.
@@ -75,7 +77,7 @@ export const get = query({
       row.thread && threadTarget
         ? { ...row.thread, profileName: threadTarget.profileName, path: threadTarget.path, available: threadTarget.available }
         : null;
-    return toRecurrence(row, { actingUser: { name, isMember }, occurrences, lastRun, targetList, thread });
+    return toRecurrence(row, { actingUser: { name, isMember }, occurrences, lastRun, targetList, thread, agentGone });
   },
 });
 
@@ -91,11 +93,17 @@ export const set = mutation({
     // "Start a thread for every occurrence", and the composer it starts. Passing one makes the caller the Acting user.
     startThread: v.optional(v.boolean()),
     thread: v.optional(storedComposerValidator),
+    // The composer's agent is the task's delegated agent; null clears it. Written in the same transaction.
+    delegatedToAgentId: v.optional(v.union(v.id("projectAgents"), v.null())),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    if (args.delegatedToAgentId !== undefined) {
+      // The Assignee field's own write: validation, activity and events, without assignment automation.
+      await ctx.runMutation(api.tasks.core.update, { id: args.taskId, delegatedToAgentId: args.delegatedToAgentId, apiKey: args.apiKey });
+    }
     const task = await ensure(getActiveTaskById(ctx, args.taskId)).notNull(errors.TASK_NOT_FOUND);
     await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
     ensure(task.parentId).isNull(errors.RECURRENCE_SUBTASK);
@@ -130,9 +138,10 @@ export const set = mutation({
     const thread = args.thread ? { ...args.thread, cliType: args.thread.cliType ?? DEFAULT_FALLBACK_CLI_TYPE } : existing?.thread;
     if (args.thread) {
       await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.CLI_THREAD);
-      const { problem } = await getThreadTarget(ctx, { thread: args.thread, actingUserId: user._id, projectId: task.projectId });
+      const { problem, worktreeParent } = await getThreadTarget(ctx, { thread: args.thread, actingUserId: user._id, projectId: task.projectId });
       ensure(problem !== "profile").isTrue(errors.RECURRENCE_PROFILE_NOT_OWNED);
       ensure(problem !== "path").isTrue(errors.RECURRENCE_PATH_NOT_FOUND);
+      ensure(args.thread.workspace !== "worktree" || worktreeParent).isTrue(errors.RECURRENCE_WORKTREE_PATH);
     }
     // docs/specs/recurring-tasks.md#thread: a running Recurrence, or turning the switch on, needs a profile
     // the Acting user can start threads on. A Pause may leave it broken, flagged.
@@ -168,6 +177,8 @@ export const set = mutation({
       });
     }
 
+    // The chip's flag from the saved state: a gone profile (on a Pause), a gone agent or a lost worktree parent.
+    const flagged = (await findUnavailable(ctx, { actingUserId, projectId: task.projectId, startThread, thread }, task)) !== null;
     const copy = task.recurrence;
     // An unchanged copy skips the write, so the task's List query does not re-run.
     const createsInList = targetListKey !== undefined;
@@ -176,11 +187,10 @@ export const set = mutation({
       !rulesEqual(copy.rule, rule) ||
       copy.timezone !== timezone ||
       copy.paused !== paused ||
-      Boolean(copy.needsAttention) !== targetGone ||
+      Boolean(copy.needsAttention) !== flagged ||
       Boolean(copy.createsInList) !== createsInList
     ) {
-      // After a save the Acting user is a member, so only a gone profile keeps the warning.
-      const flag = targetGone ? { needsAttention: true } : {};
+      const flag = flagged ? { needsAttention: true } : {};
       await patchTask(ctx, task._id, { recurrence: { ...toTaskRecurrenceSummary({ rule, timezone, paused, createsInList }), ...flag } });
     }
     return null;
@@ -206,7 +216,7 @@ export const runNow = mutation({
     ensure(isTaskOpenForSlots(task)).isTrue(errors.RECURRENCE_RUN_CLOSED);
     await ensure(task.recurrence).notNull(errors.RECURRENCE_NOT_FOUND);
 
-    const unavailable = await findUnavailable(ctx, recurrence);
+    const unavailable = await findUnavailable(ctx, recurrence, task);
     await syncNeedsAttention(ctx, task, unavailable === null);
     if (unavailable) return { ok: false as const, message: unavailable.message };
 
@@ -229,6 +239,18 @@ export const remove = mutation({
     const existing = await getRecurrenceByTaskId(ctx, task._id);
     if (existing) await deleteRecurrence(ctx, existing._id);
     if (task.recurrence) await patchTask(ctx, task._id, { recurrence: undefined });
+    return null;
+  },
+});
+
+/** Re-checks a flagged chip after the task's delegated agent changed (docs/specs/recurring-tasks.md#thread). */
+export const syncNeedsAttentionAfterDelegation = internalMutation({
+  args: { taskId: v.id("tasks") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const task = await getActiveTaskById(ctx, args.taskId);
+    const recurrence = task?.recurrence?.needsAttention ? await getRecurrenceByTaskId(ctx, task._id) : null;
+    if (task && recurrence) await syncNeedsAttention(ctx, task, (await findUnavailable(ctx, recurrence, task)) === null);
     return null;
   },
 });

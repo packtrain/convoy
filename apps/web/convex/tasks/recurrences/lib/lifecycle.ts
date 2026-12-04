@@ -8,7 +8,10 @@ import { isClosedStatus } from "@/lib/tasks/status-policy";
 import { hasProjectAccess } from "../../../lib/access/permissions";
 import type { Attribution } from "../../../lib/contracts/attribution";
 import type { StoredComposer } from "../../../lib/contracts/storedComposer";
-import { DEFAULT_FALLBACK_CLI_TYPE } from "../../../lib/contracts/validators";
+import { DEFAULT_FALLBACK_CLI_TYPE, isWorktreeParent } from "../../../lib/contracts/validators";
+import type { RecurrenceMissing } from "../../../lib/contracts/recurrences";
+import { deriveTaskWorktreeBranchName } from "@/lib/threads/worktree-branches";
+import { getProjectAgentById } from "../../../agents/lib/projectAgentsRepo";
 import { getCliProfileById } from "../../../cli/lib/cliProfilesRepo";
 import { errors } from "../../errors";
 import { getUserById } from "../../../users/lib/usersRepo";
@@ -47,7 +50,7 @@ export async function getTargetList(
 }
 
 /** Rule 4's member check: the Acting user can still create tasks in the project. */
-export async function isActingUserMember(ctx: QueryCtx | MutationCtx, recurrence: Recurrence): Promise<boolean> {
+export async function isActingUserMember(ctx: QueryCtx | MutationCtx, recurrence: Pick<Recurrence, "actingUserId" | "projectId">): Promise<boolean> {
   return hasProjectAccess(ctx, recurrence.actingUserId, recurrence.projectId, ProjectPermission.TASK_CREATE);
 }
 
@@ -55,30 +58,44 @@ export async function isActingUserMember(ctx: QueryCtx | MutationCtx, recurrence
 export async function getThreadTarget(
   ctx: QueryCtx | MutationCtx,
   recurrence: Pick<Recurrence, "actingUserId" | "projectId"> & { thread: StoredComposer }
-): Promise<{ profileName: string | null; path: string | null; available: boolean; problem: "profile" | "path" | null }> {
+): Promise<{ profileName: string | null; path: string | null; available: boolean; problem: "profile" | "path" | null; worktreeParent: boolean }> {
   const { thread } = recurrence;
   const profile = await getCliProfileById(ctx, thread.profileId);
-  const path = profile?.paths.find((entry) => entry.id === thread.pathId)?.path ?? null;
+  const entry = profile?.paths.find((candidate) => candidate.id === thread.pathId);
+  const path = entry?.path ?? null;
   const ownProfile = profile !== null && !profile.isDeleted && profile.userId === recurrence.actingUserId && profile.projectId === recurrence.projectId;
   const problem = !ownProfile ? "profile" : path === null ? "path" : null;
-  return { profileName: profile?.name ?? null, path, available: problem === null, problem };
+  // `createThreadCore` branches a new worktree only off a repository path.
+  const worktreeParent = profile !== null && entry !== undefined && isWorktreeParent(profile.paths, entry);
+  return { profileName: profile?.name ?? null, path, available: problem === null, problem, worktreeParent };
+}
+
+/** The task's delegated agent was deleted; the Recurrence's threads run as it (docs/specs/recurring-tasks.md#thread). */
+export async function isDelegatedAgentGone(ctx: QueryCtx | MutationCtx, task: Pick<Doc<"tasks">, "delegatedToAgentId">): Promise<boolean> {
+  if (!task.delegatedToAgentId) return false;
+  const agent = await getProjectAgentById(ctx, task.delegatedToAgentId);
+  return !agent || agent.isDeleted;
 }
 
 /** Rule 4: what keeps the Recurrence from running, null when nothing does (docs/specs/recurring-tasks.md#skipped-slots). */
 export async function findUnavailable(
   ctx: MutationCtx,
-  recurrence: Recurrence
-): Promise<{ missing: "acting_user" | "cli_profile"; message: string } | null> {
+  recurrence: Pick<Recurrence, "actingUserId" | "projectId" | "startThread" | "thread">,
+  task: Pick<Doc<"tasks">, "delegatedToAgentId">
+): Promise<{ missing: RecurrenceMissing; message: string } | null> {
   if (!(await isActingUserMember(ctx, recurrence))) {
     return { missing: "acting_user", message: errors.recurrenceActingUserGone(await getActingUserName(ctx, recurrence)) };
   }
-  if (recurrence.startThread && !(recurrence.thread && (await getThreadTarget(ctx, { ...recurrence, thread: recurrence.thread })).available)) {
-    return { missing: "cli_profile", message: errors.RECURRENCE_PROFILE_GONE };
-  }
+  if (!recurrence.startThread) return null;
+  const { thread } = recurrence;
+  const target = thread ? await getThreadTarget(ctx, { ...recurrence, thread }) : null;
+  if (!thread || !target?.available) return { missing: "cli_profile", message: errors.RECURRENCE_PROFILE_GONE };
+  if (thread.workspace === "worktree" && !target.worktreeParent) return { missing: "worktree", message: errors.RECURRENCE_WORKTREE_GONE };
+  if (await isDelegatedAgentGone(ctx, task)) return { missing: "agent", message: errors.RECURRENCE_AGENT_GONE };
   return null;
 }
 
-export async function getActingUserName(ctx: QueryCtx | MutationCtx, recurrence: Recurrence): Promise<string> {
+export async function getActingUserName(ctx: QueryCtx | MutationCtx, recurrence: Pick<Recurrence, "actingUserId">): Promise<string> {
   return (await getUserById(ctx, recurrence.actingUserId))?.name ?? "The Acting user";
 }
 
@@ -103,7 +120,7 @@ export async function runDueSlot(ctx: MutationCtx, recurrence: Doc<"taskRecurren
     return;
   }
   const nextFireAt = nextSlotAfter(recurrence.rule, recurrence.timezone, recurrence.firstSlotAt, now);
-  const unavailable = await findUnavailable(ctx, recurrence);
+  const unavailable = await findUnavailable(ctx, recurrence, task);
   await syncNeedsAttention(ctx, task, unavailable === null);
   const skip = await findSkip(ctx, recurrence, { slotAt, now, unavailable });
 
@@ -127,14 +144,14 @@ export async function runDueSlot(ctx: MutationCtx, recurrence: Doc<"taskRecurren
 
 type Skip =
   | { reason: "late" }
-  | { reason: "unavailable"; missing: "acting_user" | "cli_profile" }
+  | { reason: "unavailable"; missing: RecurrenceMissing }
   | { reason: "previous_open"; occurrenceId: Id<"tasks"> };
 
 /** Rules 2 to 4, in that order; null means the slot spawns. */
 async function findSkip(
   ctx: MutationCtx,
   recurrence: Doc<"taskRecurrences">,
-  { slotAt, now, unavailable }: { slotAt: number; now: number; unavailable: { missing: "acting_user" | "cli_profile" } | null }
+  { slotAt, now, unavailable }: { slotAt: number; now: number; unavailable: { missing: RecurrenceMissing } | null }
 ): Promise<Skip | null> {
   if (now - slotAt > LATE_AFTER_MS) return { reason: "late" };
   const latestId = recurrence.occurrenceIds.at(-1);
@@ -178,7 +195,14 @@ export async function spawnOccurrence(
     },
   });
   await logTaskActivity.created(ctx, { taskId: occurrenceId, userId: recurrence.actingUserId, attribution });
-  if (recurrence.startThread && recurrence.thread) await startThread(ctx, recurrence.actingUserId, recurrence.thread, occurrenceId);
+  if (recurrence.startThread && recurrence.thread) {
+    await startThread(ctx, {
+      userId: recurrence.actingUserId,
+      thread: recurrence.thread,
+      occurrence: { _id: occurrenceId, refId: `${args.project.alias}-${refNumber}`, name: task.name, taskTypeKey: task.taskTypeKey },
+      projectAgentId: task.delegatedToAgentId,
+    });
+  }
   // Notifies the assignee, as a created task does; nobody may be watching a scheduled spawn.
   await emitEvent(ctx, {
     type: "task.created",
@@ -197,17 +221,32 @@ export async function spawnOccurrence(
   return { occurrenceId, refNumber, ...(target?.gone ? { fallback: { name: target.name } } : {}) };
 }
 
-/** The Occurrence's thread, as the Acting user; a throw rolls back the whole spawn (docs/specs/recurring-tasks.md#starting-the-thread). */
-async function startThread(ctx: MutationCtx, userId: Id<"users">, thread: StoredComposer, taskId: Id<"tasks">): Promise<void> {
+/**
+ * The Occurrence's thread, as the Acting user and the task's agent; a throw rolls back the whole spawn.
+ * New worktree branches off the path, named after the Occurrence's ref (docs/specs/recurring-tasks.md#starting-the-thread).
+ */
+async function startThread(
+  ctx: MutationCtx,
+  args: {
+    userId: Id<"users">;
+    thread: StoredComposer;
+    occurrence: { _id: Id<"tasks">; refId: string; name: string; taskTypeKey?: string };
+    projectAgentId?: Id<"projectAgents">;
+  }
+): Promise<void> {
+  const { userId, thread, occurrence, projectAgentId } = args;
+  const branch = thread.workspace === "worktree" ? deriveTaskWorktreeBranchName(occurrence) : undefined;
   await ctx.runMutation(internal.cli.threads.core.createForRecurrence, {
     userId,
     profileId: thread.profileId,
     pathId: thread.pathId,
+    ...(branch ? { worktree: { parentPathId: thread.pathId, branch } } : {}),
+    ...(projectAgentId ? { projectAgentId } : {}),
     cliType: thread.cliType ?? DEFAULT_FALLBACK_CLI_TYPE,
     cliMode: thread.mode,
     cliModel: thread.cliModel,
     cliEffort: thread.cliEffort,
-    taskId,
+    taskId: occurrence._id,
     agentWorkSource: "recurrence",
     content: thread.prompt.displayContent,
     composerDocument: thread.prompt.composerDocument,

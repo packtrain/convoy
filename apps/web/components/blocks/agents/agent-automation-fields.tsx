@@ -180,7 +180,8 @@ export function AgentAutomationFields({
   );
 }
 
-function WorkspacePreferenceSelector({
+/** "Work locally" or "New worktree": where a stored composer's threads run (also the Repeat popup's composer). */
+export function WorkspacePreferenceSelector({
   value,
   disabled,
   onChange,

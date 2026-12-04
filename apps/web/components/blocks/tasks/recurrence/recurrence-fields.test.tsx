@@ -8,8 +8,10 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { RecurrenceRule } from "@/lib/tasks/recurrence/rule";
 
 // New module, so a new file: task-detail-metadata.test.tsx mocks it and checks only its place.
-const { useQueryMock, setMock, removeMock, runNowMock, oneShotQueryMock, toastMock } = vi.hoisted(() => ({
+const { useQueryMock, agentsQueryMock, setMock, updateMock, removeMock, runNowMock, oneShotQueryMock, toastMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
+  agentsQueryMock: vi.fn(),
+  updateMock: vi.fn(),
   setMock: vi.fn(),
   removeMock: vi.fn(),
   runNowMock: vi.fn(),
@@ -18,25 +20,45 @@ const { useQueryMock, setMock, removeMock, runNowMock, oneShotQueryMock, toastMo
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (...args: unknown[]) => useQueryMock(...args),
+  useQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => (getFunctionName(ref).startsWith("agents/") ? agentsQueryMock : useQueryMock)(ref, ...args),
   useMutation: (ref: FunctionReference<"mutation">) => {
     const name = getFunctionName(ref);
+    if (name === "tasks/core:update") return updateMock;
     return name.endsWith(":remove") ? removeMock : name.endsWith(":runNow") ? runNowMock : setMock;
   },
   useConvex: () => ({ query: oneShotQueryMock }),
 }));
 vi.mock("sonner", () => ({ toast: toastMock }));
-// The real composer is a Tiptap editor; here it types a prompt and picks the profile's path.
+// The real composer is a Tiptap editor; here it types a prompt, picks the profile's path and an agent, and shows the seeded prompt.
 vi.mock("@/components/blocks/thread/thread-composer", () => ({
-  ThreadComposer: ({ onInputChange, selectorsProps }: { onInputChange: (text: string) => void; selectorsProps: { onPathChange: (profileId: string, pathId: string) => void } }) => (
+  ThreadComposer: ({
+    initialInput,
+    onInputChange,
+    selectorsProps,
+    extraSelectorTools,
+  }: {
+    initialInput: string;
+    onInputChange: (text: string) => void;
+    selectorsProps: { onPathChange: (profileId: string, pathId: string) => void; projectAgentId?: string; onProjectAgentChange: (id: string | undefined) => void };
+    extraSelectorTools: React.ReactNode;
+  }) => (
     <div>
+      <p>Prompt: {initialInput}</p>
+      <p>Agent: {selectorsProps.projectAgentId ?? "none"}</p>
       <button type="button" onClick={() => onInputChange("Triage")}>Type prompt</button>
       <button type="button" onClick={() => selectorsProps.onPathChange("profile_1", "path_1")}>Pick path</button>
+      <button type="button" onClick={() => selectorsProps.onPathChange("profile_1", "folder_1")}>Pick folder</button>
+      <button type="button" onClick={() => selectorsProps.onProjectAgentChange("agent_b")}>Pick Builder</button>
+      {extraSelectorTools}
     </div>
   ),
 }));
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
-  useCliProfiles: () => ({ profiles: [{ _id: "profile_1", name: "laptop", isOnline: true, paths: [{ id: "path_1", path: "/code", label: "code" }] }], isLoading: false }),
+  useCliProfiles: () => ({ profiles: [{ _id: "profile_1", name: "laptop", isOnline: true, paths: [
+    { id: "path_1", path: "/code", label: "code" },
+    { id: "folder_1", path: "/work", label: "work" },
+    { id: "repo_1", path: "/work/api", label: "api", kind: "repo", parentPathId: "folder_1" },
+  ] }], isLoading: false }),
 }));
 // The real picker reads Lists from Convex; here only the rows the popup adds and picks matter.
 vi.mock("@/components/blocks/project/task-lists/task-list-management", () => ({
@@ -63,7 +85,7 @@ import { threadDraftKey } from "./recurrence-thread-composer";
 
 const taskId = "task_1" as Id<"tasks">;
 const rule: RecurrenceRule = { every: 1, unit: "week", weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" };
-const plainTask = { _id: taskId, clientId: "client_1", refId: "OS-1", refNumber: 1, parentId: null, status: "To Do" as const, createdAt: 1, isArchived: false };
+const plainTask = { _id: taskId, clientId: "client_1", refId: "OS-1", refNumber: 1, parentId: null, status: "To Do" as const, createdAt: 1, isArchived: false, delegatedToAgent: null };
 const recurringTask = { ...plainTask, recurrence: { rule, timezone: "Asia/Tokyo", paused: false } };
 const stored = {
   _id: "rec_1", taskId, rule, timezone: "Asia/Tokyo", paused: false, firstSlotAt: 1, nextFireAt: Date.parse("2030-01-07T00:00:00Z"), updatedAt: 1,
@@ -73,6 +95,7 @@ const stored = {
   skippedSinceSpawn: 0,
   startThread: false,
   thread: null as null | Record<string, unknown>,
+  agentGone: false,
 };
 
 const click = (element: HTMLElement) => act(async () => {
@@ -86,6 +109,8 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
   vi.clearAllMocks();
   setMock.mockResolvedValue(null);
+  updateMock.mockResolvedValue(null);
+  agentsQueryMock.mockReturnValue([]);
   removeMock.mockResolvedValue(null);
   runNowMock.mockResolvedValue({ ok: true, occurrenceId: "task_2", refId: "OS-2" });
 });
@@ -180,6 +205,70 @@ describe("RecurrenceFields", () => {
       timezone: "Asia/Tokyo",
       thread: { prompt: { displayContent: "Triage" }, profileId: "profile_1", pathId: "path_1", cliType: "codex" },
     });
+  });
+
+  // The test above covers a stored composer; this one needs a delegated agent and a new Recurrence.
+  test("the composer's agent is the task's: a new Recurrence starts on and seeded, a pick saves the delegation, a deleted one warns", async () => {
+    const projectId = "project_1" as Id<"projects">;
+    const agent = (id: string, name: string, prompt: string, workspace?: "worktree") => ({
+      _id: id, name, appearance: { color: "#000" }, automation: { enabled: true, prompt: { displayContent: prompt }, cliType: "codex", workspace },
+    });
+    agentsQueryMock.mockReturnValue([agent("agent_a", "Reviewer", "Review it"), agent("agent_b", "Builder", "Build it", "worktree")]);
+    const delegated = { type: "projectAgent" as const, projectAgentId: "agent_a" as Id<"projectAgents">, name: "Reviewer", appearance: { color: "#000" }, isDeleted: false };
+    useQueryMock.mockReturnValue(null);
+    const { rerender } = render(<RecurrenceFields task={{ ...plainTask, delegatedToAgent: delegated }} projectId={projectId} />);
+
+    await click(screen.getByRole("button", { name: /Does not repeat/ }));
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("Prompt: Review it")).toBeTruthy();
+    expect(screen.getByText("Agent: agent_a")).toBeTruthy();
+
+    // Another agent replaces the unedited seed and its workspace; Save stores both and delegates the task.
+    await click(screen.getByRole("button", { name: "Pick Builder" }));
+    expect(screen.getByText("Prompt: Build it")).toBeTruthy();
+    // A folder cannot hold a worktree: the choice hides and the thread works locally.
+    await click(screen.getByRole("button", { name: "Pick folder" }));
+    expect(screen.queryByRole("button", { name: "Workspace: New worktree" })).toBeNull();
+    await click(screen.getByRole("button", { name: "Make recurring" }));
+    expect(setMock.mock.lastCall?.[0].thread).not.toHaveProperty("workspace");
+    await click(screen.getByRole("button", { name: /Does not repeat/ }));
+    await click(screen.getByRole("button", { name: "Pick Builder" }));
+    await click(screen.getByRole("button", { name: "Pick path" }));
+    expect(screen.getByRole("button", { name: "Workspace: New worktree" })).toBeTruthy();
+    await click(screen.getByRole("button", { name: "Make recurring" }));
+    // One call: the agent is written in the same transaction.
+    expect(setMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        startThread: true,
+        thread: { prompt: { displayContent: "Build it" }, profileId: "profile_1", pathId: "path_1", workspace: "worktree", cliType: "codex" },
+        delegatedToAgentId: "agent_b",
+      })
+    );
+    expect(updateMock).not.toHaveBeenCalled();
+
+
+    // A deleted agent warns in the sidebar and the popup.
+    const thread = { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", cliType: "codex", profileName: "laptop", path: "/code", available: true };
+    useQueryMock.mockReturnValue({ ...stored, targetList: null, startThread: true, thread, agentGone: true });
+    rerender(<RecurrenceFields task={{ ...recurringTask, delegatedToAgent: { ...delegated, isDeleted: true } }} projectId={projectId} />);
+    expect(screen.getAllByText("The agent is gone. Pick another in Repeat")).toHaveLength(1);
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    expect(screen.getAllByText("The agent is gone. Pick another in Repeat")).toHaveLength(2);
+
+    // A stored New worktree whose path became a folder saves as Work locally, without an edit.
+    cleanup();
+    useQueryMock.mockReturnValue({ ...stored, targetList: null, startThread: true, thread: { ...thread, pathId: "folder_1", workspace: "worktree" } });
+    render(<RecurrenceFields task={{ ...recurringTask, delegatedToAgent: delegated }} projectId={projectId} />);
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock.mock.lastCall?.[0].thread).toEqual({ prompt: { displayContent: "" }, profileId: "profile_1", pathId: "folder_1", cliType: "codex" });
+
+    // Without a project there is no composer, so the switch is not turned on.
+    cleanup();
+    render(<RecurrenceFields task={{ ...plainTask, delegatedToAgent: delegated }} />);
+    await click(screen.getByRole("button", { name: /Does not repeat/ }));
+    await click(screen.getByRole("button", { name: "Make recurring" }));
+    expect(setMock.mock.lastCall?.[0]).not.toHaveProperty("startThread");
   });
 
   test("a paused Recurring task reads Paused with Resume, and Remove repeat removes it after asking", async () => {
@@ -330,6 +419,9 @@ describe("threadDraftKey", () => {
     const mounted = { type: "slash-command", id: "c1", scope: "organization", key: "triage", canonicalKey: "org:triage", displayLabel: "/triage" };
     const key = (ref: object) => threadDraftKey({ ...draft, document: { version: 1, refs: [ref as never] } });
     expect(key(stored)).toBe(key(mounted));
+    // Work locally is stored as no workspace.
+    const plain = { ...draft, document: { version: 1 as const, refs: [] } };
+    expect(threadDraftKey({ ...plain, workspace: "local" })).toBe(threadDraftKey(plain));
   });
 });
 

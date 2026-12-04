@@ -33,16 +33,22 @@ export function formatNextSlot(recurrence: { paused: boolean; nextFireAt: number
 type Recurrence = NonNullable<FunctionReturnType<typeof api.tasks.recurrences.core.get>>;
 type LastRun = NonNullable<Recurrence["lastRun"]>;
 
+type Missing = NonNullable<Extract<LastRun, { outcome: "skipped" }>["missing"]>;
+
+// Mirrors `MISSING_TEXT` in apps/web/components/blocks/tasks/recurrence/recurrence-next.tsx.
+const MISSING_TEXT: Record<Missing, (actingUser: Recurrence["actingUser"]) => string> = {
+  acting_user: (actingUser) => (actingUser.isMember ? "the Acting user had left" : `${actingUser.name} is no longer in this project`),
+  cli_profile: () => "the CLI profile is gone",
+  agent: () => "the agent is gone",
+  worktree: () => "the path can no longer hold a worktree",
+};
+
 // Mirrors `SKIP_TEXT` in apps/web/components/blocks/tasks/recurrence/recurrence-next.tsx.
 const SKIP_REASON_TEXT: Record<Extract<LastRun, { outcome: "skipped" }>["reason"], (lastRun: LastRun, actingUser: Recurrence["actingUser"]) => string> = {
   late: () => "spawner was late",
   previous_open: (lastRun) => `${lastRun.occurrenceRefId ?? "the last occurrence"} is still open`,
-  unavailable: (lastRun, actingUser) =>
-    "missing" in lastRun && lastRun.missing === "cli_profile"
-      ? "the CLI profile is gone"
-      : actingUser.isMember
-        ? "the Acting user had left"
-        : `${actingUser.name} is no longer in this project`,
+  // Skips stored before slice 7 name nothing, and meant the Acting user.
+  unavailable: (lastRun, actingUser) => MISSING_TEXT[("missing" in lastRun && lastRun.missing) || "acting_user"](actingUser),
 };
 
 /** "created WEB-3, slot <iso>" or "skipped, WEB-3 is still open, slot <iso>"; "none" before the first slot. */
@@ -59,11 +65,14 @@ export function formatLastRun(recurrence: Pick<Recurrence, "lastRun" | "actingUs
 }
 
 /** "laptop · /code/convoy, as Alice", with a note once the profile is gone; null when no thread starts. Older servers return no field. */
-export function formatRunsOn(recurrence: Pick<Recurrence, "startThread" | "thread" | "actingUser">): string | null {
+export function formatRunsOn(recurrence: Pick<Recurrence, "startThread" | "thread" | "actingUser"> & { agentGone?: boolean }): string | null {
   const { thread } = recurrence;
   if (!recurrence.startThread || !thread) return null;
-  const runsOn = `${thread.profileName ?? "a deleted CLI profile"} · ${thread.path ?? "a removed path"}, as ${recurrence.actingUser.name}`;
-  return thread.available ? runsOn : `${runsOn}: the CLI profile is gone, pass --profile-id and --path-id`;
+  const worktree = thread.workspace === "worktree" ? " · new worktree" : "";
+  const runsOn = `${thread.profileName ?? "a deleted CLI profile"} · ${thread.path ?? "a removed path"}${worktree}, as ${recurrence.actingUser.name}`;
+  if (!thread.available) return `${runsOn}: the CLI profile is gone, pass --profile-id and --path-id`;
+  // Older servers return no `agentGone`.
+  return recurrence.agentGone ? `${runsOn}: the agent is gone, set another with \`tasks update --delegate-to-agent\`` : runsOn;
 }
 
 /** "Sprint (SPRINT)", with a note once the List is gone; null under the task. Older servers return no field. */

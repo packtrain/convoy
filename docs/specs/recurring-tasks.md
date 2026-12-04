@@ -21,8 +21,10 @@ placement and its fallback, the sidebar row, and `--list` / `--under-task`.
 Slice 7 (OS-2637) adds the thread: the switch, the composer with prompt, CLI
 profile, path and runtime pills, the Runs on row, the `unavailable` skip for a
 gone CLI profile, the thread status on Occurrences, the Remove repeat
-confirmation, and the thread flags of `recurrence set`. The agent, New
-worktree and Workflow come in slices 8 and 9. The
+confirmation, and the thread flags of `recurrence set`. Slice 8 (OS-2638) adds
+the agent (the task's delegated agent, seeding, the `unavailable` skip for a
+deleted one) and the workspace choice with New worktree. Workflow comes in
+slice 9. The
 prototype at
 `/playground/recurring-tasks` shows the rest of the UI.
 
@@ -282,8 +284,9 @@ and starts threads. Every Recurrence has one, with or without a thread.
 - Any member who can edit the task fixes it by opening Repeat and saving.
   Save is enabled without a change while the warning shows. Any `set` from
   another member while the Acting user is gone makes the caller the Acting
-  user, and needs `TASK_CREATE`. Every `set` clears `needsAttention`, except a
-  Pause that leaves the switch on with a gone CLI profile (see Thread). If the Recurrence
+  user, and needs `TASK_CREATE`. Every `set` recomputes `needsAttention` from
+  the saved state with the same check Run now uses, so it stays set while a
+  Pause leaves the switch on with a gone CLI profile or agent (see Thread). If the Recurrence
   starts a thread, the save asks them to pick their own CLI profile and path
   first.
 - Open Occurrences and threads that already started are not touched.
@@ -317,10 +320,19 @@ agent automation and Workflow Prompt steps do. It holds:
 
 - the prompt, which may be empty;
 - the CLI profile and working path;
-- the workspace: work locally, an existing worktree, or a new worktree from a
-  base branch, created fresh for every Occurrence with an auto-derived branch
-  name. A named new branch is not offered, because the same name cannot be
-  created twice;
+- the workspace: Work locally (the path as is) or New worktree, the choice
+  agent automation offers (`WorkspacePreferenceSelector`). New worktree creates
+  a fresh worktree for every Occurrence off the repository's default branch,
+  on a branch named after the Occurrence. A named new branch is not offered,
+  because the same name cannot be created twice, and no base branch is stored,
+  so the picker sends nothing to the CLI. An existing worktree is not offered:
+  the second Occurrence would run in the first one's checkout. The choice shows
+  only when the path is a repository a worktree can branch off, and `set`
+  rejects New worktree on any other path ("That directory cannot hold a
+  worktree. Pick a repository or Work locally"). A path of the saver's own
+  that cannot hold one saves as Work locally, also when a stored New worktree's
+  path stopped holding one and the popup is reopened without an edit: Save is
+  then on and sends the corrected composer;
 - an optional Workflow. Selecting one behaves as in the new-thread composer:
   the workflow's first prompt fills an empty composer, its lane defaults fill
   the CLI, model, effort, and mode pills, and a workflow that runs in a new
@@ -349,8 +361,6 @@ the Workflow stay outside it. `taskRecurrences` stores it as `thread`, next to
 - Edits made before turning the switch off are saved with it when the
   composer holds the saver's own profile, and dropped otherwise, since the
   hidden composer cannot ask for one.
-- `workspace` is stored from this slice and read from slice 8 (New worktree).
-  Until then every thread works in the path as is.
 - Runs on and the stored prompt are shown to everyone who can see the task,
   like its description: the sidebar names the machine and path the
   Recurrence runs on.
@@ -361,6 +371,25 @@ other. Picking an agent seeds the composer as the new-thread composer does
 composer, and its runtime settings fill the pills. A new Recurrence on a task
 that has a delegated agent starts seeded the same way. After that the composer
 holds what the user sees, and nothing is substituted at spawn time.
+
+- The agent is not stored on the Recurrence, so there is nothing to sync. The
+  popup's agent follows the task's until the user picks one. Save then sends
+  `set({ delegatedToAgentId })`, which first runs `tasks.core.update` with it
+  through `ctx.runMutation`: the Assignee field's own write, with its
+  validation, activity entry and events, in the same transaction. A rejected
+  agent rolls back the whole save. It does not go through the task list's
+  client-side update, so it starts no assignment automation thread.
+- The agent's "automation enabled" flag decides only whether picking it seeds
+  the composer, as in the new-thread composer.
+- A delegated agent that was deleted makes the Recurrence unavailable while the
+  switch is on (see Skipped slots). `get` returns `agentGone`, one read of the
+  agent, only while the switch is on, and the sidebar and the popup warn "The
+  agent is gone. Pick another in Repeat". `set` does not reject a gone agent,
+  so a Pause or a rule edit still saves, and the flag stays.
+- A delegation change from anywhere (the Assignee field, `tasks update
+  --delegate-to-agent`) on a Recurring task whose chip is flagged re-runs the
+  check and clears the flag when nothing is missing. Only a flagged task pays
+  that read.
 
 ## Spawning
 
@@ -397,6 +426,16 @@ and runs when the profile connects, as manual sends do.
 | `late` | The spawner reached the slot more than 15 minutes late. | "Skipped, spawner was late" with the slot time |
 | `previous_open` | The previous Occurrence is not closed. | "Skipped, OS-123 is still open" |
 | `unavailable` | The Acting user, the CLI profile, or the agent is gone. | A warning that names what is gone |
+
+The agent counts as gone when the switch is on and the task's delegated agent
+is deleted. The skip stores `missing: "agent"`, Last run reads "Skipped, the
+agent is gone", Run now fails with "The agent is gone. Pick another in Repeat",
+and the chip's flag is set. With New worktree, a path that can no longer hold
+a worktree (a repository was found under it, so it became a folder) counts as
+gone too: `missing: "worktree"`, "Skipped, the path can no longer hold a
+worktree", and Run now fails with "The path can no longer hold a worktree.
+Pick another in Repeat". The checks run in the order Acting user, CLI
+profile, worktree, agent; the first one that fails is the one shown.
 
 The CLI profile counts as gone when the switch is on and the stored profile is
 deleted, belongs to someone other than the Acting user, or no longer has the
@@ -524,9 +563,19 @@ Occurrence in the same transaction.
   thread's attached task. An empty prompt stays empty: the agent's automation
   prompt is not substituted. `createThreadCore` accepts an empty message when
   a task is attached.
-- CLI type, model, effort, and mode come from the Recurrence's overrides, then
-  from the agent's automation config (slice 8). Without either, the runtime is
-  `claude-code`, the composer's own default.
+- The thread runs as the task's delegated agent (`projectAgentId`), which
+  snapshots the agent's prompt onto the thread as any new thread does.
+- CLI type, model, effort, and mode come from the stored composer, which
+  stores the runtime it displays. Picking an agent seeded them from its
+  automation config; nothing is read from the agent at spawn time.
+- With New worktree, the spawn passes `worktree: { parentPathId: pathId, branch }`.
+  The server never derives a branch name: the spawn builds it with
+  `deriveTaskWorktreeBranchName` from the Occurrence's own ref, name and type,
+  e.g. `feat/os-41-weekly-review`, so it is unique per Occurrence. The CLI
+  creates the worktree off the default branch when it claims the thread.
+  Known limits: the base is the local default branch, which is stale on a
+  machine where nobody pulls, and every Occurrence leaves its worktree
+  behind. Archiving older Occurrences does not remove them.
 - With a Workflow selected, the spawn starts a Workflow run on the Occurrence
   through the core of `workflows.runs.start`, with the prompt as its input,
   and no single thread.
@@ -613,6 +662,8 @@ convoy tasks list --recurring
 - The thread flags patch the stored composer: flags that are left out keep
   their value, and a new `--cli-type` drops the model, effort and mode.
   `--prompt` wraps the text as composer content.
+- `--workspace local|worktree` is the workspace. Any other value fails with
+  `Invalid --workspace "<value>". Use local or worktree.`
 - The agent of the composer is the task's delegated agent, set with
   `convoy tasks update --delegate-to-agent`.
 - `tasks get` prints the Recurrence, the next slot, and the last run on a
@@ -674,7 +725,8 @@ context.
 - The Recurring task's sidebar has a repeat icon at the end of the title and
   the rows Repeat (rule, then timezone), Create in (only when a List is
   chosen), Next, Last run, and Runs on (only when a thread starts): "alice-macbook ·
-  ~/code/convoy, as Alice", with the gone-profile warning below it. Its menu
+  ~/code/convoy, as Alice" (with " · new worktree" after the path for New
+  worktree), with the gone-profile or gone-agent warning below it. Its menu
   has Run now, "Pause repeat" or "Resume repeat", Mark done or Reopen, Remove
   repeat, and Delete. The task action menu, in the table and the sidebar, has
   the same Pause and Remove repeat items before Archive.

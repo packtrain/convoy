@@ -5,3 +5,6 @@ export function actingUserGoneMessage(name: string): string {
 
 /** The Recurrence's CLI profile or path is gone, or belongs to someone other than the Acting user. */
 export const CLI_PROFILE_GONE_MESSAGE = "The CLI profile is gone. Pick one in Repeat";
+
+/** The task's delegated agent was deleted while the Recurrence starts threads as it. */
+export const AGENT_GONE_MESSAGE = "The agent is gone. Pick another in Repeat";

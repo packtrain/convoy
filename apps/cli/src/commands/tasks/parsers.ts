@@ -259,6 +259,16 @@ export interface ThreadComposerFlags {
   cliModel?: string;
   cliEffort?: string;
   cliMode?: string;
+  workspace?: string;
+}
+
+const WORKSPACES = ["local", "worktree"] as const;
+
+function parseWorkspace(value: string | undefined): (typeof WORKSPACES)[number] | undefined {
+  if (value === undefined) return undefined;
+  const workspace = WORKSPACES.find((candidate) => candidate === value);
+  if (!workspace) throw new Error(`Invalid --workspace "${value}". Use ${WORKSPACES.join(" or ")}.`);
+  return workspace;
 }
 
 type StoredThread = NonNullable<NonNullable<FunctionReturnType<typeof api.tasks.recurrences.core.get>>["thread"]>;
@@ -266,8 +276,8 @@ type ThreadArg = NonNullable<FunctionArgs<typeof api.tasks.recurrences.core.set>
 
 /** The `thread` patch for `recurrence set`: given flags over the stored composer, or nothing when no flag is given. */
 export function buildThreadComposer(flags: ThreadComposerFlags, stored: StoredThread | null): { thread?: ThreadArg } {
-  const { prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode } = flags;
-  if ([prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode].every((flag) => flag === undefined)) return {};
+  const { prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, workspace } = flags;
+  if ([prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, workspace].every((flag) => flag === undefined)) return {};
   const resolvedProfileId = profileId ?? stored?.profileId;
   const resolvedPathId = pathId ?? stored?.pathId;
   if (!resolvedProfileId || !resolvedPathId) throw new Error("--profile-id and --path-id are required when no CLI profile is stored.");
@@ -277,7 +287,7 @@ export function buildThreadComposer(flags: ThreadComposerFlags, stored: StoredTh
     prompt: prompt === undefined ? (stored?.prompt ?? { displayContent: "" }) : { displayContent: prompt },
     profileId: resolvedProfileId as Id<"cliProfiles">,
     pathId: resolvedPathId,
-    workspace: stored?.workspace,
+    workspace: parseWorkspace(workspace) ?? stored?.workspace,
     cliType: parseCliType(cliType) ?? stored?.cliType,
     cliModel: cliModel ?? (runtimeChanged ? undefined : stored?.cliModel),
     cliEffort: cliEffort ?? (runtimeChanged ? undefined : stored?.cliEffort),

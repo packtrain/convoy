@@ -974,6 +974,92 @@ describe("tasks.recurrences.core", () => {
       expect(children.filter((child) => child.occurrenceOf)).toEqual([]);
     });
 
+    async function delegate(base: Awaited<ReturnType<typeof setupThread>>, name = "Reviewer") {
+      const { ctx, project, user, asUser, task } = base;
+      const projectAgentId = await ctx.t.run((runCtx) =>
+        runCtx.db.insert("projectAgents", {
+          projectId: project._id, name, normalizedName: name.toLowerCase(), appearance: { color: "#8b5cf6" },
+          createdBy: user._id, updatedBy: user._id, createdAt: 1, updatedAt: 1, isDeleted: false,
+        })
+      );
+      await asUser.mutation(api.tasks.core.update, { id: task._id, delegatedToAgentId: projectAgentId });
+      return projectAgentId;
+    }
+
+    // The Run now test above pins a plain local thread; this one needs a delegated agent and the worktree workspace.
+    test("the thread runs as the task's delegated agent, and New worktree gives each Occurrence its own branch", async () => {
+      const base = await setupThread();
+      const { ctx, project, asUser, task, thread, path, runNow, threadsOn, get } = base;
+      const projectAgentId = await delegate(base);
+      expect((await get())?.agentGone).toBe(false);
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, workspace: "worktree" } });
+
+      const first = await runNow();
+      const second = await runNow();
+      if (!first.ok || !second.ok) throw new Error("Run now failed");
+      const [a] = await threadsOn(first.occurrenceId);
+      const [b] = await threadsOn(second.occurrenceId);
+      expect(a).toMatchObject({ projectAgentId, pathId: path.id });
+      expect(a.git?.worktree).toMatchObject({ parentPathId: path.id, branch: `feat/${first.refId.toLowerCase()}-weekly-review`, status: "pending" });
+      expect(b.git?.worktree?.branch).toBe(`feat/${second.refId.toLowerCase()}-weekly-review`);
+
+      // A worktree needs a repository path to branch from.
+      const folder = await ctx.cliProfile(base.user._id, project._id, { paths: [{ id: "f", path: "/code", label: "code" }, { id: "r", path: "/code/api", label: "api", kind: "repo", parentPathId: "f" }] });
+      await expect(
+        asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, profileId: folder._id, pathId: "f", workspace: "worktree" } })
+      ).rejects.toThrow("cannot hold a worktree");
+
+      // A path that stops holding one (a repo found under it) makes the Recurrence unavailable, not late.
+      await ctx.t.run((runCtx) => runCtx.db.patch("cliProfiles", base.profile._id, { paths: [path, { id: "sub", path: `${path.path}/api`, label: "api", kind: "repo", parentPathId: path.id }] }));
+      expect(await runNow()).toEqual({ ok: false, message: "The path can no longer hold a worktree. Pick another in Repeat" });
+      expect((await base.readTask())?.recurrence?.needsAttention).toBe(true);
+    });
+
+    // The gone-profile test above breaks the profile; an agent breaks without touching it.
+    test("a deleted delegated agent: get flags it, Run now fails and flags the chip, and a slot skips", async () => {
+      const base = await setupThread();
+      const { ctx, asUser, task, get, runNow, readRow, readTask } = base;
+      const projectAgentId = await delegate(base);
+      const daily = { ...weeklyMonday, unit: "day" as const, time: "12:03" };
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: daily });
+      await ctx.t.run((runCtx) => runCtx.db.patch("projectAgents", projectAgentId, { isDeleted: true }));
+
+      expect((await get())?.agentGone).toBe(true);
+      expect(await runNow()).toEqual({ ok: false, message: "The agent is gone. Pick another in Repeat" });
+      expect((await readTask())?.recurrence?.needsAttention).toBe(true);
+      vi.setSystemTime(Date.parse("2026-12-03T12:05:00Z"));
+      await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId: (await readRow())!._id });
+      expect((await readRow())?.lastRun).toMatchObject({ outcome: "skipped", reason: "unavailable", missing: "agent" });
+
+      // A rule edit or a Pause keeps the flag; a save that picks a deleted agent changes nothing.
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, timezone: "Asia/Tokyo" });
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, paused: true });
+      expect((await readTask())?.recurrence).toMatchObject({ paused: true, needsAttention: true });
+      await expect(
+        asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, paused: false, delegatedToAgentId: projectAgentId })
+      ).rejects.toThrow();
+      expect((await readRow())?.paused).toBe(true);
+
+      // Picking another agent in the same save delegates the task and clears the flag.
+      const other = await delegate(base, "Builder");
+      await ctx.t.run((runCtx) => runCtx.db.patch("tasks", task._id, { delegatedToAgentId: projectAgentId }));
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, paused: false, delegatedToAgentId: other });
+      expect(await readTask()).toMatchObject({ delegatedToAgentId: other, recurrence: { paused: false } });
+      expect((await readTask())?.recurrence?.needsAttention).toBeUndefined();
+
+      // A fix through the Assignee field clears it too.
+      await ctx.t.run((runCtx) => runCtx.db.patch("tasks", task._id, { delegatedToAgentId: projectAgentId }));
+      expect(await runNow()).toMatchObject({ ok: false });
+      await asUser.mutation(api.tasks.core.update, { id: task._id, delegatedToAgentId: other });
+      expect((await readTask())?.recurrence?.needsAttention).toBeUndefined();
+
+      // With the switch off nothing runs as the agent, so nothing is missing.
+      await ctx.t.run((runCtx) => runCtx.db.patch("tasks", task._id, { delegatedToAgentId: projectAgentId }));
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, startThread: false });
+      expect((await get())?.agentGone).toBe(false);
+      expect((await runNow()).ok).toBe(true);
+    });
+
     test("taking over from a gone Acting user needs the new one's own profile while the switch is on", async () => {
       const { ctx, project, user, task, thread, readRow, member } = await setupThread();
       const asMember = await member("member");

@@ -83,7 +83,7 @@ export function RecurrenceChip({
   onOpenRecurringTask,
   projectId,
 }: {
-  task: Pick<Task, "_id" | "refId" | "recurrence" | "status" | "isArchived" | "occurrenceOf">;
+  task: Pick<Task, "_id" | "refId" | "recurrence" | "status" | "isArchived" | "occurrenceOf" | "delegatedToAgent">;
   readOnly?: boolean;
   /** The Recurring task, when the host loaded it. */
   recurringTask?: Pick<Task, "refId">;
@@ -136,6 +136,7 @@ export function RecurrenceChip({
       unit={summary.rule.unit}
       canRun={isRunnable(task)}
       projectId={projectId}
+      delegatedAgentId={task.delegatedToAgent?.projectAgentId}
       open={open}
       onOpenChange={handleOpenChange}
     >

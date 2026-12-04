@@ -1,6 +1,7 @@
 import { assertSectionInList } from "./lib/taskSectionsRepo";
 import { mutation, query, internalMutation, internalQuery } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { internal } from "../_generated/api";
 import { paginationOptsValidator } from "convex/server";
 import { v, ConvexError } from "convex/values";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
@@ -873,6 +874,10 @@ export const update = mutation({
         userId: user._id,
         attribution: await verifyThreadContext(args.attributionToken, user._id),
       });
+      // Only a flagged Recurring task pays the read (docs/specs/recurring-tasks.md#thread).
+      if (task.recurrence?.needsAttention && resolvedSplit && resolvedSplit.delegatedToAgentId !== task.delegatedToAgentId) {
+        await ctx.runMutation(internal.tasks.recurrences.core.syncNeedsAttentionAfterDelegation, { taskId: task._id });
+      }
     }
 
     return null;
