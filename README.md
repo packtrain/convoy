@@ -5,7 +5,7 @@ Manage tasks, run Claude Code, Codex, OpenCode, Cursor or Antigravity against
 your repos, and review their output in the browser. Agents run on your machines; the web
 app shows their conversations, tool calls and code changes.
 
-![Convoy task list, agent conversation and task details](docs/assets/readme/hero.png)
+![Convoy task list, agent conversation and task details](docs/assets/readme/hero.gif)
 
 Open **project → Actions → Runtime access** to check accounts or change access
 after setup. The same screen during project setup shows native login status from the project's
