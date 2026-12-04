@@ -40,6 +40,8 @@ const MISSING_TEXT: Record<RecurrenceMissing, (actingUser: ActingUser) => string
   cli_profile: () => "Skipped, the CLI profile is gone",
   agent: () => "Skipped, the agent is gone",
   worktree: () => "Skipped, the path can no longer hold a worktree",
+  workflow: () => "Skipped, the workflow is gone",
+  workflow_invalid: () => "Skipped, the workflow cannot run",
 };
 
 // Mirrored by `formatLastRun` in apps/cli/src/commands/tasks/formatters.ts.
@@ -50,10 +52,11 @@ const SKIP_TEXT: Record<RecurrenceSkipReason, (lastRun: SkippedRun, actingUser: 
   unavailable: (lastRun, actingUser) => MISSING_TEXT[lastRun.missing ?? "acting_user"](actingUser),
 };
 
-/** "alice-macbook · ~/code/convoy · new worktree, as Alice": where the Recurrence starts its threads. */
+/** "alice-macbook · ~/code/convoy · new worktree · workflow Release, as Alice": where the Recurrence starts its threads. */
 export function formatRunsOn(thread: NonNullable<RecurrenceReturn["thread"]>, actingUser: ActingUser): string {
   const worktree = thread.workspace === "worktree" ? " · new worktree" : "";
-  return `${thread.profileName ?? "A deleted CLI profile"} · ${thread.path ?? "a removed path"}${worktree}, as ${actingUser.name}`;
+  const workflow = thread.workflow ? ` · workflow ${thread.workflow.name ?? "that was deleted"}` : "";
+  return `${thread.profileName ?? "A deleted CLI profile"} · ${thread.path ?? "a removed path"}${worktree}${workflow}, as ${actingUser.name}`;
 }
 
 /** "Created OS-12" or "Skipped, OS-12 is still open", then the slot (docs/specs/recurring-tasks.md#skipped-slots). */

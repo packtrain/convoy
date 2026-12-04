@@ -422,7 +422,8 @@ to the default List`), `Next: <ISO time>|paused|stopped`, `Last run:`, and
 worktree" after the path with that workspace; ": the CLI profile is gone, pass
 --profile-id and --path-id" once that profile or path is gone; ": the agent is
 gone, set another with `tasks update --delegate-to-agent`" once the delegated
-agent is deleted); JSON output replaces the task's `recurrence`
+agent is deleted; " · workflow <name>" with a Workflow, and ": the workflow is
+gone, pass --workflow or --no-workflow" once it is deleted); JSON output replaces the task's `recurrence`
 summary with the full Recurrence, including `nextFireAt`, `actingUser` and the
 kept `occurrences`. Plain tasks make no extra query.
 
@@ -449,6 +450,12 @@ kept `occurrences`. Plain tasks make no extra query.
   named as in `threads create`; `--profile` is the global profile-key option.
   The server takes only the caller's own profile, so passing `thread` makes the
   caller the Acting user.
+- `--workflow <id|name>` sends `thread.workflowId`, and `--no-workflow` drops it,
+  in the same patch. The ID or name is matched, a name without case, against
+  `workflows.core.listByProject` for the task's project (read with
+  `tasks.core.getById`), which costs two more queries; a name two Workflows share fails with "Several workflows are
+  named "<name>". Pass its ID", and no match with "Workflow "<name>" not
+  found".
 - Flags are parsed locally (`--every` format, `HH:mm`, weekday names, ranges);
   the server validates the rule and the timezone.
 - `pause` and `resume` call `set` with only `paused`; on a plain task they fail

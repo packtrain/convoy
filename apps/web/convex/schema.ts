@@ -60,9 +60,8 @@ import {
 } from "./lib/contracts/validators";
 import { attributionValidator } from "./lib/contracts/attribution";
 import { taskExternalLinkValidator } from "./lib/contracts/taskExternalLinks";
-import { occurrenceOfValidator, recurrenceLastRunValidator, recurrenceRuleValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
+import { occurrenceOfValidator, recurrenceLastRunValidator, recurrenceRuleValidator, recurrenceThreadValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
 import { agentThreadWorkEntryValidator } from "./lib/contracts/agentThreadWork";
-import { storedComposerValidator } from "./lib/contracts/storedComposer";
 import { codexUsageCursorValidator, costModelUsageValidator } from "./lib/contracts/costUsage";
 import { projectAgentAutomationValidator } from "./lib/contracts/projectAgentAutomation";
 import { workflowDefinitionValidator } from "./lib/contracts/workflowDefinition";
@@ -697,7 +696,7 @@ export default defineSchema({
     targetListKey: v.optional(v.string()),
     // "Start a thread for every occurrence"; the stored composer is kept while it is off.
     startThread: v.optional(v.boolean()),
-    thread: v.optional(storedComposerValidator),
+    thread: v.optional(recurrenceThreadValidator),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

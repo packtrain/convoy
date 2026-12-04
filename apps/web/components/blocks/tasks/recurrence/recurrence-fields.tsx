@@ -15,7 +15,7 @@ import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { AppLink, appRoute } from "@/lib/navigation";
 import { formatRunsOn, formatSlot, isRunnable, LastRunValue, NextValue } from "./recurrence-next";
 import { RecurrencePopover } from "./recurrence-popover";
-import { ActingUserWarning, AgentWarning, CliProfileWarning, TargetListWarning } from "./recurrence-warning";
+import { ActingUserWarning, AgentWarning, CliProfileWarning, TargetListWarning, WorkflowWarning } from "./recurrence-warning";
 import { CreateInLabel } from "./recurrence-create-in";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
 
@@ -238,6 +238,7 @@ export function RecurrenceFields({
           {/* A gone Acting user's warning below covers it. */}
           {!recurrence.thread.available && recurrence.actingUser.isMember ? <CliProfileWarning className="pl-28" /> : null}
           {recurrence.agentGone && recurrence.thread.available && recurrence.actingUser.isMember ? <AgentWarning className="pl-28" /> : null}
+          {recurrence.thread.workflow?.gone && recurrence.thread.available && recurrence.actingUser.isMember ? <WorkflowWarning className="pl-28" /> : null}
         </>
       ) : null}
       {/* Aligned with the values: label w-24 plus gap-4. */}

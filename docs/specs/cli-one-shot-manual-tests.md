@@ -350,6 +350,12 @@ pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WE
 pnpm --filter @useconvoy/cli run dev -- tasks update WEB-12 --project WEB --delegate-to-agent <agentId>   # the next thread runs as that agent
 # Delete that agent in project settings, then:
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # fails: The agent is gone. Pick another in Repeat
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --workflow "<workflow name>"   # Runs on: … · workflow <name>, as <you>
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # a Workflow run starts on the new Occurrence, with the prompt as its input
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --workflow nope   # fails: Workflow "nope" not found
+# Delete that Workflow, then:
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # fails: The workflow is gone. Pick another in Repeat
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --no-workflow   # Runs on drops the workflow; run starts a thread again
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --no-start-thread   # no Runs on line; the composer is kept
 # Delete that CLI profile, then:
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --start-thread   # fails: Pick your CLI profile and path

@@ -274,10 +274,13 @@ function parseWorkspace(value: string | undefined): (typeof WORKSPACES)[number] 
 type StoredThread = NonNullable<NonNullable<FunctionReturnType<typeof api.tasks.recurrences.core.get>>["thread"]>;
 type ThreadArg = NonNullable<FunctionArgs<typeof api.tasks.recurrences.core.set>["thread"]>;
 
-/** The `thread` patch for `recurrence set`: given flags over the stored composer, or nothing when no flag is given. */
-export function buildThreadComposer(flags: ThreadComposerFlags, stored: StoredThread | null): { thread?: ThreadArg } {
+/**
+ * The `thread` patch for `recurrence set`: given flags over the stored composer, or nothing when no flag is given.
+ * `workflowId` is the resolved `--workflow`, null for `--no-workflow`.
+ */
+export function buildThreadComposer(flags: ThreadComposerFlags, stored: StoredThread | null, workflowId?: Id<"workflows"> | null): { thread?: ThreadArg } {
   const { prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, workspace } = flags;
-  if ([prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, workspace].every((flag) => flag === undefined)) return {};
+  if ([prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, workspace, workflowId].every((flag) => flag === undefined)) return {};
   const resolvedProfileId = profileId ?? stored?.profileId;
   const resolvedPathId = pathId ?? stored?.pathId;
   if (!resolvedProfileId || !resolvedPathId) throw new Error("--profile-id and --path-id are required when no CLI profile is stored.");
@@ -292,6 +295,7 @@ export function buildThreadComposer(flags: ThreadComposerFlags, stored: StoredTh
     cliModel: cliModel ?? (runtimeChanged ? undefined : stored?.cliModel),
     cliEffort: cliEffort ?? (runtimeChanged ? undefined : stored?.cliEffort),
     mode: cliMode ?? (runtimeChanged ? undefined : stored?.mode),
+    workflowId: workflowId === undefined ? stored?.workflowId : (workflowId ?? undefined),
   };
   return { thread: Object.fromEntries(Object.entries(thread).filter(([, value]) => value !== undefined)) as ThreadArg };
 }

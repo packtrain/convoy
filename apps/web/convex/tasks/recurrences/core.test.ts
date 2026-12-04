@@ -1060,6 +1060,81 @@ describe("tasks.recurrences.core", () => {
       expect((await runNow()).ok).toBe(true);
     });
 
+    // The Run now test above pins a single thread; a Workflow run needs a workflow and starts no thread of its own.
+    test("with a Workflow, the spawn starts a run on the Occurrence with the prompt as its input; cleared, a thread", async () => {
+      const base = await setupThread();
+      const { ctx, project, user, asUser, task, thread, path, profile, get, runNow, readRow, readTask } = base;
+      const workflowId = await asUser.mutation(api.workflows.core.create, {
+        projectId: project._id,
+        name: "Release Train",
+        definition: {
+          lanes: [{ laneId: "lane-1", name: "Executor", type: "single", defaults: { cliType: "claude-code" } }],
+          stages: [{ stageId: "stage-1", name: "Plan", steps: [{ stepId: "step-1", laneId: "lane-1", action: { type: "prompt", content: { displayContent: "plan it" } } }] }],
+        },
+      });
+      const runsOn = (taskId: Id<"tasks">) =>
+        ctx.t.run(async (runCtx) => (await runCtx.db.query("workflowRuns").collect()).filter((run) => run.attachedTaskId === taskId));
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, workspace: "worktree", workflowId } });
+      expect(await get()).toMatchObject({ thread: { workflowId, workflow: { name: "Release Train", gone: false } } });
+
+      const result = await runNow();
+      if (!result.ok) throw new Error(result.message);
+      const [run] = await runsOn(result.occurrenceId);
+      expect(run).toMatchObject({
+        workflowId,
+        startedBy: user._id,
+        selection: { profileId: profile._id, workspace: { pathId: path.id, worktree: { parentPathId: path.id, branch: `feat/${result.refId.toLowerCase()}-weekly-review` } } },
+      });
+      const steps = await ctx.t.run(async (runCtx) => (await runCtx.db.query("workflowRunSteps").collect()).filter((step) => step.runId === run._id));
+      expect(steps.map((step) => step.promptOverride)).toEqual([{ displayContent: "Triage the queue" }]);
+      // The run's lane threads carry the Occurrence; the spawn starts no thread of its own.
+      await ctx.t.mutation(internal.workflows.runs.core.advance, { runId: run._id });
+      const threads = await base.threadsOn(result.occurrenceId);
+      expect(threads.length).toBeGreaterThan(1);
+      expect(threads.every((row) => row.workflowRunId === run._id)).toBe(true);
+      // A lane thread is not the Recurrence's thread, so the Occurrences section shows no status for a run.
+      expect((await get())?.occurrences[0]).toMatchObject({ _id: result.occurrenceId });
+      expect((await get())?.occurrences[0]).not.toHaveProperty("threadStatus");
+
+      // A deleted agent does not block it: the run's lanes bring their own.
+      const projectAgentId = await delegate(base);
+      await ctx.t.run((runCtx) => runCtx.db.patch("projectAgents", projectAgentId, { isDeleted: true }));
+      expect((await get())?.agentGone).toBe(false);
+
+      // Cleared, the Occurrence gets a plain thread again.
+      await ctx.t.run((runCtx) => runCtx.db.patch("projectAgents", projectAgentId, { isDeleted: false }));
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread });
+      const plain = await runNow();
+      if (!plain.ok) throw new Error(plain.message);
+      expect(await runsOn(plain.occurrenceId)).toEqual([]);
+      expect(await base.threadsOn(plain.occurrenceId)).toHaveLength(1);
+
+      // A draft under edit that the version cut rejects: Run now names why, and the chip is flagged.
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, workflowId } });
+      await ctx.t.run(async (runCtx) => {
+        const row = await runCtx.db.get("workflows", workflowId);
+        await runCtx.db.patch("workflows", workflowId, { dirtySinceLastVersion: true, draftDefinition: { ...row!.draftDefinition, stages: [{ stageId: "s", name: "Empty", steps: [] }] } });
+      });
+      expect(await runNow()).toEqual({ ok: false, message: "The workflow cannot run: Every stage needs at least one step to run" });
+      expect((await readTask())?.recurrence?.needsAttention).toBe(true);
+      await ctx.t.run(async (runCtx) => {
+        const row = await runCtx.db.get("workflows", workflowId);
+        await runCtx.db.patch("workflows", workflowId, { dirtySinceLastVersion: false, draftDefinition: (await runCtx.db.get("workflowVersions", row!.latestVersionId!))!.definition });
+      });
+
+      // A deleted workflow: set rejects it, get warns, Run now fails and flags the chip, and a slot skips.
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: { ...weeklyMonday, unit: "day", time: "12:03" }, thread: { ...thread, workflowId } });
+      await asUser.mutation(api.workflows.core.remove, { workflowId });
+      await expect(asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, workflowId } })).rejects.toThrow("Workflow not found");
+      expect((await get())?.thread?.workflow).toMatchObject({ gone: true });
+      expect(await runNow()).toEqual({ ok: false, message: "The workflow is gone. Pick another in Repeat" });
+      expect((await readTask())?.recurrence?.needsAttention).toBe(true);
+      await ctx.t.run((runCtx) => runCtx.db.patch("tasks", plain.occurrenceId, { status: "Done" }));
+      vi.setSystemTime(Date.parse("2026-12-03T12:05:00Z"));
+      await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId: (await readRow())!._id });
+      expect((await readRow())?.lastRun).toMatchObject({ outcome: "skipped", reason: "unavailable", missing: "workflow" });
+    });
+
     test("taking over from a gone Acting user needs the new one's own profile while the switch is on", async () => {
       const { ctx, project, user, task, thread, readRow, member } = await setupThread();
       const asMember = await member("member");

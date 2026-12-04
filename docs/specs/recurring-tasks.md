@@ -23,9 +23,10 @@ profile, path and runtime pills, the Runs on row, the `unavailable` skip for a
 gone CLI profile, the thread status on Occurrences, the Remove repeat
 confirmation, and the thread flags of `recurrence set`. Slice 8 (OS-2638) adds
 the agent (the task's delegated agent, seeding, the `unavailable` skip for a
-deleted one) and the workspace choice with New worktree. Workflow comes in
-slice 9. The
-prototype at
+deleted one) and the workspace choice with New worktree. Slice 9 (OS-2639)
+adds the Workflow: the picker in the composer, a Workflow run per Occurrence,
+the `unavailable` skip for a deleted one, and `--workflow` / `--no-workflow`.
+The prototype at
 `/playground/recurring-tasks` shows the rest of the UI.
 
 ## Recurring task
@@ -333,10 +334,18 @@ agent automation and Workflow Prompt steps do. It holds:
   that cannot hold one saves as Work locally, also when a stored New worktree's
   path stopped holding one and the popup is reopened without an edit: Save is
   then on and sends the corrected composer;
-- an optional Workflow. Selecting one behaves as in the new-thread composer:
-  the workflow's first prompt fills an empty composer, its lane defaults fill
-  the CLI, model, effort, and mode pills, and a workflow that runs in a new
-  worktree preselects one;
+- an optional Workflow, picked with the new-thread composer's
+  `WorkflowSelector`. Selecting one behaves as in the new-thread composer
+  (`useWorkflowRunComposer`): the workflow's first prompt fills an empty
+  composer or the previous workflow's unedited prompt, its first lane's
+  defaults fill the CLI, model, effort, and mode pills, and a workflow that
+  runs in a new worktree picks New worktree. Both composers take these from
+  `workflowDraftSeed` (`lib/threads/draft-flow.ts`). Picking "No workflow"
+  clears an unedited prompt it wrote and gives back the workspace its New
+  worktree replaced. The popup reads the workflow once on pick
+  (`workflows.core.get`), with no subscription. Edits made while it loads are
+  kept, a pick that a later one overtook is dropped, and a failed read says
+  "Could not load the workflow". Nothing is hidden;
 - CLI type, model, effort, and mode overrides. They apply to a single thread.
   A Workflow run takes them from the workflow.
 
@@ -345,11 +354,21 @@ so the two share one validator, `storedComposerValidator` in
 `convex/lib/contracts/storedComposer.ts`: the prompt as composer content, the
 CLI profile, the path, the workspace, and the runtime overrides. The agent and
 the Workflow stay outside it. `taskRecurrences` stores it as `thread`, next to
-`startThread`.
+`startThread`, through `recurrenceThreadValidator` in
+`convex/lib/contracts/recurrences.ts`: the shared fields plus an optional
+`workflowId`. So the Workflow is replaced with the rest of the composer, and
+kept while the switch is off.
 
 - `set({ startThread?, thread? })` replaces the stored composer when `thread`
   is given. Its profile must be the caller's own, in this project, with that
   path, and the caller needs `CLI_THREAD`. The caller becomes the Acting user.
+  A `workflowId` that is deleted or in another project fails with "Workflow
+  not found". A stored one that is deleted later does not block a Pause or a
+  rule edit; it is flagged like a gone agent.
+- `get` returns `thread.workflow` (`name`, `color`, `gone`), one read of the
+  workflow, only while one is stored. Runs on then ends with " · workflow
+  <name>", and the sidebar and the popup warn "The workflow is gone. Pick
+  another in Repeat" once it is deleted.
 - The popup sends `thread` only when the composer changed, and `startThread`
   only when the switch changed, so another member's rule edit keeps the
   Acting user. A change to the composer, turning the switch on, a takeover, or
@@ -425,7 +444,7 @@ and runs when the profile connects, as manual sends do.
 |---|---|---|
 | `late` | The spawner reached the slot more than 15 minutes late. | "Skipped, spawner was late" with the slot time |
 | `previous_open` | The previous Occurrence is not closed. | "Skipped, OS-123 is still open" |
-| `unavailable` | The Acting user, the CLI profile, or the agent is gone. | A warning that names what is gone |
+| `unavailable` | The Acting user, the CLI profile, the agent, or the Workflow is gone. | A warning that names what is gone |
 
 The agent counts as gone when the switch is on and the task's delegated agent
 is deleted. The skip stores `missing: "agent"`, Last run reads "Skipped, the
@@ -434,8 +453,19 @@ and the chip's flag is set. With New worktree, a path that can no longer hold
 a worktree (a repository was found under it, so it became a folder) counts as
 gone too: `missing: "worktree"`, "Skipped, the path can no longer hold a
 worktree", and Run now fails with "The path can no longer hold a worktree.
-Pick another in Repeat". The checks run in the order Acting user, CLI
-profile, worktree, agent; the first one that fails is the one shown.
+Pick another in Repeat". A deleted Workflow counts as gone too: `missing:
+"workflow"`, "Skipped, the workflow is gone", and Run now fails with "The
+workflow is gone. Pick another in Repeat". With a Workflow the delegated agent
+is not checked, because the run's lanes bring their own agents. A Workflow
+whose draft has changed since its last version is checked as the version cut
+would check it (`internal.workflows.core.draftProblem`, only while the draft
+is dirty): a draft that cannot run stores `missing: "workflow_invalid"`, Last
+run reads "Skipped, the workflow cannot run", and Run now fails with "The
+workflow cannot run: <reason>". Without that check, the cut's throw would
+roll back every spawn and read as "Skipped, spawner was late". The sidebar
+does not run the check, so it shows only once a slot or Run now flags the
+chip. The checks run in the order Acting user, CLI profile, worktree, then
+Workflow or agent; the first one that fails is the one shown.
 
 The CLI profile counts as gone when the switch is on and the stored profile is
 deleted, belongs to someone other than the Acting user, or no longer has the
@@ -577,8 +607,25 @@ Occurrence in the same transaction.
   machine where nobody pulls, and every Occurrence leaves its worktree
   behind. Archiving older Occurrences does not remove them.
 - With a Workflow selected, the spawn starts a Workflow run on the Occurrence
-  through the core of `workflows.runs.start`, with the prompt as its input,
-  and no single thread.
+  and no single thread. `internal.workflows.runs.core.startForRecurrence`
+  calls `startWorkflowRun` (`workflows/runs/lib/lifecycle.ts`), the body of
+  `workflows.runs.start`, as the Acting user, so the run's checks are the
+  same: `CLI_THREAD`, the profile is theirs, the version cut. The run's
+  attached task is the Occurrence, and New worktree passes the same branch as
+  a thread gets, so every lane works in that Occurrence's worktree.
+- The prompt is the run's input, `firstPromptOverride`: it replaces the
+  workflow's first prompt, or becomes the Kickoff step of a workflow without
+  one. An empty prompt sends none, so the run uses the workflow's own first
+  prompt. The prompt is sent even when it still equals the workflow's prompt
+  it was seeded from, since the composer stores what it shows; a later edit
+  of the workflow's first prompt does not reach a stored Recurrence.
+- The runtime, model, effort, mode and agents come from the workflow. The
+  stored overrides and the delegated agent are not used.
+- The Occurrences section shows no thread status for a Workflow run. Its lane
+  threads carry `agentThreadWork` source `workflow_run`, which a run a person
+  started on the Occurrence carries too, and tying a row to the Recurrence's
+  run would need an index on `workflowRuns.attachedTaskId`. The run page
+  shows the lanes.
 - `agentWorkSource` is the new value `recurrence`.
 - The agent's "automation enabled" flag is not consulted. The switch is the
   opt-in.
@@ -640,7 +687,7 @@ create, edit, and run Recurring tasks.
 convoy tasks recurrence set <taskId|ref> --every <n><h|d|w|mo|y> [--at HH:mm] [--on mon,tue] [--day <1-31>] [--month <1-12>] [--tz <iana>]
                                          [--list <list> | --under-task]
                                          [--start-thread | --no-start-thread] [--prompt <text>] [--profile-id <id> --path-id <id>]
-                                         [--workspace local|worktree] [--workflow <id|name>]
+                                         [--workspace local|worktree] [--workflow <id|name> | --no-workflow]
                                          [--cli-type <type>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
 convoy tasks recurrence pause <taskId|ref>
 convoy tasks recurrence resume <taskId|ref>
@@ -666,6 +713,11 @@ convoy tasks list --recurring
   `Invalid --workspace "<value>". Use local or worktree.`
 - The agent of the composer is the task's delegated agent, set with
   `convoy tasks update --delegate-to-agent`.
+- `--workflow` takes a Workflow ID or a name, matched without case against the
+  Workflows of the task's project, which need not be the command's; a name
+  two Workflows share fails. It patches the composer like
+  the other thread flags. `--no-workflow` drops it, so every Occurrence starts
+  a plain thread again.
 - `tasks get` prints the Recurrence, the next slot, and the last run on a
   Recurring task, and the Recurring task and the previous Occurrence on an
   Occurrence.

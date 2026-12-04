@@ -4,6 +4,7 @@
  */
 import { v, type Infer } from "convex/values";
 import { RECURRENCE_UNITS } from "@/lib/tasks/recurrence/rule";
+import { storedComposerValidator } from "./storedComposer";
 
 export const recurrenceRuleValidator = v.object({
   every: v.number(),
@@ -42,12 +43,21 @@ export const occurrenceOfValidator = v.object({
 
 export type OccurrenceOf = Infer<typeof occurrenceOfValidator>;
 
+/** `taskRecurrences.thread`: the shared stored composer plus the Recurrence's own Workflow (docs/specs/recurring-tasks.md#thread). */
+export const recurrenceThreadValidator = v.object({
+  ...storedComposerValidator.fields,
+  // Set: every Occurrence starts a Workflow run instead of a thread.
+  workflowId: v.optional(v.id("workflows")),
+});
+
+export type RecurrenceThread = Infer<typeof recurrenceThreadValidator>;
+
 /** Why a slot was skipped (docs/specs/recurring-tasks.md#skipped-slots). */
 export const RECURRENCE_SKIP_REASONS = ["late", "previous_open", "unavailable"] as const;
 export type RecurrenceSkipReason = (typeof RECURRENCE_SKIP_REASONS)[number];
 
 /** What an `unavailable` skip found gone. Skips stored before slice 7 have none, which means the Acting user. */
-export const RECURRENCE_MISSING = ["acting_user", "cli_profile", "agent", "worktree"] as const;
+export const RECURRENCE_MISSING = ["acting_user", "cli_profile", "agent", "worktree", "workflow", "workflow_invalid"] as const;
 export type RecurrenceMissing = (typeof RECURRENCE_MISSING)[number];
 
 const createdRunValidator = v.object({ outcome: v.literal("created"), slotAt: v.number(), occurrenceId: v.id("tasks") });

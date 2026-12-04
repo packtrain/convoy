@@ -3,17 +3,20 @@
 import { useState } from "react";
 import { WorkspacePreferenceSelector } from "@/components/blocks/agents/agent-automation-fields";
 import { ThreadComposer } from "@/components/blocks/thread/thread-composer";
+import { WorkflowSelector } from "@/components/blocks/workflows/workflow-selector";
 import type { ThreadAgentSelectorAgent } from "@/components/blocks/thread/thread-agent-selector";
 import type { WorkingDirectorySelectorProfile } from "@/components/blocks/thread/working-directory-selector";
 import { isWorktreeParent } from "@/convex/lib/contracts/validators";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { StoredComposer } from "@/convex/lib/contracts/storedComposer";
+import type { RecurrenceThread } from "@/convex/lib/contracts/recurrences";
+import type { WorkflowDefinition } from "@/convex/lib/contracts/workflowDefinition";
 import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
 import { DEFAULT_FALLBACK_CLI_TYPE, type CliModel, type CliTypeSlug } from "@/lib/cli-runtime-ui/registry";
 import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { buildComposerJsonFromPromptContent, createEmptyThreadComposerDocument, type ThreadComposerDocument } from "@/lib/slash-commands/composer";
 import { useComposerRuntimeOverrides } from "@/lib/threads/hooks/use-composer-runtime-overrides";
-import { buildProjectAgentDraftPatch, type ThreadProjectAgentOption } from "@/lib/threads/draft-flow";
+import { buildProjectAgentDraftPatch, workflowDraftSeed, type ThreadProjectAgentOption } from "@/lib/threads/draft-flow";
+import type { ComposerWorkflowSelection } from "@/lib/threads/hooks/use-workflow-run-composer";
 
 /** The popup's composer draft; profile and path are empty until picked. */
 export interface ThreadDraft {
@@ -21,16 +24,18 @@ export interface ThreadDraft {
   document: ThreadComposerDocument;
   profileId: string;
   pathId: string;
-  workspace?: StoredComposer["workspace"];
+  workspace?: RecurrenceThread["workspace"];
   cliType?: CliTypeSlug;
   cliModel?: CliModel;
   cliEffort?: string;
   mode?: string;
+  /** Set: every Occurrence starts this Workflow's run. */
+  workflow?: ComposerWorkflowSelection;
 }
 
 export function toThreadDraft(thread: RecurrenceReturn["thread"]): ThreadDraft {
   if (!thread) return { text: "", document: createEmptyThreadComposerDocument(), profileId: "", pathId: "" };
-  const { prompt, profileId, pathId, workspace, cliType, cliModel, cliEffort, mode } = thread;
+  const { prompt, profileId, pathId, workspace, cliType, cliModel, cliEffort, mode, workflowId, workflow } = thread;
   return {
     text: prompt.displayContent,
     document: prompt.composerDocument ?? createEmptyThreadComposerDocument(),
@@ -41,11 +46,12 @@ export function toThreadDraft(thread: RecurrenceReturn["thread"]): ThreadDraft {
     cliModel,
     cliEffort,
     mode,
+    ...(workflowId ? { workflow: { _id: workflowId, name: workflow?.name ?? "Deleted workflow", color: workflow?.color } } : {}),
   };
 }
 
 /** What `set` stores. The runtime the composer displays is stored too, so nothing changes at spawn time. */
-export function toStoredComposer(draft: ThreadDraft): StoredComposer {
+export function toStoredComposer(draft: ThreadDraft): RecurrenceThread {
   return {
     prompt: { displayContent: draft.text, ...(draft.document.refs.length > 0 ? { composerDocument: draft.document } : {}) },
     profileId: draft.profileId as Id<"cliProfiles">,
@@ -56,14 +62,15 @@ export function toStoredComposer(draft: ThreadDraft): StoredComposer {
     ...(draft.cliModel ? { cliModel: draft.cliModel } : {}),
     ...(draft.cliEffort ? { cliEffort: draft.cliEffort } : {}),
     ...(draft.mode ? { mode: draft.mode } : {}),
+    ...(draft.workflow ? { workflowId: draft.workflow._id } : {}),
   };
 }
 
 /** Compares two drafts by what they would store. Refs by value: Convex and the editor order their keys differently. */
 export function threadDraftKey(draft: ThreadDraft): string {
-  const { prompt, profileId, pathId, workspace, cliType, cliModel, cliEffort, mode } = toStoredComposer(draft);
+  const { prompt, profileId, pathId, workspace, cliType, cliModel, cliEffort, mode, workflowId } = toStoredComposer(draft);
   const refs = (prompt.composerDocument?.refs ?? []).map((ref) => Object.entries(ref).sort(([a], [b]) => a.localeCompare(b)));
-  return JSON.stringify([prompt.displayContent, refs, profileId, pathId, workspace, cliType, cliModel, cliEffort, mode]);
+  return JSON.stringify([prompt.displayContent, refs, profileId, pathId, workspace, cliType, cliModel, cliEffort, mode, workflowId]);
 }
 
 /** Whether the draft's profile and path are among the caller's own, the only ones `set` accepts. */
@@ -105,6 +112,33 @@ export function applyAgentSeed(
   return { draft: next, seeded };
 }
 
+/** What the last workflow pick wrote: its prompt, and the workspace it replaced. Undone on deselect while unedited. */
+export type WorkflowSeedState = { text: string | null; replacedWorkspace?: { previous: ThreadDraft["workspace"] } };
+
+/** Picking a workflow, as in the new-thread composer (`workflowDraftSeed`); null deselects. `seeded`: the prompt changed. */
+export function applyWorkflowSeed(
+  draft: ThreadDraft,
+  workflow: (ComposerWorkflowSelection & { draftDefinition: WorkflowDefinition }) | null,
+  state: WorkflowSeedState
+): { draft: ThreadDraft; state: WorkflowSeedState; seeded: boolean } {
+  const untouched = draft.text === "" || draft.text === state.text;
+  if (!workflow) {
+    const next = { ...draft, workflow: undefined };
+    if (state.replacedWorkspace && draft.workspace === "worktree") next.workspace = state.replacedWorkspace.previous;
+    const clears = state.text !== null && draft.text === state.text;
+    if (clears) Object.assign(next, { text: "", document: createEmptyThreadComposerDocument() });
+    return { draft: next, state: { text: null }, seeded: clears };
+  }
+  const seed = workflowDraftSeed(workflow.draftDefinition);
+  const next: ThreadDraft = { ...draft, ...seed.runtime, workflow: { _id: workflow._id, name: workflow.name, color: workflow.color } };
+  const replacedWorkspace = state.replacedWorkspace ?? (seed.runInNewWorktree && draft.workspace !== "worktree" ? { previous: draft.workspace } : undefined);
+  if (seed.runInNewWorktree) next.workspace = "worktree";
+  if (!untouched) return { draft: next, state: { ...state, replacedWorkspace }, seeded: false };
+  next.text = seed.prompt?.displayContent ?? "";
+  next.document = seed.prompt?.composerDocument ?? createEmptyThreadComposerDocument();
+  return { draft: next, state: { text: next.text, replacedWorkspace }, seeded: true };
+}
+
 /** Whether the draft's path is a repository a new worktree can branch off, as `set` requires. */
 export function canHoldWorktree(draft: Pick<ThreadDraft, "profileId" | "pathId">, profiles: readonly WorkingDirectorySelectorProfile[]): boolean {
   const paths = profiles.find((profile) => profile._id === draft.profileId)?.paths ?? [];
@@ -126,6 +160,7 @@ export function RecurrenceThreadComposer({
   projectAgents,
   projectAgentId,
   onProjectAgentChange,
+  onWorkflowChange,
 }: {
   projectId: Id<"projects">;
   profiles: WorkingDirectorySelectorProfile[];
@@ -134,8 +169,9 @@ export function RecurrenceThreadComposer({
   projectAgents: ThreadAgentSelectorAgent[];
   projectAgentId: string | undefined;
   onProjectAgentChange: (projectAgentId: string | undefined) => void;
+  onWorkflowChange: (workflow: ComposerWorkflowSelection | null) => void;
 }) {
-  const organizationId = useOptionalCurrentOrgProject()?.organizationId;
+  const orgProject = useOptionalCurrentOrgProject();
   // Seeded once on mount; the editor owns the content afterwards.
   const [initialContent] = useState(() => buildComposerJsonFromPromptContent(value.text, value.document.refs));
   const patch = (fields: Partial<ThreadDraft>) => onChange((prev) => ({ ...prev, ...fields }));
@@ -144,7 +180,7 @@ export function RecurrenceThreadComposer({
   return (
     <ThreadComposer
       projectId={projectId}
-      organizationId={organizationId}
+      organizationId={orgProject?.organizationId}
       onSubmit={NOOP_SUBMIT}
       textareaPlaceholder="Prompt for every occurrence's thread. Type / to insert a saved prompt."
       textareaClassName="min-h-20"
@@ -156,6 +192,17 @@ export function RecurrenceThreadComposer({
       onComposerDocumentChange={(document) => patch({ document })}
       hideAttachmentTools
       hideSubmit
+      workflowSelector={
+        orgProject?.projectAlias ? (
+          <WorkflowSelector
+            projectId={projectId}
+            organizationSlug={orgProject.organizationSlug}
+            projectAlias={orgProject.projectAlias}
+            value={value.workflow ?? null}
+            onChange={onWorkflowChange}
+          />
+        ) : null
+      }
       selectorsProps={{
         ...runtimeSelectors,
         profiles,

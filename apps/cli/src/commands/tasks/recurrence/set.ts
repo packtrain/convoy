@@ -8,6 +8,7 @@ import { resolveTaskIdForCommand } from "../resolve.js";
 import { buildThreadComposer, parseRecurrenceRule, type RecurrenceRuleFlags, type ThreadComposerFlags } from "../parsers.js";
 import { CLI_TYPES } from "../../threads/parsers.js";
 import { printRecurrence } from "./formatters.js";
+import { resolveWorkflowIdForTask } from "../../workflows/resolve.js";
 
 interface SetRecurrenceOptions extends OutputOptions, RecurrenceRuleFlags, ThreadComposerFlags {
   org?: string;
@@ -15,6 +16,8 @@ interface SetRecurrenceOptions extends OutputOptions, RecurrenceRuleFlags, Threa
   list?: string;
   underTask?: boolean;
   startThread?: boolean;
+  // false for --no-workflow.
+  workflow?: string | false;
 }
 
 export const setRecurrenceCommand = addGlobalOptions(
@@ -41,6 +44,8 @@ export const setRecurrenceCommand = addGlobalOptions(
       .option("--cli-model <model>", "Model for the runtime")
       .option("--cli-effort <effort>", "Reasoning effort")
       .option("--cli-mode <mode>", "Mode, e.g. plan")
+      .option("--workflow <workflow>", "Start a run of this Workflow (ID or name) on every Occurrence instead of a thread, with the prompt as its input")
+      .option("--no-workflow", "Start a plain thread again")
   )
 ).action(async (taskId: string, options: SetRecurrenceOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
@@ -51,13 +56,16 @@ export const setRecurrenceCommand = addGlobalOptions(
     if (!existing && options.every === undefined) {
       throw new Error("--every is required to make a task recurring.");
     }
+    // In the task's project, which need not be the command's.
+    const workflowId =
+      typeof options.workflow === "string" ? await resolveWorkflowIdForTask(client, id, options.workflow) : options.workflow === false ? null : undefined;
     await client.mutation(api.tasks.recurrences.core.set, {
       taskId: id,
       rule: parseRecurrenceRule(options, existing?.rule ?? null),
       timezone: options.tz ?? existing?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(targetList !== undefined ? { targetList } : {}),
       ...(options.startThread !== undefined ? { startThread: options.startThread } : {}),
-      ...buildThreadComposer(options, existing?.thread ?? null),
+      ...buildThreadComposer(options, existing?.thread ?? null, workflowId),
     });
     await printRecurrence(client, id, options, chalk.green("✓") + (existing ? " Recurrence updated" : " Task is now recurring"));
   });

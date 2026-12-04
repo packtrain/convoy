@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
-import { mutation, query } from "../_generated/server";
+import { internalQuery, mutation, query } from "../_generated/server";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { authorizeProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
@@ -90,6 +90,23 @@ export const validate = query({
       if (error instanceof ConvexError) {
         return { ok: false as const, error: String(error.data) };
       }
+      throw error;
+    }
+  },
+});
+
+/** Why a dirty draft would fail the version cut, null when it would cut; a Recurrence's spawn checks it first. */
+export const draftProblem = internalQuery({
+  args: { workflowId: v.id("workflows") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    const workflow = await getWorkflowById(ctx, args.workflowId);
+    if (!workflow || workflow.isDeleted || !workflow.dirtySinceLastVersion) return null;
+    try {
+      await assertDefinitionRunnable(ctx, workflow.projectId, normalizeWorkflowDefinition(workflow.draftDefinition));
+      return null;
+    } catch (error) {
+      if (error instanceof ConvexError) return String(error.data);
       throw error;
     }
   },

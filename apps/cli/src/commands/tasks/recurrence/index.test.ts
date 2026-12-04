@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Command } from "commander";
+import { getFunctionName, type FunctionReference } from "convex/server";
 
 // New command group; tasks/update.test.ts covers a different mutation, so it cannot be extended.
 const { runOneShotCommandMock } = vi.hoisted(() => ({ runOneShotCommandMock: vi.fn() }));
@@ -132,6 +133,42 @@ describe("tasks recurrence commands", () => {
     expect(formatLastRun({ lastRun, actingUser: stored.actingUser, skippedSinceSpawn: 0 })).toBe("skipped, the CLI profile is gone, slot 1970-01-01T00:00:00.000Z");
     expect(formatLastRun({ lastRun: { ...lastRun, missing: "agent" }, actingUser: stored.actingUser, skippedSinceSpawn: 0 })).toBe(
       "skipped, the agent is gone, slot 1970-01-01T00:00:00.000Z"
+    );
+  });
+
+  // New: the composer test above stores no workflow, and --workflow resolves a name with two more queries.
+  it("set --workflow takes an ID or a name and --no-workflow clears it; Runs on names it and a gone one", async () => {
+    const thread = { prompt: { displayContent: "Old" }, profileId: "profile_1", pathId: "path_1", cliType: "codex", profileName: "laptop", path: "/code", available: true, workflow: null };
+    const workflows = [{ _id: "wf_1", name: "Release" }, { _id: "wf_2", name: "Triage" }, { _id: "wf_3", name: "triage" }];
+    const answers: Record<string, unknown> = {
+      "workflows/core:listByProject": workflows,
+      "tasks/core:getById": { _id: "task_1", projectId: "project_2" },
+      "tasks/recurrences/core:get": { ...stored, startThread: true, thread },
+    };
+    query.mockImplementation(async (ref: FunctionReference<"query">) => answers[getFunctionName(ref)]);
+    // Resolved in the task's project, with no command project configured.
+    await run(setRecurrenceCommand, { workflow: "release" });
+    expect(query).toHaveBeenCalledWith(api.workflows.core.listByProject, { projectId: "project_2" });
+    expect(mutation.mock.lastCall?.[1].thread).toMatchObject({ profileId: "profile_1", workflowId: "wf_1" });
+    await run(setRecurrenceCommand, { workflow: "wf_2" });
+    expect(mutation.mock.lastCall?.[1].thread).toMatchObject({ workflowId: "wf_2" });
+    await expect(run(setRecurrenceCommand, { workflow: "Triage" })).rejects.toThrow('Several workflows are named "Triage"');
+    await expect(run(setRecurrenceCommand, { workflow: "Nope" })).rejects.toThrow('Workflow "Nope" not found');
+
+    const withWorkflow = { ...thread, workflowId: "wf_1", workflow: { name: "Release", gone: false } };
+    query.mockResolvedValue({ ...stored, startThread: true, thread: withWorkflow });
+    await run(setRecurrenceCommand, { workflow: false } as never);
+    expect(mutation.mock.lastCall?.[1].thread).not.toHaveProperty("workflowId");
+    await run(setRecurrenceCommand, { prompt: "New" });
+    expect(mutation.mock.lastCall?.[1].thread).toMatchObject({ workflowId: "wf_1" });
+    expect(formatRunsOn({ startThread: true, thread: withWorkflow, actingUser: stored.actingUser })).toBe("laptop · /code · workflow Release, as Alice");
+    expect(formatRunsOn({ startThread: true, thread: { ...withWorkflow, workflow: { name: "Release", gone: true } }, actingUser: stored.actingUser })).toBe(
+      "laptop · /code · workflow Release, as Alice: the workflow is gone, pass --workflow or --no-workflow"
+    );
+    const lastRun = { outcome: "skipped" as const, reason: "unavailable" as const, slotAt: 0, missing: "workflow" as const };
+    expect(formatLastRun({ lastRun, actingUser: stored.actingUser, skippedSinceSpawn: 0 })).toBe("skipped, the workflow is gone, slot 1970-01-01T00:00:00.000Z");
+    expect(formatLastRun({ lastRun: { ...lastRun, missing: "workflow_invalid" }, actingUser: stored.actingUser, skippedSinceSpawn: 0 })).toBe(
+      "skipped, the workflow cannot run, slot 1970-01-01T00:00:00.000Z"
     );
   });
 

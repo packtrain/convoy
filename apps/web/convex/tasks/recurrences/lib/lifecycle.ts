@@ -9,10 +9,11 @@ import { hasProjectAccess } from "../../../lib/access/permissions";
 import type { Attribution } from "../../../lib/contracts/attribution";
 import type { StoredComposer } from "../../../lib/contracts/storedComposer";
 import { DEFAULT_FALLBACK_CLI_TYPE, isWorktreeParent } from "../../../lib/contracts/validators";
-import type { RecurrenceMissing } from "../../../lib/contracts/recurrences";
+import type { RecurrenceMissing, RecurrenceThread } from "../../../lib/contracts/recurrences";
 import { deriveTaskWorktreeBranchName } from "@/lib/threads/worktree-branches";
 import { getProjectAgentById } from "../../../agents/lib/projectAgentsRepo";
 import { getCliProfileById } from "../../../cli/lib/cliProfilesRepo";
+import { getWorkflowById } from "../../../workflows/lib/workflowsRepo";
 import { errors } from "../../errors";
 import { getUserById } from "../../../users/lib/usersRepo";
 import { emitEvent } from "../../../lib/events";
@@ -77,6 +78,18 @@ export async function isDelegatedAgentGone(ctx: QueryCtx | MutationCtx, task: Pi
   return !agent || agent.isDeleted;
 }
 
+/** The stored Workflow, `gone` once it is deleted or not in the project. Null when none is set. */
+export async function getThreadWorkflow(
+  ctx: QueryCtx | MutationCtx,
+  recurrence: Pick<Recurrence, "projectId"> & { thread: Pick<RecurrenceThread, "workflowId"> }
+): Promise<{ name: string | null; color?: string; gone: boolean; dirty: boolean } | null> {
+  const { workflowId } = recurrence.thread;
+  if (!workflowId) return null;
+  const workflow = await getWorkflowById(ctx, workflowId);
+  if (!workflow || workflow.projectId !== recurrence.projectId) return { name: null, gone: true, dirty: false };
+  return { name: workflow.name, ...(workflow.color ? { color: workflow.color } : {}), gone: workflow.isDeleted, dirty: workflow.dirtySinceLastVersion };
+}
+
 /** Rule 4: what keeps the Recurrence from running, null when nothing does (docs/specs/recurring-tasks.md#skipped-slots). */
 export async function findUnavailable(
   ctx: MutationCtx,
@@ -91,6 +104,14 @@ export async function findUnavailable(
   const target = thread ? await getThreadTarget(ctx, { ...recurrence, thread }) : null;
   if (!thread || !target?.available) return { missing: "cli_profile", message: errors.RECURRENCE_PROFILE_GONE };
   if (thread.workspace === "worktree" && !target.worktreeParent) return { missing: "worktree", message: errors.RECURRENCE_WORKTREE_GONE };
+  // A Workflow run's lanes bring their own agents, so the task's agent is not checked.
+  if (thread.workflowId) {
+    const workflow = await getThreadWorkflow(ctx, { ...recurrence, thread });
+    if (workflow?.gone) return { missing: "workflow", message: errors.RECURRENCE_WORKFLOW_GONE };
+    // The run cuts a dirty draft first; a throw there would only read as late.
+    const problem = workflow?.dirty ? await ctx.runQuery(internal.workflows.core.draftProblem, { workflowId: thread.workflowId }) : null;
+    return problem ? { missing: "workflow_invalid", message: errors.recurrenceWorkflowInvalid(problem) } : null;
+  }
   if (await isDelegatedAgentGone(ctx, task)) return { missing: "agent", message: errors.RECURRENCE_AGENT_GONE };
   return null;
 }
@@ -196,12 +217,14 @@ export async function spawnOccurrence(
   });
   await logTaskActivity.created(ctx, { taskId: occurrenceId, userId: recurrence.actingUserId, attribution });
   if (recurrence.startThread && recurrence.thread) {
-    await startThread(ctx, {
+    const start = {
       userId: recurrence.actingUserId,
       thread: recurrence.thread,
       occurrence: { _id: occurrenceId, refId: `${args.project.alias}-${refNumber}`, name: task.name, taskTypeKey: task.taskTypeKey },
       projectAgentId: task.delegatedToAgentId,
-    });
+    };
+    const { workflowId } = recurrence.thread;
+    await (workflowId ? startRun(ctx, start, workflowId) : startThread(ctx, start));
   }
   // Notifies the assignee, as a created task does; nobody may be watching a scheduled spawn.
   await emitEvent(ctx, {
@@ -221,26 +244,43 @@ export async function spawnOccurrence(
   return { occurrenceId, refNumber, ...(target?.gone ? { fallback: { name: target.name } } : {}) };
 }
 
+type StartArgs = {
+  userId: Id<"users">;
+  thread: RecurrenceThread;
+  occurrence: { _id: Id<"tasks">; refId: string; name: string; taskTypeKey?: string };
+  projectAgentId?: Id<"projectAgents">;
+};
+
+function worktreeFor({ thread, occurrence }: StartArgs) {
+  return thread.workspace === "worktree" ? { worktree: { parentPathId: thread.pathId, branch: deriveTaskWorktreeBranchName(occurrence) } } : {};
+}
+
+/** The Occurrence's Workflow run, with the prompt as its input; the runtime comes from the workflow. */
+async function startRun(ctx: MutationCtx, args: StartArgs, workflowId: Id<"workflows">): Promise<void> {
+  const { userId, thread, occurrence } = args;
+  await ctx.runMutation(internal.workflows.runs.core.startForRecurrence, {
+    userId,
+    workflowId,
+    profileId: thread.profileId,
+    pathId: thread.pathId,
+    ...worktreeFor(args),
+    taskId: occurrence._id,
+    // An empty prompt runs the workflow's own first prompt.
+    ...(thread.prompt.displayContent.trim() ? { firstPromptOverride: thread.prompt } : {}),
+  });
+}
+
 /**
  * The Occurrence's thread, as the Acting user and the task's agent; a throw rolls back the whole spawn.
  * New worktree branches off the path, named after the Occurrence's ref (docs/specs/recurring-tasks.md#starting-the-thread).
  */
-async function startThread(
-  ctx: MutationCtx,
-  args: {
-    userId: Id<"users">;
-    thread: StoredComposer;
-    occurrence: { _id: Id<"tasks">; refId: string; name: string; taskTypeKey?: string };
-    projectAgentId?: Id<"projectAgents">;
-  }
-): Promise<void> {
+async function startThread(ctx: MutationCtx, args: StartArgs): Promise<void> {
   const { userId, thread, occurrence, projectAgentId } = args;
-  const branch = thread.workspace === "worktree" ? deriveTaskWorktreeBranchName(occurrence) : undefined;
   await ctx.runMutation(internal.cli.threads.core.createForRecurrence, {
     userId,
     profileId: thread.profileId,
     pathId: thread.pathId,
-    ...(branch ? { worktree: { parentPathId: thread.pathId, branch } } : {}),
+    ...worktreeFor(args),
     ...(projectAgentId ? { projectAgentId } : {}),
     cliType: thread.cliType ?? DEFAULT_FALLBACK_CLI_TYPE,
     cliMode: thread.mode,

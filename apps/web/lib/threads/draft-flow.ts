@@ -1,4 +1,6 @@
+import type { ComposerContent } from "@/convex/lib/contracts/composerContent";
 import type { CliProfilePathEntry } from "@/convex/lib/contracts/validators";
+import { firstPromptStepOf, type WorkflowDefinition } from "@/convex/lib/contracts/workflowDefinition";
 import {
   getAvailableCli,
   getCliModes,
@@ -391,6 +393,29 @@ function buildAutomationRevertPatch(
   }
 
   return patch;
+}
+
+/**
+ * What picking a workflow seeds into a composer (docs/specs/workflows.md → Start): its first prompt,
+ * its first lane's runtime, and whether it runs in a new worktree. Shared by the new-thread and repeat composers.
+ */
+export function workflowDraftSeed(definition: WorkflowDefinition): {
+  prompt?: ComposerContent;
+  runtime?: { cliType: CliTypeSlug; cliModel?: CliModel; cliEffort?: string; mode?: string };
+  runInNewWorktree: boolean;
+} {
+  const promptStep = firstPromptStepOf(definition)?.action;
+  const defaults = definition.lanes[0]?.defaults;
+  return {
+    prompt: promptStep?.content,
+    runtime: defaults && {
+      cliType: defaults.cliType,
+      cliModel: defaults.cliModel ?? getDefaultCliModel(defaults.cliType),
+      cliEffort: defaults.cliEffort ?? getDefaultCliEffort(defaults.cliType),
+      mode: promptStep?.overrides?.mode ?? defaults.mode ?? getDefaultMode(defaults.cliType),
+    },
+    runInNewWorktree: definition.runInNewWorktree === true,
+  };
 }
 
 /**
