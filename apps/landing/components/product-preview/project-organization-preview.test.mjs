@@ -98,6 +98,15 @@ test("Project views share tasks, open details and fit both hosts", async (t) => 
     await page.keyboard.press('Escape');
   });
   if(await page.getByRole('dialog').count()) await page.keyboard.press('Escape');
+  await t.test("Details open below the toolbar with a header as tall as the table header",async()=>{
+    await page.getByRole("button",{name:"Add retry handling for failed deliveries",exact:true}).click();
+    const toolbar=await scene.locator('header').first().boundingBox(),thead=await scene.locator('thead tr').boundingBox();
+    const dialog=page.getByRole('dialog'),header=await dialog.locator('aside > div').first().boundingBox();
+    assert.equal((await dialog.boundingBox()).y,toolbar.y+toolbar.height);
+    assert.equal(header.height,thead.height);
+    await page.keyboard.press('Escape');
+  });
+  if(await page.getByRole('dialog').count()) await page.keyboard.press('Escape');
   await t.test("Task Type displays its name rather than the reference",async()=>{
     await page.getByRole("button",{name:"Add retry handling for failed deliveries",exact:true}).click();
     assert.equal(await page.getByRole('dialog').locator('dt').filter({hasText:/^Type$/}).locator('xpath=following-sibling::dd[1]').innerText(),'Bug');

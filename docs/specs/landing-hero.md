@@ -491,9 +491,10 @@ switching are local; useful task content exists in initial HTML.
 
 Source references are task-table, KanbanCard, kanban-board, task-detail-sidebar
 and task-sidebar-overlay. Keep 14px task text, 12px metadata, 40px table header,
-44px rows, 320px Kanban columns and a 41px detail header. The scene deliberately
+44px rows, 320px Kanban columns, and a detail overlay that opens below the
+56px toolbar with a header as tall as the table header. The scene deliberately
 crops optional table columns and app navigation. On narrow hosts the toolbar
-wraps, table/board scroll horizontally, and details occupy the preview width.
+wraps, table/board scroll horizontally, and details cover the full preview.
 No animation is needed. Standalone crop height is 560px; hero fills its frame.
 Homepage integration remains separate. Document source-rendered comparison
 limits when the live product is unavailable; do not claim live parity.
