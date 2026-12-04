@@ -280,12 +280,15 @@ describe("message-handler", () => {
     mockQuery.mockImplementation((fn, args) => getFunctionName(fn) === "cli/worktrees:getExecutionWorkspace"
       ? { pathId: chat.pathId, path: worktreePath, worktree: chat.worktree }
       : Reflect.apply(query, undefined, [fn, args]));
-    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    const syncWorktrees = vi.fn(async () => true);
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncWorktrees });
     handler.enqueueChat(chat);
     try {
       await vi.waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 5000 });
       expect(mockQuery.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/worktrees:getExecutionWorkspace"))
         .toHaveLength(when === "during-launch" ? 1 : 0);
+      // The run's end rescans the parent, so a worktree removed in a shell leaves the profile.
+      expect(syncWorktrees.mock.calls).toEqual([[[parentPath]]]);
       if (when === "after-output" || when === "silent-runtime-error") {
         expect(mockRunner.execute).toHaveBeenCalledTimes(1);
         expect(mockRunner.execute).toHaveBeenCalledWith(worktreePath, expect.any(String), expect.anything());
@@ -755,13 +758,14 @@ describe("message-handler", () => {
     }
   });
 
-  it("lists a multi-repo folder's repos in each plain run, not in runtime commands", async () => {
+  it("lists a multi-repo folder's repos in each plain run, not in runtime commands, and rescans worktrees after every run", async () => {
     setQueryResponses({ pendingRuns: [
       [makeUserMessage({ runtimeCommand: true, content: [{ type: "text", data: "/compact", timestamp: 1000 }] })],
       [makeUserMessage()], [],
     ], continuationIds: ["session", "session"] });
     const syncRepos = vi.fn(async () => ["old-app", "packages/api"]);
-    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncRepos });
+    const syncWorktrees = vi.fn(async () => true);
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncRepos, syncWorktrees });
     handler.enqueueChat(makePendingChat());
     try {
       await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
@@ -770,6 +774,7 @@ describe("message-handler", () => {
       expect(runs[1][1]).toContain("This folder contains git repositories: old-app, packages/api.");
       expect(syncRepos).toHaveBeenCalledTimes(1);
       expect(syncRepos).toHaveBeenCalledWith(runs[1][0]);
+      expect(syncWorktrees.mock.calls).toEqual([[[runs[0][0]]], [[runs[1][0]]]]);
     } finally {
       await handler.shutdown();
     }

@@ -159,6 +159,23 @@ first, capped at 500 — and re-syncs the parent's worktrees. Refs are
 deliberately NOT stored in `cliProfiles` (realtime-subscribed doc; hundreds of
 entries would churn it).
 
+### Run-end rescan
+
+The profile's worktree entries are a stored list, not a view of the disk, so a
+worktree an agent adds or removes with a shell command would stay stale until
+the base-ref selector opens or the CLI restarts. When a run ends (finished,
+failed, or stopped) the CLI rescans one parent: the thread worktree's
+`parentPath`, or the working directory for a main-checkout thread. That is one
+`git worktree list` and one `cli/worktrees.sync` call per run. The scan is not
+awaited and its errors are dropped, so it never delays the next run. `sync`
+leaves the profile untouched when the list matches, so an unchanged run
+wakes no subscription.
+
+Not covered: a thread in a multi-repo folder (the folder is not a Git
+checkout, so the scan sends nothing), and a worktree you remove in your own
+terminal while no run ends. The base-ref selector's rescan still picks those
+up.
+
 ### Remove
 
 The CLI refuses to remove a dirty worktree (surfaced as op failure; no force
@@ -178,7 +195,8 @@ worktrees module and share `useWorktreeRemoval` (`lib/worktrees/hooks/`) and
 a confirm dialog; each toasts "Worktree removed" or the CLI's error. There is
 no `convoy` command for it: the CLI runs on the machine that owns the
 worktree, where `git worktree remove` already does the job and the next
-rescan prunes the entry.
+rescan prunes the entry ([run-end rescan](#run-end-rescan) when an agent ran
+it).
 
 ### Worktree changes (OS-2036)
 

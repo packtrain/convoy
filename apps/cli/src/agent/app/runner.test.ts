@@ -260,6 +260,9 @@ describe("agent-runner shutdown lifecycle", () => {
 
       // The runner factory must get the downgraded transport too.
       const handlerCall = createMessageHandlerMock.mock.calls[0] as unknown[] | undefined;
+      const { createWorktreeOpProcessor } = await import("./worktree-op-processor.js");
+      expect((handlerCall?.[3] as { syncWorktrees?: unknown }).syncWorktrees)
+        .toBe(vi.mocked(createWorktreeOpProcessor).mock.results.at(-1)?.value.scanAndSync);
       const runnerFactory = handlerCall?.[0] as ((cliType: string) => unknown) | undefined;
       runnerFactory?.("codex");
       const { createRunnerForCliType } = await import("../runtimes/registry.js");

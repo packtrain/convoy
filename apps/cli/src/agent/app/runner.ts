@@ -503,6 +503,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         maxConcurrentChats,
         interactionRouter,
         syncRepos,
+        syncWorktrees: worktreeOps.scanAndSync,
       }
     );
 

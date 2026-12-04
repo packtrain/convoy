@@ -69,6 +69,8 @@ export interface MessageHandlerOptions {
   interactionRouter?: InteractionRouter;
   /** The working directory's repos by relative path, [] unless it is a multi-repo folder; syncs them in the background, or before resolving with `published`. */
   syncRepos?: (folder: string, options?: { published?: boolean }) => Promise<string[]>;
+  /** Rescans the parents' worktrees into the profile; called once as each run ends. Spec: docs/specs/cli-worktrees.md#run-end-rescan */
+  syncWorktrees?: (parentPaths: string[]) => Promise<unknown>;
   /** One per script run (OS-1886), so abort stays scoped to its chat; defaults to the real `bash -c` runner. */
   createScriptRunner?: () => CliRuntimeRunner;
 }
@@ -1114,6 +1116,8 @@ export function createMessageHandler(
           }
           unsubscribeClaim?.();
           unsubscribeClaim = null;
+          // The run may have added or removed worktrees in a shell; display only, so off the run's path and fail-soft.
+          void options.syncWorktrees?.([executionWorktree?.parentPath ?? workingDirectory]).catch(() => undefined);
           // Stop sweeps processes that left the run's group, before the acknowledgment lets a new run start (OS-2678).
           const sweep = () => killThreadProcesses([chat._id as string]);
           if (claimLost && (chat.cliType === "claude-code" || chat.cliType === "codex")) {
