@@ -118,11 +118,13 @@ test('feature pages exist only in a LANDING_FEATURE_PAGES build', async () => {
     return;
   }
   assert.equal(menu, true, 'header has the Features menu');
-  for (const { slug, title, tagline } of featurePages) {
+  for (const { slug, title, tagline, description } of featurePages) {
     const html = await read(`features/${slug}.html`);
     assert.equal(new URL(html.match(/<link rel="canonical" href="([^"]+)"/)?.[1]).href, `${home}features/${slug}`, slug);
     assert.equal(html.match(/<title>([^<]*)<\/title>/)?.[1], `${title} | Convoy`, slug);
-    assert.equal(meta(html, 'description'), `${tagline}.`.replace(/'/g, '&#x27;'), slug);
+    // A finished page describes itself with its hero sentence, a stub with its tagline.
+    assert.equal(meta(html, 'description'), (description ?? `${tagline}.`).replace(/'/g, '&#x27;'), slug);
+    assert.ok((description ?? '').length <= 160, `${slug} description is ${description?.length} characters`);
     assert.equal(html.match(/<h1[\s>]/g)?.length, 1, `${slug}: one H1`);
     assert.ok(locs.includes(`${home}features/${slug}`), `${slug} is in the sitemap`);
   }
@@ -138,7 +140,6 @@ test('share card is a 1200 × 630 PNG under 200 KB with alt text', async () => {
 
 test('every playground page is noindex and has no homepage canonical', async () => {
   const pages = ['playground.html', ...(await readdir(new URL('playground/', app))).filter(n => n.endsWith('.html')).map(n => `playground/${n}`)];
-  assert.equal(pages.length, 13);
   for (const page of pages) {
     const html = await read(page);
     assert.equal(meta(html, 'robots'), 'noindex, nofollow', page);

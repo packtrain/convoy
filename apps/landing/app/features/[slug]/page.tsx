@@ -1,8 +1,11 @@
 import { notFound } from "next/navigation";
 import { meta, Shell } from "@/app/changelog/entries";
+import { FeaturePageView, type FeaturePageContent } from "@/components/feature-page";
 import { featurePages, featurePagesEnabled } from "@/lib/features";
+import { tasksAndLists } from "./tasks-and-lists";
 
-// Stub feature pages, built only with LANDING_FEATURE_PAGES=1. Spec: docs/specs/landing-feature-pages.md.
+// Feature pages, built only with LANDING_FEATURE_PAGES=1; pages without content are stubs. Spec: docs/specs/landing-feature-pages.md.
+const content: Record<string, FeaturePageContent> = { "tasks-and-lists": tasksAndLists };
 const LINE = "border-white/[0.07]";
 
 export const dynamicParams = false;
@@ -18,18 +21,19 @@ const find = async (params: PageProps<"/features/[slug]">["params"]) => {
 
 export async function generateMetadata({ params }: PageProps<"/features/[slug]">) {
   const page = await find(params);
-  return meta(`${page.title} | Convoy`, `/features/${page.slug}`, `${page.tagline}.`);
+  return meta(`${page.title} | Convoy`, `/features/${page.slug}`, page.description ?? `${page.tagline}.`);
 }
 
 export default async function FeaturePage({ params }: PageProps<"/features/[slug]">) {
   const page = await find(params);
+  if (content[page.slug]) return <Shell><FeaturePageView page={page} content={content[page.slug]} /></Shell>;
   return (
     <Shell>
       <div className={`border-b ${LINE} px-8 py-20 sm:px-10 sm:py-24`}>
         <h1 className="text-4xl font-[450] leading-[1.08] tracking-[-0.035em] sm:text-[48px]">{page.title}</h1>
         <p className="mt-6 max-w-[52ch] text-[17px] leading-[1.65] text-[#c6cad3]">{page.tagline}.</p>
       </div>
-      {page.blocks.map((block) => (
+      {page.blocks?.map((block) => (
         <section key={block} className={`border-b ${LINE} px-8 py-10 last:border-b-0 sm:px-10`}>
           <h2 className="text-[24px] font-[480] leading-snug tracking-[-0.025em]">{block}</h2>
           <p className="mt-3 text-[15px] text-[#6f7480]">Copy and preview to come.</p>

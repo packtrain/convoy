@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 test("Project views share tasks, open details and fit both hosts", async (t) => {
  const directory = await mkdtemp(join(tmpdir(),"convoy-project-")); let browser;
  try {
-  await build({stdin:{contents:`import {createRoot} from 'react-dom/client'; import {ProjectOrganizationPreview} from './components/product-preview/project-organization'; import {HeroPreview} from './components/product-preview/hero-preview'; createRoot(document.getElementById('root')).render(location.hash === '#hero' ? <HeroPreview/> : <div style={{height:560}}><ProjectOrganizationPreview/></div>);`,resolveDir:fileURLToPath(new URL("../../",import.meta.url)),loader:"tsx"},bundle:true,outfile:join(directory,"preview.js"),jsx:"automatic",define:{"process.env.NODE_ENV":'"production"'}});
+  await build({stdin:{contents:`import {createRoot} from 'react-dom/client'; import {ProjectOrganizationPreview} from './components/product-preview/project-organization'; import {HeroPreview} from './components/product-preview/hero-preview'; createRoot(document.getElementById('root')).render(location.hash === '#hero' ? <HeroPreview/> : location.hash === '#grouped' ? <div style={{height:900}}><ProjectOrganizationPreview sections={[{name:'Retries',color:'#f59e0b',ids:['NS-139','NS-142']},{name:'Delivery list',color:'#3b82f6',ids:['NS-136']}]}/></div> : location.hash.startsWith('#board-') ? <div style={{height:560}}><ProjectOrganizationPreview initialMode='board' groupBy={location.hash.slice(7)}/></div> : <div style={{height:560}}><ProjectOrganizationPreview/></div>);`,resolveDir:fileURLToPath(new URL("../../",import.meta.url)),loader:"tsx"},bundle:true,outfile:join(directory,"preview.js"),jsx:"automatic",define:{"process.env.NODE_ENV":'"production"'}});
   await writeFile(join(directory,"index.html"),`<!doctype html><html><style>body{margin:0;padding:12px}*{box-sizing:border-box}${await readFile(join(directory,"preview.css"),"utf8")}</style><div id="root"></div><script>${await readFile(join(directory,"preview.js"),"utf8")}</script></html>`);
   browser=await chromium.launch({headless:true}); const page=await browser.newPage({viewport:{width:1200,height:1000}});
   const errors=[],requests=[];page.on("pageerror",e=>errors.push(e.message));page.on("request",r=>{if(/^https?:/.test(r.url()))requests.push(r.url());});
@@ -181,6 +181,22 @@ test("Project views share tasks, open details and fit both hosts", async (t) => 
       await page.keyboard.press('Escape');
     }
   });
+  await page.goto(`${url}#grouped`);await page.reload();
+  await t.test("Sections group the Table with No section first and subtasks under their parent",async()=>{
+    const rows=await scene.locator('tbody tr').evaluateAll(trs=>trs.map(tr=>tr.querySelector('[class*=sectionName]')?`# ${tr.innerText.trim()}`:tr.querySelector('[class*=reference]').innerText.trim()));
+    assert.deepEqual(rows.filter(row=>row.startsWith('# ')),['# No section','# Retries','# Delivery list']);
+    assert.deepEqual(rows.slice(rows.indexOf('# Retries'),rows.indexOf('# Delivery list')),['# Retries','NS-139','NS-151','NS-152','NS-142']);
+    assert.deepEqual(rows.slice(rows.indexOf('# Delivery list')),['# Delivery list','NS-136']);
+    assert.match(await scene.locator('tbody tr',{hasText:'Retries'}).first().evaluate(tr=>tr.style.background),/rgb\(245, 158, 11\) 8%/,'section header gets the 8% tint');
+    assert.match(await scene.locator('tbody tr',{hasText:'NS-142'}).evaluate(tr=>tr.style.background),/rgb\(245, 158, 11\) 4%/,'its rows get the 4% tint');
+  });
+  for(const [group,columns] of [['priority',['Critical','High','Medium','Low','None']],['assignee',['No assignee','Maya Chen','Alex Morgan']]]){
+    await page.goto(`${url}#board-${group}`);await page.reload();
+    await t.test(`Board by ${group} has the product's columns in order`,async()=>{
+      assert.deepEqual(await scene.locator('section h3').allInnerTexts(),columns);
+      assert.equal(await scene.getByRole('button',{name:/^Open NS-/}).count(),9,'every root task is on the board once');
+    });
+  }
   await page.setViewportSize({width:1600,height:1050});await page.goto(`${url}#hero`);await page.reload();
   await t.test("Hero project navigation mounts both views alongside existing destinations",async()=>{
     await page.getByRole('button',{name:'Northstar',exact:true}).click();

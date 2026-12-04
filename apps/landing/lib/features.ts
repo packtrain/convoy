@@ -3,7 +3,8 @@
 // Build-time toggle: off, the header keeps its plain Features link and /features/* is 404.
 export const featurePagesEnabled = process.env.LANDING_FEATURE_PAGES === "1";
 
-export type FeaturePage = { slug: string; title: string; tagline: string; blocks: string[] };
+// A finished page has a `description`, its hero sentence and meta description; a stub lists its `blocks`.
+export type FeaturePage = { slug: string; title: string; tagline: string; description?: string; blocks?: string[] };
 
 // Menu order: five columns of two, read down each column (plan, run, scale up, verify, ship).
 export const featurePages: FeaturePage[] = [
@@ -11,7 +12,7 @@ export const featurePages: FeaturePage[] = [
     slug: "tasks-and-lists",
     title: "Tasks and lists",
     tagline: "Plan work in lists, sections and subtasks",
-    blocks: ["Lists, sections and subtasks", "Table and Board views", "Keyboard-first editing", "Delegate a task to an agent and follow its thread on the row"],
+    description: "Keep every task in a List, break it into subtasks, and assign it to a teammate or a project agent from the same row.",
   },
   {
     slug: "plans-and-artifacts",

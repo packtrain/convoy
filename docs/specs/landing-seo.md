@@ -113,7 +113,7 @@ views, playgrounds included. There is no consent banner.
 `pnpm --filter @convoy/landing test:seo` reads the prerendered output after
 `pnpm landing:build` without a server. It checks absolute canonical and social
 URLs, the title, description and search terms, card size and alt text, JSON-LD,
-crawler files, the changelog list and entry pages, all 13 playground pages,
+crawler files, the changelog list and entry pages, every playground page,
 the 404 status, the Google tag, repository hrefs, the `LANDING_REPO_URL`
 override and the feature pages for whichever way the build was toggled.
 `app/page.test.mjs` loads the built homepage with every script request aborted
