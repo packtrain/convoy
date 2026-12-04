@@ -1,28 +1,20 @@
 # Convoy
 
-Convoy is a project management app for teams working with AI coding agents.
-Manage tasks, run Claude Code, Codex, OpenCode, Cursor or Antigravity against
-your repos, and review their output in the browser. Agents run on your machines; the web
-app shows their conversations, tool calls and code changes.
+**Open-source project management for teams working with AI coding agents.**
+
+Assign tasks to Claude Code, Codex, OpenCode, Cursor or Antigravity running on
+your machines, then follow their conversations, tool calls and diffs in the browser.
+
+[Self-host](#run-it) · [Docs](https://docs.convoy.build) · [Features](#features-and-roadmap)
 
 ![Convoy task list, agent conversation and task details](docs/assets/readme/hero.gif)
-
-Open **project → Actions → Runtime access** to check accounts or change access
-after setup. The same screen during project setup shows native login status from the project's
-private environment. Each runtime has separate authentication and account-status rows. Sign-in actions
-are grouped below the status;
-Refresh checks the account again. Account checks require CLI 0.123.0 and the
-updated project launcher in the execution environment. Shared project notices
-group runtime warnings; press **w** to read complete diagnostics and recovery steps.
 
 ## Run it
 
 Install Docker with Compose, then:
 
 ```bash
-git clone https://github.com/packtrain/convoy.git
-cd convoy
-./self-hosted/start.sh
+git clone https://github.com/packtrain/convoy.git && cd convoy && ./self-hosted/start.sh
 ```
 
 Open [localhost:3000](http://127.0.0.1:3000) when setup finishes.
@@ -136,9 +128,6 @@ covers credentials and connecting a local agent.
 
 ### Terminal UI
 
-Add project offers runtime access after registration. Choose an existing managed
-credential, log in in the project’s private shell, or skip and configure it later.
-
 ![Convoy terminal UI showing a Docker environment and its projects](docs/assets/readme/cli-tui.png)
 
 ### Kanban board
@@ -148,16 +137,3 @@ credential, log in in the project’s private shell, or skip and configure it la
 ### Self-hosted architecture
 
 ![Web app and backend connected to agent machines and model providers](docs/assets/readme/architecture.png)
-
-
-Devcontainer setup installs the Convoy CLI, resolves the host workspace's profile,
-and configures container-local Codex MCP and backend firewall hosts. Profile names
-can differ between machines; `CONVOY_PROFILE` is an optional explicit selector.
-Antigravity signs in and runs `convoy init --cli antigravity` inside the
-container. See [devcontainer setup](.devcontainer/README.md).
-
-### Browser screenshots from agents
-
-Our container templates preinstall standalone `playwright-cli`. Browser setup
-belongs to the environment, independently of the Convoy CLI. See
-[Browser automation](docs/specs/cli-browser-automation.md) for usage and migration.
