@@ -40,7 +40,7 @@ const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
   {
     href: "/playground/recurring-tasks",
     title: "Recurring tasks",
-    description: "A recurring task in any list with its occurrences as subtasks: table, board, the Recurring filter, the repeat dropdown and a clock to step through slots, on local state (OS-2506).",
+    description: "A recurring task in any list with its occurrences as subtasks: table, board, the repeat dropdown and a clock to step through slots, on local state (OS-2506).",
   },
   {
     href: "/playground/single-project-sidebar",

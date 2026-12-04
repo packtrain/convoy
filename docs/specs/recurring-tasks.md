@@ -694,7 +694,6 @@ convoy tasks recurrence resume <taskId|ref>
 convoy tasks recurrence run <taskId|ref>
 convoy tasks recurrence remove <taskId|ref>
 convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrences, newest first
-convoy tasks list --recurring
 ```
 
 - `recurrence set` on a plain task makes it recurring. On a Recurring task it
@@ -826,15 +825,17 @@ context.
   loaded, and a host that loads no List (the thread workspace) cannot tell. It shows no
   warning about blocking the next slot, and its thread carries no Recurrence
   chip.
-- A Recurring filter in the project's task views shows the Recurring tasks of
-  every List in the normal table, with the same columns. It is not a separate
-  view. The repeat chip on a row opens the popup with the next slot, the last
-  run, and Pause.
+- There is no Recurring filter or view. A Recurring task shows in its own
+  List, and `tasks list` marks its row with the rule.
 - No explanatory banners or tags. A Recurring task's own subtasks look like
   any subtasks.
 
 ## Deferred
 
+- A Recurring filter over every List, with `convoy tasks list --recurring`.
+  Canceled on 2026-12-04 (OS-2640): its rows come from several Lists, so
+  reorder, Move to List, adding rows and the subtask tree would each need a
+  cross-List case, and loading each Recurring task's subtree adds reads.
 - Sharing notes or artifacts across the Occurrences of one Recurring task. The
   first design shared its artifacts by reference as "Series notes". OS-2507
   decides the approach.
