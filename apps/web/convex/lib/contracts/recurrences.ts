@@ -21,19 +21,23 @@ export const taskRecurrenceSummaryValidator = v.object({
   paused: v.boolean(),
   // Set when Run now or a slot found the Acting user gone; `set` clears it. The chip's warning.
   needsAttention: v.optional(v.boolean()),
+  // "Create in" is a List, so the board keeps this task's card (docs/specs/recurring-tasks.md#where-occurrences-are-created).
+  createsInList: v.optional(v.boolean()),
 });
 
 export type TaskRecurrenceSummary = Infer<typeof taskRecurrenceSummaryValidator>;
 
 /** Drops `needsAttention`, which only `set` and Run now clear; callers that keep it spread it back. */
 export function toTaskRecurrenceSummary(source: TaskRecurrenceSummary): TaskRecurrenceSummary {
-  return { rule: source.rule, timezone: source.timezone, paused: source.paused };
+  return { rule: source.rule, timezone: source.timezone, paused: source.paused, ...(source.createsInList ? { createsInList: true } : {}) };
 }
 
 /** `tasks.occurrenceOf`: the Recurring task an Occurrence came from, and its slot. Written once at creation. */
 export const occurrenceOfValidator = v.object({
   taskId: v.id("tasks"),
   slotAt: v.number(),
+  // The Recurring task's ref number, for the chip in a List that has not loaded that task.
+  refNumber: v.optional(v.number()),
 });
 
 export type OccurrenceOf = Infer<typeof occurrenceOfValidator>;

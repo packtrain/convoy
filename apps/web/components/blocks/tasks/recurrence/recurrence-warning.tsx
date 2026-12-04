@@ -11,3 +11,13 @@ export function ActingUserWarning({ name, className }: { name: string; className
     </p>
   );
 }
+
+/** The "Create in" List is archived or deleted, so Occurrences go to the default List. */
+export function TargetListWarning({ name, className }: { name: string | null; className?: string }) {
+  return (
+    <p className={cn("flex items-center gap-1.5 text-xs text-warning", className)}>
+      <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+      {name ? `${name} is archived` : "The List was deleted"}. Occurrences go to the default List.
+    </p>
+  );
+}

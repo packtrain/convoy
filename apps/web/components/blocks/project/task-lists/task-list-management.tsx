@@ -242,6 +242,8 @@ interface TaskListPickerProps {
   // the sheet's full height and the search row stays pinned above the scroll
   // area. Requires a height-constrained flex parent.
   fillHeight?: boolean;
+  /** A row above the system Lists, e.g. the repeat popup's "Under this task"; `disabledRows` skips it. */
+  leadingRow?: { label: string; icon: ReactNode; selected: boolean; onClick: () => void };
 }
 
 // Hover-revealed pin/unpin control for a system List row, mirroring the
@@ -400,6 +402,7 @@ export function TaskListPicker({
   rowActionsMenuAlign,
   autoFocusSearch = false,
   fillHeight = false,
+  leadingRow,
 }: TaskListPickerProps) {
   const data = useResolvedTaskListResultsController({
     projectId,
@@ -434,6 +437,7 @@ export function TaskListPicker({
       : Boolean(projectId));
   const hasProjectListRows = visibleProjectLists.length > 0 || shouldShowCreateRow;
   const systemLists = [
+    ...(leadingRow ? [{ key: "leading", ...leadingRow }] : []),
     ...(defaultList
       ? []
       : [
@@ -467,8 +471,11 @@ export function TaskListPicker({
     },
   ];
   const filteredSystemLists = filterSystemRows(systemLists, normalizedSystemQuery);
+  // The host's own leading row is never a system List.
   const isSystemRowDisabled = (key: string) =>
-    typeof disabledRows?.system === "function"
+    key === "leading"
+      ? false
+      : typeof disabledRows?.system === "function"
       ? disabledRows.system(key)
       : disabledRows?.system;
   const shouldRenderSystemSeparator =

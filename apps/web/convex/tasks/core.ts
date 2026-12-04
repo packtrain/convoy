@@ -1151,7 +1151,7 @@ export const duplicate = mutation({
     // The copy's Recurrence starts paused (docs/specs/recurring-tasks.md#duplicating).
     const recurrence = sourceTask.recurrence ? await getRecurrenceByTaskId(ctx, sourceTask._id) : null;
     if (recurrence) {
-      const { rule, timezone, firstSlotAt } = recurrence;
+      const { rule, timezone, firstSlotAt, targetListKey } = recurrence;
       await insertRecurrence(ctx, {
         projectId: project._id,
         taskId: newTaskId,
@@ -1160,10 +1160,11 @@ export const duplicate = mutation({
         paused: true,
         actingUserId: user._id,
         firstSlotAt,
+        targetListKey,
         skippedSinceSpawn: 0,
         occurrenceIds: [],
       });
-      await patchTask(ctx, newTaskId, { recurrence: toTaskRecurrenceSummary({ rule, timezone, paused: true }) });
+      await patchTask(ctx, newTaskId, { recurrence: toTaskRecurrenceSummary({ rule, timezone, paused: true, createsInList: targetListKey !== undefined }) });
     }
 
     return newTaskId;

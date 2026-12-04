@@ -43,13 +43,15 @@ export const recurrenceReturnValidator = v.object({
   occurrences: v.array(occurrenceSummaryValidator),
   lastRun: v.union(lastRunReturnValidator, v.null()),
   skippedSinceSpawn: v.number(),
+  // "Create in"; null is under the task. Ref and name are null once the List is deleted.
+  targetList: v.union(v.object({ ref: v.union(v.string(), v.null()), name: v.union(v.string(), v.null()), gone: v.boolean() }), v.null()),
 });
 
 export type RecurrenceReturn = Infer<typeof recurrenceReturnValidator>;
 
 export function toRecurrence(
   row: Doc<"taskRecurrences">,
-  extra: Pick<RecurrenceReturn, "actingUser" | "occurrences" | "lastRun">
+  extra: Pick<RecurrenceReturn, "actingUser" | "occurrences" | "lastRun" | "targetList">
 ): RecurrenceReturn {
   return {
     ...extra,

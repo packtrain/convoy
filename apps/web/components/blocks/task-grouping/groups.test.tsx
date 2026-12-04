@@ -408,6 +408,9 @@ describe("board grouping rules", () => {
         // Its own subtasks, and a plain subtask of the Recurring task, stay off the board.
         makeTask({ _id: "task-step" as Id<"tasks">, refId: "OS-12", parentId: "task-occurrence" as Id<"tasks"> }),
         makeTask({ _id: "task-own" as Id<"tasks">, refId: "OS-13", parentId: recurring._id }),
+        // Occurrences created in a List are roots, with or without their Recurring task on the board (OS-2636).
+        makeTask({ _id: "task-in-list" as Id<"tasks">, refId: "OS-14", occurrenceOf }),
+        makeTask({ _id: "task-elsewhere" as Id<"tasks">, refId: "OS-15", occurrenceOf: { taskId: "task-gone" as Id<"tasks">, slotAt: 1 } }),
       ],
       taskTree: [
         makeTaskTreeNode({
@@ -422,11 +425,18 @@ describe("board grouping rules", () => {
     const todoCards = (occurrenceCards: boolean) =>
       buildStatusBoardColumns({ ...args, occurrenceCards }).find((column) => column.id === "todo")?.cards ?? [];
     // The table's Group by keeps the Recurring task as the root of its group.
-    expect(todoCards(false).map((card) => card.task.refId)).toEqual(["OS-10"]);
+    expect(todoCards(false).map((card) => card.task.refId)).toEqual(["OS-10", "OS-14", "OS-15"]);
     const cards = todoCards(true);
-    expect(cards.map((card) => card.task.refId)).toEqual(["OS-11"]);
-    expect(cards[0].recurringTask?.refId).toBe("OS-10");
+    expect(cards.map((card) => card.task.refId)).toEqual(["OS-11", "OS-14", "OS-15"]);
+    expect(cards.map((card) => card.recurringTask?.refId)).toEqual(["OS-10", "OS-10", undefined]);
+    expect(cards.map((card) => card.occurrenceChip)).toEqual([true, true, true]);
     expect(cards[0].subtaskProgress).toEqual({ completed: 1, total: 2 });
+
+    // "Create in" a List: the Recurring task keeps its card, or its own List's board would show nothing of it.
+    const inList = { ...recurring, recurrence: { rule, timezone: "UTC", paused: false, createsInList: true } };
+    const listCards = buildStatusBoardColumns({ ...args, tasks: [inList, ...args.tasks.slice(1)], occurrenceCards: true })
+      .find((column) => column.id === "todo")?.cards ?? [];
+    expect(listCards.map((card) => card.task.refId)).toEqual(["OS-10", "OS-11", "OS-14", "OS-15"]);
   });
   test("attaches direct subtask progress from the loaded task tree", () => {
     const parent = makeTask({

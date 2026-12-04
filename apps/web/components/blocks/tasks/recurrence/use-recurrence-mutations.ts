@@ -22,7 +22,7 @@ export function useRecurrenceMutations(taskId: Id<"tasks">) {
     }
   };
   return {
-    save: (fields: { rule: RecurrenceRule; timezone: string }) =>
+    save: (fields: { rule: RecurrenceRule; timezone: string; targetList?: string | null }) =>
       run(() => setRecurrence({ taskId, ...fields }), "Could not save the repeat"),
     setPaused: (paused: boolean) => run(() => setRecurrence({ taskId, paused }), paused ? "Could not pause" : "Could not resume"),
     remove: () => run(() => removeRecurrence({ taskId }), "Could not remove the repeat"),
@@ -34,7 +34,9 @@ export function useRecurrenceMutations(taskId: Id<"tasks">) {
           toast.error(result.message);
           return false;
         }
-        toast.success(`Created ${result.refId}`);
+        const { fallback } = result;
+        const reason = fallback && (fallback.name ? `${fallback.name} is archived` : "its List was deleted");
+        toast.success(reason ? `Created ${result.refId} in the default List: ${reason}` : `Created ${result.refId}`);
         return true;
       } catch (error) {
         showConvexErrorToast(error, "Could not run the task");

@@ -194,6 +194,7 @@ describe("tasks.recurrences.core", () => {
     await ctx.task(project._id, user._id, { name: "Agenda", parentId: task._id });
     await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: weeklyMonday, timezone: "Asia/Tokyo" });
     await asUser.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id });
+    await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "backlog" });
     const other = await ctx.user();
     await ctx.orgMember(org._id, other._id, "member");
     await ctx.projectMember(project._id, other._id, "member");
@@ -202,12 +203,12 @@ describe("tasks.recurrences.core", () => {
     const copyId = await asMember.mutation(api.tasks.core.duplicate, { id: task._id, newClientId: "copy", newRank: "0|i00000:" });
 
     const copy = await ctx.t.run((runCtx) => runCtx.db.get("tasks", copyId));
-    expect(copy?.recurrence).toEqual({ rule: weeklyMonday, timezone: "Asia/Tokyo", paused: true });
+    expect(copy?.recurrence).toEqual({ rule: weeklyMonday, timezone: "Asia/Tokyo", paused: true, createsInList: true });
     expect(await childNames(ctx, copyId)).toEqual(["Agenda"]);
     const row = await ctx.t.run((runCtx) =>
       runCtx.db.query("taskRecurrences").withIndex("by_taskId", (q) => q.eq("taskId", copyId)).unique()
     );
-    expect(row).toMatchObject({ projectId: project._id, paused: true, actingUserId: other._id, occurrenceIds: [] });
+    expect(row).toMatchObject({ projectId: project._id, paused: true, actingUserId: other._id, occurrenceIds: [], targetListKey: "system:backlog" });
     expect(row?.nextFireAt).toBeUndefined();
   });
 
@@ -348,7 +349,7 @@ describe("tasks.recurrences.core", () => {
         parentId: task._id,
         listKey: task.listKey,
         createdBy: user._id,
-        occurrenceOf: { taskId: task._id },
+        occurrenceOf: { taskId: task._id, refNumber: task.refNumber },
       });
       // Due at the moment Run now was used, which is also its slot.
       expect(occurrence?.dueDate).toBeGreaterThanOrEqual(NOW);
@@ -462,6 +463,80 @@ describe("tasks.recurrences.core", () => {
         asUser.mutation(api.tasks.recurrences.core.set, { taskId: occurrenceId, rule: weeklyMonday, timezone: "UTC" })
       ).rejects.toThrow("An Occurrence cannot repeat");
       expect((await readOccurrence(occurrenceId))?.recurrence).toBeUndefined();
+    });
+
+    // Not in the subtask test above: every placement assertion there differs.
+    test("with a List chosen, an Occurrence is a top-level task at the top of that List, and deleting the Recurring task keeps it", async () => {
+      const { ctx, project, user, asUser, task, runNow, readOccurrence, readRow } = await setupRecurring();
+      const sprintId = await asUser.mutation(api.tasks.lists.create, { projectId: project._id, name: "Sprint" });
+      const sprintKey = `list:${sprintId}`;
+      const section = await ctx.t.run((runCtx) =>
+        runCtx.db.insert("taskSections", { projectId: project._id, listKey: task.listKey!, name: "Now", rank: "0|i00000:", createdBy: user._id, updatedBy: user._id, createdAt: NOW, updatedAt: NOW })
+      );
+      await ctx.t.run((runCtx) => runCtx.db.patch("tasks", task._id, { sectionId: section }));
+      const top = await ctx.task(project._id, user._id, { name: "Already there", listKey: sprintKey, rank: "0|i00000:" });
+
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "SPRINT" });
+      expect((await readRow())?.targetListKey).toBe(sprintKey);
+      // The board keeps the Recurring task's card when its Occurrences live in a List.
+      expect((await readOccurrence(task._id))?.recurrence?.createsInList).toBe(true);
+      expect((await asUser.query(api.tasks.recurrences.core.get, { taskId: task._id }))?.targetList).toEqual({ ref: "SPRINT", name: "Sprint", gone: false });
+      const { occurrenceId } = await runNow();
+
+      const occurrence = await readOccurrence(occurrenceId);
+      expect(occurrence).toMatchObject({ listKey: sprintKey, occurrenceOf: { taskId: task._id, refNumber: task.refNumber } });
+      expect(occurrence?.parentId).toBeUndefined();
+      expect(occurrence?.sectionId).toBeUndefined();
+      expect(occurrence!.rank < top.rank).toBe(true);
+      const [subtask] = await ctx.t.run((runCtx) =>
+        runCtx.db.query("tasks").withIndex("by_parent_and_isDeleted_and_rank", (q) => q.eq("parentId", occurrenceId).eq("isDeleted", false)).collect()
+      );
+      expect(subtask.listKey).toBe(sprintKey);
+      expect(await childNames(ctx, task._id)).toEqual(["Agenda", "Notes"]);
+
+      // Back under the task: a subtask again, and the List Occurrence is still tracked.
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: null });
+      expect((await readOccurrence(task._id))?.recurrence).not.toHaveProperty("createsInList");
+      vi.setSystemTime(NOW + 60_000);
+      const second = await runNow();
+      expect((await readOccurrence(second.occurrenceId))?.parentId).toBe(task._id);
+      expect((await readRow())?.occurrenceIds).toEqual([occurrenceId, second.occurrenceId]);
+      expect((await readRow())?.targetListKey).toBeUndefined();
+
+      await asUser.mutation(api.tasks.core.remove, { id: task._id });
+      expect((await readOccurrence(occurrenceId))?.isDeleted).toBe(false);
+      expect((await readOccurrence(second.occurrenceId))?.isDeleted).toBe(true);
+    });
+
+    test("an archived List sends the Occurrence to the default List with a warning; set rejects one and accepts the Backlog", async () => {
+      const { project, asUser, task, runNow, readOccurrence } = await setupRecurring();
+      const sprintId = await asUser.mutation(api.tasks.lists.create, { projectId: project._id, name: "Sprint" });
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "SPRINT" });
+      await asUser.mutation(api.tasks.lists.archive, { id: sprintId });
+
+      expect((await asUser.query(api.tasks.recurrences.core.get, { taskId: task._id }))?.targetList).toEqual({ ref: "SPRINT", name: "Sprint", gone: true });
+      const { occurrenceId, fallback } = await runNow();
+      expect(fallback).toEqual({ name: "Sprint" });
+      expect((await readOccurrence(occurrenceId))).toMatchObject({ listKey: `list:${project.defaultListId}` });
+      expect((await readOccurrence(occurrenceId))?.parentId).toBeUndefined();
+
+      // A deleted List has no name left, and the Occurrence still lands in the default List.
+      const planningId = await asUser.mutation(api.tasks.lists.create, { projectId: project._id, name: "Planning" });
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "PLANNING" });
+      await asUser.mutation(api.tasks.lists.remove, { id: planningId });
+      expect((await asUser.query(api.tasks.recurrences.core.get, { taskId: task._id }))?.targetList).toEqual({ ref: null, name: null, gone: true });
+      vi.setSystemTime(NOW + 30_000);
+      const deleted = await runNow();
+      expect(deleted.fallback).toEqual({ name: null });
+      expect((await readOccurrence(deleted.occurrenceId))?.listKey).toBe(`list:${project.defaultListId}`);
+
+      await expect(asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "SPRINT" })).rejects.toThrow("List not found");
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "backlog" });
+      expect((await asUser.query(api.tasks.recurrences.core.get, { taskId: task._id }))?.targetList).toEqual({ ref: "BACKLOG", name: "Backlog", gone: false });
+      vi.setSystemTime(NOW + 60_000);
+      const backlog = await runNow();
+      expect(backlog).not.toHaveProperty("fallback");
+      expect((await readOccurrence(backlog.occurrenceId))?.listKey).toBe("system:backlog");
     });
 
     test("rejects a plain task, a closed Recurring task and a viewer", async () => {

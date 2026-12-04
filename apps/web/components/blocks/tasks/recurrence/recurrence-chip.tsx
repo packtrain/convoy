@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useConvex } from "convex/react";
 import { AlertTriangle, Pause, Repeat } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
 import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
 import { showConvexErrorToast } from "@/lib/errors";
 import { describeRule } from "@/lib/tasks/recurrence/rule";
@@ -14,14 +16,38 @@ import { RecurrencePopover } from "./recurrence-popover";
 
 const chipClass = "flex min-w-0 shrink items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground";
 
-/** "↻ OS-12" on an Occurrence: its Recurring task's ref, opening that task. */
+type OccurrenceTask = Pick<Task, "refId" | "occurrenceOf">;
+
+/** The Recurring task's ref from the number the spawn stored; tasks of one project share the alias. */
+function storedRecurringRefId(task: OccurrenceTask): string | undefined {
+  const refNumber = task.occurrenceOf?.refNumber;
+  return refNumber === undefined ? undefined : `${task.refId.slice(0, task.refId.lastIndexOf("-") + 1)}${refNumber}`;
+}
+
+/** "↻ OS-12" on an Occurrence: its Recurring task's ref. It opens a loaded task in place and links to any other. */
 function OccurrenceChip({ refId, onOpen }: { refId: string; onOpen?: () => void }) {
+  const { organizationSlug } = useRouteParams<{ organizationSlug?: string }>() ?? {};
   const content = (
     <>
       <Repeat className="size-3 shrink-0" aria-hidden="true" />
       <span className="truncate">{refId}</span>
     </>
   );
+  if (!onOpen && organizationSlug) {
+    return (
+      <AppLink
+        href={appRoute.task(organizationSlug, refId)}
+        aria-label={`Open recurring task ${refId}`}
+        title={`Occurrence of ${refId}`}
+        className={cn(chipClass, "transition-colors hover:text-foreground")}
+        // The row or card around it opens the Occurrence; a native link drag would cancel a card drag.
+        onClick={(event) => event.stopPropagation()}
+        draggable={false}
+      >
+        {content}
+      </AppLink>
+    );
+  }
   if (!onOpen) {
     return (
       <span className={chipClass} title={`Occurrence of ${refId}`}>
@@ -55,16 +81,22 @@ export function RecurrenceChip({
   readOnly = false,
   recurringTask,
   onOpenRecurringTask,
+  projectId,
 }: {
   task: Pick<Task, "_id" | "refId" | "recurrence" | "status" | "isArchived" | "occurrenceOf">;
   readOnly?: boolean;
+  /** The Recurring task, when the host loaded it. */
   recurringTask?: Pick<Task, "refId">;
   onOpenRecurringTask?: () => void;
+  projectId?: Id<"projects">;
 }) {
   const convex = useConvex();
   const [open, setOpen] = useState(false);
   const [recurrence, setRecurrence] = useState<RecurrenceReturn | null | undefined>(undefined);
-  if (task.occurrenceOf) return recurringTask ? <OccurrenceChip refId={recurringTask.refId} onOpen={onOpenRecurringTask} /> : null;
+  if (task.occurrenceOf) {
+    const refId = recurringTask?.refId ?? storedRecurringRefId(task);
+    return refId ? <OccurrenceChip refId={refId} onOpen={recurringTask && onOpenRecurringTask} /> : null;
+  }
   const summary = task.recurrence;
   if (!summary) return null;
 
@@ -103,6 +135,7 @@ export function RecurrenceChip({
       recurrence={recurrence}
       unit={summary.rule.unit}
       canRun={isRunnable(task)}
+      projectId={projectId}
       open={open}
       onOpenChange={handleOpenChange}
     >

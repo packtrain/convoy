@@ -414,8 +414,10 @@ consequences of reading a denormalized summary: it carries no runtime target (us
 status changes rather than being true last-activity.
 
 On a Recurring task, `tasks get` also calls `tasks.recurrences.core.get`. Text
-output adds `Repeat: <rule>` in `recurrence set` flag terms and
-`Next: <ISO time>|paused|stopped`; JSON output replaces the task's `recurrence`
+output adds `Repeat: <rule>` in `recurrence set` flag terms,
+`Create in: <name> (<ref>)` when a List is chosen (with ", archived: occurrences
+go to the default List" once it is archived, or `a deleted List: occurrences go
+to the default List`), and `Next: <ISO time>|paused|stopped`; JSON output replaces the task's `recurrence`
 summary with the full Recurrence, including `nextFireAt`, `actingUser` and the
 kept `occurrences`. Plain tasks make no extra query.
 
@@ -428,13 +430,17 @@ kept `occurrences`. Plain tasks make no extra query.
   sends the whole rule to `tasks.recurrences.core.set`. A plain task needs
   `--every`; its other flags default to the web popup's rule (Monday, 09:00,
   day 1, January) and `--tz` to the machine's timezone.
+- `--list <list>` sends `targetList` (a List ID, bare ref or `BACKLOG`, resolved
+  by the server) and `--under-task` sends `targetList: null`. Both at once fail
+  with "Use --list or --under-task, not both." Without either, the stored choice
+  stays.
 - Flags are parsed locally (`--every` format, `HH:mm`, weekday names, ranges);
   the server validates the rule and the timezone.
 - `pause` and `resume` call `set` with only `paused`; on a plain task they fail
   with "This task does not repeat".
 - `remove` calls `tasks.recurrences.core.remove`; it succeeds on a plain task.
-- `set`, `pause` and `resume` re-read the Recurrence and print `Repeat:` and
-  `Next:` lines. JSON output is `{ taskId, recurrence }`; `remove` prints
+- `set`, `pause` and `resume` re-read the Recurrence and print `Repeat:`,
+  `Create in:` (only when a List is chosen) and `Next:` lines. JSON output is `{ taskId, recurrence }`; `remove` prints
   `recurrence: null`.
 - `run` is Run now: it calls `tasks.recurrences.core.runNow` with the
   attribution token and prints `✓ Created <ref> (<id>)`. JSON output is

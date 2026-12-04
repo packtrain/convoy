@@ -78,6 +78,22 @@ describe("tasks recurrence commands", () => {
     expect(output).toContain("Repeat: every 2mo on day 15 at 10:00 Asia/Tokyo");
   });
 
+  // Not in the test above: it checks the rule flags, and this one rejects a flag pair.
+  it("set --list and --under-task pick where Occurrences go, and not both at once", async () => {
+    query.mockResolvedValue({ ...stored, targetList: { ref: "SPRINT", name: "Sprint", gone: false } });
+
+    await run(setRecurrenceCommand, { list: "SPRINT" });
+    expect(mutation).toHaveBeenLastCalledWith(api.tasks.recurrences.core.set, { taskId: "task_1", rule, timezone: "Asia/Tokyo", targetList: "SPRINT" });
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Create in: Sprint (SPRINT)");
+    await run(setRecurrenceCommand, { underTask: true } as never);
+    expect(mutation).toHaveBeenLastCalledWith(api.tasks.recurrences.core.set, { taskId: "task_1", rule, timezone: "Asia/Tokyo", targetList: null });
+    // The List was deleted since: the rule-only save prints where Occurrences go now.
+    query.mockResolvedValue({ ...stored, targetList: { ref: null, name: null, gone: true } });
+    await run(setRecurrenceCommand, {});
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Create in: a deleted List: occurrences go to the default List");
+    await expect(run(setRecurrenceCommand, { list: "SPRINT", underTask: true } as never)).rejects.toThrow("Use --list or --under-task, not both");
+  });
+
   it("pause, resume and remove send their one change", async () => {
     query.mockResolvedValue(stored);
 

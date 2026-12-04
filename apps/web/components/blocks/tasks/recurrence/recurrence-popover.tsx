@@ -20,7 +20,8 @@ import {
 } from "@/lib/tasks/recurrence/rule";
 import { LastRunValue, NextValue } from "./recurrence-next";
 import { FormRow, RecurrenceRuleForm } from "./recurrence-rule-form";
-import { ActingUserWarning } from "./recurrence-warning";
+import { createInKey, CreateInPicker, type CreateIn } from "./recurrence-create-in";
+import { ActingUserWarning, TargetListWarning } from "./recurrence-warning";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
 
 type RecurrencePopoverProps = {
@@ -32,6 +33,8 @@ type RecurrencePopoverProps = {
   unit?: RecurrenceUnit;
   /** False while the task is closed or archived: Run now would only fail. */
   canRun?: boolean;
+  /** For the "Create in" picker, which is left out without it. */
+  projectId?: Id<"projects">;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
@@ -52,7 +55,7 @@ export function RecurrencePopover({ open, onOpenChange, children, unit = "week",
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
         {props.recurrence === undefined ? (
-          <RecurrenceEditorSkeleton unit={unit} />
+          <RecurrenceEditorSkeleton unit={unit} withCreateIn={props.projectId !== undefined} />
         ) : (
           <RecurrenceEditor {...props} recurrence={props.recurrence} onDone={() => onOpenChange(false)} />
         )}
@@ -62,7 +65,7 @@ export function RecurrencePopover({ open, onOpenChange, children, unit = "week",
 }
 
 /** The editor's own rows for the rule's unit, at their heights: Next, the rule rows, the preview, and the footer. */
-function RecurrenceEditorSkeleton({ unit }: { unit: RecurrenceUnit }) {
+function RecurrenceEditorSkeleton({ unit, withCreateIn }: { unit: RecurrenceUnit; withCreateIn: boolean }) {
   return (
     <div className="flex flex-col gap-3" aria-busy="true">
       <div className="-mx-3 flex flex-col gap-2 border-b border-border px-3 pb-3">
@@ -90,6 +93,11 @@ function RecurrenceEditorSkeleton({ unit }: { unit: RecurrenceUnit }) {
         <Skeleton className="h-4 w-44" />
         <Skeleton className="h-4 w-72" />
       </div>
+      {withCreateIn ? (
+        <FormRow label="Create in">
+          <Skeleton className="h-8 w-36" />
+        </FormRow>
+      ) : null}
       <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
         <Skeleton className="h-8 w-20" />
         <Skeleton className="h-8 w-16" />
@@ -109,6 +117,7 @@ function RecurrenceEditor({
   refId,
   recurrence,
   canRun = true,
+  projectId,
   onDone,
 }: Omit<RecurrencePopoverProps, "open" | "onOpenChange" | "children" | "recurrence"> & {
   recurrence: RecurrenceReturn | null;
@@ -116,6 +125,11 @@ function RecurrenceEditor({
 }) {
   const [rule, setRule] = useState<RecurrenceRule>(recurrence?.rule ?? DEFAULT_RECURRENCE_RULE);
   const [timezone, setTimezone] = useState(recurrence?.timezone ?? browserTimezone);
+  const storedCreateIn = recurrence?.targetList ?? null;
+  // Undefined until the user picks, so an untouched choice follows the live List.
+  const [picked, setCreateIn] = useState<CreateIn | undefined>(undefined);
+  const createIn = picked === undefined ? storedCreateIn : picked;
+  const createInChanged = createInKey(createIn) !== createInKey(storedCreateIn);
   const [saving, setSaving] = useState(false);
   // The popup is short-lived, so the preview counts from when it opened.
   const [now] = useState(Date.now);
@@ -124,13 +138,14 @@ function RecurrenceEditor({
   const actingUserGone = recurrence !== null && !recurrence.actingUser.isMember;
 
   const changeRule = (fields: Partial<RecurrenceRule>) => setRule((current) => applyRuleChange(current, fields));
-  const unchanged = recurrence !== null && rulesEqual(recurrence.rule, rule) && recurrence.timezone === timezone;
+  const scheduleUnchanged = recurrence !== null && rulesEqual(recurrence.rule, rule) && recurrence.timezone === timezone;
+  const unchanged = scheduleUnchanged && !createInChanged;
   // A stored rule the CLI accepted may not be valid for its new unit yet; slots would throw.
   const invalid = ruleError(rule);
   // The server keeps the first slot unless the rule or timezone changes, so the preview does too.
   const upcoming = invalid
     ? []
-    : nextSlots(rule, timezone, unchanged ? recurrence.firstSlotAt : firstSlotAfter(rule, timezone, now), now, 3);
+    : nextSlots(rule, timezone, scheduleUnchanged ? recurrence.firstSlotAt : firstSlotAfter(rule, timezone, now), now, 3);
 
   const act = async (write: () => Promise<boolean>) => {
     setSaving(true);
@@ -138,6 +153,7 @@ function RecurrenceEditor({
     setSaving(false);
     if (ok) onDone();
   };
+  const handleSave = () => act(() => save({ rule, timezone, ...(createInChanged ? { targetList: createIn?.ref ?? null } : {}) }));
 
   return (
     <>
@@ -166,6 +182,14 @@ function RecurrenceEditor({
           </div>
         )}
       </div>
+      {projectId ? (
+        <div className="flex flex-col gap-1.5">
+          <FormRow label="Create in">
+            <CreateInPicker projectId={projectId} value={createIn} onChange={setCreateIn} />
+          </FormRow>
+          {createIn?.gone ? <TargetListWarning name={createIn.name} /> : null}
+        </div>
+      ) : null}
       {actingUserGone ? <ActingUserWarning name={recurrence.actingUser.name} /> : null}
       <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
         {recurrence ? (
@@ -183,7 +207,7 @@ function RecurrenceEditor({
             </Button>
           </>
         ) : null}
-        <Button size="sm" className="ml-auto" disabled={saving || (unchanged && !actingUserGone) || invalid !== null} onClick={() => act(() => save({ rule, timezone }))}>
+        <Button size="sm" className="ml-auto" disabled={saving || (unchanged && !actingUserGone) || invalid !== null} onClick={handleSave}>
           {recurrence ? "Save" : "Make recurring"}
         </Button>
       </div>

@@ -409,6 +409,7 @@ export function KanbanBoard({
                 subtaskProgress={card.subtaskProgress}
                 presentation={card.presentation}
                 recurringTask={card.recurringTask}
+                occurrenceChip={card.occurrenceChip}
                 projectId={projectId}
                 allowedStatuses={allowedStatuses}
                 hiddenTaskTableColumns={hiddenTaskTableColumns}
@@ -534,6 +535,7 @@ export function KanbanBoard({
             subtaskProgress={activeItem.subtaskProgress}
             presentation={activeItem.presentation}
             recurringTask={activeItem.recurringTask}
+            occurrenceChip={activeItem.occurrenceChip}
             projectId={projectId}
             allowedStatuses={allowedStatuses}
             hiddenTaskTableColumns={hiddenTaskTableColumns}

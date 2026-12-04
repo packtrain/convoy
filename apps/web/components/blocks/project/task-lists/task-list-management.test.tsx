@@ -218,6 +218,20 @@ describe("task List management", () => {
     expect(screen.getByRole("listbox").className).toContain("overflow-y-auto");
   });
 
+  // The scroll test above renders no system rows to compare against; this one checks their order.
+  test("puts a leading row above the system Lists, highlighted when selected (OS-2636)", () => {
+    const onClick = vi.fn();
+    // Disabling every system List leaves the host's row alone.
+    render(<TaskListPicker projectId={projectId} disabledRows={{ system: true }} leadingRow={{ label: "Under this task", icon: null, selected: true, onClick }} />);
+
+    const leading = screen.getByRole("button", { name: "Under this task" });
+    expect(leading.hasAttribute("disabled")).toBe(false);
+    expect(leading.compareDocumentPosition(screen.getByRole("button", { name: "Backlog" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(leading.className).toContain("bg-muted");
+    fireEvent.click(leading);
+    expect(onClick).toHaveBeenCalled();
+  });
+
   test("renders header Lists with search, load more, create, and row actions", async () => {
     usePaginatedQueryMock.mockImplementation((_fn: unknown, args: unknown) => {
       if (args === "skip") {

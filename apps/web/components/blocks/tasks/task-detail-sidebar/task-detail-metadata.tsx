@@ -33,7 +33,7 @@ import { TaskTagsEditor } from "./task-tags-editor";
 import { TaskLabelChip, TaskLabelPicker } from "@/components/blocks/tasks/task-label-picker";
 import { useProjectLabels } from "@/lib/tasks/hooks/use-project-labels";
 import { TaskDetailLinks } from "./task-detail-links";
-import { RecurrenceFields } from "@/components/blocks/tasks/recurrence";
+import { RecurrenceFields, RecurringTaskRow } from "@/components/blocks/tasks/recurrence";
 import { DateTimePicker } from "@/components/lingua-time/datetime-picker";
 import { DATE_FORMAT } from "@/lib/tasks/constants";
 import { PriorityPicker } from "@/components/blocks/tasks/priority-picker";
@@ -404,6 +404,10 @@ export function TaskDetailMetadata({
           </div>
         )}
 
+        {task.occurrenceOf && task.parentId === null ? (
+          <RecurringTaskRow task={task} listTasks={allTasks} onOpenTask={onOpenSubtask} organizationSlug={organizationSlug} />
+        ) : null}
+
         {/* List */}
         <div className="flex items-center gap-4" title={rowTitle}>
           <span className="w-24 text-sm text-muted-foreground">List</span>
@@ -540,7 +544,7 @@ export function TaskDetailMetadata({
           readOnlyReason={rowTitle}
         />
 
-        <RecurrenceFields task={task} readOnlyReason={readOnlyReason} listTasks={allTasks} onOpenTask={onOpenSubtask} />
+        <RecurrenceFields task={task} readOnlyReason={readOnlyReason} listTasks={allTasks} onOpenTask={onOpenSubtask} projectId={projectId} />
 
         <div className="flex items-start gap-4" title={rowTitle}>
           <span className="w-24 text-sm text-muted-foreground">Tags</span>
