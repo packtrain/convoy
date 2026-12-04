@@ -87,6 +87,12 @@ Each button is a glass pill: a fully rounded, translucent white fill
 with a thin light border and backdrop blur. The hero and CTA buttons end in an
 arrow that nudges right on hover; the smaller header button has no arrow.
 
+Below 768px the header has no room for its links or the pill. It shows the
+GitHub mark alone, linked to the repository, and a menu button to its right.
+The button opens a panel that covers the page below the header and lists the
+header links. Choosing a link, pressing Escape or pressing the button again
+closes it.
+
 The headline uses two lines at every screen size: "Your best way of" above
 "working with AI." Only working alternates with building; the period
 stays after AI. Fixed font sizes at responsive breakpoints keep all lines within

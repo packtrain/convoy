@@ -121,6 +121,49 @@ test('GitHub buttons are glass pills', async () => {
   } finally { await browser.close(); }
 });
 
+test('phones get a GitHub icon and a menu with the header links', async () => {
+  const browser = await launchChromium();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await serve(page);
+  try {
+    await page.goto('https://convoy.localhost/');
+    const nav = page.locator('header nav');
+    const menu = nav.locator('#mobile-menu');
+    const github = nav.getByRole('link', { name: 'View on GitHub', exact: true });
+    assert.equal(await github.count(), 1, 'one GitHub link in the header');
+    assert.equal((await github.innerText()).trim(), '', 'the GitHub link is the mark alone');
+    const button = nav.getByRole('button');
+    assert.ok((await github.boundingBox()).x < (await button.boundingBox()).x, 'GitHub mark sits left of the menu button');
+    // The click handler exists only after hydration, so retry until the menu opens.
+    const openMenu = async () => {
+      for (let attempt = 0; attempt < 50 && await menu.count() === 0; attempt++) {
+        await button.click();
+        await page.waitForTimeout(100);
+      }
+      assert.equal(await button.getAttribute('aria-expanded'), 'true');
+    };
+    await openMenu();
+    // A LANDING_FEATURE_PAGES build lists the feature pages under Features.
+    const pages = await page.locator('[data-features-menu] a').allTextContents();
+    const titles = await page.locator('[data-features-menu] a > span:first-child').allTextContents();
+    assert.equal(titles.length, pages.length);
+    assert.deepEqual(await menu.getByRole('link').allInnerTexts(), ['Product', 'Agents', 'Features', ...titles, 'Changelog', 'Docs']);
+    const box = await menu.boundingBox();
+    assert.ok(box.x === 0 && box.width === 390 && Math.abs(box.y + box.height - 844) <= 1, 'the menu covers the page below the header');
+    await menu.getByRole('link', { name: 'Agents', exact: true }).click();
+    await page.waitForURL('**/#agents');
+    assert.equal(await menu.count(), 0, 'choosing a link closes the menu');
+    await openMenu();
+    await page.keyboard.press('Escape');
+    assert.equal(await menu.count(), 0, 'Escape closes the menu');
+    await page.setViewportSize({ width: 1024, height: 844 });
+    assert.equal(await button.count(), 0, 'no menu button from 768px up');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
 test('built homepage renders all shared previews and keeps interactions local', async () => {
   const browser = await launchChromium();
   const page = await browser.newPage({ viewport: { width: 1560, height: 1000 }, reducedMotion: 'reduce' });

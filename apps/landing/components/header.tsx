@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { FeaturesMenu } from "@/components/features-menu";
 import { Logo } from "@/components/logo";
+import { MobileMenu } from "@/components/mobile-menu";
 import { site } from "@/lib/copy";
 import { featurePages, featurePagesEnabled } from "@/lib/features";
 
@@ -30,7 +31,8 @@ export function Header() {
     <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#08080d]/85 backdrop-blur-md">
       <nav className="relative mx-auto flex h-[61px] max-w-[1200px] items-center px-6">
         <Link href="/" aria-label="Convoy">
-          <Logo className="h-[25px] w-auto text-[#f2f3f5]" />
+          {/* Nudged down so the C's top and the baseline sit evenly; the box also holds the y's tail. */}
+          <Logo className="h-[25px] w-auto translate-y-[2px] text-[#f2f3f5]" />
         </Link>
         <div className="ml-10 hidden items-center gap-7 text-[14px] leading-5 text-[#8f94a1] md:flex">
           {links.map((link) =>
@@ -41,10 +43,12 @@ export function Header() {
             ),
           )}
         </div>
-        <div className="ml-auto flex items-center gap-5">
-          <a href={site.repoUrl} className={`${GLASS_PILL} h-8 gap-2 px-3.5 text-[12px]`}>
-            <GitHubIcon className="size-4" /> View on GitHub
+        <div className="ml-auto flex items-center gap-1 max-md:-mr-2">
+          {/* Below 768px the pill shrinks to the mark alone. */}
+          <a href={site.repoUrl} aria-label="View on GitHub" className={`${GLASS_PILL} h-8 gap-2 px-3.5 text-[12px] max-md:size-9 max-md:justify-center max-md:border-transparent max-md:bg-transparent max-md:px-0 max-md:backdrop-blur-none`}>
+            <GitHubIcon className="size-4 max-md:size-5" /> <span className="max-md:hidden">View on GitHub</span>
           </a>
+          <MobileMenu links={links} pages={featurePagesEnabled ? featurePages : []} />
         </div>
       </nav>
     </header>

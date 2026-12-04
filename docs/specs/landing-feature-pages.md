@@ -59,8 +59,10 @@ the list runs down each column.
 - Choosing a page closes it.
 - The closed panel stays in the HTML, hidden, so crawlers find the links.
 
-The header shows no links below 768px, so phones have no menu. Touch devices
-wider than that go to the feature index on tap.
+Below 768px the hover menu is gone. The header's phone menu
+([landing-hero.md](landing-hero.md)) lists the ten page titles in two columns
+under its Features link, without taglines. Touch devices wider than that go to
+the feature index on tap.
 
 ## Verification
 
