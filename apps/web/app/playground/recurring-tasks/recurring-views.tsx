@@ -31,7 +31,6 @@ import { AgentThreadWorkStatusDot } from "@/components/blocks/tasks/agent-thread
 import { StatusDropdownMenu } from "@/components/blocks/tasks/status-dropdown-menu";
 import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { EmptyValue, PriorityIcon, StatusBadge } from "@/components/blocks/tasks/task-table/badges";
-import { EmptyState } from "@/components/custom/empty-state";
 import { ThreadComposer } from "@/components/blocks/thread/thread-composer";
 import { ThreadAgentSelector, type ThreadAgentSelectorAgent } from "@/components/blocks/thread/thread-agent-selector";
 import { WorkingDirectorySelector, type WorkingDirectorySelectorProfile } from "@/components/blocks/thread/working-directory-selector";
@@ -532,102 +531,6 @@ export function BoardView({
                 </div>
               ))}
             </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-const RECURRING_COLUMNS =
-  "grid grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_9.5rem_minmax(0,1.7fr)_minmax(0,1.2fr)_minmax(0,0.9fr)_4.5rem] items-center gap-3 px-4";
-
-/** The Recurring filter: every recurring task in the project, wherever it lives. */
-export function RecurringFilterView({
-  templates,
-  now,
-  selectedId,
-  onSelect,
-  onAction,
-  onSaveRepeat,
-}: {
-  templates: Template[];
-  now: Date;
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-  onAction: (template: Template, action: TemplateAction) => void;
-  onSaveRepeat: SaveRepeat;
-}) {
-  if (templates.length === 0) {
-    return (
-      <EmptyState
-        fill
-        icon={Repeat}
-        title="No recurring tasks"
-        description="Open any task and set Repeat. Copies of it then appear on schedule, under it or in a list you pick."
-      />
-    );
-  }
-  return (
-    <div className="min-w-[980px] text-sm">
-      <div className={cn(RECURRING_COLUMNS, "h-10 border-b border-border font-medium")}>
-        <span>Task</span>
-        <span>Repeats</span>
-        <span>Next</span>
-        <span>Last run</span>
-        <span>Assignee</span>
-        <span>List</span>
-        <span />
-      </div>
-      {templates.map((template) => {
-        const closed = isClosedStatus(template.status);
-        return (
-          <div
-            key={template.id}
-            {...rowProps(template.id === selectedId, () => onSelect(template.id))}
-            className={cn(RECURRING_COLUMNS, ROW_CLASS)}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <TaskName refId={template.ref} typeKey={template.typeKey} name={template.name} closed={closed} />
-            </span>
-            <span className="flex min-w-0">
-              <RepeatChip
-                template={template}
-                className="shrink"
-                now={now}
-                onSave={onSaveRepeat}
-                onAction={(action) => onAction(template, action)}
-              />
-            </span>
-            <NextValue template={template} now={now} />
-            <LastRunValue template={template} now={now} />
-            {template.runner ? (
-              <TooltipExt content={`Runs on ${template.runner.profile}, as ${template.runner.user}`}>
-                <span className="min-w-0">
-                  <Who assignee={template.assignee} agent={template.agent} />
-                </span>
-              </TooltipExt>
-            ) : (
-              <Who assignee={template.assignee} agent={template.agent} />
-            )}
-            <ListValue listKey={template.list} />
-            <span className="flex items-center justify-end gap-1.5">
-              <TooltipExt content={closed ? "Stopped" : template.paused ? "Resume" : "Pause"}>
-                {/* The span takes the tooltip's data-state, which would otherwise overwrite the switch's. */}
-                <span className="flex items-center">
-                  <Switch
-                    size="sm"
-                    aria-label={`${template.ref} is active`}
-                    className="cursor-pointer"
-                    disabled={closed}
-                    checked={isLive(template)}
-                    onClick={(event) => event.stopPropagation()}
-                    onCheckedChange={() => onAction(template, "pause")}
-                  />
-                </span>
-              </TooltipExt>
-              <TemplateMenu template={template} onAction={(action) => onAction(template, action)} />
-            </span>
           </div>
         );
       })}

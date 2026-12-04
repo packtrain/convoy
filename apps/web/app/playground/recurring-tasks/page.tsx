@@ -28,7 +28,6 @@ import {
   BoardView,
   OccurrenceSidebar,
   PlainTaskSidebar,
-  RecurringFilterView,
   TaskTreeView,
   TemplateSidebar,
   isLive,
@@ -37,11 +36,11 @@ import {
   type TemplateAction,
 } from "./recurring-views";
 
-/** The list the table and board show. The Recurring filter spans the whole project. */
+/** The list the table and board show. */
 const LIST: ListKey = "chores";
-const VIEWS = ["table", "board", "recurring"] as const;
+const VIEWS = ["table", "board"] as const;
 type View = (typeof VIEWS)[number];
-const VIEW_LABEL: Record<View, string> = { table: "Table", board: "Board", recurring: "Recurring" };
+const VIEW_LABEL: Record<View, string> = { table: "Table", board: "Board" };
 
 const bySlotDesc = (a: Occurrence, b: Occurrence) => b.slot.getTime() - a.slot.getTime();
 /** A recurring task or one of its Occurrences as a plain task, once the repeat is gone. */
@@ -69,7 +68,6 @@ export default function RecurringTasksPlaygroundPage() {
   const [selection, setSelection] = useState<Selection | null>({ kind: "template", id: "t1" });
   const [deleting, setDeleting] = useState<Template | null>(null);
   const [showClosed, setShowClosed] = useState(false);
-  const [empty, setEmpty] = useState(false);
   const [log, setLog] = useState<string | null>(null);
   const nextRefNumber = useRef(2540);
 
@@ -208,7 +206,6 @@ export default function RecurringTasksPlaygroundPage() {
   const deletingSubtasks = deleting ? occurrencesOf(deleting.id).filter((occurrence) => !occurrence.list) : [];
   const deletingKept = deleting ? occurrencesOf(deleting.id).filter((occurrence) => occurrence.list) : [];
   const listTasks = tasks.filter((task) => task.list === LIST);
-  const allRecurring = empty ? [] : templates.filter((template) => showClosed || !isClosedStatus(template.status));
 
   const selectedTemplate = selection?.kind === "template" ? templates.find((template) => template.id === selection.id) : undefined;
   const selectedOccurrence =
@@ -235,18 +232,6 @@ export default function RecurringTasksPlaygroundPage() {
         <Button size="xs" variant="outline" onClick={advance}>
           <FastForward /> Next slot
         </Button>
-        <span className="mx-2 h-4 w-px bg-border" />
-        <Button
-          size="xs"
-          variant={empty ? "default" : "outline"}
-          onClick={() => {
-            setEmpty((value) => !value);
-            setView("recurring");
-            setSelection(null);
-          }}
-        >
-          No recurring tasks
-        </Button>
         <span className="ml-auto max-w-[50%] truncate text-muted-foreground" title={log ?? undefined}>
           {log ??
             "Next slot moves the clock to the next due recurring task and applies the spawn rules. Close an occurrence, then advance again."}
@@ -255,15 +240,11 @@ export default function RecurringTasksPlaygroundPage() {
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Project header stub. Recurring is a filter over the whole project, not a list. */}
+          {/* Project header stub. */}
           <div className="flex h-[49px] shrink-0 items-center gap-3 border-b border-border px-4">
             <span className="text-sm font-medium">Convoy</span>
             <span className="text-muted-foreground">/</span>
-            {view === "recurring" ? (
-              <span className="text-sm">All lists</span>
-            ) : (
-              <TaskListIdentity list={LISTS[LIST]} size="compact" className="text-sm" />
-            )}
+            <TaskListIdentity list={LISTS[LIST]} size="compact" className="text-sm" />
             <Tabs value={view} onValueChange={(next) => setView(next as View)} className="ml-4">
               <TabsList aria-label="View">
                 {VIEWS.map((key) => (
@@ -302,7 +283,7 @@ export default function RecurringTasksPlaygroundPage() {
               <>
                 <p className="shrink-0 px-4 pt-3 text-xs text-muted-foreground">
                   Occurrences have their own cards here. The {listTemplates.length} recurring tasks in this list have none, since they are
-                  never worked on. Find them in Table or Recurring.
+                  never worked on. Find them in Table.
                 </p>
                 <BoardView
                   templates={templates}
@@ -313,16 +294,6 @@ export default function RecurringTasksPlaygroundPage() {
                   onSelect={setSelection}
                 />
               </>
-            ) : null}
-            {view === "recurring" ? (
-              <RecurringFilterView
-                templates={allRecurring}
-                now={now}
-                selectedId={selection?.kind === "template" ? selection.id : null}
-                onSelect={(id) => setSelection({ kind: "template", id })}
-                onAction={act}
-                onSaveRepeat={saveRepeat}
-              />
             ) : null}
           </div>
         </div>
