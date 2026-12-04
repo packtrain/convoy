@@ -25,16 +25,17 @@ describe("UserMessageText", () => {
   });
 
   // OS-2739: the agent gets the slug; the thread shows a colored pill without it.
-  test("renders model mentions as provider-colored pills that hide the slug", () => {
+  // OS-2740: the color is the runtime's, so Antigravity's Claude model is blue, not orange.
+  test("renders model mentions as runtime-colored pills that hide the slug", () => {
     const { container } = render(
-      <UserMessageText text="Ask @[Claude Opus 5.5](model:claude-code/opus-5-5) or @[Gemini 3.8 Flash](model:antigravity/gemini-3.8-flash) via [/plan](convoy://command/org:plan), not @[X](model:cursor/x)." />
+      <UserMessageText text="Ask @[Claude Opus 5.5](model:claude-code/opus-5-5) or @[Claude Sonnet 5.5](model:antigravity/claude-sonnet-5-5) via [/plan](convoy://command/org:plan), not @[X](model:cursor/x)." />
     );
 
     container.querySelectorAll("svg").forEach((icon) => icon.remove());
-    expect(container.textContent).toBe("Ask Claude Opus 5.5 or Gemini 3.8 Flash via /plan, not @[X](model:cursor/x).");
-    const [opus, gemini] = container.querySelectorAll("[data-model-mention]");
-    expect(opus.getAttribute("data-model-provider")).toBe("anthropic");
-    expect(gemini.getAttribute("data-model-provider")).toBe("google");
+    expect(container.textContent).toBe("Ask Claude Opus 5.5 or Claude Sonnet 5.5 via /plan, not @[X](model:cursor/x).");
+    const [claudeCode, antigravity] = container.querySelectorAll("[data-model-mention]");
+    expect(claudeCode.classList.contains("text-[#D97757]")).toBe(true);
+    expect(antigravity.classList.contains("text-[#1C69FF]")).toBe(true);
     expect(screen.getByText("/plan").classList.contains("text-info")).toBe(true);
   });
 

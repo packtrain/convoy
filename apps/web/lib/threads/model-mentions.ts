@@ -5,7 +5,6 @@ import { CLI_TYPE_MAP, getCliModelOptions, type AvailableCliInfo } from "@/lib/c
 /** Composer `@` model mentions (docs/specs/cli-composer-file-mentions.md#model-mentions-os-2739). */
 export const MODEL_MENTION_RUNTIMES = ["claude-code", "codex", "antigravity"] as const;
 export type ModelMentionRuntime = (typeof MODEL_MENTION_RUNTIMES)[number];
-export type ModelProvider = "anthropic" | "google" | "openai";
 
 export interface ModelMention {
   runtime: ModelMentionRuntime;
@@ -17,9 +16,6 @@ export interface ModelMention {
 export type ModelMentionTextPart = { type: "text"; value: string } | { type: "model"; mention: ModelMention };
 
 const LABEL_PREFIX: Record<ModelMentionRuntime, string> = { "claude-code": "Claude ", codex: "", antigravity: "" };
-// Antigravity runs other vendors' models, so its provider comes from the model id.
-const RUNTIME_PROVIDER: Record<ModelMentionRuntime, ModelProvider | null> = { "claude-code": "anthropic", codex: "openai", antigravity: null };
-const MODEL_ID_PREFIX: Record<ModelProvider, string> = { anthropic: "claude-", google: "gemini-", openai: "gpt-" };
 
 export function isModelMentionRuntime(value: unknown): value is ModelMentionRuntime {
   return MODEL_MENTION_RUNTIMES.includes(value as ModelMentionRuntime);
@@ -43,13 +39,6 @@ export function matchModelMentions(mentions: readonly ModelMention[], query: str
   const needle = query.toLowerCase();
   return mentions.filter(
     (mention) => mention.label.toLowerCase().includes(needle) || CLI_TYPE_MAP[mention.runtime].toLowerCase().includes(needle)
-  );
-}
-
-export function getModelMentionProvider({ runtime, model }: Omit<ModelMention, "label">): ModelProvider | undefined {
-  return (
-    RUNTIME_PROVIDER[runtime] ??
-    (Object.keys(MODEL_ID_PREFIX) as ModelProvider[]).find((provider) => model.startsWith(MODEL_ID_PREFIX[provider]))
   );
 }
 

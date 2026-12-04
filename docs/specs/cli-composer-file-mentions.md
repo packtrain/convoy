@@ -151,17 +151,13 @@ command is needed; the CLI already accepts the slug.
 
 - Selecting a model inserts an atomic `modelMention` pill (attrs
   `{ runtime, model, label }`) plus a trailing space. The pill shows the
-  runtime icon and the label, with the label in the model provider's brand
-  color.
+  runtime icon and the label, with the label in the runtime's color.
 - The message text sent to the agent is a markdown link:
   `@[Claude Opus 5.5](model:claude-code/opus-5-5)`. The slug after `model:`
   is `<runtime>/<cliModel>`, exactly the values `threads create` takes.
-- Brand color follows the **model provider**, not the runtime: Anthropic
-  models orange, Gemini models blue, OpenAI models in the normal text color.
-  Antigravity's Claude models are therefore orange. The provider comes from
-  the runtime (Claude Code → Anthropic, Codex → OpenAI) or, for Antigravity,
-  from the model id prefix (`claude-`, `gemini-`, `gpt-`); an unknown prefix
-  uses the normal text color.
+- Color follows the **runtime**, not the model's vendor (OS-2740): Claude
+  Code orange, Codex the normal text color, Antigravity blue. An Antigravity
+  Claude model is blue, so the color tells you which CLI runs it.
 
 ### Sent messages and restore
 

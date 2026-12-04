@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/registry";
 import {
-  getModelMentionProvider,
   getModelMentions,
   matchModelMentions,
   serializeModelMention,
@@ -43,13 +42,4 @@ test("round-trips the markdown-link wire format and leaves unknown runtimes as t
     { type: "model", mention: opus },
     { type: "text", value: " and @[X](model:cursor/x)." },
   ]);
-});
-
-test("colors by model provider, not runtime", () => {
-  expect(getModelMentionProvider({ runtime: "claude-code", model: "opus-5-5" })).toBe("anthropic");
-  expect(getModelMentionProvider({ runtime: "codex", model: "gpt-6.2-sol" })).toBe("openai");
-  expect(getModelMentionProvider({ runtime: "antigravity", model: "claude-opus-5-5" })).toBe("anthropic");
-  expect(getModelMentionProvider({ runtime: "antigravity", model: "gemini-3.8-flash" })).toBe("google");
-  expect(getModelMentionProvider({ runtime: "antigravity", model: "gpt-oss-120b" })).toBe("openai");
-  expect(getModelMentionProvider({ runtime: "antigravity", model: "llama-4" })).toBeUndefined();
 });
