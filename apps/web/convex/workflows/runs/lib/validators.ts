@@ -1,11 +1,28 @@
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../../../_generated/dataModel";
-import { cliEffortValidator, cliModelValidator, cliScriptRequestValidator, cliTypeValidator } from "../../../lib/contracts/validators";
+import { cliEffortValidator, cliModelValidator, cliScriptRequestValidator, cliThreadWorktreeSpecValidator, cliTypeValidator } from "../../../lib/contracts/validators";
+import { composerContentValidator } from "../../../lib/contracts/composerContent";
 import { workflowRunStatusValidator, workflowRunStepStatusValidator } from "../../../lib/contracts/workflowRuns";
 import type { WorkflowStep } from "../../../lib/contracts/workflowDefinition";
 import { KICKOFF_STAGE_ID, KICKOFF_STEP_ID, resolveStepDefinition } from "./resolution";
 import { dispatchableSteps } from "./runStepsRepo";
 import { stepTitle } from "./naming";
+
+/** `workflows.runs.start` without the API key; also the recurrence spawn's start (docs/specs/recurring-tasks.md#starting-the-thread). */
+export const startWorkflowRunArgs = {
+  workflowId: v.id("workflows"),
+  sourceThreadId: v.optional(v.id("cliThreads")),
+  expectedContainerId: v.optional(v.union(v.id("cliThreads"), v.null())),
+  profileId: v.id("cliProfiles"),
+  pathId: v.string(),
+  worktree: v.optional(cliThreadWorktreeSpecValidator),
+  taskId: v.optional(v.id("tasks")),
+  /** A github.com PR URL or `owner/name#number`: the run's Attached pull request. */
+  pullRequestUrl: v.optional(v.string()),
+  // The starting composer's one permitted edit: the first lane's first prompt,
+  // stored as that step's run-local override. The pinned version is untouched.
+  firstPromptOverride: v.optional(composerContentValidator),
+};
 
 export const workflowRunStepItemValidator = v.object({
   _id: v.id("workflowRunSteps"),
