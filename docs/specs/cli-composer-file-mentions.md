@@ -4,6 +4,7 @@ Typing `@` in a thread composer opens a file autocomplete for the selected
 working directory, served live by the connected CLI. Selecting a file inserts
 an atomic pill that serializes as inline `@path` text — Claude Code / Codex
 resolve `@path` natively, so no structured payload accompanies the message.
+The same menu also lists models; see [Model mentions](#model-mentions-os-2739).
 
 Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
 (`docs/analysis/t3code-file-mentions.md`).
@@ -118,3 +119,57 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
 Pasting files inserts references immediately, while picker and drop only attach.
 See [attachment references](cli-message-attachments.md#attachment-references-in-the-composer)
 for identity, upload states, naming, and restoration rules.
+
+## Model mentions (OS-2739)
+
+The `@` menu also lists models, so a message can name one (for example "ask
+@Opus 5.5 to review this"). A mention is text and nothing else: it starts no
+thread and changes no selector. The agent reads the slug and can pass it to
+`convoy threads create --cli-type <runtime> --cli-model <model>`. No CLI
+command is needed; the CLI already accepts the slug.
+
+### Menu
+
+- Same trigger, same token rule, same keyboard handling as file mentions.
+  Models are listed **after** the file results; typing narrows both. A bare
+  `@` therefore shows files first and models at the bottom.
+- Models are matched by case-insensitive substring on the label and on the
+  runtime name, so `@claude` and `@opus` both find Claude Opus 5.5.
+- Sources, read with `getCliModelOptions(runtime, availableClis)` for the
+  composer's selected profile:
+  - Claude Code and Codex: their built-in catalogs, always listed. Codex on
+    AWS lists only the models its provider serves, as the model selector does.
+  - Antigravity: the profile's advertised catalog, listed only when the
+    profile has reported one.
+  - The `default` slot and legacy slots the selector no longer offers are left
+    out. OpenCode and Cursor are out of scope.
+- Models need no online agent. With the agent offline or no working directory
+  resolved, the menu shows models only.
+- Each row: runtime icon, model label, muted runtime name.
+
+### Pill and wire format
+
+- Selecting a model inserts an atomic `modelMention` pill (attrs
+  `{ runtime, model, label }`) plus a trailing space. The pill shows the
+  runtime icon and the label, with the label in the model provider's brand
+  color.
+- The message text sent to the agent is a markdown link:
+  `@[Claude Opus 5.5](model:claude-code/opus-5-5)`. The slug after `model:`
+  is `<runtime>/<cliModel>`, exactly the values `threads create` takes.
+- Brand color follows the **model provider**, not the runtime: Anthropic
+  models orange, Gemini models blue, OpenAI models in the normal text color.
+  Antigravity's Claude models are therefore orange. The provider comes from
+  the runtime (Claude Code → Anthropic, Codex → OpenAI) or, for Antigravity,
+  from the model id prefix (`claude-`, `gemini-`, `gpt-`); an unknown prefix
+  uses the normal text color.
+
+### Sent messages and restore
+
+- The sent-message view turns each `@[label](model:runtime/model)` token into
+  the same colored pill, hiding the slug. A token whose runtime is not one of
+  the three stays plain text.
+- A draft rebuilt from plain text (`plainTextToDoc`) and an edited message or
+  stored prompt rebuilt with `buildComposerJsonFromPromptContent` turn the
+  same tokens back into pills, so the slug never shows in the composer.
+- A thread title derived from the first message (`deriveTitleFromSeed`)
+  replaces each token with its label.

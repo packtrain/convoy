@@ -10,9 +10,14 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SlashCommandDisplayText, splitSlashCommandDisplayLinks } from "@/lib/slash-commands/display";
 import { splitAttachmentReferences } from "@/lib/threads/message-attachments";
+import { splitModelMentions } from "@/lib/threads/model-mentions";
+import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
 import { downloadFile, isPreviewableImageAttachment } from "@/lib/tasks/files";
 
-type DisplayPart = ReturnType<typeof splitSlashCommandDisplayLinks>[number] | ReturnType<typeof splitAttachmentReferences>[number];
+type DisplayPart =
+  | ReturnType<typeof splitSlashCommandDisplayLinks>[number]
+  | ReturnType<typeof splitAttachmentReferences>[number]
+  | ReturnType<typeof splitModelMentions>[number];
 
 interface Props {
   text: string;
@@ -41,9 +46,8 @@ export function SentMessageText({ text, messageId, attachments }: Props) {
     () =>
       splitSlashCommandDisplayLinks(text).flatMap<DisplayPart>((part) => {
         if (part.type === "slash-command") return [part];
-        return splitAttachmentReferences(
-          part.value,
-          attachments.map((file) => file.fileName)
+        return splitModelMentions(part.value).flatMap<DisplayPart>((segment) =>
+          segment.type === "model" ? [segment] : splitAttachmentReferences(segment.value, attachments.map((file) => file.fileName))
         );
       }),
     [text, attachments]
@@ -59,6 +63,7 @@ export function SentMessageText({ text, messageId, attachments }: Props) {
             return <SlashCommandDisplayText key={partIndex} text={`[${part.label}](convoy://${scheme}/${key})`} />;
           }
           if (part.type === "text") return part.value;
+          if (part.type === "model") return <ModelMentionPill key={partIndex} mention={part.mention} />;
           const file = files.find((file) => file.filename === part.filename)!;
           const className = "inline rounded bg-primary/10 px-1 py-0.5 font-medium text-primary break-all";
           if (!file.mediaType.startsWith("image/")) {

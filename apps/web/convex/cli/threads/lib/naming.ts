@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { errors } from "../../errors";
-import { THREAD_TITLE_MAX_LENGTH } from "../../../../lib/threads/constants";
+import { MODEL_MENTION_PATTERN, THREAD_TITLE_MAX_LENGTH } from "../../../../lib/threads/constants";
 import { slashCommandDisplayText } from "../../../lib/slashCommands/composer";
 import { isInsideRelativePath, type CliThreadRepoBranch } from "../../../lib/contracts/validators";
 import { MAX_PROFILE_REPOS } from "../../lib/constants";
@@ -20,6 +20,7 @@ export function normalizeChatTitle(title: string): string {
 export function deriveTitleFromSeed(seed: string): string {
   const firstLine =
     slashCommandDisplayText(seed)
+      .replace(MODEL_MENTION_PATTERN, "$1")
       .split("\n")
       .map((l) => l.trim())
       .find((l) => l.length > 0) ?? "";
