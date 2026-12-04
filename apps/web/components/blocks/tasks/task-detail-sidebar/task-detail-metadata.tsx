@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, CircleDashed } from "lucide-react";
+import { Archive, CircleDashed, Repeat } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { AuthorName } from "@/components/blocks/attribution";
 import {
@@ -368,22 +368,27 @@ export function TaskDetailMetadata({
         className="text-xs text-muted-foreground mb-2 block"
       />
 
-      {/* Title */}
-      <TaskTitleEditor
-        value={task.name}
-        onCommit={(name) => onUpdate(task._id, { name })}
-        readOnly={readOnly}
-        title={rowTitle}
-        className="text-xl font-semibold"
-        isClosed={isClosedStatus(task.status)}
-      />
+      {/* Title, then a repeat icon on a Recurring task */}
+      <div className="flex items-start gap-2">
+        <TaskTitleEditor
+          value={task.name}
+          onCommit={(name) => onUpdate(task._id, { name })}
+          readOnly={readOnly}
+          title={rowTitle}
+          className="min-w-0 flex-1 text-xl font-semibold"
+          isClosed={isClosedStatus(task.status)}
+        />
+        {task.recurrence ? (
+          <Repeat role="img" aria-label="Recurring task" className="mt-1.5 size-4 shrink-0 text-muted-foreground" />
+        ) : null}
+      </div>
 
       {/* Fields */}
       <div className="space-y-4 pt-2 pb-0.5">
         {/* Parent Task */}
         {parentTask && onOpenSubtask && (
           <div className="flex items-center gap-4">
-            <span className="w-24 text-sm text-muted-foreground">
+            <span className="w-24 shrink-0 whitespace-nowrap text-sm text-muted-foreground">
               {parentTask._id === task.occurrenceOf?.taskId ? "Recurring task" : "Parent"}
             </span>
             <button

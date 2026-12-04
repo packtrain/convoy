@@ -12,24 +12,27 @@ function RecurrenceWarning({ children, className }: { children: ReactNode; class
   );
 }
 
+/** Inside the popup the fix is a control below the warning, not the Repeat row. */
+const inEditor = (message: string, editor?: boolean) => (editor ? message.replace(/ in Repeat$/, " below") : message);
+
 /** "Alice is no longer in this project": the text Run now fails with (docs/specs/recurring-tasks.md#acting-user). */
 export function ActingUserWarning({ name, className }: { name: string; className?: string }) {
   return <RecurrenceWarning className={className}>{actingUserGoneMessage(name)}</RecurrenceWarning>;
 }
 
 /** The thread's CLI profile or path is gone: slots skip and Run now fails until someone picks one. */
-export function CliProfileWarning({ className }: { className?: string }) {
-  return <RecurrenceWarning className={className}>{CLI_PROFILE_GONE_MESSAGE}</RecurrenceWarning>;
+export function CliProfileWarning({ className, editor }: { className?: string; editor?: boolean }) {
+  return <RecurrenceWarning className={className}>{inEditor(CLI_PROFILE_GONE_MESSAGE, editor)}</RecurrenceWarning>;
 }
 
 /** The task's delegated agent was deleted: slots skip and Run now fails until someone picks another or none. */
-export function AgentWarning({ className }: { className?: string }) {
-  return <RecurrenceWarning className={className}>{AGENT_GONE_MESSAGE}</RecurrenceWarning>;
+export function AgentWarning({ className, editor }: { className?: string; editor?: boolean }) {
+  return <RecurrenceWarning className={className}>{inEditor(AGENT_GONE_MESSAGE, editor)}</RecurrenceWarning>;
 }
 
 /** The Recurrence's Workflow was deleted: slots skip and Run now fails until someone picks another or none. */
-export function WorkflowWarning({ className }: { className?: string }) {
-  return <RecurrenceWarning className={className}>{WORKFLOW_GONE_MESSAGE}</RecurrenceWarning>;
+export function WorkflowWarning({ className, editor }: { className?: string; editor?: boolean }) {
+  return <RecurrenceWarning className={className}>{inEditor(WORKFLOW_GONE_MESSAGE, editor)}</RecurrenceWarning>;
 }
 
 /** The "Create in" List is archived or deleted, so Occurrences go to the default List. */

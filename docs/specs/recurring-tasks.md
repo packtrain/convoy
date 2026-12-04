@@ -788,14 +788,25 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
   repeat, and Save or "Make recurring". Save stays disabled until the rule,
   the timezone, Create in, the switch or the composer changes, and while the
   draft cannot be stored (the reason shows in place of the preview, or below
-  the composer for a missing profile). Remove repeat asks first in the footer,
+  the composer for a missing profile; with no CLI profile at all, the
+  composer's place says how to connect one, as the task sidebar's new-thread
+  composer does). Remove repeat asks first in the footer,
   because it deletes the stored composer too; the task action menu asks in a
   dialog. Pause and Resume are disabled while the draft has
-  unsaved changes. The popup holds the draft; nothing is stored
-  client-side.
+  unsaved changes, and say "Save your changes first" on hover. The popup holds the draft; nothing is stored
+  client-side. Opening it focuses the Interval field. It stays 8 px inside the
+  viewport, at most 30rem wide, and scrolls with its footer pinned to the
+  bottom. Inside it, the gone-profile, gone-agent and gone-workflow warnings
+  sit above the composer and end "below" instead of "in Repeat", and a gone
+  profile shows only that warning. The table chip's accessible name says
+  "Repeat paused: …" or "Repeat needs attention: …" when it is.
 - The timezone defaults to the browser's and is picked from a searchable list
-  of `Intl.supportedValuesOf("timeZone")`, with `UTC` on top. Next and the preview dates show in
-  the viewer's local time.
+  of `Intl.supportedValuesOf("timeZone")`, with `UTC` on top and the viewer's
+  own zone second, then a stored zone the browser does not list. Next, Last run and the preview dates show in the viewer's
+  local time. When the rule's zone shows another wall time at that slot, the
+  viewer's zone name follows the time ("Today, 00:00 PST"; the preview reads
+  "Next (PST): …", or a zone after each date when a daylight-saving change
+  falls between them). On a paused Recurrence the preview reads "Once resumed".
 - The sidebar reads the Recurrence live (`tasks.recurrences.core.get`) while
   the task is recurring. The table chip reads it once when its popup opens; the
   chip itself shows the rule from the task's `recurrence` copy.
@@ -816,7 +827,10 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
   Occurrence, about 15 small reads, and keeps rows with source `recurrence`. The Subtasks section leaves
   out the Recurring task's own Occurrences and their subtasks.
 - Last run shows in the sidebar below Next and in the popup header below Next.
-  It reads "None" before the first slot.
+  It reads "None" before the first slot. In "Created OS-12" the ref links to
+  the Occurrence with `appRoute.task`.
+- A Recurring task's subtask progress in the table and on its board card
+  counts its own subtasks only, not its Occurrences.
 - Run now is in the popup footer and in the task action menu. It shows
   "Created OS-12", or the failure, as a toast. It is disabled in the popup
   while the draft has unsaved changes, since closing on success would drop

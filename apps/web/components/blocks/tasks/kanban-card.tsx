@@ -241,7 +241,8 @@ export const KanbanCard = memo(function KanbanCard({
         data-kanban-card-footer
         className="relative flex items-center justify-between gap-2 px-3 pb-2 pt-1"
       >
-        <div className="flex min-w-0 items-center gap-2">
+        {/* Wraps, so a full footer moves the Occurrence chip under the ref instead of cutting its ref. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <div
             className="flex shrink-0 items-center"
             onClick={(event) => event.stopPropagation()}

@@ -40,11 +40,13 @@ export function buildTaskTree(
     if (task.parentId && taskMap.has(task.parentId)) {
       const parent = taskMap.get(task.parentId)!;
       parent.children!.push(node);
+      parent.hasChildren = true;
+      // A Recurring task's progress counts its own subtasks, not its Occurrences (docs/specs/recurring-tasks.md#ui).
+      if (parent.recurrence && task.occurrenceOf?.taskId === parent._id) continue;
       parent.childCount++;
       if (isClosedStatus(task.status)) {
         parent.completedChildCount++;
       }
-      parent.hasChildren = true;
     } else {
       // No parent or parent not in list (orphan) - treat as root
       roots.push(node);

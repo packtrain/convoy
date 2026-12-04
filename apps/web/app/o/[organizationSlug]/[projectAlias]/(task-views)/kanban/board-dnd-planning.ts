@@ -284,7 +284,12 @@ export function planBoardDrop({
     return null;
   }
 
-  if (intent.type === "card-into") {
+  // A subtask Occurrence's rank orders its Recurring task's subtasks: it is never moved by rank, nor
+  // used as an anchor for a root card (docs/specs/task-kanban-status-columns.md#task-visibility).
+  const isSubtask = Boolean(sourceColumn.cards.find((card) => card.task._id === sourceTaskId)?.task.parentId);
+
+  // A subtask Occurrence dropped onto a card's center moves to that card's group instead of leaving its Recurring task.
+  if (intent.type === "card-into" && !isSubtask) {
     // Board cards are all root tasks, so the only circular-parent case a drop
     // can produce is self-parenting; deeper cycles are re-checked server-side.
     if (intent.targetTaskId === sourceTaskId) {
@@ -298,19 +303,16 @@ export function planBoardDrop({
   }
 
   const targetColumn =
-    intent.type === "card"
+    intent.type === "card" || intent.type === "card-into"
       ? columns.find((column) => getCardTaskIds(column).includes(intent.targetTaskId))
       : columns.find((column) => column.id === intent.columnId);
   if (!targetColumn) {
     return null;
   }
 
-  // A subtask Occurrence's rank orders its Recurring task's subtasks: it is never moved by rank, nor
-  // used as an anchor for a root card (docs/specs/task-kanban-status-columns.md#task-visibility).
-  const isSubtask = Boolean(sourceColumn.cards.find((card) => card.task._id === sourceTaskId)?.task.parentId);
   const targetCardTaskIds = targetColumn.cards.filter((card) => !card.task.parentId).map((card) => card.task._id);
   const rankTarget =
-    isSubtask || (intent.type === "card" && !targetCardTaskIds.includes(intent.targetTaskId))
+    isSubtask || intent.type === "card-into" || (intent.type === "card" && !targetCardTaskIds.includes(intent.targetTaskId))
       ? null
       : resolveRankTarget(intent, targetCardTaskIds);
 

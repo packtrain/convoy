@@ -19,12 +19,12 @@ export function createInKey(value: CreateIn): string {
   return value === null ? "" : (value.ref ?? "deleted");
 }
 
-/** The List's name with its icon, or "Deleted list". */
+/** The List's name with its icon, or "Deleted List". */
 export function CreateInLabel({ value }: { value: NonNullable<CreateIn> }) {
   return (
     <>
       {value.ref === BACKLOG_LIST_REF ? <CircleDashed className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
-      <span className="truncate">{value.name ?? "Deleted list"}</span>
+      <span className="truncate">{value.name ?? "Deleted List"}</span>
     </>
   );
 }
@@ -47,7 +47,7 @@ export function CreateInPicker({
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="sm" aria-label={`Create in: ${value === null ? UNDER_THIS_TASK : (value.name ?? "Deleted list")}`} className="max-w-full justify-between font-normal">
+        <Button type="button" variant="outline" size="sm" aria-label={`Create in: ${value === null ? UNDER_THIS_TASK : (value.name ?? "Deleted List")}`} className="max-w-full justify-between font-normal">
           {value === null ? <span className="truncate">{UNDER_THIS_TASK}</span> : <CreateInLabel value={value} />}
           <ChevronDown className="size-3 shrink-0 opacity-50" />
         </Button>

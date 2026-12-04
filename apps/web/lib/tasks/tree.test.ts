@@ -81,6 +81,22 @@ describe("buildTaskTree", () => {
     expect(result[0].children![0].depth).toBe(1);
   });
 
+  // Extends nothing: no test above sets up a Recurring task (OS-2635).
+  test("leaves a Recurring task's Occurrences out of its subtask progress, but keeps them as children", () => {
+    const recurrence = { rule: { unit: "week" }, timezone: "UTC", paused: false } as unknown as Task["recurrence"];
+    const tasks = [
+      createTask({ _id: "1" as Id<"tasks">, name: "Recurring", parentId: null, rank: "0|a:", recurrence }),
+      createTask({ _id: "2" as Id<"tasks">, name: "Agenda", parentId: "1", rank: "0|a:", status: "Done" }),
+      createTask({ _id: "3" as Id<"tasks">, name: "Occurrence", parentId: "1", rank: "0|b:", status: "Done", occurrenceOf: { taskId: "1" as Id<"tasks">, slotAt: 1 } }),
+    ];
+    const [root] = buildTaskTree(tasks);
+
+    expect(root.childCount).toBe(1);
+    expect(root.completedChildCount).toBe(1);
+    expect(root.children).toHaveLength(2);
+    expect(root.hasChildren).toBe(true);
+  });
+
   test("should handle deep nesting", () => {
     const tasks = [
       createTask({ _id: "1" as Id<"tasks">, name: "Level 0", parentId: null, rank: "0|a:" }),

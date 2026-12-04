@@ -146,7 +146,10 @@ the project-wide default.
   subtasks; a drop within its own group does nothing. A root card never takes
   its rank from an Occurrence card: a drop on one changes only the grouping
   field, and a group edge resolves to the first or last root card. A subtask
-  cannot have a section, so a drop into a named section does nothing.
+  cannot have a section, so a drop into a named section does nothing. A
+  dragged Occurrence card gets no center zone, and a center drop from the
+  keyboard moves it to that card's group like an edge drop, so it never
+  leaves its Recurring task.
 - V1 does not promote subtasks into Board groups, regardless of grouping.
 - Subtask visibility on Boards is deferred to a later design pass.
 - The later design pass should consider a Board configuration for whether

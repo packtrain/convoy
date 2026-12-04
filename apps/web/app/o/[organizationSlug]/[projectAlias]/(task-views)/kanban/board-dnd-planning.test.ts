@@ -201,6 +201,12 @@ describe("planBoardDrop", () => {
       fieldUpdates: { status: "Done" },
     });
     expect(planBoardDrop({ sourceTaskId: "occ", dropId: boardCardDropId("a", "before"), columns: withSubtask })).toBeNull();
+    // A center drop moves it to that card's column too, instead of reparenting it away from its Recurring task.
+    expect(planBoardDrop({ sourceTaskId: "occ", dropId: boardCardIntoDropId("f"), columns: withSubtask })).toEqual({
+      kind: "move",
+      fieldUpdates: { status: "Done" },
+    });
+    expect(planBoardDrop({ sourceTaskId: "occ", dropId: boardCardIntoDropId("a"), columns: withSubtask })).toBeNull();
   });
 
   test("never anchors a root card's rank on a subtask Occurrence card (OS-2635)", () => {

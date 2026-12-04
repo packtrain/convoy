@@ -19,8 +19,11 @@ import { useRecurrenceMutations } from "./use-recurrence-mutations";
 
 type MenuItem = ComponentType<{ onClick?: () => void; children: ReactNode }>;
 
-/** Why Remove repeat asks first: it deletes the stored composer too. */
-export const REMOVE_REPEAT_DESCRIPTION = "No more occurrences are created, and its prompt and thread settings are deleted. Existing occurrences stay.";
+/** Why Remove repeat asks first: it also deletes a stored composer, which the menu's dialog cannot see. */
+export function removeRepeatDescription(thread: "stored" | "none" | "unknown"): string {
+  const base = "No more occurrences are created. Existing occurrences stay.";
+  return thread === "none" ? base : `${base} ${thread === "stored" ? "Its" : "Any"} prompt and thread settings are deleted.`;
+}
 
 /**
  * Run now, Pause or Resume, and Remove repeat, for a Recurring task's action menu. Renders nothing for a plain task.
@@ -79,7 +82,7 @@ export function RemoveRepeatDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Remove repeat from {refId}?</AlertDialogTitle>
-          <AlertDialogDescription>{REMOVE_REPEAT_DESCRIPTION}</AlertDialogDescription>
+          <AlertDialogDescription>{removeRepeatDescription("unknown")}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

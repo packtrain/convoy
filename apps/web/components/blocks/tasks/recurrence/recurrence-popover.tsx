@@ -23,12 +23,13 @@ import {
   type RecurrenceRule,
   type RecurrenceUnit,
 } from "@/lib/tasks/recurrence/rule";
-import { LastRunValue, NextValue } from "./recurrence-next";
+import { externalRoutes } from "@/lib/navigation";
+import { LastRunValue, localZoneLabel, NextValue } from "./recurrence-next";
 import { FormRow, RecurrenceRuleForm } from "./recurrence-rule-form";
 import { createInKey, CreateInPicker, type CreateIn } from "./recurrence-create-in";
 import { ActingUserWarning, AgentWarning, CliProfileWarning, TargetListWarning, WorkflowWarning } from "./recurrence-warning";
 import type { ComposerWorkflowSelection } from "@/lib/threads/hooks/use-workflow-run-composer";
-import { REMOVE_REPEAT_DESCRIPTION } from "./recurrence-menu-items";
+import { removeRepeatDescription } from "./recurrence-menu-items";
 import {
   applyAgentSeed,
   applyWorkflowSeed,
@@ -71,9 +72,14 @@ export function RecurrencePopover({ open, onOpenChange, children, unit = "week",
       {/* Clicks bubble through the portal to the table row, so stop them here. */}
       <PopoverContent
         align="start"
-        className="max-h-(--radix-popover-content-available-height) w-[30rem] gap-3 overflow-y-auto p-3"
+        collisionPadding={8}
+        className="max-h-(--radix-popover-content-available-height) w-[min(30rem,calc(100vw-1rem))] gap-3 overflow-y-auto p-3 pb-0"
         onClick={(event) => event.stopPropagation()}
-        onOpenAutoFocus={(event) => event.preventDefault()}
+        // Focus Interval here too: inside a modal sheet, its trap bounces the field's own autoFocus back to the trigger.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[aria-label="Interval"]')?.focus();
+        }}
       >
         {props.recurrence === undefined ? (
           <RecurrenceEditorSkeleton unit={unit} withCreateIn={props.projectId !== undefined} />
@@ -90,10 +96,10 @@ function RecurrenceEditorSkeleton({ unit, withCreateIn }: { unit: RecurrenceUnit
   return (
     <div className="flex flex-col gap-3" aria-busy="true">
       <div className="-mx-3 flex flex-col gap-2 border-b border-border px-3 pb-3">
-        <FormRow label="Next">
+        <FormRow label="Next" plain>
           <Skeleton className="h-5 w-32" />
         </FormRow>
-        <FormRow label="Last run">
+        <FormRow label="Last run" plain>
           <Skeleton className="h-5 w-40" />
         </FormRow>
       </div>
@@ -125,7 +131,7 @@ function RecurrenceEditorSkeleton({ unit, withCreateIn }: { unit: RecurrenceUnit
           </div>
         </>
       ) : null}
-      <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
+      <div className={FOOTER_CLASS}>
         <Skeleton className="h-8 w-20" />
         <Skeleton className="h-8 w-16" />
         <Skeleton className="h-8 w-28" />
@@ -134,6 +140,9 @@ function RecurrenceEditorSkeleton({ unit, withCreateIn }: { unit: RecurrenceUnit
     </div>
   );
 }
+
+// Pinned to the bottom of the scrolling popup, so Save stays in view with the composer open.
+const FOOTER_CLASS = "sticky bottom-0 -mx-3 flex items-center gap-1 border-t border-border bg-popover p-3";
 
 function browserTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -246,6 +255,8 @@ function RecurrenceEditor({
   const threadChanged = threadEdited && (startThread || isOwnTarget(threadDraft, profiles));
   const threadProblem =
     needsOwnProfile && !profilesLoading && !isOwnTarget(threadDraft, profiles) ? "Pick your CLI profile and path" : null;
+  // The gone-profile warning and the connect hint already say what to pick.
+  const noProfiles = !profilesLoading && profiles.length === 0;
   const unchanged = scheduleUnchanged && !createInChanged && !threadChanged && !startThreadChanged && !agentChanged;
   // A stored rule the CLI accepted may not be valid for its new unit yet; slots would throw.
   const invalid = ruleError(rule);
@@ -253,6 +264,18 @@ function RecurrenceEditor({
   const upcoming = invalid
     ? []
     : nextSlots(rule, timezone, scheduleUnchanged ? recurrence.firstSlotAt : firstSlotAfter(rule, timezone, now), now, 3);
+
+  // Local times beside the rule's: name the viewer's zone when they differ, once if all dates share it (docs/specs/recurring-tasks.md#ui).
+  const zones = upcoming.map((slot) => localZoneLabel(slot, timezone));
+  const sharedZone = zones.every((zone) => zone === zones[0]) ? (zones[0] ?? null) : undefined;
+  const previewLabel = `${recurrence?.paused ? "Once resumed" : "Next"}${sharedZone ? ` (${sharedZone})` : ""}`;
+  const previewDates = upcoming
+    .map((slot, index) => {
+      const date = format(slot, rule.unit === "year" ? "MMM d, yyyy, HH:mm" : "EEE, MMM d, HH:mm");
+      return sharedZone === undefined && zones[index] ? `${date} ${zones[index]}` : date;
+    })
+    .join(" · ");
+  const busyReason = !unchanged ? "Save your changes first" : undefined;
 
   const act = async (write: () => Promise<boolean>) => {
     setSaving(true);
@@ -276,10 +299,10 @@ function RecurrenceEditor({
     <>
       {recurrence ? (
         <div className="-mx-3 flex flex-col gap-2 border-b border-border px-3 pb-3">
-          <FormRow label="Next">
+          <FormRow label="Next" plain>
             <NextValue recurrence={recurrence} />
           </FormRow>
-          <FormRow label="Last run">
+          <FormRow label="Last run" plain>
             <LastRunValue recurrence={recurrence} />
           </FormRow>
         </div>
@@ -287,14 +310,14 @@ function RecurrenceEditor({
         <p className="text-sm font-medium">Repeat {refId}</p>
       )}
       <div className="flex flex-col gap-3">
-        <RecurrenceRuleForm rule={rule} timezone={timezone} onRuleChange={changeRule} onTimezoneChange={setTimezone} />
+        <RecurrenceRuleForm rule={rule} timezone={timezone} onRuleChange={changeRule} onTimezoneChange={setTimezone} autoFocus />
         {invalid ? (
           <p className="text-xs text-destructive">{invalid}</p>
         ) : (
           <div className="space-y-0.5 text-xs">
             <p>{describeRule(rule)}</p>
             <p className="text-muted-foreground">
-              Next: {upcoming.map((slot) => format(slot, rule.unit === "year" ? "MMM d, yyyy" : "EEE, MMM d, HH:mm")).join(" · ")}
+              {previewLabel}: {previewDates}
             </p>
           </div>
         )}
@@ -315,6 +338,12 @@ function RecurrenceEditor({
           </label>
           {startThread ? (
             <>
+              {/* Above the composer, whose pickers fix them ("Pick one below"). */}
+              {profileGone && !actingUserGone ? <CliProfileWarning editor /> : null}
+              {recurrence?.agentGone && !agentChanged && !profileGone && !actingUserGone ? <AgentWarning editor /> : null}
+              {recurrence?.thread?.workflow?.gone && threadDraft.workflow?._id === recurrence.thread.workflowId && !profileGone && !actingUserGone ? (
+                <WorkflowWarning editor />
+              ) : null}
               <RecurrenceThreadComposer
                 key={composerKey}
                 projectId={projectId}
@@ -326,20 +355,25 @@ function RecurrenceEditor({
                 onProjectAgentChange={changeAgent}
                 onWorkflowChange={changeWorkflow}
               />
-              {threadProblem ? <p className="text-xs text-destructive">{threadProblem}</p> : null}
+              {noProfiles ? (
+                <p className="text-xs text-muted-foreground">
+                  Connect a CLI profile to start a thread.{" "}
+                  <a href={externalRoutes.docsCliSetupAndConnect} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+                    Learn how
+                  </a>
+                  .
+                </p>
+              ) : threadProblem && !profileGone ? (
+                <p className="text-xs text-destructive">{threadProblem}</p>
+              ) : null}
             </>
           ) : null}
         </div>
       ) : null}
       {actingUserGone ? <ActingUserWarning name={recurrence.actingUser.name} /> : null}
-      {profileGone && !actingUserGone ? <CliProfileWarning /> : null}
-      {startThread && recurrence?.agentGone && !agentChanged && !profileGone && !actingUserGone ? <AgentWarning /> : null}
-      {startThread && recurrence?.thread?.workflow?.gone && threadDraft.workflow?._id === recurrence.thread.workflowId && !profileGone && !actingUserGone ? (
-        <WorkflowWarning />
-      ) : null}
       {confirmingRemove ? (
-        <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
-          <p className="mr-auto text-xs text-muted-foreground">Remove repeat? {REMOVE_REPEAT_DESCRIPTION}</p>
+        <div className={FOOTER_CLASS}>
+          <p className="mr-auto text-xs text-muted-foreground">Remove repeat? {removeRepeatDescription(recurrence?.thread ? "stored" : "none")}</p>
           <Button variant="ghost" size="sm" disabled={saving} onClick={() => setConfirmingRemove(false)}>
             Cancel
           </Button>
@@ -348,17 +382,21 @@ function RecurrenceEditor({
           </Button>
         </div>
       ) : (
-        <div className="-mx-3 flex items-center gap-1 border-t border-border px-3 pt-3">
+        <div className={FOOTER_CLASS}>
           {recurrence ? (
             <>
-              {/* Closing on success would drop an unsaved draft. */}
-              <Button variant="ghost" size="sm" disabled={saving || !unchanged || !canRun} onClick={() => act(runNow)}>
-                Run now
-              </Button>
+              {/* Closing on success would drop an unsaved draft. A disabled button gets no hover, so its wrapper says why. */}
+              <span title={busyReason ?? (canRun ? undefined : "Reopen the task to run it")}>
+                <Button variant="ghost" size="sm" disabled={saving || !unchanged || !canRun} onClick={() => act(runNow)}>
+                  Run now
+                </Button>
+              </span>
               {/* Pausing sends only `paused`, so it waits until the draft is saved. */}
-              <Button variant="ghost" size="sm" disabled={saving || !unchanged} onClick={() => act(() => setPaused(!recurrence.paused))}>
-                {recurrence.paused ? "Resume" : "Pause"}
-              </Button>
+              <span title={busyReason}>
+                <Button variant="ghost" size="sm" disabled={saving || !unchanged} onClick={() => act(() => setPaused(!recurrence.paused))}>
+                  {recurrence.paused ? "Resume" : "Pause"}
+                </Button>
+              </span>
               {/* It also deletes the stored composer, so it asks first. */}
               <Button variant="ghost" size="sm" disabled={saving} onClick={() => setConfirmingRemove(true)}>
                 Remove repeat

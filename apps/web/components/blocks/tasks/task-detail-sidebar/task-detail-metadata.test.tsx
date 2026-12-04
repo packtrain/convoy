@@ -859,6 +859,13 @@ describe("TaskDetailMetadata", () => {
         isClosed: true,
       })
     );
+    expect(screen.queryByRole("img", { name: "Recurring task" })).toBeNull();
+  });
+
+  test("a Recurring task's title ends with a repeat icon (docs/specs/recurring-tasks.md#ui)", () => {
+    const recurrence = { rule: { every: 1, unit: "week", weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" }, timezone: "UTC", paused: false } as Task["recurrence"];
+    render(<TaskDetailMetadata task={createTask({ recurrence })} onUpdate={vi.fn()} />);
+    expect(screen.getByRole("img", { name: "Recurring task" })).toBeTruthy();
   });
 
   test("edits priority with the shared searchable priority picker", () => {

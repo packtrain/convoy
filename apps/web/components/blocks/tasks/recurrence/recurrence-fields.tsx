@@ -27,7 +27,8 @@ const linkRowClass =
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-4">
-      <span className="w-24 shrink-0 text-sm text-muted-foreground">{label}</span>
+      {/* "Last occurrence" runs a few px into the gap rather than wrapping. */}
+      <span className="w-24 shrink-0 whitespace-nowrap text-sm text-muted-foreground">{label}</span>
       <div className="flex min-w-0 items-center gap-2">{children}</div>
     </div>
   );
@@ -164,9 +165,10 @@ export function RecurrenceFields({
   const value = summary ? (
     <>
       <Repeat className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      {/* The timezone gives way first; the title carries both in full. */}
-      <span className="truncate">{describeRule(summary.rule)}</span>
-      <span className="shrink-[100] truncate text-muted-foreground">{summary.timezone}</span>
+      {/* Wraps instead of cutting off the timezone. */}
+      <span className="min-w-0">
+        {describeRule(summary.rule)} <span className="text-muted-foreground">{summary.timezone}</span>
+      </span>
     </>
   ) : (
     <>
@@ -231,9 +233,8 @@ export function RecurrenceFields({
       {recurrence?.startThread && recurrence.thread ? (
         <>
           <Field label="Runs on">
-            <span className="truncate text-sm" title={formatRunsOn(recurrence.thread, recurrence.actingUser)}>
-              {formatRunsOn(recurrence.thread, recurrence.actingUser)}
-            </span>
+            {/* A sentence, so it wraps: its end names the worktree, workflow and user. */}
+            <span className="text-sm break-words">{formatRunsOn(recurrence.thread, recurrence.actingUser)}</span>
           </Field>
           {/* A gone Acting user's warning below covers it. */}
           {!recurrence.thread.available && recurrence.actingUser.isMember ? <CliProfileWarning className="pl-28" /> : null}

@@ -15,6 +15,8 @@ import { isRunnable } from "./recurrence-next";
 import { RecurrencePopover } from "./recurrence-popover";
 
 const chipClass = "flex min-w-0 shrink items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground";
+// The ref is the link label, so the card's other footer items give way first.
+const occurrenceChipClass = cn(chipClass, "shrink-0");
 
 type OccurrenceTask = Pick<Task, "refId" | "occurrenceOf">;
 
@@ -30,7 +32,7 @@ function OccurrenceChip({ refId, onOpen }: { refId: string; onOpen?: () => void 
   const content = (
     <>
       <Repeat className="size-3 shrink-0" aria-hidden="true" />
-      <span className="truncate">{refId}</span>
+      <span>{refId}</span>
     </>
   );
   if (!onOpen && organizationSlug) {
@@ -39,7 +41,7 @@ function OccurrenceChip({ refId, onOpen }: { refId: string; onOpen?: () => void 
         href={appRoute.task(organizationSlug, refId)}
         aria-label={`Open recurring task ${refId}`}
         title={`Occurrence of ${refId}`}
-        className={cn(chipClass, "transition-colors hover:text-foreground")}
+        className={cn(occurrenceChipClass, "transition-colors hover:text-foreground")}
         // The row or card around it opens the Occurrence; a native link drag would cancel a card drag.
         onClick={(event) => event.stopPropagation()}
         draggable={false}
@@ -50,7 +52,7 @@ function OccurrenceChip({ refId, onOpen }: { refId: string; onOpen?: () => void 
   }
   if (!onOpen) {
     return (
-      <span className={chipClass} title={`Occurrence of ${refId}`}>
+      <span className={occurrenceChipClass} title={`Occurrence of ${refId}`}>
         {content}
       </span>
     );
@@ -60,7 +62,7 @@ function OccurrenceChip({ refId, onOpen }: { refId: string; onOpen?: () => void 
       type="button"
       aria-label={`Open recurring task ${refId}`}
       title={`Occurrence of ${refId}`}
-      className={cn(chipClass, "cursor-pointer transition-colors hover:text-foreground")}
+      className={cn(occurrenceChipClass, "cursor-pointer transition-colors hover:text-foreground")}
       onClick={(event) => {
         // The row or card around it opens the Occurrence.
         event.stopPropagation();
@@ -103,7 +105,7 @@ export function RecurrenceChip({
   const label = describeRule(summary.rule);
   // Written by a failed Run now; the popup names the cause (docs/specs/recurring-tasks.md#acting-user).
   const Icon = summary.needsAttention ? AlertTriangle : summary.paused ? Pause : Repeat;
-  const name = summary.needsAttention ? `Repeat needs attention: ${label}` : `Repeat: ${label}`;
+  const name = summary.needsAttention ? `Repeat needs attention: ${label}` : summary.paused ? `Repeat paused: ${label}` : `Repeat: ${label}`;
   const content = (
     <>
       <Icon className={cn("size-3 shrink-0", summary.needsAttention && "text-warning")} aria-hidden="true" />
@@ -143,6 +145,8 @@ export function RecurrenceChip({
       <button
         type="button"
         aria-label={name}
+        // The cause is in the popup; the hover says so.
+        title={summary.needsAttention ? `${name}. Open it to see why` : name}
         className={cn(
           chipClass,
           "cursor-pointer transition-colors hover:text-foreground data-[state=open]:text-foreground",

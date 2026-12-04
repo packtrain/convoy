@@ -1,5 +1,6 @@
 import { format, isThisYear, isToday, isTomorrow } from "date-fns";
 import { Pause } from "lucide-react";
+import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
 import type { LastRunReturn, RecurrenceMissing, RecurrenceSkipReason } from "@/convex/lib/contracts/recurrences";
 import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
 import { actingUserGoneMessage } from "@/lib/tasks/recurrence/errors";
@@ -11,14 +12,27 @@ export function isRunnable(task: Pick<Task, "status" | "isArchived">): boolean {
   return !task.isArchived && !isClosedStatus(task.status);
 }
 
-/** "Today, 09:00", "Tomorrow, 09:00", else "Mon, Dec 7, 09:00" with the year when it is not this one, in local time. */
-export function formatSlot(slot: number): string {
+const wallClock = (slot: number, timeZone?: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone, dateStyle: "short", timeStyle: "short" }).format(slot);
+
+/** The viewer's zone, "PST", when the rule's zone shows another wall time at this slot; else null. */
+export function localZoneLabel(slot: number, ruleTimezone: string): string | null {
+  if (wallClock(slot) === wallClock(slot, ruleTimezone)) return null;
+  return new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(slot).find((part) => part.type === "timeZoneName")?.value ?? null;
+}
+
+/**
+ * "Today, 09:00", "Tomorrow, 09:00", else "Mon, Dec 7, 09:00" with the year when it is not this one, in local time.
+ * With the rule's zone, the viewer's zone follows when the two differ: "Today, 00:00 PST".
+ */
+export function formatSlot(slot: number, ruleTimezone?: string): string {
   const day = isToday(slot) ? "Today" : isTomorrow(slot) ? "Tomorrow" : format(slot, isThisYear(slot) ? "EEE, MMM d" : "EEE, MMM d, yyyy");
-  return `${day}, ${format(slot, "HH:mm")}`;
+  const zone = ruleTimezone ? localZoneLabel(slot, ruleTimezone) : null;
+  return `${day}, ${format(slot, "HH:mm")}${zone ? ` ${zone}` : ""}`;
 }
 
 /** The Next value: the next slot, Paused, or Stopped while the task is closed or archived. */
-export function NextValue({ recurrence }: { recurrence: Pick<RecurrenceReturn, "paused" | "nextFireAt"> }) {
+export function NextValue({ recurrence }: { recurrence: Pick<RecurrenceReturn, "paused" | "nextFireAt" | "timezone"> }) {
   if (recurrence.paused) {
     return (
       <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -27,7 +41,7 @@ export function NextValue({ recurrence }: { recurrence: Pick<RecurrenceReturn, "
     );
   }
   if (recurrence.nextFireAt === null) return <span className="text-sm text-muted-foreground">Stopped</span>;
-  return <span className="truncate text-sm">{formatSlot(recurrence.nextFireAt)}</span>;
+  return <span className="truncate text-sm">{formatSlot(recurrence.nextFireAt, recurrence.timezone)}</span>;
 }
 
 type SkippedRun = Extract<LastRunReturn, { outcome: "skipped" }>;
@@ -60,18 +74,37 @@ export function formatRunsOn(thread: NonNullable<RecurrenceReturn["thread"]>, ac
 }
 
 /** "Created OS-12" or "Skipped, OS-12 is still open", then the slot (docs/specs/recurring-tasks.md#skipped-slots). */
-export function LastRunValue({ recurrence }: { recurrence: Pick<RecurrenceReturn, "lastRun" | "actingUser" | "skippedSinceSpawn"> }) {
+export function LastRunValue({
+  recurrence,
+}: {
+  recurrence: Pick<RecurrenceReturn, "lastRun" | "actingUser" | "skippedSinceSpawn" | "timezone">;
+}) {
+  const { organizationSlug } = useRouteParams<{ organizationSlug?: string }>() ?? {};
   const { lastRun, skippedSinceSpawn } = recurrence;
   if (!lastRun) return <span className="text-sm text-muted-foreground">None</span>;
-  const text =
-    lastRun.outcome === "created"
-      ? `Created ${lastRun.occurrenceRefId ?? "an occurrence"}`
-      : SKIP_TEXT[lastRun.reason](lastRun, recurrence.actingUser);
+  const refId = lastRun.outcome === "created" ? lastRun.occurrenceRefId : undefined;
+  // A created Occurrence opens like the Occurrences rows do.
+  const text = refId ? (
+    <>
+      Created{" "}
+      {organizationSlug ? (
+        <AppLink href={appRoute.task(organizationSlug, refId)} className="hover:underline">
+          {refId}
+        </AppLink>
+      ) : (
+        refId
+      )}
+    </>
+  ) : lastRun.outcome === "created" ? (
+    "Created an occurrence"
+  ) : (
+    SKIP_TEXT[lastRun.reason](lastRun, recurrence.actingUser)
+  );
   const skipped = skippedSinceSpawn > 0 ? `${skippedSinceSpawn} ${skippedSinceSpawn === 1 ? "slot" : "slots"} skipped since the last occurrence` : undefined;
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-sm" title={skipped}>
       <span className="truncate">{text}</span>
-      <span className="shrink-0 text-muted-foreground">{formatSlot(lastRun.slotAt)}</span>
+      <span className="shrink-0 text-muted-foreground">{formatSlot(lastRun.slotAt, recurrence.timezone)}</span>
     </span>
   );
 }
