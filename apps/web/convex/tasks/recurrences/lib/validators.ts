@@ -1,7 +1,10 @@
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../../../_generated/dataModel";
 import { lastRunReturnValidator, recurrenceRuleValidator } from "../../../lib/contracts/recurrences";
-import { statusValidator } from "../../../lib/contracts/validators";
+import { cliThreadStatusValidator, statusValidator } from "../../../lib/contracts/validators";
+import { storedComposerValidator } from "../../../lib/contracts/storedComposer";
+
+type ThreadStatus = Infer<typeof cliThreadStatusValidator>;
 
 /** One kept Occurrence, for the sidebar's Occurrences section and `convoy tasks occurrences`. */
 export const occurrenceSummaryValidator = v.object({
@@ -11,11 +14,13 @@ export const occurrenceSummaryValidator = v.object({
   name: v.string(),
   status: statusValidator,
   slotAt: v.number(),
+  // The newest thread the Recurrence started on it.
+  threadStatus: v.optional(cliThreadStatusValidator),
 });
 
 export type OccurrenceSummary = Infer<typeof occurrenceSummaryValidator>;
 
-export function toOccurrenceSummary(task: Doc<"tasks">, projectAlias: string): OccurrenceSummary {
+export function toOccurrenceSummary(task: Doc<"tasks">, projectAlias: string, threadStatus?: ThreadStatus): OccurrenceSummary {
   return {
     _id: task._id,
     clientId: task.clientId,
@@ -23,7 +28,13 @@ export function toOccurrenceSummary(task: Doc<"tasks">, projectAlias: string): O
     name: task.name,
     status: task.status,
     slotAt: task.occurrenceOf?.slotAt ?? task.createdAt,
+    ...(threadStatus ? { threadStatus } : {}),
   };
+}
+
+/** The status of the one thread a Recurrence started on an Occurrence. */
+export function recurrenceThreadStatus(rows: Pick<Doc<"agentThreadWork">, "source" | "status">[]): ThreadStatus | undefined {
+  return rows.find((row) => row.source === "recurrence")?.status;
 }
 
 /** A task's Recurrence as the sidebar, the popup and `convoy tasks get` read it. */
@@ -45,13 +56,24 @@ export const recurrenceReturnValidator = v.object({
   skippedSinceSpawn: v.number(),
   // "Create in"; null is under the task. Ref and name are null once the List is deleted.
   targetList: v.union(v.object({ ref: v.union(v.string(), v.null()), name: v.union(v.string(), v.null()), gone: v.boolean() }), v.null()),
+  startThread: v.boolean(),
+  // The stored composer, kept while the switch is off. `available` is false once its CLI profile or path is gone.
+  thread: v.union(
+    v.object({
+      ...storedComposerValidator.fields,
+      profileName: v.union(v.string(), v.null()),
+      path: v.union(v.string(), v.null()),
+      available: v.boolean(),
+    }),
+    v.null()
+  ),
 });
 
 export type RecurrenceReturn = Infer<typeof recurrenceReturnValidator>;
 
 export function toRecurrence(
   row: Doc<"taskRecurrences">,
-  extra: Pick<RecurrenceReturn, "actingUser" | "occurrences" | "lastRun" | "targetList">
+  extra: Pick<RecurrenceReturn, "actingUser" | "occurrences" | "lastRun" | "targetList" | "thread">
 ): RecurrenceReturn {
   return {
     ...extra,
@@ -64,5 +86,6 @@ export function toRecurrence(
     nextFireAt: row.nextFireAt ?? null,
     updatedAt: row.updatedAt,
     skippedSinceSpawn: row.skippedSinceSpawn,
+    startThread: row.startThread ?? false,
   };
 }

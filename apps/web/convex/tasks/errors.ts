@@ -1,4 +1,4 @@
-import { actingUserGoneMessage } from "@/lib/tasks/recurrence/errors";
+import { actingUserGoneMessage, CLI_PROFILE_GONE_MESSAGE } from "@/lib/tasks/recurrence/errors";
 
 /**
  * User-facing error messages thrown by the tasks domain. Specs and tests
@@ -13,6 +13,10 @@ export const errors = {
   RECURRENCE_RUN_CLOSED: "Reopen the task to run it",
   RECURRENCE_OCCURRENCE: "An Occurrence cannot repeat",
   recurrenceActingUserGone: actingUserGoneMessage,
+  RECURRENCE_PROFILE_GONE: CLI_PROFILE_GONE_MESSAGE,
+  RECURRENCE_PROFILE_NOT_OWNED: "Pick one of your own CLI profiles in this project",
+  RECURRENCE_PATH_NOT_FOUND: "That path is not on the CLI profile",
+  RECURRENCE_PROFILE_REQUIRED: "Pick your CLI profile and path to start a thread for every occurrence",
   recurrenceTimezoneInvalid: (timezone: string) => `Unknown timezone "${timezone}"`,
   PARENT_TASK_NOT_FOUND: "Parent task not found",
   PARENT_TASK_DIFFERENT_PROJECT: "Parent task must be in the same project",

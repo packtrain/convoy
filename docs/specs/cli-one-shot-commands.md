@@ -417,7 +417,10 @@ On a Recurring task, `tasks get` also calls `tasks.recurrences.core.get`. Text
 output adds `Repeat: <rule>` in `recurrence set` flag terms,
 `Create in: <name> (<ref>)` when a List is chosen (with ", archived: occurrences
 go to the default List" once it is archived, or `a deleted List: occurrences go
-to the default List`), and `Next: <ISO time>|paused|stopped`; JSON output replaces the task's `recurrence`
+to the default List`), `Next: <ISO time>|paused|stopped`, `Last run:`, and
+`Runs on: <profile> · <path>, as <name>` while it starts a thread (with ": the
+CLI profile is gone, pass --profile-id and --path-id" once that profile or path
+is gone); JSON output replaces the task's `recurrence`
 summary with the full Recurrence, including `nextFireAt`, `actingUser` and the
 kept `occurrences`. Plain tasks make no extra query.
 
@@ -434,19 +437,31 @@ kept `occurrences`. Plain tasks make no extra query.
   by the server) and `--under-task` sends `targetList: null`. Both at once fail
   with "Use --list or --under-task, not both." Without either, the stored choice
   stays.
+- `--start-thread` and `--no-start-thread` send `startThread`. `--prompt
+  <text>`, `--profile-id`, `--path-id`, `--cli-type`, `--cli-model`,
+  `--cli-effort` and `--cli-mode` send `thread`: the given flags over the
+  stored composer, with the prompt wrapped as `{ displayContent }`. A new
+  `--cli-type` drops the stored model, effort and mode. Without a stored
+  profile, any of these flags needs `--profile-id` and `--path-id` ("--profile-id
+  and --path-id are required when no CLI profile is stored."). The flags are
+  named as in `threads create`; `--profile` is the global profile-key option.
+  The server takes only the caller's own profile, so passing `thread` makes the
+  caller the Acting user.
 - Flags are parsed locally (`--every` format, `HH:mm`, weekday names, ranges);
   the server validates the rule and the timezone.
 - `pause` and `resume` call `set` with only `paused`; on a plain task they fail
   with "This task does not repeat".
 - `remove` calls `tasks.recurrences.core.remove`; it succeeds on a plain task.
 - `set`, `pause` and `resume` re-read the Recurrence and print `Repeat:`,
-  `Create in:` (only when a List is chosen) and `Next:` lines. JSON output is `{ taskId, recurrence }`; `remove` prints
+  `Create in:` (only when a List is chosen), `Next:` and `Runs on:` (only
+  while it starts a thread) lines. JSON output is `{ taskId, recurrence }`; `remove` prints
   `recurrence: null`.
 - `run` is Run now: it calls `tasks.recurrences.core.runNow` with the
   attribution token and prints `✓ Created <ref> (<id>)`. JSON output is
   `{ taskId, occurrenceId, refId }`. When the Acting user is gone the mutation
   returns `{ ok: false, message }` and the command fails with that message,
-  "Alice is no longer in this project".
+  "Alice is no longer in this project", or "The CLI profile is gone. Pick one
+  in Repeat" when the switch is on and its CLI profile or path is gone.
 - The others send no attribution token: they create no task and write no
   activity entry.
 
@@ -454,8 +469,9 @@ kept `occurrences`. Plain tasks make no extra query.
 
 `occurrences <task> [--limit <n>]` reads `tasks.recurrences.core.get` once and
 prints the kept Occurrences, newest first: ref, status, slot time in ISO, name
-and id. JSON output is `{ taskId, occurrences }`, each with `_id`, `clientId`,
-`refId`, `name`, `status` and `slotAt`. Archived Occurrences are not listed. On a plain task it fails with "This task
+and id, then `thread: <status>` for one the Recurrence started a thread on.
+JSON output is `{ taskId, occurrences }`, each with `_id`, `clientId`,
+`refId`, `name`, `status`, `slotAt` and, with a thread, `threadStatus`. Archived Occurrences are not listed. On a plain task it fails with "This task
 does not repeat". `--limit` takes a whole number from 1.
 
 ### `tasks links upsert`

@@ -55,6 +55,8 @@ export interface TaskActionCallbacks {
   onArchive?: () => void;
   onUnarchive?: () => void;
   onDelete?: () => void;
+  /** Opens the host's Remove repeat confirmation; without it that item is left out. */
+  onRemoveRepeat?: () => void;
 }
 
 interface TaskActionMenuItemsProps {
@@ -176,7 +178,7 @@ export function TaskActionMenuItems({
       <Separator />
 
       {!isSelectionScope && readOnlyReason === null && task.recurrence ? (
-        <RecurrenceMenuItems task={task} Item={Item} />
+        <RecurrenceMenuItems task={task} Item={Item} onRemove={callbacks.onRemoveRepeat} />
       ) : null}
       {isArchived ? (
         callbacks.onUnarchive && (

@@ -1151,7 +1151,9 @@ export const duplicate = mutation({
     // The copy's Recurrence starts paused (docs/specs/recurring-tasks.md#duplicating).
     const recurrence = sourceTask.recurrence ? await getRecurrenceByTaskId(ctx, sourceTask._id) : null;
     if (recurrence) {
-      const { rule, timezone, firstSlotAt, targetListKey } = recurrence;
+      // The composer comes along, but its profile is the source's Acting user's, so another duplicator's copy starts no thread.
+      const { rule, timezone, firstSlotAt, targetListKey, thread } = recurrence;
+      const startThread = recurrence.startThread && recurrence.actingUserId === user._id;
       await insertRecurrence(ctx, {
         projectId: project._id,
         taskId: newTaskId,
@@ -1161,6 +1163,8 @@ export const duplicate = mutation({
         actingUserId: user._id,
         firstSlotAt,
         targetListKey,
+        startThread,
+        thread,
         skippedSinceSpawn: 0,
         occurrenceIds: [],
       });

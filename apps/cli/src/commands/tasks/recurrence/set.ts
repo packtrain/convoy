@@ -5,14 +5,16 @@ import { api } from "../../../convex/_generated/api.js";
 import { runOneShotCommand } from "../../../lib/one-shot-command.js";
 import { addOutputOptions, type OutputOptions } from "../../../lib/output.js";
 import { resolveTaskIdForCommand } from "../resolve.js";
-import { parseRecurrenceRule, type RecurrenceRuleFlags } from "../parsers.js";
+import { buildThreadComposer, parseRecurrenceRule, type RecurrenceRuleFlags, type ThreadComposerFlags } from "../parsers.js";
+import { CLI_TYPES } from "../../threads/parsers.js";
 import { printRecurrence } from "./formatters.js";
 
-interface SetRecurrenceOptions extends OutputOptions, RecurrenceRuleFlags {
+interface SetRecurrenceOptions extends OutputOptions, RecurrenceRuleFlags, ThreadComposerFlags {
   org?: string;
   tz?: string;
   list?: string;
   underTask?: boolean;
+  startThread?: boolean;
 }
 
 export const setRecurrenceCommand = addGlobalOptions(
@@ -29,6 +31,15 @@ export const setRecurrenceCommand = addGlobalOptions(
       .option("--tz <iana>", "IANA timezone; defaults to this machine's for a new Recurrence")
       .option("--list <list>", "Create Occurrences at the top of this List (ID, ref, or backlog)")
       .option("--under-task", "Create Occurrences as subtasks of the task, the default")
+      .option("--start-thread", "Start a thread on every Occurrence; needs a stored or given --profile-id and --path-id")
+      .option("--no-start-thread", "Stop starting threads; the stored composer is kept")
+      .option("--prompt <text>", "The thread's first message; may be empty")
+      .option("--profile-id <profileId>", "Your CLI profile to start threads on (see `profiles list`); makes you the Acting user")
+      .option("--path-id <pathId>", "Working path on that profile")
+      .option("--cli-type <type>", `Runtime: ${CLI_TYPES.join(", ")}`)
+      .option("--cli-model <model>", "Model for the runtime")
+      .option("--cli-effort <effort>", "Reasoning effort")
+      .option("--cli-mode <mode>", "Mode, e.g. plan")
   )
 ).action(async (taskId: string, options: SetRecurrenceOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
@@ -44,6 +55,8 @@ export const setRecurrenceCommand = addGlobalOptions(
       rule: parseRecurrenceRule(options, existing?.rule ?? null),
       timezone: options.tz ?? existing?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(targetList !== undefined ? { targetList } : {}),
+      ...(options.startThread !== undefined ? { startThread: options.startThread } : {}),
+      ...buildThreadComposer(options, existing?.thread ?? null),
     });
     await printRecurrence(client, id, options, chalk.green("✓") + (existing ? " Recurrence updated" : " Task is now recurring"));
   });

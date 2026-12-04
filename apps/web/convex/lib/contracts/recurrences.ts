@@ -53,6 +53,8 @@ const skippedRunValidator = v.object({
   reason: v.union(...RECURRENCE_SKIP_REASONS.map((reason) => v.literal(reason))),
   // The open Occurrence, for `previous_open`.
   occurrenceId: v.optional(v.id("tasks")),
+  // What was gone, for `unavailable`; unset on skips stored before slice 7, which mean the Acting user.
+  missing: v.optional(v.union(v.literal("acting_user"), v.literal("cli_profile"))),
 });
 
 /** `taskRecurrences.lastRun`: the last slot or Run now. */

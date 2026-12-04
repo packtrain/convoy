@@ -339,6 +339,14 @@ pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WE
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --under-task   # no Create in line
 # Remove the Acting user from the project, then as another member:
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # fails: <name> is no longer in this project
+pnpm --filter @useconvoy/cli run dev -- profiles list   # note your profile and path ids
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --start-thread   # fails: Pick your CLI profile and path
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --start-thread --profile-id <id> --path-id <id> --prompt "Triage" --cli-type codex   # Runs on: <profile> · <path>, as <you>
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # a thread starts on the new Occurrence
+pnpm --filter @useconvoy/cli run dev -- tasks occurrences WEB-12 --project WEB   # newest row ends with thread: pending
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --no-start-thread   # no Runs on line; the composer is kept
+# Delete that CLI profile, then:
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --start-thread   # fails: Pick your CLI profile and path
 ```
 
 ---

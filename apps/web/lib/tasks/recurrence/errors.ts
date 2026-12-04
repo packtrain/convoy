@@ -2,3 +2,6 @@
 export function actingUserGoneMessage(name: string): string {
   return `${name} is no longer in this project`;
 }
+
+/** The Recurrence's CLI profile or path is gone, or belongs to someone other than the Acting user. */
+export const CLI_PROFILE_GONE_MESSAGE = "The CLI profile is gone. Pick one in Repeat";

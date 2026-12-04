@@ -470,6 +470,7 @@ AgentThreadWorkSource
     "assignment_automation"
     | "manual_attachment"
     | "workflow_run"
+    | "recurrence"
 ```
 
 All run-created threads use the run's optional `attachedTaskId` as their

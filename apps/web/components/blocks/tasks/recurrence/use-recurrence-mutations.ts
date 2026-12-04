@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { showConvexErrorToast } from "@/lib/errors";
+import type { StoredComposer } from "@/convex/lib/contracts/storedComposer";
 import type { RecurrenceRule } from "@/lib/tasks/recurrence/rule";
 
 /** Save, Pause or Resume, Run now and Remove repeat for one task. Each resolves to whether it worked; a failure shows a toast. */
@@ -22,7 +23,7 @@ export function useRecurrenceMutations(taskId: Id<"tasks">) {
     }
   };
   return {
-    save: (fields: { rule: RecurrenceRule; timezone: string; targetList?: string | null }) =>
+    save: (fields: { rule: RecurrenceRule; timezone: string; targetList?: string | null; startThread?: boolean; thread?: StoredComposer }) =>
       run(() => setRecurrence({ taskId, ...fields }), "Could not save the repeat"),
     setPaused: (paused: boolean) => run(() => setRecurrence({ taskId, paused }), paused ? "Could not pause" : "Could not resume"),
     remove: () => run(() => removeRecurrence({ taskId }), "Could not remove the repeat"),

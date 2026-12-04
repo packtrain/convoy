@@ -30,7 +30,8 @@ export const occurrencesCommand = addGlobalOptions(
       if (value.occurrences.length === 0) console.log("No occurrences yet");
       for (const occurrence of value.occurrences) {
         const slot = new Date(occurrence.slotAt).toISOString();
-        console.log(`${occurrence.refId.padEnd(10)} ${occurrence.status.padEnd(12)} ${slot}  ${occurrence.name} (${occurrence._id})`);
+        const thread = occurrence.threadStatus ? `  thread: ${occurrence.threadStatus}` : "";
+        console.log(`${occurrence.refId.padEnd(10)} ${occurrence.status.padEnd(12)} ${slot}  ${occurrence.name} (${occurrence._id})${thread}`);
       }
     });
   });

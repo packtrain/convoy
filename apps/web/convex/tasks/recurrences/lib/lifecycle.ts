@@ -1,4 +1,5 @@
 import { LexoRank } from "lexorank";
+import { internal } from "../../../_generated/api";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import { ProjectPermission } from "@/lib/authz/permissions";
@@ -6,6 +7,10 @@ import { Status } from "@/lib/tasks/status";
 import { isClosedStatus } from "@/lib/tasks/status-policy";
 import { hasProjectAccess } from "../../../lib/access/permissions";
 import type { Attribution } from "../../../lib/contracts/attribution";
+import type { StoredComposer } from "../../../lib/contracts/storedComposer";
+import { DEFAULT_FALLBACK_CLI_TYPE } from "../../../lib/contracts/validators";
+import { getCliProfileById } from "../../../cli/lib/cliProfilesRepo";
+import { errors } from "../../errors";
 import { getUserById } from "../../../users/lib/usersRepo";
 import { emitEvent } from "../../../lib/events";
 import { logTaskActivity } from "../../lib/activity/logger";
@@ -23,7 +28,10 @@ import { toTaskRecurrenceSummary } from "../../../lib/contracts/recurrences";
 import { KEEP_CLOSED_OCCURRENCES, LATE_AFTER_MS } from "./constants";
 import { isTaskOpenForSlots, patchRecurrence } from "./recurrencesRepo";
 
-type Recurrence = Pick<Doc<"taskRecurrences">, "_id" | "projectId" | "actingUserId" | "occurrenceIds" | "targetListKey">;
+type Recurrence = Pick<
+  Doc<"taskRecurrences">,
+  "_id" | "projectId" | "actingUserId" | "occurrenceIds" | "targetListKey" | "startThread" | "thread"
+>;
 
 /** The "Create in" List, null for under the task. `gone` (archived or deleted) sends Occurrences to the default List. */
 export async function getTargetList(
@@ -41,6 +49,33 @@ export async function getTargetList(
 /** Rule 4's member check: the Acting user can still create tasks in the project. */
 export async function isActingUserMember(ctx: QueryCtx | MutationCtx, recurrence: Recurrence): Promise<boolean> {
   return hasProjectAccess(ctx, recurrence.actingUserId, recurrence.projectId, ProjectPermission.TASK_CREATE);
+}
+
+/** The stored composer's CLI profile and path; `available` is false once the Acting user can no longer start a thread there. */
+export async function getThreadTarget(
+  ctx: QueryCtx | MutationCtx,
+  recurrence: Pick<Recurrence, "actingUserId" | "projectId"> & { thread: StoredComposer }
+): Promise<{ profileName: string | null; path: string | null; available: boolean; problem: "profile" | "path" | null }> {
+  const { thread } = recurrence;
+  const profile = await getCliProfileById(ctx, thread.profileId);
+  const path = profile?.paths.find((entry) => entry.id === thread.pathId)?.path ?? null;
+  const ownProfile = profile !== null && !profile.isDeleted && profile.userId === recurrence.actingUserId && profile.projectId === recurrence.projectId;
+  const problem = !ownProfile ? "profile" : path === null ? "path" : null;
+  return { profileName: profile?.name ?? null, path, available: problem === null, problem };
+}
+
+/** Rule 4: what keeps the Recurrence from running, null when nothing does (docs/specs/recurring-tasks.md#skipped-slots). */
+export async function findUnavailable(
+  ctx: MutationCtx,
+  recurrence: Recurrence
+): Promise<{ missing: "acting_user" | "cli_profile"; message: string } | null> {
+  if (!(await isActingUserMember(ctx, recurrence))) {
+    return { missing: "acting_user", message: errors.recurrenceActingUserGone(await getActingUserName(ctx, recurrence)) };
+  }
+  if (recurrence.startThread && !(recurrence.thread && (await getThreadTarget(ctx, { ...recurrence, thread: recurrence.thread })).available)) {
+    return { missing: "cli_profile", message: errors.RECURRENCE_PROFILE_GONE };
+  }
+  return null;
 }
 
 export async function getActingUserName(ctx: QueryCtx | MutationCtx, recurrence: Recurrence): Promise<string> {
@@ -68,9 +103,9 @@ export async function runDueSlot(ctx: MutationCtx, recurrence: Doc<"taskRecurren
     return;
   }
   const nextFireAt = nextSlotAfter(recurrence.rule, recurrence.timezone, recurrence.firstSlotAt, now);
-  const available = await isActingUserMember(ctx, recurrence);
-  await syncNeedsAttention(ctx, task, available);
-  const skip = await findSkip(ctx, recurrence, { slotAt, now, available });
+  const unavailable = await findUnavailable(ctx, recurrence);
+  await syncNeedsAttention(ctx, task, unavailable === null);
+  const skip = await findSkip(ctx, recurrence, { slotAt, now, unavailable });
 
   if (skip === null) {
     await spawnOccurrence(ctx, { project, task, recurrence, slotAt, dueDate: slotAt });
@@ -86,23 +121,26 @@ export async function runDueSlot(ctx: MutationCtx, recurrence: Doc<"taskRecurren
   await patchRecurrence(ctx, recurrence._id, {
     nextFireAt,
     skippedSinceSpawn: recurrence.skippedSinceSpawn + 1,
-    lastRun: { slotAt, outcome: "skipped", reason: skip.reason, occurrenceId },
+    lastRun: { slotAt, outcome: "skipped", reason: skip.reason, occurrenceId, missing: skip.reason === "unavailable" ? skip.missing : undefined },
   });
 }
 
-type Skip = { reason: "late" | "unavailable" } | { reason: "previous_open"; occurrenceId: Id<"tasks"> };
+type Skip =
+  | { reason: "late" }
+  | { reason: "unavailable"; missing: "acting_user" | "cli_profile" }
+  | { reason: "previous_open"; occurrenceId: Id<"tasks"> };
 
 /** Rules 2 to 4, in that order; null means the slot spawns. */
 async function findSkip(
   ctx: MutationCtx,
   recurrence: Doc<"taskRecurrences">,
-  { slotAt, now, available }: { slotAt: number; now: number; available: boolean }
+  { slotAt, now, unavailable }: { slotAt: number; now: number; unavailable: { missing: "acting_user" | "cli_profile" } | null }
 ): Promise<Skip | null> {
   if (now - slotAt > LATE_AFTER_MS) return { reason: "late" };
   const latestId = recurrence.occurrenceIds.at(-1);
   const latest = latestId ? await getTaskById(ctx, latestId) : null;
   if (latest && isTaskOpenForSlots(latest)) return { reason: "previous_open", occurrenceId: latest._id };
-  return available ? null : { reason: "unavailable" };
+  return unavailable && { reason: "unavailable", missing: unavailable.missing };
 }
 
 /**
@@ -140,6 +178,7 @@ export async function spawnOccurrence(
     },
   });
   await logTaskActivity.created(ctx, { taskId: occurrenceId, userId: recurrence.actingUserId, attribution });
+  if (recurrence.startThread && recurrence.thread) await startThread(ctx, recurrence.actingUserId, recurrence.thread, occurrenceId);
   // Notifies the assignee, as a created task does; nobody may be watching a scheduled spawn.
   await emitEvent(ctx, {
     type: "task.created",
@@ -156,6 +195,23 @@ export async function spawnOccurrence(
     lastRun: { slotAt: args.slotAt, outcome: "created", occurrenceId },
   });
   return { occurrenceId, refNumber, ...(target?.gone ? { fallback: { name: target.name } } : {}) };
+}
+
+/** The Occurrence's thread, as the Acting user; a throw rolls back the whole spawn (docs/specs/recurring-tasks.md#starting-the-thread). */
+async function startThread(ctx: MutationCtx, userId: Id<"users">, thread: StoredComposer, taskId: Id<"tasks">): Promise<void> {
+  await ctx.runMutation(internal.cli.threads.core.createForRecurrence, {
+    userId,
+    profileId: thread.profileId,
+    pathId: thread.pathId,
+    cliType: thread.cliType ?? DEFAULT_FALLBACK_CLI_TYPE,
+    cliMode: thread.mode,
+    cliModel: thread.cliModel,
+    cliEffort: thread.cliEffort,
+    taskId,
+    agentWorkSource: "recurrence",
+    content: thread.prompt.displayContent,
+    composerDocument: thread.prompt.composerDocument,
+  });
 }
 
 /**

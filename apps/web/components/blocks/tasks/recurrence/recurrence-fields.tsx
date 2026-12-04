@@ -13,9 +13,9 @@ import { cn } from "@/lib/utils";
 import { StatusIcon } from "@/components/blocks/tasks/task-table/badges";
 import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { AppLink, appRoute } from "@/lib/navigation";
-import { formatSlot, isRunnable, LastRunValue, NextValue } from "./recurrence-next";
+import { formatRunsOn, formatSlot, isRunnable, LastRunValue, NextValue } from "./recurrence-next";
 import { RecurrencePopover } from "./recurrence-popover";
-import { ActingUserWarning, TargetListWarning } from "./recurrence-warning";
+import { ActingUserWarning, CliProfileWarning, TargetListWarning } from "./recurrence-warning";
 import { CreateInLabel } from "./recurrence-create-in";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
 
@@ -225,6 +225,17 @@ export function RecurrenceFields({
             ) : null}
           </Field>
           <Field label="Last run">{recurrence ? <LastRunValue recurrence={recurrence} /> : <Skeleton className="h-5 w-40" />}</Field>
+        </>
+      ) : null}
+      {recurrence?.startThread && recurrence.thread ? (
+        <>
+          <Field label="Runs on">
+            <span className="truncate text-sm" title={formatRunsOn(recurrence.thread, recurrence.actingUser)}>
+              {formatRunsOn(recurrence.thread, recurrence.actingUser)}
+            </span>
+          </Field>
+          {/* A gone Acting user's warning below covers it. */}
+          {!recurrence.thread.available && recurrence.actingUser.isMember ? <CliProfileWarning className="pl-28" /> : null}
         </>
       ) : null}
       {/* Aligned with the values: label w-24 plus gap-4. */}

@@ -13,6 +13,8 @@ import { AppLink, appRoute } from "@/lib/navigation";
 import type { Task } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
 import { formatSlot } from "./recurrence-next";
+import { AgentThreadWorkStatusDot } from "@/components/blocks/tasks/agent-thread-work/agent-thread-work-status";
+import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
 
 const rowClass = "flex w-full items-center gap-2 rounded-sm px-1 py-1.5 text-left text-sm";
 
@@ -31,6 +33,12 @@ function OccurrenceRow({
       <span className="sr-only">{occurrence.status}</span>
       <span className="w-16 shrink-0 text-muted-foreground">{occurrence.refId}</span>
       <span className="min-w-0 flex-1 truncate">{formatSlot(occurrence.slotAt)}</span>
+      {occurrence.threadStatus ? (
+        <span className={cn("flex shrink-0 items-center gap-1.5 text-xs", THREAD_STATUS_META[occurrence.threadStatus].className)}>
+          <AgentThreadWorkStatusDot status={occurrence.threadStatus} />
+          {THREAD_STATUS_META[occurrence.threadStatus].label}
+        </span>
+      ) : null}
     </>
   );
   if (onOpen) {

@@ -229,7 +229,7 @@ delegated and vice versa:
   userName: string;
   cliType: CliTypeSlug; // runtime registry slugs
   status: CliThreadStatus; // mirrors cliThreadStatusValidator
-  source: "assignment_automation" | "manual_attachment" | "workflow_run";
+  source: "assignment_automation" | "manual_attachment" | "workflow_run" | "recurrence";
   createdAt: number; // thread's own creation time, snapshotted (OS-1588)
   updatedAt: number;
 }
@@ -266,6 +266,8 @@ Rules:
 
 - `workflow_run` marks threads a workflow run created — the run's container
   and its lane threads (`workflows.md` → Threads).
+- `recurrence` marks the thread a Recurrence starts on a new Occurrence
+  ([recurring-tasks.md](recurring-tasks.md#starting-the-thread)).
 - Tracking follows the thread's `associatedTaskId` only (set at creation with
   an attached task or by the first task-attached message, never overwritten).
   A later message attaching a different task does not create entries on that
