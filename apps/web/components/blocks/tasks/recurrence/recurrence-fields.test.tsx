@@ -8,7 +8,8 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { RecurrenceRule } from "@/lib/tasks/recurrence/rule";
 
 // New module, so a new file: task-detail-metadata.test.tsx mocks it and checks only its place.
-const { useQueryMock, agentsQueryMock, setMock, updateMock, removeMock, runNowMock, oneShotQueryMock, toastMock } = vi.hoisted(() => ({
+const { profilesMock, useQueryMock, agentsQueryMock, setMock, updateMock, removeMock, runNowMock, oneShotQueryMock, toastMock } = vi.hoisted(() => ({
+  profilesMock: vi.fn(),
   useQueryMock: vi.fn(),
   agentsQueryMock: vi.fn(),
   updateMock: vi.fn(),
@@ -70,11 +71,7 @@ vi.mock("@/lib/routing/current-org-project-context", () => ({
   useOptionalCurrentOrgProject: () => ({ organizationId: "org_1", organizationSlug: "acme", projectAlias: "OS" }),
 }));
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
-  useCliProfiles: () => ({ profiles: [{ _id: "profile_1", name: "laptop", isOnline: true, paths: [
-    { id: "path_1", path: "/code", label: "code" },
-    { id: "folder_1", path: "/work", label: "work" },
-    { id: "repo_1", path: "/work/api", label: "api", kind: "repo", parentPathId: "folder_1" },
-  ] }], isLoading: false }),
+  useCliProfiles: () => ({ profiles: profilesMock(), isLoading: false }),
 }));
 // The real picker reads Lists from Convex; here only the rows the popup adds and picks matter.
 vi.mock("@/components/blocks/project/task-lists/task-list-management", () => ({
@@ -98,6 +95,7 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
 
 import { RecurrenceChip, RecurrenceFields, RecurrenceMenuItems, RecurrenceOccurrences, RecurringTaskRow, RemoveRepeatDialog } from "./index";
 import { threadDraftKey } from "./recurrence-thread-composer";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 const taskId = "task_1" as Id<"tasks">;
 const rule: RecurrenceRule = { every: 1, unit: "week", weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" };
@@ -118,12 +116,28 @@ const click = (element: HTMLElement) => act(async () => {
   fireEvent.click(element);
 });
 
-afterEach(cleanup);
+// Local times and zone names depend on the viewer's zone, so pin one with daylight saving.
+const machineTimezone = process.env.TZ;
+afterEach(() => {
+  cleanup();
+  process.env.TZ = machineTimezone;
+});
+const PROFILES = [{ _id: "profile_1", name: "laptop", isOnline: true, paths: [
+  { id: "path_1", path: "/code", label: "code" },
+  { id: "folder_1", path: "/work", label: "work" },
+  { id: "repo_1", path: "/work/api", label: "api", kind: "repo", parentPathId: "folder_1" },
+] }];
+
+/** The viewer's zone name the popup adds after a local time when the rule runs elsewhere. */
+const localZone = (slot: number) => new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(slot).find((part) => part.type === "timeZoneName")?.value;
+
 beforeEach(() => {
+  process.env.TZ = "America/Los_Angeles";
   // cmdk measures its list; jsdom has neither API.
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => {};
   vi.clearAllMocks();
+  profilesMock.mockReturnValue(PROFILES);
   setMock.mockResolvedValue(null);
   updateMock.mockResolvedValue(null);
   agentsQueryMock.mockReturnValue([]);
@@ -151,12 +165,32 @@ describe("RecurrenceFields", () => {
     expect(screen.getByText("Asia/Tokyo")).toBeTruthy();
     expect(screen.getByText("Next")).toBeTruthy();
     expect(screen.getByText("Skipped, OS-3 is still open").parentElement?.title).toBe("2 slots skipped since the last occurrence");
+    // Next is local time beside a Tokyo rule, so it names the viewer's zone.
+    expect(screen.getByText("Next").nextElementSibling?.textContent?.endsWith(` ${localZone(stored.nextFireAt)}`)).toBe(true);
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
     expect(screen.getAllByText("Skipped, OS-3 is still open")).toHaveLength(2);
+    // Keyboard users land in the form, not on the trigger behind it.
+    expect(document.activeElement).toBe(screen.getByRole("spinbutton", { name: "Interval" }));
+    expect(screen.getByText(new RegExp(`^Next \\(${localZone(stored.nextFireAt)}\\): `))).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
     await click(screen.getByRole("button", { name: "Pause" }));
 
     expect(setMock).toHaveBeenCalledWith({ taskId, paused: true });
+  });
+
+  // The test above opens it in the page; below 768 px the sidebar is a modal sheet with its own focus trap.
+  test("inside a modal sheet, opening the popup still focuses Interval", async () => {
+    useQueryMock.mockReturnValue(stored);
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>EMP-17</DialogTitle>
+          <RecurrenceFields task={recurringTask} />
+        </DialogContent>
+      </Dialog>
+    );
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    expect(document.activeElement).toBe(screen.getByRole("spinbutton", { name: "Interval" }));
   });
 
   test("an unavailable Last run names the Acting user only while they are still gone", () => {
@@ -175,6 +209,12 @@ describe("RecurrenceFields", () => {
     useQueryMock.mockReturnValue({ ...stored, lastRun: { ...lastRun, missing: "cli_profile" } });
     render(<RecurrenceFields task={recurringTask} />);
     expect(screen.getByText("Skipped, the CLI profile is gone")).toBeTruthy();
+    cleanup();
+
+    // A created one links its Occurrence, as the Occurrences rows do.
+    useQueryMock.mockReturnValue({ ...stored, lastRun: { outcome: "created", slotAt: lastRun.slotAt, occurrenceId: "task_3", occurrenceRefId: "OS-3" } });
+    render(<RecurrenceFields task={recurringTask} />);
+    expect(screen.getByText("OS-3").closest("a")?.getAttribute("href")).toBe("/o/acme/OS?task=OS-3");
   });
 
   // New: no test above mounts the composer or the Runs on row.
@@ -210,7 +250,13 @@ describe("RecurrenceFields", () => {
     rerender(<RecurrenceFields task={{ ...recurringTask }} projectId={projectId} />);
     expect(screen.getByText("The CLI profile is gone. Pick one in Repeat")).toBeTruthy();
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
-    expect(screen.getByText("Pick your CLI profile and path")).toBeTruthy();
+    // One message for one problem, pointing at the control below it.
+    expect(screen.queryByText("Pick your CLI profile and path")).toBeNull();
+    // "below": it sits above the composer whose picker fixes it.
+    expect(
+      screen.getByText("The CLI profile is gone. Pick one below").compareDocumentPosition(screen.getByRole("button", { name: "Pick path" })) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
     await click(screen.getByRole("button", { name: "Pick path" }));
     await click(screen.getByRole("button", { name: "Type prompt" }));
@@ -221,6 +267,18 @@ describe("RecurrenceFields", () => {
       timezone: "Asia/Tokyo",
       thread: { prompt: { displayContent: "Triage" }, profileId: "profile_1", pathId: "path_1", cliType: "codex" },
     });
+  });
+
+  // The test above runs with a profile throughout; this one has none.
+  test("without a CLI profile, the switch shows how to connect one instead of an error", async () => {
+    profilesMock.mockReturnValue([]);
+    render(<RecurrenceFields task={plainTask} projectId={"project_1" as Id<"projects">} />);
+    await click(screen.getByRole("button", { name: /Does not repeat/ }));
+    await click(screen.getByRole("switch"));
+    expect(screen.getByText(/Connect a CLI profile to start a thread\./)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Learn how" })).toBeTruthy();
+    expect(screen.queryByText("Pick your CLI profile and path")).toBeNull();
+    expect(screen.getByRole("button", { name: "Make recurring" }).hasAttribute("disabled")).toBe(true);
   });
 
   // The test above covers a stored composer; this one needs a delegated agent and a new Recurrence.
@@ -269,7 +327,7 @@ describe("RecurrenceFields", () => {
     rerender(<RecurrenceFields task={{ ...recurringTask, delegatedToAgent: { ...delegated, isDeleted: true } }} projectId={projectId} />);
     expect(screen.getAllByText("The agent is gone. Pick another in Repeat")).toHaveLength(1);
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
-    expect(screen.getAllByText("The agent is gone. Pick another in Repeat")).toHaveLength(2);
+    expect(screen.getByText("The agent is gone. Pick another below")).toBeTruthy();
 
     // A stored New worktree whose path became a folder saves as Work locally, without an edit.
     cleanup();
@@ -363,7 +421,7 @@ describe("RecurrenceFields", () => {
     expect(screen.getByText("laptop · /code · workflow Release, as Alice")).toBeTruthy();
     expect(screen.getAllByText("The workflow is gone. Pick another in Repeat")).toHaveLength(1);
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
-    expect(screen.getAllByText("The workflow is gone. Pick another in Repeat")).toHaveLength(2);
+    expect(screen.getByText("The workflow is gone. Pick another below")).toBeTruthy();
   });
 
   test("a paused Recurring task reads Paused with Resume, and Remove repeat removes it after asking", async () => {
@@ -376,7 +434,7 @@ describe("RecurrenceFields", () => {
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
     await click(screen.getByRole("button", { name: "Remove repeat" }));
     expect(removeMock).not.toHaveBeenCalled();
-    expect(screen.getByText(/prompt and thread settings are deleted/)).toBeTruthy();
+    expect(screen.getByText("Remove repeat? No more occurrences are created. Existing occurrences stay.")).toBeTruthy();
     await click(screen.getByRole("button", { name: "Remove repeat" }));
     expect(removeMock).toHaveBeenCalledWith({ taskId });
   });
@@ -478,7 +536,7 @@ describe("RecurrenceFields", () => {
     useQueryMock.mockReturnValue({ ...stored, targetList: { ref: null, name: null, gone: true } });
     rerender(<RecurrenceFields task={{ ...recurringTask }} projectId={projectId} />);
     expect(screen.getAllByText("The List was deleted. Occurrences go to the default List.")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: /^Create in/ }).textContent).toBe("Deleted list");
+    expect(screen.getByRole("button", { name: /^Create in/ }).textContent).toBe("Deleted List");
     expect(screen.getByRole("button", { name: "Run now" }).hasAttribute("disabled")).toBe(false);
     await click(screen.getByRole("button", { name: "Tuesday" }));
     await click(screen.getByRole("button", { name: "Save" }));
@@ -545,12 +603,37 @@ describe("repeat popup", () => {
     await openStored(rule);
     await click(screen.getByRole("button", { name: "Tuesday" }));
     expect(screen.getByRole("button", { name: "Pause" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Pause" }).parentElement?.title).toBe("Save your changes first");
   });
 
   test("the timezone list offers UTC", async () => {
     await openStored(rule);
     await click(screen.getByRole("button", { name: "Timezone" }));
-    expect(screen.getByRole("option", { name: "UTC" })).toBeTruthy();
+    const zones = screen.getAllByRole("option").map((option) => option.textContent);
+    // UTC, then the viewer's own zone, once when the viewer is on UTC.
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const pinned = local === "UTC" ? ["UTC"] : ["UTC", local];
+    expect(zones.slice(0, pinned.length)).toEqual(pinned);
+    cleanup();
+
+    // A stored zone the browser does not list (an alias) comes after the pinned two, not before them.
+    useQueryMock.mockReturnValue({ ...stored, timezone: "US/Pacific" });
+    render(<RecurrenceFields task={{ ...recurringTask, recurrence: { ...recurringTask.recurrence, timezone: "US/Pacific" } }} />);
+    await click(screen.getByRole("button", { name: /^Every/ }));
+    await click(screen.getByRole("button", { name: "Timezone" }));
+    expect(screen.getAllByRole("option").slice(0, pinned.length + 1).map((option) => option.textContent)).toEqual([...pinned, "US/Pacific"]);
+  });
+
+  test("across a daylight-saving change, each preview date names its own zone", async () => {
+    vi.useFakeTimers({ now: Date.parse("2027-03-06T12:00:00Z"), toFake: ["Date"] });
+    try {
+      useQueryMock.mockReturnValue({ ...stored, timezone: "UTC" });
+      render(<RecurrenceFields task={{ ...recurringTask, recurrence: { ...recurringTask.recurrence, timezone: "UTC" } }} />);
+      await click(screen.getByRole("button", { name: /^Every/ }));
+      expect(screen.getByText(/^Next: /).textContent).toBe("Next: Mon, Mar 8, 01:00 PST · Mon, Mar 15, 02:00 PDT · Mon, Mar 22, 02:00 PDT");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -594,7 +677,14 @@ describe("RecurrenceOccurrences", () => {
 describe("RecurrenceChip", () => {
   test("shows the warning after a failed Run now flagged it", () => {
     render(<RecurrenceChip task={{ ...recurringTask, recurrence: { ...recurringTask.recurrence, needsAttention: true } }} />);
-    expect(screen.getByRole("button", { name: "Repeat needs attention: Every week on Mon at 09:00" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Repeat needs attention: Every week on Mon at 09:00" }).title).toBe(
+      "Repeat needs attention: Every week on Mon at 09:00. Open it to see why"
+    );
+  });
+
+  test("a paused chip says so to screen readers", () => {
+    render(<RecurrenceChip task={{ ...recurringTask, recurrence: { ...recurringTask.recurrence, paused: true } }} />);
+    expect(screen.getByRole("button", { name: "Repeat paused: Every week on Mon at 09:00" })).toBeTruthy();
   });
 
   test("reads the Recurrence once when it opens", async () => {

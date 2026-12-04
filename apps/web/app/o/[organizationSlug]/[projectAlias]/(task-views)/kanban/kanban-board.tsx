@@ -427,7 +427,8 @@ export function KanbanBoard({
                 item={card}
                 isDragEnabled={isDragEnabled}
                 showDropZones={isDropAllowed}
-                showSubtaskDropZone={Boolean(onTaskMakeSubtask)}
+                // A dragged subtask Occurrence moves by status only, so it gets no center zone.
+                showSubtaskDropZone={Boolean(onTaskMakeSubtask) && !activeItem?.task.parentId}
                 externalDropProps={getCardDropProps(cardTaskId, target?.dropTarget)}
                 externalDropZone={
                   externalCardTarget?.taskId === cardTaskId

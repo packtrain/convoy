@@ -27,10 +27,11 @@ import {
 } from "@/lib/tasks/recurrence/rule";
 import { cn } from "@/lib/utils";
 
-export function FormRow({ label, tight, children }: { label: string; tight?: boolean; children: ReactNode }) {
+/** A label and its controls. `plain` rows hold text, not inputs, so the label needs no offset. */
+export function FormRow({ label, tight, plain, children }: { label: string; tight?: boolean; plain?: boolean; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-x-4">
-      <span className="pt-1.5 text-sm text-muted-foreground">{label}</span>
+      <span className={cn("text-sm text-muted-foreground", !plain && "pt-1.5")}>{label}</span>
       <div className={cn("flex min-w-0 flex-wrap items-center", tight ? "gap-1" : "gap-2")}>{children}</div>
     </div>
   );
@@ -108,8 +109,12 @@ function TimezonePicker({ value, onChange }: { value: string; onChange: (value: 
   const [open, setOpen] = useState(false);
   const zones = useMemo(() => {
     // V8 leaves UTC out of the list.
-    const supported = ["UTC", ...Intl.supportedValuesOf("timeZone").filter((zone) => zone !== "UTC")];
-    return supported.includes(value) ? supported : [value, ...supported];
+    // UTC, then the viewer's own zone.
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const pinned = local === "UTC" ? ["UTC"] : ["UTC", local];
+    const listed = Intl.supportedValuesOf("timeZone").filter((zone) => !pinned.includes(zone));
+    // A stored zone the browser does not list (an alias like US/Pacific) follows the pinned ones.
+    return [...pinned, ...(pinned.includes(value) || listed.includes(value) ? [] : [value]), ...listed];
   }, [value]);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -153,11 +158,14 @@ export function RecurrenceRuleForm({
   timezone,
   onRuleChange,
   onTimezoneChange,
+  autoFocus,
 }: {
   rule: RecurrenceRule;
   timezone: string;
   onRuleChange: (fields: Partial<RecurrenceRule>) => void;
   onTimezoneChange: (timezone: string) => void;
+  /** Focus the Interval field on mount, so the keyboard lands in the popup. */
+  autoFocus?: boolean;
 }) {
   const maxDay = rule.unit === "year" ? maxDayOfMonth(rule.month) : 31;
   return (
@@ -169,6 +177,7 @@ export function RecurrenceRuleForm({
           max={MAX_RECURRENCE_INTERVAL}
           aria-label="Interval"
           className="h-7 w-14"
+          autoFocus={autoFocus}
           value={rule.every}
           // Typing replaces the number: an emptied field would snap back to 1.
           onFocus={(event) => event.target.select()}
