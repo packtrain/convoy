@@ -55,11 +55,12 @@ a reader starts, and two neighbour slugs.
   `kind` picks its layout:
   - `stage`: the label and `h2` left, body right, then a framed stage. The mock
     sits at its product size, offset from the top left and cropped at the right
-    and bottom, with the caption over the faded bottom edge. The caption has
+    and bottom, with an optional caption over the faded bottom edge. The caption has
     its own solid backing, so mock text never shows through it. Optional
     caption cells follow, two across, each a small fragment above its
     caption. A fragment starts on the caption's left inset and fades out
-    where the cell crops it on the right.
+    where the cell crops it on the right. A lone cell spans both columns, with
+    its caption beside the fragment.
   - `cells`: the same head, then caption cells with no stage. For a subject
     that needs several small proofs and no large one.
   - `tabs`: the same head, then tabs in a 320px column beside a 520px frame
@@ -96,25 +97,61 @@ stays in frame and readable:
 
 ### Tasks and lists
 
-Five sections, agents first:
+Seven sections, agents first, keyboard last. OS-2756 reworked the copy against the
+`landing-page-content-review` skill: headings name the payoff, and settings
+click-paths and fallback rules stay in the docs.
 
-1. **Agents** (stage): "Start agent thread" open over the Table with the task,
-   the agent and its first message filled in. Cells: the Runs popover with the
-   thread that message started, and a comment command an agent ran above the
-   comment it left, signed "Implementer for Alex Morgan". The task's Links
-   row with its pull request sits below a divider, because another command
-   adds the link.
-2. **Ownership** (split): the task assignment preview, already delegated, so
-   the Assignee field reads agent then owner.
-3. **Lists** (stage): the Table with sections and an expanded parent whose
-   subtask has its own agent. Cells: the row menu's Move to backlog on an In
-   Review task, and a name typed into "Add section..." under the last
-   section's own "Add task..." row.
-4. **Views** (tabs): the Board by assignee, opened at Implementer with the
+1. **Agents** (stage): "Keep agent work organized". The hero already says
+   an agent runs the task, so this section sells the payoff: what an agent
+   needs is on the task, and so are the threads that ran on it. It doesn't
+   list what the agent reads; that is mechanism. The stage is "Start agent
+   thread" open over the Table with the task, the agent and its first message
+   filled in, with no caption: walking through the composer is workflow, not
+   a benefit. Cells: the Runs popover, sold as seeing which tasks need you,
+   and a comment command an agent ran above the comment it left, signed
+   "Implementer for Alex Morgan" and sold as knowing who did what. The task's Links row with its pull request
+   sits below a divider, because another command adds the link.
+2. **Ownership** (split): "Agents do the work, people own it", with
+   the task assignment preview already delegated, so the Assignee field reads
+   agent then owner. The body splits the roles: the agent does the work, a
+   teammate stays the owner, and the team tracks who is responsible.
+3. **Lists** (stage): the project sidebar with its Lists beside Milestone 2's
+   Table (`crops.ListsSidebar`, reusing the hero's `WorkspaceNavigation`). The
+   crop starts at Projects so every List sits above the fade, and a phone shows
+   the sidebar alone. The body sells a clean plan: new requests land in Inbox
+   and work that can wait goes to Backlog, so a milestone's List holds only its
+   own work. No caption. Cell: the row menu's Move to backlog on an In Review
+   task. Lists and sections were one section until OS-2756 review found its
+   single Milestone 1 Table could not show Lists.
+4. **Sections** (stage): "Plan a milestone by area", the Table with Milestone
+   1's sections and an expanded parent whose subtask has its own agent.
+   Sections are for people planning, so the body sells planning each area and
+   seeing what's left, not agents. The stage caption names only what the crop
+   shows above its fade: the Reviewer subtask under Planner's parent.
+   Dashboard sits below the fade on a desktop, so no caption names it. An "Add
+   section..." cell was cut as obvious.
+5. **Views** (tabs): the Board by assignee, opened at Implementer with the
    column before it peeking in, and the Board by owner, opened at the current
-   user, where a delegated task stays under its owner. The Table shows once, in the Lists stage.
-5. **Keyboard** (cells): a subtask title in edit mode, and Find task with a
-   ref typed.
+   user, where a delegated task stays under its owner. The Table shows once,
+   in the Sections stage. The tab mocks do not drag cards, so the copy asks for
+   no drag, and the body names no Board rows, which no mock shows.
+6. **CLI and MCP** (split, mock right): a `convoy` shell session that creates
+   a List and a task, moves two Backlog tasks into the List and adds a plan
+   artifact, each command above the output it prints. The body says agents run the same
+   commands from their threads and get them as MCP tools without a shell. View
+   settings such as grouping stay out, since they are UI preferences. The
+   other sections name no commands, so the CLI story lives here. The session
+   passes no `--label`, since the page's label names are also section names,
+   and moves tasks with no section, since a section belongs to one List.
+7. **Keyboard** (cells): a subtask title in edit mode, and Find task with a
+   ref typed. The body says what the shortcuts buy, and the keys themselves
+   sit in a Shortcuts row in Details.
+
+Body copy reads as a person talking to the reader: "you" and plain verbs,
+what the reader gets before how it works, and no inventories of fields or
+commands in a sentence.
+
+Details hold short, parallel items only, with no sentences among them.
 
 The hero crop is three delegated rows with their Runs. The mocks reuse
 `ProjectOrganizationPreview`, which takes `sections`, `groupBy`, `startAt` and
@@ -134,22 +171,28 @@ Copy follows the product where a draft did not:
   does not describe it as a column per status. It shows the Board by owner
   instead, which other trackers lack.
 - Delegating keeps the task's owner, and a task can have no owner at all, so
-  the page says "Keep the owner when you delegate", not "a person on every
+  the page says a teammate answers for the task, not "a person on every
   task". Agent columns come before people on the Board by assignee.
 - Picking an agent delegates the task. It opens the composer only when that
   agent's "Enable automation" is ticked, and the thread starts when the
-  composer is sent, so the page keeps picking and starting apart.
-- A task created inside a List stays in it, and a subtask goes to its parent's
-  List. Only a top-level task created without a List goes to the default List.
-- `# Name` starts a section only from the Add task row of a List that has no
-  sections, so the page names only "Add section...", which every List has.
+  composer is sent, so the page never says picking opens it.
+- The Runs badge's runtime icon does not spin. A working thread swaps the
+  corner dot for a spinner (`agent-thread-work-status.tsx`).
+- An owner can be cleared while the agent stays, so the Ownership body
+  claims nothing about every task.
+- The agent gets the task's ref in its first message and reads the task
+  (description, artifacts, files, checks) through `convoy tasks get` or MCP
+  `get_task`.
+- The hero sentence says agents pick up a task when it is handed over. That
+  takes the agent's automation and the user's "Start automatically" choice
+  (agent-automation.md → Auto-Submit), which "set up agents" covers.
 - The status filter offers Active, Done and Canceled, not each status. "My
   tasks" matches the owner, so it includes tasks delegated to an agent.
-- "Add section..." shows only while a List is grouped by Section.
-- Boards show top-level tasks only, so the Views body says so.
+- Boards show top-level tasks only, so the Views copy claims nothing about
+  subtasks.
 - On a phone the product draws a List as cards of top-level tasks
   (`mobile-task-list.md`). The page keeps a narrow Table there, because cards
-  cannot show the subtask the Lists caption is about.
+  cannot show the subtask the Sections caption is about.
 - `convoy tasks get` and `convoy tasks comments add` take a ref.
   `convoy tasks update` takes a document ID, so the page shows no
   `update NS-142` command.
@@ -158,8 +201,9 @@ Copy follows the product where a draft did not:
 - The row menu has "Move to backlog" and a "Move to" submenu; there is no
   "Move to List" item.
 - A task has one Label; Tags are a separate field.
-- "Sprint" is not product vocabulary, so the examples are a release and a
-  milestone.
+- "Sprint" is not product vocabulary, and the mocks show Milestone Lists, so
+  the Sections heading says milestone.
+- MCP has no file upload, so the CLI section names attachments for neither.
 
 ## Menu
 
@@ -195,8 +239,10 @@ menu. With it on it checks each page's canonical, title, description, single
 
 `components/feature-page/feature-page.test.mjs` needs the same build. It
 checks the Tasks and lists page: one `h1`, no images, decorative mocks with no
-buttons, the tabs and their Board columns, the docs and neighbour links, and
-no sideways scroll at 390px. `project-organization-preview.test.mjs` checks
+buttons, the agent sections first, the project sidebar in the Lists stage, the
+CLI section after Views, the tabs and
+their Board columns, the docs and neighbour links, and no sideways scroll at
+390px. `project-organization-preview.test.mjs` checks
 section grouping and the Board columns per grouping.
 
 `components/features-menu.test.mjs` needs a build with the toggle on and skips

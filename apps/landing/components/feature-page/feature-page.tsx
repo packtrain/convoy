@@ -55,7 +55,7 @@ function SectionHead({ section }: { section: Section }) {
 }
 
 // A large mock cropped at the right and bottom, with its caption in the faded corner.
-function Stage({ mock, caption }: { mock: React.ReactNode; caption: Caption }) {
+function Stage({ mock, caption }: { mock: React.ReactNode; caption?: Caption }) {
   return (
     <div className="relative h-[560px] overflow-hidden bg-[radial-gradient(ellipse_70%_60%_at_50%_0%,rgb(255_255_255/0.07),transparent)] sm:h-[700px]">
       {/* On a phone the mock is as wide as the stage, so it draws its own narrow layout at full size. */}
@@ -64,22 +64,24 @@ function Stage({ mock, caption }: { mock: React.ReactNode; caption: Caption }) {
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[42%] bg-gradient-to-b from-transparent via-[#08080d]/90 to-[#08080d]" />
       {/* The caption carries its own backing, so it stays readable at any height. */}
-      <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(to_bottom,transparent,#08080d_72px)] px-8 pt-24 pb-8 sm:px-10 sm:pb-10">
-        <CaptionText caption={caption} />
-      </div>
+      {caption ? (
+        <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(to_bottom,transparent,#08080d_72px)] px-8 pt-24 pb-8 sm:px-10 sm:pb-10">
+          <CaptionText caption={caption} />
+        </div>
+      ) : null}
     </div>
   );
 }
 
-// Two across; each cell is a small fragment above its caption.
+// Two across; each cell is a small fragment above its caption. A lone cell spans both, its caption beside the fragment.
 function CaptionGrid({ cells, first = false }: { cells: Cell[]; first?: boolean }) {
   return (
     <div className={`grid ${first ? "" : "border-t"} ${LINE} sm:grid-cols-2`}>
       {cells.map((cell, i) => (
-        <div key={cell.title} className={`flex min-w-0 flex-col ${LINE} ${i % 2 === 0 ? "sm:border-r" : ""} ${i < cells.length - 1 ? "max-sm:border-b" : ""} ${i < cells.length - 2 ? "sm:border-b" : ""}`}>
+        <div key={cell.title} className={`flex min-w-0 flex-col ${LINE} ${cells.length === 1 ? "sm:col-span-2 sm:grid sm:grid-cols-2 sm:items-center" : i % 2 === 0 ? "sm:border-r" : ""} ${i < cells.length - 1 ? "max-sm:border-b" : ""} ${i < cells.length - 2 ? "sm:border-b" : ""}`}>
           {/* Fragments start on the caption's inset. Wide ones fade out where the cell crops them; on a phone they narrow to fit. */}
           <div aria-hidden inert className="flex h-[340px] items-center overflow-hidden px-8 sm:px-10 sm:[mask-image:linear-gradient(to_right,#000_calc(100%-56px),transparent)]"><div className="w-full min-w-0">{cell.mock}</div></div>
-          <div className="px-8 pb-8 sm:px-10 sm:pb-10"><CaptionText caption={cell} /></div>
+          <div className={`px-8 pb-8 sm:px-10 ${cells.length === 1 ? "sm:py-10" : "sm:pb-10"}`}><CaptionText caption={cell} /></div>
         </div>
       ))}
     </div>

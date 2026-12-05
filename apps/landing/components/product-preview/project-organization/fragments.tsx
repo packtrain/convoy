@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { ArrowUpRight, Bug, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleDashed, Copy, GitPullRequest, ListTree, Plus, Search, Signal, SquareTerminal, Tag, UserRound, Wrench, X, Zap } from "lucide-react";
 import { threads } from "../fixtures";
 import { PreviewComposer } from "../preview-composer";
+import { WorkspaceNavigation } from "../preview-navigation";
 import { Assignee, Avatar, PriorityIcon, ProjectOrganizationPreview, Run, StatusIcon, TaskRef } from "./project-organization-preview";
 import { projectAgents, projectLists, type ProjectTask } from "./fixtures";
 import table from "./project-organization-preview.module.css";
@@ -16,10 +17,11 @@ const firstMessage = "Implement this task. Read its description and plan first, 
 
 const status = (item: ProjectTask) => <span className={styles.status}><StatusIcon status={item.status} /><span>{item.status}</span></span>;
 
-function Row({ task, state, style, leaf = false, children = status(task) }: { task: ProjectTask; state?: "selected" | "editing"; style?: CSSProperties; leaf?: boolean; children?: ReactNode }) {
+// Only a crop that shows nesting (`tree`) keeps the Table's chevron column.
+function Row({ task, state, style, tree = false, children = status(task) }: { task: ProjectTask; state?: "selected" | "editing"; style?: CSSProperties; tree?: boolean; children?: ReactNode }) {
   return <div className={styles.row} data-state={state} data-done={task.status === "Done"} style={style}>
     <span className={table.nameCell} style={task.parent ? { paddingLeft: 24 } : undefined}>
-      {task.id === "NS-139" && !leaf ? <ChevronRight className={styles.open} /> : <span className={table.expandSpace} />}
+      {!tree ? null : task.id === "NS-139" ? <ChevronRight className={styles.open} /> : <span className={table.expandSpace} />}
       <span className={table.completion}><input type="checkbox" tabIndex={-1} aria-hidden readOnly checked={task.status === "Done"} /><Check aria-hidden /></span>
       <span className={table.taskTitle}>{task.title}{state === "editing" && <i className={styles.caret} />}</span>
       <span className={styles.ref}><TaskRef task={task} /></span>
@@ -34,7 +36,7 @@ const agentCells = (item: ProjectTask) => <>{status(item)}<span className={style
 export function DelegatedRows() {
   return <div className={styles.fragment} style={{ width: 600 }}>
     <div className={`${styles.rows} ${styles.agentRows}`}>
-      {["NS-142", "NS-136", "NS-139"].map(id => <Row key={id} task={task(id)} leaf>{agentCells(task(id))}</Row>)}
+      {["NS-142", "NS-136", "NS-139"].map(id => <Row key={id} task={task(id)}>{agentCells(task(id))}</Row>)}
     </div>
   </div>;
 }
@@ -124,10 +126,10 @@ export function AddSection() {
 export function EditingSubtask() {
   return <div className={styles.fragment}>
     <div className={styles.rows}>
-      <Row task={task("NS-139")} />
-      <Row task={task("NS-151")} />
-      <Row task={task("NS-152")} state="editing" />
-      <Row task={task("NS-142")} />
+      <Row task={task("NS-139")} tree />
+      <Row task={task("NS-151")} tree />
+      <Row task={task("NS-152")} state="editing" tree />
+      <Row task={task("NS-142")} tree />
     </div>
   </div>;
 }
@@ -149,5 +151,34 @@ export function FindTask() {
         </div>
       </div>
     </div>
+  </div>;
+}
+
+// A shell session in the `convoy` CLI, with the output each command prints: apps/cli src/commands/{lists,tasks}.
+const session: [string, string[]][] = [
+  ['convoy lists create --name "Milestone 3" --ref M3', ["Milestone 3", "ID: ns72q8vd4c3kz0m6y1t9wbhe5r8kgj4x"]],
+  ['convoy tasks create --name "Replay a delivery" --list M3', ["NS-181 Replay a delivery", "ID: k17b3w9dx2rf6n0q8c5ym4ta1e8kgj7v"]],
+  ["convoy tasks move-to-list NS-157 NS-159 --list M3", []],
+  ["convoy tasks artifacts create NS-181 --name Plan --content-file plan.md", ["Plan", "ID: n9748fh2ckq6v1mz3w0bx5rd7s8kgj2p"]],
+];
+const done = ["List created", "Task created", "Moved 2 task(s) to Milestone 3 (M3)", "Artifact created"];
+
+export function Terminal() {
+  return <div className={`${styles.fragment} ${styles.terminal}`}>
+    {session.map(([command, lines], i) => <div key={command} className={styles.entry}>
+      {/* Each word is its own box, so a narrow crop never breaks a flag in two. */}
+      <code><span className={styles.prompt}>$</span> {command.split(" ").flatMap((word, j) => [<span key={j}>{word}</span>, " "])}</code>
+      <code><span className={styles.ok}>✓</span> {done[i]}</code>
+      {lines.map(line => <code key={line} className={line.startsWith("ID:") ? styles.dim : undefined}>{"  "}{line}</code>)}
+    </div>)}
+  </div>;
+}
+
+// The project sidebar with its Lists beside the open List's Table: app-sidebar.tsx and the project Table.
+const sidebarLists = [["Backlog", "#898989"], ["Inbox", "#898989"], ["Milestone 1", "#93c5fd"], ["Milestone 2", "#3b82f6"], ["Milestone 3", "#1d4ed8"], ["Ideas", "#eab308"]];
+export function ListsSidebar() {
+  return <div className={styles.listsScene}>
+    <WorkspaceNavigation destination="project" selectedList="Milestone 2" lists={sidebarLists} />
+    <ProjectOrganizationPreview listName="Milestone 2" compact />
   </div>;
 }

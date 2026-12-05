@@ -16,9 +16,9 @@ export default function ProjectOrganizationPlaygroundPage() {
     <p className="mt-5 text-xs leading-5 text-[#8f94a1]">Switch views, search tasks and open their details. This is the same project view used in the hero. All changes stay in the preview.</p>
     {/* Crops used on the Tasks and lists feature page. */}
     <h2 className="mt-12 text-lg font-medium">Feature page crops</h2>
-    <div className="mt-4 h-[620px] overflow-hidden rounded-xl border border-white/10"><crops.DelegationComposer /></div>
+    {[crops.DelegationComposer, crops.ListsSidebar].map((Scene, i) => <div key={i} className="mt-4 h-[620px] overflow-hidden rounded-xl border border-white/10"><Scene /></div>)}
     <div className="mt-4 grid gap-4 lg:grid-cols-2">
-      {Object.entries(crops).filter(([name]) => name !== "DelegationComposer").map(([name, Crop]) => <div key={name} className="flex h-[340px] items-center justify-center overflow-hidden rounded-xl border border-white/10 px-4"><Crop /></div>)}
+      {Object.entries(crops).filter(([name]) => name !== "DelegationComposer" && name !== "ListsSidebar").map(([name, Crop]) => <div key={name} className="flex h-[340px] items-center justify-center overflow-hidden rounded-xl border border-white/10 px-4"><Crop /></div>)}
     </div>
   </main>;
 }

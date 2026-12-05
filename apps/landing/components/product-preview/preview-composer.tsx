@@ -35,7 +35,7 @@ export function PreviewComposer({ task, agent, text, tools }: { task?: { id: str
           </div>}
         </div>
         <div className={styles.input}>
-          {task && <div className={styles.attachments}><span className={styles.task}><TaskIcon style={task.color ? { color: task.color } : undefined} /><span>{task.id}</span><span className={styles.taskTitle}>{task.title}</span></span></div>}
+          {task && <div className={styles.attachments}><span className={styles.task} style={task.color ? { borderColor: task.color } : undefined}><TaskIcon style={task.color ? { color: task.color } : undefined} /><span>{task.id}</span><span className={styles.taskTitle}>{task.title}</span></span></div>}
           <textarea readOnly value={text} aria-label={task ? "Start a new thread" : "Follow-up message"} placeholder={task ? "Start a new thread..." : "Ask a follow-up question..."} className={styles.textarea} />
           <div className={styles.footer}>
             <div className={`${styles.tools} ${tools ? styles.compactTools : ""}`}>

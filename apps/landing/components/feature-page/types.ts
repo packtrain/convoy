@@ -5,7 +5,7 @@ export type Caption = { title: string; body: string };
 export type Cell = Caption & { mock: ReactNode };
 
 export type Layout =
-  | { kind: "stage"; mock: ReactNode; caption: Caption; cells?: Cell[] }
+  | { kind: "stage"; mock: ReactNode; caption?: Caption; cells?: Cell[] }
   | { kind: "cells"; cells: Cell[] }
   | { kind: "tabs"; tabs: Cell[] }
   | { kind: "split"; mock: ReactNode; side: "left" | "right" };

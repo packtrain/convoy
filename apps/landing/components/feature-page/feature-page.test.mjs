@@ -36,10 +36,13 @@ test('Tasks and lists page: agents lead, tabs switch the Board, mocks stay decor
 
     // Stage and caption-cell mocks are illustration only.
     for (const mock of await page.locator('main [aria-hidden="true"][inert]').all()) assert.equal(await mock.getByRole('button').count(), 0);
-    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 9, 'the hero crop, two stages and six caption cells');
+    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 9, 'the hero crop, three stages and five caption cells');
     const titles = await page.locator('main section:not(section section)').evaluateAll(sections => sections.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
-    assert.deepEqual(titles.slice(0, 2), ['Hand a task to a project agent', 'Keep the owner when you delegate'], 'the agent sections come first');
+    assert.deepEqual(titles.slice(0, 2), ['Keep agent work organized', 'Agents do the work, people own it'], 'the agent sections come first');
     assert.equal(await page.locator('main').getByText('Start agent thread', { exact: true }).count(), 1, 'the first stage is the delegation composer');
+    assert.deepEqual(titles.slice(5, 7), ['One tracker for you and your agents', 'Plan at typing speed'], 'the CLI and MCP section follows Views, before Keyboard');
+    assert.equal(await page.locator('main section:not(section section)', { hasText: 'Keep new requests out of the plan' }).locator('aside', { hasText: 'Milestone 3' }).count(), 1, 'the Lists stage shows the project sidebar with its Lists');
+    assert.ok(await page.locator('main section:not(section section)', { hasText: 'One tracker for you and your agents' }).getByText('convoy tasks move-to-list').count() > 0, 'the CLI section shows a session');
 
     const tabs = page.getByRole('tablist').getByRole('tab');
     assert.deepEqual(await tabs.allInnerTexts().then(texts => texts.map(text => text.split('\n')[0])), ['BOARD BY ASSIGNEE', 'BOARD BY OWNER']);
@@ -66,8 +69,8 @@ test('Tasks and lists page: agents lead, tabs switch the Board, mocks stay decor
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mocks crop inside the page at 390px');
     // A phone gets the narrow layout at full size: the row a caption names stays in frame, above the caption.
     const reviewer = await page.locator('main table').last().locator('tr', { hasText: 'NS-152' }).getByLabel('Reviewer', { exact: true }).boundingBox();
-    const caption = await page.getByRole('heading', { name: 'Subtasks with their own assignee' }).boundingBox();
-    assert.ok(reviewer.x + reviewer.width <= 390 && reviewer.y + reviewer.height < caption.y, 'the Lists stage shows the Reviewer subtask above its caption');
+    const caption = await page.getByRole('heading', { name: 'A subtask with its own agent' }).boundingBox();
+    assert.ok(reviewer.x + reviewer.width <= 390 && reviewer.y + reviewer.height < caption.y, 'the Sections stage shows the Reviewer subtask above its caption');
     const row = page.locator('main [inert]').first();
     assert.ok(await row.getByLabel('Implementer', { exact: true }).first().evaluate(el => el.getBoundingClientRect().right <= 390 && getComputedStyle(el).fontSize === '10px'), 'the hero crop keeps the agent avatar in frame at full size');
     assert.deepEqual(errors, []);

@@ -28,7 +28,9 @@ function RowIcon({ type }: { type: ThreadRow["type"] }) {
   return <Icon data-task-type={type} className={styles[type]} aria-label={type} />;
 }
 
-export function WorkspaceNavigation({ className = "", destination = "threads", onNavigate, selectedList = "Milestone 1", onSelectList }: { selectedList?: string; onSelectList?: (name: string) => void; className?: string; destination?: "threads" | "watch-tower" | "project"; onNavigate?: (destination: "threads" | "watch-tower" | "project") => void }) {
+const heroLists = [["Backlog", "#898989"], ["Inbox", "#898989"], ["Milestone 1", "#93c5fd"], ["Milestone 2", "#3b82f6"], ["Ideas", "#eab308"]];
+
+export function WorkspaceNavigation({ className = "", destination = "threads", onNavigate, selectedList = "Milestone 1", onSelectList, lists = heroLists }: { lists?: string[][]; selectedList?: string; onSelectList?: (name: string) => void; className?: string; destination?: "threads" | "watch-tower" | "project"; onNavigate?: (destination: "threads" | "watch-tower" | "project") => void }) {
   return <aside className={`${className} ${styles.workspace}`} aria-label="Example workspace navigation">
     <div className={styles.brand}><LogoText /><PanelLeft /></div>
     <div className={styles.mainNav}>
@@ -39,7 +41,7 @@ export function WorkspaceNavigation({ className = "", destination = "threads", o
     <div className={styles.projectChildren}>
       <button type="button" className={destination === "threads" ? styles.activeProjectThread : ""} onClick={() => onNavigate?.("threads")}><BotMessageSquare />Threads</button>
       <div><GitPullRequest />Pull Requests</div>
-      {[["Backlog", "#898989"], ["Inbox", "#898989"], ["Milestone 1", "#93c5fd"], ["Milestone 2", "#3b82f6"], ["Ideas", "#eab308"]].map(([name, color]) => <button type="button" key={name} className={destination === "project" && selectedList === name ? styles.activeProjectThread : ""} aria-current={destination === "project" && selectedList === name ? "page" : undefined} onClick={() => onSelectList?.(name)}><Circle style={{ color }} />{name}</button>)}
+      {lists.map(([name, color]) => <button type="button" key={name} className={destination === "project" && selectedList === name ? styles.activeProjectThread : ""} aria-current={destination === "project" && selectedList === name ? "page" : undefined} onClick={() => onSelectList?.(name)}><Circle style={{ color }} />{name}</button>)}
     </div>
     {["Documentation", "Website", "Mobile app"].map((name) => <details className={styles.collapsedProject} key={name}><summary><Hash /><span>{name}</span><ChevronRight /></summary><div className={styles.projectChildren}><div><BotMessageSquare />Threads</div><div><GitPullRequest />Pull Requests</div><div><Circle />Backlog</div></div></details>)}
     <div className={styles.footer}><div><Settings />Organization Settings</div><div className={styles.shortcuts}><Keyboard />Keyboard shortcuts</div><div className={styles.profile}><span className={styles.avatar}>A</span><span>Alex Morgan<small>Northstar</small></span><ChevronsUpDown /></div></div>

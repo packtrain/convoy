@@ -26,7 +26,8 @@
 .table th:nth-child(n+3) { width:64px; }
 /* Icon-only headers, as in product columns.tsx. */
 .table th:nth-child(n+4) { padding:0; text-align:center; }
-.table th svg { vertical-align:middle; }
+/* Preflight makes svg a block, so text-align cannot center it. */
+.table th svg { margin-inline:auto; }
 .table th,.table td { border-bottom:1px solid var(--border); border-right:1px solid var(--border); }
 .table td { padding:0 8px; height:44px; }
 .table td:nth-child(n+3) { text-align:center; }

@@ -13,9 +13,15 @@
 .row > :not(:first-child) { padding-left:8px; }
 .row[data-state=selected] { background:#2e2e2e; box-shadow:inset 2px 0 var(--info); }
 .row[data-state=editing] { box-shadow:inset 0 0 0 1px var(--info); }
+/* The ring follows the container's inner corners (8px less its 1px border), so .rows does not clip it. */
+.row[data-state=editing]:first-child { border-top-left-radius:7px; border-top-right-radius:7px; }
+.row[data-state=editing]:last-child { border-bottom-left-radius:7px; border-bottom-right-radius:7px; }
+/* A flex box, so the 12px ref centers on the row instead of sitting on a 14px baseline. */
+.ref { display:flex; }
 .status { display:inline-flex; align-items:center; gap:6px; font-size:12px; line-height:16px; white-space:nowrap; }
 /* Task, Status, Runs and Assignee, as in the Table. */
-.agentRows .row { grid-template-columns:minmax(0,1fr) 112px 48px 40px; }
+/* Status fits "In Progress", so the Runs icons sit just after it. */
+.agentRows .row { grid-template-columns:minmax(0,1fr) 96px 40px 40px; }
 /* Section header and the Add section input: section-header.tsx. */
 .sectionHead { display:flex; align-items:center; gap:4px; height:36px; padding:0 12px; border-bottom:1px solid var(--border); font-weight:600; }
 .sectionHead svg { width:20px; height:16px; color:var(--muted); transform:rotate(90deg); }
@@ -45,7 +51,7 @@
 .overlay { position:absolute; inset:0; background:#0000001a; backdrop-filter:blur(4px); }
 .dialog { position:absolute; left:50%; translate:-50% 0; display:flex; flex-direction:column; max-width:calc(100% - 32px); border-radius:12px; background:var(--background); outline:1px solid var(--border); overflow:hidden; }
 /* Find task as a caption-cell crop: global-task-quick-open.tsx. */
-.inline { position:static; translate:none; width:100%; max-width:none; padding-bottom:4px; }
+.inline { position:static; translate:none; width:100%; max-width:none; }
 .input { display:flex; align-items:center; gap:8px; height:32px; margin:4px 4px 0; padding:0 8px; border:1px solid #ffffff0b; border-radius:8px; background:#ffffff0b; }
 .input > svg:first-child { opacity:.5; }
 .input > svg:last-child { color:var(--muted); }
@@ -105,8 +111,27 @@
    Rows that also carry Runs and Assignee drop the ref, so the title stays readable. */
 @container (max-width:400px) {
   .row { grid-template-columns:minmax(0,1fr) 28px; }
-  .agentRows .row { grid-template-columns:minmax(0,1fr) 28px 44px 40px; }
+  .agentRows .row { grid-template-columns:minmax(0,1fr) 28px 40px 40px; }
   .status span, .tools, .agentRows .ref { display:none; }
   .menu { margin-left:40px; }
   .popover { margin-left:0; }
 }
+
+/* A shell session: monospace output under each command. */
+.terminal { width:100%; display:flex; flex-direction:column; gap:14px; padding:16px; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+.entry { display:flex; flex-direction:column; }
+.entry code { font:12px/20px var(--font-preview-mono),ui-monospace,monospace; white-space:pre-wrap; }
+.entry code:first-child span:not(.prompt) { display:inline-block; white-space:nowrap; text-indent:0; }
+/* A wrapped command indents under its first word, so it never reads as a new command. */
+.entry code:first-child { padding-left:2ch; text-indent:-2ch; }
+.prompt, .dim { color:var(--muted); }
+.ok { color:#34d399; }
+
+/* Sidebar tokens from hero-preview.module.css; on a phone the sidebar alone carries the Lists. */
+.listsScene { --background:#131313; --foreground:oklch(.93 0 0); --muted:oklch(.65 0 0); --border:oklch(1 0 0 / 12%); --sidebar:oklch(.205 0 0); --selected:oklch(.269 0 0); display:grid; grid-template-columns:256px minmax(0,1fr); height:100%; background:var(--background); color:var(--foreground); font:14px/1.5 var(--font-preview-sans),Inter,sans-serif; text-align:left; }
+.listsScene * { box-sizing:border-box; }
+.listsScene button { font-family:inherit; font-size:inherit; line-height:inherit; color:inherit; background:none; border:0; text-align:left; }
+/* The crop starts at Projects, so the Lists sit above the stage's fade. */
+.listsScene aside { padding-top:12px; }
+.listsScene aside > :nth-child(-n+2) { display:none; }
+@media (max-width:640px) { .listsScene { grid-template-columns:minmax(0,1fr); } .listsScene > :last-child { display:none; } }
