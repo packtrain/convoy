@@ -22,7 +22,7 @@ const serve = page => page.route('**/*', async route => {
   } catch { await route.abort(); }
 });
 
-test('Tasks and lists page: tabs switch the view, mocks stay decorative, the close links out, phones never scroll sideways', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Tasks and lists page: agents lead, tabs switch the Board, mocks stay decorative, the close links out, phones never scroll sideways', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -36,27 +36,40 @@ test('Tasks and lists page: tabs switch the view, mocks stay decorative, the clo
 
     // Stage and caption-cell mocks are illustration only.
     for (const mock of await page.locator('main [aria-hidden="true"][inert]').all()) assert.equal(await mock.getByRole('button').count(), 0);
-    assert.ok(await page.locator('main [aria-hidden="true"][inert]').count() >= 6, 'two stages and four caption cells');
+    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 9, 'the hero crop, two stages and six caption cells');
+    const titles = await page.locator('main section:not(section section)').evaluateAll(sections => sections.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
+    assert.deepEqual(titles.slice(0, 2), ['Hand a task to a project agent', 'Keep the owner when you delegate'], 'the agent sections come first');
+    assert.equal(await page.locator('main').getByText('Start agent thread', { exact: true }).count(), 1, 'the first stage is the delegation composer');
 
     const tabs = page.getByRole('tablist').getByRole('tab');
-    assert.deepEqual(await tabs.allInnerTexts().then(texts => texts.map(text => text.split('\n')[0])), ['TABLE', 'BOARD BY STATUS', 'BOARD BY ASSIGNEE', 'BOARD BY PRIORITY']);
+    assert.deepEqual(await tabs.allInnerTexts().then(texts => texts.map(text => text.split('\n')[0])), ['BOARD BY ASSIGNEE', 'BOARD BY OWNER']);
     const panel = page.getByRole('tabpanel');
     assert.equal(await panel.count(), 1, 'only the selected panel is shown');
-    assert.equal(await panel.locator('[data-project-view]').getAttribute('data-project-view'), 'table');
-    // Retry until hydrated: the server HTML already shows the Table.
-    for (let i = 0; i < 50 && await tabs.nth(3).getAttribute('aria-selected') !== 'true'; i++) { await tabs.nth(3).click(); await page.waitForTimeout(100); }
-    assert.deepEqual(await panel.locator('section section h3').allInnerTexts(), ['Critical', 'High', 'Medium', 'Low', 'None']);
+    assert.equal(await panel.locator('[data-project-view]').getAttribute('data-project-view'), 'board');
+    assert.deepEqual(await panel.locator('section section h3').allInnerTexts(), ['No assignee', 'Docs Writer', 'Implementer', 'Planner', 'Reviewer', 'Alex Morgan', 'Maya Chen', 'Priya Shah', 'Sam Rivera'], 'agent columns come before people');
+    const cards = name => panel.locator(`[data-column="${name}"] > button`).count();
+    assert.deepEqual([await cards('Implementer'), await cards('Planner'), await cards('Reviewer')], [3, 2, 2], 'the columns in view hold more than one card');
+    // Retry until hydrated: the server HTML already shows the first tab.
+    for (let i = 0; i < 50 && await tabs.nth(1).getAttribute('aria-selected') !== 'true'; i++) { await tabs.nth(1).click(); await page.waitForTimeout(100); }
+    assert.deepEqual(await panel.locator('section section h3').allInnerTexts(), ['No owner', 'Alex Morgan', 'Maya Chen', 'Priya Shah', 'Sam Rivera'], 'the owner Board has no agent columns');
     await page.keyboard.press('ArrowUp');
-    assert.equal(await tabs.nth(2).getAttribute('aria-selected'), 'true', 'arrow keys move between tabs');
+    assert.equal(await tabs.nth(0).getAttribute('aria-selected'), 'true', 'arrow keys move between tabs');
     assert.equal(await panel.locator('section section h3').first().innerText(), 'No assignee');
 
     assert.equal(await page.getByRole('link', { name: 'Working with projects and tasks' }).getAttribute('href'), 'https://docs.convoy.build/docs/using');
+    assert.equal(await page.getByRole('link', { name: 'Install and connect' }).getAttribute('href'), 'https://docs.convoy.build/docs/cli');
     const more = page.getByRole('navigation', { name: 'More features' }).getByRole('link');
     assert.deepEqual(await more.evaluateAll(links => links.map(link => link.getAttribute('href'))), ['/features/plans-and-artifacts', '/features/agent-threads']);
     assert.equal(await page.locator('main').getByRole('link', { name: 'Agent threads', exact: true }).getAttribute('href'), '/features/agent-threads');
 
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mocks crop inside the page at 390px');
+    // A phone gets the narrow layout at full size: the row a caption names stays in frame, above the caption.
+    const reviewer = await page.locator('main table').last().locator('tr', { hasText: 'NS-152' }).getByLabel('Reviewer', { exact: true }).boundingBox();
+    const caption = await page.getByRole('heading', { name: 'Subtasks with their own assignee' }).boundingBox();
+    assert.ok(reviewer.x + reviewer.width <= 390 && reviewer.y + reviewer.height < caption.y, 'the Lists stage shows the Reviewer subtask above its caption');
+    const row = page.locator('main [inert]').first();
+    assert.ok(await row.getByLabel('Implementer', { exact: true }).first().evaluate(el => el.getBoundingClientRect().right <= 390 && getComputedStyle(el).fontSize === '10px'), 'the hero crop keeps the agent avatar in frame at full size');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

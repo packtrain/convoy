@@ -41,7 +41,10 @@ export function TabList({ tabs }: { tabs: Cell[] }) {
       {tabs.map((tab, i) => (
         <div key={tab.title} role="tabpanel" id={`${id}-panel-${i}`} aria-labelledby={`${id}-tab-${i}`} hidden={i !== active} className="min-w-0 p-3 sm:p-6">
           {/* Cropped like the homepage project frame: no bottom border, a 120px fade. */}
-          <div className="relative h-[520px] overflow-hidden rounded-t-lg border border-b-0 border-white/[0.12] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:z-[5] after:h-[120px] after:bg-gradient-to-b after:from-transparent after:to-[#08080d] after:content-['']">{tab.mock}</div>
+          <div className="relative h-[380px] overflow-hidden sm:h-[520px] rounded-t-lg border border-b-0 border-white/[0.12] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:z-[5] after:h-[120px] after:bg-gradient-to-b after:from-transparent after:to-[#08080d] after:content-['']">
+            {/* Drawn at 80% from 640px up, so three Board columns fit the panel. A phone shows one column at full size. */}
+            <div className="h-full sm:h-[125%] sm:w-[125%] sm:origin-top-left sm:scale-[0.8]">{tab.mock}</div>
+          </div>
         </div>
       ))}
     </div>

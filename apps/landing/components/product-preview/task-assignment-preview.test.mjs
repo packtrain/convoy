@@ -19,20 +19,20 @@ test("Assignment picker filters, preserves owner and fits narrow hosts", async (
   const dialog=page.getByRole("group",{name:"Choose assignee"});await dialog.waitFor();
   const frameRegion=page.getByRole("region",{name:"Task assignment preview",exact:true});
   assert.equal((await page.getByRole("button",{name:"Implementer",exact:true}).boundingBox()).height,28,"Match product dropdown row height");
-  const menuBox=await dialog.boundingBox();const groupBox=await page.getByText("AI Agents",{exact:true}).locator("../..").boundingBox();assert.equal(groupBox.x,menuBox.x+1,"Section dividers reach the menu border");
+  const menuBox=await dialog.boundingBox();const groupBox=await page.getByText("Agents",{exact:true}).locator("../..").boundingBox();assert.equal(groupBox.x,menuBox.x+1,"Section dividers reach the menu border");
   await t.test("Threads uses the same gap as adjacent properties",async()=>{
     const threads=await page.getByText("Threads",{exact:true}).locator("..").boundingBox();
     const due=await page.getByText("Due date",{exact:true}).locator("..").boundingBox();
     assert.equal(due.y-threads.y-threads.height,16);
   });
-  await t.test("Unassigned clears the search divider",async()=>{
+  await t.test("No assignee clears the search divider",async()=>{
     const searchRow=await page.getByRole("textbox",{name:"Search assignees"}).locator("..").boundingBox();
-    const item=await page.getByRole("button",{name:"Unassigned",exact:true}).boundingBox();
+    const item=await page.getByRole("button",{name:"No assignee",exact:true}).boundingBox();
     assert.equal(item.y-searchRow.y-searchRow.height,4);
   });
-  await t.test("Two working threads are present",async()=>{
+  await t.test("A working thread and a finished one are present",async()=>{
     assert.equal(await page.getByRole("list",{name:"Task threads"}).getByRole("listitem").count(),2);
-    assert.equal(await page.getByLabel("Streaming response",{exact:true}).count(),2);
+    assert.equal(await page.getByLabel("Streaming response",{exact:true}).count(),1);
   });
   await t.test("Thread icons and times align beside a separate add control",async()=>{
     for (const width of [600,390,320]) {
@@ -41,8 +41,8 @@ test("Assignment picker filters, preserves owner and fits narrow hosts", async (
       const codex=await rows.getByLabel("Codex",{exact:true}).boundingBox();
       const claude=await rows.getByLabel("Claude Code",{exact:true}).boundingBox();
       assert.equal(codex.x,claude.x,`CLI icons align at ${width}px`);
-      const times=await rows.getByText("now",{exact:true}).all();
-      assert.equal((await times[0].boundingBox()).x,(await times[1].boundingBox()).x);
+      const now=await rows.getByText("now",{exact:true}).boundingBox(),earlier=await rows.getByText("2h",{exact:true}).boundingBox();
+      assert.equal(Math.round(now.x+now.width),Math.round(earlier.x+earlier.width),`times end together at ${width}px`);
       const list=await rows.boundingBox();const add=await page.getByRole("button",{name:"Open threads composer",exact:true}).boundingBox();
       assert(add.x>=list.x+list.width,"Plus sits outside the list");assert.equal(add.y,list.y);
     }
@@ -65,6 +65,7 @@ test("Assignment picker filters, preserves owner and fits narrow hosts", async (
     assert(overlay.row>overlay.z,"Assignee row stays above the overlay");
     await page.setViewportSize({width:600,height:900});
   });
+  await page.getByRole("button",{name:"Assignee: Implementer · Alex Morgan",exact:true}).waitFor();
   const search=page.getByRole("textbox",{name:"Search assignees"});
   assert.equal(await search.evaluate(el=>document.activeElement===el),false,"Initial load does not steal focus");
   await search.fill("review");assert.equal(await dialog.locator("button[data-option]").count(),1);
@@ -79,12 +80,15 @@ test("Assignment picker filters, preserves owner and fits narrow hosts", async (
   await page.getByRole("button",{name:"Assignee: Implementer · Alex Morgan",exact:true}).waitFor();
   await page.getByRole("button",{name:"Maya Chen",exact:true}).click();
   await page.getByRole("button",{name:"Assignee: Implementer · Maya Chen",exact:true}).waitFor();
-  await page.getByRole("button",{name:"Unassigned",exact:true}).click();
+  await page.getByRole("button",{name:"No assignee",exact:true}).click();
   const trigger=page.getByRole("button",{name:"Assignee: Implementer",exact:true});await trigger.waitFor();
   await search.fill("missing");assert.equal(await page.getByText("No assignees found").count(),1);
   await page.keyboard.press("Escape");assert.equal(await trigger.evaluate(el=>document.activeElement===el),true,"Escape returns focus to the trigger");
   assert.equal(await dialog.count(),1);
   await trigger.click();assert.equal(await search.evaluate(el=>document.activeElement===el),true,"Trigger focuses the search");
+  // Delegating an ownerless task makes the acting user its owner.
+  await search.fill("");await page.getByRole("button",{name:"Planner",exact:true}).click();
+  await page.getByRole("button",{name:"Assignee: Planner · Alex Morgan",exact:true}).waitFor();
   await page.emulateMedia({reducedMotion:"reduce"});
   assert.equal(await page.getByLabel("Streaming response",{exact:true}).first().locator("i").first().evaluate(el=>getComputedStyle(el).animationName),"none");
   for(const width of [390,320]) {await page.setViewportSize({width,height:900});const frame=await frameRegion.boundingBox(), menu=await dialog.boundingBox();assert(menu.x>=frame.x&&menu.x+menu.width<=frame.x+frame.width);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}

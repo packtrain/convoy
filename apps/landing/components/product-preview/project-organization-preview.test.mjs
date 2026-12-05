@@ -62,15 +62,20 @@ test("Project views share tasks, open details and fit both hosts", async (t) => 
       assert(offsets.every(offset=>offset<=1),`Column ${column} center offsets: ${offsets}`);
     }
   });
-  await t.test("Assignee cells show names beside avatars",async()=>{
+  await t.test("Assignee cells are avatar-only, with a delegated agent in front of its owner",async()=>{
     const cells=page.locator('tbody td:nth-child(5)');
-    assert.equal(await cells.getByText('Maya Chen',{exact:true}).count(),6);
-    assert.equal(await cells.getByText('Alex Morgan',{exact:true}).count(),5);
-    const name=cells.first().getByText('Maya Chen',{exact:true});
-    assert(await name.isVisible());
-    const avatar=await cells.first().getByLabel('Maya Chen',{exact:true}).boundingBox();
-    const label=await name.boundingBox();
-    assert.equal(label.x-avatar.x-avatar.width,8);
+    assert.equal(await cells.getByLabel('Maya Chen',{exact:true}).count(),6);
+    assert.equal(await cells.getByLabel('Alex Morgan',{exact:true}).count(),5);
+    assert.equal(await cells.getByText('Maya Chen',{exact:true}).count(),0,'names stay out of the cell');
+    assert.deepEqual(await page.locator('thead th').evaluateAll(ths=>ths.map(th=>th.innerText.trim()||th.getAttribute('aria-label'))),['Task','Status','Runs','Priority','Assignee']);
+    const row=page.locator('tbody tr',{hasText:'NS-142'});
+    const owner=await row.getByLabel('Alex Morgan',{exact:true}).boundingBox(),agent=await row.getByLabel('Implementer',{exact:true}).boundingBox();
+    assert.equal(agent.x-owner.x,12,'the agent overlaps its owner by 8px');
+  });
+  await t.test("Runs show the state of the latest run",async()=>{
+    const state=ref=>page.locator('tbody tr',{hasText:ref}).getByRole('img',{name:/ run$/}).first().getAttribute('aria-label');
+    assert.deepEqual([await state('NS-142'),await state('NS-136'),await state('NS-139')],['Working run','Waiting run','Done run']);
+    assert.equal(await page.locator('tbody tr',{hasText:'NS-142'}).getByRole('img',{name:/ run$/}).count(),2,'an earlier thread stacks behind the latest');
   });
   await t.test("Status cells are plain icon and label, not pills",async()=>{
     const status=page.locator('tbody td:nth-child(2)').first().locator('span').first();
@@ -190,7 +195,7 @@ test("Project views share tasks, open details and fit both hosts", async (t) => 
     assert.match(await scene.locator('tbody tr',{hasText:'Retries'}).first().evaluate(tr=>tr.style.background),/rgb\(245, 158, 11\) 8%/,'section header gets the 8% tint');
     assert.match(await scene.locator('tbody tr',{hasText:'NS-142'}).evaluate(tr=>tr.style.background),/rgb\(245, 158, 11\) 4%/,'its rows get the 4% tint');
   });
-  for(const [group,columns] of [['priority',['Critical','High','Medium','Low','None']],['assignee',['No assignee','Maya Chen','Alex Morgan']]]){
+  for(const [group,columns] of [['priority',['Critical','High','Medium','Low','None']],['assignee',['No assignee','Docs Writer','Implementer','Planner','Reviewer','Alex Morgan','Maya Chen','Priya Shah','Sam Rivera']]]){
     await page.goto(`${url}#board-${group}`);await page.reload();
     await t.test(`Board by ${group} has the product's columns in order`,async()=>{
       assert.deepEqual(await scene.locator('section h3').allInnerTexts(),columns);

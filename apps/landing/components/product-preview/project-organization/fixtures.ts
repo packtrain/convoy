@@ -5,20 +5,33 @@ export type ProjectTask = {
   status: "To Do" | "In Progress" | "In Review" | "Done";
   priority: "High" | "Medium" | "Low"; owner: string; description: string;
   runtime?: "codex" | "claude-code"; parent?: string;
+  /** Delegated project agent; the owner stays (product delegatedToAgent). */
+  agent?: string;
+  /** State of the latest run. Defaults to working while In Progress, else done. */
+  run?: RunState;
+  /** A second thread on the task, stacked behind the latest one. */
+  earlierRun?: { runtime: "codex" | "claude-code"; run: RunState };
 };
+export type RunState = "queued" | "working" | "waiting" | "done" | "failed";
+
+// Project agents in the Assignee menu's order.
+export const projectAgents = [{ name: "Docs Writer", color: "#0ea5e9" }, { name: "Implementer", color: "#6366f1" }, { name: "Planner", color: "#14b8a6" }, { name: "Reviewer", color: "#8b5cf6" }];
+
+// Project members in the product's order: the current user, then by name.
+export const projectPeople = ["Alex Morgan", "Maya Chen", "Priya Shah", "Sam Rivera"];
 
 export const tasks: ProjectTask[] = [
-  { ...threads[1], status: "In Review", priority: "High", owner: "Maya Chen", runtime: "claude-code", description: "Define the delivery lifecycle, retry limits and idempotency rules before implementation." },
-  { ...threads[0], status: "In Progress", priority: "High", owner: "Alex Morgan", runtime: "codex", description: "Retry failed webhook deliveries with exponential backoff. Record each attempt in the delivery history." },
-  { ...threads[2], status: "In Review", priority: "Medium", owner: "Maya Chen", runtime: "codex", description: "Preserve status and date filters when sharing a link to the delivery list." },
-  { id: "NS-135", title: "Add event payload previews", type: "feature", status: "To Do", priority: "Medium", owner: "Alex Morgan", description: "Show the event payload alongside the delivery response." },
-  { id: "NS-130", title: "Document webhook setup", type: "task", status: "To Do", priority: "Low", owner: "Maya Chen", description: "Explain endpoint setup, signing secrets and delivery retries." },
-  { id: "NS-134", title: "Track delivery retry metrics", type: "feature", status: "In Progress", priority: "Medium", owner: "Maya Chen", runtime: "claude-code", description: "Chart retry counts and final outcomes for each endpoint." },
+  { ...threads[1], status: "In Review", priority: "High", owner: "Maya Chen", agent: "Planner", runtime: "claude-code", description: "Define the delivery lifecycle, retry limits and idempotency rules before implementation." },
+  { ...threads[0], status: "In Progress", priority: "High", owner: "Alex Morgan", agent: "Implementer", runtime: "codex", earlierRun: { runtime: "claude-code", run: "done" }, description: "Retry failed webhook deliveries with exponential backoff. Record each attempt in the delivery history." },
+  { ...threads[2], status: "In Review", priority: "Medium", owner: "Maya Chen", agent: "Reviewer", runtime: "codex", run: "waiting", description: "Preserve status and date filters when sharing a link to the delivery list." },
+  { id: "NS-135", title: "Add event payload previews", type: "feature", status: "To Do", priority: "Medium", owner: "Alex Morgan", agent: "Planner", description: "Show the event payload alongside the delivery response." },
+  { id: "NS-130", title: "Document webhook setup", type: "task", status: "To Do", priority: "Low", owner: "Maya Chen", agent: "Docs Writer", description: "Explain endpoint setup, signing secrets and delivery retries." },
+  { id: "NS-134", title: "Track delivery retry metrics", type: "feature", status: "In Progress", priority: "Medium", owner: "Maya Chen", agent: "Implementer", runtime: "claude-code", description: "Chart retry counts and final outcomes for each endpoint." },
   { id: "NS-131", title: "Alert on repeated delivery failures", type: "feature", status: "To Do", priority: "Medium", owner: "Alex Morgan", description: "Notify the endpoint owner after three failed deliveries in a row." },
-  { id: "NS-119", title: "Fix duplicate event timestamps", type: "bug", status: "Done", priority: "High", owner: "Alex Morgan", description: "Keep the original event timestamp when a delivery is retried." },
-  { id: "NS-127", title: "Remove the legacy webhook endpoint", type: "task", status: "Done", priority: "Low", owner: "Maya Chen", description: "Retire the v1 endpoint once every subscriber has moved to v2." },
+  { id: "NS-119", title: "Fix duplicate event timestamps", type: "bug", status: "Done", priority: "High", owner: "Alex Morgan", agent: "Implementer", runtime: "codex", description: "Keep the original event timestamp when a delivery is retried." },
+  { id: "NS-127", title: "Remove the legacy webhook endpoint", type: "task", status: "Done", priority: "Low", owner: "Maya Chen", agent: "Reviewer", runtime: "claude-code", description: "Retire the v1 endpoint once every subscriber has moved to v2." },
   { id: "NS-151", title: "Define retry limits", type: "task", status: "Done", priority: "Medium", owner: "Maya Chen", parent: "NS-139", description: "Document retry limits and the maximum delay between attempts." },
-  { id: "NS-152", title: "Review idempotency rules", type: "task", status: "In Progress", priority: "High", owner: "Alex Morgan", parent: "NS-139", runtime: "codex", description: "Check that every retry uses the original idempotency key." },
+  { id: "NS-152", title: "Review idempotency rules", type: "task", status: "In Progress", priority: "High", owner: "Alex Morgan", agent: "Reviewer", parent: "NS-139", runtime: "codex", description: "Check that every retry uses the original idempotency key." },
 ];
 
 export const projectLists: { name: string; color: string; tasks: ProjectTask[] }[] = [

@@ -58,7 +58,8 @@ function SectionHead({ section }: { section: Section }) {
 function Stage({ mock, caption }: { mock: React.ReactNode; caption: Caption }) {
   return (
     <div className="relative h-[560px] overflow-hidden bg-[radial-gradient(ellipse_70%_60%_at_50%_0%,rgb(255_255_255/0.07),transparent)] sm:h-[700px]">
-      <div aria-hidden inert className="absolute top-6 left-6 h-[720px] w-[640px] sm:w-[1080px] overflow-hidden rounded-[10px] border border-white/10 shadow-[0_24px_64px_-12px_#000c] sm:top-14 sm:left-14">
+      {/* On a phone the mock is as wide as the stage, so it draws its own narrow layout at full size. */}
+      <div aria-hidden inert className="absolute top-6 -right-px left-6 h-[720px] overflow-hidden rounded-[10px] border border-white/10 shadow-[0_24px_64px_-12px_#000c] sm:top-14 sm:right-auto sm:left-14 sm:w-[1080px]">
         {mock}
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[42%] bg-gradient-to-b from-transparent via-[#08080d]/90 to-[#08080d]" />
@@ -71,13 +72,13 @@ function Stage({ mock, caption }: { mock: React.ReactNode; caption: Caption }) {
 }
 
 // Two across; each cell is a small fragment above its caption.
-function CaptionGrid({ cells }: { cells: Cell[] }) {
+function CaptionGrid({ cells, first = false }: { cells: Cell[]; first?: boolean }) {
   return (
-    <div className={`grid border-t ${LINE} sm:grid-cols-2`}>
+    <div className={`grid ${first ? "" : "border-t"} ${LINE} sm:grid-cols-2`}>
       {cells.map((cell, i) => (
         <div key={cell.title} className={`flex min-w-0 flex-col ${LINE} ${i % 2 === 0 ? "sm:border-r" : ""} ${i < cells.length - 1 ? "max-sm:border-b" : ""} ${i < cells.length - 2 ? "sm:border-b" : ""}`}>
-          {/* Fragments start on the caption's inset and fade out where the cell crops them. */}
-          <div aria-hidden inert className="flex h-[340px] items-center overflow-hidden px-8 [mask-image:linear-gradient(to_right,#000_calc(100%-56px),transparent)] sm:px-10">{cell.mock}</div>
+          {/* Fragments start on the caption's inset. Wide ones fade out where the cell crops them; on a phone they narrow to fit. */}
+          <div aria-hidden inert className="flex h-[340px] items-center overflow-hidden px-8 sm:px-10 sm:[mask-image:linear-gradient(to_right,#000_calc(100%-56px),transparent)]"><div className="w-full min-w-0">{cell.mock}</div></div>
           <div className="px-8 pb-8 sm:px-10 sm:pb-10"><CaptionText caption={cell} /></div>
         </div>
       ))}
@@ -103,7 +104,9 @@ function FeatureSection({ section }: { section: Section }) {
   return (
     <section className={`border-b ${LINE}`}>
       <SectionHead section={section} />
-      {section.kind === "stage" ? <><Stage mock={section.mock} caption={section.caption} />{section.cells ? <CaptionGrid cells={section.cells} /> : null}</> : <TabList tabs={section.tabs} />}
+      {section.kind === "stage" ? <><Stage mock={section.mock} caption={section.caption} />{section.cells ? <CaptionGrid cells={section.cells} /> : null}</>
+        : section.kind === "cells" ? <CaptionGrid cells={section.cells} first />
+        : <TabList tabs={section.tabs} />}
     </section>
   );
 }
@@ -112,10 +115,13 @@ export function FeaturePageView({ page, content }: { page: FeaturePage; content:
   const neighbours = content.neighbours.map((slug) => featurePages.find((item) => item.slug === slug)!);
   return (
     <div className={`${inter.variable} ${mono.variable}`}>
-      <div className={`border-b ${LINE} px-8 py-20 sm:px-10 sm:py-28`}>
-        <p className={`mb-6 ${LABEL}`}>{page.title}</p>
-        <h1 className="max-w-[18ch] text-4xl font-[450] leading-[1.08] tracking-[-0.035em] text-balance sm:text-[56px]">{content.h1}</h1>
-        <p className="mt-6 max-w-[52ch] text-[17px] leading-[1.65] text-[#c6cad3]">{page.description}</p>
+      <div className={`grid grid-cols-[minmax(0,1fr)] items-center gap-x-12 gap-y-10 border-b ${LINE} px-8 py-20 sm:px-10 sm:py-28 lg:grid-cols-[minmax(0,1fr)_auto]`}>
+        <div>
+          <p className={`mb-6 ${LABEL}`}>{page.title}</p>
+          <h1 className="max-w-[18ch] text-4xl font-[450] leading-[1.08] tracking-[-0.035em] text-balance sm:text-[56px]">{content.h1}</h1>
+          <p className="mt-6 max-w-[52ch] text-[17px] leading-[1.65] text-[#c6cad3]">{page.description}</p>
+        </div>
+        {content.hero ? <div aria-hidden inert className="min-w-0">{content.hero}</div> : null}
       </div>
       {content.sections.map((section) => <FeatureSection key={section.title} section={section} />)}
       <section aria-labelledby="details" className={`border-b ${LINE}`}>
@@ -125,7 +131,7 @@ export function FeaturePageView({ page, content }: { page: FeaturePage; content:
             <div key={group.label} className={`grid border-b ${LINE} last:border-b-0 lg:grid-cols-[220px_1fr]`}>
               <dt className={`px-8 pt-6 text-[14px] text-[#f2f3f5] sm:px-10 lg:border-r ${LINE} lg:py-6`}>{group.label}</dt>
               <dd className={`flex flex-wrap gap-x-6 gap-y-2 px-8 py-6 text-[15px] ${DIM} max-lg:pt-3 sm:px-10`}>
-                {group.items.map((item) => <span key={item}><Inline text={item} code /></span>)}
+                {group.items.map((item) => <span key={item}><Inline text={item} /></span>)}
               </dd>
             </div>
           ))}
@@ -138,6 +144,7 @@ export function FeaturePageView({ page, content }: { page: FeaturePage; content:
             {content.docs.label}
             <ArrowRight aria-hidden className="size-5 text-[#8f94a1] transition-transform group-hover:translate-x-0.5 group-hover:text-white" />
           </a>
+          {content.start ? <p className="mt-4"><a href={content.start.href} className={LINK}>{content.start.label} <ArrowRight aria-hidden className="size-4" /></a></p> : null}
         </div>
         <GitHubButton label="View on GitHub" />
       </div>
