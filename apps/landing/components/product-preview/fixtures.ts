@@ -43,3 +43,11 @@ export const threads = [
     checks: ["Shared links preserve both filters", "Back navigation restores the previous view", "All 12 filter tests pass"],
   },
 ] as const;
+
+// NS-142's implementation plan: the passages the team comments on.
+export const planPassages = {
+  backoff: "up to five times with exponential backoff",
+  deliveryId: "Keep the delivery ID unchanged across attempts.",
+  statuses: "Retry timeouts and 5xx responses.",
+  verify: "Confirm the receiver processes the event once.",
+} as const;

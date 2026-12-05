@@ -6,7 +6,8 @@ menu: a title and a short line per area, each opening a page that sells that
 area. Planning record: OS-2735.
 
 Status: the menu and ten pages are built behind a toggle. Tasks and lists
-(OS-2745) is finished. The other nine are stubs.
+(OS-2745) and Plans and artifacts (OS-2746) are finished. The other eight are
+stubs.
 
 ## Toggle
 
@@ -205,6 +206,64 @@ Copy follows the product where a draft did not:
   the Sections heading says milestone.
 - MCP has no file upload, so the CLI section names attachments for neither.
 
+### Plans and artifacts
+
+The page follows one artifact's life: what an artifact is, how one gets onto the
+task, commenting on it, sending the comments to an agent, then the CLI that lets
+an agent do all of it. The `h1` sells keeping documents where agents find them;
+the review loop is a section, not the headline.
+
+1. **Artifacts** (tabs): "Keep plans and reports on the task". Two tabs,
+   Markdown and HTML, each opening `TaskArtifactsPreview` with `compact`. The
+   tabs name formats, not document kinds: a plan or a handoff note is whatever
+   the team writes, not a Convoy feature.
+2. **Adding artifacts** (cells): "Add an artifact from the task or the
+   terminal". NS-142's task details with `rollout-checklist.md` dragged over
+   them, in AttachmentDropZone's glow and "Drop files to attach" label
+   (`crops.ResourcesDrop`), and the agent's `convoy tasks artifacts create`
+   (`crops.SaveCommand`).
+3. **Comments** (stage): "Comment on any passage". Maya Chen selects the
+   statuses line, the floating Comment button under it, while the rail holds
+   three open threads: Alex Morgan's with Priya Shah's reply, Priya's and Sam
+   Rivera's, each highlighted in the plan (`crops.CommentStage`). On a phone the stage shows
+   the document, without its intro line, so the selection sits above the fade.
+4. **Agent threads** (stage): "Send your comments to an agent". All four
+   comments open and "Send open comments to a thread" open under the Send
+   button on Task threads (`crops.SendStage`). The menu covers the top of the
+   rail, as in the product; the section above already showed the comments. The
+   caption says you pick the thread; the product does not route by itself.
+5. **CLI and MCP** (split, mock left): "Agents can do everything you can".
+   `convoy tasks artifacts --help` and its `comments --help`, trimmed to
+   command names and descriptions (`crops.CliCommands`). The section sells CLI
+   first: every action on the page has a command.
+
+The seeded message's IDs and line numbers and the Detached group are left out:
+they are how the handoff works, not why a reader wants it. Moving an artifact,
+Mermaid and the full page view are Details rows. Details list only what could
+have been otherwise, so not "comments move with it".
+
+The crops live in `product-preview/artifact-review/fragments.tsx`, exported as
+`crops`, and reuse the task-artifacts header, toolbar and plan. Implementer
+wrote the plan in a Claude Code thread ("Plan retry handling") and is
+implementing it in a Codex thread, matching NS-142's two runs on the Tasks and
+lists page.
+
+The Send menu's end lines up with the rail's edge, not with the Send button as
+in the product. Aligned with the button, slivers of the comment it covers
+showed past it.
+
+Copy follows the product where a draft did not:
+
+- Comments are on Markdown artifacts only. HTML artifacts have no comments
+  toggle, so the HTML tab says nothing about comments.
+- Send seeds the composer and the user sends the message. The page never says
+  the agent starts by itself.
+- The seeded message asks the agent to resolve the comments it addressed, so
+  the page says it resolves those, not every comment.
+- Files reach Resources through the attach/drop flow; there is no separate
+  upload control. The + button creates a blank Markdown document.
+- Comment times read "12m ago", as `formatRelativeTime` writes them.
+
 ## Menu
 
 `components/features-menu.tsx` replaces the Features link when the toggle is
@@ -237,7 +296,15 @@ that no feature page was prerendered or listed and that the header has no
 menu. With it on it checks each page's canonical, title, description, single
 `h1` and sitemap entry.
 
-`components/feature-page/feature-page.test.mjs` needs the same build. It
+`components/feature-page/feature-page.test.mjs` needs the same build. For
+Plans and artifacts it checks one `h1`, four decorative mocks, the section
+order (artifacts, adding, comments, sending, CLI), no handoff note, Detached
+group or seeded message, the Markdown and HTML tabs with a dark HTML page and
+no comments toggle, the drop state, three commenters in the rail, the Comment
+button, a Send menu under the Send button, no "Comments move with it", the CLI
+command list, the close links, and, at 390px, no sideways
+scroll, a task thread above the stage caption, the Comment button and the open
+artifact in the tab frame. It
 checks the Tasks and lists page: one `h1`, no images, decorative mocks with no
 buttons, the agent sections first, the project sidebar in the Lists stage, the
 CLI section after Views, the tabs and

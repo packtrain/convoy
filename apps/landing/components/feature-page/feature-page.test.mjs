@@ -76,3 +76,64 @@ test('Tasks and lists page: agents lead, tabs switch the Board, mocks stay decor
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('Plans and artifacts page: artifacts, then adding them, commenting, sending to an agent and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+  const browser = await launchChromium();
+  const errors = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    page.on('pageerror', error => errors.push(error.message));
+    await serve(page);
+    await page.goto('https://convoy.localhost/features/plans-and-artifacts');
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Keep artifacts on the task, where agents can find them');
+    assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
+    for (const mock of await page.locator('main [aria-hidden="true"][inert]').all()) assert.equal(await mock.getByRole('button').count(), 0);
+    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 4, 'two ways to add, the comment stage and the send stage');
+    const sections = page.locator('main section:not(section section)');
+    const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
+    assert.deepEqual(titles.slice(0, 5), ['Keep plans and reports on the task', 'Add an artifact from the task or the terminal', 'Comment on any passage', 'Send your comments to an agent', 'Agents can do everything you can'], 'artifacts, adding, commenting, sending, then the CLI');
+    assert.equal(await page.getByText('Handoff note', { exact: true }).count(), 0, 'no user-defined document is sold as a feature');
+    assert.equal(await page.getByText(/Detached/).count(), 0, 'detached comments are an implementation detail');
+    assert.equal(await page.getByText(/# comment id/).count(), 0, 'the seeded message is an implementation detail');
+    assert.equal(await page.getByText('Comments move with it', { exact: true }).count(), 0, 'Details list no behaviour that could not be otherwise');
+
+    const tabs = page.getByRole('tablist').getByRole('tab');
+    assert.deepEqual(await tabs.allInnerTexts().then(texts => texts.map(text => text.split('\n')[0])), ['MARKDOWN', 'HTML']);
+    const panel = page.getByRole('tabpanel');
+    assert.equal(await panel.locator('article h4').innerText(), 'Webhook delivery retries');
+    for (let i = 0; i < 50 && await tabs.nth(1).getAttribute('aria-selected') !== 'true'; i++) { await tabs.nth(1).click(); await page.waitForTimeout(100); }
+    assert.equal(await panel.locator('article h4').innerText(), 'Retry test report');
+    assert.equal(await panel.locator('header svg.lucide-message-square-text').count(), 0, 'HTML artifacts have no comments toggle');
+    assert.ok(await panel.getByText('Delay before each retry').isVisible(), 'the HTML page draws its own chart');
+    const frame = await panel.locator('article').evaluate(el => getComputedStyle(el).backgroundColor);
+    assert.notEqual(frame, 'rgb(250, 250, 250)', 'the HTML page is dark');
+
+    const add = sections.nth(1);
+    assert.ok(await add.getByText('convoy tasks artifacts create', { exact: false }).count() > 0, 'an agent saves an artifact with the CLI');
+    assert.equal(await add.getByText('Drop files to attach', { exact: true }).count(), 1, 'the drop crop shows the drop state of the task');
+    const comment = sections.nth(2);
+    assert.equal(await comment.getByText('Comment', { exact: true }).count(), 1, 'selecting text shows the Comment button');
+    assert.equal(await comment.getByText('Task threads', { exact: true }).count(), 0, 'the comment stage has no Send menu');
+    for (const name of ['Alex Morgan', 'Priya Shah', 'Sam Rivera']) assert.ok(await comment.getByText(name, { exact: true }).count() > 0, `the rail holds ${name}'s comment`);
+    const send = sections.nth(3);
+    assert.equal(await send.getByText('Task threads', { exact: true }).count(), 1, 'the send stage opens Send on the task threads');
+    const menu = await send.getByText('Task threads', { exact: true }).evaluate(el => el.parentElement.getBoundingClientRect().toJSON());
+    const sendButton = await send.locator('svg.lucide-send').boundingBox();
+    assert.ok(menu.top >= sendButton.y + sendButton.height && menu.right >= sendButton.x + sendButton.width, 'the menu drops from under the Send button, as in the product');
+    const cli = sections.nth(4);
+    for (const command of ['create', 'replace', 'move', 'resolve']) assert.ok(await cli.getByText(new RegExp(`^\\s+${command}\\s`)).count() > 0, `the CLI lists ${command}`);
+
+    assert.equal(await page.getByRole('link', { name: 'Comments, attachments, and artifacts' }).getAttribute('href'), 'https://docs.convoy.build/docs/using#comments-attachments-and-artifacts');
+    const more = page.getByRole('navigation', { name: 'More features' }).getByRole('link');
+    assert.deepEqual(await more.evaluateAll(links => links.map(link => link.getAttribute('href'))), ['/features/tasks-and-lists', '/features/agent-threads']);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mocks crop inside the page at 390px');
+    const destination = await send.getByText('Plan retry handling').boundingBox();
+    const caption = await send.getByRole('heading', { name: 'Pick the thread that wrote the plan' }).boundingBox();
+    assert.ok(destination.x + destination.width <= 390 && destination.y + destination.height < caption.y, 'the task thread sits in frame above the stage caption');
+    assert.ok(await comment.getByText('Comment', { exact: true }).isVisible(), 'a phone still shows the Comment button');
+    assert.ok(await panel.locator('article h4').isVisible(), 'a phone shows the open artifact, not the task details');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

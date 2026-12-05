@@ -1,1 +1,1 @@
-export { TaskArtifactsPreview } from "./task-artifacts-preview";
+export { ArtifactHeader, EditorToolbar, PlanArticle, TaskArtifactsPreview } from "./task-artifacts-preview";

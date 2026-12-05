@@ -2,10 +2,11 @@ import { notFound } from "next/navigation";
 import { meta, Shell } from "@/app/changelog/entries";
 import { FeaturePageView, type FeaturePageContent } from "@/components/feature-page";
 import { featurePages, featurePagesEnabled } from "@/lib/features";
+import { plansAndArtifacts } from "./plans-and-artifacts";
 import { tasksAndLists } from "./tasks-and-lists";
 
 // Feature pages, built only with LANDING_FEATURE_PAGES=1; pages without content are stubs. Spec: docs/specs/landing-feature-pages.md.
-const content: Record<string, FeaturePageContent> = { "tasks-and-lists": tasksAndLists };
+const content: Record<string, FeaturePageContent> = { "tasks-and-lists": tasksAndLists, "plans-and-artifacts": plansAndArtifacts };
 const LINE = "border-white/[0.07]";
 
 export const dynamicParams = false;

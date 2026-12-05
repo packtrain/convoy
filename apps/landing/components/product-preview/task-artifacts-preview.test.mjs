@@ -24,7 +24,7 @@ test("Task artifacts switch the open document locally and reflow without overflo
     const report=page.getByRole("button",{name:/Test report/});
     await preview.waitFor();
     await t.test("initial HTML lists outputs and opens the plan",async()=>{
-      assert.equal(await page.getByRole("list",{name:"Resources"}).getByRole("listitem").count(),3);
+      assert.equal(await page.getByRole("list",{name:"Resources"}).getByRole("listitem").count(),2);
       assert.equal(await plan.getAttribute("aria-pressed"),"true");
       assert.equal(await doc.getByRole("heading",{level:4}).textContent(),"Webhook delivery retries");
       assert.equal(await page.locator('[contenteditable="true"],textarea,input').count(),0);
@@ -37,7 +37,9 @@ test("Task artifacts switch the open document locally and reflow without overflo
       assert.equal(await report.getAttribute("aria-pressed"),"true");
       assert.equal(await plan.getAttribute("aria-pressed"),"false");
       assert.equal(await doc.getByRole("heading",{level:4}).textContent(),"Retry test report");
-      assert.equal(await doc.getByText("HTML",{exact:true}).count(),1);
+      // task-artifact-panel.tsx: an HTML artifact has no save status and no comments toggle.
+      assert.equal(await doc.getByText("HTML",{exact:true}).count(),0);
+      assert.equal(await doc.locator("header svg.lucide-message-square-text").count(),0);
     });
     await t.test("narrow container stacks the document below resources",async()=>{
       await page.locator("#root").evaluate(el=>{el.style.width="600px"});

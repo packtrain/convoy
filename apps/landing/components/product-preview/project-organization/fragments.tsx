@@ -155,21 +155,21 @@ export function FindTask() {
 }
 
 // A shell session in the `convoy` CLI, with the output each command prints: apps/cli src/commands/{lists,tasks}.
-const session: [string, string[]][] = [
-  ['convoy lists create --name "Milestone 3" --ref M3', ["Milestone 3", "ID: ns72q8vd4c3kz0m6y1t9wbhe5r8kgj4x"]],
-  ['convoy tasks create --name "Replay a delivery" --list M3', ["NS-181 Replay a delivery", "ID: k17b3w9dx2rf6n0q8c5ym4ta1e8kgj7v"]],
-  ["convoy tasks move-to-list NS-157 NS-159 --list M3", []],
-  ["convoy tasks artifacts create NS-181 --name Plan --content-file plan.md", ["Plan", "ID: n9748fh2ckq6v1mz3w0bx5rd7s8kgj2p"]],
+// An output line is plain text or segments, where a tuple colors its text.
+export type Shell = [command: string, output: (string | (string | [tone: "ok" | "dim", text: string])[])[]][];
+const listsSession: Shell = [
+  ['convoy lists create --name "Milestone 3" --ref M3', [[["ok", "✓"], " List created"], "  Milestone 3", [["dim", "  ID: ns72q8vd4c3kz0m6y1t9wbhe5r8kgj4x"]]]],
+  ['convoy tasks create --name "Replay a delivery" --list M3', [[["ok", "✓"], " Task created"], "  NS-181 Replay a delivery", [["dim", "  ID: k17b3w9dx2rf6n0q8c5ym4ta1e8kgj7v"]]]],
+  ["convoy tasks move-to-list NS-157 NS-159 --list M3", [[["ok", "✓"], " Moved 2 task(s) to Milestone 3 (M3)"]]],
+  ["convoy tasks artifacts create NS-181 --name Plan --content-file plan.md", [[["ok", "✓"], " Artifact created"], "  Plan", [["dim", "  ID: n9748fh2ckq6v1mz3w0bx5rd7s8kgj2p"]]]],
 ];
-const done = ["List created", "Task created", "Moved 2 task(s) to Milestone 3 (M3)", "Artifact created"];
 
-export function Terminal() {
+export function Terminal({ session = listsSession }: { session?: Shell }) {
   return <div className={`${styles.fragment} ${styles.terminal}`}>
-    {session.map(([command, lines], i) => <div key={command} className={styles.entry}>
+    {session.map(([command, lines]) => <div key={command} className={styles.entry}>
       {/* Each word is its own box, so a narrow crop never breaks a flag in two. */}
       <code><span className={styles.prompt}>$</span> {command.split(" ").flatMap((word, j) => [<span key={j}>{word}</span>, " "])}</code>
-      <code><span className={styles.ok}>✓</span> {done[i]}</code>
-      {lines.map(line => <code key={line} className={line.startsWith("ID:") ? styles.dim : undefined}>{"  "}{line}</code>)}
+      {lines.map((line, j) => <code key={j}>{typeof line === "string" ? line : line.map((part, k) => typeof part === "string" ? part : <span key={k} className={styles[part[0]]}>{part[1]}</span>)}</code>)}
     </div>)}
   </div>;
 }

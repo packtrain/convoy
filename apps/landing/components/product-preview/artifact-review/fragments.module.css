@@ -1,0 +1,84 @@
+/* Product dark tokens, as in the other previews. */
+.stage, .fragment { --background:#131313; --foreground:oklch(.93 0 0); --muted:oklch(.65 0 0); --border:rgb(255 255 255 / 12%); --accent:oklch(.269 0 0); --highlight:rgb(250 204 21 / .32); color:var(--foreground); font:14px/20px var(--font-preview-sans),Inter,Arial,sans-serif; text-align:left; color-scheme:dark; }
+.stage *, .fragment * { box-sizing:border-box; }
+.stage svg, .fragment svg { width:16px; height:16px; flex-shrink:0; color:var(--muted); }
+
+/* The artifact panel at full height, its comments rail docked right at the default 288px. */
+.stage { container-type:inline-size; display:flex; flex-direction:column; height:100%; background:var(--background); }
+.body { position:relative; display:flex; flex:1; min-height:0; }
+.editor { display:flex; flex:1; flex-direction:column; min-width:0; }
+.rail { position:relative; flex:0 0 288px; border-left:1px solid var(--border); }
+/* As tall as the editor toolbar, so their bottom borders meet. */
+.railHeader { display:flex; align-items:center; justify-content:space-between; height:41px; padding:0 12px; border-bottom:1px solid var(--border); font-weight:500; }
+.railHeader > span { display:flex; gap:4px; }
+.railHeader > span > svg, .sendOpen { width:28px; height:28px; padding:7px; border-radius:6px; }
+.railHeader svg { width:14px; height:14px; }
+.sendOpen { display:grid; place-items:center; padding:0; background:var(--accent); }
+.sendOpen svg { color:var(--foreground); }
+.sendOpen[data-open=false] { background:none; }
+.sendOpen[data-open=false] svg { color:var(--muted); }
+
+.thread { padding:12px; border-bottom:1px solid var(--border); }
+.thread[data-active=true] { background:oklch(.269 0 0 / .4); }
+.comment + .comment { margin-top:12px; }
+.author { display:flex; align-items:flex-start; gap:8px; }
+.avatar { display:grid; place-items:center; flex:0 0 24px; height:24px; border-radius:50%; background:var(--accent); color:var(--muted); font-size:10px; font-weight:500; }
+.byline { display:flex; flex:1; flex-wrap:wrap; align-items:baseline; gap:2px 8px; min-width:0; }
+.byline b { font-weight:500; }
+.byline small { color:var(--muted); font-size:12px; line-height:16px; white-space:nowrap; }
+.commentBody { margin-left:32px; }
+.commentBody blockquote { margin:4px 0 0; padding-left:8px; border-left:2px solid var(--highlight); color:var(--muted); }
+.commentBody p { margin:4px 0 0; overflow-wrap:anywhere; }
+.reply { display:flex; align-items:center; gap:8px; margin-top:12px; color:var(--muted); }
+
+/* The Send menu: DropdownMenuContent w-[28rem] under the Send button, over the comments it sends. The product aligns
+   its end with the button; the crop aligns it with the rail's edge, so no slivers of the comment it covers show past it. */
+.menu { position:absolute; top:45px; right:8px; width:448px; max-width:calc(100cqw - 16px); padding:4px; border-radius:8px; background:#1b1b1b; box-shadow:0 0 0 1px #ededed1a, 0 10px 15px -3px #0000004d; z-index:2; }
+.menu p { margin:0; padding:6px 8px; font-weight:500; }
+.menu hr { height:1px; margin:4px -4px; border:0; background:var(--border); }
+.item { display:flex; align-items:center; gap:8px; height:32px; padding:0 8px; border-radius:6px; }
+.destination { display:grid; grid-template-columns:16px minmax(0,1fr) auto; align-items:center; gap:8px; padding:8px 12px 8px 8px; border-radius:6px; }
+.destination[data-focused=true] { background:#2e2e2e; }
+.state { display:flex; justify-content:center; }
+.spinner { width:12px !important; height:12px !important; animation:spin 1s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
+.title { display:flex; align-items:center; gap:8px; min-width:0; }
+.title b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.ref { display:flex; flex-shrink:0; align-items:center; gap:6px; color:var(--muted); font-size:12px; font-weight:500; }
+.ref svg, .meta svg { width:14px; height:14px; }
+.ref svg { color:#ef4444; }
+.meta { display:flex; align-items:center; gap:6px; }
+.meta small { color:oklch(.65 0 0 / .7); font-size:12px; }
+.meta .avatar { flex-basis:16px; height:16px; font-size:9px; }
+
+/* Caption-cell crops are 520px wide and narrow with their cell. */
+.fragment { width:520px; max-width:100%; border:1px solid var(--border); border-radius:8px; background:var(--background); overflow:hidden; }
+
+/* Task details with a file dragged over it: AttachmentDropZone's inset glow and bg-blue-500/10 label. */
+.drop { position:relative; padding:16px 16px 64px; box-shadow:inset 0 0 20px rgb(59 130 246 / .5); }
+.dropRef { display:flex; align-items:center; gap:6px; margin:0 0 6px; color:var(--muted); font-size:12px; }
+.dropRef svg { width:14px; height:14px; color:#ef4444; }
+.dropTitle { margin:0 0 8px; font-size:18px; line-height:1.4; font-weight:600; }
+.dropDescription { margin:0 0 20px; color:var(--muted); }
+.drop h4 { display:flex; align-items:center; gap:4px; margin:0 0 8px; font-size:14px; font-weight:500; }
+.drop h4 svg { width:14px; height:14px; }
+.pills { display:flex; flex-wrap:wrap; gap:8px; }
+.pill { display:inline-flex; align-items:center; gap:6px; max-width:220px; height:28px; padding:0 8px; border:1px solid var(--border); border-radius:6px; background:oklch(.269 0 0 / .5); }
+.pill > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pill small { padding:0 6px; border-radius:999px; background:var(--background); color:var(--muted); font-size:10px; font-weight:500; letter-spacing:.025em; text-transform:uppercase; }
+.create { display:grid; place-items:center; width:28px; height:28px; border:1px dashed var(--border); border-radius:6px; }
+.dropOverlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgb(59 130 246 / .1); }
+.dropOverlay span { padding:8px 16px; border-radius:8px; background:rgb(19 19 19 / .8); color:#3b82f6; font-weight:500; }
+/* The file under the cursor, as the browser draws a dragged file. */
+.dragged { position:absolute; right:48px; bottom:18px; display:flex; align-items:center; gap:6px; padding:6px 10px; border-radius:6px; background:oklch(.269 0 0 / .85); font-size:12px; transform:rotate(-3deg); }
+.dragged svg:last-child { position:absolute; right:-14px; bottom:-14px; width:18px; height:18px; color:#fff; fill:#fff; stroke:#000; transform:rotate(3deg); }
+
+/* A phone shows one side: the selection for commenting; the rail with the menu over it for sending. */
+@container (max-width:700px) {
+  .stage[data-focus=rail] .editor { display:none; }
+  .stage[data-focus=rail] .rail { flex:1; border-left:0; }
+  .stage[data-focus=editor] .rail { display:none; }
+  /* Drops the plan's intro line, so the selection sits above the frame's fade. */
+  .stage[data-focus=editor] article > p:first-of-type { display:none; }
+}

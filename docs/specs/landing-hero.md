@@ -337,19 +337,29 @@ OS-2088 adds /playground/task-artifacts and an index link. The isolated
 product-preview/task-artifacts module exports TaskArtifactsPreview. Where the
 artifact review scene shows feedback on one passage, this scene shows how a
 task organizes its outputs. A 320px task column holds the reference, title and
-Resources: two Markdown artifacts and one HTML report, then the dashed create
+Resources: a Markdown plan and an HTML report, then the dashed create
 control. Every pill is clickable; the crop shows no file attachments. The
 selected document opens beside it.
 
-Source references are task-artifacts-section, Pill and task-artifact-panel.
-Pills keep the 28px height, 220px cap, md/html badge and selected border. The
-panel keeps the 41px header and the artifact review document typography. HTML
-artifacts show "HTML" where Markdown shows the save status.
+Source references are task-artifacts-section, Pill, task-artifact-panel and
+the mdx-editor toolbar. Pills keep the 28px height, 220px cap, md/html badge
+and selected border. The panel keeps the 41px header and the artifact review
+document typography. A Markdown artifact's header has the width toggle, the
+"Saved" status and the comments toggle with its count; an HTML artifact's has
+neither (OS-2746). Markdown opens under the rich-text toolbar, with its open
+comments highlighted and the table of contents rail at the right. The HTML
+report draws as the agent's own dark page, the way the sandboxed frame shows
+it: its own font, status badges, stat cards and a bar chart of the retry
+delays, so it reads as a web page rather than the editor. The task is NS-142 from the shared fixtures, and the plan is the one the
+Plans and artifacts page reviews, after the agent's revision: one comment
+resolved, one detached.
 
 Pills are buttons with aria-pressed; selection switches the document locally.
-The create control and header actions are display-only. Below
-700px container width the document stacks below the resources, its padding
-becomes 24px and only the close action remains. There is no editor, product
+`initial` picks the open artifact. The create control and header actions are
+display-only. Below 700px container width the document stacks below the
+resources, its padding becomes 24px, only the close action remains and the
+toolbar collapses to its overflow layout. `compact` hides the task column there
+instead, as the product's mobile artifact drawer does. There is no editor, product
 request or agent execution. Static HTML includes the plan. No animation is
 used. Live product screenshot comparison remains required before claiming
 parity. Homepage wiring is separate.

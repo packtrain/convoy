@@ -18,7 +18,7 @@ export const featurePages: FeaturePage[] = [
     slug: "plans-and-artifacts",
     title: "Plans and artifacts",
     tagline: "Keep plans on the task and comment on any passage",
-    blocks: ["Markdown and HTML documents on the task", "Comments on a passage", "An agent revises the document and resolves the comments"],
+    description: "Agents save their plans and reports to the task. You comment on any passage and send the comments back to an agent.",
   },
   {
     slug: "agent-threads",
