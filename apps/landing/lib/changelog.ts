@@ -15,6 +15,60 @@ export type ChangelogEntry = {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-04",
+    title: "Mention models in the composer",
+    summary:
+      "Type @ in a thread's composer and pick a model to point the agent at it, for example to ask Codex for a second opinion on Claude Code's fix. The agent gets the same runtime and model values `convoy threads create` takes.",
+    image: {
+      src: "/images/changelog/2026-12-04-model-mentions.png",
+      alt: "A thread composer with Claude Opus 5.5 and GPT-6.2 Sol model pills in the message and the @ menu open, listing Claude Sonnet models below a file result",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "The composer's @ menu lists Claude Code, Codex and Antigravity models after the file results, even while the agent is offline. Type part of a model or runtime name to filter it.",
+          "A picked model shows as a pill in its runtime's color: orange for Claude Code, blue for Antigravity. Sent and edited messages, restored drafts and thread titles show the model's name.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "A streaming reply fades in word by word instead of landing in half-second chunks, and the thread scrolls smoothly to follow it.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed the sidebar still listing a worktree an agent removed in a shell, or missing one it added, until the CLI restarted. The list now refreshes when each run ends.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-03",
+    title: "Run agents on the instance role",
+    summary:
+      "On an AWS machine, Claude Code and Codex can now reach Bedrock or Mantle through the machine's instance role, with no API key stored in Convoy. Add a keyless entry once and assign it like any other key.",
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "`convoy keys add <name> --provider bedrock --auth iam --region <region>` adds an entry with no secret. `--provider mantle` works the same way. Assigned to a project's Claude Code or Codex, it runs the agent on the instance role of the machine it runs on, for isolated projects on a VM and for shared projects under the service.",
+          "The TUI's Add credential form has an Authentication field for AWS Bedrock and Mantle. Choose API key or Instance role, and Instance role hides the API key field.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "`convoy keys status` shows a keyless entry as \"instance role, no stored key\". To re-enable a disabled one, run `convoy keys rotate` or press o in the TUI. Neither asks for a key.",
+          "When Codex gets a 401 or 403 on the instance role, the error points at the role's Bedrock permissions. A machine with no role attached gets an error that asks for one.",
+          "Docker environments, OpenCode and `--env` targets refuse keyless entries and say why.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-02",
     title: "Agents get credit for their work",
     summary:
@@ -24,7 +78,7 @@ export const changelog: ChangelogEntry[] = [
       {
         heading: "New",
         items: [
-          "Comments, the Created by line, activity entries and artifact comments show the agent's name next to the member's. Hover or tap the name for the runtime, model, effort and Environment, plus an Open thread link on your own agent's work.",
+          "Comments, the Created by line, activity entries and artifact comments show the agent's name next to the member's. A long name is cut short to keep the header on one line. Hover or tap it for the full name, runtime, model, effort and Environment, plus an Open thread link on your own agent's work.",
           "Notifications name the agent and show its avatar, as in \"Claude Code for Alice moved a task to Done\". You still don't get notified about your own agent's changes.",
           "A thread with no Project agent is labeled by its model, or by its runtime if the model is unknown. A Convoy MCP call from outside a Convoy thread shows as \"MCP client for Alice\".",
           "`get_task`, the artifact comment tools and `convoy tasks get --comments` show the agent behind each comment.",
