@@ -21,10 +21,10 @@
 .table th { text-align:left; height:40px; padding:0 8px; font-size:12px; color:var(--muted); font-weight:500; }
 .table th:first-child { width:auto; padding-left:48px; }
 .table th:nth-child(2) { width:128px; }
-.table th:nth-child(3) { width:64px; }
+.table th:nth-child(2),.table td:nth-child(2) { padding-left:12px; }
+/* Runs, Priority and Assignee share one width. */
+.table th:nth-child(n+3) { width:64px; }
 /* Icon-only headers, as in product columns.tsx. */
-.table th:nth-child(4) { width:40px; }
-.table th:nth-child(5) { width:48px; }
 .table th:nth-child(n+4) { padding:0; text-align:center; }
 .table th svg { vertical-align:middle; }
 .table th,.table td { border-bottom:1px solid var(--border); border-right:1px solid var(--border); }
@@ -46,7 +46,8 @@
 .completion input:checked + svg { display:block; }
 .taskTitle { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; border:0; background:transparent; padding:8px 0; }
 .reference { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); white-space:nowrap; flex-shrink:0; }
-.status { display:inline-flex; align-items:center; gap:6px; font-size:12px; line-height:16px; white-space:nowrap; }
+/* Block-level, so the cell centers it; inline it sits on the text baseline. */
+.status { display:flex; align-items:center; gap:6px; font-size:12px; line-height:16px; white-space:nowrap; }
 .status svg { width:14px; height:14px; flex-shrink:0; }
 .priority { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
 .avatar { display:inline-grid; place-items:center; width:20px; height:20px; flex-shrink:0; border-radius:50%; background:#353535; color:#ddd; font-size:10px; }
@@ -117,6 +118,7 @@
   .compact .table td { padding:0 4px; }
   .compact .table td:first-child { padding:0 8px; }
   .compact .table td:nth-child(2) { text-align:center; }
+  .compact .status { justify-content:center; }
   /* Rows that carry Runs and Assignee drop the ref, so the title stays readable. */
   .compact .table .reference { display:none; }
 }
