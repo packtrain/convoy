@@ -11,8 +11,8 @@ export const featurePages: FeaturePage[] = [
   {
     slug: "tasks-and-lists",
     title: "Tasks and lists",
-    tagline: "Plan work in lists, sections and subtasks",
-    description: "Keep every task in a List, break it into subtasks, and assign it to a teammate or a project agent from the same row.",
+    tagline: "Plan work in Lists and hand tasks to agents",
+    description: "Plan in Lists, then hand a task to a project agent. Its thread runs Claude Code or Codex on a machine you connect, and you follow it from the task's row.",
   },
   {
     slug: "plans-and-artifacts",

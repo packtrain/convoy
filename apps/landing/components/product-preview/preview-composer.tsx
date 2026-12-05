@@ -1,10 +1,13 @@
+import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Bot, ChevronDown, CornerDownLeft, GitBranch, Laptop, MousePointerClick, Plus, SquareCheck, Workflow } from "lucide-react";
 import OpenAIIcon from "./openai";
 import styles from "./preview-composer.module.css";
 
 // Geometry and spacing mirror thread-composer.tsx and context-window-meter.tsx.
-export function PreviewComposer({ task }: { task?: { id: string; title: string; icon?: LucideIcon } }) {
+// `agent` locks the Agent pill to a project agent (the assignment dialog, which has no Workflow pill),
+// `text` prefills the request, `tools` sit before the model pill.
+export function PreviewComposer({ task, agent, text, tools }: { task?: { id: string; title: string; icon?: LucideIcon; color?: string }; agent?: string; text?: string; tools?: ReactNode }) {
   const TaskIcon = task?.icon ?? SquareCheck;
   const circumference = 2 * Math.PI * 7.5;
   return (
@@ -19,8 +22,8 @@ export function PreviewComposer({ task }: { task?: { id: string; title: string; 
           <span className={`${styles.workspace} ${task ? styles.environment : ""}`}><Laptop /><span>Work locally</span>{task && <ChevronDown className={styles.chevron} />}</span>
           <span className={styles.workspace}><GitBranch /><span>main</span></span>
           {task ? <>
-            <button type="button" className={`${styles.control} ${styles.agent}`} aria-disabled="true"><Bot /><span>Default</span><ChevronDown className={styles.chevron} /></button>
-            <button type="button" className={`${styles.control} ${styles.workflow}`} aria-disabled="true"><Workflow /><span>Workflow</span><ChevronDown className={styles.chevron} /></button>
+            <button type="button" className={`${styles.control} ${agent ? styles.locked : styles.agent}`} aria-disabled="true"><Bot /><span>{agent ?? "Default"}</span>{!agent && <ChevronDown className={styles.chevron} />}</button>
+            {!agent && <button type="button" className={`${styles.control} ${styles.workflow}`} aria-disabled="true"><Workflow /><span>Workflow</span><ChevronDown className={styles.chevron} /></button>}
           </> : <div className={styles.meters}>
             <span className={styles.cost}>$4.71</span>
             <button type="button" className={styles.meter} aria-label="Context window 28% used" title="Context window: 28% used (72% left)">
@@ -32,11 +35,12 @@ export function PreviewComposer({ task }: { task?: { id: string; title: string; 
           </div>}
         </div>
         <div className={styles.input}>
-          {task && <div className={styles.attachments}><span className={styles.task}><TaskIcon /><span>{task.id}</span><span className={styles.taskTitle}>{task.title}</span></span></div>}
-          <textarea readOnly aria-label={task ? "Start a new thread" : "Follow-up message"} placeholder={task ? "Start a new thread..." : "Ask a follow-up question..."} className={styles.textarea} />
+          {task && <div className={styles.attachments}><span className={styles.task}><TaskIcon style={task.color ? { color: task.color } : undefined} /><span>{task.id}</span><span className={styles.taskTitle}>{task.title}</span></span></div>}
+          <textarea readOnly value={text} aria-label={task ? "Start a new thread" : "Follow-up message"} placeholder={task ? "Start a new thread..." : "Ask a follow-up question..."} className={styles.textarea} />
           <div className={styles.footer}>
-            <div className={styles.tools}>
+            <div className={`${styles.tools} ${tools ? styles.compactTools : ""}`}>
               <button type="button" className={styles.add} aria-label="Add attachment" aria-disabled="true"><Plus /></button>
+              {tools}
               <button type="button" className={styles.control} aria-disabled="true"><OpenAIIcon /><span>GPT-6.2 Astra</span><ChevronDown className={styles.chevron} /></button>
               <button type="button" className={styles.control} aria-label="Agent mode: Act" aria-disabled="true"><MousePointerClick /><span>Act</span><ChevronDown className={styles.chevron} /></button>
             </div>

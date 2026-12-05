@@ -41,15 +41,18 @@ and Open Graph URL.
 The writing and mock rules are the feature page framework (artifact on
 OS-2744). `app/features/[slug]/page.tsx` maps a slug to its content; a slug
 with no content renders the stub. Content for a page lives beside the route
-(`tasks-and-lists.tsx`) as a `FeaturePageContent`: the `h1`, the sections, the
-details lists, one docs link and two neighbour slugs.
+(`tasks-and-lists.tsx`) as a `FeaturePageContent`: the `h1`, an optional hero
+crop, the sections, the details lists, a docs link, an optional link to where
+a reader starts, and two neighbour slugs.
 
 `components/feature-page` renders it. Its `index.ts` exports
 `FeaturePageView` and the content type. The page reads top to bottom:
 
-- **Hero.** The page title as a small label, the `h1`, the `description`.
+- **Hero.** The page title as a small label, the `h1`, the `description`, and
+  beside them on wide screens a small crop that shows the `h1`'s promise.
 - **Sections.** Each has a label, an `h2`, a body and at most one link. The
-  section `kind` picks its layout:
+  first section carries what the reader's current tool cannot do. The section
+  `kind` picks its layout:
   - `stage`: the label and `h2` left, body right, then a framed stage. The mock
     sits at its product size, offset from the top left and cropped at the right
     and bottom, with the caption over the faded bottom edge. The caption has
@@ -57,37 +60,100 @@ details lists, one docs link and two neighbour slugs.
     caption cells follow, two across, each a small fragment above its
     caption. A fragment starts on the caption's left inset and fades out
     where the cell crops it on the right.
+  - `cells`: the same head, then caption cells with no stage. For a subject
+    that needs several small proofs and no large one.
   - `tabs`: the same head, then tabs in a 320px column beside a 520px frame
-    that shows the selected tab's mock. All panels are in the HTML; the first
-    is shown before scripts run. Arrow keys move between tabs.
+    that shows the selected tab's mock at 80%, so three Board columns fit. All
+    panels are in the HTML; the first is shown before scripts run. Arrow keys
+    move between tabs.
   - `split`: the copy in a 320px column beside the mock, `side` left or right.
 - **Details.** Plain lists under a label, for facts the sections leave out.
-- **Close.** The docs link, the GitHub button, and the two neighbour pages
-  with their title and tagline.
+- **Close.** The docs link with the start link under it, the GitHub button,
+  and the two neighbour pages with their title and tagline.
 
-Stage and caption-cell mocks are `aria-hidden` and `inert`. Tab and split
-mocks stay interactive. Bodies and captions write keys between backticks,
-and the page draws them as keycaps; details items draw them as code. The
-modifier key is written `Ctrl/⌘`, so it reads on Windows, Linux and a Mac. On a
-phone the mocks keep their size and crop at the right edge; the page never
-scrolls sideways. Below 640px a stage mock is 640px wide, so the product's
-narrow layout applies.
+Hero, stage and caption-cell mocks are `aria-hidden` and `inert`. Tab and
+split mocks stay interactive. Bodies and captions write keys between
+backticks, and the page draws them as keycaps. A backticked run that starts
+with a lowercase letter or `#` is a command and draws as code, as do all
+details items. The modifier key is written `Ctrl/⌘`, so it reads on Windows,
+Linux and a Mac.
+
+On a phone the page never scrolls sideways, and a mock stays at full size.
+What narrows is the layout, as in the product, so the part a caption is about
+stays in frame and readable:
+
+- A stage mock is as wide as the stage. `ProjectOrganizationPreview` takes
+  `compact` for this: below 650px its Table follows the product's compact
+  layout (`task-table-compact-headers.md`), with icon-width metadata columns,
+  no header row and the status as its icon alone. It also hides Priority, a
+  column a project can hide, and the refs, to leave room for titles, and
+  collapses "No section" so the sections a caption names sit above the fade.
+- A caption-cell or hero crop is 520px wide and narrows with its cell. Below
+  400px its rows draw the status as its icon alone, and rows that also carry
+  Runs and Assignee drop the ref.
+- A tab mock shows one Board column at full size. From 640px up it draws at
+  80%, so three columns fit the panel.
 
 ### Tasks and lists
 
-Four sections: Lists (stage with sections and an expanded parent, then the
-row menu's Move to backlog and the Priority and Label columns), Views (tabs:
-Table and the Board by status, assignee and priority), Keyboard (stage with
-Find task open over the Table, then a subtask title in edit mode and the bulk
-toolbar), and Agents (split with the task assignment preview). The mocks reuse
-`ProjectOrganizationPreview`, which takes `sections` and `groupBy` for this
-page, and crops in `project-organization/fragments.tsx`. Each crop names its
-`apps/web` source. The crops also show on `/playground/project-organization`.
+Five sections, agents first:
 
-Copy differs from the outline in the framework where the product does:
+1. **Agents** (stage): "Start agent thread" open over the Table with the task,
+   the agent and its first message filled in. Cells: the Runs popover with the
+   thread that message started, and a comment command an agent ran above the
+   comment it left, signed "Implementer for Alex Morgan". The task's Links
+   row with its pull request sits below a divider, because another command
+   adds the link.
+2. **Ownership** (split): the task assignment preview, already delegated, so
+   the Assignee field reads agent then owner.
+3. **Lists** (stage): the Table with sections and an expanded parent whose
+   subtask has its own agent. Cells: the row menu's Move to backlog on an In
+   Review task, and a name typed into "Add section..." under the last
+   section's own "Add task..." row.
+4. **Views** (tabs): the Board by assignee, opened at Implementer with the
+   column before it peeking in, and the Board by owner, opened at the current
+   user, where a delegated task stays under its owner. The Table shows once, in the Lists stage.
+5. **Keyboard** (cells): a subtask title in edit mode, and Find task with a
+   ref typed.
+
+The hero crop is three delegated rows with their Runs. The mocks reuse
+`ProjectOrganizationPreview`, which takes `sections`, `groupBy`, `startAt` and
+`compact` for this page, and crops in `project-organization/fragments.tsx`,
+exported as `crops`. Each crop names its `apps/web` source. The crops also show
+on `/playground/project-organization`.
+
+Copy follows the product where a draft did not:
 
 - `C` adds a task at the top of the List, and `N` opens the new task dialog.
 - `Space` toggles the selected task between Done and To Do.
+- The Runs column draws a task's latest threads as runtime icons with their
+  state: Queued, Working (a spinner), Waiting, Done or Failed. It shows no
+  words, stacks two and counts the rest, and its popover opens the viewer's
+  own threads.
+- The Board by status has fixed columns that merge statuses, so the page
+  does not describe it as a column per status. It shows the Board by owner
+  instead, which other trackers lack.
+- Delegating keeps the task's owner, and a task can have no owner at all, so
+  the page says "Keep the owner when you delegate", not "a person on every
+  task". Agent columns come before people on the Board by assignee.
+- Picking an agent delegates the task. It opens the composer only when that
+  agent's "Enable automation" is ticked, and the thread starts when the
+  composer is sent, so the page keeps picking and starting apart.
+- A task created inside a List stays in it, and a subtask goes to its parent's
+  List. Only a top-level task created without a List goes to the default List.
+- `# Name` starts a section only from the Add task row of a List that has no
+  sections, so the page names only "Add section...", which every List has.
+- The status filter offers Active, Done and Canceled, not each status. "My
+  tasks" matches the owner, so it includes tasks delegated to an agent.
+- "Add section..." shows only while a List is grouped by Section.
+- Boards show top-level tasks only, so the Views body says so.
+- On a phone the product draws a List as cards of top-level tasks
+  (`mobile-task-list.md`). The page keeps a narrow Table there, because cards
+  cannot show the subtask the Lists caption is about.
+- `convoy tasks get` and `convoy tasks comments add` take a ref.
+  `convoy tasks update` takes a document ID, so the page shows no
+  `update NS-142` command.
+- The single-key field shortcuts open a picker. They do not set a value.
 - Tasks can be grouped by priority, type and label but not filtered by them.
 - The row menu has "Move to backlog" and a "Move to" submenu; there is no
   "Move to List" item.

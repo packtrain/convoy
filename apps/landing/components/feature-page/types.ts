@@ -6,6 +6,7 @@ export type Cell = Caption & { mock: ReactNode };
 
 export type Layout =
   | { kind: "stage"; mock: ReactNode; caption: Caption; cells?: Cell[] }
+  | { kind: "cells"; cells: Cell[] }
   | { kind: "tabs"; tabs: Cell[] }
   | { kind: "split"; mock: ReactNode; side: "left" | "right" };
 
@@ -13,9 +14,13 @@ export type Section = { label: string; title: string; body: string; link?: { hre
 
 export type FeaturePageContent = {
   h1: string;
+  /** A small crop beside the hero copy. */
+  hero?: ReactNode;
   sections: Section[];
   details: { label: string; items: string[] }[];
   docs: { href: string; label: string };
+  /** Where a reader goes to try it, under the docs link. */
+  start?: { href: string; label: string };
   /** Slugs of the two feature pages linked at the close. */
   neighbours: [string, string];
 };

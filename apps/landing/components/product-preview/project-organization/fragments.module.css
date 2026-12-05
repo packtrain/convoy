@@ -1,33 +1,38 @@
 /* Product dark tokens, as in project-organization-preview.module.css. */
-.fragment, .findScene { --background:#131313; --foreground:#e8e8e8; --muted:#929292; --border:#ffffff1f; --info:#51a2ff; color:var(--foreground); font:14px/20px var(--font-preview-sans),Inter,Arial,sans-serif; text-align:left; color-scheme:dark; }
-.fragment *, .findScene * { box-sizing:border-box; }
+.fragment, .scene { --background:#131313; --foreground:#e8e8e8; --muted:#929292; --border:#ffffff1f; --info:#51a2ff; color:var(--foreground); font:14px/20px var(--font-preview-sans),Inter,Arial,sans-serif; text-align:left; color-scheme:dark; }
+.fragment *, .scene * { box-sizing:border-box; }
 .fragment svg, .dialog svg { width:14px; height:14px; flex-shrink:0; }
-/* Menus, the toolbar and the search field use 16px icons. */
-.item svg, .toolButton svg, .input svg, .result > svg { width:16px; height:16px; }
-.fragment { flex-shrink:0; width:520px; }
+/* Menus and the search field use 16px icons. */
+.item svg, .input svg, .result > svg { width:16px; height:16px; }
+/* A crop is 520px wide and narrows with its cell, so a phone gets the compact layout at full size. */
+.fragment { width:520px; max-width:100%; container-type:inline-size; }
 
 .rows { border:1px solid var(--border); border-radius:8px; background:var(--background); overflow:hidden; }
-.row, .head { display:grid; grid-template-columns:minmax(0,1fr) 128px; align-items:center; height:44px; padding:0 12px; border-bottom:1px solid var(--border); }
+.row { display:grid; grid-template-columns:minmax(0,1fr) 112px; align-items:center; height:44px; padding:0 12px; border-bottom:1px solid var(--border); }
 .row:last-child { border-bottom:0; }
 .row > :not(:first-child) { padding-left:8px; }
 .row[data-state=selected] { background:#2e2e2e; box-shadow:inset 2px 0 var(--info); }
 .row[data-state=editing] { box-shadow:inset 0 0 0 1px var(--info); }
-.fields .row, .fields .head { grid-template-columns:minmax(0,1fr) 72px 112px; }
-.head { height:40px; font-size:12px; font-weight:500; color:var(--muted); }
-.head span:first-child { padding-left:36px; }
-.head span:not(:first-child) { padding-left:8px; }
+.status { display:inline-flex; align-items:center; gap:6px; font-size:12px; line-height:16px; white-space:nowrap; }
+/* Task, Status, Runs and Assignee, as in the Table. */
+.agentRows .row { grid-template-columns:minmax(0,1fr) 112px 48px 40px; }
+/* Section header and the Add section input: section-header.tsx. */
+.sectionHead { display:flex; align-items:center; gap:4px; height:36px; padding:0 12px; border-bottom:1px solid var(--border); font-weight:600; }
+.sectionHead svg { width:20px; height:16px; color:var(--muted); transform:rotate(90deg); }
+.sectionHead span { padding:0 6px; }
+.addRow { display:flex; gap:8px; padding-left:16px; }
+.addRow svg { width:16px; height:16px; color:var(--muted); }
+.addRow span { padding-left:0 !important; }
+/* A group's own Add task row starts at the checkbox column, further in than Add section. */
+.addTask { padding-left:36px; color:var(--muted); }
 .center { display:flex; justify-content:center; }
 .open { width:20px !important; color:var(--muted); transform:rotate(90deg); }
 .caret { display:inline-block; width:1px; height:16px; margin-left:1px; vertical-align:-3px; background:var(--foreground); animation:caret 1.1s steps(1) infinite; }
 @keyframes caret { 50% { opacity:0; } }
 @media (prefers-reduced-motion: reduce) { .caret { animation:none; } }
 
-/* Label chip: task-label-picker.tsx TaskLabelChip. */
-.chip { display:inline-flex; align-items:center; gap:6px; padding:2px 6px; border:1px solid var(--border); border-radius:6px; background:var(--background); font-size:12px; font-weight:500; line-height:16px; }
-.chip i { width:8px; height:8px; border-radius:50%; }
-
 /* Context menu: ui/context-menu.tsx in the dark theme. */
-.menu { position:relative; width:232px; margin-top:-8px; padding:4px; border-radius:8px; background:#1b1b1b; box-shadow:0 0 0 1px #ededed1a, 0 4px 6px -1px #0003, 0 2px 4px -2px #0003; }
+.menu { position:relative; width:232px; margin:-8px 0 0 120px; padding:4px; border-radius:8px; background:#1b1b1b; box-shadow:0 0 0 1px #ededed1a, 0 4px 6px -1px #0003, 0 2px 4px -2px #0003; }
 .menu hr { height:1px; margin:4px -4px; border:0; background:var(--border); }
 .item { display:flex; align-items:center; gap:6px; height:28px; padding:0 6px; border-radius:6px; }
 .item > svg:first-child { margin-right:8px; }
@@ -35,21 +40,12 @@
 .end { display:flex; align-items:center; gap:4px; margin-left:auto; padding-left:16px; }
 .kbd { display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:20px; padding:0 4px; border-radius:4px; background:#222; color:var(--muted); font:500 12px/1 var(--font-preview-sans),Inter,Arial,sans-serif; }
 
-/* Bulk toolbar: multi-select-toolbar.tsx. */
-.toolbar { position:relative; display:flex; width:max-content; align-items:center; gap:4px; margin:56px 0 0; padding:8px 16px; border:1px solid var(--border); border-radius:9999px; background:var(--background); box-shadow:0 10px 15px -3px #0000004d, 0 4px 6px -4px #0000004d; }
-.count { padding-right:8px; font-weight:500; white-space:nowrap; }
-.divider { width:1px; height:20px; margin:0 4px; background:var(--border); }
-.toolButton { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:32px; height:32px; padding:0 8px; border-radius:9999px; color:var(--muted); white-space:nowrap; }
-.toolButton:has(> svg:only-child) { padding:0; }
-.toolButton[data-hover] { background:#222; }
-.chevron { width:12px !important; height:12px !important; }
-.danger svg { color:#ff6467; }
-.tooltip { position:absolute; bottom:calc(100% + 8px); left:50%; translate:-50% 0; padding:6px 12px; border-radius:6px; background:var(--foreground); color:#131313; font-size:12px; line-height:16px; white-space:nowrap; }
-
-/* Find task: global-task-quick-open.tsx over the project Table. */
-.findScene { position:relative; height:100%; }
+/* A dialog over the project Table. */
+.scene { position:relative; height:100%; }
 .overlay { position:absolute; inset:0; background:#0000001a; backdrop-filter:blur(4px); }
-.dialog { position:absolute; top:40px; left:50%; translate:-50% 0; display:flex; flex-direction:column; width:576px; max-width:calc(100% - 32px); height:512px; border-radius:12px; background:var(--background); outline:1px solid var(--border); overflow:hidden; }
+.dialog { position:absolute; left:50%; translate:-50% 0; display:flex; flex-direction:column; max-width:calc(100% - 32px); border-radius:12px; background:var(--background); outline:1px solid var(--border); overflow:hidden; }
+/* Find task as a caption-cell crop: global-task-quick-open.tsx. */
+.inline { position:static; translate:none; width:100%; max-width:none; padding-bottom:4px; }
 .input { display:flex; align-items:center; gap:8px; height:32px; margin:4px 4px 0; padding:0 8px; border:1px solid #ffffff0b; border-radius:8px; background:#ffffff0b; }
 .input > svg:first-child { opacity:.5; }
 .input > svg:last-child { color:var(--muted); }
@@ -58,8 +54,57 @@
 .tabs span[data-active] { border-color:var(--foreground); color:var(--foreground); font-weight:500; }
 .results { display:flex; flex-direction:column; gap:4px; margin-top:4px; padding:4px; }
 .result { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; }
-.result[data-selected=true] { background:#222; }
+.result[data-selected] { background:#222; }
 .resultName { display:flex; flex:1; align-items:center; gap:6px; min-width:0; }
 .resultName > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.badge { display:inline-flex; align-items:center; gap:4px; height:20px; max-width:140px; padding:2px 8px 2px 4px; border-radius:9999px; background:#222; color:var(--muted); font-size:12px; font-weight:500; white-space:nowrap; }
+.badge { display:inline-flex; align-items:center; gap:4px; height:20px; padding:2px 8px 2px 4px; border-radius:9999px; background:#222; color:var(--muted); font-size:12px; font-weight:500; white-space:nowrap; }
 .badge svg { width:12px !important; height:12px !important; }
+/* Start agent thread: agent-automation-composer-dialog.tsx, sm:max-w-2xl over the thread composer. */
+.composerDialog { top:96px; width:672px; padding:0 8px 8px; border-radius:8px; box-shadow:0 24px 64px -12px #000c; }
+@media (max-width:639px) { .composerDialog { top:32px; } }
+.dialogTitle { display:flex; align-items:center; justify-content:space-between; padding:8px 4px; font-weight:500; }
+.dialogTitle svg { width:16px; height:16px; color:var(--muted); }
+.autoStart { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 8px; font-size:12.8px; font-weight:500; white-space:nowrap; }
+.autoStart svg:first-child { opacity:.7; }
+.autoStart svg:last-child { width:12px; height:12px; opacity:.5; }
+
+/* Runs popover: agent-thread-work-cell.tsx OverlayHeader over thread-mini-preview.tsx. */
+.popover { max-width:480px; margin:6px 0 0 40px; border:1px solid var(--border); border-radius:8px; background:#1b1b1b; box-shadow:0 10px 15px -3px #0000004d; overflow:hidden; }
+.popoverHead { display:flex; align-items:center; gap:4px; height:36px; padding:0 6px; border-bottom:1px solid var(--border); }
+.popoverHead svg { width:16px; height:16px; margin:0 6px; color:var(--muted); }
+.popoverHead b { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.popoverHead span { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 8px; font-size:12px; font-weight:500; white-space:nowrap; }
+.popoverHead span svg { width:14px; height:14px; margin:0; color:inherit; }
+.transcript { display:flex; flex-direction:column; gap:16px; padding:16px; }
+.transcript p { margin:0; line-height:21px; }
+.bubble { align-self:flex-end; max-width:88%; padding:10px 14px; border-radius:8px; background:#2b2b2b; }
+.tools { display:flex; align-items:center; gap:8px; color:var(--muted); }
+
+/* A shell call in a thread, titled by its command: terminal-tool-part.tsx. */
+.command { display:flex; align-items:flex-start; gap:8px; color:var(--muted); }
+.command svg { margin-top:3px; }
+.command code { min-width:0; font:12px/20px var(--font-preview-mono),ui-monospace,monospace; }
+.command code span { display:inline-block; white-space:nowrap; }
+/* The task's Links row: task-detail-links.tsx, a pull request in emerald. */
+.links { display:flex; gap:16px; margin-top:20px; padding:16px 12px 0; border-top:1px solid var(--border); }
+.links > span:first-child { color:var(--muted); }
+.links > span:last-child { display:flex; align-items:center; gap:6px; min-width:0; }
+.links span span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.links svg { color:#10b981; }
+/* The comment on the task, credited to the agent for its user: comment-item.tsx, attribution/author.tsx. */
+.comment { display:flex; gap:12px; margin-top:20px; padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+.comment > span { width:24px; height:24px; }
+.comment p { margin:0; }
+.comment b { font-weight:500; text-decoration:underline dotted var(--muted); text-underline-offset:4px; }
+.comment small { margin-left:8px; color:var(--muted); font-size:12px; }
+.comment p + p { margin-top:4px; line-height:21px; }
+
+/* Compact Table layout (task-table-compact-headers.md): the status is its icon alone.
+   Rows that also carry Runs and Assignee drop the ref, so the title stays readable. */
+@container (max-width:400px) {
+  .row { grid-template-columns:minmax(0,1fr) 28px; }
+  .agentRows .row { grid-template-columns:minmax(0,1fr) 28px 44px 40px; }
+  .status span, .tools, .agentRows .ref { display:none; }
+  .menu { margin-left:40px; }
+  .popover { margin-left:0; }
+}

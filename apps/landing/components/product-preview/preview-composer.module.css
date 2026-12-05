@@ -46,6 +46,11 @@
   .workflow span, .workflow .chevron { display: none; }
 }
 
+/* The assignment dialog's Agent pill is locked, and keeps its name at every width. */
+.area .locked { cursor: default; }
+/* With extra tools on a phone, the model and mode pills keep their icons only. */
+@media (max-width: 639px) { .compactTools .control span, .compactTools .control .chevron { display: none; } .compactTools .control { padding: 0 6px; } }
+
 /* Keep the short fixture label compact inside the Activity sidebar. */
 .area.embedded .directory { width: auto; flex-shrink: 0; }
 .input:has(.textarea:focus-visible) { border-color: oklch(.556 0 0); }

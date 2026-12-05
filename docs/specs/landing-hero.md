@@ -437,10 +437,12 @@ do not claim full visual parity without that reference.
 
 OS-2086 adds `/playground/task-assignment` and an index card. The isolated
 `task-assignment` module exports `TaskAssignmentPreview`. Render a task metadata
-crop with reference, title, List, Type, Status, Priority and Assignee. Continue
-with Threads, Due date, Tags and Created, then Description. The picker stays
-open, since it is what the section is about, showing Unassigned, AI Agents and
-People in product order. In frames 760px and wider the card steps left under a
+crop of NS-142 with reference, title, List, Type, Status, Priority, Label and
+Assignee. Continue with Threads, Due date, Tags and Created, then Description.
+The task opens delegated to Implementer and owned by Alex Morgan. The picker
+stays open, since it is what the section is about, showing No assignee, Clear
+delegation, Agents and People in product order, with a check on the selected
+agent and owner. In frames 760px and wider the card steps left under a
 dark gradient overlay; only the Assignee row stays above it. The picker, 300px
 wide, sits to the right overlapping the card's edge, centred on the card. Its
 roster of four agents and four people shows without scrolling. Narrower frames place the 256px picker in flow below Assignee
@@ -449,7 +451,7 @@ focuses the picker's search field.
 
 Filter fictional names locally. Selecting an agent preserves the human owner;
 selecting the current agent or Clear delegation clears only delegation. Selecting
-Unassigned clears the owner only. Render overlapping avatars and executor-first
+No assignee clears the owner only. Render overlapping avatars and executor-first
 text when both are present. Each selection clears the search and leaves the picker open. Arrow keys cycle
 through search and options; Enter or Space activates an option. Escape returns
 focus to the trigger. Add/invite controls are display-only.
@@ -464,9 +466,12 @@ product capture cannot be obtained.
 
 Assignment preview spacing follows the shared 16px metadata gap, including
 the space after Threads. The picker has 4px padding below its search divider.
-Threads contains two fictional working rows with the compact product layout,
-Codex/Claude icons, relative time and the 3×4 pixel snake loader. This is
-fixture activity, independent of assignment selection. CSS animates only the
+Threads contains two fictional rows with the compact product layout,
+Codex/Claude icons and relative time. They are the task's two runs: the first
+is working and shows the 3×4 pixel snake loader, the second finished two hours
+ago and shows none. This is fixture activity, independent of assignment
+selection. Picking an agent while the task has no owner makes Alex Morgan,
+the current user, its owner, as the product does. CSS animates only the
 loader pixels; reduced motion freezes them. Titles truncate within narrow
 metadata columns. No threads run or navigate.
 
@@ -533,8 +538,17 @@ line height, 2px vertical and 6px horizontal padding, and 6px icon gap.
 Project table Runs and Priority cell contents are horizontally centered,
 including empty run dashes. Their headers retain product left alignment.
 
-Project table assignees show their full name beside the avatar, with an 8px
-gap, 16px cell padding and 12px muted text. Names truncate within the column.
+Project table Priority and Assignee headers are icons, and the Assignee cell
+is an avatar with no name, as in product `columns.tsx`. A task delegated to a
+project agent shows the agent's avatar in front of its owner's, overlapping by
+8px (product `TaskAssigneeSplitAvatar`). Board cards use the same pair.
+
+A Runs cell is the product's `AgentThreadWorkBadge`: a 12px runtime icon in a
+20px badge with the latest run's state at its corner. Working is the 3×4 snake
+loader, Waiting a pulsing amber dot, Done a green dot, Queued a muted dot and
+Failed a red one. A task's state defaults to Working while In Progress and
+Done otherwise; a fixture can set it, and can add one earlier thread, which
+stacks behind the latest with a 10px overlap as in `AgentThreadWorkCell`.
 All landing preview avatars show only the uppercase first letter of the name,
 including assignment choices, project cards and artifact-review authors.
 
@@ -561,9 +575,18 @@ aligns to the trigger's right edge so it stays inside the preview at 320px.
 `ProjectOrganizationPreview` also takes `sections`, which groups the Table
 under section header rows like product `section-header.tsx` (Compact, Tint:
 8% on the header, 4% on its rows, "No section" first), and `groupBy`, which
-sets the Board columns to status, assignee ("No assignee" first) or priority
-(Critical to None). The homepage passes neither. Both serve the Tasks and
-lists feature page ([landing-feature-pages.md](landing-feature-pages.md)).
+sets the Board columns to status, assignee, owner or priority (Critical to
+None). Assignee columns follow product `groups.tsx`: "No assignee", then every
+project agent, then people, with a delegated task under its agent. Owner
+columns are "No owner", then people, with a delegated task under its owner.
+People columns list every project member, the current user first, as the
+assignment picker does.
+Most Milestone 1 tasks are delegated, so the Implementer, Planner and Reviewer
+columns each hold two or three cards.
+`startAt` opens the Board scrolled to a named column, with 48px of the column
+before it in view; a Board in a hidden tab scrolls once it is shown. `compact` turns on the narrow Table layout described in
+landing-feature-pages.md. The homepage passes none of these. They serve the
+Tasks and lists feature page ([landing-feature-pages.md](landing-feature-pages.md)).
 
 Milestone 1 has nine top-level tasks and two subtasks, enough rows to run
 under the homepage frame's fade. Backlog, Inbox, Milestone 2 and Ideas each have eight top-level tasks with

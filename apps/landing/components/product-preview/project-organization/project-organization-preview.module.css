@@ -22,11 +22,15 @@
 .table th:first-child { width:auto; padding-left:48px; }
 .table th:nth-child(2) { width:128px; }
 .table th:nth-child(3) { width:64px; }
-.table th:nth-child(4) { width:80px; }
-.table th:nth-child(5) { width:144px; }
+/* Icon-only headers, as in product columns.tsx. */
+.table th:nth-child(4) { width:40px; }
+.table th:nth-child(5) { width:48px; }
+.table th:nth-child(n+4) { padding:0; text-align:center; }
+.table th svg { vertical-align:middle; }
 .table th,.table td { border-bottom:1px solid var(--border); border-right:1px solid var(--border); }
 .table td { padding:0 8px; height:44px; }
-.table td:nth-child(3),.table td:nth-child(4) { text-align:center; }
+.table td:nth-child(n+3) { text-align:center; }
+.table td:nth-child(n+4) { padding:0; }
 .table td:first-child { padding:0 12px; }
 .table tr:hover td { background:#ffffff05; }
 .nameCell { display:flex; align-items:center; min-width:0; gap:8px; }
@@ -46,9 +50,24 @@
 .status svg { width:14px; height:14px; flex-shrink:0; }
 .priority { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
 .avatar { display:inline-grid; place-items:center; width:20px; height:20px; flex-shrink:0; border-radius:50%; background:#353535; color:#ddd; font-size:10px; }
-.run { display:inline-flex; position:relative; align-items:center; }
-.run svg { width:16px; height:16px; }
-.run i { position:absolute; right:-3px; bottom:-1px; width:6px; height:6px; background:#34d399; border:1px solid var(--background); border-radius:50%; }
+/* Product AgentThreadWorkBadge: 12px icon in a 20px badge, the state at its corner. */
+.run { display:inline-grid; position:relative; place-items:center; width:20px; height:20px; vertical-align:middle; }
+.run svg { width:12px; height:12px; }
+.runState { position:absolute; right:0; bottom:0; display:grid; place-items:center; width:6px; height:6px; border-radius:50%; }
+.runState[data-run=queued] { background:var(--muted); }
+.runState[data-run=waiting] { background:#f59e0b; animation:pulse 2s cubic-bezier(.4,0,.6,1) infinite; }
+.runState[data-run=done] { background:#34d399; }
+.runState[data-run=failed] { background:#ff6467; }
+/* Two threads stack with a 10px overlap, the latest in front. */
+.runs { display:inline-flex; align-items:center; vertical-align:middle; isolation:isolate; }
+.runs .run { border-radius:50%; background:var(--background); }
+.runs .run + .run { margin-left:-10px; }
+.runs .run:first-child { z-index:1; }
+.snake { position:relative; width:6px; height:8px; flex-shrink:0; }
+.snake i { position:absolute; width:2px; height:2px; background:currentColor; animation:snake .8s steps(1) infinite; }
+@keyframes snake { 0%, 80% { opacity:1; } 80%, 90% { opacity:.5; } 90%, 100% { opacity:.1; } }
+@keyframes pulse { 50% { opacity:.5; } }
+@media (prefers-reduced-motion: reduce) { .snake i,.runState { animation:none; } .snake i:last-child { opacity:.1; } }
 .progress { display:inline-flex; align-items:center; gap:4px; color:var(--muted); font-size:12px; white-space:nowrap; }
 .progress svg { width:14px; height:14px; }
 [data-done=true] .taskTitle,[data-done=true].card h4 { text-decoration:line-through; color:var(--muted); }
@@ -56,7 +75,7 @@
 .column { width:320px; flex-shrink:0; border-right:1px solid var(--border); padding-bottom:24px; }
 .column > header { display:flex; align-items:center; gap:8px; height:40px; padding:0 12px; margin-bottom:12px; border-bottom:1px solid var(--border); }
 .column h3 { font-size:14px; font-weight:500; }
-.column > header span { border-radius:4px; background:#262626; padding:2px 6px; color:var(--muted); font-size:12px; }
+.column > header h3 + span { border-radius:4px; background:#262626; padding:2px 6px; color:var(--muted); font-size:12px; }
 .column > header > svg:last-child { margin-left:auto; color:var(--muted); }
 /* Column mark is 16px, as in product buildStatusTaskColumns. */
 .column > header > svg:first-child { width:16px; height:16px; }
@@ -73,9 +92,34 @@
 
 @container (max-width:650px) { .board { padding:0 3.75cqw; } .column { width:92.5cqw; scroll-snap-align:center; } .viewport { scroll-snap-type:x mandatory; } }
 
-.table td:nth-child(5) { padding:0 16px; }
-.assignee { display:flex; align-items:center; gap:8px; min-width:0; }
-.assigneeName { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:var(--muted); }
+/* Avatar-only cell; a delegated agent overlaps its owner. */
+.assignee { display:inline-flex; align-items:center; vertical-align:middle; }
+.assignee .avatar + .avatar { position:relative; margin-left:-8px; box-shadow:0 0 0 2px var(--background); }
+
+/* Opt-in compact Table for a narrow crop (task-table-compact-headers.md): icon-width
+   metadata columns with no header labels, the status as its icon alone. */
+@container (max-width:650px) {
+  .compact .table { min-width:0; }
+  /* The product hides the header row in its compact layout (task-table index.tsx). */
+  .compact .table thead { visibility:collapse; }
+  .compact .table th:first-child { padding-left:12px; }
+  .compact .table th:nth-child(2) { width:36px; }
+  .compact .table th:nth-child(3) { width:44px; }
+  /* Priority is a column a project can hide; the narrow crop hides it to leave room for titles. */
+  .compact .table th:nth-child(4),.compact .table td:nth-child(4) { width:0; padding:0; border:0; overflow:hidden; }
+  .compact .table th:nth-child(4) > *,.compact .table td:nth-child(4) > * { display:none; }
+  .compact .table th:nth-child(5) { width:44px; }
+  .compact .sectionRow td { padding-right:0; }
+  /* The narrow crop collapses "No section", so the sections a caption names sit higher. */
+  .compact tr[data-group="No section"]:not(.sectionRow) { display:none; }
+  .compact .sectionRow[data-group="No section"] svg { transform:none; }
+  .compact .table th:nth-child(n+2) span,.compact .status span { display:none; }
+  .compact .table td { padding:0 4px; }
+  .compact .table td:first-child { padding:0 8px; }
+  .compact .table td:nth-child(2) { text-align:center; }
+  /* Rows that carry Runs and Assignee drop the ref, so the title stays readable. */
+  .compact .table .reference { display:none; }
+}
 
 /* Section header rows: product section-header.tsx, Compact header with Tint color. */
 .sectionRow { background:#22222266; }

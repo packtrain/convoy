@@ -1,36 +1,102 @@
-import type { ReactNode } from "react";
-import { Archive, Calendar, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, CircleDashed, Copy, Flag, ListTree, Search, Signal, Tag, Trash2, User, UserRound, X } from "lucide-react";
-import { Priority, PriorityIcon, ProjectOrganizationPreview, Status, StatusIcon, TaskRef } from "./project-organization-preview";
-import { projectLists, type ProjectTask } from "./fixtures";
+import type { CSSProperties, ReactNode } from "react";
+import { ArrowUpRight, Bug, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleDashed, Copy, GitPullRequest, ListTree, Plus, Search, Signal, SquareTerminal, Tag, UserRound, Wrench, X, Zap } from "lucide-react";
+import { threads } from "../fixtures";
+import { PreviewComposer } from "../preview-composer";
+import { Assignee, Avatar, PriorityIcon, ProjectOrganizationPreview, Run, StatusIcon, TaskRef } from "./project-organization-preview";
+import { projectAgents, projectLists, type ProjectTask } from "./fixtures";
 import table from "./project-organization-preview.module.css";
 import styles from "./fragments.module.css";
 
-// Small crops of the project screen for feature-page caption cells. Sources are named per fragment.
+// Small crops of the project screen for feature pages. Sources are named per fragment.
+// A crop narrower than 400px draws the Table's compact layout: the status as its icon alone.
 const task = (id: string) => projectLists.flatMap(list => list.tasks).find(item => item.id === id)!;
+const tint = (color: string, percent: number) => ({ background: `color-mix(in srgb, ${color} ${percent}%, transparent)` });
+// The first message of the Implementer agent's Automation, and so of the thread it starts.
+const firstMessage = "Implement this task. Read its description and plan first, then open a pull request and move the task to In Review.";
 
-function Row({ task, state, children }: { task: ProjectTask; state?: "selected" | "editing"; children?: ReactNode }) {
-  return <div className={styles.row} data-state={state} data-done={task.status === "Done"}>
+const status = (item: ProjectTask) => <span className={styles.status}><StatusIcon status={item.status} /><span>{item.status}</span></span>;
+
+function Row({ task, state, style, leaf = false, children = status(task) }: { task: ProjectTask; state?: "selected" | "editing"; style?: CSSProperties; leaf?: boolean; children?: ReactNode }) {
+  return <div className={styles.row} data-state={state} data-done={task.status === "Done"} style={style}>
     <span className={table.nameCell} style={task.parent ? { paddingLeft: 24 } : undefined}>
-      {task.id === "NS-139" ? <ChevronRight className={styles.open} /> : <span className={table.expandSpace} />}
+      {task.id === "NS-139" && !leaf ? <ChevronRight className={styles.open} /> : <span className={table.expandSpace} />}
       <span className={table.completion}><input type="checkbox" tabIndex={-1} aria-hidden readOnly checked={task.status === "Done"} /><Check aria-hidden /></span>
       <span className={table.taskTitle}>{task.title}{state === "editing" && <i className={styles.caret} />}</span>
-      <TaskRef task={task} />
+      <span className={styles.ref}><TaskRef task={task} /></span>
     </span>
     {children}
   </div>;
 }
+// Status, Runs and Assignee cells, as in the Table.
+const agentCells = (item: ProjectTask) => <>{status(item)}<span className={styles.center}><Run task={item} /></span><span className={styles.center}><Assignee task={item} /></span></>;
+
+// Three Table rows with delegated tasks and their runs: task-table columns.tsx.
+export function DelegatedRows() {
+  return <div className={styles.fragment} style={{ width: 600 }}>
+    <div className={`${styles.rows} ${styles.agentRows}`}>
+      {["NS-142", "NS-136", "NS-139"].map(id => <Row key={id} task={task(id)} leaf>{agentCells(task(id))}</Row>)}
+    </div>
+  </div>;
+}
+
+// "Start agent thread" over the project Table: agent-automation-composer-dialog.tsx.
+export function DelegationComposer() {
+  const item = task("NS-142");
+  return <div className={styles.scene}>
+    <ProjectOrganizationPreview compact />
+    <div className={styles.overlay} />
+    <div className={`${styles.dialog} ${styles.composerDialog}`} role="dialog" aria-label="Start agent thread">
+      <div className={styles.dialogTitle}>Start agent thread<X /></div>
+      <PreviewComposer task={{ id: item.id, title: item.title, icon: Bug, color: "#ef4444" }} agent={item.agent} text={firstMessage} tools={<span className={styles.autoStart}><Zap /><span>Ask each time</span><ChevronDown /></span>} />
+    </div>
+  </div>;
+}
+
+// Runs popover with the viewer's latest thread: agent-thread-work-cell.tsx and thread-mini-preview.tsx.
+export function RunsPopover() {
+  const item = task("NS-142"), thread = threads[0];
+  return <div className={styles.fragment}>
+    <div className={`${styles.rows} ${styles.agentRows}`}><Row task={item} state="selected">{agentCells(item)}</Row></div>
+    <div className={styles.popover}>
+      <div className={styles.popoverHead}><ChevronLeft /><b>Implement retries</b><span><Plus />Start new</span><ArrowUpRight /></div>
+      <div className={styles.transcript}>
+        <p className={styles.bubble}>{firstMessage}</p>
+        <p>{thread.intro}</p>
+        <p className={styles.tools}><Wrench />{thread.tools.length} tool calls</p>
+      </div>
+    </div>
+  </div>;
+}
+
+// A command an agent ran in its thread and the comment it left, then the task's Links row, set apart:
+// terminal-tool-part.tsx, task-detail-links.tsx, comment-item.tsx and attribution/author.tsx.
+export function AgentUpdate() {
+  const agent = projectAgents.find(item => item.name === "Implementer")!;
+  const command = 'convoy tasks comments add NS-142 --message "Retries pass their tests. Ready for review."';
+  return <div className={styles.fragment}>
+    {/* Each word is its own box, so a narrow crop never breaks a flag or a ref in two. */}
+    <div className={styles.command}><SquareTerminal /><code>{command.split(" ").flatMap((word, i) => [<span key={i}>{word}</span>, " "])}</code></div>
+    <div className={styles.comment}>
+      <Avatar {...agent} />
+      <div><p><b>Implementer for Alex Morgan</b><small>now</small></p><p>Retries pass their tests. Ready for review.</p></div>
+    </div>
+    <div className={styles.links}><span>Links</span><span><GitPullRequest /><span>PR: {task("NS-142").title}</span></span></div>
+  </div>;
+}
+
+const kbd = (key: string) => <kbd className={styles.kbd}>{key}</kbd>;
 
 // Row context menu: task-context-menu.tsx and task-action-menu-items.tsx, focused on "Move to backlog".
 export function MoveToBacklogMenu() {
   const item = (icon: ReactNode, label: string, end?: ReactNode, focused = false) => <span className={styles.item} data-focused={focused}>{icon}{label}{end && <span className={styles.end}>{end}</span>}</span>;
-  const kbd = (key: string) => <kbd className={styles.kbd}>{key}</kbd>;
+  const target = task("NS-136");
   return <div className={styles.fragment}>
-    <div className={styles.rows}><Row task={task("NS-131")} state="selected"><Status task={task("NS-131")} /></Row></div>
-    <div className={styles.menu} style={{ marginLeft: 120 }}>
-      {item(<StatusIcon status="To Do" />, "Status", <ChevronRight />)}
-      {item(<Signal />, "Priority", <ChevronRight />)}
-      {item(<UserRound />, "Assignee", <ChevronRight />)}
-      {item(<Tag />, "Label", <ChevronRight />)}
+    <div className={styles.rows}><Row task={target} state="selected" /></div>
+    <div className={styles.menu}>
+      {item(<StatusIcon status={target.status} />, "Status", <>{kbd("S")}<ChevronRight /></>)}
+      {item(<Signal />, "Priority", <>{kbd("P")}<ChevronRight /></>)}
+      {item(<UserRound />, "Assignee", <>{kbd("A")}<ChevronRight /></>)}
+      {item(<Tag />, "Label", <>{kbd("L")}<ChevronRight /></>)}
       <hr />
       {item(<CheckCircle2 />, "Mark complete", kbd("Space"))}
       {item(<CircleDashed />, "Move to backlog", undefined, true)}
@@ -41,37 +107,15 @@ export function MoveToBacklogMenu() {
   </div>;
 }
 
-// Task cell with type and ref, then the Priority and Label columns: task-table columns.tsx, label-cell.tsx.
-export function TaskFieldsRows() {
-  const labels: Record<string, [string, string]> = { "NS-142": ["Retries", "#f59e0b"], "NS-135": ["Dashboard", "#8b5cf6"], "NS-130": ["Docs", "#14b8a6"] };
-  return <div className={styles.fragment}>
-    <div className={`${styles.rows} ${styles.fields}`}>
-      <div className={styles.head}><span>Task</span><span>Priority</span><span>Label</span></div>
-      {Object.entries(labels).map(([id, [name, color]]) => <Row key={id} task={task(id)}>
-        <span className={styles.center}><Priority task={task(id)} compact /></span>
-        <span><span className={styles.chip}><i style={{ background: color }} />{name}</span></span>
-      </Row>)}
-    </div>
-  </div>;
-}
-
-// Two selected rows and the bulk toolbar: multi-select-toolbar.tsx.
-export function BulkSelection() {
-  const button = (icon: ReactNode, label: string, chevron = true) => <span className={styles.toolButton} aria-label={label}>{icon}{chevron && <ChevronDown className={styles.chevron} />}</span>;
+// "Add section..." under the last section's own "Add task..." row: section-header.tsx AddSectionInput, add-task-row.tsx.
+export function AddSection() {
+  const color = "#3b82f6";
   return <div className={styles.fragment}>
     <div className={styles.rows}>
-      {["NS-130", "NS-127"].map(id => <Row key={id} task={task(id)} state="selected"><Status task={task(id)} /></Row>)}
-      <Row task={task("NS-119")}><Status task={task("NS-119")} /></Row>
-    </div>
-    <div className={styles.toolbar}>
-      <span className={styles.count}>2 tasks selected</span><i className={styles.divider} />
-      {button(<Check />, "Mark as complete", false)}
-      <span className={styles.toolButton}>Status<ChevronDown className={styles.chevron} /></span>
-      {button(<Flag />, "Set priority")}{button(<User />, "Assign to")}{button(<Tag />, "Set label")}{button(<Calendar />, "Set due date", false)}
-      <i className={styles.divider} />
-      <span className={styles.toolButton} data-hover>{button(<Archive />, "Archive selected", false)}<span className={styles.tooltip}>Archive selected</span></span>
-      <span className={`${styles.toolButton} ${styles.danger}`}><Trash2 /></span>
-      {button(<X />, "Clear selection", false)}
+      <div className={styles.sectionHead} style={tint(color, 8)}><ChevronRight /><span>Dashboard</span></div>
+      {["NS-136", "NS-135"].map(id => <Row key={id} task={task(id)} style={tint(color, 4)} />)}
+      <div className={`${styles.row} ${styles.addRow} ${styles.addTask}`} style={tint(color, 4)}><Plus /><span>Add task...</span></div>
+      <div className={`${styles.row} ${styles.addRow}`} data-state="editing"><Plus /><span>Docs<i className={styles.caret} /></span></div>
     </div>
   </div>;
 }
@@ -80,34 +124,29 @@ export function BulkSelection() {
 export function EditingSubtask() {
   return <div className={styles.fragment}>
     <div className={styles.rows}>
-      <Row task={task("NS-139")}><Status task={task("NS-139")} /></Row>
-      <Row task={task("NS-151")}><Status task={task("NS-151")} /></Row>
-      <Row task={task("NS-152")} state="editing"><Status task={task("NS-152")} /></Row>
-      <Row task={task("NS-142")}><Status task={task("NS-142")} /></Row>
+      <Row task={task("NS-139")} />
+      <Row task={task("NS-151")} />
+      <Row task={task("NS-152")} state="editing" />
+      <Row task={task("NS-142")} />
     </div>
   </div>;
 }
 
-// Find task over the project Table: global-task-quick-open.tsx and task-selector-option-content.tsx.
-export function FindTaskPreview() {
-  const results = ["NS-142", "NS-134", "NS-151", "NS-173", "NS-158"].map(task);
-  const listOf = (item: ProjectTask) => projectLists.find(list => list.tasks.includes(item))!;
-  return <div className={styles.findScene}>
-    <ProjectOrganizationPreview />
-    <div className={styles.overlay} />
-    <div className={styles.dialog} role="dialog" aria-label="Find task">
-      <label className={styles.input}><Search /><span>retry<i className={styles.caret} /></span><X className={styles.end} /></label>
+// Find task with a ref typed: global-task-quick-open.tsx and task-selector-option-content.tsx.
+export function FindTask() {
+  const item = task("NS-142");
+  const list = projectLists.find(entry => entry.tasks.includes(item))!;
+  return <div className={styles.fragment}>
+    <div className={`${styles.dialog} ${styles.inline}`} role="dialog" aria-label="Find task">
+      <label className={styles.input}><Search /><span>NS-142<i className={styles.caret} /></span><X className={styles.end} /></label>
       <div className={styles.tabs}><span data-active>Active</span><span>Archived</span></div>
       <div className={styles.results}>
-        {results.map((item, i) => {
-          const list = listOf(item);
-          return <div key={item.id} className={styles.result} data-selected={i === 0}>
-            <span className={styles.resultName}><TaskRef task={item} /><span>{item.title}</span></span>
-            <span className={styles.badge}><Circle style={{ color: list.name === "Backlog" ? undefined : list.color }} />{list.name}</span>
-            <StatusIcon status={item.status} />
-            <PriorityIcon priority={item.priority} />
-          </div>;
-        })}
+        <div className={styles.result} data-selected>
+          <span className={styles.resultName}><TaskRef task={item} /><span>{item.title}</span></span>
+          <span className={styles.badge}><Circle style={{ color: list.color }} />{list.name}</span>
+          <StatusIcon status={item.status} />
+          <PriorityIcon priority={item.priority} />
+        </div>
       </div>
     </div>
   </div>;
