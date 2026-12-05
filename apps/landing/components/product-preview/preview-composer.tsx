@@ -41,7 +41,7 @@ export function PreviewComposer({ task, agent, text, tools }: { task?: { id: str
             <div className={`${styles.tools} ${tools ? styles.compactTools : ""}`}>
               <button type="button" className={styles.add} aria-label="Add attachment" aria-disabled="true"><Plus /></button>
               {tools}
-              <button type="button" className={styles.control} aria-disabled="true"><OpenAIIcon /><span>GPT-6.2 Astra</span><ChevronDown className={styles.chevron} /></button>
+              <button type="button" className={`${styles.control} ${styles.model}`} aria-disabled="true"><OpenAIIcon /><span>GPT-6.2 Astra</span><ChevronDown className={styles.chevron} /></button>
               <button type="button" className={styles.control} aria-label="Agent mode: Act" aria-disabled="true"><MousePointerClick /><span>Act</span><ChevronDown className={styles.chevron} /></button>
             </div>
             <button type="button" className={styles.send} aria-label="Send message" aria-disabled="true"><CornerDownLeft /></button>
