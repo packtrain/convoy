@@ -431,10 +431,7 @@ or that setup's state, first, and the
 interactive `connect` and the backend URL move under "Other ways to connect".
 The state gives way to the composer once the profile registers. A user with no
 environment sees `npx @useconvoy/cli environment enroll --url <this backend>`
-first and `connect` under "Other ways to connect"; until the feature ships,
-only with the `User environments` developer toggle on. The dropdown's
-headings and "Not set up" group need no toggle, since only an enrolled user has
-an environment to show.
+first and `connect` under "Other ways to connect".
 
 ## Online, idle and offline
 
@@ -523,10 +520,7 @@ already use.
 ## Settings
 
 Environments are a section of the user settings dialog, between CLI profiles
-and API keys. Until the feature ships, the section shows only with the
-`User environments` developer toggle on
-([Developer section](user-settings-developer-section.md#user-environments)).
-The CLI commands work without it. They belong to a user, not an organization, so the section shows
+and API keys. Environments belong to a user, not an organization, so the section shows
 the user's environments across all organizations.
 
 Each row shows name, mode, online or last seen, how many projects are set up,

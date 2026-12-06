@@ -3,7 +3,7 @@
  */
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { DEV_SETTINGS, DEV_SETTING_ENABLED_VALUE } from "@/lib/dev-mode/constants";
+import { DEV_SETTINGS } from "@/lib/dev-mode/constants";
 import { UserSettingsDialog } from "./user-settings-dialog";
 
 const useQueryMock = vi.fn();
@@ -93,16 +93,8 @@ describe("UserSettingsDialog", () => {
     expect(screen.queryByRole("button", { name: "Danger zone" })).toBeNull();
   });
 
-  test("Environments stays hidden until its developer toggle is on", () => {
-    const { rerender } = render(
-      <UserSettingsDialog open onOpenChange={vi.fn()} section="environments" onSectionChange={vi.fn()} />
-    );
-    expect(screen.queryByRole("button", { name: "Environments" })).toBeNull();
-    expect(screen.queryByText("Environments content")).toBeNull();
-
-    window.localStorage.setItem(DEV_SETTINGS.userEnvironments.storageKey, DEV_SETTING_ENABLED_VALUE);
-    rerender(<UserSettingsDialog open onOpenChange={vi.fn()} section="general" onSectionChange={vi.fn()} />);
-    rerender(<UserSettingsDialog open onOpenChange={vi.fn()} section="environments" onSectionChange={vi.fn()} />);
+  test("shows the Environments section and renders it when active", () => {
+    render(<UserSettingsDialog open onOpenChange={vi.fn()} section="environments" onSectionChange={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Environments" })).toBeTruthy();
     expect(screen.getByText("Environments content")).toBeTruthy();
   });

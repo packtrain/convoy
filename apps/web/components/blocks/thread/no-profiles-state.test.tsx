@@ -109,24 +109,18 @@ describe("NoProfilesState", () => {
     expect(document.activeElement).toBe(screen.getByRole("list", { name: "Environments" }));
   });
 
-  test("shows one primary command and collapses the other two", () => {
+  test("a user with no environment sees enroll first; connect moves under Other ways to connect", () => {
+    vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "https://example-123.convex.cloud");
     const { container } = render(<NoProfilesState projectId={"proj_abc123" as never} />);
 
-    expect(container.textContent).toContain("npx @useconvoy/cli connect");
-    expect(container.textContent).not.toContain("npx @useconvoy/cli setup");
+    expect(container.textContent).toContain("npx @useconvoy/cli environment enroll --url https://example-123.convex.cloud");
+    expect(container.textContent).not.toContain("npx @useconvoy/cli connect");
     expect(
       screen.getByRole("button", { name: "Other ways to connect" }).getAttribute("aria-expanded")
     ).toBe("false");
     expect(screen.getAllByRole("button", { name: "Copy command" })).toHaveLength(1);
-  });
-
-  // Interactive connect asks for the deployment URL, so it is shown before the fold.
-  test("shows the backend URL above the fold with its own copy button", () => {
-    vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "https://example-123.convex.cloud");
-    render(<NoProfilesState projectId={"proj_abc123" as never} />);
-
-    expect(screen.getByText("Backend URL")).toBeDefined();
-    expect(screen.getByText("https://example-123.convex.cloud")).toBeDefined();
+    expandOtherWays();
+    expect(container.textContent).toContain("npx @useconvoy/cli connect");
     expect(screen.getByRole("button", { name: "Copy backend URL" })).toBeDefined();
     vi.unstubAllEnvs();
   });
@@ -136,7 +130,7 @@ describe("NoProfilesState", () => {
     expandOtherWays();
 
     const copyButtons = screen.getAllByRole("button", { name: "Copy command" });
-    expect(copyButtons).toHaveLength(3);
+    expect(copyButtons).toHaveLength(4);
     for (const button of copyButtons) {
       expect(button.className).not.toContain("opacity-0");
     }

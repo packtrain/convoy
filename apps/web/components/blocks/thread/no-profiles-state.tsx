@@ -16,7 +16,6 @@ import {
 } from "@/lib/threads/setup-commands";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SetupList, useEnvironmentSetup } from "@/components/blocks/cli/environment-setup";
-import { useShowUserEnvironments } from "@/lib/dev-mode/use-dev-mode";
 
 interface NoProfilesStateProps {
   projectId?: Id<"projects">;
@@ -110,9 +109,8 @@ export function NoProfilesState({
   });
   // An enrolled user sets an environment up here; the rest moves under "Other ways to connect".
   const setup = useEnvironmentSetup(projectId);
-  const showEnroll = useShowUserEnvironments();
   // Held while offered environments load, so an enrolled user never sees connect first.
-  const primary = setup.isLoading ? null : setup.environments.length > 0 ? "setup" : showEnroll ? "enroll" : "connect";
+  const primary = setup.isLoading ? null : setup.environments.length > 0 ? "setup" : "enroll";
 
   const connectBlocks = (
     <>
@@ -153,7 +151,6 @@ export function NoProfilesState({
               <CommandBlock command={`npx @useconvoy/cli environment enroll --url ${getBackendUrl()}`} />
             </div>
           )}
-          {primary === "connect" && connectBlocks}
 
           <Collapsible>
             <CollapsibleTrigger className="group/other flex cursor-pointer items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground">
@@ -161,7 +158,7 @@ export function NoProfilesState({
               Other ways to connect
             </CollapsibleTrigger>
             <CollapsibleContent className="mt-3 space-y-4">
-              {primary !== "connect" && primary !== null && connectBlocks}
+              {primary !== null && connectBlocks}
               <div>
                 <p className="text-sm font-medium text-foreground">
                   Create profile
