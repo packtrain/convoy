@@ -62,6 +62,8 @@ interface TaskDetailHeaderProps {
   /** Set for read-only callers (docs/specs/read-only-viewer-ux.md). */
   readOnlyReason?: string | null;
   canUseThreads?: boolean;
+  /** Set by hosts with a composer beside the task: the Bot action attaches to it. */
+  onAttachToComposer?: () => void;
 }
 
 export function TaskDetailHeader({
@@ -83,6 +85,7 @@ export function TaskDetailHeader({
   projectAlias,
   readOnlyReason = null,
   canUseThreads = true,
+  onAttachToComposer,
 }: TaskDetailHeaderProps) {
   const isCompleted = task.status === Status.DONE;
   const isArchived = task.isArchived;
@@ -207,7 +210,21 @@ export function TaskDetailHeader({
               </Button>
             </span>
           )}
-          {threadPageHref && (
+          {canUseThreads && onAttachToComposer ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={onAttachToComposer}
+                  aria-label="Attach to composer"
+                >
+                  <Bot />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Attach to composer</TooltipContent>
+            </Tooltip>
+          ) : threadPageHref && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button variant="ghost" size="icon-sm" asChild>

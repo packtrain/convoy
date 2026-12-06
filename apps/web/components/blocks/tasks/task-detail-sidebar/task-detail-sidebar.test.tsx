@@ -739,6 +739,31 @@ describe("TaskDetailSidebar", () => {
     ).toBeDefined();
   });
 
+  // The thread workspace has a composer beside the task, so the header's
+  // threads action attaches the task to it instead of opening a new page.
+  test("the header attaches the task to the host composer when the host offers it", async () => {
+    useQueryMock.mockImplementation(withProjectRole("member", () => []));
+    const onAttachToComposer = vi.fn();
+
+    render(
+      <TaskDetailSidebar
+        task={createPasteTestTask({})}
+        onClose={vi.fn()}
+        onUpdate={vi.fn()}
+        projectId={"project_1" as Id<"projects">}
+        organizationSlug="contoso"
+        projectAlias="OS"
+        headerVariant="thread-workspace"
+        onAttachToComposer={onAttachToComposer}
+      />
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Attach to composer" }));
+
+    expect(onAttachToComposer).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("link", { name: "Open threads page" })).toBeNull();
+  });
+
   describe("read-only viewer (docs/specs/read-only-viewer-ux.md)", () => {
     const viewerProps = {
       onClose: vi.fn(),

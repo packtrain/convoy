@@ -246,8 +246,21 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
 }));
 
 vi.mock("@/components/blocks/tasks/task-detail-sidebar", () => ({
-  TaskDetailSidebar: ({ task }: { task: { refId: string } }) => (
-    <div data-testid="thread-task-detail-sidebar">{task.refId}</div>
+  TaskDetailSidebar: ({
+    task,
+    onAttachToComposer,
+  }: {
+    task: { refId: string };
+    onAttachToComposer?: () => void;
+  }) => (
+    <div>
+      <div data-testid="thread-task-detail-sidebar">{task.refId}</div>
+      {onAttachToComposer ? (
+        <button type="button" onClick={onAttachToComposer}>
+          Attach to composer
+        </button>
+      ) : null}
+    </div>
   ),
 }));
 
@@ -1538,6 +1551,18 @@ describe("ThreadWorkspace", () => {
     }
   });
 
+  test("the open task's header attaches it to the composer", () => {
+    const setAttachedTask = vi.fn();
+    useThreadWorkspaceTaskSidebarMock.mockReturnValue(
+      createThreadWorkspaceState({ detailsTask: SELECTED_TASK_FIXTURE, allTasks: [], setAttachedTask })
+    );
+
+    renderWorkspace();
+
+    fireEvent.click(screen.getByRole("button", { name: "Attach to composer" }));
+    expect(setAttachedTask).toHaveBeenCalledWith("OS-1");
+  });
+
   test("dropping a task on the composer attaches it by ref", () => {
     const setAttachedTask = vi.fn();
     useThreadWorkspaceTaskSidebarMock.mockReturnValue(
@@ -1563,10 +1588,17 @@ describe("ThreadWorkspace", () => {
     renderWorkspace();
     // The selection reveals the pane on the task tab (OS-1663).
     expect(screen.getByTestId("thread-task-detail-sidebar")).toBeDefined();
+    // The shown task is the composer's "Attach opened task".
+    expect(detailThreadComposerRenderMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ openedTask: expect.objectContaining({ refId: "OS-1" }) })
+    );
     fireEvent.click(screen.getByRole("tab", { name: "Tasks" }));
 
     expect(screen.getByTestId("thread-tasks-panel")).toBeDefined();
     expect(screen.queryByTestId("thread-task-detail-sidebar")).toBeNull();
+    expect(detailThreadComposerRenderMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ openedTask: null })
+    );
     // The task tab stays in the strip — its `task=<REF>` is untouched.
     expect(screen.getByRole("tab", { name: "OS-1" })).toBeDefined();
   });

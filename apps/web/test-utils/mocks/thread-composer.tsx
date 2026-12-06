@@ -24,6 +24,7 @@ export interface MockThreadComposerProps {
   organizationId?: Id<"organizations">;
   onInputChange?: (value: string) => void;
   initialAttachedTask?: ThreadComposerAttachedTask | null;
+  openedTask?: ThreadComposerAttachedTask | null;
   isAttachedTaskRemovable?: boolean;
   onTaskDrop?: (task: { id: string; refId: string }) => void;
   focusRequestKey?: number;
@@ -57,7 +58,7 @@ function submitMockMessage(
 export function NewThreadComposerMock(
   props: Pick<
     MockThreadComposerProps,
-    "initialAttachedTask" | "isAttachedTaskRemovable" | "onSubmit" | "onTaskDrop"
+    "initialAttachedTask" | "isAttachedTaskRemovable" | "onSubmit" | "onTaskDrop" | "openedTask"
   >
 ) {
   return (
@@ -97,6 +98,7 @@ export function NewThreadComposerMock(
       <p data-testid="initial-attached-task-name">
         {props.initialAttachedTask?.name ?? ""}
       </p>
+      <p data-testid="opened-task-ref">{props.openedTask?.refId ?? ""}</p>
       <p data-testid="attached-task-removable">
         {String(props.isAttachedTaskRemovable !== false)}
       </p>

@@ -98,6 +98,7 @@ export function ThreadTaskPane({
         onNavigateToThread={onNavigateToThread}
         artifactPanelCompact
         headerVariant="thread-workspace"
+        onAttachToComposer={() => threadWorkspace.setAttachedTask(selectedTask.refId)}
       />
     );
   }

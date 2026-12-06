@@ -265,8 +265,21 @@ vi.mock("@/components/blocks/thread/thread-workspace-split-pane", () => ({
 }));
 
 vi.mock("@/components/blocks/tasks/task-detail-sidebar", () => ({
-  TaskDetailSidebar: ({ task }: { task: { refId: string } }) => (
-    <div data-testid="thread-task-detail-sidebar">{task.refId}</div>
+  TaskDetailSidebar: ({
+    task,
+    onAttachToComposer,
+  }: {
+    task: { refId: string };
+    onAttachToComposer?: () => void;
+  }) => (
+    <div>
+      <div data-testid="thread-task-detail-sidebar">{task.refId}</div>
+      {onAttachToComposer ? (
+        <button type="button" onClick={onAttachToComposer}>
+          Attach to composer
+        </button>
+      ) : null}
+    </div>
   ),
 }));
 
@@ -964,6 +977,24 @@ describe("NewThreadPage", () => {
     } finally {
       input.remove();
     }
+  });
+
+  test("the open task attaches to the composer from its header and the attach menu", () => {
+    const workspaceState = createThreadWorkspaceState({
+      detailsTask: SELECTED_TASK_FIXTURE,
+      allTasks: [],
+    });
+    useThreadWorkspaceTaskSidebarMock.mockReturnValue(workspaceState);
+
+    render(<NewThreadPage />);
+
+    expect(screen.getByTestId("opened-task-ref").textContent).toBe("OS-42");
+    fireEvent.click(screen.getByRole("button", { name: "Attach to composer" }));
+    expect(workspaceState.setAttachedTask).toHaveBeenCalledWith("OS-42");
+
+    // A collapsed pane has no opened task to offer.
+    fireEvent.click(screen.getByRole("button", { name: "Close thread sidebar" }));
+    expect(screen.getByTestId("opened-task-ref").textContent).toBe("");
   });
 
   test("dropping a task on the composer attaches it by ref", () => {
