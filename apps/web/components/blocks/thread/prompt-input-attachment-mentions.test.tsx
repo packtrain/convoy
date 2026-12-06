@@ -13,6 +13,7 @@ import {
   usePromptInputController,
 } from "@/components/ai-elements/prompt-input";
 import { dedupeAttachmentFileName } from "@/lib/threads/message-attachments";
+import { getModelMentions } from "@/lib/threads/model-mentions";
 import { PromptInputTiptapTextarea } from "./prompt-input-tiptap-textarea";
 
 vi.mock("@/lib/threads/hooks/use-file-mention-search", () => ({ useFileMentionSearch: () => ({ files: [], isLoading: false }) }));
@@ -89,14 +90,14 @@ test("paste inserts accepted file references at the selection with pending state
   expect(textbox.querySelector("[data-attachment-reference]")).toBeNull();
   expect(screen.getByText("Remove notes.pdf")).toBeTruthy();
 });
-test("picker leaves text alone and its files can be selected with # offline", async () => {
+test("picker leaves text alone and its files can be selected with @ when no file search or models exist", async () => {
   const { container, textbox, editor, onChange } = await setup();
   fireEvent.change(container.querySelector('input[type="file"]')!, {
     target: { files: [new File(["a"], "notes.pdf", { type: "application/pdf" })] },
   });
   expect(textbox.querySelector("[data-attachment-reference]")).toBeNull();
   act(() => {
-    editor.commands.insertContent("#not");
+    editor.commands.insertContent("@not");
   });
   fireEvent.keyDown(textbox, { key: "Enter" });
   expect(onChange).toHaveBeenLastCalledWith("#notes.pdf ");
@@ -130,7 +131,7 @@ test("status changes update every reference without changing text, selection, or
   paste(textbox, [new File(["a"], "image.png", { type: "image/png" })]);
   const id = attachmentApi.files[0].id;
   act(() => {
-    editor.commands.insertContent("#");
+    editor.commands.insertContent("@");
   });
   fireEvent.keyDown(textbox, { key: "Tab" });
   expect(textbox.querySelectorAll('[data-attachment-state="uploading"]')).toHaveLength(2);
@@ -254,7 +255,7 @@ test("attachment queries follow hard breaks and dismiss on Escape", async () => 
     attachmentApi.add([new File(["a"], "before screenshot.png", { type: "image/png" })]);
     editor.commands.insertContent("line");
     editor.commands.setHardBreak();
-    editor.commands.insertContent("#bef");
+    editor.commands.insertContent("@bef");
   });
   expect(screen.getByRole("button", { name: "before screenshot.png" })).toBeTruthy();
   fireEvent.keyDown(textbox, { key: "Escape" });
@@ -270,13 +271,13 @@ test("no matches and live removal leave Enter available for submission", async (
   const { textbox, editor } = await setup();
   act(() => {
     attachmentApi.add([new File(["a"], "image.png", { type: "image/png" })]);
-    editor.commands.insertContent("#");
+    editor.commands.insertContent("@");
   });
   expect(screen.getByRole("button", { name: "image.png" })).toBeTruthy();
   fireEvent.click(screen.getByText("Remove image.png"));
   expect(screen.queryByRole("button", { name: "image.png" })).toBeNull();
   fireEvent.keyDown(textbox, { key: "Tab" });
-  expect(editor.getText()).toBe("#");
+  expect(editor.getText()).toBe("@");
   act(() => {
     editor.commands.insertContent("unmatched");
   });
@@ -287,7 +288,7 @@ test("IME Enter does not select an attachment suggestion", async () => {
   const { textbox, editor } = await setup();
   act(() => {
     attachmentApi.add([new File(["a"], "image.png", { type: "image/png" })]);
-    editor.commands.insertContent("#");
+    editor.commands.insertContent("@");
   });
   fireEvent.keyDown(textbox, { key: "Enter", isComposing: true });
   expect(textbox.querySelector("[data-attachment-reference]")).toBeNull();
@@ -344,12 +345,12 @@ test("image suggestion rows show hover previews and still insert on click", asyn
   const { textbox, editor, onChange } = await setup();
   act(() => {
     attachmentApi.add([new File(["a"], "image.png", { type: "image/png" })]);
-    editor.commands.insertContent("#");
+    editor.commands.insertContent("@");
   });
   const row = screen.getByRole("button", { name: "image.png" });
   fireEvent.pointerEnter(row);
   expect((await screen.findByRole("img", { name: "image.png" })).getAttribute("src")).toBe("blob:test");
-  expect(editor.getText()).toBe("#");
+  expect(editor.getText()).toBe("@");
   fireEvent.mouseDown(row);
   fireEvent.click(row);
   expect(onChange).toHaveBeenLastCalledWith("#image.png ");
@@ -392,7 +393,7 @@ test("clicking a suggestion preview keeps the lightbox open after the menu close
   const { textbox, editor } = await setup();
   act(() => {
     attachmentApi.add([new File(["a"], "image.png", { type: "image/png" })]);
-    editor.commands.insertContent("#");
+    editor.commands.insertContent("@");
   });
   fireEvent.pointerEnter(screen.getByRole("button", { name: "image.png" }));
   const preview = await screen.findByRole("img", { name: "image.png" });
@@ -400,7 +401,7 @@ test("clicking a suggestion preview keeps the lightbox open after the menu close
   fireEvent.click(preview);
   fireEvent.blur(textbox);
   expect(screen.getByRole("dialog", { name: "Image preview" }).getAttribute("data-src")).toBe("blob:test");
-  expect(editor.getText()).toBe("#");
+  expect(editor.getText()).toBe("@");
   expect(textbox.querySelector('[data-attachment-reference]')).toBeNull();
 });
 
@@ -462,4 +463,30 @@ test("external restoration leaves ambiguous references plain and file additions 
   expect(textbox.querySelector("[data-attachment-reference]")).toBeNull();
   expect(editor.getText()).toBe("");
   expect(attachmentApi.files).toHaveLength(2);
+});
+
+test("@ lists attachments in their own section above models, and # stays plain text", async () => {
+  const { editor } = await setup({ modelMentions: getModelMentions() });
+  act(() => {
+    attachmentApi.add([new File(["a"], "opus.png", { type: "image/png" })]);
+    editor.commands.insertContent("#opus");
+  });
+  expect(screen.queryByRole("button", { name: "opus.png" })).toBeNull();
+  act(() => {
+    editor.commands.insertContent(" @opus");
+  });
+  const rows = screen.getAllByRole("button").filter((row) => !row.textContent?.startsWith("Remove"));
+  expect(rows[0].textContent).toBe("opus.png");
+  expect(rows[1].textContent).toContain("Claude Opus");
+  expect(rows[0].closest("[data-attachment-suggestions]")?.textContent).toContain("Attachments");
+});
+
+test("@ stays closed without attachments, file search, or models", async () => {
+  const { textbox, editor } = await setup();
+  act(() => {
+    editor.commands.insertContent("@");
+  });
+  expect(document.querySelector("div.fixed")).toBeNull();
+  fireEvent.keyDown(textbox, { key: "Tab" });
+  expect(editor.getText()).toBe("@");
 });

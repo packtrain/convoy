@@ -28,8 +28,8 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
   plain text.
 - The list searches the **selected working directory** of the composer
   (threads page, task sidebar, and existing-thread
-  composers). No menu when no profile/path is resolved or the agent is
-  **offline** — the trigger is simply inert; `@` stays plain text.
+  composers). No file rows when no profile/path is resolved or the agent is
+  **offline**; with no attachment or model rows either, `@` stays plain text.
 - Arrow keys navigate, Enter/Tab select, Escape dismisses — identical to the
   slash-command menu. Losing editor focus dismisses it too, on the same terms
   (`docs/specs/slash-commands.md` → Composer Behavior). While a newer query is
@@ -109,13 +109,15 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
 - `@` in a new-thread composer with a connected agent lists repo files;
   typing narrows with basename matches first.
 - Enter inserts a blue `@path` pill; the sent message contains plain `@path`.
-- `@` with the agent offline does nothing (plain text).
+- `@` with the agent offline lists only attachments and models; with neither,
+  it stays plain text.
 - Slash commands still work; `/` and `@` menus never show simultaneously.
 - Backspace deletes a pill atomically.
 
 ## Attachment mentions
 
-`#` selects a current attachment locally; `@` continues to select repository paths.
+`@` also selects a current attachment locally (OS-2767). Matching attachments
+come first, under an Attachments heading, then repository paths, then models.
 Pasting files inserts references immediately, while picker and drop only attach.
 See [attachment references](cli-message-attachments.md#attachment-references-in-the-composer)
 for identity, upload states, naming, and restoration rules.
@@ -132,7 +134,7 @@ command is needed; the CLI already accepts the slug.
 
 - Same trigger, same token rule, same keyboard handling as file mentions.
   Models are listed **after** the file results; typing narrows both. A bare
-  `@` therefore shows files first and models at the bottom.
+  `@` therefore shows attachments first, then files, and models at the bottom.
 - Models are matched by case-insensitive substring on the label and on the
   runtime name, so `@claude` and `@opus` both find Claude Opus 5.5.
 - Sources, read with `getCliModelOptions(runtime, availableClis)` for the
@@ -144,7 +146,7 @@ command is needed; the CLI already accepts the slug.
   - The `default` slot and legacy slots the selector no longer offers are left
     out. OpenCode and Cursor are out of scope.
 - Models need no online agent. With the agent offline or no working directory
-  resolved, the menu shows models only.
+  resolved, the menu shows attachments and models only.
 - Each row: runtime icon, model label, muted runtime name.
 
 ### Pill and wire format
