@@ -302,6 +302,37 @@ with OS-2173. Waking the agent on PR events is
 [Pull request watch](pull-request-watch.md). A sidebar PRs tab with drag and drop onto the composer is not
 planned until it shows a need the "+" picker doesn't cover.
 
+### Composer references
+
+A thread composer can name any number of pull requests inline, unlike the
+single Attached pull request (OS-2738):
+
+- Typing `#` at a text start or after whitespace opens a menu of the
+  project's open PRs: the first page of `pullRequests.list` (`tab: "open"`,
+  newest update first, 30 rows). Whitespace ends the query. A query of
+  digits matches the number's prefix; any other query matches the title,
+  case-insensitive. Rows show the state icon, number, title and
+  `owner/repo`. With no match the menu says "No pull requests found".
+- The menu doesn't open when the project has no open PR in a connected
+  repository, so `#` stays plain text there.
+- Picking a row inserts a pill (`repo#123`). It serializes as
+  `owner/repo#123`: a bare `#123` is ambiguous in a multi-repo project,
+  and agents and `gh` read the qualified form. Owner and name come from
+  `core.listLinkTargets`, which `PullRequestLink` shares.
+- Drafts keep the pill through the draft JSON. Text restored into the
+  composer (editing a queued message) turns `owner/repo#123` back into a pill
+  when that repository is connected to the organization, also when the
+  repository list loads after the composer opens. That pass is left out of
+  undo history. Other references stay text, which serializes the same.
+- Reads: `listLinkTargets` while a project composer is mounted (one
+  subscription per organization), and the open-PR page only while a `#`
+  query is active.
+- No CLI command ([AGENTS.md](../../AGENTS.md) rule 19): in the TUI, `owner/repo#123` is already plain
+  text the agent reads.
+
+Not built yet: PR chips in sent messages with a hover card (OS-2769), and a
+GitHub search fallback for older or closed PRs (OS-2770).
+
 ## GitHub accounts and permissions
 
 Every change Convoy makes on GitHub runs as the acting member's own Linked
