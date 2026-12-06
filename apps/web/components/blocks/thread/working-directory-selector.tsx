@@ -267,8 +267,8 @@ export function WorkingDirectorySelector({
         className={cn(
           "min-w-0 shrink gap-2",
           // Narrow composer bar: shows the profile name only and never shrinks for the
-          // pills to its right. Wide bars size to fit.
-          "@max-lg/composer-bar:max-w-36 @max-lg/composer-bar:shrink-0",
+          // pills to its right. Wide bars size to fit, and so does the placeholder, cut only by a full bar.
+          currentProfile && "@max-lg/composer-bar:max-w-36 @max-lg/composer-bar:shrink-0",
           compact && "max-w-40 px-2",
           !disabled && "cursor-pointer",
           disabled && "cursor-default text-muted-foreground/80"

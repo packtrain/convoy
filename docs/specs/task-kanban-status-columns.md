@@ -137,7 +137,7 @@ the project-wide default.
 - V1 Board cards show root tasks only, with one exception for Recurring tasks
   ([recurring-tasks.md](recurring-tasks.md#where-occurrences-are-created)): a
   Recurring task has no card, and an Occurrence that is its subtask gets one,
-  with the chip that opens the Recurring task. The rule follows
+  with the repeat icon that opens the Recurring task. The rule follows
   `occurrenceOf` and the parent's `recurrence`, so after Remove repeat the task
   gets its card back and its old Occurrences leave the Board. The table's Group
   by keeps grouping root trees, Recurring tasks included.

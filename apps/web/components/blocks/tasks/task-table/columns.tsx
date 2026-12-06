@@ -427,9 +427,14 @@ export function createColumns(
               isEditable={canUpdateTask}
             />
             {task.recurrence || task.occurrenceOf ? (
-              <span className="mr-3 flex min-w-0 shrink">
-                <RecurrenceChip task={task} readOnly={!canUpdateTask} projectId={projectId} {...occurrenceChipProps(task, table.options.data, onOpenDetails)} />
-              </span>
+              <RecurrenceChip
+                task={task}
+                readOnly={!canUpdateTask}
+                projectId={projectId}
+                fit
+                className="mr-3"
+                {...occurrenceChipProps(task, table.options.data, onOpenDetails)}
+              />
             ) : null}
             {showTaskLinks ? (
               <span className="mr-3 flex shrink-0 items-center gap-2">

@@ -227,8 +227,9 @@ allowed.
   (`occurrenceOf.refNumber`), so a view that has not loaded the Recurring task
   can still show its ref. A task's ref number never changes.
 - An Occurrence in a List shows the link as "Recurring task" where a subtask
-  shows "Parent". In tables and on the board it carries a chip with the
-  Recurring task's ref, and clicking the chip opens the Recurring task.
+  shows "Parent". In tables it carries a chip with the Recurring task's ref;
+  on a board card it is a repeat icon beside the card's other footer icons,
+  with the ref in its tooltip. Clicking either opens the Recurring task.
 - In a List, the whole tree takes that List's key, and the Occurrence lands in
   no section, even when the Recurring task sits in one.
 - Changing the choice affects new Occurrences only. Existing ones stay where
@@ -250,10 +251,10 @@ allowed.
   unless the user changed it.
 - The board shows root tasks only. An Occurrence in a List is a root task and
   needs no rule. An Occurrence that is a subtask gets its own card with the
-  same chip, and the Recurring task has none: the chip is the way from the
-  board to it. A Recurring task whose Create in is a List keeps its card
+  same repeat icon, and the Recurring task has none: the icon is the way from
+  the board to it. A Recurring task whose Create in is a List keeps its card
   (`recurrence.createsInList`), since its own List's board would otherwise
-  show nothing of it. Only the board shows the chip; the mobile list and the
+  show nothing of it. Only the board shows the icon; the mobile list and the
   Subtasks section render the same card without it.
 - A new subtask Occurrence is ranked first among the Recurring task's
   subtasks, so the newest is on top.
@@ -780,10 +781,14 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
 ## UI
 
 - A Repeat row on the task sidebar, and a repeat chip after the task's name in
-  tables. Both open the same repeat popup.
+  tables. Both open the same repeat popup. When the Name column is too narrow
+  for the chip's rule, the chip shows only its repeat, paused or warning icon,
+  with the rule in its tooltip, and shows the rule again once the full chip
+  fits.
 - The repeat popup, top to bottom: next slot and last run (on a Recurring
-  task), the rule, a two-line preview (the rule in words, then the next three
-  dates), the "Create in" picker, the "Start a thread for every occurrence"
+  task), the rule, a two-line preview in the controls' column (the rule in
+  words, then the next three dates, separated by "; "), a divider, the
+  "Create in" picker, the "Start a thread for every occurrence"
   switch, the composer, and a footer with Run now, Pause or Resume, Remove
   repeat, and Save or "Make recurring". Save stays disabled until the rule,
   the timezone, Create in, the switch or the composer changes, and while the
@@ -796,9 +801,12 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
   unsaved changes, and say "Save your changes first" on hover. The popup holds the draft; nothing is stored
   client-side. Opening it focuses the Interval field. It stays 8 px inside the
   viewport, at most 30rem wide, and scrolls with its footer pinned to the
-  bottom. Inside it, the gone-profile, gone-agent and gone-workflow warnings
-  sit above the composer and end "below" instead of "in Repeat", and a gone
-  profile shows only that warning. The table chip's accessible name says
+  bottom; its rows keep their height, so the composer is never clipped. Each
+  warning sits under the control it is about: the deleted or archived List
+  under Create in, in the controls' column; the gone-profile, gone-agent and
+  gone-workflow warnings and the no-profile hint under the composer, ending
+  "in the composer" instead of "in Repeat". A gone profile shows only that
+  warning. The table chip's accessible name says
   "Repeat paused: …" or "Repeat needs attention: …" when it is.
 - The timezone defaults to the browser's and is picked from a searchable list
   of `Intl.supportedValuesOf("timeZone")`, with `UTC` on top and the viewer's

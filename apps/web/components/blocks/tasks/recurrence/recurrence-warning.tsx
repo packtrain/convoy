@@ -5,15 +5,16 @@ import { cn } from "@/lib/utils";
 
 function RecurrenceWarning({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <p className={cn("flex items-center gap-1.5 text-xs text-warning", className)}>
-      <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+    <p className={cn("flex items-start gap-1.5 text-xs text-warning", className)}>
+      {/* On the first line when the text wraps. */}
+      <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
       {children}
     </p>
   );
 }
 
-/** Inside the popup the fix is a control below the warning, not the Repeat row. */
-const inEditor = (message: string, editor?: boolean) => (editor ? message.replace(/ in Repeat$/, " below") : message);
+/** Inside the popup the warning sits under the composer, whose pickers fix it, not the Repeat row. */
+const inEditor = (message: string, editor?: boolean) => (editor ? message.replace(/ in Repeat$/, " in the composer") : message);
 
 /** "Alice is no longer in this project": the text Run now fails with (docs/specs/recurring-tasks.md#acting-user). */
 export function ActingUserWarning({ name, className }: { name: string; className?: string }) {

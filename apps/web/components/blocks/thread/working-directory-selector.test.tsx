@@ -505,6 +505,11 @@ describe("WorkingDirectorySelector", () => {
     const suffix = [...trigger.querySelectorAll("span")].find((span) => span.textContent === " / project");
     expect(suffix?.className).toContain("@max-lg/composer-bar:hidden");
     expect(trigger.className).toContain("@max-lg/composer-bar:max-w-36");
+
+    // Without a profile the placeholder keeps its full width until the bar runs out of room.
+    cleanup();
+    render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="gone" pathId="path_1" onChange={vi.fn()} />);
+    expect(screen.getByTitle("Select working directory").className).not.toContain("max-w-36");
   });
 
   test("keeps path visible in editable multi-option context", () => {

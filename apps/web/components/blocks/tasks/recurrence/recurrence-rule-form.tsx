@@ -27,12 +27,23 @@ import {
 } from "@/lib/tasks/recurrence/rule";
 import { cn } from "@/lib/utils";
 
+const FORM_GRID = "grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-x-4";
+
 /** A label and its controls. `plain` rows hold text, not inputs, so the label needs no offset. */
 export function FormRow({ label, tight, plain, children }: { label: string; tight?: boolean; plain?: boolean; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-x-4">
+    <div className={FORM_GRID}>
       <span className={cn("text-sm text-muted-foreground", !plain && "pt-1.5")}>{label}</span>
       <div className={cn("flex min-w-0 flex-wrap items-center", tight ? "gap-1" : "gap-2")}>{children}</div>
+    </div>
+  );
+}
+
+/** Unlabeled content under a FormRow's controls: the preview and the warnings about a control. */
+export function ValueColumn({ children }: { children: ReactNode }) {
+  return (
+    <div className={FORM_GRID}>
+      <div className="col-start-2 min-w-0">{children}</div>
     </div>
   );
 }

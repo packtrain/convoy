@@ -149,6 +149,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
 describe("KanbanCard", () => {
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
   });
 
   test("renders task metadata from the shared Task model", () => {
@@ -325,15 +326,21 @@ describe("KanbanCard", () => {
     expect(onClick).toHaveBeenCalledWith(task);
   });
 
-  test("an Occurrence's chip names its Recurring task and opens it, not the Occurrence (OS-2635)", () => {
+  test("an Occurrence's icon names its Recurring task and opens it, not the Occurrence (OS-2635)", () => {
     const recurring = makeTask({ _id: "task-recurring" as Id<"tasks">, clientId: "client-recurring", refId: "OS-10" });
     const task = makeTask({ parentId: recurring._id, occurrenceOf: { taskId: recurring._id, slotAt: 1 } });
     const onClick = vi.fn();
 
+    // The tooltip measures itself.
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     render(<KanbanCard task={task} recurringTask={recurring} occurrenceChip onClick={onClick} />);
     const chip = screen.getByRole("button", { name: "Open recurring task OS-10" });
-    expect(chip.textContent).toBe("OS-10");
-    expect(chip.closest("[data-kanban-card-footer]")).not.toBeNull();
+    // Icon only, on the right with the progress, date and assignee; the ref is in the tooltip.
+    expect(chip.textContent).toBe("");
+    expect(chip.closest("[data-kanban-card-footer] > :last-child")).not.toBeNull();
+    fireEvent.focus(chip);
+    expect(screen.getByRole("tooltip").textContent).toBe("Occurrence of OS-10");
+    fireEvent.blur(chip);
 
     fireEvent.click(chip);
     expect(onClick).toHaveBeenCalledTimes(1);
@@ -343,12 +350,12 @@ describe("KanbanCard", () => {
     cleanup();
     const inList = makeTask({ refId: "OS-12", refNumber: 12, occurrenceOf: { taskId: recurring._id, slotAt: 1, refNumber: 10 } });
     render(<KanbanCard task={inList} occurrenceChip onClick={onClick} />);
-    expect(screen.getByText("OS-10").closest("[data-kanban-card-footer]")).not.toBeNull();
+    expect(screen.getByLabelText(/recurring task OS-10|Occurrence of OS-10/).closest("[data-kanban-card-footer]")).not.toBeNull();
 
     // Hosts other than the board (mobile list, Subtasks) do not ask for the chip.
     cleanup();
     render(<KanbanCard task={inList} onClick={onClick} />);
-    expect(screen.queryByText("OS-10")).toBeNull();
+    expect(screen.queryByLabelText(/recurring task OS-10|Occurrence of OS-10/)).toBeNull();
   });
 
   test("opens details from footer display metadata and subtask progress", () => {

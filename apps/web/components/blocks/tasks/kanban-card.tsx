@@ -241,8 +241,7 @@ export const KanbanCard = memo(function KanbanCard({
         data-kanban-card-footer
         className="relative flex items-center justify-between gap-2 px-3 pb-2 pt-1"
       >
-        {/* Wraps, so a full footer moves the Occurrence chip under the ref instead of cutting its ref. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex min-w-0 items-center gap-2">
           <div
             className="flex shrink-0 items-center"
             onClick={(event) => event.stopPropagation()}
@@ -264,15 +263,16 @@ export const KanbanCard = memo(function KanbanCard({
             />
           </div>
           {visibleLabel ? <TaskLabelChip label={visibleLabel} /> : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
           {occurrenceChip && task.occurrenceOf ? (
             <RecurrenceChip
               task={task}
               recurringTask={recurringTask}
               onOpenRecurringTask={onClick && recurringTask && (() => onClick(recurringTask))}
+              iconOnly
             />
           ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
           <AgentThreadWorkIndicator entries={task.agentThreadWork} className="mr-1" />
           {/* Subtasks progress */}
           {shouldShowSubtaskProgress && (
