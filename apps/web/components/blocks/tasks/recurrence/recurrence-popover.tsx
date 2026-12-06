@@ -24,8 +24,9 @@ import {
   type RecurrenceUnit,
 } from "@/lib/tasks/recurrence/rule";
 import { externalRoutes } from "@/lib/navigation";
+import { cn } from "@/lib/utils";
 import { LastRunValue, localZoneLabel, NextValue } from "./recurrence-next";
-import { FormRow, RecurrenceRuleForm } from "./recurrence-rule-form";
+import { FormRow, RecurrenceRuleForm, ValueColumn } from "./recurrence-rule-form";
 import { createInKey, CreateInPicker, type CreateIn } from "./recurrence-create-in";
 import { ActingUserWarning, AgentWarning, CliProfileWarning, TargetListWarning, WorkflowWarning } from "./recurrence-warning";
 import type { ComposerWorkflowSelection } from "@/lib/threads/hooks/use-workflow-run-composer";
@@ -73,7 +74,8 @@ export function RecurrencePopover({ open, onOpenChange, children, unit = "week",
       <PopoverContent
         align="start"
         collisionPadding={8}
-        className="max-h-(--radix-popover-content-available-height) w-[min(30rem,calc(100vw-1rem))] gap-3 overflow-y-auto p-3 pb-0"
+        // Rows keep their height and the body scrolls; a shrunk composer would clip its toolbar.
+        className="max-h-(--radix-popover-content-available-height) w-[min(30rem,calc(100vw-1rem))] gap-3 overflow-y-auto p-3 pb-0 *:shrink-0"
         onClick={(event) => event.stopPropagation()}
         // Focus Interval here too: inside a modal sheet, its trap bounces the field's own autoFocus back to the trigger.
         onOpenAutoFocus={(event) => {
@@ -112,13 +114,17 @@ function RecurrenceEditorSkeleton({ unit, withCreateIn }: { unit: RecurrenceUnit
           <Skeleton className={unit === "week" ? "h-8 w-full" : "h-8 w-32"} />
         </FormRow>
       ) : null}
-      <FormRow label={unit === "hour" ? "Timezone" : "At"}>
-        {unit === "hour" ? null : <Skeleton className="h-7 w-20" />}
-        <Skeleton className="h-8 flex-1" />
-      </FormRow>
-      <div className="space-y-1">
-        <Skeleton className="h-4 w-44" />
-        <Skeleton className="h-4 w-72" />
+      <div className={cn("flex flex-col gap-3", withCreateIn && SCHEDULE_DIVIDER_CLASS)}>
+        <FormRow label={unit === "hour" ? "Timezone" : "At"}>
+          {unit === "hour" ? null : <Skeleton className="h-7 w-20" />}
+          <Skeleton className="h-8 flex-1" />
+        </FormRow>
+        <ValueColumn>
+          <div className="space-y-1">
+            <Skeleton className="h-4 w-44" />
+            <Skeleton className="h-4 w-full" />
+          </div>
+        </ValueColumn>
       </div>
       {withCreateIn ? (
         <>
@@ -140,6 +146,9 @@ function RecurrenceEditorSkeleton({ unit, withCreateIn }: { unit: RecurrenceUnit
     </div>
   );
 }
+
+// Divides the schedule from Create in, like the line under Next and Last run.
+const SCHEDULE_DIVIDER_CLASS = "-mx-3 border-b border-border px-3 pb-3";
 
 // Pinned to the bottom of the scrolling popup, so Save stays in view with the composer open.
 const FOOTER_CLASS = "sticky bottom-0 -mx-3 flex items-center gap-1 border-t border-border bg-popover p-3";
@@ -274,7 +283,7 @@ function RecurrenceEditor({
       const date = format(slot, rule.unit === "year" ? "MMM d, yyyy, HH:mm" : "EEE, MMM d, HH:mm");
       return sharedZone === undefined && zones[index] ? `${date} ${zones[index]}` : date;
     })
-    .join(" · ");
+    .join("; ");
   const busyReason = !unchanged ? "Save your changes first" : undefined;
 
   const act = async (write: () => Promise<boolean>) => {
@@ -309,25 +318,31 @@ function RecurrenceEditor({
       ) : (
         <p className="text-sm font-medium">Repeat {refId}</p>
       )}
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", projectId && SCHEDULE_DIVIDER_CLASS)}>
         <RecurrenceRuleForm rule={rule} timezone={timezone} onRuleChange={changeRule} onTimezoneChange={setTimezone} autoFocus />
-        {invalid ? (
-          <p className="text-xs text-destructive">{invalid}</p>
-        ) : (
-          <div className="space-y-0.5 text-xs">
-            <p>{describeRule(rule)}</p>
-            <p className="text-muted-foreground">
-              {previewLabel}: {previewDates}
-            </p>
-          </div>
-        )}
+        <ValueColumn>
+          {invalid ? (
+            <p className="text-xs text-destructive">{invalid}</p>
+          ) : (
+            <div className="space-y-0.5 text-xs">
+              <p>{describeRule(rule)}</p>
+              <p className="text-muted-foreground">
+                {previewLabel}: {previewDates}
+              </p>
+            </div>
+          )}
+        </ValueColumn>
       </div>
       {projectId ? (
         <div className="flex flex-col gap-1.5">
           <FormRow label="Create in">
             <CreateInPicker projectId={projectId} value={createIn} onChange={setCreateIn} />
           </FormRow>
-          {createIn?.gone ? <TargetListWarning name={createIn.name} /> : null}
+          {createIn?.gone ? (
+            <ValueColumn>
+              <TargetListWarning name={createIn.name} />
+            </ValueColumn>
+          ) : null}
         </div>
       ) : null}
       {projectId ? (
@@ -338,12 +353,6 @@ function RecurrenceEditor({
           </label>
           {startThread ? (
             <>
-              {/* Above the composer, whose pickers fix them ("Pick one below"). */}
-              {profileGone && !actingUserGone ? <CliProfileWarning editor /> : null}
-              {recurrence?.agentGone && !agentChanged && !profileGone && !actingUserGone ? <AgentWarning editor /> : null}
-              {recurrence?.thread?.workflow?.gone && threadDraft.workflow?._id === recurrence.thread.workflowId && !profileGone && !actingUserGone ? (
-                <WorkflowWarning editor />
-              ) : null}
               <RecurrenceThreadComposer
                 key={composerKey}
                 projectId={projectId}
@@ -355,6 +364,12 @@ function RecurrenceEditor({
                 onProjectAgentChange={changeAgent}
                 onWorkflowChange={changeWorkflow}
               />
+              {/* Under the composer, whose pickers fix them ("Pick one in the composer"). */}
+              {profileGone && !actingUserGone ? <CliProfileWarning editor /> : null}
+              {recurrence?.agentGone && !agentChanged && !profileGone && !actingUserGone ? <AgentWarning editor /> : null}
+              {recurrence?.thread?.workflow?.gone && threadDraft.workflow?._id === recurrence.thread.workflowId && !profileGone && !actingUserGone ? (
+                <WorkflowWarning editor />
+              ) : null}
               {noProfiles ? (
                 <p className="text-xs text-muted-foreground">
                   Connect a CLI profile to start a thread.{" "}

@@ -86,8 +86,8 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/navigation")>();
   return {
     ...actual,
-    AppLink: ({ href, children, className }: { href: Parameters<typeof actual.href>[0]; children: React.ReactNode; className?: string }) => (
-      <a href={actual.href(href)} className={className}>{children}</a>
+    AppLink: ({ href, children, ...props }: { href: Parameters<typeof actual.href>[0]; children: React.ReactNode } & Omit<React.ComponentProps<"a">, "href">) => (
+      <a href={actual.href(href)} {...props}>{children}</a>
     ),
     useRouteParams: () => ({ organizationSlug: "acme" }),
   };
@@ -252,10 +252,10 @@ describe("RecurrenceFields", () => {
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
     // One message for one problem, pointing at the control below it.
     expect(screen.queryByText("Pick your CLI profile and path")).toBeNull();
-    // "below": it sits above the composer whose picker fixes it.
+    // It sits under the composer whose picker fixes it.
     expect(
-      screen.getByText("The CLI profile is gone. Pick one below").compareDocumentPosition(screen.getByRole("button", { name: "Pick path" })) &
-        Node.DOCUMENT_POSITION_FOLLOWING
+      screen.getByText("The CLI profile is gone. Pick one in the composer").compareDocumentPosition(screen.getByRole("button", { name: "Pick path" })) &
+        Node.DOCUMENT_POSITION_PRECEDING
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
     await click(screen.getByRole("button", { name: "Pick path" }));
@@ -327,7 +327,7 @@ describe("RecurrenceFields", () => {
     rerender(<RecurrenceFields task={{ ...recurringTask, delegatedToAgent: { ...delegated, isDeleted: true } }} projectId={projectId} />);
     expect(screen.getAllByText("The agent is gone. Pick another in Repeat")).toHaveLength(1);
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
-    expect(screen.getByText("The agent is gone. Pick another below")).toBeTruthy();
+    expect(screen.getByText("The agent is gone. Pick another in the composer")).toBeTruthy();
 
     // A stored New worktree whose path became a folder saves as Work locally, without an edit.
     cleanup();
@@ -421,7 +421,7 @@ describe("RecurrenceFields", () => {
     expect(screen.getByText("laptop · /code · workflow Release, as Alice")).toBeTruthy();
     expect(screen.getAllByText("The workflow is gone. Pick another in Repeat")).toHaveLength(1);
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
-    expect(screen.getByText("The workflow is gone. Pick another below")).toBeTruthy();
+    expect(screen.getByText("The workflow is gone. Pick another in the composer")).toBeTruthy();
   });
 
   test("a paused Recurring task reads Paused with Resume, and Remove repeat removes it after asking", async () => {
@@ -630,7 +630,7 @@ describe("repeat popup", () => {
       useQueryMock.mockReturnValue({ ...stored, timezone: "UTC" });
       render(<RecurrenceFields task={{ ...recurringTask, recurrence: { ...recurringTask.recurrence, timezone: "UTC" } }} />);
       await click(screen.getByRole("button", { name: /^Every/ }));
-      expect(screen.getByText(/^Next: /).textContent).toBe("Next: Mon, Mar 8, 01:00 PST · Mon, Mar 15, 02:00 PDT · Mon, Mar 22, 02:00 PDT");
+      expect(screen.getByText(/^Next: /).textContent).toBe("Next: Mon, Mar 8, 01:00 PST; Mon, Mar 15, 02:00 PDT; Mon, Mar 22, 02:00 PDT");
     } finally {
       vi.useRealTimers();
     }
@@ -712,12 +712,73 @@ describe("RecurrenceChip", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
+  test("in the table, shows only the icon while the label does not fit, and the label once the full chip fits again", () => {
+    const widths = { wrapper: 300, labelClient: 150, labelScroll: 150 };
+    // The chip's own observer, not the tooltip's.
+    let resize = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private callback: () => void) {}
+        observe(target: Element) {
+          if (target.hasAttribute("data-recurrence-fit")) resize = this.callback;
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    const clientWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-recurrence-fit") ? widths.wrapper : this.hasAttribute("data-chip-label") ? widths.labelClient : 0;
+    });
+    const scrollWidth = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-chip-label") ? widths.labelScroll : 0;
+    });
+    try {
+      render(<RecurrenceChip task={recurringTask} fit />);
+      const chip = () => screen.getByRole("button", { name: "Repeat: Every week on Mon at 09:00" });
+      expect(chip().textContent).toBe("Every week on Mon at 09:00");
+
+      // The label is cut by 70 px: icon only, details in the tooltip, room to grow back to the full 190 px chip.
+      Object.assign(widths, { wrapper: 120, labelClient: 80 });
+      act(() => resize());
+      expect(chip().textContent).toBe("");
+      expect(chip().title).toBe("");
+      expect(chip().parentElement?.style.maxWidth).toBe("192px");
+      fireEvent.focus(chip());
+      expect(screen.getByRole("tooltip").textContent).toBe("Repeat: Every week on Mon at 09:00");
+      fireEvent.blur(chip());
+
+      act(() => {
+        widths.wrapper = 191;
+        resize();
+      });
+      expect(chip().textContent).toBe("");
+      act(() => {
+        Object.assign(widths, { wrapper: 192, labelClient: 150 });
+        resize();
+      });
+      expect(chip().textContent).toBe("Every week on Mon at 09:00");
+      expect(chip().title).toBe("Repeat: Every week on Mon at 09:00");
+    } finally {
+      clientWidth.mockRestore();
+      scrollWidth.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("renders nothing for a plain task, and links an Occurrence's unloaded Recurring task by its stored ref", () => {
     const { container, rerender } = render(<RecurrenceChip task={plainTask} />);
     expect(container.textContent).toBe("");
     const occurrence = { ...plainTask, refId: "OS-12", refNumber: 12, occurrenceOf: { taskId: "task_0" as Id<"tasks">, slotAt: 1, refNumber: 7 } };
     rerender(<RecurrenceChip task={occurrence} />);
     expect(screen.getByText("OS-7").closest("a")?.getAttribute("href")).toBe("/o/acme/OS?task=OS-7");
+    // A board card shows only the icon; the link stays and the ref moves to the tooltip.
+    rerender(<RecurrenceChip task={occurrence} iconOnly />);
+    const link = screen.getByRole("link", { name: "Open recurring task OS-7" });
+    expect(link.getAttribute("href")).toBe("/o/acme/OS?task=OS-7");
+    expect(link.textContent).toBe("");
+    fireEvent.focus(link);
+    expect(screen.getByRole("tooltip").textContent).toBe("Occurrence of OS-7");
     // An Occurrence from before the stored ref has no chip unless its Recurring task is loaded.
     rerender(<RecurrenceChip task={{ ...occurrence, occurrenceOf: { taskId: "task_0" as Id<"tasks">, slotAt: 1 } }} />);
     expect(container.textContent).toBe("");

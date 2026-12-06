@@ -40,6 +40,8 @@ This document defines behavior for thread composer context selectors:
 - In compact mode, hide the path suffix in the trigger.
 - In a narrow composer bar (`@container/composer-bar` below `@lg`), hide the
   path suffix too; the trigger's title still names profile and path (OS-2144).
+  The trigger is capped at 9rem there, except for the "Select working
+  directory" placeholder, which truncates only when the bar is full.
 
 ### Dropdown Content Rules
 
