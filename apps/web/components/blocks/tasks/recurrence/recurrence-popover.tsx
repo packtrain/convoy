@@ -65,6 +65,8 @@ type RecurrencePopoverProps = {
 
 /** The repeat popup. It opens from the sidebar's Repeat row and the table chip, and holds the draft until Save. */
 export function RecurrencePopover({ open, onOpenChange, children, unit = "week", ...props }: RecurrencePopoverProps) {
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
+  const hiddenBelow = useHiddenBelow(body);
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild onClick={(event) => event.stopPropagation()}>
@@ -83,14 +85,36 @@ export function RecurrencePopover({ open, onOpenChange, children, unit = "week",
           (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[aria-label="Interval"]')?.focus();
         }}
       >
-        {props.recurrence === undefined ? (
-          <RecurrenceEditorSkeleton unit={unit} withCreateIn={props.projectId !== undefined} />
-        ) : (
-          <RecurrenceEditor {...props} recurrence={props.recurrence} onDone={() => onOpenChange(false)} />
-        )}
+        <div ref={setBody} data-hidden-below={hiddenBelow || undefined} className="group/body flex flex-col gap-3">
+          {props.recurrence === undefined ? (
+            <RecurrenceEditorSkeleton unit={unit} withCreateIn={props.projectId !== undefined} />
+          ) : (
+            <RecurrenceEditor {...props} recurrence={props.recurrence} onDone={() => onOpenChange(false)} />
+          )}
+        </div>
       </PopoverContent>
     </Popover>
   );
+}
+
+/** Whether `body`'s scrolling parent has content below its fold, kept current on scroll and on either one resizing. */
+function useHiddenBelow(body: HTMLElement | null): boolean {
+  const [hiddenBelow, setHiddenBelow] = useState(false);
+  useEffect(() => {
+    const scroller = body?.parentElement;
+    if (!body || !scroller) return;
+    const update = () => setHiddenBelow(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1);
+    update();
+    scroller.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(body);
+    observer.observe(scroller);
+    return () => {
+      scroller.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [body]);
+  return hiddenBelow;
 }
 
 /** The editor's own rows for the rule's unit, at their heights: Next, the rule rows, the preview, and the footer. */
@@ -150,8 +174,11 @@ function RecurrenceEditorSkeleton({ unit, withCreateIn }: { unit: RecurrenceUnit
 // Divides the schedule from Create in, like the line under Next and Last run.
 const SCHEDULE_DIVIDER_CLASS = "-mx-3 border-b border-border px-3 pb-3";
 
-// Pinned to the bottom of the scrolling popup, so Save stays in view with the composer open.
-const FOOTER_CLASS = "sticky bottom-0 -mx-3 flex items-center gap-1 border-t border-border bg-popover p-3";
+// Pinned to the bottom of the scrolling popup, so Save stays in view with the composer open; shaded while rows hide under it.
+const FOOTER_CLASS = cn(
+  "sticky bottom-0 -mx-3 flex items-center gap-1 border-t border-border bg-popover p-3 transition-shadow",
+  "group-data-hidden-below/body:shadow-[0_-6px_12px_-6px_rgb(0_0_0/0.15)] dark:group-data-hidden-below/body:shadow-[0_-8px_16px_-6px_rgb(0_0_0/0.7)]"
+);
 
 function browserTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
