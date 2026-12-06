@@ -37,6 +37,10 @@ export class ActionWorkflow {
     const live = client && !client.isClosed && state.observations[state.scope.connection].health === "connected";
     if (kind === "start") return target.start ? undefined : target.startUnavailable ?? "Start is unavailable on this transport.";
     if (kind === "enroll") return target.enroll ? undefined : "Enroll runs on this machine or a managed Docker target.";
+    if (kind === "unenroll") {
+      if (!target.unenroll) return "Unenroll runs on this machine or a managed Docker target.";
+      return state.observations[state.scope.connection].snapshot?.enrollments?.length ? undefined : "Not enrolled on any backend.";
+    }
     if (kind === "logs") return live || target.savedLogs ? undefined : "Saved logs are unavailable on this transport.";
     // Read-only and service-independent: it diagnoses a project whose service is down too.
     if (kind === "check") {
@@ -92,7 +96,7 @@ export class ActionWorkflow {
     this.host.set({ action: undefined });
     this.host.reconcileSelection();
   }
-  confirmAction(choice?: Pick<ActionState, "concurrency" | "interrupt">) {
+  confirmAction(choice?: Pick<ActionState, "concurrency" | "interrupt" | "url">) {
     const action = this.host.state().action;
     if (!action?.pending) return;
     if (choice) this.host.set({ action: { ...action, ...choice } });
@@ -183,6 +187,9 @@ export class ActionWorkflow {
         // The enroll command shows the device code and waits for approval in the terminal.
         await this.host.shell(signal => target.enroll!(signal));
         message = "Enroll finished. The service picks up the environment key within a few seconds.";
+      } else if (kind === "unenroll") {
+        await this.host.shell(signal => target.unenroll!(action.url!, signal));
+        message = `Unenrolled from ${new URL(action.url!).host}: the environment is deleted there. Other backends are unchanged.`;
       } else if (kind === "start") {
         await target.start!();
         message = "Service start completed. Reconnecting.";

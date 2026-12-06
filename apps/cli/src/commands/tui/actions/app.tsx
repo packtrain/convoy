@@ -3,17 +3,18 @@ import { useState } from "react";
 import { Text, useInput } from "ink";
 import type { Browser } from "../workflow.js";
 import type { BrowseState, Row } from "../validators.js";
-import { palette, plain, scrollWindow, terminalJson, wrapLines } from "../formatters.js";
+import { enrollmentLabel, palette, plain, scrollWindow, terminalJson, wrapLines } from "../formatters.js";
 import { confirmationLines } from "./formatters.js";
 import { Clickable, Dialog, editText } from "../dialog/index.js";
 import { parseConcurrency } from "../../project/validators.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../../agent/app/runtime-config.js";
 
-const labels: Record<Action, string> = { status: "Service status", logs: "Saved service JSON logs", start: "Start shared service", stop: "Stop shared service", pause: "Pause project", reload: "Reload project", shell: "Private project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Enroll environment" };
+const labels: Record<Action, string> = { status: "Service status", logs: "Saved service JSON logs", start: "Start shared service", stop: "Stop shared service", pause: "Pause project", reload: "Reload project", shell: "Private project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Enroll environment", unenroll: "Unenroll environment" };
 export function ActionDialog({ state, browser, width, height, inline = false }: { state: BrowseState; browser: Browser; width: number; height: number; inline?: boolean }) {
   const action = state.action;
   if (!action || action.entries || Boolean(action.pending) === inline) return null;
   if (action.pending && action.kind === "concurrency") return <ConcurrencyDialog state={state} browser={browser} width={width} height={height} />;
+  if (action.pending && action.kind === "unenroll") return <UnenrollDialog state={state} browser={browser} width={width} height={height} />;
   const close = () => browser.dismissAction();
   const lines = action.pending ? confirmationLines(state, browser.targets[state.scope.connection].name)
     : [`${plain(browser.targets[state.scope.connection].name)}${action.profile && !action.environment ? ` / ${plain(action.profile)}` : ""}`, ...(action.busy ? `Working: ${labels[action.kind]}` : action.message ?? "").split("\n"), "↑/↓ PgUp/PgDn scroll · Esc back"];
@@ -40,6 +41,20 @@ function ConcurrencyDialog({ state, browser, width, height }: { state: BrowseSta
     buttons={[{ label: "Cancel", activate: close }, { label: "Save", activate: () => save(false) }, { label: "Save and reload", activate: () => save(true) }]} />;
 }
 
+/** Picks one of the backends the service reports; Enter or Unenroll runs `environment unenroll --url`. */
+function UnenrollDialog({ state, browser, width, height }: { state: BrowseState; browser: Browser; width: number; height: number }) {
+  const enrollments = state.observations[state.scope.connection].snapshot?.enrollments ?? [];
+  const [choice, setChoice] = useState(0);
+  const close = () => browser.dismissAction();
+  const save = () => { if (enrollments[choice]) browser.confirmAction({ url: enrollments[choice].url }); };
+  const intro = confirmationLines(state, browser.targets[state.scope.connection].name).slice(0, -1);
+  return <Dialog width={width} height={height} onCancel={close} onSubmit={save} highlight={intro.length + choice}
+    lines={[...intro,
+      ...enrollments.map((item, i) => `${i === choice ? "›" : " "} ${enrollmentLabel(item)} · ${item.state}`), "", "↑/↓ choose · Enter unenroll · Tab buttons"]}
+    onText={(input, key) => setChoice(old => Math.max(0, Math.min(enrollments.length - 1, old + (key.upArrow || input === "k" ? -1 : key.downArrow || input === "j" ? 1 : 0))))}
+    buttons={[{ label: "Cancel", activate: close }, { label: "Unenroll", activate: save }]} />;
+}
+
 type Control = { key: string; label: string; section: string }
   & ({ type: "action"; kind: Action } | { type: "environment"; environment: NonNullable<BrowseState["environment"]> } | { type: "credentials" } | { type: "runtime-access" } | { type: "runtimes" });
 const service: Control[] = [
@@ -47,6 +62,7 @@ const service: Control[] = [
   { type: "action", kind: "start", key: "b", label: labels.start, section: "Service" },
   { type: "action", kind: "stop", key: "x", label: labels.stop, section: "Service" },
   { type: "action", kind: "enroll", key: "e", label: labels.enroll, section: "Service" },
+  { type: "action", kind: "unenroll", key: "n", label: labels.unenroll, section: "Service" },
 ];
 const maintenance: Control[] = [
   { type: "environment", environment: "restart", key: "t", label: "Restart service", section: "Service" },

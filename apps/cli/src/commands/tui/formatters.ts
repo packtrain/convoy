@@ -124,6 +124,7 @@ function runtimeSection(profiles: WorkerState[], shared: boolean): DetailLine[] 
     ...rows.map((text, index) => ({ text: `  ${text}`, row: { ...entries[index].row, id: `${entries[index].profile}:${entries[index].row.runtime}`, profile: entries[index].profile } }))];
 }
 
+export const enrollmentLabel = (item: { url: string; environmentId: string; name?: string }) => `${item.name ?? item.environmentId} (${new URL(item.url).host})`;
 /** `mode`: the target's own record, used until the service reports one. */
 /** The Enrollment field, one per backend. Spec: docs/specs/cli-user-environments.md#deleting */
 function enrollmentFields(snapshot: ServiceResponse | undefined, enroll?: string): [string, string][] {
@@ -131,7 +132,7 @@ function enrollmentFields(snapshot: ServiceResponse | undefined, enroll?: string
   const enrollments = snapshot.enrollments ?? [];
   if (!enrollments.length) return [["Enrollment", `not enrolled. Run ${enroll} to offer it in every project.`]];
   return enrollments.map(item => {
-    const label = `${item.name ?? item.environmentId} (${new URL(item.url).host})`;
+    const label = enrollmentLabel(item);
     switch (item.state) {
       case "online": return ["Enrollment", `${label} · online`];
       case "connecting": return ["Enrollment", `${label} · connecting`];

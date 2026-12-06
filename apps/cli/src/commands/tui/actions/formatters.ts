@@ -28,6 +28,7 @@ export function confirmationLines(state: BrowseState, target: string, width?: nu
     case "remove": question = `Remove this local registration and stop its connection and active work? ${impact} Private files are retained. The remote project is not deleted. Pending registration changes may also reconcile.`; break;
     case "cancel": question = `Cancel run ${action.row?.run?.runId} in thread ${action.row?.thread.threadId}? All clients observe this cancellation.`; break;
     case "stop": question = "Stop this shared service? All project connections and active work stop for every attached client. Files and saved logs remain."; break;
+    case "unenroll": question = "Unenroll from which backend? This deletes the environment there: its sessions end and its projects stop on that backend. Files stay on the machine, and enrolling again creates a new environment."; break;
     case "start": question = "Start this shared service? Registered projects resume for all clients."; break;
     case "status": case "logs": case "check": case "enroll": return [];
     default: { const unhandled: never = action.kind; throw new Error(`Unknown action: ${unhandled}`); }

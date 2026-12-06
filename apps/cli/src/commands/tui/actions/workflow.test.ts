@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { serviceServer } from "../../service/server.js";
 import { ServiceClient } from "../../service/client.js";
-import type { ServiceInspection, ServiceRequest, WorkerState } from "../../service/validators.js";
+import type { EnrollmentStatus, ServiceInspection, ServiceRequest, WorkerState } from "../../service/validators.js";
 import { Browser } from "../workflow.js";
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -19,7 +19,8 @@ async function fixture(shell = vi.fn(async () => {})) {
   // A saved concurrency reaches inspection only when the worker restarts.
   let saved: number | undefined;
   const apply = (profile: string) => { inspection.profiles = [{ profile, projectId: "p", endpoint: "https://example.convex.cloud", concurrency: saved }]; };
-  const snapshot = () => ({ pid: 1, stopping: false, profiles: projects });
+  const enrollments: EnrollmentStatus[] = [];
+  const snapshot = () => ({ pid: 1, stopping: false, profiles: projects, enrollments });
   const control = serviceServer(snapshot, async request => {
     requests.push(request);
     if (request.op === "status") { await hooks.beforeStatus?.(); return snapshot(); }
@@ -54,7 +55,7 @@ async function fixture(shell = vi.fn(async () => {})) {
   browser.select({ connection: 0, details: false, profile: "a" });
   await vi.waitFor(() => expect(browser.getSnapshot().rows).toHaveLength(1));
   browser.showActions(true);
-  return { browser, projects, requests, control, shell, handoff, connection, hooks, inspection };
+  return { browser, projects, requests, control, shell, handoff, connection, hooks, inspection, enrollments };
 }
 async function settle(browser: Browser) { await vi.waitFor(() => expect(browser.getSnapshot().action?.busy).toBe(false)); }
 
@@ -204,6 +205,24 @@ it("checks the selected project on its target without a confirmation or service 
   expect(check).toHaveBeenCalledWith("a");
   expect(f.requests).toEqual([]);
   expect(f.browser.getSnapshot().action?.message).toBe("Project a\n✓ Sandbox boundary\n✗ Codex logged in. Run project login a --runtime codex.");
+});
+
+it("unenrolls from the backend picked in its confirmation, through the terminal", async () => {
+  const f = await fixture();
+  f.browser.select({ connection: 0, details: true });
+  expect(f.browser.unavailable("unenroll")).toBe("Unenroll runs on this machine or a managed Docker target.");
+  const unenroll = vi.fn(async () => {});
+  Object.assign(f.connection, { unenroll });
+  expect(f.browser.unavailable("unenroll")).toBe("Not enrolled on any backend.");
+  f.enrollments.push({ url: "https://a.convex.cloud", environmentId: "e1", state: "online" }, { url: "https://b.convex.cloud", environmentId: "e2", state: "online" });
+  f.browser.beginAction("status"); await settle(f.browser);
+  f.browser.beginAction("unenroll");
+  expect(f.browser.getSnapshot().action).toMatchObject({ kind: "unenroll", pending: true });
+  expect(unenroll).not.toHaveBeenCalled();
+  f.browser.confirmAction({ url: "https://b.convex.cloud" }); await settle(f.browser);
+  expect(f.handoff).toHaveBeenCalledOnce();
+  expect(unenroll).toHaveBeenCalledWith("https://b.convex.cloud", expect.any(AbortSignal));
+  expect(f.browser.getSnapshot().action?.message).toBe("Unenrolled from b.convex.cloud: the environment is deleted there. Other backends are unchanged.");
 });
 
 it("offers only the logins of runtimes the worker reported", async () => {

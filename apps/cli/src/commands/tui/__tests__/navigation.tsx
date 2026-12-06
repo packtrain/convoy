@@ -323,7 +323,7 @@ try {
     assert(!output.includes("\u001b[?1002l") && plain(frame).includes(".jsonlm"), "The export path takes m as text: " + plain(frame));
     await key("\u001b"); browser.logs(); await settle(80);
   } else if (scenario === "mouse-buttons") {
-    // Fewer rows lift the confirmation's buttons over the Actions menu's [z] Stop environment row.
+    // Fewer rows lift the confirmation's buttons over the Actions menu's [g] Start environment row.
     stdout.rows = 24; stdout.emit("resize"); await settle(80);
     const lines = () => stripVTControlCharacters(frame).split("\n");
     const click = async (text: string, line?: number) => {
@@ -339,7 +339,7 @@ try {
     assert.equal(browser.getSnapshot().action?.kind, "start", "Clicking a menu row runs its control");
     assert(browser.getSnapshot().action?.pending, "Start waits for confirmation");
     const y = lines().findIndex(line => line.includes("[ Start shared service ]"));
-    assert(menu[y]?.includes("[z] Stop environment"), "The confirm button covers a menu row:\n" + lines().join("\n"));
+    assert(menu[y]?.includes("[g] Start environment"), "The confirm button covers a menu row:\n" + lines().join("\n"));
     await click("[ Start shared service ]", y); await settle(80);
     assert.equal(started, 1, "Clicking the dialog button confirms");
     assert.equal(browser.getSnapshot().environment, undefined, "The menu row under the dialog ignores the click");

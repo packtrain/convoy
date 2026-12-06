@@ -60,6 +60,8 @@ export interface Connection {
   startUnavailable?: string;
   /** Runs `convoy environment enroll` for this target in the terminal; this machine or a managed Docker target. */
   enroll?: (signal?: AbortSignal) => Promise<void>;
+  /** Runs `convoy environment unenroll --url` for this target in the terminal. */
+  unenroll?: (url: string, signal?: AbortSignal) => Promise<void>;
   /** The command the Details pane shows on an unenrolled or deleted environment. */
   enrollCommand?: string;
   savedLogs?: (after: number, profile?: string) => Promise<{ entries: LogEntry[]; cursor: number; gap: boolean }>;
@@ -81,7 +83,8 @@ export function connections(selected?: string, home = homedir()): { targets: Con
     // An isolated project's folder is private to its account; its worker reports the repos.
     repos: mode === "shared" ? projectRepos : undefined,
     start: runnable && Boolean(process.getuid?.()) ? () => startService(true, true) : undefined,
-    ...(runnable ? { enroll: (signal?: AbortSignal) => runCli(["environment", "enroll"], signal), enrollCommand: enrollCommand() } : {}),
+    ...(runnable ? { enroll: (signal?: AbortSignal) => runCli(["environment", "enroll"], signal), enrollCommand: enrollCommand(),
+      unenroll: (url: string, signal?: AbortSignal) => runCli(["environment", "unenroll", "--url", url], signal) } : {}),
     mode,
     chooseMode: {
       open: () => modeChoiceOpen({ ...localModeSetup(), home }),
@@ -126,6 +129,7 @@ export function connections(selected?: string, home = homedir()): { targets: Con
         repos: async directory => targetCommands.repos(await running(), directory),
         mode: environment.mode ?? "isolated",
         enroll: (signal?: AbortSignal) => runCli(["environment", "enroll", "--env", name], signal), enrollCommand: enrollCommand(name),
+        unenroll: (url: string, signal?: AbortSignal) => runCli(["environment", "unenroll", "--env", name, "--url", url], signal),
         id: name, name, transport: "docker", endpoint: `docker exec ${containerName(environment)} /home/node/.convoy/service/control.sock`,
         addProject: async (directory, options) => {
           let started = false;

@@ -64,7 +64,11 @@ for `enroll` it is optional.
   after boot, from cron `@reboot` or their own unit.
 - The TUI shows whether the machine is enrolled, with Enroll (`e`) in its
   Actions panel on a Local or managed Docker target, shared or isolated. Enroll hands the
-  terminal to `convoy environment enroll`, as Shell does. The Details pane has
+  terminal to `convoy environment enroll`, as Shell does. Unenroll (`n`) sits
+  beside it: its confirmation lists the backends the service reports, the user
+  picks one with the arrows, and it hands the terminal to
+  `convoy environment unenroll --url <backend>` (with `--env <name>` on a
+  managed target). Other enrollments stay. The Details pane has
   an Enrollment field per backend: online or connecting, connected from
   another machine, or deleted, the last two with the enroll command. With no
   enrollment it says "not enrolled" with the command.
