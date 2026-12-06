@@ -45,7 +45,10 @@ import { useFileMentionSearch, type FileMentionContext } from "@/lib/threads/hoo
 import { isRecord } from "@/lib/type-guards";
 import { matchModelMentions, serializeModelMention, splitModelMentions, toModelMention, type ModelMention } from "@/lib/threads/model-mentions";
 import { renderCliIcon, CLI_TYPE_MAP } from "@/lib/cli-runtime-ui/registry";
+import { splitPullRequestMentions, toPullRequestMention, type PullRequestMention } from "@/lib/threads/pull-request-mentions";
+import { attachedPullRequestName } from "@/convex/lib/contracts/github";
 import { ModelMentionNode } from "./model-mentions";
+import { PullRequestMentionNode, PullRequestMentionRows, type PullRequestMentions } from "./pull-request-mentions";
 import { PromptInputSlashCommand } from "./prompt-input-slash-command-extension";
 import { AttachmentFileMention, AttachmentReferenceProvider, AttachmentReferencePreview } from "./attachment-references";
 import { SlashCommandPreview, useSlashCommandPreview } from "./slash-command-preview";
@@ -53,8 +56,8 @@ import { SlashCommandPreview, useSlashCommandPreview } from "./slash-command-pre
 const NO_FILES: string[] = [];
 
 interface SuggestionState {
-  /** Which trigger is active: `/` commands, `@` attachments, files and models (OS-1144, OS-2739, OS-2767). */
-  kind: "slash" | "file";
+  /** Which trigger is active: `/` commands, `@` attachments, files and models (OS-1144, OS-2739, OS-2767), `#` pull requests (OS-2768). */
+  kind: "slash" | "file" | "pullRequest";
   anchor: {
     left: number;
     /** Caret line top (used when the menu flips above the caret). */
@@ -90,6 +93,8 @@ export interface PromptInputTiptapTextareaProps {
   fileMention?: FileMentionContext | null;
   /** Models the `@` menu lists after the files (OS-2739). */
   modelMentions?: readonly ModelMention[];
+  /** The project's open PRs for the `#` menu, from usePullRequestMentions (OS-2768). */
+  pullRequestMentions?: PullRequestMentions | null;
   /** Receives the imperative mention API while mounted (OS-1159). */
   mentionApiRef?: RefObject<PromptInputMentionApi | null>;
   onChange?: (value: string) => void;
@@ -153,6 +158,10 @@ function serializeNode(node: JSONContent, refs: ThreadComposerCommandRef[]): str
       const mention = toModelMention(node.attrs);
       return mention ? serializeModelMention(mention) : "";
     }
+    case "pullRequestMention": {
+      const mention = toPullRequestMention(node.attrs);
+      return mention ? attachedPullRequestName(mention) : "";
+    }
     case "paragraph":
       return (node.content ?? []).map((child) => serializeNode(child, refs)).join("");
     case "doc":
@@ -168,18 +177,25 @@ function serializeNode(node: JSONContent, refs: ThreadComposerCommandRef[]): str
  * drafts, the artifact-comments handoff) keeps its line structure. Inverse
  * of serializeNode's doc-level "\n" join, so text round-trips.
  */
-function plainTextToDoc(text: string, files: readonly { id: string; filename?: string }[] = []): JSONContent {
+function plainTextToDoc(
+  text: string,
+  files: readonly { id: string; filename?: string }[] = [],
+  repos: readonly { owner: string; name: string }[] = []
+): JSONContent {
   const filenames = files.flatMap(file => file.filename ? [file.filename] : []);
+  const attachmentContent = (value: string) => splitAttachmentReferences(value, filenames).map<JSONContent>(part => {
+    if (part.type === "text") return { type: "text", text: part.value };
+    const file = files.find(file => file.filename === part.filename)!;
+    return { type: "fileMention", attrs: { kind: "attachment", attachmentId: file.id, path: part.filename } };
+  });
   return {
     type: "doc",
     content: text.split("\n").map((line) => ({
       type: "paragraph",
       ...(line ? {
-        content: splitModelMentions(line).flatMap<JSONContent>(segment => segment.type === "model" ? [{ type: "modelMention", attrs: { ...segment.mention } }] : splitAttachmentReferences(segment.value, filenames).map(part => {
-          if (part.type === "text") return { type: "text", text: part.value };
-          const file = files.find(file => file.filename === part.filename)!;
-          return { type: "fileMention", attrs: { kind: "attachment", attachmentId: file.id, path: part.filename } };
-        })),
+        content: splitModelMentions(line).flatMap<JSONContent>(segment => segment.type === "model"
+          ? [{ type: "modelMention", attrs: { ...segment.mention } }]
+          : splitPullRequestMentions(segment.value, repos).flatMap(part => part.type === "pullRequest" ? [{ type: "pullRequestMention", attrs: { ...part.mention } }] : attachmentContent(part.value))),
       } : {}),
     })),
   };
@@ -289,6 +305,12 @@ function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): 
     };
   }
 
+  const pullRequestMatch = /(?:^|\s)(#[^\s#]*)$/.exec(textBefore);
+  if (pullRequestMatch) {
+    const token = pullRequestMatch[1];
+    return { kind: "pullRequest", anchor: getCaretAnchor(editor), query: token.slice(1), range: { from: editor.state.selection.from - token.length, to: editor.state.selection.from } };
+  }
+
   // Raw-case match: file paths are case-sensitive-ish; the CLI search
   // lowercases for matching, but the token keeps what the user typed.
   // Always detected; isMenuOpen decides whether anything shows.
@@ -326,6 +348,7 @@ export function PromptInputTiptapTextarea({
   getPromptEditHref,
   fileMention = null,
   modelMentions = [],
+  pullRequestMentions = null,
   mentionApiRef,
   onChange,
   onComposerDocumentChange,
@@ -373,6 +396,12 @@ export function PromptInputTiptapTextarea({
   const isFileSearchLoading = fileSearch.isLoading;
   const fileResultsRef = useRef(fileResults);
   const modelMentionsRef = useRef(modelMentions);
+  const pullRequestQuery = suggestion?.kind === "pullRequest" ? suggestion.query : null;
+  const setPullRequestQuery = pullRequestMentions?.setQuery;
+  // The owner subscribes to open PRs only while a `#` query is active.
+  useEffect(() => setPullRequestQuery?.(pullRequestQuery), [pullRequestQuery, setPullRequestQuery]);
+  const pullRequestsRef = useRef(pullRequestMentions);
+  useLayoutEffect(() => { pullRequestsRef.current = pullRequestMentions; }, [pullRequestMentions]);
 
   useEffect(() => {
     slashCommandsRef.current = slashCommands;
@@ -457,6 +486,15 @@ export function PromptInputTiptapTextarea({
     ]).run();
   }, []);
 
+  const selectPullRequest = useCallback(({ owner, name, number }: PullRequestMention) => {
+    const currentSuggestion = suggestionRef.current;
+    if (!currentSuggestion) return;
+    editorRef.current?.chain().focus().deleteRange(currentSuggestion.range).insertContent([
+      { type: "pullRequestMention", attrs: { owner, name, number } },
+      { type: "text", text: " " },
+    ]).run();
+  }, []);
+
   const selectAttachment = useCallback((id: string) => {
     const suggestion = suggestionRef.current;
     const file = attachmentsRef.current.files.find(file => file.id === id);
@@ -491,8 +529,9 @@ export function PromptInputTiptapTextarea({
       PromptInputSlashCommand,
       AttachmentFileMention,
       ModelMentionNode,
+      PullRequestMentionNode,
     ],
-    content: typeof initialContent === "object" ? initialContent : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", attachments.files),
+    content: typeof initialContent === "object" ? initialContent : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", attachments.files, pullRequestMentions?.repos),
     editorProps: {
       handleDOMEvents: { drop: (_view, event) => (event.dataTransfer?.files.length ?? 0) > 0 },
       attributes: {
@@ -520,10 +559,11 @@ export function PromptInputTiptapTextarea({
             ? matchComposerSlashCommands(slashCommandsRef.current, currentSuggestion.query)
             : [];
         const modelItems = currentSuggestion?.kind === "file" ? matchModelMentions(modelMentionsRef.current, currentSuggestion.query) : [];
+        const pullRequestItems = currentSuggestion?.kind === "pullRequest" ? pullRequestsRef.current?.items ?? [] : [];
         const menuLength = currentSuggestion
           ? currentSuggestion.kind === "file"
             ? attachmentItems.length + fileResultsRef.current.length + modelItems.length
-            : slashItems.length
+            : currentSuggestion.kind === "pullRequest" ? pullRequestItems.length : slashItems.length
           : 0;
         if (currentSuggestion && menuLength > 0) {
           switch (event.key) {
@@ -554,6 +594,10 @@ export function PromptInputTiptapTextarea({
                 if (fileIndex < 0) selectAttachment(attachmentItems[index].id);
                 else if (fileIndex < files.length) selectFile(files[fileIndex]);
                 else selectModel(modelItems[fileIndex - files.length]);
+                return true;
+              }
+              if (currentSuggestion.kind === "pullRequest") {
+                selectPullRequest(pullRequestItems[activeIndexRef.current] ?? pullRequestItems[0]);
                 return true;
               }
               const item = slashItems[activeIndexRef.current] ?? slashItems[0];
@@ -668,6 +712,12 @@ export function PromptInputTiptapTextarea({
     onComposerDocumentChange?.(serialized.document);
   }, [controller.textInput, editor, onChange, onComposerDocumentChange]);
 
+  // Restored text becomes pills once the connected repositories load, even after mount.
+  const pullRequestRepos = pullRequestMentions?.repos;
+  useEffect(() => {
+    if (editor && pullRequestRepos) editor.commands.pillifyPullRequestMentions(pullRequestRepos);
+  }, [editor, pullRequestRepos]);
+
   useEffect(() => {
     editor?.view.dom.setAttribute("class", `tiptap ProseMirror ${editorClassName}`);
   }, [editor, editorClassName]);
@@ -705,7 +755,7 @@ export function PromptInputTiptapTextarea({
     }
 
     lastSyncedTextRef.current = providerText;
-    editor.commands.setContent(plainTextToDoc(providerText || "", attachmentsRef.current.files), {
+    editor.commands.setContent(plainTextToDoc(providerText || "", attachmentsRef.current.files, pullRequestsRef.current?.repos), {
       emitUpdate: false,
     });
     onComposerDocumentChange?.(createEmptyThreadComposerDocument());
@@ -778,8 +828,12 @@ export function PromptInputTiptapTextarea({
   );
   const attachmentItems = suggestion?.kind === "file" ? matchAttachments(attachments.files, suggestion.query) : [];
   const modelItems = suggestion?.kind === "file" ? matchModelMentions(modelMentions, suggestion.query) : [];
+  const pullRequestItems = suggestion?.kind === "pullRequest" ? pullRequestMentions?.items ?? [] : [];
   const fileRowOffset = attachmentItems.length;
-  const menuItemCount = suggestion?.kind === "file" ? attachmentItems.length + fileResults.length + modelItems.length : slashItems.length;
+  const menuItemCount =
+    suggestion?.kind === "file"
+      ? attachmentItems.length + fileResults.length + modelItems.length
+      : suggestion?.kind === "pullRequest" ? pullRequestItems.length : slashItems.length;
 
   // Attached to the active row so keyboard navigation keeps it visible
   // inside the scrollable menu.
@@ -796,7 +850,10 @@ export function PromptInputTiptapTextarea({
   // An empty catalog shows nothing rather than an empty menu: a composer with no
   // Prompts, Skills, or agent commands has nothing to suggest behind `/`.
   // With the agent offline, `@` lists only attachments and models, and closes when none match.
-  const isMenuOpen = suggestion !== null && (suggestion.kind === "file" ? fileMentionEnabled || menuItemCount > 0 : slashCommands.length > 0);
+  // `#` opens only once the project has an open PR in a connected repository.
+  const isMenuOpen =
+    suggestion !== null &&
+    (suggestion.kind === "file" ? fileMentionEnabled || menuItemCount > 0 : suggestion.kind === "pullRequest" ? pullRequestMentions?.isAvailable === true : slashCommands.length > 0);
   const slashPreview = useSlashCommandPreview(isMenuOpen && suggestion?.kind === "slash" ? slashItems : null);
   const suggestionMenu =
     suggestion && suggestionPosition && isMenuOpen ? (
@@ -811,7 +868,13 @@ export function PromptInputTiptapTextarea({
         className={cn(POPOVER_SURFACE_CLASS, "pointer-events-auto fixed z-[100] overflow-y-auto p-1")}
         style={suggestionPosition}
       >
-        {suggestion.kind === "file" ? (
+        {suggestion.kind === "pullRequest" ? (
+          menuItemCount > 0 ? (
+            <PullRequestMentionRows items={pullRequestItems} activeIndex={activeIndex} activeItemRef={activeItemRef} onSelect={selectPullRequest} />
+          ) : (
+            <div className="rounded-md px-2.5 py-2 text-sm text-muted-foreground">No pull requests found</div>
+          )
+        ) : suggestion.kind === "file" ? (
           menuItemCount > 0 ? (
             <div className="flex flex-col gap-px">
               {attachmentItems.length > 0 ? (

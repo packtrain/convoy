@@ -78,6 +78,7 @@ import { threadBranchLabel } from "@/lib/threads/repo-branches";
 import { isRecord } from "@/lib/type-guards";
 import { appRoute, href, useRouteParams } from "@/lib/navigation";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
+import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
 
 export type ThreadComposerAttachedTask = Pick<TaskSelectorOption, "_id" | "refId" | "name" | "taskType">;
 
@@ -387,7 +388,11 @@ function ThreadComposerTiptapInputWithCatalog({
       : null;
   };
 
-  return <ThreadComposerTiptapInputBase {...props} slashCommands={catalog} getPromptEditHref={getPromptEditHref} />;
+  const pullRequestMentions = usePullRequestMentions(projectId, organizationId);
+
+  return (
+    <ThreadComposerTiptapInputBase {...props} slashCommands={catalog} getPromptEditHref={getPromptEditHref} pullRequestMentions={pullRequestMentions} />
+  );
 }
 
 function ThreadComposerTiptapInputBase({
@@ -409,9 +414,11 @@ function ThreadComposerTiptapInputBase({
   mentionApiRef,
   slashCommands,
   getPromptEditHref,
+  pullRequestMentions,
 }: Omit<ThreadComposerTiptapInputProps, "organizationId" | "projectId"> & {
   slashCommands: ComponentProps<typeof PromptInputTiptapTextarea>["slashCommands"];
   getPromptEditHref?: ComponentProps<typeof PromptInputTiptapTextarea>["getPromptEditHref"];
+  pullRequestMentions?: PullRequestMentions;
 }) {
   const initialEditorContent = isTiptapDocJsonContent(initialComposerContent) ? initialComposerContent : initialInput;
   const mergedSlashCommands = useMemo(
@@ -431,6 +438,7 @@ function ThreadComposerTiptapInputBase({
       getPromptEditHref={getPromptEditHref}
       fileMention={fileMention}
       modelMentions={modelMentions}
+      pullRequestMentions={pullRequestMentions}
       mentionApiRef={mentionApiRef}
       onChange={onInputChange}
       onComposerDocumentChange={onComposerDocumentChange}

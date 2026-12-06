@@ -131,7 +131,8 @@ message editing through the shared thread composer.
   leave ordinary text and keyboard behavior intact. Arrow keys, Enter, Tab,
   Escape, pointer selection, blur, and composition follow the existing mention
   menu.
-- Typing `#` opens no menu.
+- Typing `#` opens the pull request menu instead
+  ([Composer references](github-integration.md#composer-references)).
 - Hovering an image in the `@` suggestion menu or an inserted image reference
   opens a 384px-wide popover with an image up to 256px high, constrained to
   the viewport. The hover preview shows only the image, without repeating its

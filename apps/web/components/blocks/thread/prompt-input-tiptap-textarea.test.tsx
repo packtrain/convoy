@@ -13,11 +13,33 @@ import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
 import { routeTarget } from "@/lib/navigation";
 import { getModelMentions } from "@/lib/threads/model-mentions";
 import { PromptInputTiptapTextarea } from "./prompt-input-tiptap-textarea";
+import { usePullRequestMentions } from "./pull-request-mentions";
 
 const fileSearch = vi.hoisted(() => ({ files: [] as string[] }));
 vi.mock("@/lib/threads/hooks/use-file-mention-search", () => ({
   useFileMentionSearch: (context: unknown, query: string | null) => ({ files: context && query !== null ? fileSearch.files : [], isLoading: false }),
 }));
+
+// The `#` menu's two queries (OS-2768): connected repositories, and the project's open PRs.
+const github = vi.hoisted(() => ({ targets: [] as unknown[], openPullRequests: [] as unknown[] }));
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
+  return {
+    useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
+      args === "skip" ? undefined : getFunctionName(ref).endsWith(":listLinkTargets") ? github.targets : { page: github.openPullRequests, isDone: true, continueCursor: "" },
+  };
+});
+function WithPullRequests(props: Partial<Parameters<typeof PromptInputTiptapTextarea>[0]>) {
+  const pullRequestMentions = usePullRequestMentions("p1" as Id<"projects">, "o1" as Id<"organizations">);
+  return <PromptInputTiptapTextarea placeholder="Ask" {...props} pullRequestMentions={pullRequestMentions} />;
+}
+function connectRepository() {
+  github.targets = [{ projectAlias: "OS", repositoryId: "r1", owner: "acme", name: "web" }];
+  github.openPullRequests = [
+    { _id: "pr1", repositoryId: "r1", number: 123, title: "Fix login redirect", state: "open", draft: false },
+    { _id: "pr2", repositoryId: "r1", number: 45, title: "Add 123 retries", state: "open", draft: true },
+  ];
+}
 
 const routerPush = vi.fn();
 vi.mock("next/navigation", () => ({
@@ -56,8 +78,8 @@ const planCommand: SlashCommandCatalogItem = {
   autoSubmit: true,
 };
 
-async function renderComposer(props: Partial<Parameters<typeof PromptInputTiptapTextarea>[0]> = {}) {
-  render(<PromptInputTiptapTextarea placeholder="Ask" {...props} />);
+async function renderComposer(props: Partial<Parameters<typeof PromptInputTiptapTextarea>[0]> = {}, { withPullRequests = false } = {}) {
+  render(withPullRequests ? <WithPullRequests {...props} /> : <PromptInputTiptapTextarea placeholder="Ask" {...props} />);
 
   const textbox = (await screen.findByRole("textbox", {
     name: "Message",
@@ -76,6 +98,8 @@ describe("PromptInputTiptapTextarea", () => {
     setInput.mockClear();
     providerText = "";
     fileSearch.files = [];
+    github.targets = [];
+    github.openPullRequests = [];
   });
 
   test.each([
@@ -299,6 +323,67 @@ describe("PromptInputTiptapTextarea", () => {
 
     await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("ask @[Claude Opus 5.5](model:claude-code/opus-5-5) "));
     expect(document.querySelector("[data-model-mention] > span")?.textContent).toBe("Claude Opus 5.5");
+  });
+
+  // OS-2768: `#` lists the project's open PRs, by number prefix or title.
+  test("filters open PRs behind # by number or title and inserts a pill that serializes as owner/repo#123", async () => {
+    connectRepository();
+    const onChange = vi.fn();
+    const { textbox, editor } = await renderComposer({ onChange }, { withPullRequests: true });
+
+    editor.commands.insertContent("see #12");
+    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["#123Fix login redirectacme/web"]);
+    editor.commands.insertContent("x");
+    expect(await screen.findByText("No pull requests found")).toBeDefined();
+    editor.commands.deleteRange({ from: editor.state.selection.from - 3, to: editor.state.selection.from });
+    editor.commands.insertContent("retr");
+    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["#45Add 123 retriesacme/web"]);
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("see acme/web#45 "));
+    expect(document.querySelector("[data-pull-request-mention]")?.textContent).toBe("web#45");
+  });
+
+  test("keeps # plain text when the project has no open PR in a connected repository", async () => {
+    github.openPullRequests = [{ _id: "pr1", repositoryId: "r1", number: 1, title: "Orphan", state: "open", draft: false }];
+    const { editor } = await renderComposer({}, { withPullRequests: true });
+
+    editor.commands.insertContent("#1");
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText("No pull requests found")).toBeNull();
+  });
+
+  test("rebuilds PR pills from owner/repo#123 text once the repository loads", async () => {
+    providerText = "see acme/web#7 and other/repo#8";
+    const { rerender } = render(<WithPullRequests />);
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+    const editor = textbox.editor!;
+    expect(editor.getJSON().content?.[0].content).toEqual([{ type: "text", text: "see acme/web#7 and other/repo#8" }]);
+
+    connectRepository();
+    rerender(<WithPullRequests />);
+
+    await vi.waitFor(() =>
+      expect(editor.getJSON().content?.[0].content).toEqual([
+        { type: "text", text: "see " },
+        { type: "pullRequestMention", attrs: { owner: "acme", name: "web", number: 7 } },
+        { type: "text", text: " and other/repo#8" },
+      ])
+    );
+  });
+
+  test("keeps a PR pill whose repository name looks like a number through an HTML round-trip", async () => {
+    const onChange = vi.fn();
+    const { editor } = await renderComposer({ onChange }, { withPullRequests: true });
+    act(() => {
+      editor.commands.insertContent({ type: "pullRequestMention", attrs: { owner: "true", name: "123", number: 7 } });
+    });
+    const html = editor.getHTML();
+    act(() => {
+      editor.commands.setContent(html);
+    });
+
+    expect(editor.getJSON().content?.[0].content?.[0]).toEqual({ type: "pullRequestMention", attrs: { owner: "true", name: "123", number: 7 } });
   });
 
   test("lists models when the agent is offline", async () => {
