@@ -802,7 +802,9 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
   unsaved changes, and say "Save your changes first" on hover. The popup holds the draft; nothing is stored
   client-side. Opening it focuses the Interval field. It stays 8 px inside the
   viewport, at most 30rem wide, and scrolls with its footer pinned to the
-  bottom; its rows keep their height, so the composer is never clipped. Each
+  bottom; its rows keep their height, so the composer is never clipped. While
+  rows are hidden under the footer, the footer casts a shadow upward; it goes
+  once the body is scrolled to the end or fits. Each
   warning sits under the control it is about: the deleted or archived List
   under Create in, in the controls' column; the gone-profile, gone-agent and
   gone-workflow warnings and the no-profile hint under the composer, ending
