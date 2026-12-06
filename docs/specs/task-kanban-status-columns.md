@@ -137,7 +137,7 @@ the project-wide default.
 - V1 Board cards show root tasks only, with one exception for Recurring tasks
   ([recurring-tasks.md](recurring-tasks.md#where-occurrences-are-created)): a
   Recurring task has no card, and an Occurrence that is its subtask gets one,
-  with the repeat icon that opens the Recurring task. The rule follows
+  with the repeat icon before its title that opens the Recurring task. The rule follows
   `occurrenceOf` and the parent's `recurrence`, so after Remove repeat the task
   gets its card back and its old Occurrences leave the Board. The table's Group
   by keeps grouping root trees, Recurring tasks included.
@@ -333,9 +333,11 @@ the task detail sidebar onto the Board removes their parent.
 - Cards show the task's label chip in the footer, after the task ref. Hiding the Label column
   hides it on cards too, like priority, assignee and due date. When columns or
   rows group by label, cards skip the chip: the group header already names it.
-- Card markup has one button: the title. The card container widens its click
-  target (a click anywhere outside the footer controls opens details) without
-  a `role="button"`, so footer controls never nest inside a button.
+- Card markup has one button for details: the title's. It covers the title
+  text instead of wrapping it, so an Occurrence's repeat icon (its own button)
+  sits inline before the text and above it. The card container widens its
+  click target (a click anywhere outside the footer controls opens details)
+  without a `role="button"`, so footer controls never nest inside a button.
 - Board grouping does not generally hide the grouped field from cards.
 - When grouped by assignee, cards still show assignee.
 - When grouped by priority, cards still show priority.

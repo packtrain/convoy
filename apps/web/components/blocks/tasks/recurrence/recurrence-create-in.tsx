@@ -47,7 +47,7 @@ export function CreateInPicker({
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="sm" aria-label={`Create in: ${value === null ? UNDER_THIS_TASK : (value.name ?? "Deleted List")}`} className="max-w-full justify-between font-normal">
+        <Button type="button" variant="outline" size="sm" aria-label={`Create in: ${value === null ? UNDER_THIS_TASK : (value.name ?? "Deleted List")}`} className="w-1/2 justify-between font-normal">
           {value === null ? <span className="truncate">{UNDER_THIS_TASK}</span> : <CreateInLabel value={value} />}
           <ChevronDown className="size-3 shrink-0 opacity-50" />
         </Button>

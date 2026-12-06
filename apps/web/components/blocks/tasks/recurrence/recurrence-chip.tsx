@@ -27,7 +27,7 @@ function storedRecurringRefId(task: OccurrenceTask): string | undefined {
   return refNumber === undefined ? undefined : `${task.refId.slice(0, task.refId.lastIndexOf("-") + 1)}${refNumber}`;
 }
 
-// The board card's icon sits with the footer's other icons, without a chip background.
+// The board card's icon sits before its title, without a chip background.
 const occurrenceIconClass = "flex shrink-0 items-center text-muted-foreground";
 
 /** An icon-only chip names its details in a tooltip instead of a native title; `enabled` keeps the tree stable. */

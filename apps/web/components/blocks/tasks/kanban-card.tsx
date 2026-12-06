@@ -212,19 +212,32 @@ export const KanbanCard = memo(function KanbanCard({
         {/* Title */}
         <h4
           className={cn(
-            "text-sm font-medium text-foreground leading-snug",
+            "relative text-sm font-medium text-foreground leading-snug",
             strikethrough && "line-through text-muted-foreground"
           )}
         >
+          {/* Inline before the first word, so a wrapped title flows under it; above the title button. */}
+          {occurrenceChip && task.occurrenceOf ? (
+            <span className="relative z-10 mr-1.5 inline-flex align-[-2px]">
+              <RecurrenceChip
+                task={task}
+                recurringTask={recurringTask}
+                onOpenRecurringTask={onClick && recurringTask && (() => onClick(recurringTask))}
+                iconOnly
+              />
+            </span>
+          ) : null}
           {onClick ? (
-            <button
-              type="button"
-              data-task-card-body
-              aria-label={`Open task details for ${task.name}`}
-              className="w-full cursor-pointer text-left focus-visible:outline-none"
-            >
-              {task.name}
-            </button>
+            <>
+              {/* Covers the title instead of wrapping it: a button cannot hold the icon's button or wrap inline. */}
+              <button
+                type="button"
+                data-task-card-body
+                aria-label={`Open task details for ${task.name}`}
+                className="absolute inset-0 cursor-pointer focus-visible:outline-none"
+              />
+              <span aria-hidden="true">{task.name}</span>
+            </>
           ) : (
             task.name
           )}
@@ -265,14 +278,6 @@ export const KanbanCard = memo(function KanbanCard({
           {visibleLabel ? <TaskLabelChip label={visibleLabel} /> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {occurrenceChip && task.occurrenceOf ? (
-            <RecurrenceChip
-              task={task}
-              recurringTask={recurringTask}
-              onOpenRecurringTask={onClick && recurringTask && (() => onClick(recurringTask))}
-              iconOnly
-            />
-          ) : null}
           <AgentThreadWorkIndicator entries={task.agentThreadWork} className="mr-1" />
           {/* Subtasks progress */}
           {shouldShowSubtaskProgress && (

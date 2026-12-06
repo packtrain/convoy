@@ -228,8 +228,8 @@ allowed.
   can still show its ref. A task's ref number never changes.
 - An Occurrence in a List shows the link as "Recurring task" where a subtask
   shows "Parent". In tables it carries a chip with the Recurring task's ref;
-  on a board card it is a repeat icon beside the card's other footer icons,
-  with the ref in its tooltip. Clicking either opens the Recurring task.
+  on a board card it is a repeat icon inline before the title's first word,
+  so a wrapped title flows under it, with the ref in its tooltip. Clicking either opens the Recurring task.
 - In a List, the whole tree takes that List's key, and the Occurrence lands in
   no section, even when the Recurring task sits in one.
 - Changing the choice affects new Occurrences only. Existing ones stay where
@@ -788,8 +788,9 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
 - The repeat popup, top to bottom: next slot and last run (on a Recurring
   task), the rule, a two-line preview in the controls' column (the rule in
   words, then the next three dates, separated by "; "), a divider, the
-  "Create in" picker, the "Start a thread for every occurrence"
-  switch, the composer, and a footer with Run now, Pause or Resume, Remove
+  "Create in" picker (half the controls' column wide; a long List name
+  truncates), the "Start a thread for every occurrence" switch (its label
+  styled like the row labels above it), the composer, and a footer with Run now, Pause or Resume, Remove
   repeat, and Save or "Make recurring". Save stays disabled until the rule,
   the timezone, Create in, the switch or the composer changes, and while the
   draft cannot be stored (the reason shows in place of the preview, or below
@@ -848,8 +849,9 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
   to another List.
 - A table keeps its columns. Runs shows agent threads only, and a Recurring
   task shows no next slot in Due date.
-- An Occurrence carries a chip after its name in the table and in the footer
-  of its board card: a repeat icon and the Recurring task's ref. Clicking it
+- An Occurrence carries a chip after its name in the table: a repeat icon and
+  the Recurring task's ref. Its board card shows the icon alone before the
+  title. Clicking it
   opens the Recurring task's sidebar. The view finds the Recurring task among
   the tasks it loaded, with no query. When it is not there, as for an
   Occurrence in another List, the chip shows the stored ref and links to the

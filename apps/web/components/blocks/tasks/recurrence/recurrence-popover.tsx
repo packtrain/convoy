@@ -129,7 +129,7 @@ function RecurrenceEditorSkeleton({ unit, withCreateIn }: { unit: RecurrenceUnit
       {withCreateIn ? (
         <>
           <FormRow label="Create in">
-            <Skeleton className="h-8 w-36" />
+            <Skeleton className="h-8 w-1/2" />
           </FormRow>
           <div className="flex items-center justify-between">
             <Skeleton className="h-4 w-56" />
@@ -347,7 +347,7 @@ function RecurrenceEditor({
       ) : null}
       {projectId ? (
         <div className="flex flex-col gap-2">
-          <label className="flex items-center justify-between gap-3 text-sm">
+          <label className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
             Start a thread for every occurrence
             <Switch checked={startThread} onCheckedChange={setStartThread} />
           </label>

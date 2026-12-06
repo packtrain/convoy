@@ -335,9 +335,12 @@ describe("KanbanCard", () => {
     vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     render(<KanbanCard task={task} recurringTask={recurring} occurrenceChip onClick={onClick} />);
     const chip = screen.getByRole("button", { name: "Open recurring task OS-10" });
-    // Icon only, on the right with the progress, date and assignee; the ref is in the tooltip.
+    // Icon only, inline before the title's first word; the ref is in the tooltip.
     expect(chip.textContent).toBe("");
-    expect(chip.closest("[data-kanban-card-footer] > :last-child")).not.toBeNull();
+    const title = screen.getByRole("heading");
+    expect(title.contains(chip)).toBe(true);
+    expect(chip.compareDocumentPosition(screen.getByText(task.name)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button", { name: `Open task details for ${task.name}` }).contains(chip)).toBe(false);
     fireEvent.focus(chip);
     expect(screen.getByRole("tooltip").textContent).toBe("Occurrence of OS-10");
     fireEvent.blur(chip);
@@ -350,7 +353,7 @@ describe("KanbanCard", () => {
     cleanup();
     const inList = makeTask({ refId: "OS-12", refNumber: 12, occurrenceOf: { taskId: recurring._id, slotAt: 1, refNumber: 10 } });
     render(<KanbanCard task={inList} occurrenceChip onClick={onClick} />);
-    expect(screen.getByLabelText(/recurring task OS-10|Occurrence of OS-10/).closest("[data-kanban-card-footer]")).not.toBeNull();
+    expect(screen.getByLabelText(/recurring task OS-10|Occurrence of OS-10/).closest("h4")).not.toBeNull();
 
     // Hosts other than the board (mobile list, Subtasks) do not ask for the chip.
     cleanup();
