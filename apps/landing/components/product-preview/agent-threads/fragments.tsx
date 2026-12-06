@@ -134,6 +134,14 @@ const Item = ({ children, checked = false, sub = false }: { children: ReactNode;
 export function RuntimePicker({ runtime }: { runtime: PreviewRuntime }) {
   const selected = runtimes.find(item => item.runtime === runtime)!;
   return <div className={styles.picker}><div className={styles.pickerWidth}>
+    <div className={styles.messages}>
+      <User>{firstMessage}</User>
+      <Worked time="2m 14s" />
+      <p>Failed deliveries now retry timeouts and 5xx responses with exponential backoff, up to five attempts. All 18 delivery tests pass.</p>
+      <User>Log each attempt with its delivery ID, so we can trace a retry from start to finish.</User>
+      <Worked time="48s" />
+      <p>Each attempt now logs the delivery ID, the attempt number and the wait before the next one. A new test checks that the ID stays the same across all five attempts.</p>
+    </div>
     <div className={styles.menus}>
       <div className={styles.menu} data-top>{runtimes.map(item => <Item key={item.runtime} checked={item.runtime === runtime}><RuntimeIcon runtime={item.runtime} />{item.name}</Item>)}</div>
       <div className={styles.menu}>
@@ -143,11 +151,11 @@ export function RuntimePicker({ runtime }: { runtime: PreviewRuntime }) {
           : <Item key={model[0]} sub><RuntimeIcon runtime={model[1]} />{model[0]}</Item>)}
       </div>
     </div>
-    <PreviewComposer model={{ runtime, label: selected.model === "Default" ? selected.name : selected.model, effort: selected.effort }} mode={selected.mode} worktree placeholder="Describe a task or ask a question" />
+    <PreviewComposer model={{ runtime, label: selected.model === "Default" ? selected.name : selected.model, effort: selected.effort }} mode={selected.mode} worktree={branch} />
   </div></div>;
 }
 
-// The runtime picker with Codex selected, filling the frame.
+// The runtime picker with Codex selected over a thread, filling the frame.
 export function Runtimes() {
   return <div className={styles.runtimes}>
     <RuntimePicker runtime="codex" />

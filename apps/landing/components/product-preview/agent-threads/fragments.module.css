@@ -93,12 +93,15 @@
 .pill { display:inline-flex; align-items:center; gap:6px; height:28px; margin-top:8px; padding:0 8px; border-radius:6px; background:var(--accent); color:var(--muted); font-size:12.8px; }
 .pill svg:last-child { width:12px; height:12px; opacity:.5; }
 
-/* The runtime picker opens up from the model pill, its submenu beside the selected runtime. */
-.picker { display:flex; flex-direction:column; justify-content:flex-end; height:100%; padding-top:24px; background:var(--background); container-type:inline-size; }
-.pickerWidth { width:100%; max-width:800px; margin:0 auto; }
-.menus { display:flex; align-items:flex-end; gap:4px; margin:0 0 4px 16px; }
+/* The runtime picker opens up from the model pill over the thread, its submenu beside the selected runtime. */
+.picker { display:flex; flex-direction:column; height:100%; background:var(--background); container-type:inline-size; }
+.pickerWidth { position:relative; display:flex; flex-direction:column; flex:1; width:100%; max-width:800px; margin:0 auto; }
+.picker .messages { flex:1; }
+/* Radix's align="start" and 4px offset: left on the pill (16+1+10+28+4), bottom 4px above it (20+1+8+2+28+4). */
+.menus { position:absolute; z-index:1; left:59px; bottom:63px; display:flex; align-items:flex-end; gap:4px; }
 /* On a phone both menus narrow to fit side by side, and the submenu keeps its Model list only. */
 @container (max-width:470px) {
+  .menus { left:16px; }
   .menus .menu { width:160px; }
   .menus [data-effort] { display:none; }
 }
@@ -162,6 +165,9 @@
 /* The supported CLIs beside the picker; on a phone the list wraps above it. */
 .runtimes { overflow:hidden; border:1px solid var(--border); border-radius:10px; background:var(--background); }
 .runtimes .picker { padding-bottom:16px; }
+/* Tall enough for the open Reasoning and Model menu, with the first message clear above it. */
+.runtimes .pickerWidth { min-height:640px; }
+@container (max-width:470px) { .runtimes .pickerWidth { min-height:0; } }
 @media (max-width:640px) {
   /* The mode pill keeps its icon only, so the model pill keeps its name. */
   .runtimes button[aria-label^="Agent mode"] > span { display:none; }

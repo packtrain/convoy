@@ -301,8 +301,11 @@ on `/playground/agent-threads`.
    CLIs in one column, decorative and static. From 1024px it fills the copy
    column under the body edge to edge, its five rows share the height and
    the section's bottom rule closes the last one. The mock
-   is one picker filling its frame, Codex selected: the runtime list, its
-   Reasoning and Model submenu, and the composer under them. Tabs per runtime
+   is one picker filling its frame, Codex selected: a first message and
+   reply, the composer, and the runtime list with its Reasoning and Model
+   submenu open up from the model pill, as Radix anchors them. A started
+   thread can't switch CLI in the app; the mock shows both anyway, so the
+   section has a thread and the runtime choice in one frame. Tabs per runtime
    showed the same picker five times, and a CLI list inside the mock repeated
    the picker's own runtime list. Runtime limits (steering, approvals, forks)
    are said where they apply, in sections 4 and 6. Below `lg` the wall is two

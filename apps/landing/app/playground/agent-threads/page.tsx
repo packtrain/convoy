@@ -15,7 +15,7 @@ export default function AgentThreadsPlaygroundPage() {
     <h2 className="mt-12 text-lg font-medium">Feature page crops</h2>
     {[crops.ThreadStage, crops.SteerStage, crops.SharedStage].map((Scene, i) => <div key={i} className="mt-4 h-[620px] overflow-hidden rounded-xl border border-white/10"><Scene /></div>)}
     <div className="mt-4 grid gap-4 lg:grid-cols-2">
-      {(["claude-code", "codex", "opencode", "cursor", "antigravity"] as const).map(runtime => <div key={runtime} className="h-[520px] overflow-hidden rounded-xl border border-white/10"><crops.RuntimePicker runtime={runtime} /></div>)}
+      {(["claude-code", "codex", "opencode", "cursor", "antigravity"] as const).map(runtime => <div key={runtime} className="h-[640px] overflow-hidden rounded-xl border border-white/10"><crops.RuntimePicker runtime={runtime} /></div>)}
       {Object.entries(crops).filter(([name]) => !["ThreadStage", "SteerStage", "SharedStage", "RuntimePicker"].includes(name)).map(([name, Crop]) => { const Fragment = Crop as () => React.ReactNode; return <div key={name} className="flex h-[340px] items-center justify-center overflow-hidden rounded-xl border border-white/10 px-4"><Fragment /></div>; })}
     </div>
   </main>;
