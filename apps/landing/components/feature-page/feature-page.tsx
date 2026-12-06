@@ -29,7 +29,7 @@ function CaptionText({ caption }: { caption: Caption }) {
 function SectionCopy({ section, className = "" }: { section: Section; className?: string }) {
   return (
     <div className={className}>
-      <p className={`mb-5 ${LABEL}`}>{section.label}</p>
+      <p className={`mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 whitespace-nowrap ${LABEL}`}>{section.label}{section.soon ? <span data-soon className={`rounded-full border ${LINE} px-2 py-0.5 text-[11px] tracking-[0.06em] text-[#c6cad3]`}>Coming soon</span> : null}</p>
       <h2 className={H2}>{section.title}</h2>
     </div>
   );
@@ -108,21 +108,24 @@ function StepMarker({ step }: { step: number }) {
 }
 
 // Copy in a 320px column beside a tall, narrow mock. From lg an aside fills the rest of the column, edge to edge.
-function Split({ section, mock, side }: { section: Section; mock: React.ReactNode; side: "left" | "right" }) {
+// A wide mock keeps the copy above it until xl, and runs to the section's right edge.
+function Split({ section, mock, side, wide }: { section: Section; mock: React.ReactNode; side: "left" | "right"; wide?: boolean }) {
+  const columns = wide ? "xl:grid-cols-[320px_minmax(0,1fr)]" : side === "left" ? "lg:grid-cols-[320px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)_320px]";
+  const rule = wide ? "max-xl:border-b xl:border-r" : side === "left" ? "max-lg:border-b lg:border-r" : "max-lg:border-b lg:order-2 lg:border-l";
   return (
-    <div className={`grid ${side === "left" ? "lg:grid-cols-[320px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)_320px]"}`}>
-      <div className={`min-w-0 ${LINE} p-8 max-lg:border-b sm:p-10 lg:flex lg:flex-col ${side === "left" ? "lg:border-r" : "lg:order-2 lg:border-l"}`}>
+    <div className={`grid ${columns}`}>
+      <div className={`min-w-0 ${LINE} p-8 sm:p-10 lg:flex lg:flex-col ${rule}`}>
         <SectionCopy section={section} />
         <SectionBody section={section} className="mt-5" />
         {section.kind === "split" && section.aside ? <div className="mt-8 lg:-mx-10 lg:-mb-10 lg:flex lg:flex-1 lg:flex-col">{section.aside}</div> : null}
       </div>
-      <div className={`min-w-0 self-center p-3 sm:p-6 ${side === "left" ? "" : "lg:order-1"}`}>{mock}</div>
+      <div className={`min-w-0 self-center p-3 sm:p-6 ${wide ? "pr-0 sm:pr-0" : side === "left" ? "" : "lg:order-1"}`}>{mock}</div>
     </div>
   );
 }
 
 function FeatureSection({ section }: { section: Section }) {
-  if (section.kind === "split") return <section className={`border-b ${LINE}`}><Split section={section} mock={section.mock} side={section.side} /></section>;
+  if (section.kind === "split") return <section className={`border-b ${LINE}`}><Split section={section} mock={section.mock} side={section.side} wide={section.wide} /></section>;
   return (
     <section className={`border-b ${LINE}`}>
       <SectionHead section={section} />

@@ -8,10 +8,11 @@ import styles from "./preview-composer.module.css";
 // `agent` locks the Agent pill to a project agent (the assignment dialog, which has no Workflow pill),
 // `text` prefills the request, `tools` sit before the model pill. `model`, `mode`, `worktree` and `files` set the pills for a new thread.
 // `worktree` as a branch name is a thread already in that worktree; `running` swaps Send for Stop, as while a run streams with the input empty.
+// `directory` is the working-directory pill: the profile's name (an environment's name) and its folder.
 type Model = { runtime: PreviewRuntime; label: string; effort?: string };
 // Mode icons from lib/cli-runtime-ui.
 const modeIcons: Record<string, LucideIcon> = { Act: MousePointerClick, "Ask to approve": MessageCircleQuestion, Plan: ListChecks, Guarded: Shield };
-export function PreviewComposer({ task, agent, text, tools, model = { runtime: "codex", label: "GPT-6.2 Astra" }, mode = "Act", worktree = false, files, placeholder, running = false }: { task?: { id: string; title: string; icon?: LucideIcon; color?: string }; agent?: string; text?: string; tools?: ReactNode; model?: Model; mode?: string; worktree?: boolean | string; files?: string[]; placeholder?: string; running?: boolean }) {
+export function PreviewComposer({ task, agent, text, tools, model = { runtime: "codex", label: "GPT-6.2 Astra" }, mode = "Act", worktree = false, files, placeholder, running = false, directory = ["Local Dev", "workspace"] }: { task?: { id: string; title: string; icon?: LucideIcon; color?: string }; agent?: string; text?: string; tools?: ReactNode; model?: Model; mode?: string; worktree?: boolean | string; files?: string[]; placeholder?: string; running?: boolean; directory?: [name: string, folder: string] }) {
   const ModeIcon = modeIcons[mode] ?? MousePointerClick;
   const TaskIcon = task?.icon ?? SquareCheck;
   const circumference = 2 * Math.PI * 7.5;
@@ -19,12 +20,12 @@ export function PreviewComposer({ task, agent, text, tools, model = { runtime: "
     <section className={`${styles.area} ${task ? styles.embedded : ""}`} aria-label={task ? "Activity composer" : "Thread composer"}>
       <div className={styles.content}>
         <div className={styles.context} data-composer-context>
-          <button type="button" className={`${styles.control} ${styles.directory}`} aria-disabled="true" title="Local Dev / workspace">
+          <button type="button" className={`${styles.control} ${styles.directory}`} aria-disabled="true" title={directory.join(" / ")}>
             <span className={styles.online} />
-            <span className={styles.directoryLabel}>Local Dev{!task && <span className={styles.path}> / workspace</span>}</span>
+            <span className={styles.directoryLabel}>{directory[0]}{!task && <span className={styles.path}> / {directory[1]}</span>}</span>
             <ChevronDown className={styles.chevron} />
           </button>
-          <span className={`${styles.workspace} ${task ? styles.environment : ""}`}>{worktree === true ? <Plus /> : worktree ? <FolderGit2 /> : <Laptop />}<span>{worktree === true ? "New worktree" : worktree ? "Worktree" : "Work locally"}</span>{task && <ChevronDown className={styles.chevron} />}</span>
+          <span className={`${styles.workspace} ${task ? styles.environment : ""} ${worktree === true ? styles.newWorktree : ""}`}>{worktree === true ? <Plus /> : worktree ? <FolderGit2 /> : <Laptop />}<span>{worktree === true ? "New worktree" : worktree ? "Worktree" : "Work locally"}</span>{task && <ChevronDown className={styles.chevron} />}</span>
           <span className={styles.workspace}><GitBranch /><span>{worktree === true ? "From main" : worktree || "main"}</span></span>
           {task ? <>
             <button type="button" className={`${styles.control} ${agent ? styles.locked : styles.agent}`} aria-disabled="true"><Bot /><span>{agent ?? "Default"}</span>{!agent && <ChevronDown className={styles.chevron} />}</button>

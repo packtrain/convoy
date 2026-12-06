@@ -696,9 +696,10 @@ agents run." introduces `convoy tui`. Copy describes local and Docker
 environments, connected projects, service status and keyboard shortcuts. The
 feature index includes Environment management under Open & extensible.
 
-The isolated `product-preview/environments` module exports only
-`EnvironmentsPreview`; the homepage import and section mount are its wiring
-points. It recreates the CLI 0.138 environment Details screen (OS-2316) in
+The isolated `product-preview/environments` module exports
+`EnvironmentsPreview` and the Environments feature page's `crops`
+([landing feature pages](landing-feature-pages.md#environments)); the
+homepage import and section mount are the preview's wiring points. It recreates the CLI 0.138 environment Details screen (OS-2316) in
 server-rendered HTML/CSS. Preserve the charcoal sidebar, blue selected row,
 monospace text and bottom shortcut/status bars. Follow the TUI layout in
 [cli-tui.md](cli-tui.md): client and service versions in the header, a 30-column

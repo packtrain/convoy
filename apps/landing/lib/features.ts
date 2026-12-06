@@ -30,7 +30,7 @@ export const featurePages: FeaturePage[] = [
     slug: "environments",
     title: "Environments",
     tagline: "Run agents on a laptop, a dev box or in Docker",
-    blocks: ["Enroll a machine once and use it in every project", "Shared or isolated mode", "Worktrees and sandboxing", "convoy tui and SSH remotes"],
+    description: "Enroll a laptop, a dev box, a VM or a container once. Your agents run there, next to your code and logins, in every project you work on.",
   },
   {
     slug: "agents-and-skills",
