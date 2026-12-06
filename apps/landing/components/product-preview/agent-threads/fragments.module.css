@@ -1,0 +1,191 @@
+/* Product dark tokens, as in the other previews. */
+.stage, .fragment, .phone, .picker, .help, .runtimes { --background:#131313; --foreground:oklch(.93 0 0); --muted:oklch(.65 0 0); --border:oklch(1 0 0 / 12%); --accent:oklch(.269 0 0); --card:#181818; --popover:#1b1b1b; color:var(--foreground); font:14px/20px var(--font-preview-sans),Inter,Arial,sans-serif; text-align:left; color-scheme:dark; }
+.stage *, .fragment *, .phone *, .picker *, .help *, .runtimes * { box-sizing:border-box; }
+.stage svg, .fragment svg, .phone svg, .picker svg, .runtimes svg { width:14px; height:14px; flex-shrink:0; color:var(--muted); }
+.stage p, .fragment p, .phone p, .picker p { margin:0; }
+
+/* thread-header.tsx */
+.header { display:flex; align-items:center; gap:8px; height:56px; flex-shrink:0; padding:0 16px; border-bottom:1px solid var(--border); }
+.header h3 { min-width:0; margin:0; overflow:hidden; font-size:14px; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.header .bug, .bug { color:#ef4444; }
+.ref { flex-shrink:0; color:var(--muted); font-size:12px; font-weight:500; }
+.end { margin-left:auto; }
+.badge { display:inline-flex; align-items:center; gap:4px; flex-shrink:0; height:22px; padding:0 8px; border:1px solid var(--border); border-radius:999px; color:var(--muted); font-size:12px; font-weight:500; }
+.badge svg { width:12px; height:12px; }
+
+/* Transcript: message.tsx bubbles, tool rows and the streaming spinner. */
+.user { width:fit-content; max-width:100%; margin-left:auto; padding:12px 16px; border-radius:8px; background:oklch(.25 0 0); }
+.toolGroup { display:flex; align-items:center; gap:8px; min-width:0; color:var(--muted); }
+.toolGroup code { min-width:0; overflow:hidden; font:12px/16px var(--font-preview-mono),ui-monospace,monospace; text-overflow:ellipsis; white-space:nowrap; }
+.working { display:flex; align-items:center; gap:6px; color:var(--muted); background:linear-gradient(90deg,var(--muted) 40%,var(--foreground) 50%,var(--muted) 60%) 0/300% 100%; -webkit-background-clip:text; background-clip:text; }
+.working span { color:transparent; }
+.spinner { animation:spin 1s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
+.replyActions { display:flex; gap:12px; margin-top:-8px; }
+.replyActions svg { width:14px; height:14px; }
+.toolRows { display:flex; flex-direction:column; gap:8px; margin-top:-12px; padding-left:22px; }
+.pressed { border-radius:4px; background:var(--accent); outline:4px solid var(--accent); }
+
+/* The thread workspace, at full height in a stage. */
+.stage { container-type:inline-size; display:flex; flex-direction:column; height:100%; background:var(--background); }
+/* The stage frame fits a short stage (feature-page.tsx), so no empty frame shows under the composer. */
+.short { height:500px; }
+.transcript { flex:1; min-height:0; overflow:hidden; }
+.bottom { display:flex; flex-direction:column; justify-content:flex-end; }
+.width { display:flex; flex-direction:column; gap:20px; max-width:768px; margin:0 auto; padding:24px 16px; }
+.width p { line-height:1.5; }
+
+/* run-changes-card.tsx */
+.changes { overflow:hidden; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+.changesHead { display:flex; align-items:center; gap:12px; padding:12px; }
+.tile { display:grid; place-items:center; flex:0 0 36px; height:36px; border-radius:8px; background:var(--accent); }
+.tile svg { width:18px; height:18px; color:var(--foreground); }
+.changesTitle { display:flex; flex-direction:column; min-width:0; }
+.changesTitle b { font-weight:500; }
+.changesTitle small { font-size:12px; line-height:16px; }
+.add, .del { font-style:normal; font-variant-numeric:tabular-nums; }
+.add { color:#22c55e; }
+.del { color:#ef4444; }
+.changesActions { display:flex; align-items:center; gap:6px; margin-left:auto; flex-shrink:0; }
+.ghost, .outline, .primary { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border-radius:6px; font-size:14px; font-weight:500; white-space:nowrap; }
+.ghost { color:var(--muted); }
+.outline { border:1px solid var(--border); background:oklch(1 0 0 / 4.5%); }
+.primary { background:oklch(.92 0 0); color:oklch(.205 0 0); }
+.primary svg { color:inherit; }
+.changes ul { margin:0; padding:0; list-style:none; border-top:1px solid var(--border); }
+.changes li { display:flex; align-items:center; gap:8px; height:36px; padding:0 12px; border-top:1px solid var(--border); }
+.changes li:first-child { border-top:0; }
+.changes li[data-hover=true] { background:oklch(.269 0 0 / .5); }
+.path { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.path span { color:var(--muted); }
+.counts { display:flex; gap:6px; font-size:12px; }
+.rowActions { display:flex; gap:10px; margin-right:4px; }
+
+/* The queue strip above the composer: message-queue.tsx, one bordered list. */
+.queue { width:100%; max-width:800px; margin:0 auto; padding:0 16px 8px; }
+.queue ul { margin:0; padding:0; list-style:none; overflow:hidden; border:1px solid var(--border); border-radius:8px; background:var(--card); }
+.queue li { display:flex; align-items:center; gap:8px; min-width:0; padding:6px 12px; }
+.queue li > svg:first-child { width:16px; height:16px; }
+.queued { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.steer { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 8px; color:var(--muted); font-size:13px; font-weight:500; }
+.icon { margin:0 7px; }
+
+/* Caption-cell crops are 520px wide and narrow with their cell. */
+.fragment { width:520px; max-width:100%; container-type:inline-size; }
+.card { padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--card); }
+.cardTitle { display:flex; align-items:center; gap:8px; margin-bottom:8px; font-weight:500; }
+.cardTitle svg { width:16px; height:16px; color:var(--foreground); }
+.surface { margin:0 0 8px; padding:8px; border-radius:6px; background:#1f1f1f; font:12px/16px var(--font-preview-mono),ui-monospace,monospace; }
+.buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.buttons > span { height:32px; font-size:13px; }
+
+/* Dropdown menus: DropdownMenuContent at w-56, items 32px. */
+.menu { width:224px; padding:4px; border-radius:8px; background:var(--popover); box-shadow:0 0 0 1px #ededed1a,0 10px 15px -3px #0000004d; }
+.menu p { padding:6px 8px; color:var(--muted); font-size:12px; font-weight:500; }
+.menu hr { height:1px; margin:4px -4px; border:0; background:var(--border); }
+.item { display:flex; align-items:center; gap:8px; height:32px; padding:0 8px; border-radius:6px; white-space:nowrap; }
+.item svg { width:16px; height:16px; }
+.item[data-checked=true], .item[data-focused] { background:oklch(.269 0 0 / .6); }
+.check { margin-left:auto; }
+.item[data-checked=true] .check { color:var(--foreground); }
+.startIn { width:240px; }
+.pill { display:inline-flex; align-items:center; gap:6px; height:28px; margin-top:8px; padding:0 8px; border-radius:6px; background:var(--accent); color:var(--muted); font-size:12.8px; }
+.pill svg:last-child { width:12px; height:12px; opacity:.5; }
+
+/* The runtime picker opens up from the model pill, its submenu beside the selected runtime. */
+.picker { display:flex; flex-direction:column; justify-content:flex-end; height:100%; padding-top:24px; background:var(--background); container-type:inline-size; }
+.pickerWidth { width:100%; max-width:800px; margin:0 auto; }
+.menus { display:flex; align-items:flex-end; gap:4px; margin:0 0 4px 16px; }
+/* On a phone both menus narrow to fit side by side, and the submenu keeps its Model list only. */
+@container (max-width:470px) {
+  .menus .menu { width:160px; }
+  .menus [data-effort] { display:none; }
+}
+
+/* A reply's menu with its Handoff submenu open. */
+.branch { display:flex; flex-direction:column; gap:20px; padding:4px 0; }
+.branch .replyActions { margin:0; }
+/* The submenu opens level with its trigger, the fourth 32px row. */
+.menuRow { display:flex; align-items:flex-start; gap:4px; margin-top:-12px; margin-left:40px; }
+.submenu { width:auto; margin-top:96px; }
+@container (max-width:460px) {
+  .menuRow { flex-direction:column; margin-left:0; }
+  .submenu { margin-top:0; }
+}
+
+/* A thread on a phone, mid-run. */
+.phone { width:320px; max-width:100%; height:420px; overflow:hidden; border:1px solid var(--border); border-radius:24px; background:var(--background); -webkit-mask-image:linear-gradient(#000 75%,transparent); mask-image:linear-gradient(#000 75%,transparent); }
+.messages { display:flex; flex-direction:column; gap:20px; padding:20px 16px; }
+.messages p { line-height:21px; }
+/* A thread group's tab strip, in the 56px header row: one line per tab, the selected one underlined (thread-sidebar-tabs.tsx). */
+.group { overflow:hidden; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+.tabs { display:flex; align-items:stretch; height:56px; padding:0 4px; border-bottom:1px solid var(--border); }
+.tab { display:flex; align-items:center; gap:8px; min-width:0; flex:0 1 auto; padding:1px 12px 0; border-bottom:2px solid transparent; color:var(--muted); white-space:nowrap; }
+.tab[data-selected=true] { border-bottom-color:var(--foreground); color:var(--foreground); font-weight:500; }
+.tabRef { display:flex; align-items:center; gap:6px; flex-shrink:0; color:var(--muted); font-size:12px; font-weight:500; }
+.tabRef svg { color:#ef4444; }
+.tabTitle { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.newTab { display:grid; place-items:center; width:32px; flex-shrink:0; }
+/* On a phone the strip keeps the tabs that fit, as thread-tab-strip.tsx moves the rest into its overflow menu. */
+@container (max-width:480px) {
+  .tab:nth-child(3) { display:none; }
+}
+
+/* On a phone the overview stage scrolls past the message and the reply's prose, so the Changes card sits above the fade. */
+@container (max-width:600px) {
+  .overview .width > p, .overview .width > .user { display:none; }
+}
+.changesTitle b { white-space:nowrap; }
+
+/* `convoy threads --help`: descriptions wrap under their column, as Commander does. */
+.help { container-type:inline-size; display:flex; flex-direction:column; padding:16px; border:1px solid var(--border); border-radius:8px; background:var(--background); color:var(--foreground); font:12px/20px var(--font-preview-mono),ui-monospace,monospace; text-align:left; }
+.help code { font:inherit; }
+.help code span, .help dd { color:var(--muted); }
+.help code + code { margin-top:14px; }
+.help dl { margin:0; }
+.help dl div { display:grid; grid-template-columns:16ch minmax(0,1fr); padding-left:2ch; }
+.help dd { margin:0; }
+@container (max-width:480px) {
+  .help dl { display:grid; grid-template-columns:1fr 1fr; }
+  .help dl div { display:block; }
+  .help dd { display:none; }
+}
+
+/* Step 1's terminal, small enough that each line fits its column. */
+.connect > div { gap:0; padding:12px; }
+.connect div code { font-size:11px; line-height:18px; white-space:nowrap; }
+/* In a narrow step the CLI list breaks between CLIs, under the first one. */
+.connect div code:last-child { padding-left:7ch; text-indent:-7ch; white-space:normal; }
+.connect div code span { white-space:nowrap; }
+
+/* The supported CLIs beside the picker; on a phone the list wraps above it. */
+.runtimes { overflow:hidden; border:1px solid var(--border); border-radius:10px; background:var(--background); }
+.runtimes .picker { padding-bottom:16px; }
+@media (max-width:640px) {
+  /* The mode pill keeps its icon only, so the model pill keeps its name. */
+  .runtimes button[aria-label^="Agent mode"] > span { display:none; }
+}
+
+/* A fork: thread-fork-history.tsx's separator Marker between the copied reply and the fork's run. */
+.fork { padding:0; }
+.forkDivider { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; line-height:16px; }
+.forkDivider::before, .forkDivider::after { content:""; flex:1; height:1px; background:var(--border); }
+.forkDivider u { text-underline-offset:3px; }
+
+/* The queue strip after a usage limit: scheduled-message-row.tsx. */
+.away { width:100%; overflow:hidden; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+.away .queue { padding:0 16px 8px; }
+.away .queue li + li { border-top:1px solid var(--border); }
+.time { flex-shrink:0; color:var(--muted); font-size:12px; }
+.sentBy { display:flex; align-items:center; gap:4px; flex-shrink:0; color:var(--muted); font-size:12px; }
+.sentBy svg { width:14px; height:14px; }
+.phoneOnly { display:none; }
+@container (max-width:480px) {
+  .time, .sentBy, .wideOnly, .away .steer > span { display:none; }
+  .phoneOnly { display:block; }
+}
+
+/* The owner's thread menu, under the header's more button. */
+.shareMenu { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+.shareMenu .header { width:100%; height:48px; border:1px solid var(--border); border-radius:8px; background:var(--background); }

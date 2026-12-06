@@ -6,8 +6,8 @@ menu: a title and a short line per area, each opening a page that sells that
 area. Planning record: OS-2735.
 
 Status: the menu and ten pages are built behind a toggle. Tasks and lists
-(OS-2745) and Plans and artifacts (OS-2746) are finished. The other eight are
-stubs.
+(OS-2745), Plans and artifacts (OS-2746) and Agent threads (OS-2747) are
+finished. The other seven are stubs.
 
 ## Toggle
 
@@ -64,11 +64,21 @@ a reader starts, and two neighbour slugs.
     its caption beside the fragment.
   - `cells`: the same head, then caption cells with no stage. For a subject
     that needs several small proofs and no large one.
+    Three cells are numbered steps, so no step sits alone in a two-column
+    row. From 1024px they sit at 3 : 3 : 5, so the last step can hold a
+    composer. The mocks sit bottom-aligned on one stage line, as tall as the
+    tallest mock, so the captions start on one line too. A small numbered
+    circle sits above each caption, and a thin rule in the border colour runs
+    through the circles and on to the last cell's right inset. Below 1024px
+    the steps stack, with their circles and no rule. Step titles carry no number; the circle does.
   - `tabs`: the same head, then tabs in a 320px column beside a 520px frame
     that shows the selected tab's mock at 80%, so three Board columns fit. All
     panels are in the HTML; the first is shown before scripts run. Arrow keys
     move between tabs.
   - `split`: the copy in a 320px column beside the mock, `side` left or right.
+    An optional `aside` sits under the body in that column. From 1024px it
+    fills the rest of the column edge to edge, down to the section's bottom
+    rule.
 - **Details.** Plain lists under a label, for facts the sections leave out.
 - **Close.** The docs link with the start link under it, the GitHub button,
   and the two neighbour pages with their title and tagline.
@@ -264,6 +274,110 @@ Copy follows the product where a draft did not:
   upload control. The + button creates a blank Markdown document.
 - Comment times read "12m ago", as `formatRelativeTime` writes them.
 
+### Agent threads
+
+Eight sections: overview, how to start and use a thread, what keeps it going,
+how to branch it, how to share it, then the CLI. One story runs through it:
+NS-142's "Implement retries" thread on Codex, started in a new worktree,
+`retry-backoff`. The step 3 composer's message is that thread's first
+message in the stages, and NS-142 comes from `product-preview/fixtures.ts`.
+Every composer bar of that thread reads "Worktree" and `retry-backoff`, as a
+worktree thread's bar does. Crops live in
+`product-preview/agent-threads/fragments.tsx`, exported as `crops`, and show
+on `/playground/agent-threads`.
+
+1. **Threads** (stage): "See every command and every diff". The thread
+   after a run: the first message, "Worked for 2m 14s" expanded to three
+   shell calls, the reply and its Changes card. A shell call is titled by its
+   command, as `terminal-tool-part.tsx` does; a running one shows the spinner
+   in place of its icon. On a phone the stage scrolls past the message and the
+   prose, so the Changes card clears the fade. No caption. The hero crop is
+   the same thread on a phone mid-run, so the phone claim is shown once,
+   there.
+2. **Runtimes** (split, mock right): under the body, the homepage logo wall
+   (`CliLogoGrid stacked` from `components/cli-logos.tsx`) stacks the five
+   CLIs in one column, decorative and static. From 1024px it fills the copy
+   column under the body edge to edge, its five rows share the height and
+   the section's bottom rule closes the last one. The mock
+   is one picker filling its frame, Codex selected: the runtime list, its
+   Reasoning and Model submenu, and the composer under them. Tabs per runtime
+   showed the same picker five times, and a CLI list inside the mock repeated
+   the picker's own runtime list. Runtime limits (steering, approvals, forks)
+   are said where they apply, in sections 4 and 6. Below `lg` the wall is two
+   bordered columns of 48px cells with the fifth spanning the row, above the
+   picker; on a phone
+   both menus narrow to sit side by side, the submenu keeps its Model list,
+   and the mode pill keeps its icon only so the model pill keeps its name.
+3. **Getting started** (three steps): `convoy connect` trimmed to the
+   agent version, "Agent registered" and a two-CLI `[CLIs]` line, filling its
+   cell's width. In a narrow step the CLI list breaks between CLIs, under the
+   first one, and never inside a name. Then the "Start in" menu with New
+   worktree highlighted, at its own width on the cell's left edge; bottom
+   alignment suits it, since it opens upward from its "Work locally" chip.
+   Then the task's Activity composer with NS-142 attached, whose height sets
+   the stage line. At 1440 the composer toolbar keeps Local Dev, From main
+   and Workflow; at 1024 From main and Workflow show their icons only.
+   Install and sign-in steps are the start link's.
+4. **Steering** (stage plus two cells): the next run streaming with one
+   queued message and its Steer button. The input is empty while the run
+   streams, so the composer shows Stop, not Send. The stage is 500px and
+   marks itself `data-fit`: its frame ends under the composer, the stage
+   ends 56px below it, and there is no fade. Cells: Claude Code's "Claude
+   wants to use Bash" card (Allow, Always allow, Deny) and the Changes card
+   with a row's Mention and Revert actions.
+5. **Usage limits** (split, mock left): "Keep threads moving while you're
+   away". The queue strip after a run stopped: Convoy's "Continue where you
+   stopped." row with the time and the `TimerReset` "Usage limit" label,
+   then a wake-up an agent scheduled, each with Send now and Delete
+   (`scheduled-message-row.tsx`). The mock fills its column, as in the
+   other splits. The body leads with the continuation, says
+   it is opt-in without the settings path, and gives scheduling one sentence.
+   On a phone a row shows its icon, text and icon buttons, and the
+   usage-limit row swaps its icon for `TimerReset`, as the product does.
+6. **Fork and handoff** (cells): left, a plan reply's menu with Handoff
+   from here open on its submenu (In a new thread, In a new tab), captioned
+   "Plan in Claude Code, build in Codex". The submenu lists no runtimes; you
+   pick the CLI and model in the seeded new-thread composer, so the caption
+   says so. Right, a forked thread: the copied reply, the "Forked from
+   Implement retries" separator (`ThreadForkDivider`), then the fork's own
+   message and reply, captioned with fork's same-session memory. The body
+   leads with handoff to match. The section links to Multi-agent work.
+7. **Sharing** (stage plus two cells): "Let your team watch the run live".
+   A teammate's view of the thread, streaming, with the Read-only badge and
+   no composer; it is a 500px `data-fit` stage like section 4. Cells: the
+   owner's thread actions menu with Share with project team, and a group's
+   tab strip. The strip is one line per tab in the 56px header row (task ref,
+   then title, the selected tab underlined), as `thread-sidebar-tabs.tsx`
+   draws it; on a phone the third tab goes, as if moved to the overflow menu.
+8. **CLI and MCP** (split, mock right): `convoy threads --help`, its
+   descriptions wrapping under their column. `scheduled` and `watch-pr` come
+   with `unschedule` and `unwatch-pr`; the guide commands are left out. On a
+   phone it lists the command names only, in two columns.
+
+The former Use cases section is gone. Its handoff card became section 6's
+second cell, its share card section 7, and its group card section 7's
+second cell. Its worktree card repeated step 2.
+
+Copy follows the product where the outline did not:
+
+- Steer, fork, handoff, share and approvals have no `convoy` command, so the
+  CLI section claims starting, messaging and reading threads, not "every
+  action on the page".
+- Sharing is with project teammates and read-only; there is no public link.
+  "Anyone on the project can open it" is the share toast's own wording.
+- Fork needs Claude Code or Codex; handoff works between any runtimes.
+- Usage-limit continuation covers Claude Code and Codex on a subscription,
+  and is off until the user turns on "Continue after a usage limit"
+  (`scheduled-thread-messages.md`).
+- Approval prompts need a mode that asks (Ask to approve) and a runtime other
+  than Cursor. Codex loses steering and approvals under `--codex-exec`, which
+  the page leaves to the docs.
+- A finished tool group reads "Worked for …"; "N tool calls" is the fallback.
+- The `[CLIs]` versions in the connect crop are example data, but each one
+  passes Convoy's minimums (Codex forks need 0.156.1).
+- Details keeps four rows; Sharing gave way to Scheduling, since sharing has
+  its own section.
+
 ## Menu
 
 `components/features-menu.tsx` replaces the Features link when the toggle is
@@ -311,6 +425,25 @@ CLI section after Views, the tabs and
 their Board columns, the docs and neighbour links, and no sideways scroll at
 390px. `project-organization-preview.test.mjs` checks
 section grouping and the Board columns per grouping.
+
+For Agent threads it checks one `h1`, thirteen decorative mocks, the eight
+section titles in order, no tab list, the CLI logo wall under the Runtimes body
+(static, decorative, filling the copy column at 1440 with even rows, and
+compact above the picker at 390),
+a head with no step in it, the three steps in order with markers 1 to 3 and
+a rule joining them, cells at 3 : 3 : 5, every mock on one bottom line and
+the captions on one line, the terminal spanning its cell and fitting it at
+1440 and 1024 (the CLI list breaking only between CLIs), the composer
+toolbar keeping Local Dev, From main and Workflow at 1440, markers and no
+rule at 390, the queue mock filling its column, Steer and Stop (not Send) in the steering stage, which ends
+within 64px of its frame, the usage-limit and scheduled rows, Handoff from
+here open in the left cell, the "Forked from" thread in the right one and
+each caption under its mock, the Multi-agent work link,
+Read-only and Share with project team, one-line group tabs, the CLI commands
+with `unschedule` and `unwatch-pr`, no "Run command" label, the stage's shell
+calls and `retry-backoff` worktree, the close links, and at 390px no sideways
+scroll, Steer in frame, New worktree visible, the picker's runtime and model
+lists in frame, and CLI command names without descriptions.
 
 `components/features-menu.test.mjs` needs a build with the toggle on and skips
 otherwise. It drives the built site in Chromium: a pause on the diagonal to

@@ -16,7 +16,7 @@ import styles from "./page.module.css";
 import { Footer } from "@/components/footer";
 import { featureGroups, site } from "@/lib/copy";
 import { HeroCopy, HeroProcess } from "./hero-copy";
-import { CliLogoGrid } from "./cli-logos";
+import { CliLogoGrid } from "@/components/cli-logos";
 import { WhyCards } from "./why-cards";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-preview-sans" });

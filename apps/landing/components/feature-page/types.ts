@@ -8,7 +8,7 @@ export type Layout =
   | { kind: "stage"; mock: ReactNode; caption?: Caption; cells?: Cell[] }
   | { kind: "cells"; cells: Cell[] }
   | { kind: "tabs"; tabs: Cell[] }
-  | { kind: "split"; mock: ReactNode; side: "left" | "right" };
+  | { kind: "split"; mock: ReactNode; side: "left" | "right"; /** Under the body, in the copy column. */ aside?: ReactNode };
 
 export type Section = { label: string; title: string; body: string; link?: { href: string; label: string } } & Layout;
 

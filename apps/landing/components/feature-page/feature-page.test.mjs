@@ -137,3 +137,107 @@ test('Plans and artifacts page: artifacts, then adding them, commenting, sending
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('Agent threads page: overview, the CLIs, three steps, steering, usage limits, fork and handoff, sharing and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+  const browser = await launchChromium();
+  const errors = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    page.on('pageerror', error => errors.push(error.message));
+    await serve(page);
+    await page.goto('https://convoy.localhost/features/agent-threads');
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Run Claude Code, Codex and others from your browser');
+    assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
+    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 13, 'the hero phone, three stages and nine caption cells');
+    const sections = page.locator('main section:not(section section)');
+    const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
+    assert.deepEqual(titles.slice(0, 8), ['See every command and every diff', 'Pick the right agent for each job', 'Start a thread in three steps', 'Steer the agent while it works', 'Keep threads moving while you\'re away', 'Try another approach without starting over', 'Let your team watch the run live', 'Start threads from any shell']);
+
+    assert.equal(await page.getByRole('tablist').count(), 0, 'one picker, no runtime tabs');
+    const runtimes = sections.nth(1);
+    const wall = runtimes.locator('[data-cli-wall]');
+    assert.deepEqual(await wall.locator(':scope > div').allInnerTexts(), ['Claude Code', 'Codex', 'opencode', 'Cursor', 'Antigravity'], 'the logo wall lists the supported CLIs');
+    assert.equal(await wall.getAttribute('aria-hidden'), 'true', 'the wall is decorative');
+    assert.equal(await wall.locator(':is(a, button)').count(), 0, 'the wall is static');
+    const runtimeMock = runtimes.locator('xpath=./div/div[2]');
+    assert.equal(await runtimeMock.locator('[data-cli-wall], [data-clis]').count(), 0, 'the wall sits under the body, not in the mock');
+    const [wallBox, columnBox] = await Promise.all([wall.boundingBox(), runtimes.locator('xpath=./div/div[1]').boundingBox()]);
+    assert.ok(Math.abs(wallBox.y + wallBox.height - (columnBox.y + columnBox.height)) <= 1 && Math.abs(wallBox.width - columnBox.width) <= 1, 'at 1440 the wall fills the copy column to its bottom, edge to edge');
+    const rows = await wall.locator(':scope > div').evaluateAll(all => all.map(cell => Math.round(cell.getBoundingClientRect().height)));
+    assert.ok(Math.max(...rows) - Math.min(...rows) <= 1, `the rows share the height evenly (${rows})`);
+    assert.ok(await runtimes.getByText('Ultra', { exact: true }).count() > 0, 'the picker shows Codex with its efforts');
+
+    const steps = sections.nth(2);
+    assert.equal(await steps.locator(':scope > div').first().getByText('convoy connect', { exact: true }).count(), 0, 'the head has no step in it');
+    assert.deepEqual(await steps.locator('h3').allInnerTexts(), ['Connect your machine', 'Choose where it works', 'Attach a task and send'], 'the markers carry the numbers, not the titles');
+    assert.deepEqual(await steps.locator('[data-step]').allInnerTexts(), ['1', '2', '3'], 'each step has its marker');
+    const stepCells = steps.locator(':scope > div').nth(1).locator(':scope > div');
+    const cellBoxes = await stepCells.evaluateAll(all => all.map(cell => cell.getBoundingClientRect().width));
+    assert.ok(Math.abs(cellBoxes[0] - cellBoxes[1]) <= 1 && Math.abs(cellBoxes[2] / cellBoxes[0] - 5 / 3) < 0.02, `the cells run 3 : 3 : 5 (${cellBoxes.map(Math.round)})`);
+    const line = (locator, edge) => locator.evaluateAll((all, edge) => all.map(el => Math.round(el.getBoundingClientRect()[edge])), edge);
+    const bottoms = await line(stepCells.locator('[inert] > *'), 'bottom');
+    assert.equal(new Set(bottoms).size, 1, `every mock sits on one stage line (${bottoms})`);
+    assert.equal(new Set(await line(steps.locator('h3'), 'top')).size, 1, 'the captions start on one line');
+    const terminal = await stepCells.first().locator('[inert]').evaluate(stage => { const box = stage.firstElementChild.getBoundingClientRect(), style = getComputedStyle(stage); return stage.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - box.width; });
+    assert.ok(Math.abs(terminal) <= 1, `the terminal spans its cell (${terminal}px short)`);
+    for (const label of ['Local Dev', 'From main', 'Workflow']) assert.ok(await steps.getByText(label, { exact: true }).isVisible(), `the composer toolbar keeps ${label}`);
+    assert.equal(await steps.locator('[data-step-rule]').count(), 3, 'a rule runs from marker to marker');
+    const wrapped = await steps.locator('code:not(:has(span))').evaluateAll(all => all.filter(code => code.getBoundingClientRect().height > parseFloat(getComputedStyle(code).lineHeight) * 1.5).map(code => code.textContent));
+    assert.deepEqual(wrapped, [], 'no terminal line wraps in its step');
+    const terminalFits = () => steps.locator('code').evaluateAll(all => all.filter(code => code.scrollWidth > code.clientWidth || code.getBoundingClientRect().right > code.parentElement.parentElement.getBoundingClientRect().right).map(code => code.textContent));
+    assert.deepEqual(await terminalFits(), [], 'every terminal line fits its step; the CLI list breaks between CLIs');
+    const cliLines = await steps.locator('code', { hasText: '[CLIs]' }).locator('span').evaluateAll(all => all.map(span => span.getClientRects().length));
+    assert.ok(cliLines.length > 1 && cliLines.every(n => n === 1), `no CLI name breaks in two (${cliLines})`);
+
+    const steer = sections.nth(3);
+    assert.equal(await steer.getByText('Steer', { exact: true }).count(), 1, 'the steering stage shows Steer on a queued message');
+    assert.equal(await steer.locator('[aria-label="Stop"]').count(), 1, 'a streaming run with an empty input shows Stop');
+    assert.equal(await steer.locator('[aria-label="Send message"]').count(), 0);
+    const gap = await steer.locator('[data-fit]').evaluate(mock => { const frame = mock.parentElement; return frame.parentElement.getBoundingClientRect().bottom - frame.getBoundingClientRect().bottom; });
+    assert.ok(gap <= 64, `the steering stage ends under its composer (${gap}px)`);
+
+    const away = sections.nth(4);
+    for (const text of ['Usage limit', 'Continue where you stopped.']) assert.equal(await away.getByText(text, { exact: true }).count(), 1, `the queue shows ${text}`);
+    assert.equal(await away.getByText('Send now', { exact: true }).count(), 2, 'a usage-limit row and an agent-scheduled row');
+    const awayGap = await away.locator('xpath=./div/div[2]').evaluate(column => column.getBoundingClientRect().right - column.firstElementChild.getBoundingClientRect().right);
+    assert.ok(awayGap <= 32, `the queue mock fills its column (${awayGap}px to spare)`);
+
+    const fork = sections.nth(5);
+    assert.deepEqual(await fork.locator('[data-focused]').allInnerTexts(), ['Handoff from here', 'In a new thread'], 'the left cell opens the Handoff submenu');
+    assert.equal(await fork.getByText('Forked from', { exact: false }).count(), 1, 'the right cell is the forked thread, under its divider');
+    assert.deepEqual(await fork.locator('h3').allInnerTexts(), ['Plan in Claude Code, build in Codex', 'Fork with the memory intact'], 'each caption sits under its mock');
+    assert.equal(await fork.getByRole('link', { name: 'Multi-agent work' }).getAttribute('href'), '/features/multi-agent-work');
+
+    const share = sections.nth(6);
+    assert.equal(await share.getByText('Read-only', { exact: true }).count(), 1, 'the teammate reads Read-only');
+    assert.equal(await share.getByText('Share with project team', { exact: true }).count(), 1, 'the owner shares from the thread menu');
+    for (const tab of await share.locator('[data-group-tab]').all()) assert.ok((await tab.boundingBox()).height <= 56, 'a group tab is one line');
+
+    for (const command of ['create', 'send', 'messages', 'attach-task', 'unschedule', 'unwatch-pr']) assert.equal(await sections.nth(7).getByText(command, { exact: true }).count(), 1, `the CLI lists ${command}`);
+    assert.equal(await page.getByText('Run command').count(), 0, 'a shell call is titled by its command');
+    assert.ok(await sections.nth(0).getByText('pnpm typecheck', { exact: true }).count() > 0, 'the stage shows the commands the reply ran');
+    assert.ok(await sections.nth(0).getByText('retry-backoff', { exact: true }).count() > 0, 'the thread runs in the worktree step 2 created');
+
+    assert.equal(await page.getByRole('link', { name: 'AI threads' }).getAttribute('href'), 'https://docs.convoy.build/docs/using/ai-threads');
+    const more = page.getByRole('navigation', { name: 'More features' }).getByRole('link');
+    assert.deepEqual(await more.evaluateAll(links => links.map(link => link.getAttribute('href'))), ['/features/plans-and-artifacts', '/features/environments']);
+
+    await page.setViewportSize({ width: 1024, height: 900 });
+    assert.deepEqual(await terminalFits(), [], 'at 1024 the terminal still fits its step');
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mocks crop inside the page at 390px');
+    const steerButton = await steer.getByText('Steer', { exact: true }).boundingBox();
+    assert.ok(steerButton.x + steerButton.width <= 390, 'Steer stays in frame on a phone');
+    assert.ok(await steps.getByText('New worktree', { exact: true }).first().isVisible(), 'a phone still shows New worktree');
+    assert.equal(await steps.locator('[data-step-rule]').evaluateAll(all => all.filter(rule => rule.getBoundingClientRect().width > 0).length), 0, 'a phone stacks the steps with no rule');
+    assert.deepEqual(await steps.locator('[data-step]').evaluateAll(all => all.map(m => m.getBoundingClientRect().width > 0)), [true, true, true], 'a phone keeps the markers');
+    const phoneWall = await wall.boundingBox(), phonePicker = await runtimeMock.boundingBox();
+    assert.ok(phoneWall.height <= 200 && phoneWall.y + phoneWall.height <= phonePicker.y, `a phone shows a compact wall above the picker (${phoneWall.height}px)`);
+    for (const [name, item] of [['the runtime list', runtimes.locator('[data-top]')], ['the model list', runtimes.getByText('GPT-5.6 Terra', { exact: true })]]) {
+      const box = await item.boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= 390, `the phone picker keeps ${name} in frame`);
+    }
+    assert.equal(await sections.nth(7).getByText('Delete a scheduled message before it is sent').isVisible(), false, 'a phone lists command names only');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

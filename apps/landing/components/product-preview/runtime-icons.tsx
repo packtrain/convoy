@@ -1,5 +1,6 @@
 import type React from "react";
 import type { SVGProps } from "react";
+import AntigravityIcon from "./antigravity";
 import OpenAIIcon from "./openai";
 
 
@@ -89,10 +90,11 @@ const CursorIcon = ({
 
 
 
-export type PreviewRuntime = "codex" | "claude-code" | "cursor" | "opencode";
+export type PreviewRuntime = "codex" | "claude-code" | "cursor" | "opencode" | "antigravity";
 export function RuntimeIcon({ runtime }: { runtime: PreviewRuntime }) {
   if (runtime === "codex") return <OpenAIIcon aria-label="Codex" />;
   if (runtime === "claude-code") return <ClaudeColorIcon aria-label="Claude Code" />;
   if (runtime === "cursor") return <CursorIcon aria-label="Cursor" />;
+  if (runtime === "antigravity") return <AntigravityIcon aria-label="Antigravity" />;
   return <svg aria-label="OpenCode" viewBox="0 0 240 300" fill="none"><path d="M180 240H60V120H180V240Z" fill="#4B4646"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="#F1ECEC"/></svg>;
 }

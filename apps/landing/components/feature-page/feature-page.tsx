@@ -49,7 +49,9 @@ function SectionHead({ section }: { section: Section }) {
   return (
     <div className={`grid gap-6 border-b ${LINE} p-8 sm:p-10 lg:grid-cols-2 lg:gap-12`}>
       <SectionCopy section={section} />
-      <SectionBody section={section} className="lg:pt-9" />
+      <div className="min-w-0 lg:pt-9">
+        <SectionBody section={section} />
+      </div>
     </div>
   );
 }
@@ -57,12 +59,13 @@ function SectionHead({ section }: { section: Section }) {
 // A large mock cropped at the right and bottom, with its caption in the faded corner.
 function Stage({ mock, caption }: { mock: React.ReactNode; caption?: Caption }) {
   return (
-    <div className="relative h-[560px] overflow-hidden bg-[radial-gradient(ellipse_70%_60%_at_50%_0%,rgb(255_255_255/0.07),transparent)] sm:h-[700px]">
-      {/* On a phone the mock is as wide as the stage, so it draws its own narrow layout at full size. */}
-      <div aria-hidden inert className="absolute top-6 -right-px left-6 h-[720px] overflow-hidden rounded-[10px] border border-white/10 shadow-[0_24px_64px_-12px_#000c] sm:top-14 sm:right-auto sm:left-14 sm:w-[1080px]">
+    <div className="group relative h-[560px] overflow-hidden bg-[radial-gradient(ellipse_70%_60%_at_50%_0%,rgb(255_255_255/0.07),transparent)] sm:h-[700px] has-[[data-fit]]:h-[548px] sm:has-[[data-fit]]:h-[612px]">
+      {/* On a phone the mock is as wide as the stage, so it draws its own narrow layout at full size.
+          A 500px mock with data-fit shows whole: the stage ends under it, without the fade. */}
+      <div aria-hidden inert className="absolute top-6 -right-px left-6 h-[720px] overflow-hidden rounded-[10px] border border-white/10 shadow-[0_24px_64px_-12px_#000c] sm:top-14 sm:right-auto sm:left-14 sm:w-[1080px] has-[[data-fit]]:h-auto">
         {mock}
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[42%] bg-gradient-to-b from-transparent via-[#08080d]/90 to-[#08080d]" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[42%] group-has-[[data-fit]]:hidden bg-gradient-to-b from-transparent via-[#08080d]/90 to-[#08080d]" />
       {/* The caption carries its own backing, so it stays readable at any height. */}
       {caption ? (
         <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(to_bottom,transparent,#08080d_72px)] px-8 pt-24 pb-8 sm:px-10 sm:pb-10">
@@ -74,27 +77,44 @@ function Stage({ mock, caption }: { mock: React.ReactNode; caption?: Caption }) 
 }
 
 // Two across; each cell is a small fragment above its caption. A lone cell spans both, its caption beside the fragment.
+// Three cells are steps, at 3 : 3 : 5 from lg: the mocks share one bottom line, and a rule joins the step markers.
 function CaptionGrid({ cells, first = false }: { cells: Cell[]; first?: boolean }) {
+  const steps = cells.length === 3;
   return (
-    <div className={`grid ${first ? "" : "border-t"} ${LINE} sm:grid-cols-2`}>
+    <div className={`grid ${first ? "" : "border-t"} ${LINE} ${steps ? "lg:grid-cols-[minmax(0,3fr)_minmax(0,3fr)_minmax(0,5fr)] lg:grid-rows-[auto_auto]" : "sm:grid-cols-2"}`}>
       {cells.map((cell, i) => (
-        <div key={cell.title} className={`flex min-w-0 flex-col ${LINE} ${cells.length === 1 ? "sm:col-span-2 sm:grid sm:grid-cols-2 sm:items-center" : i % 2 === 0 ? "sm:border-r" : ""} ${i < cells.length - 1 ? "max-sm:border-b" : ""} ${i < cells.length - 2 ? "sm:border-b" : ""}`}>
+        <div key={cell.title} className={`flex min-w-0 flex-col ${LINE} ${steps ? `lg:row-span-2 lg:grid lg:grid-rows-subgrid ${i < 2 ? "max-lg:border-b lg:border-r" : ""}` : `${cells.length === 1 ? "sm:col-span-2 sm:grid sm:grid-cols-2 sm:items-center" : i % 2 === 0 ? "sm:border-r" : ""} ${i < cells.length - 1 ? "max-sm:border-b" : ""} ${i < cells.length - 2 ? "sm:border-b" : ""}`}`}>
           {/* Fragments start on the caption's inset. Wide ones fade out where the cell crops them; on a phone they narrow to fit. */}
-          <div aria-hidden inert className="flex h-[340px] items-center overflow-hidden px-8 sm:px-10 sm:[mask-image:linear-gradient(to_right,#000_calc(100%-56px),transparent)]"><div className="w-full min-w-0">{cell.mock}</div></div>
-          <div className={`px-8 pb-8 sm:px-10 ${cells.length === 1 ? "sm:py-10" : "sm:pb-10"}`}><CaptionText caption={cell} /></div>
+          <div aria-hidden inert className={`flex overflow-hidden px-8 sm:px-10 ${steps ? "items-end pt-10 pb-8 lg:px-8" : "h-[340px] items-center sm:[mask-image:linear-gradient(to_right,#000_calc(100%-56px),transparent)]"}`}><div className="w-full min-w-0">{cell.mock}</div></div>
+          <div className={`px-8 pb-8 sm:px-10 ${steps ? "lg:px-8" : ""} ${cells.length === 1 ? "sm:py-10" : "sm:pb-10"}`}>
+            {steps ? <StepMarker step={i + 1} /> : null}
+            <CaptionText caption={cell} />
+          </div>
         </div>
       ))}
     </div>
   );
 }
 
-// Copy in a 320px column beside a tall, narrow mock.
+// The step number; from lg a rule joins 1, 2 and 3 and runs on to the last cell's content edge.
+function StepMarker({ step }: { step: number }) {
+  const rule = step === 1 ? "right-0 left-8" : step === 3 ? "right-8 left-0" : "inset-x-0";
+  return (
+    <div className="relative mb-4 lg:-mx-8 lg:px-8">
+      <span data-step-rule className={`absolute top-1/2 h-px bg-white/[0.07] max-lg:hidden ${rule}`} />
+      <span data-step className={`relative inline-flex size-6 items-center justify-center rounded-full border ${LINE} bg-[#08080d] text-[12px] tabular-nums ${DIM}`}>{step}</span>
+    </div>
+  );
+}
+
+// Copy in a 320px column beside a tall, narrow mock. From lg an aside fills the rest of the column, edge to edge.
 function Split({ section, mock, side }: { section: Section; mock: React.ReactNode; side: "left" | "right" }) {
   return (
     <div className={`grid ${side === "left" ? "lg:grid-cols-[320px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)_320px]"}`}>
-      <div className={`min-w-0 ${LINE} p-8 max-lg:border-b sm:p-10 ${side === "left" ? "lg:border-r" : "lg:order-2 lg:border-l"}`}>
+      <div className={`min-w-0 ${LINE} p-8 max-lg:border-b sm:p-10 lg:flex lg:flex-col ${side === "left" ? "lg:border-r" : "lg:order-2 lg:border-l"}`}>
         <SectionCopy section={section} />
         <SectionBody section={section} className="mt-5" />
+        {section.kind === "split" && section.aside ? <div className="mt-8 lg:-mx-10 lg:-mb-10 lg:flex lg:flex-1 lg:flex-col">{section.aside}</div> : null}
       </div>
       <div className={`min-w-0 self-center p-3 sm:p-6 ${side === "left" ? "" : "lg:order-1"}`}>{mock}</div>
     </div>

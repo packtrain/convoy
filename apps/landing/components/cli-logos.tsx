@@ -217,32 +217,39 @@ const RUNTIMES = [
   {
     name: "opencode",
     Icon: OpenCodeIcon,
-    wordmarkClass: "font-mono text-[15px] font-[500]",
+    wordmarkClass: "font-mono font-[500]",
+    mono: true,
   },
   { name: "Cursor", Icon: CursorIcon, wordmarkClass: "font-[560]" },
   { name: "Antigravity", Icon: AntigravityIcon, wordmarkClass: "font-[560]" },
 ];
 
-/* Below lg: two columns, the odd last cell spans the row. From lg: one row of five. */
-function cellBorders(i: number) {
+/* Below lg: two columns, the odd last cell spans the row. From lg: one row of five,
+   or a column when stacked (the feature page's narrow copy column). */
+function cellBorders(i: number, stacked: boolean) {
   if (i === RUNTIMES.length - 1) return "max-lg:col-span-2";
-  return `lg:border-r max-lg:border-b ${i % 2 === 0 ? "max-lg:border-r" : ""}`;
+  return `${stacked ? "border-b" : "lg:border-r max-lg:border-b"} ${i % 2 === 0 ? "max-lg:border-r" : ""}`;
 }
 
-export function CliLogoGrid() {
+/** `stacked` is decorative: a compact bordered grid, and from lg one column whose rows share the height it is given. */
+export function CliLogoGrid({ stacked = false }: { stacked?: boolean }) {
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-5">
+    <div
+      aria-hidden={stacked || undefined}
+      data-cli-wall={stacked ? "" : undefined}
+      className={stacked ? "grid grid-cols-2 border border-white/[0.07] lg:flex-1 lg:auto-rows-fr lg:grid-cols-1 lg:border-x-0 lg:border-b-0" : "grid grid-cols-2 lg:grid-cols-5"}
+    >
       {RUNTIMES.map((r, i) => (
         <div
           key={r.name}
-          className={`group flex items-center justify-center border-white/[0.07] py-14 text-[#8f94a1] transition-colors hover:bg-white/[0.02] hover:text-[#f2f3f5] ${cellBorders(i)}`}
+          className={`group flex items-center justify-center border-white/[0.07] ${stacked ? "h-12 lg:h-auto" : "py-14"} text-[#8f94a1] transition-colors hover:bg-white/[0.02] hover:text-[#f2f3f5] ${cellBorders(i, stacked)}`}
         >
           {/* Reveal sits on the inner row: `.reveal` owns the transition
               shorthand, so sharing the cell would clobber its hover colours.
               The delay steps the eye across the wall. */}
           <div className="reveal flex items-center gap-2.5" style={{ transitionDelay: `${i * 60}ms` }}>
-            <r.Icon className="size-5 shrink-0 opacity-60 grayscale transition-[opacity,filter] duration-200 group-hover:opacity-100 group-hover:grayscale-0" />
-            <span className={`text-[16px] ${r.wordmarkClass}`}>
+            <r.Icon className={`${stacked ? "size-4" : "size-5"} shrink-0 opacity-60 grayscale transition-[opacity,filter] duration-200 group-hover:opacity-100 group-hover:grayscale-0`} />
+            <span className={`${r.mono ? (stacked ? "text-[13px]" : "text-[15px]") : stacked ? "text-[14px]" : "text-[16px]"} ${r.wordmarkClass}`}>
               {r.name}
             </span>
           </div>

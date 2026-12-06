@@ -164,7 +164,7 @@ The coding-agent introduction reads "Use Claude Code, Codex, OpenCode, Cursor, o
 Antigravity with your team's workflows. Agents run on your connected machines. Follow their
 work and review results in Convoy's web UI." The feature index retains the runtime
 differences in steering and approvals. Below it, the logo wall shows the five runtimes in
-`app/cli-logos.tsx`: two columns with the fifth cell spanning the last row on
+`components/cli-logos.tsx`: two columns with the fifth cell spanning the last row on
 screens below the `lg` breakpoint, one row of five from `lg`.
 
 The closing CTA reads "Build your team's way of working with AI." Its supporting

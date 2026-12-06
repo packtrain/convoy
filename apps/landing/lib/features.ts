@@ -24,7 +24,7 @@ export const featurePages: FeaturePage[] = [
     slug: "agent-threads",
     title: "Agent threads",
     tagline: "Run Claude Code, Codex and others from your browser",
-    blocks: ["Pick a runtime and model for each thread", "Read tool calls and diffs", "Steer, queue and approve while it runs", "Fork a thread or hand it off to another runtime", "Thread groups and sharing"],
+    description: "Your coding agent runs on your own machine, in your repo. You follow it and steer it from any browser, including your phone.",
   },
   {
     slug: "environments",
