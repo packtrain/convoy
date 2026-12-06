@@ -13,7 +13,7 @@ const DEBOUNCE_MS = 300;
 
 /** Live GitHub search, one-shot per page: results are temporary and never stored. */
 export function usePullRequestSearch(
-  projectId: Id<"projects">,
+  projectId: Id<"projects"> | undefined,
   query: string,
   {
     repositoryId,
@@ -38,7 +38,7 @@ export function usePullRequestSearch(
   const { page, attempt } = current;
 
   useEffect(() => {
-    if (!debounced) return;
+    if (!debounced || !projectId) return;
     let live = true;
     const settle = (change: (previous: SearchState) => Partial<SearchState>) =>
       live &&

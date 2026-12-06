@@ -3,7 +3,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { SlashCommandCatalogItem } from "@/lib/slash-commands/composer";
 import { buildSkillComposerItems } from "@/lib/slash-commands/composer";
@@ -21,10 +21,13 @@ vi.mock("@/lib/threads/hooks/use-file-mention-search", () => ({
 }));
 
 // The `#` menu's two queries (OS-2768): connected repositories, and the project's open PRs.
-const github = vi.hoisted(() => ({ targets: [] as unknown[], openPullRequests: [] as unknown[] }));
+// `search` is the GitHub search fallback (OS-2770).
+const github = vi.hoisted(() => ({ targets: [] as unknown[], openPullRequests: [] as unknown[], search: vi.fn() }));
+const noSearchHits = { pullRequests: [], hasMore: false, incomplete: false, omittedRepositories: 0, failures: [] };
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
+    useAction: () => github.search,
     useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
       args === "skip"
         ? undefined
@@ -106,6 +109,9 @@ describe("PromptInputTiptapTextarea", () => {
     fileSearch.files = [];
     github.targets = [];
     github.openPullRequests = [];
+  });
+  beforeEach(() => {
+    github.search.mockReset().mockResolvedValue(noSearchHits);
   });
 
   test.each([
@@ -348,6 +354,62 @@ describe("PromptInputTiptapTextarea", () => {
 
     await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("see acme/web#45 "));
     expect(document.querySelector("[data-pull-request-mention]")?.textContent).toBe("web#45");
+  });
+
+  // OS-2770: thin local results fall back to GitHub search, debounced, closed PRs included.
+  test("appends GitHub search hits under a GitHub heading when stored open PRs give fewer than 5 hits", async () => {
+    connectRepository();
+    const merged = { repositoryId: "r1", number: 9, title: "Login cookie", author: "octocat", state: "merged", draft: false, labels: [], providerCreatedAt: 1, providerUpdatedAt: 2 };
+    github.search.mockResolvedValue({ ...noSearchHits, pullRequests: [{ ...merged, number: 123, title: "Fix login redirect", state: "open" }, merged] });
+    const onChange = vi.fn();
+    const { textbox, editor } = await renderComposer({ onChange }, { withPullRequests: true });
+
+    editor.commands.insertContent("#12");
+    expect(await screen.findAllByRole("button")).toHaveLength(1);
+    for (const char of "login") editor.commands.insertContent(char);
+    editor.commands.deleteRange({ from: editor.state.selection.from - 7, to: editor.state.selection.from - 5 });
+    expect(await screen.findByText("GitHub")).toBeDefined();
+    expect(screen.getAllByRole("button").map((row) => row.textContent)).toEqual(["#123Fix login redirectacme/web", "#9Login cookieacme/web"]);
+    expect(github.search).toHaveBeenCalledTimes(1);
+    expect(github.search).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p1", query: "login", page: 1 }));
+    // A changed query hides the last query's hits until its own search settles.
+    act(() => {
+      editor.commands.insertContent("x");
+    });
+    expect(screen.queryByText("Login cookie")).toBeNull();
+    expect(screen.getByText("Searching GitHub…")).toBeDefined();
+    act(() => {
+      editor.commands.deleteRange({ from: editor.state.selection.from - 1, to: editor.state.selection.from });
+    });
+    expect(await screen.findByText("Login cookie")).toBeDefined();
+    fireEvent.keyDown(textbox, { key: "ArrowDown" });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("acme/web#9 "));
+  });
+
+  test("shows one muted row when GitHub search fails, and skips it when local hits are enough", async () => {
+    connectRepository();
+    github.openPullRequests = Array.from({ length: 5 }, (_, index) => ({ _id: `pr${index}`, repositoryId: "r1", number: index + 1, title: `Fix bug${index}`, state: "open", draft: false }));
+    github.search.mockResolvedValue({ ...noSearchHits, failures: [{ repositories: ["acme/web"], message: "GitHub is limiting requests from Convoy." }] });
+    const { editor } = await renderComposer({}, { withPullRequests: true });
+
+    editor.commands.insertContent("#bug");
+    expect(await screen.findAllByRole("button")).toHaveLength(5);
+    editor.commands.insertContent(" #bug3");
+    expect(await screen.findByText("GitHub is limiting requests from Convoy.")).toBeDefined();
+    expect(screen.queryByText("No pull requests found")).toBeNull();
+    expect(github.search).toHaveBeenCalledTimes(1);
+  });
+
+  test("shows a GitHub search failure when the project has no stored open PR", async () => {
+    connectRepository();
+    github.openPullRequests = [];
+    github.search.mockRejectedValue(new Error("GitHub could not be reached."));
+    const { editor } = await renderComposer({}, { withPullRequests: true });
+
+    editor.commands.insertContent("#login");
+    expect(await screen.findByText("GitHub could not be reached.")).toBeDefined();
   });
 
   test("keeps # plain text when the project has no open PR in a connected repository", async () => {
