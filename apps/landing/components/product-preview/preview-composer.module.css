@@ -35,6 +35,9 @@
 .embedded .textarea { min-height: 88px; height: 88px; padding: 12px; }
 .embedded .directory { color: oklch(.93 0 0); }
 .embedded .environment { padding: 0 10px; border: 1px solid transparent; color: oklch(.93 0 0); font-weight: 500; }
+/* base-ref-selector.tsx: a new worktree is text-info, its icon at full opacity, so it is noticed before sending (OS-2761). */
+.area .newWorktree { color: #51a2ff; }
+.area .newWorktree svg { opacity: 1; }
 .attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 12px 10px 4px; }
 .task { display: inline-flex; align-items: center; min-width: 0; max-width: 280px; height: 28px; gap: 6px; border: 1px solid #8296ad; border-radius: 6px; padding: 0 8px; color: oklch(.93 0 0); font-size: 14px; white-space: nowrap; }
 .area .task svg { width: 14px; height: 14px; color: #8296ad; stroke-width: 2; }
@@ -43,6 +46,8 @@
 .file span { overflow: hidden; text-overflow: ellipsis; }
 .area .file svg { width: 14px; height: 14px; }
 .taskTitle { overflow: hidden; text-overflow: ellipsis; color: oklch(.65 0 0); }
+/* working-directory-selector.tsx hides the path below a 1024px bar (@max-lg/composer-bar). */
+@container composer-bar (max-width: 1023px) { .path { display: none; } }
 @container composer-bar (max-width: 511px) {
   .area .directory { width: 144px; flex-shrink: 0; }
   .agent span, .agent .chevron { display: none; }

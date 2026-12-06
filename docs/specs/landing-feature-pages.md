@@ -6,8 +6,8 @@ menu: a title and a short line per area, each opening a page that sells that
 area. Planning record: OS-2735.
 
 Status: the menu and ten pages are built behind a toggle. Tasks and lists
-(OS-2745), Plans and artifacts (OS-2746) and Agent threads (OS-2747) are
-finished. The other seven are stubs.
+(OS-2745), Plans and artifacts (OS-2746), Agent threads (OS-2747) and
+Environments (OS-2748) are finished. The other six are stubs.
 
 ## Toggle
 
@@ -78,7 +78,9 @@ a reader starts, and two neighbour slugs.
   - `split`: the copy in a 320px column beside the mock, `side` left or right.
     An optional `aside` sits under the body in that column. From 1024px it
     fills the rest of the column edge to edge, down to the section's bottom
-    rule.
+    rule. `wide` is for a mock too wide for 1024px beside the copy: the copy
+    sits left of it only from 1280px, and above it below that. The mock runs
+    to the section's right edge.
 - **Details.** Plain lists under a label, for facts the sections leave out.
 - **Close.** The docs link with the start link under it, the GitHub button,
   and the two neighbour pages with their title and tagline.
@@ -378,6 +380,128 @@ Copy follows the product where the outline did not:
 - Details keeps four rows; Sharing gave way to Scheduling, since sharing has
   its own section.
 
+### Environments
+
+Seven sections. The page sells at the top and turns into a guide, with no
+visible part dividers: two overview sections, three steps, the modes, use
+cases, Team environments and the CLI. One story runs through it: Maya Chen's
+Northstar project (alias NS) set up on a Linux dev box `dev-box` (profile key
+`ns`) and on the box's managed Docker container `sandbox`, but not yet on her
+MacBook Pro (hostname `maya-mbp`) or the offline `ci-vm`. A profile is one
+user, project and key, so the second machine in the project gets the
+org-prefixed key `northstar-ns` (`setupRequests.ts`). The laptop also runs the
+`review` container, and its TUI reaches the dev box over SSH. NS-142 and its
+"Implement retries" thread come from the Agent threads page. Crops live in
+`product-preview/environments/fragments.tsx`, exported as `crops` beside the
+homepage's `EnvironmentsPreview`, and show on `/playground/environments`.
+`PreviewComposer` takes `directory`, the working-directory pill's name and
+folder. As in the product, the folder shows only in a composer bar 1024px or
+wider, and a selected New worktree is blue (`text-info`).
+
+Split mocks are not wrapped by the layout, which also hosts interactive
+previews, so `DirectoryStage`, `SetupDialog`, `ModeForm` and `TeamDiagram`
+carry `aria-hidden` and `inert` on their own roots, and the popup title is not
+a heading.
+
+The hero crop is Settings → Environments with four machines, its own heading
+and description ("Machines you enrolled. Each runs your threads in every
+organization."), a row per machine with mode, hostname when it differs from
+the name, presence and set-up count: `maya-mbp` for the laptop,
+`dev-box/sandbox` for the container as `enroll --env` registers it, and "Last
+seen 2 days ago" (`formatDistanceToNow` says "about" for hours).
+
+1. **Environments** (split, `wide`, copy left): "Choose where each agent
+   runs". The page owner asked for the copy beside the mock, as the framed
+   stage left dead space right of the hover card, so this first section is a
+   split, not the framework's stage. The mock draws its own frame, open on the right.
+   The body defines an environment and a thread. A new thread's composer runs
+   off the frame's right edge with the working-directory menu open under its
+   pill, aligned to the pill's start: dev-box (`ns`, `~/convoy/ns`) and
+   sandbox (`northstar-ns`, `/workspace/northstar-ns`, the container's
+   launcher root), then the laptop and ci-vm in the not-set-up group with Set
+   up. Beside the menu is the profile hover card for dev-box, as the pointer
+   rests on its heading. Under 700px of frame the card is hidden: a phone has
+   no hover, and the card would not fit beside the menu. Below 768px the
+   stage is 400px tall, so it ends under the menu. No caption: the menu
+   and card already show mode and online state.
+2. **First use** (split, copy right, so it doesn't repeat section 1's side): "Enroll once, use it in every project".
+   The body keeps the promise, nothing to install per project. The "Set up
+   Northstar on dev-box" popup with Clone from URL, the URL typed, and the
+   shared default folder `~/convoy/ns`.
+3. **Getting started** (three steps): "Put a machine to work".
+   `convoy environment enroll` trimmed to the browser line and "Environment
+   dev-box enrolled…", without the Convex URL prompt, as Agent threads shows a
+   bare `convoy connect`. Then the result of setting up: dev-box's group in
+   the menu with its folder, which is what step 2's caption promises. Then the
+   Activity composer on dev-box, drawn 560px wide so its bar names New
+   worktree, cropped and faded by the cell. The worktree mention lives here
+   and in use case 4, with no section of its own.
+4. **Modes** (split, copy right): "Keep each project in its own sandbox". The
+   body sells isolated mode against shared and is where sandboxing lives.
+   The mock is the TUI's "Add environment · managed Docker" form with
+   Isolated and Restricted chosen, its mode copy from `MODE_COPY`, the Convex
+   slug empty and `staging.northstar.dev` as the extra domain (npm is built
+   in). The page never names the legacy `convoy connect --isolated` flag.
+5. **Use cases** (four cells): a long run on dev-box after the laptop's lid
+   shut, its pill reading only `dev-box` in a narrow bar; an isolated
+   `convoy run --env review --mode isolated --deployment <slug>` container on
+   the laptop, then `enroll --env review`, which prints `maya-mbp/review`. The
+   network is strict by default and only `--deployment` (or `project add
+   --target`) lets the backend through; `enroll --env` doesn't. Then an
+   isolated server holding three organizations' projects (the Settings row
+   expanded), and the 320px Start in menu with a worktree per agent, each with
+   its remove button. "Checking a headless box from the terminal" is the CLI
+   section, so it has no card.
+6. **Team environments** (split, copy left, `soon`): "Share one machine with
+   the whole team". The page owner chose to show OS-2648 with a "Coming soon"
+   tag, overriding the framework's no-soon rule. The claim stays within
+   OS-2648's plan: a machine the whole team's agents run on, enrolled once for
+   the organization. The mock is a diagram, not a screen, since none has
+   shipped: Maya Chen, Priya Shah and Sam Rivera (`projectPeople`) each send a
+   thread chip (NS-142, NS-136, NS-134), and each chip's wire runs to its own
+   row on `build-01`, badged "Team environment" and isolated. The rows sit in
+   Northstar's sandbox, one per run, each on its own worktree branch, under
+   "Each thread gets a worktree from a fresh fetch". An empty Web app sandbox
+   below shows that projects stay apart. The diagram leaves out what later
+   slices add: teammates reading each other's threads (slice 10), load or
+   run counts (slice 9, OS-2672) and "Agent, for …" author lines. Below 540px
+   of diagram the chips stack above the machine, joined by one wire. OS-2765
+   removes the tag and checks the diagram against what shipped; the content
+   file's comment points at it.
+7. **CLI** (stage plus one cell): the TUI on the laptop with Runs focused on
+   the dev box, reached as a saved SSH remote, and its `Northstar (ns)` Runs.
+   The 30-column sidebar lists Local (`○`, as only managed targets get a
+   status check), review and dev-box, with blank lines before each later
+   environment and the first project. The project row shows the spinner for
+   its active runs and the idle selection colour. `commands/tui/resolution.ts`
+   lists saved remotes as `ssh` targets, and SSH remotes get no Enrollment
+   line, so the mock shows none. Six runs, the cancel hint, `[m] select text`
+   and "page updated" in the status bar follow `tui/app.tsx`. The 500px
+   `data-fit` stage keeps the hint and status bars in frame. Below 600px the
+   mock hides the sidebar and the UPDATED column, as the TUI does in a narrow
+   terminal. The cell lists five commands, each with its `--help`
+   description underneath and `remote add` with its required `--host`;
+   `project add` has no description of its own, so it shows its group's.
+
+Copy follows the product where a draft did not:
+
+- Availability is "All my projects" only (`availability: v.literal("all")`),
+  so the page claims every project and never "selected projects".
+- Enrolling needs a browser approval, so the CLI cell scripts creating a
+  container, adding a project and saving a remote, not enrolling.
+- The setup popup's Source has two options, so Details lists Empty folder
+  and Clone from URL only.
+- The built-in allowlist covers GitHub, npm and the model providers, so the
+  container card says its network is limited to an allowlist, not to the
+  sites you allow.
+- Isolated mode needs Linux; on a Mac it runs in a managed Docker container.
+- The TUI form defaults to Unrestricted, but `convoy run` defaults to
+  restricted, which is what the untrusted-repo card runs.
+- Docker gets no section: laptops, dev boxes, VMs, devcontainers and Docker
+  containers are kinds of machine, in the hero and in Details.
+- The `User environments` developer toggle is being removed, so the page
+  treats Settings → Environments as shipped.
+
 ## Menu
 
 `components/features-menu.tsx` replaces the Features link when the toggle is
@@ -444,6 +568,25 @@ with `unschedule` and `unwatch-pr`, no "Run command" label, the stage's shell
 calls and `retry-backoff` worktree, the close links, and at 390px no sideways
 scroll, Steer in frame, New worktree visible, the picker's runtime and model
 lists in frame, and CLI command names without descriptions.
+
+For Environments it checks one `h1`, fourteen decorative mocks (the four
+split mocks included) with the popup title out of the heading outline, the
+seven section titles in order, no visible "Overview" divider, the four
+machines and two Set up rows in the menu stage, at 1440 its copy left of
+the mock with the hover card in frame and First use's copy on the right, at
+1024 and 390 the copy above the mock with every Set up row in frame, the card
+in frame at 1024 and hidden at 390, the keys `ns` and
+`northstar-ns` and the `/workspace` path, the first-use popup, three steps
+with enroll, a blue New worktree in step 3, the TUI's Project separation,
+four use cases with a worktree per agent, `--deployment` and the
+`maya-mbp/review` enroll line, no "Existing folder", one Coming soon tag on
+Team environments with one decorative diagram (the three teammates, their
+NS refs, `build-01` as an isolated Team environment and a worktree branch per
+run) reading left to right at 1440 and 1024 and stacked at 390, the TUI on `dev-box / ssh` with `Northstar
+(ns)` and its hints inside the stage, the CLI commands with `remote add
+--host`, the close links, at 1024px no truncated name in steps 1 and 2 and
+New worktree still named, and at 390px no sideways scroll and the Runs list
+in frame.
 
 `components/features-menu.test.mjs` needs a build with the toggle on and skips
 otherwise. It drives the built site in Chromium: a pause on the diagonal to

@@ -8,9 +8,10 @@ export type Layout =
   | { kind: "stage"; mock: ReactNode; caption?: Caption; cells?: Cell[] }
   | { kind: "cells"; cells: Cell[] }
   | { kind: "tabs"; tabs: Cell[] }
-  | { kind: "split"; mock: ReactNode; side: "left" | "right"; /** Under the body, in the copy column. */ aside?: ReactNode };
+  | { kind: "split"; mock: ReactNode; side: "left" | "right"; /** Under the body, in the copy column. */ aside?: ReactNode; /** Copy left, beside the mock only from 1280px. */ wide?: boolean };
 
-export type Section = { label: string; title: string; body: string; link?: { href: string; label: string } } & Layout;
+/** `soon` adds a "Coming soon" tag to the label. */
+export type Section = { label: string; soon?: boolean; title: string; body: string; link?: { href: string; label: string } } & Layout;
 
 export type FeaturePageContent = {
   h1: string;
