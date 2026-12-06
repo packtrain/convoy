@@ -90,6 +90,8 @@ export interface AssistantCliMessageProps {
   getUserMessageAttachments?: (
     messageId: string
   ) => ThreadMessageAttachment[] | undefined;
+  /** The thread's project, for PR chip hover cards in steered bubbles. */
+  projectId?: Id<"projects">;
   /** Opens an artifact in the host's sidebar (OS-1569). */
   onOpenArtifact?: (artifactId: string) => void;
   /** Opens a task ref in the host's sidebar (OS-1686). */
@@ -200,6 +202,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
   showPlanDecisions = false,
   pendingProposedPlan,
   getUserMessageAttachments,
+  projectId,
   onOpenArtifact,
   onOpenTaskRef,
   onBranchFromHere,
@@ -299,6 +302,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
       showPlanDecisions,
       pendingProposedPlan,
       getUserMessageAttachments,
+      projectId,
       onOpenArtifact,
       onOpenTaskRef,
       isMessageStreaming: status === "streaming",
@@ -313,6 +317,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
       showPlanDecisions,
       pendingProposedPlan,
       getUserMessageAttachments,
+      projectId,
       onOpenArtifact,
       onOpenTaskRef,
     ]

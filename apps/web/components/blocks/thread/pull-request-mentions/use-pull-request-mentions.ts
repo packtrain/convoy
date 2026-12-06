@@ -41,5 +41,5 @@ export function usePullRequestMentions(projectId: Id<"projects"> | undefined, or
   }, [list, repos]);
   const items = useMemo(() => (query === null ? [] : all.filter((pr) => matchesPullRequestQuery(pr, query))), [all, query]);
   // No connected repository, or none with an open PR: `#` stays plain text.
-  return useMemo(() => ({ items, repos, isAvailable: all.length > 0, setQuery }), [all.length, items, repos]);
+  return useMemo(() => ({ items, repos, projectId, isAvailable: all.length > 0, setQuery }), [all.length, items, repos, projectId]);
 }

@@ -529,7 +529,7 @@ export function PromptInputTiptapTextarea({
       PromptInputSlashCommand,
       AttachmentFileMention,
       ModelMentionNode,
-      PullRequestMentionNode,
+      PullRequestMentionNode.configure({ projectId: pullRequestMentions?.projectId }),
     ],
     content: typeof initialContent === "object" ? initialContent : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", attachments.files, pullRequestMentions?.repos),
     editorProps: {

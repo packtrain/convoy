@@ -1,5 +1,6 @@
 import { AccountUsage } from "@/components/blocks/account-usage";
 import type { ReactNode } from "react";
+import type { Id } from "@/convex/_generated/dataModel";
 import { CODEX_AGENT_GROUP_KEY } from "@/lib/cli-stream-ui/types";
 import { toCliProposedPlanSource } from "@/convex/lib/contracts/validators";
 import {
@@ -50,6 +51,8 @@ export type CliUiPartRenderContext = {
   getUserMessageAttachments?: (
     messageId: string
   ) => ThreadMessageAttachment[] | undefined;
+  /** The thread's project, for PR chip hover cards in steered bubbles. */
+  projectId?: Id<"projects">;
   /** Opens an artifact in the host's sidebar; when omitted, links navigate. */
   onOpenArtifact?: (artifactId: string) => void;
   /** Same, for the task ref links in task tool parts (OS-1686). */
@@ -154,6 +157,7 @@ const renderRuntimeNoticePart: CliUiPartRenderer = ({ part, context }) => {
       <SteeredMessagePart
         part={part}
         getUserMessageAttachments={context.getUserMessageAttachments}
+        projectId={context.projectId}
       />
     );
   }

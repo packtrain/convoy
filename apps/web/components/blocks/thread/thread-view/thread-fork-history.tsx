@@ -14,7 +14,7 @@ import { ThreadMessageList, type ThreadDetailTaskLink } from "./thread-message-l
 
 type ListProps = ComponentProps<typeof ThreadMessageList>;
 
-interface ForkProps extends Pick<ListProps, "onOpenArtifact" | "onOpenTaskRef" | "onOpenTaskInSidebar" | "onOpenDiffFile"> {
+interface ForkProps extends Pick<ListProps, "onOpenArtifact" | "onOpenTaskRef" | "onOpenTaskInSidebar" | "onOpenDiffFile" | "projectId"> {
   forkedFrom: CliThreadForkedFrom;
   organizationSlug: string;
   projectAlias: string;
@@ -89,7 +89,7 @@ export function ThreadForkDivider({
  * the oldest carries the "Show more" cut, which pages that ancestor and then
  * walks to the next one. Spec: cli-thread-fork.md → Earlier parent messages.
  */
-export function ThreadForkHistory({ forkedFrom, organizationSlug, projectAlias, taskLinkHref, onBranchFromHere, onBranchIntoTab, ...openHandlers }: ForkProps) {
+export function ThreadForkHistory({ forkedFrom, organizationSlug, projectAlias, projectId, taskLinkHref, onBranchFromHere, onBranchIntoTab, ...openHandlers }: ForkProps) {
   const prefix = useForkPrefix({ forkedFrom });
 
   if (prefix.status === "unavailable") {
@@ -121,6 +121,7 @@ export function ThreadForkHistory({ forkedFrom, organizationSlug, projectAlias, 
           renderStateByMessageId={prefix.renderStateByMessageId}
           organizationSlug={organizationSlug}
           projectAlias={projectAlias}
+          projectId={projectId}
           onShowOlderMessages={prefix.loadOlder}
           onBranchFromHere={onBranchFromHere}
           onBranchIntoTab={onBranchIntoTab}

@@ -579,6 +579,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           message._id === latestAssistantMessageId
                         }
                         getUserMessageAttachments={getUserMessageAttachments}
+                        projectId={projectId}
                         onOpenArtifact={onOpenArtifact}
                         onOpenTaskRef={onOpenTaskRef}
                         attachments={message.attachments}
@@ -729,10 +730,10 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                                 {message.scriptRequest ? (
                                   <span className="flex items-start gap-2">
                                     <Terminal className={cn("mt-0.5 size-4 shrink-0", BASH_ICON_CLASS)} />
-                                    <UserMessageText text={textContent} messageId={message._id} attachments={message.attachments} />
+                                    <UserMessageText text={textContent} messageId={message._id} attachments={message.attachments} projectId={projectId} />
                                   </span>
                                 ) : (
-                                  <UserMessageText text={textContent} messageId={message._id} attachments={message.attachments} />
+                                  <UserMessageText text={textContent} messageId={message._id} attachments={message.attachments} projectId={projectId} />
                                 )}
                               </MessageContent>
                             )

@@ -6,6 +6,7 @@ export { PullRequestLink } from "./github/pull-request-link";
 export { AttachedPullRequestPill } from "./github/attached-pull-request-pill";
 export { PullRequestSelectorDialog } from "./github/pull-request-selector-dialog";
 export { PullRequestStateIcon } from "./github/pull-request-state-icon";
+export { PullRequestHoverCard, PullRequestReferenceChip } from "./github/pull-request-hover-card";
 export { AttachedPullRequestReader } from "./github/attached-pull-request-reader";
 export { usePullRequestWatch } from "./github/pull-request-watch";
 export { ConnectedAccountsSection } from "./github/linked-github-account";

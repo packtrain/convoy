@@ -3,6 +3,8 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { getFunctionName } from "convex/server";
+import type { Id } from "@/convex/_generated/dataModel";
 import { UserMessageText } from "./user-message-text";
 
 describe("UserMessageText", () => {
@@ -56,6 +58,9 @@ describe("UserMessageText", () => {
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", () => ({ useQuery: query }));
+const route = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => route.value }));
+vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
 vi.mock("@/components/blocks/tasks/attachment-lightbox", () => ({
   AttachmentLightbox: ({ open, slides, initialIndex }: { open: boolean; slides: { src: string }[]; initialIndex: number }) =>
     open ? (
@@ -65,7 +70,10 @@ vi.mock("@/components/blocks/tasks/attachment-lightbox", () => ({
     ) : null,
 }));
 const attachment = { storageId: "image-1", fileName: "before shot.png", contentType: "image/png", fileSize: 100, uploadedAt: 1 };
-beforeEach(() => query.mockReset());
+beforeEach(() => {
+  query.mockReset();
+  route.value = null;
+});
 afterEach(cleanup);
 
 test("highlights only exact unambiguous references and preserves slash mentions", () => {
@@ -157,4 +165,52 @@ test.each([
     <UserMessageText text={`at /vercel/${"node_modules/".repeat(20)}x.js`} messageId="m-1" attachments={attachments} />
   );
   expect(container.querySelector(".whitespace-pre-wrap")?.classList.contains("wrap-anywhere")).toBe(true);
+});
+
+// OS-2769: `owner/repo#123` of a connected repository is a chip; its card reads only while open.
+describe("pull request chips", () => {
+  const pr = { _id: "pr1", repositoryId: "repo_1", number: 12, title: "Fix login redirect", author: "octocat", state: "merged", draft: false, providerUpdatedAt: Date.now() - 3 * 3600_000 };
+  function mockGithub(attached: unknown) {
+    route.value = { organizationId: "org_1", organizationSlug: "org", projectAlias: "API" };
+    query.mockImplementation((ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      if (args === "skip") return undefined;
+      const name = getFunctionName(ref);
+      if (name.endsWith(":listLinkTargets")) return [{ projectAlias: "API", repositoryId: "repo_1", owner: "acme", name: "web" }];
+      return name.endsWith(":getAttached") ? attached : [];
+    });
+  }
+  const getAttachedCalls = () => query.mock.calls.filter(([ref, args]) => args !== "skip" && getFunctionName(ref).endsWith(":getAttached"));
+
+  test.each([
+    ["plain", undefined],
+    ["with attachments", [attachment]],
+  ])("links connected repositories through the PR reader and leaves others text (%s)", (_, attachments) => {
+    mockGithub(pr);
+    const { container } = render(
+      <UserMessageText messageId="m-1" attachments={attachments} projectId={"p1" as Id<"projects">} text="See acme/web#12, other/repo#3 and xacme/web#4" />
+    );
+    container.querySelectorAll("svg").forEach((icon) => icon.remove());
+    expect(container.textContent).toBe("See web#12, other/repo#3 and xacme/web#4");
+    expect(screen.getByRole("link").getAttribute("href")).toBe("/o/org/API/pull-requests?repo=repo_1&pr=12");
+    expect(getAttachedCalls()).toHaveLength(0);
+  });
+
+  test("hover shows the stored state, title, author and age", async () => {
+    mockGithub(pr);
+    render(<UserMessageText projectId={"p1" as Id<"projects">} text="acme/web#12" />);
+    fireEvent.pointerEnter(screen.getByRole("link").parentElement!);
+    expect(await screen.findByText("Fix login redirect")).toBeDefined();
+    expect(screen.getByText("Merged")).toBeDefined();
+    expect(screen.getByText("octocat")).toBeDefined();
+    expect(screen.getByText("· updated 3h ago")).toBeDefined();
+    expect(getAttachedCalls().at(-1)?.[1]).toEqual({ projectId: "p1", owner: "acme", name: "web", number: 12 });
+  });
+
+  test("an unstored PR's card links to GitHub", async () => {
+    mockGithub(null);
+    render(<UserMessageText projectId={"p1" as Id<"projects">} text="acme/web#99" />);
+    fireEvent.pointerEnter(screen.getByRole("link").parentElement!);
+    expect(await screen.findByText("Not synced to this project.")).toBeDefined();
+    expect(screen.getByRole("link", { name: "Open on GitHub" }).getAttribute("href")).toBe("https://github.com/acme/web/pull/99");
+  });
 });

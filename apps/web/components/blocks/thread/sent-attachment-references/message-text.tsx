@@ -12,20 +12,26 @@ import { SlashCommandDisplayText, splitSlashCommandDisplayLinks } from "@/lib/sl
 import { splitAttachmentReferences } from "@/lib/threads/message-attachments";
 import { splitModelMentions } from "@/lib/threads/model-mentions";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
+import { PullRequestReferenceChip } from "@/components/blocks/integrations";
+import { splitPullRequestMentions } from "@/lib/threads/pull-request-mentions";
 import { downloadFile, isPreviewableImageAttachment } from "@/lib/tasks/files";
 
 type DisplayPart =
   | ReturnType<typeof splitSlashCommandDisplayLinks>[number]
   | ReturnType<typeof splitAttachmentReferences>[number]
-  | ReturnType<typeof splitModelMentions>[number];
+  | ReturnType<typeof splitModelMentions>[number]
+  | ReturnType<typeof splitPullRequestMentions>[number];
 
 interface Props {
   text: string;
   messageId: string;
   attachments: ThreadMessageAttachment[];
+  /** Connected repositories whose `owner/repo#123` renders as a PR chip. */
+  repos: readonly { owner: string; name: string }[];
+  projectId?: Id<"projects">;
 }
 
-export function SentMessageText({ text, messageId, attachments }: Props) {
+export function SentMessageText({ text, messageId, attachments, repos, projectId }: Props) {
   const [requested, setRequested] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const resolved = useQuery(api.cli.messages.getMessageAttachmentUrls, requested ? { messageId: messageId as Id<"cliMessages"> } : "skip");
@@ -47,10 +53,14 @@ export function SentMessageText({ text, messageId, attachments }: Props) {
       splitSlashCommandDisplayLinks(text).flatMap<DisplayPart>((part) => {
         if (part.type === "slash-command") return [part];
         return splitModelMentions(part.value).flatMap<DisplayPart>((segment) =>
-          segment.type === "model" ? [segment] : splitAttachmentReferences(segment.value, attachments.map((file) => file.fileName))
+          segment.type === "model"
+            ? [segment]
+            : splitPullRequestMentions(segment.value, repos).flatMap<DisplayPart>((piece) =>
+                piece.type === "pullRequest" ? [piece] : splitAttachmentReferences(piece.value, attachments.map((file) => file.fileName))
+              )
         );
       }),
-    [text, attachments]
+    [text, attachments, repos]
   );
 
   return (
@@ -64,6 +74,7 @@ export function SentMessageText({ text, messageId, attachments }: Props) {
           }
           if (part.type === "text") return part.value;
           if (part.type === "model") return <ModelMentionPill key={partIndex} mention={part.mention} />;
+          if (part.type === "pullRequest") return <PullRequestReferenceChip key={partIndex} pullRequest={part.mention} projectId={projectId} />;
           const file = files.find((file) => file.filename === part.filename)!;
           const className = "inline rounded bg-primary/10 px-1 py-0.5 font-medium text-primary break-all";
           if (!file.mediaType.startsWith("image/")) {

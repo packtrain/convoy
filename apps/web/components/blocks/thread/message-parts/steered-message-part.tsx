@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import type { RuntimeNoticePart as RuntimeNoticePartModel } from "@/lib/cli-stream-ui";
 import { ResponseAttachments, type ThreadMessageAttachment } from "@/components/blocks/thread/response-attachments";
+import type { Id } from "@/convex/_generated/dataModel";
 import { UserMessageText } from "./components/user-message-text";
 
 interface SteeredMessagePartProps {
@@ -11,6 +12,8 @@ interface SteeredMessagePartProps {
   getUserMessageAttachments?: (
     messageId: string
   ) => ThreadMessageAttachment[] | undefined;
+  /** The thread's project, for PR chip hover cards. */
+  projectId?: Id<"projects">;
 }
 
 function parseSteeredMessageId(detailsJson: string | undefined): string | null {
@@ -41,6 +44,7 @@ function parseSteeredMessageId(detailsJson: string | undefined): string | null {
 export function SteeredMessagePart({
   part,
   getUserMessageAttachments,
+  projectId,
 }: SteeredMessagePartProps) {
   const messageId = useMemo(
     () => parseSteeredMessageId(part.detailsJson),
@@ -60,7 +64,7 @@ export function SteeredMessagePart({
       )}
       {part.message.length > 0 && (
         <div className="w-fit rounded-lg bg-secondary px-4 py-3 text-sm text-foreground">
-          <UserMessageText text={part.message} messageId={messageId ?? undefined} attachments={attachments} />
+          <UserMessageText text={part.message} messageId={messageId ?? undefined} attachments={attachments} projectId={projectId} />
         </div>
       )}
     </div>
