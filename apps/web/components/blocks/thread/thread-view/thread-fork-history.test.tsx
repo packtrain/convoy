@@ -115,8 +115,10 @@ describe("ThreadForkHistory", () => {
       loadedPrefix({ segments: [{ forkedFrom, messages: [{ _id: "m1" }] }], askUserQuestionResponses, getUserMessageAttachments })
     );
     const handlers = { onOpenArtifact: vi.fn(), onOpenTaskRef: vi.fn(), onOpenTaskInSidebar: vi.fn(), onOpenDiffFile: vi.fn() };
-    render(<ThreadForkHistory forkedFrom={forkedFrom} {...common} {...handlers} />);
-    expect(listPropsMock.mock.calls.at(-1)?.[0]).toMatchObject({ askUserQuestionResponses, getUserMessageAttachments, ...handlers });
+    // OS-2769: the project fills PR chip hover cards in history bubbles.
+    const projectId = "p1" as Id<"projects">;
+    render(<ThreadForkHistory forkedFrom={forkedFrom} {...common} {...handlers} projectId={projectId} />);
+    expect(listPropsMock.mock.calls.at(-1)?.[0]).toMatchObject({ askUserQuestionResponses, getUserMessageAttachments, projectId, ...handlers });
   });
 
   test("passes the branch handler through so history replies can be branched", () => {

@@ -26,7 +26,13 @@ vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
     useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
-      args === "skip" ? undefined : getFunctionName(ref).endsWith(":listLinkTargets") ? github.targets : { page: github.openPullRequests, isDone: true, continueCursor: "" },
+      args === "skip"
+        ? undefined
+        : getFunctionName(ref).endsWith(":listLinkTargets")
+          ? github.targets
+          : getFunctionName(ref).endsWith(":getAttached")
+            ? { ...(github.openPullRequests[1] as object), author: "octocat", providerUpdatedAt: Date.now() }
+            : { page: github.openPullRequests, isDone: true, continueCursor: "" },
   };
 });
 function WithPullRequests(props: Partial<Parameters<typeof PromptInputTiptapTextarea>[0]>) {
@@ -353,7 +359,7 @@ describe("PromptInputTiptapTextarea", () => {
     expect(screen.queryByText("No pull requests found")).toBeNull();
   });
 
-  test("rebuilds PR pills from owner/repo#123 text once the repository loads", async () => {
+  test("rebuilds PR pills from owner/repo#123 text once the repository loads, with a hover card", async () => {
     providerText = "see acme/web#7 and other/repo#8";
     const { rerender } = render(<WithPullRequests />);
     const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
@@ -370,6 +376,10 @@ describe("PromptInputTiptapTextarea", () => {
         { type: "text", text: " and other/repo#8" },
       ])
     );
+    // OS-2769: the pill's hover card shows the stored PR.
+    fireEvent.pointerEnter(document.querySelector("[data-pull-request-mention]")!);
+    expect(await screen.findByText("Draft")).toBeDefined();
+    expect(screen.getByText("octocat")).toBeDefined();
   });
 
   test("keeps a PR pill whose repository name looks like a number through an HTML round-trip", async () => {

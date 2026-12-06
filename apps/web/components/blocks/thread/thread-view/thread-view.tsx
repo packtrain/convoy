@@ -909,6 +909,7 @@ export function ThreadView({
           forkedFrom={chat.forkedFrom}
           organizationSlug={organizationSlug}
           projectAlias={projectAlias}
+          projectId={chat.projectId}
           taskLinkHref={resolvedTaskLinkHref}
           onBranchFromHere={canBranch ? handleBranchFromHere : undefined}
           onBranchIntoTab={canBranchIntoTab ? handleBranchIntoTab : undefined}
@@ -918,7 +919,7 @@ export function ThreadView({
           onOpenTaskRef={onOpenTaskRef}
         />
       ) : undefined,
-    [canBranch, canBranchIntoTab, chat.forkedFrom, handleBranchFromHere, handleBranchIntoTab, onOpenArtifact, onOpenDiffFile, onOpenTask, onOpenTaskRef, organizationSlug, projectAlias, resolvedTaskLinkHref]
+    [canBranch, canBranchIntoTab, chat.forkedFrom, handleBranchFromHere, handleBranchIntoTab, onOpenArtifact, onOpenDiffFile, onOpenTask, onOpenTaskRef, organizationSlug, projectAlias, chat.projectId, resolvedTaskLinkHref]
   );
   const forkDividerAnchorId = chat.forkedFrom ? forkDividerAnchor(visibleMessages, chat.forkedFrom.runId) : null;
   const forkDivider = useMemo(

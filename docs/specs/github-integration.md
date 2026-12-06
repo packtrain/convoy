@@ -324,14 +324,24 @@ single Attached pull request (OS-2738):
   when that repository is connected to the organization, also when the
   repository list loads after the composer opens. That pass is left out of
   undo history. Other references stay text, which serializes the same.
-- Reads: `listLinkTargets` while a project composer is mounted (one
-  subscription per organization), and the open-PR page only while a `#`
-  query is active.
+- Sent user messages show `owner/repo#123` as a chip (`repo#123`) when it
+  sits at a token boundary and the repository is connected to the
+  organization. The chip links through `PullRequestLink`, so it opens the PR
+  reader. Other repositories stay plain text. Queued messages show the chip
+  too, without the hover card.
+- Hovering a chip, in the composer or a sent message, opens a card: `owner/repo
+  #123`, state, title, author and when it was last updated. The stored summary
+  has no opened time, so the card shows the update time. Data comes from
+  `pullRequests.getAttached` in the thread's project, mounted only while the
+  card is open. A PR that project hasn't stored shows "Not synced to this
+  project." and a GitHub link.
+- Reads: `listLinkTargets` while a project composer or a thread's messages
+  are mounted (one subscription per organization), the open-PR page only
+  while a `#` query is active, and one `getAttached` per open card.
 - No CLI command ([AGENTS.md](../../AGENTS.md) rule 19): in the TUI, `owner/repo#123` is already plain
   text the agent reads.
 
-Not built yet: PR chips in sent messages with a hover card (OS-2769), and a
-GitHub search fallback for older or closed PRs (OS-2770).
+Not built yet: a GitHub search fallback for older or closed PRs (OS-2770).
 
 ## GitHub accounts and permissions
 

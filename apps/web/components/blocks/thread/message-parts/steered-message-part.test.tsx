@@ -1,15 +1,20 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import type { Id } from "@/convex/_generated/dataModel";
 import { SteeredMessagePart } from "./steered-message-part";
 
 // Attachment pills paint from envelope metadata; signed URLs resolve through a
-// lazy query the pill only fires on click (OS-1600).
-vi.mock("convex/react", () => ({
-  useQuery: () => undefined,
-}));
+// lazy query the pill only fires on click (OS-1600). OS-2769: PR chips need the
+// connected repositories, and their card reads the PR only once hovered.
+const query = vi.hoisted(() => vi.fn());
+vi.mock("convex/react", () => ({ useQuery: query }));
+const route = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => route.value }));
+vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
 
 vi.mock("@/components/blocks/thread/response-attachments", () => ({
   ResponseAttachments: ({ messageId, attachments, className }: { messageId: string; attachments: Array<{ fileName: string }>; className?: string }) => (
@@ -19,7 +24,11 @@ vi.mock("@/components/blocks/thread/response-attachments", () => ({
   ),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  query.mockReset();
+  route.value = null;
+});
 
 const basePart = {
   type: "runtime-notice" as const,
@@ -64,5 +73,19 @@ describe("SteeredMessagePart", () => {
     render(<SteeredMessagePart part={basePart} />);
 
     expect(screen.getByText("steer me")).toBeDefined();
+  });
+
+  test("opens a PR chip's hover card for the thread's project", async () => {
+    route.value = { organizationId: "org_1", organizationSlug: "org", projectAlias: "API" };
+    query.mockImplementation((ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      if (args === "skip") return undefined;
+      if (getFunctionName(ref).endsWith(":listLinkTargets")) return [{ projectAlias: "API", repositoryId: "repo_1", owner: "acme", name: "web" }];
+      return { _id: "pr1", repositoryId: "repo_1", number: 12, title: "Fix login redirect", author: "octocat", state: "open", draft: false, providerUpdatedAt: Date.now() };
+    });
+    render(<SteeredMessagePart part={{ ...basePart, message: "see acme/web#12" }} projectId={"p1" as Id<"projects">} />);
+
+    fireEvent.pointerEnter(screen.getByRole("link").parentElement!);
+    expect(await screen.findByText("Fix login redirect")).toBeDefined();
+    expect(query).toHaveBeenCalledWith(expect.anything(), { projectId: "p1", owner: "acme", name: "web", number: 12 });
   });
 });

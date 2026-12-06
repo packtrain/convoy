@@ -3,6 +3,8 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { GitPullRequest } from "lucide-react";
+import { PullRequestHoverCard } from "@/components/blocks/integrations";
+import type { Id } from "@/convex/_generated/dataModel";
 import { attachedPullRequestName } from "@/convex/lib/contracts/github";
 import { splitPullRequestMentions, toPullRequestMention } from "@/lib/threads/pull-request-mentions";
 
@@ -18,22 +20,35 @@ declare module "@tiptap/core" {
 // Explicit parsers: Tiptap's default turns a repo named `123` or `true` into a number or boolean.
 const stringAttr = (name: string) => ({ default: "", parseHTML: (element: HTMLElement) => element.getAttribute(`data-${name}`) ?? "", renderHTML: () => ({}) });
 
-function View({ node }: NodeViewProps) {
+interface PullRequestMentionOptions {
+  /** The composer's project, fixed when the editor is created; the hover card reads from it. */
+  projectId: Id<"projects"> | undefined;
+}
+
+function View({ node, extension }: NodeViewProps) {
   const mention = toPullRequestMention(node.attrs);
   if (!mention) return <NodeViewWrapper as="span" />;
+  const projectId = (extension.options as PullRequestMentionOptions).projectId;
   return (
     <NodeViewWrapper as="span" contentEditable={false}>
-      <span data-pull-request-mention={attachedPullRequestName(mention)} title={attachedPullRequestName(mention)} className="whitespace-nowrap font-medium text-info">
-        <GitPullRequest className="mr-1 inline-block size-3.5 align-[-0.125em]" />
-        {mention.name}#{mention.number}
-      </span>
+      <PullRequestHoverCard pullRequest={mention} projectId={projectId}>
+        <span
+          data-pull-request-mention={attachedPullRequestName(mention)}
+          title={projectId ? undefined : attachedPullRequestName(mention)}
+          className="whitespace-nowrap font-medium text-info"
+        >
+          <GitPullRequest className="mr-1 inline-block size-3.5 align-[-0.125em]" />
+          {mention.name}#{mention.number}
+        </span>
+      </PullRequestHoverCard>
     </NodeViewWrapper>
   );
 }
 
 /** Atomic composer pill; serializes as `owner/repo#123`. */
-export const PullRequestMentionNode = Node.create({
+export const PullRequestMentionNode = Node.create<PullRequestMentionOptions>({
   name: "pullRequestMention",
+  addOptions: () => ({ projectId: undefined }),
   group: "inline",
   inline: true,
   atom: true,
