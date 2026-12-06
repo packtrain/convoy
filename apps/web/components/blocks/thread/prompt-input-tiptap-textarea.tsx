@@ -53,8 +53,8 @@ import { SlashCommandPreview, useSlashCommandPreview } from "./slash-command-pre
 const NO_FILES: string[] = [];
 
 interface SuggestionState {
-  /** Which trigger is active: `/` commands, `@` file and model mentions (OS-1144, OS-2739), `#` attachments. */
-  kind: "slash" | "file" | "attachment";
+  /** Which trigger is active: `/` commands, `@` attachments, files and models (OS-1144, OS-2739, OS-2767). */
+  kind: "slash" | "file";
   anchor: {
     left: number;
     /** Caret line top (used when the menu flips above the caret). */
@@ -257,10 +257,12 @@ function getSuggestionPosition(suggestion: SuggestionState | null, menuItemCount
   };
 }
 
-function getSuggestionState(
-  editor: NonNullable<ReturnType<typeof useEditor>>,
-  mentionEnabled: boolean
-): SuggestionState | null {
+/** Draft attachments whose name contains the `@` query, case-insensitive. */
+function matchAttachments<T extends { filename?: string }>(files: readonly T[], query: string): T[] {
+  return files.filter(file => (file.filename ?? "attachment").toLowerCase().includes(query.toLowerCase()));
+}
+
+function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): SuggestionState | null {
   if (!editor.state.selection.empty) {
     return null;
   }
@@ -287,28 +289,21 @@ function getSuggestionState(
     };
   }
 
-  const attachmentMatch = /(?:^|\s)(#[^\s#]*)$/.exec(textBefore);
-  if (attachmentMatch) {
-    const token = attachmentMatch[1];
-    return { kind: "attachment", anchor: getCaretAnchor(editor), query: token.slice(1), range: { from: editor.state.selection.from - token.length, to: editor.state.selection.from } };
-  }
-
-  if (mentionEnabled) {
-    // Raw-case match: file paths are case-sensitive-ish; the CLI search
-    // lowercases for matching, but the token keeps what the user typed.
-    const match = /(?:^|\s)(@[^\s@]*)$/.exec(textBefore);
-    if (match) {
-      const token = match[1];
-      return {
-        kind: "file",
-        anchor: getCaretAnchor(editor),
-        query: token.slice(1),
-        range: {
-          from: editor.state.selection.from - token.length,
-          to: editor.state.selection.from,
-        },
-      };
-    }
+  // Raw-case match: file paths are case-sensitive-ish; the CLI search
+  // lowercases for matching, but the token keeps what the user typed.
+  // Always detected; isMenuOpen decides whether anything shows.
+  const match = /(?:^|\s)(@[^\s@]*)$/.exec(textBefore);
+  if (match) {
+    const token = match[1];
+    return {
+      kind: "file",
+      anchor: getCaretAnchor(editor),
+      query: token.slice(1),
+      range: {
+        from: editor.state.selection.from - token.length,
+        to: editor.state.selection.from,
+      },
+    };
   }
 
   return null;
@@ -372,9 +367,6 @@ export function PromptInputTiptapTextarea({
   // the (synchronous) suggestion state and are mirrored into a ref for the
   // keyboard handler.
   const fileMentionEnabled = fileMention?.isProfileOnline === true;
-  // Models need no online agent, so they keep `@` open on their own (OS-2739).
-  const mentionEnabled = fileMentionEnabled || modelMentions.length > 0;
-  const mentionEnabledRef = useRef(mentionEnabled);
   const fileQuery = suggestion?.kind === "file" ? suggestion.query : null;
   const fileSearch = useFileMentionSearch(fileMention, fileQuery);
   const fileResults = fileMentionEnabled ? fileSearch.files : NO_FILES;
@@ -387,9 +379,8 @@ export function PromptInputTiptapTextarea({
   }, [slashCommands]);
 
   useEffect(() => {
-    mentionEnabledRef.current = mentionEnabled;
     modelMentionsRef.current = modelMentions;
-  }, [mentionEnabled, modelMentions]);
+  }, [modelMentions]);
 
   useEffect(() => {
     fileResultsRef.current = fileResults;
@@ -521,7 +512,7 @@ export function PromptInputTiptapTextarea({
       handleKeyDown: (_view, event) => {
         if (isComposing || event.isComposing) return false;
         const currentSuggestion = suggestionRef.current;
-        const attachmentItems = currentSuggestion?.kind === "attachment" ? attachmentsRef.current.files.filter(file => (file.filename ?? "attachment").toLowerCase().includes(currentSuggestion.query.toLowerCase())) : [];
+        const attachmentItems = currentSuggestion?.kind === "file" ? matchAttachments(attachmentsRef.current.files, currentSuggestion.query) : [];
         // Matches are derived, not stored, so a catalog that resolves while the
         // menu is open is already reflected here.
         const slashItems =
@@ -531,8 +522,8 @@ export function PromptInputTiptapTextarea({
         const modelItems = currentSuggestion?.kind === "file" ? matchModelMentions(modelMentionsRef.current, currentSuggestion.query) : [];
         const menuLength = currentSuggestion
           ? currentSuggestion.kind === "file"
-            ? fileResultsRef.current.length + modelItems.length
-            : currentSuggestion.kind === "attachment" ? attachmentItems.length : slashItems.length
+            ? attachmentItems.length + fileResultsRef.current.length + modelItems.length
+            : slashItems.length
           : 0;
         if (currentSuggestion && menuLength > 0) {
           switch (event.key) {
@@ -555,16 +546,14 @@ export function PromptInputTiptapTextarea({
             case "Enter":
             case "Tab": {
               event.preventDefault();
-              if (currentSuggestion.kind === "attachment") {
-                const file = attachmentItems[activeIndexRef.current] ?? attachmentItems[0];
-                if (file) selectAttachment(file.id);
-                return true;
-              }
               if (currentSuggestion.kind === "file") {
+                // Row order: attachments, files, models.
                 const files = fileResultsRef.current;
                 const index = activeIndexRef.current < menuLength ? activeIndexRef.current : 0;
-                if (index < files.length) selectFile(files[index]);
-                else selectModel(modelItems[index - files.length]);
+                const fileIndex = index - attachmentItems.length;
+                if (fileIndex < 0) selectAttachment(attachmentItems[index].id);
+                else if (fileIndex < files.length) selectFile(files[fileIndex]);
+                else selectModel(modelItems[fileIndex - files.length]);
                 return true;
               }
               const item = slashItems[activeIndexRef.current] ?? slashItems[0];
@@ -624,7 +613,7 @@ export function PromptInputTiptapTextarea({
       onEditorContentChange?.(updatedEditor.getJSON());
     },
     onSelectionUpdate: ({ editor: updatedEditor }) => {
-      const nextSuggestion = getSuggestionState(updatedEditor, mentionEnabledRef.current);
+      const nextSuggestion = getSuggestionState(updatedEditor);
       suggestionRef.current = nextSuggestion;
       setSuggestion(nextSuggestion);
       if (!nextSuggestion) {
@@ -728,7 +717,7 @@ export function PromptInputTiptapTextarea({
     }
 
     const syncSuggestion = () => {
-      const nextSuggestion = getSuggestionState(editor, mentionEnabledRef.current);
+      const nextSuggestion = getSuggestionState(editor);
       suggestionRef.current = nextSuggestion;
       setSuggestion(nextSuggestion);
     };
@@ -787,9 +776,10 @@ export function PromptInputTiptapTextarea({
     () => (suggestion?.kind === "slash" ? matchComposerSlashCommands(slashCommands, suggestion.query) : []),
     [slashCommands, suggestion]
   );
-  const attachmentItems = suggestion?.kind === "attachment" ? attachments.files.filter(file => (file.filename ?? "attachment").toLowerCase().includes(suggestion.query.toLowerCase())) : [];
+  const attachmentItems = suggestion?.kind === "file" ? matchAttachments(attachments.files, suggestion.query) : [];
   const modelItems = suggestion?.kind === "file" ? matchModelMentions(modelMentions, suggestion.query) : [];
-  const menuItemCount = suggestion?.kind === "file" ? fileResults.length + modelItems.length : suggestion?.kind === "attachment" ? attachmentItems.length : slashItems.length;
+  const fileRowOffset = attachmentItems.length;
+  const menuItemCount = suggestion?.kind === "file" ? attachmentItems.length + fileResults.length + modelItems.length : slashItems.length;
 
   // Attached to the active row so keyboard navigation keeps it visible
   // inside the scrollable menu.
@@ -800,12 +790,13 @@ export function PromptInputTiptapTextarea({
     }
   };
 
-  const suggestionPosition = getSuggestionPosition(suggestion, menuItemCount);
+  // The Attachments heading takes about one row.
+  const suggestionPosition = getSuggestionPosition(suggestion, menuItemCount + (attachmentItems.length > 0 ? 1 : 0));
 
   // An empty catalog shows nothing rather than an empty menu: a composer with no
   // Prompts, Skills, or agent commands has nothing to suggest behind `/`.
-  // With the agent offline, `@` is a models-only menu that closes when none match.
-  const isMenuOpen = suggestion !== null && (suggestion.kind === "attachment" ? attachmentItems.length > 0 : suggestion.kind === "file" ? fileMentionEnabled || modelItems.length > 0 : slashCommands.length > 0);
+  // With the agent offline, `@` lists only attachments and models, and closes when none match.
+  const isMenuOpen = suggestion !== null && (suggestion.kind === "file" ? fileMentionEnabled || menuItemCount > 0 : slashCommands.length > 0);
   const slashPreview = useSlashCommandPreview(isMenuOpen && suggestion?.kind === "slash" ? slashItems : null);
   const suggestionMenu =
     suggestion && suggestionPosition && isMenuOpen ? (
@@ -820,22 +811,33 @@ export function PromptInputTiptapTextarea({
         className={cn(POPOVER_SURFACE_CLASS, "pointer-events-auto fixed z-[100] overflow-y-auto p-1")}
         style={suggestionPosition}
       >
-        {suggestion.kind === "attachment" ? (
-          <div className="flex flex-col gap-px">{attachmentItems.map((file, index) => {
-            const Icon = getFileIcon(file.mediaType);
-            return (
-            <AttachmentReferencePreview key={file.id} file={file}>
-            <button type="button" ref={index === activeIndex ? activeItemRef : undefined}
-              className={cn("flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm", index === activeIndex ? "bg-muted/80 text-foreground" : "text-muted-foreground hover:bg-muted/60")}
-              onMouseDown={event => event.preventDefault()} onClick={() => selectAttachment(file.id)}>
-              <Icon className="size-4 shrink-0" /><span className="truncate">{file.filename ?? "attachment"}</span>
-            </button>
-            </AttachmentReferencePreview>
-          ); })}</div>
-        ) : suggestion.kind === "file" ? (
+        {suggestion.kind === "file" ? (
           menuItemCount > 0 ? (
             <div className="flex flex-col gap-px">
-              {fileResults.map((path, index) => {
+              {attachmentItems.length > 0 ? (
+                <div className="flex flex-col gap-px" data-attachment-suggestions>
+                  <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Attachments</div>
+                  {attachmentItems.map((file, index) => {
+                    const Icon = getFileIcon(file.mediaType);
+                    return (
+                      <AttachmentReferencePreview key={file.id} file={file}>
+                        <button
+                          type="button"
+                          ref={index === activeIndex ? activeItemRef : undefined}
+                          className={cn("flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm", index === activeIndex ? "bg-muted/80 text-foreground" : "text-muted-foreground hover:bg-muted/60")}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => selectAttachment(file.id)}
+                        >
+                          <Icon className="size-4 shrink-0" />
+                          <span className="truncate">{file.filename ?? "attachment"}</span>
+                        </button>
+                      </AttachmentReferencePreview>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {fileResults.map((path, fileIndex) => {
+                const index = fileRowOffset + fileIndex;
                 const lastSlash = path.lastIndexOf("/");
                 const dir = lastSlash === -1 ? "" : path.slice(0, lastSlash + 1);
                 const base = lastSlash === -1 ? path : path.slice(lastSlash + 1);
@@ -862,7 +864,7 @@ export function PromptInputTiptapTextarea({
                 );
               })}
               {modelItems.map((mention, modelIndex) => {
-                const index = fileResults.length + modelIndex;
+                const index = fileRowOffset + fileResults.length + modelIndex;
                 return (
                   <button
                     key={`${mention.runtime}/${mention.model}`}

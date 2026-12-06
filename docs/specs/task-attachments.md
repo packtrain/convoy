@@ -298,8 +298,8 @@ and agent reply attachments.
 - Text files are not lightbox slides: image and video gallery navigation skips
   them.
 - Composer pills preview text too (see
-  [cli-message-attachments](cli-message-attachments.md)); `#` attachment
-  references stay image-only.
+  [cli-message-attachments](cli-message-attachments.md)); inline
+  `#name` attachment references stay image-only.
 - Content type comes from the uploader. The CLI maps extensions in
   `apps/cli/src/lib/content-type.ts`, so `.log`, `.yaml`, `.diff`, `.py`, `.sh`, and
   `.ts` files arrive as text. Files uploaded as `application/octet-stream` before

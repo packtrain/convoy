@@ -112,7 +112,8 @@ Composers use `useThreadMessageAttachmentUpload` (wrapper over `useStorageUpload
 ## Attachment references in the composer
 
 OS-1619 uses `#filename` references for attachments; `@path` remains a repository
-file mention. This applies to existing threads, new threads, group drafts, and
+file mention. OS-2767 moved the picker trigger from `#` to `@`, which frees `#`
+for pull requests (OS-2738); the serialized text is still `#filename`. This applies to existing threads, new threads, group drafts, and
 message editing through the shared thread composer.
 
 - File paste adds accepted files to the top attachment section and inserts atomic
@@ -121,12 +122,17 @@ message editing through the shared thread composer.
   a trailing space. Rejected files never get references.
 - The + picker, Mod+U, and file drops only add attachments. They never insert
   references automatically, including drops over editable text.
-- Typing `#` at a text start or after whitespace opens a local attachment menu.
-  Filtering is case-insensitive and works offline. Whitespace ends the query;
-  choosing a result can insert a filename containing spaces. No matches leave
-  ordinary text and keyboard behavior intact. Arrow keys, Enter, Tab, Escape,
-  pointer selection, blur, and composition follow the existing mention menu.
-- Hovering an image in the `#` suggestion menu or an inserted image reference
+- Typing `@` at a text start or after whitespace lists the draft's matching
+  attachments in an Attachments section above repository files and models
+  ([file mentions](cli-composer-file-mentions.md)). Filtering is
+  case-insensitive and works offline: the section shows even when the agent is
+  offline or the CLI has no model mentions. Whitespace ends the query; choosing
+  a result can insert a filename containing spaces. No matches in any section
+  leave ordinary text and keyboard behavior intact. Arrow keys, Enter, Tab,
+  Escape, pointer selection, blur, and composition follow the existing mention
+  menu.
+- Typing `#` opens no menu.
+- Hovering an image in the `@` suggestion menu or an inserted image reference
   opens a 384px-wide popover with an image up to 256px high, constrained to
   the viewport. The hover preview shows only the image, without repeating its
   filename. Use the current attachment URL so
