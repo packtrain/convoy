@@ -11,6 +11,9 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Streamdown 2.8 uses these logical utilities; Tailwind skips node_modules, so nothing else emits them. */
+@source inline("border-s-4 ps-4 text-start start-2 start-4");
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

@@ -383,10 +383,17 @@ export const MessageResponse = memo(
         className={cn(
           "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
           "**:data-[streamdown='code-block']:my-3 **:data-[streamdown='code-block']:rounded-lg **:data-[streamdown='code-block']:bg-background",
-          "**:data-[streamdown='code-block-header']:bg-muted/60 **:data-[streamdown='code-block-header']:px-3 **:data-[streamdown='code-block-header']:py-1.5",
+          "**:data-[streamdown='code-block']:gap-0 **:data-[streamdown='code-block']:p-0 **:data-[streamdown='code-block']:overflow-hidden",
+          "**:data-[streamdown='code-block-header']:bg-muted/60 **:data-[streamdown='code-block-header']:px-3 **:data-[streamdown='code-block-header']:h-10",
           "[&_[data-streamdown='code-block-header']_span]:ml-0 [&_[data-streamdown='code-block-header']_span]:leading-none",
-          "**:data-[streamdown='code-block-copy-button']:p-[7px] **:data-[streamdown='code-block-download-button']:p-[7px]",
-          "**:data-[streamdown='code-block-body']:rounded-none!",
+          // Streamdown 2.8 boxes the block buttons; drop the box so they sit flat, as in 2.1.
+          "[&_[data-streamdown$='-block-actions']]:border-0 [&_[data-streamdown$='-block-actions']]:bg-transparent! [&_[data-streamdown$='-block-actions']]:p-0 [&_[data-streamdown$='-block-actions']]:backdrop-blur-none!",
+          // Mermaid as in 2.1: one bordered box, no label row, buttons right-aligned above the chart.
+          "**:data-[streamdown='mermaid-block']:gap-0 **:data-[streamdown='mermaid-block']:p-4 **:data-[streamdown='mermaid-block']:pt-2 **:data-[streamdown='mermaid-block']:bg-transparent",
+          "[&_[data-streamdown='mermaid-block']>div:first-child]:hidden",
+          "[&_div:has(>[data-streamdown='mermaid-block-actions'])]:static [&_div:has(>[data-streamdown='mermaid-block-actions'])]:justify-end [&_div:has(>[data-streamdown='mermaid-block-actions'])]:-mr-2",
+          "[&_[data-streamdown='mermaid-block']>div:last-child]:rounded-none [&_[data-streamdown='mermaid-block']>div:last-child]:border-0 [&_[data-streamdown='mermaid-block']>div:last-child]:bg-transparent",
+          "**:data-[streamdown='code-block-body']:rounded-none! **:data-[streamdown='code-block-body']:border-0",
           "**:data-[streamdown='code-block-body']:p-3 **:data-[streamdown='code-block-body']:text-sm",
           className
         )}

@@ -1096,14 +1096,19 @@
   background: color-mix(in srgb, var(--primary) 92%, black);
 }
 
-/* Streamdown code blocks carry both Shiki themes. Its own `dark:` classes live in
-   node_modules, which Tailwind does not scan, so the dark swap is done here. */
+/* Streamdown code blocks carry both Shiki themes. Its own token and `dark:` classes
+   live in node_modules, which Tailwind does not scan, so both are applied here. */
+[data-streamdown="code-block-body"] code > span > span {
+  color: var(--sdm-c, inherit);
+  background-color: var(--sdm-tbg, transparent);
+}
+
 .dark [data-streamdown="code-block-body"] {
   background-color: transparent !important;
   color: var(--foreground) !important;
 }
 
-.dark [data-streamdown="code-block-body"] > code > span > span {
+.dark [data-streamdown="code-block-body"] code > span > span {
   color: var(--shiki-dark, var(--foreground)) !important;
   background-color: var(--shiki-dark-bg, transparent) !important;
 }
