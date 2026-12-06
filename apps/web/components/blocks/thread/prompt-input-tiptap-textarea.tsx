@@ -869,11 +869,13 @@ export function PromptInputTiptapTextarea({
         style={suggestionPosition}
       >
         {suggestion.kind === "pullRequest" ? (
-          menuItemCount > 0 ? (
-            <PullRequestMentionRows items={pullRequestItems} activeIndex={activeIndex} activeItemRef={activeItemRef} onSelect={selectPullRequest} />
-          ) : (
-            <div className="rounded-md px-2.5 py-2 text-sm text-muted-foreground">No pull requests found</div>
-          )
+          <PullRequestMentionRows
+            items={pullRequestItems}
+            note={pullRequestMentions?.note ?? null}
+            activeIndex={activeIndex}
+            activeItemRef={activeItemRef}
+            onSelect={selectPullRequest}
+          />
         ) : suggestion.kind === "file" ? (
           menuItemCount > 0 ? (
             <div className="flex flex-col gap-px">

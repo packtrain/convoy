@@ -47,6 +47,7 @@ vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
   // The top-bar working-directory selector mounts without a provider (OS-1218).
   useMutation: () => vi.fn(),
+  useAction: () => vi.fn(),
   // No provider in tests → file-mention search stays inert (OS-1144).
   useConvex: () => undefined,
 }));

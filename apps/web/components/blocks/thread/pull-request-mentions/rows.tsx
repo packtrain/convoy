@@ -2,21 +2,32 @@ import { PullRequestStateIcon } from "@/components/blocks/integrations";
 import { cn } from "@/lib/utils";
 import type { PullRequestMentionItem } from "./use-pull-request-mentions";
 
-/** The `#` menu's rows: state, number, title, then the repository. */
+const MUTED_ROW = "rounded-md px-2.5 py-2 text-sm text-muted-foreground";
+
+/** The `#` menu's rows: state, number, title, then the repository. GitHub search hits follow under a heading. */
 export function PullRequestMentionRows({
   items,
+  note,
   activeIndex,
   activeItemRef,
   onSelect,
 }: {
   items: readonly PullRequestMentionItem[];
+  /** Pending or failed GitHub search, shown as one muted row. */
+  note: string | null;
   activeIndex: number;
   activeItemRef: (node: HTMLButtonElement | null) => void;
   onSelect: (item: PullRequestMentionItem) => void;
 }) {
+  if (!items.length && !note) return <div className={MUTED_ROW}>No pull requests found</div>;
   return (
     <div className="flex flex-col gap-px" data-pull-request-suggestions>
-      {items.map((item, index) => (
+      {items.map((item, index) => [
+        item.source === "github" && items[index - 1]?.source !== "github" ? (
+          <div key="github" className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">
+            GitHub
+          </div>
+        ) : null,
         <button
           key={item.id}
           type="button"
@@ -32,8 +43,9 @@ export function PullRequestMentionRows({
           <span className="shrink-0 text-xs text-muted-foreground">#{item.number}</span>
           <span className="min-w-0 flex-1 truncate text-foreground">{item.title}</span>
           <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{item.owner}/{item.name}</span>
-        </button>
-      ))}
+        </button>,
+      ])}
+      {note ? <div className={MUTED_ROW}>{note}</div> : null}
     </div>
   );
 }

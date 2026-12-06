@@ -313,8 +313,20 @@ single Attached pull request (OS-2738):
   digits matches the number's prefix; any other query matches the title,
   case-insensitive. Rows show the state icon, number, title and
   `owner/repo`. With no match the menu says "No pull requests found".
+- When the query is text (not only digits) and the stored page gives fewer
+  than 5 hits, the menu also asks GitHub: the `pullRequests.search` action
+  (newest update first, page 1) runs once the query has settled for 300 ms,
+  and only when the organization has a connected repository.
+  Its hits, closed and merged PRs included, follow the stored rows under a
+  "GitHub" heading, without the PRs already listed above. GitHub's search
+  API is rate-limited, so digits, a full local list, or a query still being
+  typed never call it. Until the current query's search answers, the
+  menu shows a "Searching GitHub…" row and no GitHub hits, so a hit from
+  the previous query can't be picked. A failure or rate limit shows its
+  message as one muted row; typing is never blocked. Results aren't stored.
 - The menu doesn't open when the project has no open PR in a connected
-  repository, so `#` stays plain text there.
+  repository and the GitHub search has neither hits nor a failure to show,
+  so `#` stays plain text there.
 - Picking a row inserts a pill (`repo#123`). It serializes as
   `owner/repo#123`: a bare `#123` is ambiguous in a multi-repo project,
   and agents and `gh` read the qualified form. Owner and name come from
@@ -337,11 +349,10 @@ single Attached pull request (OS-2738):
   project." and a GitHub link.
 - Reads: `listLinkTargets` while a project composer or a thread's messages
   are mounted (one subscription per organization), the open-PR page only
-  while a `#` query is active, and one `getAttached` per open card.
+  while a `#` query is active, one `search` action call per settled text
+  query with thin local results, and one `getAttached` per open card.
 - No CLI command ([AGENTS.md](../../AGENTS.md) rule 19): in the TUI, `owner/repo#123` is already plain
   text the agent reads.
-
-Not built yet: a GitHub search fallback for older or closed PRs (OS-2770).
 
 ## GitHub accounts and permissions
 
