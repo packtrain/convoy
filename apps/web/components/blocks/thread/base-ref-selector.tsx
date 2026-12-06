@@ -587,12 +587,16 @@ export function WorkspaceSelectors({
           <Button
             variant="ghost"
             size="sm"
-            className={triggerClassName}
+            className={cn(
+              triggerClassName,
+              // A new worktree must be noticed before sending.
+              environment === "new-worktree" && "text-info hover:text-info"
+            )}
             aria-disabled={disabled}
             aria-label={`Worktree: ${environmentLabel}`}
             title={`Worktree: ${environmentLabel}`}
           >
-            <EnvironmentIcon className="size-3.5 shrink-0 opacity-70" />
+            <EnvironmentIcon className={cn("size-3.5 shrink-0", environment !== "new-worktree" && "opacity-70")} />
             {/* Icon-only in a narrow composer bar; the title/aria-label carry the value. */}
             <span className="hidden min-w-0 truncate @2xl/composer-bar:inline">{environmentLabel}</span>
             <ChevronDown className="hidden size-3 opacity-50 @2xl/composer-bar:block" />

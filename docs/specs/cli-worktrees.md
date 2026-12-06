@@ -556,6 +556,8 @@ composer layout, see `docs/specs/cli-thread-context-selectors.md`): the split
 context bar **above** the input, right after the working-directory selector.
   - **Environment selector** ("Start in"): trigger shows `Work locally`
     (laptop icon) / `Worktree` (folder-git icon) / `New worktree` (plus icon).
+    `New worktree` colors the trigger text `info` blue so the user
+    notices it before sending.
     The branch icon belongs to the branch chip alone: a narrow composer bar
     hides the environment label, and two branch icons side by side read as
     one control.
