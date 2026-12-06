@@ -417,15 +417,17 @@ seen 2 days ago" (`formatDistanceToNow` says "about" for hours).
    runs". The page owner asked for the copy beside the mock, as the framed
    stage left dead space right of the hover card, so this first section is a
    split, not the framework's stage. The mock draws its own frame, open on the right.
-   The body defines an environment and a thread. A new thread's composer runs
-   off the frame's right edge with the working-directory menu open under its
-   pill, aligned to the pill's start: dev-box (`ns`, `~/convoy/ns`) and
+   The body defines an environment and a thread. A new thread's composer sits
+   at the frame's bottom, running off the right edge, with the
+   working-directory menu open up from its pill, 4px above it and aligned to
+   the pill's start. The thread above is empty: the page owner found message
+   text behind the menu too noisy. The menu lists dev-box (`ns`, `~/convoy/ns`) and
    sandbox (`northstar-ns`, `/workspace/northstar-ns`, the container's
    launcher root), then the laptop and ci-vm in the not-set-up group with Set
    up. Beside the menu is the profile hover card for dev-box, as the pointer
    rests on its heading. Under 700px of frame the card is hidden: a phone has
-   no hover, and the card would not fit beside the menu. Below 768px the
-   stage is 400px tall, so it ends under the menu. No caption: the menu
+   no hover, and the card would not fit beside the menu. The stage is 520px
+   tall, enough for the menu above the composer. No caption: the menu
    and card already show mode and online state.
 2. **First use** (split, copy right, so it doesn't repeat section 1's side): "Enroll once, use it in every project".
    The body keeps the promise, nothing to install per project. The "Set up

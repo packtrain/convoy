@@ -105,7 +105,7 @@ const ProfileCard = () => <div className={styles.hoverCard}>
   </div>
 </div>;
 
-// A new thread's composer, run off the frame's right edge, with the working-directory menu open under its pill.
+// A new thread's composer at the frame's bottom, run off its right edge, with the working-directory menu open up from its pill.
 export function DirectoryStage() {
   return <div className={styles.stage} aria-hidden inert>
     <div className={styles.stageComposer}>

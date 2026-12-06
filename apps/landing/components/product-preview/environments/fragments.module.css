@@ -67,16 +67,16 @@
 .pill { display:inline-flex; align-items:center; gap:6px; height:28px; margin-top:8px; padding:0 8px; border-radius:6px; background:var(--accent); color:var(--muted); font-size:12.8px; }
 .pill svg:last-child { width:12px; height:12px; opacity:.5; }
 
-/* The Activity composer with its working-directory menu open below the pill. */
+/* A new thread's composer at the bottom, its working-directory menu open above the pill. */
 /* Split doesn't frame its mock, so the stage draws a frame, open on the right where it meets the section's edge. */
-.stage { height:500px; padding:40px 32px; overflow:hidden; border:1px solid oklch(1 0 0 / 10%); border-right:0; border-radius:10px 0 0 10px; background:var(--background); box-shadow:0 24px 64px -12px #000c; container:menu-stage / inline-size; }
-/* The composer runs off the frame's right edge; the menu opens under the pill, aligned to its start. */
-.stageComposer { position:relative; width:1120px; }
+.stage { display:flex; flex-direction:column; height:520px; padding:40px 32px; overflow:hidden; border:1px solid oklch(1 0 0 / 10%); border-right:0; border-radius:10px 0 0 10px; background:var(--background); box-shadow:0 24px 64px -12px #000c; container:menu-stage / inline-size; }
+/* The composer runs off the frame's right edge; the menu opens 4px above the pill (5px down), aligned to its start. */
+.stageComposer { position:relative; flex-shrink:0; width:1120px; margin-top:auto; }
 .stageComposer > section { padding:0; }
 .stageComposer > section > div { max-width:none; }
-.stageComposer > div { position:absolute; top:40px; left:9px; display:flex; align-items:flex-start; gap:8px; }
+.stageComposer > div { position:absolute; bottom:calc(100% - 1px); left:9px; }
 /* The hover card opens right of the heading, aligned to its start: w-80 p-3, ring-1 ring-foreground/10. */
-.hoverCard { width:320px; margin-top:42px; padding:12px; border-radius:8px; background:var(--popover); box-shadow:0 0 0 1px oklch(.93 0 0 / 10%),0 4px 6px -1px #0000001a; }
+.hoverCard { position:absolute; top:42px; left:calc(100% + 8px); width:320px; padding:12px; border-radius:8px; background:var(--popover); box-shadow:0 0 0 1px oklch(.93 0 0 / 10%),0 4px 6px -1px #0000001a; }
 .cardHead { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; }
 .cardHead b { display:block; font-weight:600; }
 .cardHead small, .cardLines, .runtime, .cardFolder { font-size:12px; line-height:16px; }
@@ -93,9 +93,8 @@
 .runtime code, .cardFolder code { color:var(--muted); font:11px/16px var(--font-preview-mono),ui-monospace,monospace; }
 .cardFolder { display:flex; flex-direction:column; }
 .cardFolder > span { font-weight:500; }
-/* A phone has no hover, and the card would not fit beside the menu; the stage ends under the menu. */
+/* A phone has no hover, and the card would not fit beside the menu. */
 @container menu-stage (max-width: 699px) { .hoverCard { display:none; } }
-@media (max-width: 767px) { .stage { height:400px; } }
 
 /* setup-dialog.tsx: DialogContent sm:max-w-lg over the overlay. */
 .dialogScene { display:flex; align-items:center; justify-content:center; padding:24px 0; }
