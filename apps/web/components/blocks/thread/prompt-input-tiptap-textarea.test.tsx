@@ -101,6 +101,41 @@ describe("PromptInputTiptapTextarea", () => {
     }
   );
 
+  test("turns pasted model mention tokens into pills", async () => {
+    const { editor } = await renderComposer();
+    const text = "Use @[Claude Opus 5.5](model:claude-code/opus-5-5) as implementer and @[X](model:unknown/x) too";
+
+    act(() => {
+      editor.view.pasteText(text, new Event("paste") as ClipboardEvent);
+    });
+
+    expect(editor.getJSON().content?.[0]?.content).toEqual([
+      { type: "text", text: "Use " },
+      { type: "modelMention", attrs: { runtime: "claude-code", model: "opus-5-5", label: "Claude Opus 5.5" } },
+      { type: "text", text: " as implementer and @[X](model:unknown/x) too" },
+    ]);
+    expect(setInput).toHaveBeenLastCalledWith(text);
+  });
+
+  test("turns model mention tokens into pills when pasted from another editor", async () => {
+    const { textbox, editor } = await renderComposer();
+    const text = "Use @[Claude Opus 5.5](model:claude-code/opus-5-5) as reviewer";
+    const data: Record<string, string> = { "text/plain": text, "text/html": `<p data-pm-slice="1 1 []">${text}</p>` };
+    const paste = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+      clipboardData: { items: [], files: [], types: Object.keys(data), getData: (type: string) => data[type] ?? "" },
+    });
+
+    act(() => {
+      textbox.dispatchEvent(paste);
+    });
+
+    expect(editor.getJSON().content?.[0]?.content).toEqual([
+      { type: "text", text: "Use " },
+      { type: "modelMention", attrs: { runtime: "claude-code", model: "opus-5-5", label: "Claude Opus 5.5" } },
+      { type: "text", text: " as reviewer" },
+    ]);
+  });
+
   test("restores the empty-editor placeholder after clearing a pasted draft", async () => {
     const { textbox, editor } = await renderComposer();
     expect(textbox.querySelector("p.is-editor-empty:first-child")?.getAttribute("data-placeholder")).toBe("Ask");

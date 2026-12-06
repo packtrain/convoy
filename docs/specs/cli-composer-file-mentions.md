@@ -167,5 +167,8 @@ command is needed; the CLI already accepts the slug.
 - A draft rebuilt from plain text (`plainTextToDoc`) and an edited message or
   stored prompt rebuilt with `buildComposerJsonFromPromptContent` turn the
   same tokens back into pills, so the slug never shows in the composer.
+- Pasting text into the composer turns the same tokens into pills too
+  (`transformPasted` on the `modelMention` node, so text copied from another
+  editor converts as well; Tiptap paste rules skip that case).
 - A thread title derived from the first message (`deriveTitleFromSeed`)
   replaces each token with its label.
