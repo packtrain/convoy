@@ -98,6 +98,8 @@ export interface ThreadViewProps {
   /** Opens a task ref from a task tool part in the host's sidebar (OS-1686). */
   onOpenTaskRef?: (refId: string) => void;
   initialAttachedTask?: ThreadComposerAttachedTask | null;
+  /** The task open in the host's sidebar, offered as "Attach opened task". */
+  openedTask?: ThreadComposerAttachedTask | null;
   onAttachedTaskChange?: (taskRefId: string | null) => void;
   /** Wraps the send handler (e.g. to append run-review feedback). */
   wrapSubmit?: (submit: ThreadViewSubmitHandler) => ThreadViewSubmitHandler;
@@ -144,6 +146,7 @@ export function ThreadView({
   onOpenArtifact,
   onOpenTaskRef,
   initialAttachedTask,
+  openedTask = null,
   onAttachedTaskChange,
   wrapSubmit,
   extraAttachmentPills,
@@ -779,6 +782,7 @@ export function ThreadView({
         seedKey: composerSeedKey,
         initialComposerContent: draft?.composerContent,
         initialAttachedTask,
+        openedTask,
         onOpenAttachedTask: onOpenTask,
         getTaskHref: resolvedTaskLinkHref,
         onAttachedTaskChange: (task: ThreadComposerAttachedTask | null) =>
@@ -849,6 +853,7 @@ export function ThreadView({
       handleAttachmentsChange,
       handleStopProcessing,
       initialAttachedTask,
+      openedTask,
       isStopping,
       isSubmitting,
       isForkCopying,

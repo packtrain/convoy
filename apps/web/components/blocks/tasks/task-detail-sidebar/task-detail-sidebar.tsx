@@ -215,6 +215,8 @@ interface TaskDetailSidebarProps {
   /** Host-owned thread switch for the artifact's send action (OS-1716). */
   onNavigateToThread?: (threadId: Id<"cliThreads">) => void;
   headerVariant?: "default" | "thread-workspace";
+  /** Host composer beside the task (thread workspace): the header attaches to it. */
+  onAttachToComposer?: () => void;
 }
 
 export function TaskDetailSidebar({
@@ -241,6 +243,7 @@ export function TaskDetailSidebar({
   artifactPanelCompact = false,
   onNavigateToThread,
   headerVariant = "default",
+  onAttachToComposer,
 }: TaskDetailSidebarProps) {
   const taskListMove = useTaskListMove({
     selectedListRef: null,
@@ -574,6 +577,7 @@ export function TaskDetailSidebar({
           projectAlias={projectAlias}
           readOnlyReason={readOnlyReason}
           canUseThreads={hasThreadComposer}
+          onAttachToComposer={onAttachToComposer}
         />
 
         <div className="flex min-h-0 flex-1 flex-col">

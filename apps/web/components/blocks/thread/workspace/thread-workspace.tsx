@@ -2218,6 +2218,7 @@ function ThreadWorkspaceBody({
                     onOpenArtifact={handleOpenArtifact}
                     onOpenTaskRef={handleOpenTaskRef}
                     initialAttachedTask={threadWorkspace.attachedTask}
+                    openedTask={sidebarOpen && !isFullView && resolvedPanel === "task" ? selectedTask ?? null : null}
                     onAttachedTaskChange={setAttachedTask}
                     wrapSubmit={wrapSubmitWithReview}
                     extraAttachmentPills={reviewCommentsPill}

@@ -46,6 +46,15 @@ This document defines the thread composer task-selector dialog introduced for ta
 - Arrow-key navigation and Enter selection must work inside the dialog.
 - Plain left-click or keyboard selection closes the dialog and emits the selected task through a callback.
 - Modified clicks and browser link actions must rely on the row anchor's `href` without attaching the task in the current composer.
+- **Attach opened task.** When the threads page sidebar shows a task's
+  details beside the composer (pane open, split view, task tab active), the
+  attach menu lists `Attach opened task` under `Attach task`. It attaches that
+  task like a dialog pick. It is hidden when that task is already attached
+  and gated like `Attach task` (`isAttachedTaskRemovable`). The host passes
+  the task as the composer's `openedTask` prop.
+- In the same sidebar, the task header's Bot action attaches the task to the
+  composer (`Attach to composer`) instead of opening a new threads page. Other
+  task detail hosts keep the `Open threads page` link.
 - The composer holds at most one attached task at a time.
 - Selecting a new task replaces the current attached task.
 - Dragging a task row, task-list card, or task-detail subtask card with a mouse

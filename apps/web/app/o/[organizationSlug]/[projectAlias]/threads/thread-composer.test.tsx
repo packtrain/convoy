@@ -1083,6 +1083,8 @@ describe("ThreadComposer", () => {
     expect(screen.getByText("Attach files or photos")).toBeDefined();
     expect(screen.getByText("Attach task")).toBeDefined();
     expect(screen.getByText("Attach task").closest("[role='menuitem']")?.hasAttribute("data-disabled")).toBe(false);
+    // Offered only while the host has a task open beside the composer.
+    expect(screen.queryByText("Attach opened task")).toBeNull();
   });
 
   test("opens the file dialog from the attach menu action", () => {
@@ -1448,6 +1450,32 @@ describe("ThreadComposer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove OS-635" }));
 
     expect(screen.queryByText("OS-635")).toBeNull();
+  });
+
+  test("attaches the task opened in the sidebar from the attach menu", () => {
+    const selectorsProps = createSelectorsProps();
+    const onAttachedTaskChange = vi.fn();
+    const openedTask = createInitialAttachedTask();
+
+    render(
+      <ThreadComposer
+        projectId={"project_1" as Id<"projects">}
+        onSubmit={vi.fn()}
+        openedTask={openedTask}
+        onAttachedTaskChange={onAttachedTaskChange}
+        textareaPlaceholder="Type message..."
+        selectorsProps={selectorsProps}
+      />
+    );
+
+    openAttachMenu();
+    fireEvent.click(screen.getByText("Attach opened task"));
+
+    expect(screen.getByText("OS-635")).toBeDefined();
+    expect(onAttachedTaskChange).toHaveBeenCalledWith(openedTask);
+    // Already attached: nothing left to offer.
+    openAttachMenu();
+    expect(screen.queryByText("Attach opened task")).toBeNull();
   });
 
   // OS-1685: the drop target used to be gated on an `onTaskDrop` prop, so every

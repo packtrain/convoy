@@ -1,6 +1,6 @@
 "use client";
 
-import { GitPullRequest, Paperclip, SquareCheckBig } from "lucide-react";
+import { GitPullRequest, PanelRight, Paperclip, SquareCheckBig } from "lucide-react";
 import {
   PromptInputActionMenu,
   PromptInputActionMenuContent,
@@ -18,6 +18,8 @@ interface ThreadAttachmentMenuProps {
   disabled?: boolean;
   attachTaskDisabled?: boolean;
   onAttachTask: () => void;
+  /** Shown only when set: the host has a task open beside the composer. */
+  onAttachOpenedTask?: () => void;
   /** Shown only when set: the GitHub integration is on and the composer has a project. */
   onAttachPullRequest?: () => void;
 }
@@ -26,6 +28,7 @@ export function ThreadAttachmentMenu({
   disabled = false,
   attachTaskDisabled = false,
   onAttachTask,
+  onAttachOpenedTask,
   onAttachPullRequest,
 }: ThreadAttachmentMenuProps) {
   const { openFileDialog } = usePromptInputAttachments();
@@ -57,6 +60,12 @@ export function ThreadAttachmentMenu({
             Attach task
           </span>
         </PromptInputActionMenuItem>
+        {onAttachOpenedTask ? (
+          <PromptInputActionMenuItem onSelect={onAttachOpenedTask}>
+            <PanelRight className="size-4" />
+            <span className="min-w-0 flex-1 truncate">Attach opened task</span>
+          </PromptInputActionMenuItem>
+        ) : null}
         {onAttachPullRequest ? (
           <PromptInputActionMenuItem onSelect={onAttachPullRequest}>
             <GitPullRequest className="size-4" />

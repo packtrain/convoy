@@ -195,6 +195,8 @@ interface ThreadComposerProps {
    */
   seedKey?: string;
   initialAttachedTask?: ThreadComposerAttachedTask | null;
+  /** The task open in the host's sidebar, offered as "Attach opened task". */
+  openedTask?: ThreadComposerAttachedTask | null;
   initialAttachedPullRequest?: AttachedPullRequest | null;
   isAttachedTaskRemovable?: boolean;
   /** False locks the PR pill, as on the PR page's own composer. */
@@ -565,6 +567,7 @@ function ThreadComposerAttachmentTools({
   projectId,
   disabled,
   attachTaskDisabled = false,
+  openedTask,
   hotkeyTargetRef,
   onSelectTask,
   onSelectPullRequest,
@@ -573,6 +576,8 @@ function ThreadComposerAttachmentTools({
   projectId?: Id<"projects">;
   disabled: boolean;
   attachTaskDisabled?: boolean;
+  /** Offered as "Attach opened task"; null when absent or already attached. */
+  openedTask: ThreadComposerAttachedTask | null;
   hotkeyTargetRef: RefObject<HTMLDivElement | null>;
   onSelectTask: (task: ThreadComposerAttachedTask) => void;
   /** Absent while the PR is locked or the profile's CLI predates PRs: the menu offers no picker. */
@@ -624,6 +629,7 @@ function ThreadComposerAttachmentTools({
         disabled={disabled}
         attachTaskDisabled={!canAttachTask}
         onAttachTask={handleOpenTaskSelector}
+        onAttachOpenedTask={canAttachTask && openedTask ? () => onSelectTask(openedTask) : undefined}
         onAttachPullRequest={canAttachPullRequest ? () => setIsPullRequestSelectorOpen(true) : undefined}
       />
       {canAttachPullRequest && projectId && onSelectPullRequest ? (
@@ -985,6 +991,7 @@ function ThreadComposerContent({
   initialAttachments,
   seedKey,
   initialAttachedTask = null,
+  openedTask = null,
   isAttachedTaskRemovable = true,
   isAttachedPullRequestRemovable = true,
   attachedPullRequest,
@@ -1371,6 +1378,7 @@ function ThreadComposerContent({
                         projectId={projectId}
                         disabled={attachmentActionsDisabled}
                         attachTaskDisabled={!isAttachedTaskRemovable}
+                        openedTask={openedTask && openedTask._id !== attachedTask?._id ? openedTask : null}
                         hotkeyTargetRef={hotkeyTargetRef}
                         onSelectTask={(task) => {
                           setAttachedTask(task);

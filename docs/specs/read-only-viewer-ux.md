@@ -77,7 +77,7 @@ replaces the old archived-only check everywhere it applied.
 | Header toggle (Mark complete / Completed) | Disabled, tooltip |
 | Header Unarchive (archived task) | Disabled, tooltip |
 | Header delete (archived task) | Hidden |
-| Header "Open threads page" | Hidden (`canUseThreads`) |
+| Header "Open threads page" / "Attach to composer" | Hidden (`canUseThreads`) |
 | Actions menu: mark complete, Move to, duplicate, archive, unarchive | Disabled, tooltip. Move to has no submenu |
 | Actions menu: delete | Hidden |
 | Actions menu: open in new tab, copy link | Enabled |

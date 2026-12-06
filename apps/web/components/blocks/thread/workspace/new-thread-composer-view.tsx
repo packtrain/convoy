@@ -375,6 +375,7 @@ export function NewThreadComposerView({
         onAttachmentsChange={handleAttachmentsChange}
         pendingAttachments={pendingAttachments}
         initialAttachedTask={threadWorkspace.attachedTask}
+        openedTask={sidebarOpen ? selectedTask : null}
         initialAttachedPullRequest={initialAttachedPullRequest}
         onOpenAttachedTask={onOpenTask}
         getTaskHref={threadWorkspace.taskLinkHref}
