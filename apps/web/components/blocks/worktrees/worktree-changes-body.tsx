@@ -47,7 +47,7 @@ export function Fetching() {
 }
 
 export function Truncated() {
-  return <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">Output truncated — showing the first 700 kB.</p>;
+  return <p className="border-b border-border px-4 py-2.5 text-xs text-muted-foreground">Output truncated — showing the first 700 kB.</p>;
 }
 
 export function Counts({ additions, deletions }: { additions: number; deletions: number }) {
