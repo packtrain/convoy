@@ -15,9 +15,9 @@ import { getModelMentions } from "@/lib/threads/model-mentions";
 import { PromptInputTiptapTextarea } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions } from "./pull-request-mentions";
 
-const fileSearch = vi.hoisted(() => ({ files: [] as string[] }));
+const fileSearch = vi.hoisted(() => ({ files: [] as string[], isLoading: false }));
 vi.mock("@/lib/threads/hooks/use-file-mention-search", () => ({
-  useFileMentionSearch: (context: unknown, query: string | null) => ({ files: context && query !== null ? fileSearch.files : [], isLoading: false }),
+  useFileMentionSearch: (context: unknown, query: string | null) => ({ files: context && query !== null ? fileSearch.files : [], isLoading: fileSearch.isLoading }),
 }));
 
 // The `#` menu's two queries (OS-2768): connected repositories, and the project's open PRs.
@@ -107,6 +107,7 @@ describe("PromptInputTiptapTextarea", () => {
     setInput.mockClear();
     providerText = "";
     fileSearch.files = [];
+    fileSearch.isLoading = false;
     github.targets = [];
     github.openPullRequests = [];
   });
@@ -320,7 +321,7 @@ describe("PromptInputTiptapTextarea", () => {
 
   // OS-2739: models sit after the files, and need no online agent.
   test("lists models after files and inserts a model pill that serializes to a model link", async () => {
-    fileSearch.files = ["docs/opus-notes.md"];
+    fileSearch.isLoading = true;
     const onChange = vi.fn();
     const { editor } = await renderComposer({
       fileMention: { profileId: "p1", pathId: "path1", isProfileOnline: true },
@@ -328,7 +329,14 @@ describe("PromptInputTiptapTextarea", () => {
       onChange,
     });
 
-    editor.commands.insertContent("ask @opus");
+    // The first search holds the Files section open so the rows don't jump on arrival.
+    editor.commands.insertContent("ask @opu");
+    expect((await screen.findByText("Searching files…")).closest("[data-file-suggestions]")?.firstElementChild?.textContent).toBe("Files");
+    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
+    fileSearch.files = ["docs/opus-notes.md"];
+    fileSearch.isLoading = false;
+    editor.commands.insertContent("s");
+    await vi.waitFor(() => expect(screen.queryByText("Searching files…")).toBeNull());
     const rows = await screen.findAllByRole("button");
     expect(rows.map((row) => row.textContent)).toEqual(["opus-notes.mddocs/", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
     fireEvent.click(rows[1]);

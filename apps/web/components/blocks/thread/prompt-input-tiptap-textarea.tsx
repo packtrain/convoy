@@ -19,6 +19,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { StarterKit } from "@tiptap/starter-kit";
+import { Spinner } from "@/components/custom/spinner";
 import { File as FileIcon, Pencil, Sparkles, TerminalSquare } from "lucide-react";
 import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
 import { usePromptInputAttachments, usePromptInputController } from "@/components/ai-elements/prompt-input";
@@ -852,8 +853,12 @@ export function PromptInputTiptapTextarea({
     }
   };
 
-  // The Attachments heading takes about one row.
-  const suggestionPosition = getSuggestionPosition(suggestion, menuItemCount + (attachmentItems.length > 0 ? 1 : 0));
+  // Each section heading, and the Files status row, takes about one row.
+  const headingRows =
+    suggestion?.kind === "file"
+      ? Number(attachmentItems.length > 0) + Number(modelItems.length > 0) + (fileMentionEnabled ? 1 + Number(fileResults.length === 0) : 0)
+      : 0;
+  const suggestionPosition = getSuggestionPosition(suggestion, menuItemCount + headingRows);
 
   // An empty catalog shows nothing rather than an empty menu: a composer with no
   // Prompts, Skills, or agent commands has nothing to suggest behind `/`.
@@ -886,95 +891,95 @@ export function PromptInputTiptapTextarea({
             onSelect={selectPullRequest}
           />
         ) : suggestion.kind === "file" ? (
-          menuItemCount > 0 ? (
-            <div className="flex flex-col gap-px">
-              {attachmentItems.length > 0 ? (
-                <div className="flex flex-col gap-px" data-attachment-suggestions>
-                  <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Attachments</div>
-                  {attachmentItems.map((file, index) => {
-                    const Icon = getFileIcon(file.mediaType);
-                    return (
-                      <AttachmentReferencePreview key={file.id} file={file}>
-                        <button
-                          type="button"
-                          ref={index === activeIndex ? activeItemRef : undefined}
-                          className={cn("flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm", index === activeIndex ? "bg-muted/80 text-foreground" : "text-muted-foreground hover:bg-muted/60")}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => selectAttachment(file.id)}
-                        >
-                          <Icon className="size-4 shrink-0" />
-                          <span className="truncate">{file.filename ?? "attachment"}</span>
-                        </button>
-                      </AttachmentReferencePreview>
-                    );
-                  })}
-                </div>
-              ) : null}
-              {fileResults.length > 0 ? (
-                <div className="flex flex-col gap-px" data-file-suggestions>
-                  <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Files</div>
-                  {fileResults.map((path, fileIndex) => {
-                    const index = fileRowOffset + fileIndex;
-                    const lastSlash = path.lastIndexOf("/");
-                    const dir = lastSlash === -1 ? "" : path.slice(0, lastSlash + 1);
-                    const base = lastSlash === -1 ? path : path.slice(lastSlash + 1);
-                    return (
+          <div className="flex flex-col gap-px">
+            {attachmentItems.length > 0 ? (
+              <div className="flex flex-col gap-px" data-attachment-suggestions>
+                <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Attachments</div>
+                {attachmentItems.map((file, index) => {
+                  const Icon = getFileIcon(file.mediaType);
+                  return (
+                    <AttachmentReferencePreview key={file.id} file={file}>
                       <button
-                        key={path}
-                        ref={index === activeIndex ? activeItemRef : undefined}
                         type="button"
-                        className={cn(
-                          "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
-                          index === activeIndex
-                            ? "bg-muted/80 text-foreground"
-                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                        )}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => selectFile(path)}
-                      >
-                        <FileIcon className="size-4 shrink-0" />
-                        <span className="min-w-0 flex-1 truncate">
-                          <span className="font-medium text-foreground">{base}</span>
-                          {dir ? <span className="ml-2 text-muted-foreground">{dir}</span> : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-              {modelItems.length > 0 ? (
-                <div className="flex flex-col gap-px" data-model-suggestions>
-                  <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Models</div>
-                  {modelItems.map((mention, modelIndex) => {
-                    const index = fileRowOffset + fileResults.length + modelIndex;
-                    return (
-                      <button
-                        key={`${mention.runtime}/${mention.model}`}
                         ref={index === activeIndex ? activeItemRef : undefined}
-                        type="button"
-                        className={cn(
-                          "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
-                          index === activeIndex ? "bg-muted/80" : "hover:bg-muted/60"
-                        )}
+                        className={cn("flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm", index === activeIndex ? "bg-muted/80 text-foreground" : "text-muted-foreground hover:bg-muted/60")}
                         onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => selectModel(mention)}
+                        onClick={() => selectAttachment(file.id)}
                       >
-                        {renderCliIcon(mention.runtime, "size-4 shrink-0")}
-                        <span className="min-w-0 flex-1 truncate">
-                          <span className="font-medium text-foreground">{mention.label}</span>
-                          <span className="ml-2 text-muted-foreground">{CLI_TYPE_MAP[mention.runtime]}</span>
-                        </span>
+                        <Icon className="size-4 shrink-0" />
+                        <span className="truncate">{file.filename ?? "attachment"}</span>
                       </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <div className="rounded-md px-2.5 py-2 text-sm text-muted-foreground">
-              {isFileSearchLoading ? "Searching files…" : "No files found"}
-            </div>
-          )
+                    </AttachmentReferencePreview>
+                  );
+                })}
+              </div>
+            ) : null}
+            {/* Shown from the first keystroke so arriving rows don't shift the menu. */}
+            {fileMentionEnabled ? (
+              <div className="flex flex-col gap-px" data-file-suggestions>
+                <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Files</div>
+                {fileResults.length === 0 ? (
+                  <div className="flex h-8 items-center px-3 text-sm text-muted-foreground">
+                    {isFileSearchLoading ? <Spinner text="Searching files…" textPlacement="inline" /> : "No files found"}
+                  </div>
+                ) : null}
+                {fileResults.map((path, fileIndex) => {
+                  const index = fileRowOffset + fileIndex;
+                  const lastSlash = path.lastIndexOf("/");
+                  const dir = lastSlash === -1 ? "" : path.slice(0, lastSlash + 1);
+                  const base = lastSlash === -1 ? path : path.slice(lastSlash + 1);
+                  return (
+                    <button
+                      key={path}
+                      ref={index === activeIndex ? activeItemRef : undefined}
+                      type="button"
+                      className={cn(
+                        "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
+                        index === activeIndex
+                          ? "bg-muted/80 text-foreground"
+                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                      )}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => selectFile(path)}
+                    >
+                      <FileIcon className="size-4 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate">
+                        <span className="font-medium text-foreground">{base}</span>
+                        {dir ? <span className="ml-2 text-muted-foreground">{dir}</span> : null}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            {modelItems.length > 0 ? (
+              <div className="flex flex-col gap-px" data-model-suggestions>
+                <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Models</div>
+                {modelItems.map((mention, modelIndex) => {
+                  const index = fileRowOffset + fileResults.length + modelIndex;
+                  return (
+                    <button
+                      key={`${mention.runtime}/${mention.model}`}
+                      ref={index === activeIndex ? activeItemRef : undefined}
+                      type="button"
+                      className={cn(
+                        "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
+                        index === activeIndex ? "bg-muted/80" : "hover:bg-muted/60"
+                      )}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => selectModel(mention)}
+                    >
+                      {renderCliIcon(mention.runtime, "size-4 shrink-0")}
+                      <span className="min-w-0 flex-1 truncate">
+                        <span className="font-medium text-foreground">{mention.label}</span>
+                        <span className="ml-2 text-muted-foreground">{CLI_TYPE_MAP[mention.runtime]}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
         ) : slashItems.length > 0 ? (
           <div className="flex flex-col gap-px" data-slash-command-menu onPointerLeave={slashPreview.leave}>
             {slashItems.map((item, index) => {

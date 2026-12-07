@@ -33,8 +33,10 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
 - Arrow keys navigate, Enter/Tab select, Escape dismisses — identical to the
   slash-command menu. Losing editor focus dismisses it too, on the same terms
   (`docs/specs/slash-commands.md` → Composer Behavior). While a newer query is
-  loading, the previous results stay rendered; the empty state shows
-  "Searching files…" / "No files found".
+  loading, the previous results stay rendered. With the agent online, the
+  Files section shows from the first keystroke: until rows arrive it holds a
+  "Searching files…" row with a spinner, or "No files found", so arriving
+  files don't shift the attachments and models around them.
 - Selection replaces the `@query` token with a blue pill (same accent as
   slash-command pills) displaying `@path`, plus a trailing space. The pill is
   atomic (deleted as a unit).
