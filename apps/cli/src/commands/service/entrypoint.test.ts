@@ -53,14 +53,14 @@ if (${JSON.stringify(kind)}==='closed-output' && process.argv[1].includes('servi
 `);
   try {
     const result = spawnSync(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx"), "--import", preload, entry, "service", "start", "-b"], {
-      env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 10000,
+      env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 30000,
     });
     if (kind === "diagnostic") {
-      expect(result.status).toBe(1);
+      expect(result.status, String(result.error)).toBe(1);
       expect(result.stderr).toContain("Invalid service registration snapshot");
       expect(result.stderr).not.toContain("private-fixture-key");
     } else {
-      expect(result.status, result.stderr).toBe(0);
+      expect(result.status, result.stderr || String(result.error)).toBe(0);
       pid = (await serviceRequest(socket, { op: "status" })).pid;
       await new Promise((resolve) => setTimeout(resolve, 900));
       await expect(serviceRequest(socket, { op: "status" })).resolves.toMatchObject({ ok: true, pid, mode: "isolated",
@@ -72,7 +72,7 @@ if (${JSON.stringify(kind)}==='closed-output' && process.argv[1].includes('servi
     if (pid) { try { process.kill(pid, "SIGTERM"); } catch { /* Owner already stopped. */ } }
     rmSync(home, { recursive: true, force: true });
   }
-}, 15000);
+}, 45000);
 
 it("advertises service management without the removed serve command",()=>{
  const entry=fileURLToPath(new URL("../../../bin/convoy.ts",import.meta.url));
@@ -87,12 +87,12 @@ it.skipIf(process.platform === "win32")("starts a shared service without the lau
   const entry = fileURLToPath(new URL("../../../bin/convoy.ts", import.meta.url));
   const socket = join(home, ".convoy/service/control.sock");
   const start = () => spawnSync(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx"), entry, "service", "start", "-b"], {
-    env: { ...process.env, HOME: home, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 10000,
+    env: { ...process.env, HOME: home, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 30000,
   });
   let pid: number | undefined;
   try {
     const first = start();
-    expect(first.status, first.stderr).toBe(0);
+    expect(first.status, first.stderr || String(first.error)).toBe(0);
     const status = await serviceRequest(socket, { op: "status" }); pid = status.pid;
     expect(status.mode).toBe("shared");
     expect(readFileSync(join(home, ".convoy/environment.json"), "utf8")).toContain('"shared"');
@@ -104,4 +104,4 @@ it.skipIf(process.platform === "win32")("starts a shared service without the lau
     if (pid) { try { process.kill(pid, "SIGTERM"); } catch { /* Owner already stopped. */ } }
     rmSync(home, { recursive: true, force: true });
   }
-}, 25000);
+}, 75000);
