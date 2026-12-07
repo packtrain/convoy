@@ -242,6 +242,10 @@ export function KanbanBoard({
     () => new Map(labels.map((label) => [String(label._id), label])),
     [labels]
   );
+  // A label group already names the label, so its cards skip the chip.
+  const groupsByLabel = boardGroupBy === "label" || boardRowGroupBy === "label";
+  const cardLabel = (task: Task) =>
+    !groupsByLabel && task.labelId ? labelsById.get(String(task.labelId)) : null;
   // Drop and create targets: the cells when rows are on, else the columns.
   const targets: BoardTaskColumn[] = grid.cells ?? boardColumns;
   const rowCollapse = useCollapsedGroups(
@@ -406,7 +410,7 @@ export function KanbanBoard({
                 projectId={projectId}
                 allowedStatuses={allowedStatuses}
                 hiddenTaskTableColumns={hiddenTaskTableColumns}
-                label={card.task.labelId ? labelsById.get(String(card.task.labelId)) : null}
+                label={cardLabel(card.task)}
                 showDescription={showDescription}
                 onTaskUpdate={onTaskUpdate}
                 onInviteClick={onInviteClick}
@@ -530,7 +534,7 @@ export function KanbanBoard({
             projectId={projectId}
             allowedStatuses={allowedStatuses}
             hiddenTaskTableColumns={hiddenTaskTableColumns}
-            label={activeItem.task.labelId ? labelsById.get(String(activeItem.task.labelId)) : null}
+            label={cardLabel(activeItem.task)}
             showDescription={showDescription}
             onTaskUpdate={onTaskUpdate}
             onInviteClick={onInviteClick}

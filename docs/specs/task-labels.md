@@ -160,7 +160,5 @@ order is a UI concern), matching the MCP decision.
 
 - Per-list label sets — follow-up OS-1097.
 - Filtering tasks by label (table or board).
-- Label chips on kanban cards (deliberate: cards stay uncluttered; the label
-  is visible via column, table column, and sidebar).
 - Migration/interplay with free-form `tags` — labels and tags coexist as
   separate concepts.

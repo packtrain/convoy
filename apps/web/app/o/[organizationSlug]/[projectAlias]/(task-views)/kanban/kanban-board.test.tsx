@@ -185,6 +185,15 @@ describe("KanbanBoard", () => {
 
     const card = screen.getByText("Labelled card").closest("[data-kanban-card]") as HTMLElement;
     expect(within(card).getByText("Frontend")).toBeDefined();
+    cleanup();
+
+    // The label group already names the label, so cards drop the chip.
+    for (const grouping of [{ boardGroupBy: "label" }, { boardRowGroupBy: "label" }] as const) {
+      render(<KanbanBoard tasks={[task]} labels={[label]} {...grouping} />);
+      const groupedCard = screen.getByText("Labelled card").closest("[data-kanban-card]") as HTMLElement;
+      expect(within(groupedCard).queryByText("Frontend")).toBeNull();
+      cleanup();
+    }
   });
 
   test("P on a focused card opens its priority picker; I assigns it to me", async () => {

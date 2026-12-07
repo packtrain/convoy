@@ -316,7 +316,8 @@ the task detail sidebar onto the Board removes their parent.
   turns the two-line preview on for desktop Board cards and mobile cards. It is
   a per-browser setting (`lib/tasks/card-view-prefs.ts`), not a project setting.
 - Cards show the task's label chip in the footer, after the task ref. Hiding the Label column
-  hides it on cards too, like priority, assignee and due date.
+  hides it on cards too, like priority, assignee and due date. When columns or
+  rows group by label, cards skip the chip: the group header already names it.
 - Card markup has one button: the title. The card container widens its click
   target (a click anywhere outside the footer controls opens details) without
   a `role="button"`, so footer controls never nest inside a button.
@@ -454,8 +455,8 @@ under their agent's column regardless of owner.
   creates without a label.
 - Multi-select drops apply the label to every selected card (shared drop
   mechanism, same as other groupings).
-- Cards show the label chip in every grouping, including label grouping (see
-  Card Metadata Presentation).
+- Cards hide the label chip in label grouping, since the column names the
+  label (see Card Metadata Presentation).
 - Label grouping shows root tasks only, matching the other non-status
   groupings.
 
