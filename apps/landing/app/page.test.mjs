@@ -147,7 +147,7 @@ test('phones get a GitHub icon and a menu with the header links', async () => {
     await openMenu();
     // A LANDING_FEATURE_PAGES build lists the feature pages under Features.
     const pages = await page.locator('[data-features-menu] a').allTextContents();
-    const titles = await page.locator('[data-features-menu] a > span:first-child').allTextContents();
+    const titles = await page.locator('[data-features-menu] a > span > span:first-child').allTextContents();
     assert.equal(titles.length, pages.length);
     assert.deepEqual(await menu.getByRole('link').allInnerTexts(), ['Product', 'Agents', 'Features', ...titles, 'Changelog', 'Docs']);
     const box = await menu.boundingBox();

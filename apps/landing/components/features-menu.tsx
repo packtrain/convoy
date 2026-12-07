@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { FeaturePage } from "@/lib/features";
 
 // Hover menu under the header's Features link. Spec: docs/specs/landing-feature-pages.md.
+// Icons are inline <use>, not <img>: an image SVG can stay blurry in the fading panel.
 const CLOSE_DELAY_MS = 150;
 
 export function FeaturesMenu({ pages, className }: { pages: FeaturePage[]; className: string }) {
@@ -14,6 +15,15 @@ export function FeaturesMenu({ pages, className }: { pages: FeaturePage[]; class
   const panel = useRef<HTMLDivElement>(null);
   // The cursor's last position on the trigger: the tip of the safe triangle.
   const apex = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const root = panel.current;
+    if (!open || !root) return;
+    const snap = () => snapIcons(root);
+    snap();
+    window.addEventListener("resize", snap);
+    return () => window.removeEventListener("resize", snap);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -73,12 +83,15 @@ export function FeaturesMenu({ pages, className }: { pages: FeaturePage[]; class
         onClick={() => setOpen(false)}
         className={`absolute inset-x-0 top-[calc(100%+1px)] border-x border-b border-white/[0.07] bg-[#08080d] shadow-[0_24px_48px_-12px_rgba(0,0,0,0.6)] transition-[opacity,visibility] duration-150 motion-reduce:transition-none ${open ? "visible opacity-100" : "invisible opacity-0"}`}
       >
-        <ul className="grid grid-flow-col grid-cols-5 grid-rows-2">
+        <ul className="grid grid-cols-3">
           {pages.map((page, index) => (
-            <li key={page.slug} className={`border-white/[0.07] ${index % 2 === 0 ? "border-b" : ""} ${index < pages.length - 2 ? "border-r" : ""}`}>
-              <Link href={`/features/${page.slug}`} className="block h-full px-6 py-5 transition-colors hover:bg-white/[0.04] focus-visible:bg-white/[0.04] focus-visible:outline-none">
-                <span className="block text-[14px] font-[520] leading-5 text-[#f2f3f5]">{page.title}</span>
-                <span className="mt-1 block text-[13px] leading-[1.45] text-[#8f94a1]">{page.tagline}</span>
+            <li key={page.slug} className={`border-white/[0.07] ${index < pages.length - 3 ? "border-b" : ""} ${index % 3 < 2 ? "border-r" : ""}`}>
+              <Link href={`/features/${page.slug}`} style={{ "--accent": page.color } as CSSProperties} className="group flex h-full items-start gap-6 px-6 py-5 transition-colors hover:bg-white/[0.04] focus-visible:bg-white/[0.04] focus-visible:outline-none">
+                <svg width={26} height={26} viewBox="0 0 24 24" aria-hidden="true" className="mt-0.5 shrink-0 text-[#8f94a1] transition-colors duration-200 group-hover:text-(--accent) group-focus-visible:text-(--accent) motion-reduce:transition-none"><use href={`/images/features/${page.slug}.svg#icon`} /></svg>
+                <span className="min-w-0">
+                  <span className="block text-[14px] font-[520] leading-5 text-[#f2f3f5]">{page.title}</span>
+                  <span className="mt-1 block text-[13px] leading-[1.45] text-[#8f94a1]">{page.tagline}</span>
+                </span>
               </Link>
             </li>
           ))}
@@ -86,4 +99,16 @@ export function FeaturesMenu({ pages, className }: { pages: FeaturePage[]; class
       </div>
     </div>
   );
+}
+
+// The grid's cells start at fractional pixels, which blurs an icon; move each onto a whole device pixel.
+function snapIcons(root: HTMLElement) {
+  const icons = [...root.querySelectorAll<SVGSVGElement>("li svg")];
+  for (const icon of icons) icon.style.transform = "";
+  const dpr = window.devicePixelRatio;
+  const boxes = icons.map((icon) => icon.getBoundingClientRect());
+  icons.forEach((icon, index) => {
+    const { x, y } = boxes[index];
+    icon.style.transform = `translate(${Math.round(x * dpr) / dpr - x}px, ${Math.round(y * dpr) / dpr - y}px)`;
+  });
 }

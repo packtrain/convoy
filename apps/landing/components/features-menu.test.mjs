@@ -52,8 +52,46 @@ test('Features menu survives a diagonal move, closes on a sideways one, and work
     };
 
     assert.equal(await state(), 'closed');
-    assert.equal(await menu.locator('a').count(), 10);
+    assert.equal(await menu.locator('a').count(), 9);
+    // Copy rule: every tagline fills two lines at the menu's full 1200px width, never one or three.
+    const lines = await menu.locator('a span.min-w-0 > span:last-child').evaluateAll(taglines => taglines.map(tagline => {
+      const range = document.createRange();
+      range.selectNodeContents(tagline);
+      return `${new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size} ${tagline.textContent}`;
+    }));
+    assert.equal(lines.length, 9);
+    assert.deepEqual(lines.filter(line => !line.startsWith('2 ')), [], 'taglines wrap to exactly two lines');
+    // An <img> SVG can stay a blurry bitmap in the fading panel; inline <use> draws as vector.
+    assert.equal(await menu.locator('img').count(), 0, 'icons are inline SVG, not images');
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-features-menu] svg use')].filter(use => use.getBBox().width > 0).length === 9, null, { timeout: 5000 }).catch(() => {});
+    assert.equal(await menu.locator('svg use').evaluateAll(uses => uses.filter(use => use.getBBox().width > 0).length), 9, 'every item\'s icon loads');
     assert.equal(await menu.getByRole('link').count(), 0, 'closed menu is hidden from pointer and keyboard');
+
+    await hoverTrigger();
+    // The grid's cells start at fractional pixels; each icon is moved onto a whole one so it stays sharp.
+    const icons = await menu.locator('li svg').evaluateAll(svgs => svgs.map(svg => {
+      const box = svg.getBoundingClientRect();
+      return [box.x, box.y].map(n => Math.abs(n * devicePixelRatio - Math.round(n * devicePixelRatio)) < 0.01);
+    }));
+    assert.equal(icons.length, 9);
+    assert.deepEqual(icons.filter(([x, y]) => !x || !y).length, 0, 'every icon sits on a whole device pixel');
+
+    // Each icon fades to its own color while its item is hovered, and back to grey after.
+    const iconColor = item => item.locator('svg').evaluate(svg => getComputedStyle(svg).color);
+    const items = menu.locator('li a');
+    const resting = await iconColor(items.first());
+    assert.notEqual(await items.first().locator('svg').evaluate(svg => getComputedStyle(svg).transitionDuration), '0s', 'the color fades');
+    const hovered = [];
+    for (const item of await items.all()) {
+      await item.hover();
+      await page.waitForTimeout(350);
+      hovered.push(await iconColor(item));
+    }
+    assert.equal(new Set(hovered).size, 9, `every icon has its own hover color: ${hovered}`);
+    assert.ok(!hovered.includes(resting), 'a hovered icon leaves the resting grey');
+    await page.mouse.move(from.x, from.y);
+    await page.waitForTimeout(350);
+    assert.equal(await iconColor(items.last()), resting, 'the icon fades back when the pointer leaves');
 
     for (const name of ['Tasks and lists', 'Pull requests']) {
       await hoverTrigger();

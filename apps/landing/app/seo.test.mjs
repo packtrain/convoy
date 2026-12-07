@@ -110,7 +110,7 @@ test('feature pages exist only in a LANDING_FEATURE_PAGES build', async () => {
   const { featurePages, featurePagesEnabled } = await import('../lib/features.ts');
   const locs = [...(await crawlerFile('sitemap')).matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
   const menu = (await read('index.html')).includes('data-features-menu');
-  assert.equal(featurePages.length, 10);
+  assert.equal(featurePages.length, 9);
   if (!featurePagesEnabled) {
     for (const { slug } of featurePages) await assert.rejects(read(`features/${slug}.html`), { code: 'ENOENT' }, `${slug} is not prerendered`);
     assert.ok(!locs.some(loc => loc.includes('/features/')), 'sitemap leaves them out');

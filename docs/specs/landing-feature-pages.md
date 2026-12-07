@@ -23,15 +23,33 @@ is prerendered. Remove the toggle once the pages are written.
 
 `featurePages` in `lib/features.ts` is the one list behind the menu, the
 routes and the sitemap. Each page has a `slug`, a `title` and a `tagline` (the
-menu's second line, with no full stop). A stub has `blocks`, the headlines of
+menu's second line, with no full stop). In the 1200px menu every tagline
+wraps to exactly two lines, the second more than a word or two; the menu test
+checks the line count. A stub has `blocks`, the headlines of
 the sections the finished page will have. A finished page has a
 `description` instead: its hero sentence and its meta description, 160
 characters at most.
 
-The ten pages, in menu order: Tasks and lists, Plans and artifacts, Agent
+The nine pages, in menu order: Tasks and lists, Plans and artifacts, Agent
 threads, Environments, Agents and skills, Multi-agent work, Checks and
-evidence, Watch Tower, Pull requests, Self-hosting. Recurring tasks and
-triggers get no page until they ship.
+evidence, Watch Tower, Pull requests. Self-hosting has no page; the homepage
+section covers it. Recurring tasks and triggers get no page until they ship.
+
+In the desktop menu each item has a 26px icon on its left, beside both the
+title and the tagline: a Reicon (reicon.dev, MIT) outline SVG saved as
+`public/images/features/<slug>.svg`, drawn in `currentColor` and set to the
+tagline grey. The menu draws each one inline, as
+`<svg><use href="<slug>.svg#icon">`, whose content sits in a `<g id="icon">`.
+Drawn as an `<img>`, the icon could stay a blurry bitmap in the fading,
+backdrop-blurred panel until the page was zoomed. The grid's cells start at
+fractional pixels (three columns share 1198px, and a tagline line is 18.85px),
+which also blurs an icon, so each time the menu opens, and on resize, the menu
+moves each icon onto a whole device pixel with a `translate`. Reicon has no
+pull request icon, so Pull requests uses `hierarchy`, a branch. Hovering or
+focusing an item fades its icon, over 200ms, to that page's own `color` from
+`featurePages`: nine distinct hues that start from the hero's word colors,
+blue `#09a7de` (Tasks and lists) and orange `#f5a524` (Plans and artifacts).
+The mobile menu has no icons.
 
 A stub shows the title as its `h1`, the tagline, and one section per block
 with placeholder text. It uses the changelog's page shell and metadata helper
@@ -816,9 +834,8 @@ diagram right under it is the page's picture.
 ## Menu
 
 `components/features-menu.tsx` replaces the Features link when the toggle is
-on. The panel hangs below the header across the page's 1200px column, five
-columns of two cells. The columns read plan, run, scale up, verify, ship, and
-the list runs down each column.
+on. The panel hangs below the header across the page's 1200px column, three
+rows of three cells, and the list runs across each row.
 
 - Hovering Features with a mouse opens the panel. Clicking Features still goes
   to the feature index on the homepage, and closes the panel.
