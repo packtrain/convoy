@@ -910,55 +910,65 @@ export function PromptInputTiptapTextarea({
                   })}
                 </div>
               ) : null}
-              {fileResults.map((path, fileIndex) => {
-                const index = fileRowOffset + fileIndex;
-                const lastSlash = path.lastIndexOf("/");
-                const dir = lastSlash === -1 ? "" : path.slice(0, lastSlash + 1);
-                const base = lastSlash === -1 ? path : path.slice(lastSlash + 1);
-                return (
-                  <button
-                    key={path}
-                    ref={index === activeIndex ? activeItemRef : undefined}
-                    type="button"
-                    className={cn(
-                      "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
-                      index === activeIndex
-                        ? "bg-muted/80 text-foreground"
-                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                    )}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => selectFile(path)}
-                  >
-                    <FileIcon className="size-4 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">
-                      <span className="font-medium text-foreground">{base}</span>
-                      {dir ? <span className="ml-2 text-muted-foreground">{dir}</span> : null}
-                    </span>
-                  </button>
-                );
-              })}
-              {modelItems.map((mention, modelIndex) => {
-                const index = fileRowOffset + fileResults.length + modelIndex;
-                return (
-                  <button
-                    key={`${mention.runtime}/${mention.model}`}
-                    ref={index === activeIndex ? activeItemRef : undefined}
-                    type="button"
-                    className={cn(
-                      "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
-                      index === activeIndex ? "bg-muted/80" : "hover:bg-muted/60"
-                    )}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => selectModel(mention)}
-                  >
-                    {renderCliIcon(mention.runtime, "size-4 shrink-0")}
-                    <span className="min-w-0 flex-1 truncate">
-                      <span className="font-medium text-foreground">{mention.label}</span>
-                      <span className="ml-2 text-muted-foreground">{CLI_TYPE_MAP[mention.runtime]}</span>
-                    </span>
-                  </button>
-                );
-              })}
+              {fileResults.length > 0 ? (
+                <div className="flex flex-col gap-px" data-file-suggestions>
+                  <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Files</div>
+                  {fileResults.map((path, fileIndex) => {
+                    const index = fileRowOffset + fileIndex;
+                    const lastSlash = path.lastIndexOf("/");
+                    const dir = lastSlash === -1 ? "" : path.slice(0, lastSlash + 1);
+                    const base = lastSlash === -1 ? path : path.slice(lastSlash + 1);
+                    return (
+                      <button
+                        key={path}
+                        ref={index === activeIndex ? activeItemRef : undefined}
+                        type="button"
+                        className={cn(
+                          "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
+                          index === activeIndex
+                            ? "bg-muted/80 text-foreground"
+                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                        )}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => selectFile(path)}
+                      >
+                        <FileIcon className="size-4 shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">
+                          <span className="font-medium text-foreground">{base}</span>
+                          {dir ? <span className="ml-2 text-muted-foreground">{dir}</span> : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {modelItems.length > 0 ? (
+                <div className="flex flex-col gap-px" data-model-suggestions>
+                  <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Models</div>
+                  {modelItems.map((mention, modelIndex) => {
+                    const index = fileRowOffset + fileResults.length + modelIndex;
+                    return (
+                      <button
+                        key={`${mention.runtime}/${mention.model}`}
+                        ref={index === activeIndex ? activeItemRef : undefined}
+                        type="button"
+                        className={cn(
+                          "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
+                          index === activeIndex ? "bg-muted/80" : "hover:bg-muted/60"
+                        )}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => selectModel(mention)}
+                      >
+                        {renderCliIcon(mention.runtime, "size-4 shrink-0")}
+                        <span className="min-w-0 flex-1 truncate">
+                          <span className="font-medium text-foreground">{mention.label}</span>
+                          <span className="ml-2 text-muted-foreground">{CLI_TYPE_MAP[mention.runtime]}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="rounded-md px-2.5 py-2 text-sm text-muted-foreground">

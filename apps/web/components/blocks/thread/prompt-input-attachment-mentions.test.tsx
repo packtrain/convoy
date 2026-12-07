@@ -16,9 +16,11 @@ import { dedupeAttachmentFileName } from "@/lib/threads/message-attachments";
 import { getModelMentions } from "@/lib/threads/model-mentions";
 import { PromptInputTiptapTextarea } from "./prompt-input-tiptap-textarea";
 
-vi.mock("@/lib/threads/hooks/use-file-mention-search", () => ({ useFileMentionSearch: () => ({ files: [], isLoading: false }) }));
+const fileSearch = vi.hoisted(() => ({ files: [] as string[] }));
+vi.mock("@/lib/threads/hooks/use-file-mention-search", () => ({ useFileMentionSearch: () => ({ files: fileSearch.files, isLoading: false }) }));
 afterEach(() => {
   cleanup();
+  fileSearch.files = [];
   vi.unstubAllGlobals();
 });
 const generateUploadUrl = vi.fn(async () => "https://upload.test");
@@ -478,8 +480,12 @@ test("external restoration leaves ambiguous references plain and file additions 
   expect(attachmentApi.files).toHaveLength(2);
 });
 
-test("@ lists attachments in their own section above models, and # stays plain text", async () => {
-  const { editor } = await setup({ modelMentions: getModelMentions() });
+test("@ lists attachments, files, and models under their own headings, and # stays plain text", async () => {
+  fileSearch.files = ["docs/opus.md"];
+  const { editor } = await setup({
+    modelMentions: getModelMentions(),
+    fileMention: { profileId: "profile_1", pathId: "path_1", isProfileOnline: true },
+  });
   act(() => {
     attachmentApi.add([new File(["a"], "opus.png", { type: "image/png" })]);
     editor.commands.insertContent("#opus");
@@ -490,8 +496,11 @@ test("@ lists attachments in their own section above models, and # stays plain t
   });
   const rows = screen.getAllByRole("button").filter((row) => !row.textContent?.startsWith("Remove"));
   expect(rows[0].textContent).toBe("opus.png");
-  expect(rows[1].textContent).toContain("Claude Opus");
+  expect(rows[1].textContent).toBe("opus.mddocs/");
+  expect(rows[2].textContent).toContain("Claude Opus");
   expect(rows[0].closest("[data-attachment-suggestions]")?.textContent).toContain("Attachments");
+  expect(rows[1].closest("[data-file-suggestions]")?.firstElementChild?.textContent).toBe("Files");
+  expect(rows[2].closest("[data-model-suggestions]")?.firstElementChild?.textContent).toBe("Models");
 });
 
 test("@ stays closed without attachments, file search, or models", async () => {

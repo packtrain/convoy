@@ -117,7 +117,8 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
 ## Attachment mentions
 
 `@` also selects a current attachment locally (OS-2767). Matching attachments
-come first, under an Attachments heading, then repository paths, then models.
+come first, under an Attachments heading, then repository paths under Files,
+then models under Models. A heading shows only when its section has rows.
 Pasting files inserts references immediately, while picker and drop only attach.
 See [attachment references](cli-message-attachments.md#attachment-references-in-the-composer)
 for identity, upload states, naming, and restoration rules.
