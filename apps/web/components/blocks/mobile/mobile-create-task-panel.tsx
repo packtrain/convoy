@@ -411,7 +411,7 @@ export function MobileCreateTaskPanel({
           showToolbar={false}
           borderless
           className="border-0 bg-transparent"
-          editorContentClassName="min-h-[100px] max-h-[180px] overflow-y-auto overscroll-contain px-0 text-sm"
+          editorContentClassName="min-h-[100px] max-h-[180px] overflow-y-auto overscroll-contain px-0 text-sm [&_.tiptap.ProseMirror_p]:!text-sm [&_.tiptap.ProseMirror_p]:!leading-6"
         />
       </div>
 
