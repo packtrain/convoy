@@ -1,4 +1,5 @@
 import { useQuery } from "convex/react";
+import { File as FileIcon } from "lucide-react";
 import { SlashCommandDisplayText } from "@/lib/slash-commands/display";
 
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
@@ -8,7 +9,9 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { splitModelMentions } from "@/lib/threads/model-mentions";
 import { splitPullRequestMentions } from "@/lib/threads/pull-request-mentions";
+import { splitAttachmentReferences } from "@/lib/threads/message-attachments";
 import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
+import { cn } from "@/lib/utils";
 import type { ThreadMessageAttachment } from "@/components/blocks/thread/response-attachments";
 
 interface UserMessageTextProps {
@@ -17,11 +20,17 @@ interface UserMessageTextProps {
   attachments?: ThreadMessageAttachment[];
   /** The thread's project; its connected repositories fill the PR chips' hover cards. */
   projectId?: Id<"projects">;
+  /** Overrides the wrapping, e.g. `whitespace-nowrap` for a one-line row. */
+  className?: string;
+  /** A queued message's file names: their `#name` refs show as static file labels. */
+  attachmentNames?: readonly string[];
 }
+
+const NO_NAMES: readonly string[] = [];
 
 const NO_REPOS: readonly { owner: string; name: string }[] = [];
 
-export function UserMessageText({ text, messageId, attachments, projectId }: UserMessageTextProps) {
+export function UserMessageText({ text, messageId, attachments, projectId, className, attachmentNames = NO_NAMES }: UserMessageTextProps) {
   const route = useOptionalCurrentOrgProject();
   // One subscription per organization, shared with PullRequestLink and the composer's `#` menu.
   const repos = useQuery(api.integrations.github.core.listLinkTargets, route ? { organizationId: route.organizationId } : "skip") ?? NO_REPOS;
@@ -29,7 +38,7 @@ export function UserMessageText({ text, messageId, attachments, projectId }: Use
     return <SentMessageText key={messageId} text={text} messageId={messageId} attachments={attachments} repos={repos} projectId={projectId} />;
   }
   return (
-    <span className="whitespace-pre-wrap wrap-anywhere">
+    <span className={cn("whitespace-pre-wrap wrap-anywhere", className)}>
       {splitModelMentions(text).map((part, index) =>
         part.type === "model" ? (
           <ModelMentionPill key={index} mention={part.mention} />
@@ -38,7 +47,16 @@ export function UserMessageText({ text, messageId, attachments, projectId }: Use
             segment.type === "pullRequest" ? (
               <PullRequestReferenceChip key={`${index}-${segmentIndex}`} pullRequest={segment.mention} projectId={projectId} />
             ) : (
-              <SlashCommandDisplayText key={`${index}-${segmentIndex}`} text={segment.value} />
+              splitAttachmentReferences(segment.value, attachmentNames).map((piece, pieceIndex) =>
+                piece.type === "attachment" ? (
+                  <span key={`${index}-${segmentIndex}-${pieceIndex}`} data-attachment-reference className="inline rounded bg-muted px-1 py-0.5 font-medium text-info">
+                    <FileIcon className="mr-0.5 inline-block size-3.5 align-[-0.125em]" aria-hidden />
+                    {piece.filename}
+                  </span>
+                ) : (
+                  <SlashCommandDisplayText key={`${index}-${segmentIndex}-${pieceIndex}`} text={piece.value} />
+                )
+              )
             )
           )
         )

@@ -14,7 +14,7 @@ import { splitModelMentions } from "@/lib/threads/model-mentions";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
 import { splitPullRequestMentions } from "@/lib/threads/pull-request-mentions";
-import { downloadFile, isPreviewableImageAttachment } from "@/lib/tasks/files";
+import { downloadFile, getFileIcon, isPreviewableImageAttachment } from "@/lib/tasks/files";
 
 type DisplayPart =
   | ReturnType<typeof splitSlashCommandDisplayLinks>[number]
@@ -76,11 +76,19 @@ export function SentMessageText({ text, messageId, attachments, repos, projectId
           if (part.type === "model") return <ModelMentionPill key={partIndex} mention={part.mention} />;
           if (part.type === "pullRequest") return <PullRequestReferenceChip key={partIndex} pullRequest={part.mention} projectId={projectId} />;
           const file = files.find((file) => file.filename === part.filename)!;
-          const className = "inline rounded bg-primary/10 px-1 py-0.5 font-medium text-primary break-all";
+          const className = "inline rounded bg-muted px-1 py-0.5 font-medium text-info break-all";
+          // A file icon, not `#`, which reads as a PR reference now.
+          const Icon = getFileIcon(file.mediaType);
+          const label = (
+            <>
+              <Icon className="mr-0.5 inline-block size-3.5 align-[-0.125em]" aria-hidden />
+              {file.filename}
+            </>
+          );
           if (!file.mediaType.startsWith("image/")) {
             return (
               <span key={partIndex} data-attachment-reference className={className}>
-                #{file.filename}
+                {label}
               </span>
             );
           }
@@ -99,7 +107,7 @@ export function SentMessageText({ text, messageId, attachments, repos, projectId
                 aria-label={`Preview ${file.filename}`}
                 className={`${className} cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
               >
-                #{file.filename}
+                {label}
               </button>
             </AttachmentReferencePreview>
           );

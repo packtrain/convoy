@@ -126,7 +126,8 @@ message editing through the shared thread composer.
   attachments in an Attachments section above repository files and models
   ([file mentions](cli-composer-file-mentions.md)). Filtering is
   case-insensitive and works offline: the section shows even when the agent is
-  offline or the CLI has no model mentions. Whitespace ends the query; choosing
+  offline or the CLI has no model mentions. A file whose upload failed isn't
+  listed. Whitespace ends the query; choosing
   a result can insert a filename containing spaces. No matches in any section
   leave ordinary text and keyboard behavior intact. Arrow keys, Enter, Tab,
   Escape, pointer selection, blur, and composition follow the existing mention
@@ -143,6 +144,10 @@ message editing through the shared thread composer.
   draft. Preview interactions preserve the editor selection. Non-image and
   unavailable references have no image-preview action; removing the target
   closes its preview and lightbox.
+- Reference pills, in the composer, sent messages and queued rows, show a file
+  icon and the name without `#`, in the same blue as PR chips, since `#` reads
+  as a pull request. A queued row knows only the file names, so its labels are
+  static.
 - Each reference stores the file-part ID separately from its filename. Pending
   references show a spinner, even before the upload queue registers them.
   Completion clears it; failure shows an error explanation and preserves submit

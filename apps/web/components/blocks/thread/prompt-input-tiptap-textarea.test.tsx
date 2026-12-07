@@ -344,16 +344,57 @@ describe("PromptInputTiptapTextarea", () => {
     const { textbox, editor } = await renderComposer({ onChange }, { withPullRequests: true });
 
     editor.commands.insertContent("see #12");
-    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["#123Fix login redirectacme/web"]);
+    // One repository: rows skip the repo column; the full title is the tooltip.
+    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["#123Fix login redirect"]);
+    expect(screen.getByTitle("Fix login redirect")).toBeDefined();
+    // No match and no pending search: the menu closes rather than covering the toolbar.
     editor.commands.insertContent("x");
-    expect(await screen.findByText("No pull requests found")).toBeDefined();
+    await vi.waitFor(() => expect(document.querySelector("[data-pull-request-suggestions]")).toBeNull());
+    expect(screen.queryByText("No pull requests found")).toBeNull();
     editor.commands.deleteRange({ from: editor.state.selection.from - 3, to: editor.state.selection.from });
     editor.commands.insertContent("retr");
-    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["#45Add 123 retriesacme/web"]);
+    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["#45Add 123 retries"]);
     fireEvent.keyDown(textbox, { key: "Enter" });
 
     await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("see acme/web#45 "));
     expect(document.querySelector("[data-pull-request-mention]")?.textContent).toBe("web#45");
+  });
+
+  test("lists an exact number first and names the repository only when rows span repositories", async () => {
+    connectRepository();
+    github.targets = [...github.targets, { projectAlias: "OS", repositoryId: "r2", owner: "acme", name: "api" }];
+    github.openPullRequests = [...github.openPullRequests, { _id: "pr3", repositoryId: "r2", number: 12, title: "Api fix", state: "open", draft: false }];
+    const { editor } = await renderComposer({}, { withPullRequests: true });
+
+    editor.commands.insertContent("#12");
+    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["#12Api fixacme/api", "#123Fix login redirectacme/web"]);
+  });
+
+  test("keeps the # menu inside a narrow viewport and above the caret", async () => {
+    connectRepository();
+    vi.stubGlobal("innerWidth", 420);
+    vi.stubGlobal("innerHeight", 768);
+    const { editor } = await renderComposer({}, { withPullRequests: true });
+    vi.spyOn(editor.view, "coordsAtPos").mockReturnValue({ left: 300, right: 300, top: 600, bottom: 620 });
+
+    editor.commands.insertContent("#12");
+    const menu = (await screen.findByRole("button")).closest<HTMLElement>("div.fixed")!;
+    const left = parseFloat(menu.style.left);
+    const width = parseFloat(menu.style.width);
+    expect(left).toBeGreaterThanOrEqual(12);
+    expect(left + width).toBeLessThanOrEqual(408);
+    expect(menu.style.bottom).not.toBe("");
+    expect(menu.style.top).toBe("");
+    vi.unstubAllGlobals();
+  });
+
+  test("Escape closes an empty file-mention menu", async () => {
+    const { textbox, editor } = await renderComposer({ fileMention: { profileId: "p1", pathId: "path1", isProfileOnline: true } });
+
+    editor.commands.insertContent("@zzz");
+    expect(await screen.findByText("No files found")).toBeDefined();
+    fireEvent.keyDown(textbox, { key: "Escape" });
+    expect(screen.queryByText("No files found")).toBeNull();
   });
 
   // OS-2770: thin local results fall back to GitHub search, debounced, closed PRs included.
@@ -369,7 +410,7 @@ describe("PromptInputTiptapTextarea", () => {
     for (const char of "login") editor.commands.insertContent(char);
     editor.commands.deleteRange({ from: editor.state.selection.from - 7, to: editor.state.selection.from - 5 });
     expect(await screen.findByText("GitHub")).toBeDefined();
-    expect(screen.getAllByRole("button").map((row) => row.textContent)).toEqual(["#123Fix login redirectacme/web", "#9Login cookieacme/web"]);
+    expect(screen.getAllByRole("button").map((row) => row.textContent)).toEqual(["#123Fix login redirect", "#9Login cookie"]);
     expect(github.search).toHaveBeenCalledTimes(1);
     expect(github.search).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p1", query: "login", page: 1 }));
     // A changed query hides the last query's hits until its own search settles.

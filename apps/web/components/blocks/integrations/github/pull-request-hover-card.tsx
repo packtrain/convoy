@@ -8,6 +8,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { attachedPullRequestName, attachedPullRequestUrl, type AttachedPullRequest } from "@/convex/lib/contracts/github";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { formatRelativeTime } from "@/lib/format-relative-time";
 import { getThreadPullRequestPresentation } from "@/lib/threads/pull-request";
 import { PullRequestLink } from "./pull-request-link";
@@ -29,7 +30,7 @@ export function PullRequestHoverCard({
   return (
     <HoverCard openDelay={250} closeDelay={100}>
       <HoverCardTrigger asChild>{children}</HoverCardTrigger>
-      <HoverCardContent side="top" align="start" className="pointer-events-auto z-[110] w-80 max-w-[calc(100vw-24px)] p-3" onMouseDown={(event) => event.preventDefault()}>
+      <HoverCardContent side="top" align="start" collisionPadding={12} className="pointer-events-auto z-[110] w-80 max-w-[calc(100vw-24px)] p-3" onMouseDown={(event) => event.preventDefault()}>
         <CardBody pullRequest={pullRequest} projectId={projectId} />
       </HoverCardContent>
     </HoverCard>
@@ -46,11 +47,10 @@ function CardBody({ pullRequest, projectId }: { pullRequest: PullRequestName; pr
   );
   if (pr === undefined) {
     return (
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1.5" role="status" aria-label="Loading pull request">
         {heading}
-        <span role="status" className="text-muted-foreground">
-          Loading…
-        </span>
+        <Skeleton className="h-5 w-11/12" />
+        <Skeleton className="h-4 w-1/2" />
       </div>
     );
   }

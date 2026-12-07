@@ -9,8 +9,19 @@ import { usePromptInputAttachments } from "@/components/ai-elements/prompt-input
 import { PromptInputFileMention } from "../prompt-input-file-mention-extension";
 import { AttachmentStatusContext } from "./provider";
 import { serializeAttachmentReference } from "@/lib/threads/message-attachments";
-import { isPreviewableImageAttachment } from "@/lib/tasks/files";
+import { getFileIcon, isPreviewableImageAttachment } from "@/lib/tasks/files";
 import { AttachmentReferencePreview } from "./preview";
+
+/** `#` opens the PR menu, so the pill shows a file icon; the text still carries `#name`. A plain helper keeps the icon lookup out of render. */
+function renderLabel(mediaType: string, name: string) {
+  const Icon = getFileIcon(mediaType);
+  return (
+    <>
+      <Icon className="mr-0.5 inline-block size-3.5 align-[-0.125em]" aria-hidden />
+      {name}
+    </>
+  );
+}
 
 function Reference({ node }: NodeViewProps) {
   const { files } = usePromptInputAttachments();
@@ -34,6 +45,7 @@ function Reference({ node }: NodeViewProps) {
           ? "Uploading attachment"
           : "Attachment uploaded";
   const canPreview = !!file?.url && isPreviewableImageAttachment(file.mediaType, file.url);
+  const label = renderLabel(file?.mediaType ?? "", node.attrs.path);
   return (
     <NodeViewWrapper
       as="span"
@@ -55,10 +67,10 @@ function Reference({ node }: NodeViewProps) {
             className="cursor-zoom-in rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onMouseDown={(event) => event.preventDefault()}
           >
-            #{node.attrs.path}
+            {label}
           </button>
         ) : (
-          <span>#{node.attrs.path}</span>
+          <span>{label}</span>
         )}
       </AttachmentReferencePreview>
     </NodeViewWrapper>

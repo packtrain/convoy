@@ -47,7 +47,14 @@ export function usePullRequestMentions(projectId: Id<"projects"> | undefined, or
       }),
     [list, byId]
   );
-  const local = useMemo(() => (query === null ? [] : all.filter((pr) => matchesPullRequestQuery(pr, query))), [all, query]);
+  // An exact number leads, so Enter on `#1` picks #1 over #12.
+  const local = useMemo(
+    () =>
+      query === null
+        ? []
+        : all.filter((pr) => matchesPullRequestQuery(pr, query)).sort((a, b) => Number(String(b.number) === query) - Number(String(a.number) === query)),
+    [all, query]
+  );
   // Search only a text query, once the stored page has loaded and gives too few hits.
   const searchQuery = query && list && repos.length > 0 && !/^\d+$/.test(query) && local.length < ENOUGH_LOCAL_HITS ? query : "";
   const search = usePullRequestSearch(projectId, searchQuery, { sort: "updated", order: "desc" });
@@ -66,7 +73,7 @@ export function usePullRequestMentions(projectId: Id<"projects"> | undefined, or
   const failure = settled ? (search.error ?? search.failures[0]?.message ?? null) : null;
   /** One muted row under the results: the search is pending or failed. */
   const note = search.active && search.loading ? "Searching GitHub…" : failure;
-  // No open PR in a connected repository and no settled GitHub answer: `#` stays plain text.
-  const isAvailable = all.length > 0 || githubItems.length > 0 || failure !== null;
+  // Open with rows, a failure, or a pending search over stored PRs; a `#hashtag` that matches nothing stays plain text.
+  const isAvailable = items.length > 0 || failure !== null || (all.length > 0 && note !== null);
   return useMemo(() => ({ items, note, repos, projectId, isAvailable, setQuery }), [items, note, repos, projectId, isAvailable]);
 }

@@ -85,6 +85,8 @@ test("highlights only exact unambiguous references and preserves slash mentions"
     />
   );
   expect(screen.getAllByRole("button", { name: "Preview before shot.png" })).toHaveLength(1);
+  // `#` is the PR trigger now, so the chip shows the bare name; the text keeps `#name` for the agent.
+  expect(screen.getByRole("button", { name: "Preview before shot.png" }).textContent).toBe("before shot.png");
   expect(container.textContent).toContain('#unknown #"before shot.png"suffix');
   expect(screen.getByText("/pdf").classList.contains("text-violet-600")).toBe(true);
   expect(query.mock.calls.every((call) => call[1] === "skip")).toBe(true);
@@ -139,7 +141,7 @@ test("leaves duplicate names plain and highlights documents without image action
     />
   );
   expect(screen.queryByRole("button")).toBeNull();
-  expect(container.querySelector("[data-attachment-reference]")?.textContent).toBe("#notes.pdf");
+  expect(container.querySelector("[data-attachment-reference]")?.textContent).toBe("notes.pdf");
 });
 
 test("hover resolves the owning message and preview-image click opens its lightbox", async () => {
