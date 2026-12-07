@@ -4,7 +4,7 @@ import type { PullRequestMentionItem } from "./use-pull-request-mentions";
 
 const MUTED_ROW = "rounded-md px-2.5 py-2 text-sm text-muted-foreground";
 
-/** The `#` menu's rows: state, number, title, then the repository. GitHub search hits follow under a heading. */
+/** The `#` menu's rows: state, number, title, and the repository when rows span several. GitHub search hits follow under a heading. */
 export function PullRequestMentionRows({
   items,
   note,
@@ -19,7 +19,7 @@ export function PullRequestMentionRows({
   activeItemRef: (node: HTMLButtonElement | null) => void;
   onSelect: (item: PullRequestMentionItem) => void;
 }) {
-  if (!items.length && !note) return <div className={MUTED_ROW}>No pull requests found</div>;
+  const showRepository = new Set(items.map((item) => item.repositoryId)).size > 1;
   return (
     <div className="flex flex-col gap-px" data-pull-request-suggestions>
       {items.map((item, index) => [
@@ -40,9 +40,15 @@ export function PullRequestMentionRows({
           onClick={() => onSelect(item)}
         >
           <PullRequestStateIcon pr={item} />
-          <span className="shrink-0 text-xs text-muted-foreground">#{item.number}</span>
-          <span className="min-w-0 flex-1 truncate text-foreground">{item.title}</span>
-          <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{item.owner}/{item.name}</span>
+          <span className="min-w-9 shrink-0 text-xs tabular-nums text-muted-foreground">#{item.number}</span>
+          <span className="min-w-0 flex-1 truncate text-foreground" title={item.title}>
+            {item.title}
+          </span>
+          {showRepository ? (
+            <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">
+              {item.owner}/{item.name}
+            </span>
+          ) : null}
         </button>,
       ])}
       {note ? <div className={MUTED_ROW}>{note}</div> : null}

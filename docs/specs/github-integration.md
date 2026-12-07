@@ -311,8 +311,11 @@ single Attached pull request (OS-2738):
   project's open PRs: the first page of `pullRequests.list` (`tab: "open"`,
   newest update first, 30 rows). Whitespace ends the query. A query of
   digits matches the number's prefix; any other query matches the title,
-  case-insensitive. Rows show the state icon, number, title and
-  `owner/repo`. With no match the menu says "No pull requests found".
+  case-insensitive, and a PR whose number equals the query comes first.
+  Rows show the state icon, number and title, plus `owner/repo` when the
+  rows span more than one repository. The full title is the row's tooltip.
+  The menu opens above the caret when it fits there and is never wider
+  than the window.
 - When the query is text (not only digits) and the stored page gives fewer
   than 5 hits, the menu also asks GitHub: the `pullRequests.search` action
   (newest update first, page 1) runs once the query has settled for 300 ms,
@@ -324,9 +327,9 @@ single Attached pull request (OS-2738):
   menu shows a "Searching GitHub…" row and no GitHub hits, so a hit from
   the previous query can't be picked. A failure or rate limit shows its
   message as one muted row; typing is never blocked. Results aren't stored.
-- The menu doesn't open when the project has no open PR in a connected
-  repository and the GitHub search has neither hits nor a failure to show,
-  so `#` stays plain text there.
+- The menu shows only while it has rows, a failure, or a pending search
+  over stored PRs. With no match it closes, so a `#hashtag` stays plain
+  text and Escape works the same as in the other menus.
 - Picking a row inserts a pill (`repo#123`). It serializes as
   `owner/repo#123`: a bare `#123` is ambiguous in a multi-repo project,
   and agents and `gh` read the qualified form. Owner and name come from
@@ -340,7 +343,7 @@ single Attached pull request (OS-2738):
   sits at a token boundary and the repository is connected to the
   organization. The chip links through `PullRequestLink`, so it opens the PR
   reader. Other repositories stay plain text. Queued messages show the chip
-  too, without the hover card.
+  too, in the one-line row and its preview, without the hover card.
 - Hovering a chip, in the composer or a sent message, opens a card: `owner/repo
   #123`, state, title, author and when it was last updated. The stored summary
   has no opened time, so the card shows the update time. Data comes from

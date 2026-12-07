@@ -260,15 +260,16 @@ function getSuggestionPosition(suggestion: SuggestionState | null, menuItemCount
   const maxHeight = 280;
   // h-8 rows + container padding; the empty state is a single short row.
   const estimatedHeight = Math.min(menuItemCount > 0 ? menuItemCount * 33 + 10 : 44, maxHeight);
-  // The composer usually sits at the bottom of the viewport, so flip the
-  // menu above the caret when it would be trimmed by the screen edge.
+  const width = Math.min(maxWidth, window.innerWidth - viewportPadding * 2);
+  const spaceAbove = suggestion.anchor.top - viewportPadding;
   const spaceBelow = window.innerHeight - suggestion.anchor.bottom - viewportPadding;
-  const openUp = spaceBelow < estimatedHeight;
+  // Above whenever it fits, so a short menu never drops over the composer toolbar.
+  const openUp = spaceAbove >= estimatedHeight || spaceAbove > spaceBelow;
 
   return {
-    left: Math.max(viewportPadding, Math.min(suggestion.anchor.left - 12, window.innerWidth - maxWidth - viewportPadding)),
+    left: Math.max(viewportPadding, Math.min(suggestion.anchor.left - 12, window.innerWidth - width - viewportPadding)),
     ...(openUp ? { bottom: window.innerHeight - suggestion.anchor.top + 6 } : { top: suggestion.anchor.bottom + 6 }),
-    width: maxWidth,
+    width,
     maxHeight,
   };
 }
@@ -360,6 +361,12 @@ export function PromptInputTiptapTextarea({
   const attachments = usePromptInputAttachments();
   const attachmentsRef = useRef(attachments);
   useLayoutEffect(() => { attachmentsRef.current = attachments; }, [attachments]);
+  // A failed upload can't be sent, so `@` doesn't offer it.
+  const failedUploads = new Set(pendingAttachments.filter((item) => item.status === "error").map((item) => item.filePartId));
+  const pickableAttachments = attachments.files.filter((file) => !failedUploads.has(file.id));
+  const pickableAttachmentsRef = useRef(pickableAttachments);
+  const isMenuOpenRef = useRef(false);
+  useLayoutEffect(() => { pickableAttachmentsRef.current = pickableAttachments; });
   const [suggestion, setSuggestion] = useState<SuggestionState | null>(null);
   const editorClassName = useMemo(
     () =>
@@ -551,7 +558,7 @@ export function PromptInputTiptapTextarea({
       handleKeyDown: (_view, event) => {
         if (isComposing || event.isComposing) return false;
         const currentSuggestion = suggestionRef.current;
-        const attachmentItems = currentSuggestion?.kind === "file" ? matchAttachments(attachmentsRef.current.files, currentSuggestion.query) : [];
+        const attachmentItems = currentSuggestion?.kind === "file" ? matchAttachments(pickableAttachmentsRef.current, currentSuggestion.query) : [];
         // Matches are derived, not stored, so a catalog that resolves while the
         // menu is open is already reflected here.
         const slashItems =
@@ -565,6 +572,12 @@ export function PromptInputTiptapTextarea({
             ? attachmentItems.length + fileResultsRef.current.length + modelItems.length
             : currentSuggestion.kind === "pullRequest" ? pullRequestItems.length : slashItems.length
           : 0;
+        if (event.key === "Escape" && isMenuOpenRef.current) {
+          event.preventDefault();
+          suggestionRef.current = null;
+          setSuggestion(null);
+          return true;
+        }
         if (currentSuggestion && menuLength > 0) {
           switch (event.key) {
             case "ArrowDown":
@@ -606,11 +619,6 @@ export function PromptInputTiptapTextarea({
               }
               return true;
             }
-            case "Escape":
-              event.preventDefault();
-              suggestionRef.current = null;
-              setSuggestion(null);
-              return true;
           }
         }
 
@@ -826,7 +834,7 @@ export function PromptInputTiptapTextarea({
     () => (suggestion?.kind === "slash" ? matchComposerSlashCommands(slashCommands, suggestion.query) : []),
     [slashCommands, suggestion]
   );
-  const attachmentItems = suggestion?.kind === "file" ? matchAttachments(attachments.files, suggestion.query) : [];
+  const attachmentItems = suggestion?.kind === "file" ? matchAttachments(pickableAttachments, suggestion.query) : [];
   const modelItems = suggestion?.kind === "file" ? matchModelMentions(modelMentions, suggestion.query) : [];
   const pullRequestItems = suggestion?.kind === "pullRequest" ? pullRequestMentions?.items ?? [] : [];
   const fileRowOffset = attachmentItems.length;
@@ -854,6 +862,7 @@ export function PromptInputTiptapTextarea({
   const isMenuOpen =
     suggestion !== null &&
     (suggestion.kind === "file" ? fileMentionEnabled || menuItemCount > 0 : suggestion.kind === "pullRequest" ? pullRequestMentions?.isAvailable === true : slashCommands.length > 0);
+  useLayoutEffect(() => { isMenuOpenRef.current = isMenuOpen; });
   const slashPreview = useSlashCommandPreview(isMenuOpen && suggestion?.kind === "slash" ? slashItems : null);
   const suggestionMenu =
     suggestion && suggestionPosition && isMenuOpen ? (

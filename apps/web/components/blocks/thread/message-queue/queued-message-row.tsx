@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { AutomatedSenderBadge, type AutomatedSenderKind } from "@/components/blocks/thread/message-sent-by-badge";
 import type { Id } from "@/convex/_generated/dataModel";
-import { SlashCommandDisplayText } from "@/lib/slash-commands/display";
 
 export interface QueuedStripMessage {
   _id: Id<"cliMessages">;
@@ -59,14 +58,14 @@ export function QueuedMessageRow({
           {fileNames.length}
         </span>
       )}
-      <QueuedMessagePreview text={message.text}>
+      <QueuedMessagePreview text={message.text} attachmentNames={fileNames}>
         <span className="min-w-0 flex-1 truncate text-sm">
           {message.text === "" && fileNames.length > 0 ? (
             <span className="italic text-muted-foreground" title={fileNames.join(", ")}>
               {fileNames.length === 1 ? fileNames[0] : `${fileNames.length} attachments`}
             </span>
           ) : (
-            <SlashCommandDisplayText text={message.text} />
+            <UserMessageText text={message.text} attachmentNames={fileNames} className="whitespace-nowrap" />
           )}
         </span>
       </QueuedMessagePreview>
@@ -139,8 +138,10 @@ export function QueuedMessagePreview({
   text,
   children,
   label = "Queued message preview",
+  attachmentNames,
 }: {
   text: string;
+  attachmentNames?: readonly string[];
   children: ReactElement;
   label?: string;
 }) {
@@ -155,7 +156,7 @@ export function QueuedMessagePreview({
         aria-label={label}
         className="max-h-80 w-96 max-w-[calc(100vw-2rem)] overflow-y-auto break-words p-3"
       >
-        <UserMessageText text={text} />
+        <UserMessageText text={text} attachmentNames={attachmentNames} />
       </HoverCardContent>
     </HoverCard>
   );

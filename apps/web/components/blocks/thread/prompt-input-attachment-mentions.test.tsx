@@ -83,7 +83,7 @@ test("paste inserts accepted file references at the selection with pending state
   expect(textbox.querySelectorAll('[data-attachment-state="uploading"]')).toHaveLength(2);
   expect(screen.queryByText("Remove rejected.txt")).toBeNull();
   fireEvent.click(screen.getByText("Remove image.png"));
-  expect(textbox.querySelector('[data-attachment-state="unavailable"]')?.textContent).toContain("#image.png");
+  expect(textbox.querySelector('[data-attachment-state="unavailable"]')?.textContent).toBe("image.png");
   act(() => {
     editor.commands.undo();
   });
@@ -249,6 +249,19 @@ test("restored file parts keep metadata and do not append references", async () 
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
+test("@ leaves out attachments whose upload failed", async () => {
+  const { editor, update } = await setup();
+  act(() => {
+    attachmentApi.add([new File(["a"], "image.png", { type: "image/png" }), new File(["b"], "notes.pdf", { type: "application/pdf" })]);
+  });
+  update({ pendingAttachments: [{ filePartId: attachmentApi.files[0].id, status: "error", error: "Network failed" }] });
+  act(() => {
+    editor.commands.insertContent("@");
+  });
+  expect(screen.getByRole("button", { name: "notes.pdf" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "image.png" })).toBeNull();
+});
+
 test("attachment queries follow hard breaks and dismiss on Escape", async () => {
   const { textbox, editor, onChange } = await setup();
   act(() => {
@@ -361,7 +374,7 @@ test("image suggestion rows show hover previews and still insert on click", asyn
 test("image references preview on hover and open the lightbox without editing the draft", async () => {
   const { textbox, editor } = await setup();
   paste(textbox, [new File(["a"], "image.png", { type: "image/png" })]);
-  const reference = screen.getByText("#image.png");
+  const reference = screen.getByText("image.png");
   const json = editor.getJSON();
   const selection = editor.state.selection.toJSON();
   fireEvent.pointerEnter(reference);
@@ -377,7 +390,7 @@ test("image references preview on hover and open the lightbox without editing th
   expect(editor.state.selection.toJSON()).toEqual(selection);
   fireEvent.click(screen.getByText("Remove image.png"));
   expect(screen.queryByRole("dialog", { name: "Image preview" })).toBeNull();
-  fireEvent.click(screen.getByText("#image.png"));
+  fireEvent.click(screen.getByText("image.png"));
   expect(screen.queryByRole("dialog", { name: "Image preview" })).toBeNull();
 });
 
@@ -385,7 +398,7 @@ test("document references have no image-preview action", async () => {
   const { textbox } = await setup();
   paste(textbox, [new File(["a"], "notes.pdf", { type: "application/pdf" })]);
   expect(textbox.querySelector("[data-attachment-reference] button")).toBeNull();
-  fireEvent.click(screen.getByText("#notes.pdf"));
+  fireEvent.click(screen.getByText("notes.pdf"));
   expect(screen.queryByRole("dialog", { name: "Image preview" })).toBeNull();
 });
 
@@ -417,7 +430,7 @@ test("queued edit restores quoted references with attachment identity and previe
   expect(nodes).toEqual(["restored-image", "restored-image"]);
   expect(controllerApi.textInput.value).toBe(text);
   expect(textbox.textContent).toContain("#unknown");
-  fireEvent.click(screen.getAllByText("#before shot.png")[0]);
+  fireEvent.click(screen.getAllByText("before shot.png")[0]);
   expect(screen.getByRole("dialog", { name: "Image preview" }).getAttribute("data-src")).toBe("https://example.test/restored.png");
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });

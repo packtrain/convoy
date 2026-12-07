@@ -16,8 +16,12 @@ const removeMock = vi.fn();
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
+let linkTargets: unknown[] = [];
+vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
+vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
 vi.mock("convex/react", () => ({
-  useQuery: () => rows,
+  useQuery: (reference: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(reference).endsWith(":listLinkTargets") ? linkTargets : rows,
   useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(reference).endsWith(":sendNow") ? sendNowMock : removeMock,
 }));
@@ -364,6 +368,28 @@ describe("MessageQueue: queued rows", () => {
 
     expect(screen.getByText("/cc")).toBeDefined();
     expect(screen.queryByText(/convoy:\/\/command/)).toBeNull();
+  });
+
+  // OS-2769: the row shows the same `repo#123` chip as its preview and the sent bubble,
+  // and its attachment refs as file labels, so `#` reads as a PR only.
+  test("renders a connected repository's PR ref as a chip and attachment refs as file labels", () => {
+    linkTargets = [{ projectAlias: "OS", repositoryId: "r1", owner: "acme", name: "web" }];
+    const { container } = render(
+      <MessageQueue
+        threadId={threadId}
+        queued={[{ _id: "queued-message" as Id<"cliMessages">, text: "check acme/web#12 now", steerRequested: false }, { _id: "queued-file" as Id<"cliMessages">, text: "see #notes.pdf", steerRequested: false, attachmentFileNames: ["notes.pdf"] }]}
+        canSteer={false}
+        onSteer={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+    linkTargets = [];
+
+    expect(container.querySelector("[data-pull-request-mention]")?.textContent).toBe("web#12");
+    expect(container.querySelector("li")?.textContent).toContain("check web#12 now");
+    expect(container.querySelector("[data-attachment-reference]")?.textContent).toBe("notes.pdf");
+    expect(container.querySelectorAll("li")[1]?.textContent).not.toContain("#notes.pdf");
   });
 
   test("files-only message shows the file name instead of an empty row (OS-1877)", () => {

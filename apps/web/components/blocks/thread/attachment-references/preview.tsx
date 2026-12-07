@@ -56,6 +56,7 @@ export function AttachmentReferencePreview({
       <HoverCardContent
         side="top"
         align="start"
+        collisionPadding={12}
         className="pointer-events-auto z-[110] w-96 max-w-[calc(100vw-24px)] p-2"
         onMouseDown={(event) => event.preventDefault()}
       >
