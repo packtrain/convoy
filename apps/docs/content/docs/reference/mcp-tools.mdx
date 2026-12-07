@@ -1275,7 +1275,9 @@ reaches it as ordinary text, which it may answer as if it had run.
 Mark an owned thread done and read, acknowledging its current attention state.
 Requires `threadId`, a string. Pass `done: false` to mark it not done instead;
 `done` defaults to `true`. Returns `{ threadId }` after the mutation succeeds.
-Groups and workflow runs cascade to their live children. Ownership and
+On a group or workflow run, done marks the live children read but leaves their
+done marks alone, and not done touches only the group. A group is marked done
+on its own once every live child is done. Ownership and
 `CLI_THREAD` permission apply to the thread's project, including API-key scope;
 no default project is required. Missing, deleted, or inaccessible threads fail.
 

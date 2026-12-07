@@ -1269,17 +1269,20 @@ describe("Watch Tower containers (OS-1984)", () => {
     { states: ["streaming", "completed"], section: "running", status: "streaming" },
     // Running only on a child's PR checks: settled, so the row shows checks running.
     { states: ["checks", "completed"], section: "running", status: "completed" },
-    { states: ["completed", "done"], section: "needs_review", status: "completed" },
-    { states: ["done", "done"], section: "done", status: "completed" },
+    { states: ["completed", "done"], section: "needs_review", status: "completed", containerDone: false },
+    // The container's own mark settles review work only.
+    { states: ["completed", "done"], section: "done", status: "completed" },
+    { states: ["done", "done"], section: "done", status: "completed", containerDone: false },
   ] as const;
 
-  test.each(cases)("child states $states place the container in $section", async ({ states, section, status }) => {
+  test.each(cases)("child states $states place the container in $section", async ({ states, section, status, ...rest }) => {
     const ctx = createTestContext();
     const { user, org, project, asUser, t } = await ctx.setupProject();
     const profile = await ctx.cliProfile(user._id, project._id);
     const past = Date.now() - 60_000;
     const container = await ctx.cliThread(user._id, project._id, profile._id, {
-      kind: "group", status: "completed", lastActivityAt: past, doneAt: Date.now(),
+      kind: "group", status: "completed", lastActivityAt: past,
+      doneAt: "containerDone" in rest ? undefined : Date.now(),
     });
     for (const state of states) {
       const child = await ctx.cliThread(user._id, project._id, profile._id, {
@@ -1297,7 +1300,7 @@ describe("Watch Tower containers (OS-1984)", () => {
     expect(page.page[0]).toMatchObject({ status, isDone: section === "done", childCount: states.length });
   });
 
-  test("child done and unread changes move the container, and batch actions cascade", async () => {
+  test("child done and unread changes move the container; its own done mark settles needs review only", async () => {
     const ctx = createTestContext();
     const { user, org, project, asUser, t } = await ctx.setupProject();
     const profile = await ctx.cliProfile(user._id, project._id);
@@ -1309,19 +1312,29 @@ describe("Watch Tower containers (OS-1984)", () => {
       status: "completed", lastActivityAt: past + 1000,
     });
     await t.run((runCtx) => setThreadParent(runCtx, child._id, container._id));
-    const list = (section: "needs_review" | "done") => asUser.query(api.cli.threads.lists.listMine, {
+    const list = (section: "running" | "needs_review" | "done") => asUser.query(api.cli.threads.lists.listMine, {
       organizationSlug: org.slug, section, paginationOpts: { numItems: 10, cursor: null },
     });
     await asUser.mutation(api.cli.threads.core.markRead, { threadId: child._id });
     expect((await list("needs_review")).page).toMatchObject([{ _id: container._id, hasUnread: false }]);
     await asUser.mutation(api.cli.threads.batch.batchMarkDone, { threadIds: [child._id] });
     expect((await list("done")).page).toMatchObject([{ _id: container._id, isDone: true }]);
+    // The last done child marked the container done, so un-doing the child keeps the group put away.
     await t.run((runCtx) => markThreadUnread(runCtx, child._id));
-    expect((await list("needs_review")).page).toMatchObject([{ _id: container._id, hasUnread: true, isDone: false }]);
+    expect((await list("done")).page).toMatchObject([{ _id: container._id, hasUnread: true, isDone: true }]);
+    await asUser.mutation(api.cli.threads.batch.batchMarkNotDone, { threadIds: [container._id] });
+    expect((await list("needs_review")).page).toMatchObject([{ _id: container._id, isDone: false }]);
     await asUser.mutation(api.cli.threads.batch.batchMarkDone, { threadIds: [container._id] });
     expect((await list("done")).page.map((row) => row._id)).toEqual([container._id]);
-    await asUser.mutation(api.cli.threads.batch.batchMarkNotDone, { threadIds: [container._id] });
-    expect((await list("needs_review")).page.map((row) => row._id)).toEqual([container._id]);
+    // A running child still surfaces, then the group settles back into Done.
+    await t.run((runCtx) => markThreadStreamEnded(runCtx, child._id, {
+      status: "streaming", processingState: "streaming", hasPendingUserMessages: false, lastActivityAt: Date.now() + 1000,
+    }));
+    expect((await list("running")).page.map((row) => row._id)).toEqual([container._id]);
+    await t.run((runCtx) => markThreadStreamEnded(runCtx, child._id, {
+      status: "completed", processingState: "idle", hasPendingUserMessages: false, lastActivityAt: Date.now() + 2000,
+    }));
+    expect((await list("done")).page.map((row) => row._id)).toEqual([container._id]);
     await asUser.mutation(api.cli.threads.batch.batchRemove, { threadIds: [container._id] });
     expect((await list("needs_review")).page).toEqual([]);
     expect(await t.run(async (runCtx) => (await runCtx.db.get("cliThreads", child._id))?.isDeleted)).toBe(true);

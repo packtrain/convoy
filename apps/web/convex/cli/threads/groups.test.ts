@@ -1373,7 +1373,7 @@ describe("container cascades (OS-1475)", () => {
     expect((await t.run((runCtx) => runCtx.db.get("cliThreads", thread._id)))?.statusProjection?.isDone).toBe(false);
   });
 
-  test("batchMarkDone and batchMarkNotDone cascade through the container", async () => {
+  test("batchMarkDone and batchMarkNotDone on a container toggle only its own mark", async () => {
     const ctx = createTestContext();
     const { user, project, asUser, t } = await ctx.setupProject();
     const profile = await ctx.cliProfile(user._id, project._id);
@@ -1390,37 +1390,52 @@ describe("container cascades (OS-1475)", () => {
       lastActivityAt: past + 2_000,
       parentThreadId: container._id,
     });
-    const completedChild = await ctx.cliThread(user._id, project._id, profile._id, {
+    const doneChild = await ctx.cliThread(user._id, project._id, profile._id, {
       status: "completed",
       lastActivityAt: past + 1_000,
       parentThreadId: container._id,
     });
+    await asUser.mutation(api.cli.threads.core.markDone, { threadId: doneChild._id });
 
     await asUser.mutation(api.cli.threads.batch.batchMarkDone, { threadIds: [container._id] });
 
     await t.run(async (runCtx) => {
       const failed = await runCtx.db.get("cliThreads", failedChild._id);
-      expect(failed?.doneAt).toBeDefined();
+      // Done on the group reads and acks its children but leaves their done marks alone.
+      expect(failed?.doneAt).toBeUndefined();
       expect(failed?.readAt).toBeDefined();
-      // The container's own status never needs attention — the ack must be
-      // derived from the child denorm and land on the failed child.
       expect(failed?.attentionAcknowledgedAt).toBeDefined();
-      const completed = await runCtx.db.get("cliThreads", completedChild._id);
-      expect(completed?.doneAt).toBeDefined();
       const group = await runCtx.db.get("cliThreads", container._id);
-      expect(group?.doneAt).toBeDefined();
+      expect(group?.statusProjection).toEqual({ isDone: true, watchTowerStatus: "done" });
     });
 
     await asUser.mutation(api.cli.threads.batch.batchMarkNotDone, { threadIds: [container._id] });
 
     await t.run(async (runCtx) => {
-      const failed = await runCtx.db.get("cliThreads", failedChild._id);
-      expect(failed?.doneAt).toBeUndefined();
-      const completed = await runCtx.db.get("cliThreads", completedChild._id);
-      expect(completed?.doneAt).toBeUndefined();
+      expect((await runCtx.db.get("cliThreads", doneChild._id))?.statusProjection?.isDone).toBe(true);
+      expect((await runCtx.db.get("cliThreads", failedChild._id))?.readAt).toBeDefined();
       const group = await runCtx.db.get("cliThreads", container._id);
-      expect(group?.doneAt).toBeUndefined();
+      expect(group?.statusProjection).toEqual({ isDone: false, watchTowerStatus: "needs_review" });
     });
+  });
+
+  test("the last child marked done marks its container done; not-done on the container then holds", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser, t } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const container = await ctx.cliThread(user._id, project._id, profile._id, { kind: "group", status: "completed" });
+    const first = await ctx.cliThread(user._id, project._id, profile._id, { status: "completed", parentThreadId: container._id });
+    const second = await ctx.cliThread(user._id, project._id, profile._id, { status: "completed", parentThreadId: container._id });
+    const isDone = async () =>
+      (await t.run((runCtx) => runCtx.db.get("cliThreads", container._id)))?.statusProjection?.isDone;
+
+    await asUser.mutation(api.cli.threads.core.markDone, { threadId: first._id });
+    expect(await isDone()).toBe(false);
+    await asUser.mutation(api.cli.threads.core.markDone, { threadId: second._id });
+    expect(await isDone()).toBe(true);
+
+    await asUser.mutation(api.cli.threads.core.markNotDone, { threadId: container._id });
+    expect(await isDone()).toBe(false);
   });
 
   test("remove on a group cascades to all children and the container", async () => {

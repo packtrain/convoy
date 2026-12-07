@@ -116,7 +116,8 @@ export function isThreadDone(thread: Pick<Doc<"cliThreads">, "doneAt" | "isMarke
  */
 export function deriveThreadWatchStatus(thread: WatchStatusInputs): CliThreadWatchStatus {
   if (isContainerThread(thread) && thread.childWatchStatus !== undefined) {
-    return thread.childCount === 0 && isThreadDone(thread) ? "done" : thread.childWatchStatus;
+    // The container's own done mark settles review work only; attention and running children still surface.
+    return thread.childWatchStatus === "needs_review" && isThreadDone(thread) ? "done" : thread.childWatchStatus;
   }
   if (thread.status === "streaming" || thread.status === "pending") {
     // A run parked on a pending approval/question is the user's turn, not

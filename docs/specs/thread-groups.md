@@ -686,12 +686,16 @@ strip retains the source and draft tabs while a newly formed group loads.
 
 - Unread/attention state aggregates from children: the group row shows the
   unread dot / attention treatment when any child would.
-- Mark as read, mark as done, and delete on the group row cascade
-  to all children. Multiselect treats a group row like any other row, with
-  the same cascade semantics. Mark as unread and mark as not-done cascade
-  too (OS-1475) — the group row's state derives from the children, so a
-  container-local toggle would be invisible or one-sided. Cascades keep
+- Mark as read and delete on the group row cascade to all children. Mark as
+  unread cascades too (OS-1475): the group row's unread dot derives from the
+  children, so a container-local toggle would be invisible. Multiselect treats
+  a group row like any other row, with the same semantics. Cascades keep
   `parentThreadId` on every child (never promoted).
+- Mark as done and mark as not done on the group row change only the
+  container's own mark. Done still marks every child read and acknowledges
+  its attention, since done implies read, but no child's done mark changes.
+  A coordinator that marks each step's thread done keeps those marks while
+  the user toggles the group.
 - Batch actions cap the **expanded** fan-out, not just the selection: a
   selected container costs its whole live membership, so the row count cap
   (`THREAD_BATCH_ACTION_MAX = 50`) is joined by
@@ -700,15 +704,18 @@ strip retains the source and draft tabs while a newly formed group loads.
   documents in one transaction and abort with an error the user cannot act
   on; the cap rejects it with "select fewer groups" instead.
 - Cascades skip children already in the target state, so a child's own
-  earlier `doneAt`/`readAt` stamps are preserved. The skip does not remember
-  pre-cascade state: marking a group not-done clears every member's mark,
-  including one the user marked done individually beforehand — accepted
-  "children follow" semantics.
-- Done-ness is container-local by design: the cascade stamps the container's
-  own mark (there is no `hasNotDoneChildren` aggregate). A user turn in any
-  child clears the container's mark too (OS-2176). Agent activity in a child
-  leaves it done. An explicit mark-not-done on a single child does not move
-  the group row out of Done.
+  earlier `readAt` stamps are preserved.
+- Done-ness is container-local: the project list's Done section reads only the
+  container's own mark. The mark is set in three ways:
+  - the user marks the group done;
+  - the last live child reaches the Done bucket. The full container recompute
+    stamps the mark when `childWatchStatus` changes to `done`, so a child
+    marked done, or the departure of the last unfinished child, puts the
+    group away. It fires on the change only: after the user marks an all-done
+    group not done, it stays not done until a child leaves Done and returns;
+  - never by agent activity. A user turn in any child clears the container's
+    mark (OS-2176). An explicit mark-not-done on a single child does not move
+    the group row out of Done.
 - Pin applies to the container itself (children are not individually pinned
   from the list — they aren't in the list). Pinning a group child is
   rejected outright: children are excluded from the flat list but the pinned

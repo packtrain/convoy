@@ -1013,8 +1013,9 @@ convoy threads done <threadId>
 convoy threads done <threadId> --json
 ```
 
-Marks your thread done and read, acknowledging current attention. A group or
-workflow run also marks its children done. Running threads or containers with
+Marks your thread done and read, acknowledging current attention. On a group or
+workflow run it marks the children read but leaves their done marks alone; the
+group is marked done on its own once every child is done. Running threads or containers with
 running members are rejected; wait for execution to finish. New activity makes
 the thread not done again. JSON output is `{ "threadId": "..." }`.
 

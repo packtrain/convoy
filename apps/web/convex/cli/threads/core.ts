@@ -316,7 +316,7 @@ export const markDone = mutation({
   },
 });
 
-/** Clear an owned thread's done mark; a container's children follow (OS-2176). */
+/** Clear an owned thread's done mark; a container's children keep theirs (OS-2176). */
 export const markNotDone = mutation({
   args: { threadId: v.id("cliThreads"), apiKey: v.optional(v.string()) },
   returns: v.null(),

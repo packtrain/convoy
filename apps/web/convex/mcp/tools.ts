@@ -2104,7 +2104,8 @@ export function getToolDefinitions(
       name: "mark_thread_done",
       description:
         "Mark an owned thread as done and read, acknowledging current attention, or pass done: false to mark it not done. " +
-        "For a group or workflow run, its children follow. Works on a running thread, including your own. " +
+        "For a group or workflow run, children are marked read but keep their own done marks; the group is marked done once every child is. " +
+        "Works on a running thread, including your own. " +
         "The mark stays until it is cleared explicitly or a new message is sent to the thread.",
       inputSchema: {
         type: "object",

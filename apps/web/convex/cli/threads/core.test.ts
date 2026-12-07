@@ -2488,7 +2488,7 @@ describe("markDone", () => {
     const running = await ctx.cliThread(user._id, project._id, profile._id, { parentThreadId: group._id, status: "streaming" });
     await asUser.mutation(api.cli.threads.core.markDone, { threadId: group._id });
     const docs = await t.run((dbCtx) => Promise.all([group._id, running._id].map((id) => dbCtx.db.get("cliThreads", id))));
-    expect(docs.map((doc) => doc?.isMarkedDone)).toEqual([true, true]);
+    expect(docs.map((doc) => doc?.isMarkedDone)).toEqual([true, undefined]);
   });
 
   test.each([{ hasPendingInteraction: true }, { queueHeldAt: 1 }])("allows a paused thread: %j", async (pause) => {
@@ -2516,7 +2516,7 @@ describe("markDone", () => {
     expect(result?.statusProjection?.isDone).toBe(true);
   });
 
-  test("cascades to group members and newer activity keeps them done (OS-2176)", async () => {
+  test("a group member marks its group done and newer activity keeps it done (OS-2176)", async () => {
     const ctx = createTestContext();
     const { user, project, asUser, t } = await ctx.setupProject();
     const profile = await ctx.cliProfile(user._id, project._id);
@@ -2526,8 +2526,8 @@ describe("markDone", () => {
     });
     // convex-test bumps a transaction's clock past earlier commits in the same frozen ms.
     vi.setSystemTime(Date.now() + 1000);
-    await asUser.mutation(api.cli.threads.core.markDone, { threadId: group._id });
-    expect((await t.run((dbCtx) => dbCtx.db.get("cliThreads", child._id)))?.doneAt).toBe(Date.now());
+    await asUser.mutation(api.cli.threads.core.markDone, { threadId: child._id });
+    expect((await t.run((dbCtx) => dbCtx.db.get("cliThreads", group._id)))?.doneAt).toBe(Date.now());
     await t.run((dbCtx) => dbCtx.db.patch("cliThreads", child._id, { lastActivityAt: Date.now() + 1000 }));
     const summary = await asUser.query(api.cli.threads.summaries.getSummary, { threadId: child._id });
     expect(summary?.isDone).toBe(true);

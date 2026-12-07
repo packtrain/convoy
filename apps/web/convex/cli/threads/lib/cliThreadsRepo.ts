@@ -660,7 +660,12 @@ async function syncContainerDenorms(ctx: MutationCtx, parentThreadId: Id<"cliThr
   if (unchanged) {
     return;
   }
-  await patchThreadWithStatusProjection(ctx, parentThreadId, next);
+  // The last child reaching Done marks the group done, once per transition.
+  const becameDone = next.childWatchStatus === "done" && container.childWatchStatus !== "done" && !isThreadDone(container);
+  await patchThreadWithStatusProjection(ctx, parentThreadId, {
+    ...next,
+    ...(becameDone ? { doneAt: Date.now(), isMarkedDone: true } : {}),
+  });
 }
 
 export type ThreadInsert = {
@@ -1484,9 +1489,8 @@ async function patchThreadDone(
 
 /**
  * Explicitly mark a thread done (OS-1382). Done implies reviewed, so it also
- * stamps `readAt`. On a container, children follow first (already-done ones
- * skipped, preserving their own `doneAt`); ack stays off the container's own
- * stamp — see `markThreadRead`.
+ * stamps `readAt`. On a container, children are only marked read; their done
+ * marks stay their own (docs/specs/thread-groups.md).
  */
 export async function markThreadDone(
   ctx: MutationCtx,
@@ -1495,8 +1499,8 @@ export async function markThreadDone(
 ): Promise<void> {
   const isContainer = await cascadeToChildren(ctx, threadId, async (child) => {
     const acknowledgeAttention = patch.acknowledgeAttention && requiresThreadAttention(child);
-    if (!isThreadDone(child) || threadNeedsReadPatch(child, acknowledgeAttention)) {
-      await patchThreadDone(ctx, child._id, { now: patch.now, acknowledgeAttention }, { inCascade: true });
+    if (threadNeedsReadPatch(child, acknowledgeAttention)) {
+      await patchThreadRead(ctx, child._id, { now: patch.now, acknowledgeAttention }, { inCascade: true });
     }
   });
   await patchThreadDone(ctx, threadId, {
@@ -1519,13 +1523,8 @@ export async function reopenThreadForUserTurn(ctx: MutationCtx, thread: Doc<"cli
   }
 }
 
-/** Clear the explicit done mark, returning a finished thread to needs-review (OS-1382). Children follow on a container (not-done ones skipped). */
+/** Clear the explicit done mark, returning a finished thread to needs-review (OS-1382). A container's children keep theirs. */
 export async function markThreadNotDone(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
-  await cascadeToChildren(ctx, threadId, async (child) => {
-    if (child.doneAt !== undefined) {
-      await patchThreadWithStatusProjection(ctx, child._id, CLEARED_DONE, { inCascade: true });
-    }
-  });
   await patchThreadWithStatusProjection(ctx, threadId, CLEARED_DONE);
 }
 

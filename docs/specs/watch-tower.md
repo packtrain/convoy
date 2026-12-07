@@ -157,11 +157,14 @@ visibility does not grant transcript access or permission to control a run.
   failures and waiting states count as settled, using the same rule as
   standalone threads. Pending interactions and held queues count as waiting.
   Section display order remains unchanged.
-- A nonempty container is in Done only when every live child is in the Done
-  bucket. Reading children clears unread indicators but leaves review work in
-  Needs your review. A child's new activity or cleared done mark moves the
-  container back to the appropriate section. The container's own raw status,
-  `doneAt`, and workflow-owned `aggregateStatus` cannot override child buckets.
+- A container is in Done when every live child is in the Done bucket, or when
+  the children's highest bucket is Needs your review and the container itself
+  is marked done. The container's done mark settles review work only: a
+  failed, waiting, or running child still shows the group in that section,
+  and the group returns to Done when the child settles. Reading children
+  clears unread indicators but leaves review work in Needs your review. The
+  container's own raw status and workflow-owned `aggregateStatus` cannot
+  override child buckets. See `thread-groups.md` for when the mark is set.
 - Empty workflow containers need review unless explicitly marked done after
   their latest activity. They remain visible even while a run has no lane
   threads. Ordinary groups dissolve on their last child's departure or

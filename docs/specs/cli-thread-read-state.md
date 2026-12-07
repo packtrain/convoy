@@ -70,9 +70,10 @@ This document defines unread/read behavior for CLI threads, including manual tog
   room for one beside the task-ref chip. See
   `docs/specs/thread-groups.md`.
 - Watch Tower container rows aggregate child read and done state (OS-1984).
-  All live children must reach the Done bucket for the container to appear
-  there; the project list keeps its existing container timestamp rule.
-  Bucketing is specified in `docs/specs/watch-tower.md`.
+  A container appears in Done when all live children are done, or when it is
+  marked done and no child is failed, waiting, or running. The project list
+  reads only the container's own mark. Marking a group done or not done never
+  changes a child's mark. Bucketing is specified in `docs/specs/watch-tower.md`.
 
 ## Backend Rules
 
