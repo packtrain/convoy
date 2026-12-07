@@ -1506,7 +1506,10 @@ function ThreadWorkspaceBody({
     return byThreadId;
   }, [chat, group, threadId]);
 
-  const attachedPullRequest = chat?.attachedPullRequest;
+  // The strip's row answers for the round trip after a tab switch, so the ref holds its place.
+  const attachedPullRequest = chat
+    ? chat.attachedPullRequest
+    : group?.children.find((child) => child._id === threadId)?.attachedPullRequest;
   // Only the owner sees a watch.
   const pullRequestWatched = usePullRequestWatch(threadId, !readOnly && Boolean(attachedPullRequest));
   // Not URL-backed like the task tab, so it is a plain panel pick (OS-2405).

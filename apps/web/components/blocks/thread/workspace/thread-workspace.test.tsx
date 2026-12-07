@@ -4013,9 +4013,13 @@ describe("ThreadWorkspace", () => {
       expect(within(tabs).getByText("OS-77")).toBeDefined();
     });
 
-    test("an inactive tab shows its thread's Attached pull request, from the strip's subscription", () => {
+    test("an inactive tab shows its thread's Attached pull request, from the strip's subscription, and keeps it through a switch to it", () => {
       useGroupChildThread();
       groupQueryResult!.children[1].attachedPullRequest = { owner: "acme", name: "web", number: 10, ref: "acme/web#10" };
+      const loaded = useCliThreadMock();
+      useCliThreadMock.mockImplementation((id: string) =>
+        id === "thread_2" ? { isLoading: true, thread: null } : loaded
+      );
 
       renderWorkspace();
 
@@ -4023,6 +4027,10 @@ describe("ThreadWorkspace", () => {
       expect(within(tabs).getByText("#10")).toBeDefined();
       // Decoration only: a link here would fire alongside the tab switch.
       expect(within(tabs).queryByRole("link", { name: "Attached pull request acme/web#10" })).toBeNull();
+
+      // The incoming tab's doc is a round trip away; the strip's row holds the ref meanwhile.
+      fireEvent.click(within(tabs).getByRole("tab", { name: "Group child thread" }));
+      expect(within(tabs).getByText("#10")).toBeDefined();
     });
 
     test("holds the strip's shape with one placeholder per known child", () => {
