@@ -38,7 +38,7 @@ import {
 } from "@/lib/task-lists/system-lists";
 import { useTaskListMove } from "./task-list-move-context";
 import { VIEW_ONLY_REASON } from "@/lib/authz/use-project-permissions";
-import { RemoveRepeatDialog } from "@/components/blocks/tasks/recurrence";
+import { RemoveRepeatDialog, RunOnMachineDialog } from "@/components/blocks/tasks/recurrence";
 
 export interface TaskContextMenuSelectionActions {
   selectedCount: number;
@@ -163,6 +163,7 @@ export function TaskContextMenu({
     : task.list?.ref ?? taskListMove.selectedListRef;
   const { handleOpenInNewTab, handleCopyLink } = useTaskLinkActions(task.refId);
   const [removingRepeat, setRemovingRepeat] = useState(false);
+  const [pickingRunMachine, setPickingRunMachine] = useState(false);
 
   const handleDuplicateTask = useCallback(() => {
     onDuplicate(task);
@@ -231,6 +232,7 @@ export function TaskContextMenu({
           : handleUnarchive,
       onDelete: handleDelete,
       onRemoveRepeat: () => setRemovingRepeat(true),
+      onPickRunMachine: () => setPickingRunMachine(true),
     }),
     [
       activeSelectionActions?.onArchive,
@@ -407,6 +409,9 @@ export function TaskContextMenu({
       {/* Outside the menu, which unmounts its items on close. */}
       {task.recurrence ? (
         <RemoveRepeatDialog taskId={task._id} refId={task.refId} open={removingRepeat} onOpenChange={setRemovingRepeat} />
+      ) : null}
+      {task.recurrence && properties?.projectId ? (
+        <RunOnMachineDialog taskId={task._id} projectId={properties.projectId} open={pickingRunMachine} onOpenChange={setPickingRunMachine} />
       ) : null}
     </>
   );

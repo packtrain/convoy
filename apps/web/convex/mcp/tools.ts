@@ -1504,11 +1504,15 @@ export function getToolDefinitions(
       name: "run_recurring_task",
       description:
         "Run now: create an Occurrence of a Recurring task immediately, due now, and start its thread if the repeat starts one. " +
-        "Works while paused; does not move the schedule. Returns the new Occurrence's ref.",
+        "Works while paused; does not move the schedule. Returns the new Occurrence's ref. " +
+        "When the repeat starts threads and you are not its Acting user, the Occurrence runs as you on your own CLI profile and path: " +
+        "pass profileId and pathId, or call it from a thread of yours in the project to use that thread's.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: { type: "string", description: "The Recurring task's ID or ref (e.g. 'ABC-5')." },
+          profileId: { type: "string", description: "Your CLI profile for this one Occurrence (see list_cli_profiles). Ignored for the Acting user." },
+          pathId: { type: "string", description: "A working path on that profile. Pass it with profileId." },
           projectId: projectIdProperty,
         },
         required: ["taskId"],

@@ -770,7 +770,14 @@ the Create in List is gone and the occurrence went to the default List.
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `taskId` | `string` | Yes | The recurring task's ID or ref. |
+| `profileId` | `string` | No | Your CLI profile for this one occurrence, when the recurrence starts threads and acts as another member. Pass with `pathId`. |
+| `pathId` | `string` | No | A working path on that profile. |
 | `projectId` | `string` | When resolving bare refs without URL-configured project | |
+
+When the recurrence starts threads and acts as another member, the occurrence
+and its thread run as you, on your own profile and path. Called from a thread
+of yours in the same project, it uses that thread's profile and path when you
+pass neither. The recurrence keeps its member, profile and schedule.
 
 ---
 

@@ -44,6 +44,7 @@ import {
   type WorkflowSeedState,
 } from "./recurrence-thread-composer";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
+import { RunOnMachinePicker } from "./recurrence-run-picker";
 
 type RecurrencePopoverProps = {
   taskId: Id<"tasks">;
@@ -205,6 +206,8 @@ function RecurrenceEditor({
   const createInChanged = createInKey(createIn) !== createInKey(storedCreateIn);
   const [saving, setSaving] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  // Run now by a member who is not the Acting user asks for their own profile (docs/specs/recurring-tasks.md#run-now).
+  const [pickingMachine, setPickingMachine] = useState(false);
   const storedStartThread = recurrence?.startThread ?? false;
   // The composer is left out without a project, so nothing about it is checked then.
   const canEditThread = projectId !== undefined;
@@ -413,7 +416,16 @@ function RecurrenceEditor({
         </div>
       ) : null}
       {actingUserGone ? <ActingUserWarning name={recurrence.actingUser.name} /> : null}
-      {confirmingRemove ? (
+      {pickingMachine && projectId ? (
+        <div className={FOOTER_CLASS}>
+          <RunOnMachinePicker
+            projectId={projectId}
+            busy={saving}
+            onRun={(target) => act(() => runNow({ target }))}
+            onCancel={() => setPickingMachine(false)}
+          />
+        </div>
+      ) : confirmingRemove ? (
         <div className={FOOTER_CLASS}>
           <p className="mr-auto text-xs text-muted-foreground">Remove repeat? {removeRepeatDescription(recurrence?.thread ? "stored" : "none")}</p>
           <Button variant="ghost" size="sm" disabled={saving} onClick={() => setConfirmingRemove(false)}>
@@ -429,7 +441,7 @@ function RecurrenceEditor({
             <>
               {/* Closing on success would drop an unsaved draft. A disabled button gets no hover, so its wrapper says why. */}
               <span title={busyReason ?? (canRun ? undefined : "Reopen the task to run it")}>
-                <Button variant="ghost" size="sm" disabled={saving || !unchanged || !canRun} onClick={() => act(runNow)}>
+                <Button variant="ghost" size="sm" disabled={saving || !unchanged || !canRun} onClick={() => act(() => runNow({ onNeedsProfile: () => setPickingMachine(true) }))}>
                   Run now
                 </Button>
               </span>

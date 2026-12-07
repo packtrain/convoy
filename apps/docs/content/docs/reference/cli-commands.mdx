@@ -493,6 +493,12 @@ now: its first subtask, or the top task of the chosen List. It runs even while t
 copy is still open, and fails when the member the repeat acts as has left the
 project or, while it starts threads, when its CLI profile or path is gone. `convoy tasks recurrence remove <task>` makes it a plain task again.
 
+When the repeat starts threads and you are not the member it acts as, `run`
+starts this one copy's thread as you, on your own machine. Pass your CLI
+profile and path with `--profile-id <id> --path-id <id>` (see `convoy profiles
+list`). Run inside a thread, it uses that thread's profile and path when you
+pass neither. The repeat keeps its member, machine and schedule.
+
 ### `convoy tasks occurrences <task>`
 
 List the copies a repeating task has created, newest first: ref, status, time

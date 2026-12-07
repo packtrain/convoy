@@ -5,7 +5,8 @@ import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import { ProjectPermission } from "@/lib/authz/permissions";
 import { Status } from "@/lib/tasks/status";
 import { isClosedStatus } from "@/lib/tasks/status-policy";
-import { hasProjectAccess } from "../../../lib/access/permissions";
+import { hasProjectAccess, requireAuthorizedProject, type AuthenticatedAccess } from "../../../lib/access/permissions";
+import { ensure } from "../../../lib/shared/ensure";
 import type { Attribution } from "../../../lib/contracts/attribution";
 import type { StoredComposer } from "../../../lib/contracts/storedComposer";
 import { DEFAULT_FALLBACK_CLI_TYPE, isWorktreeParent } from "../../../lib/contracts/validators";
@@ -58,7 +59,7 @@ export async function isActingUserMember(ctx: QueryCtx | MutationCtx, recurrence
 /** The stored composer's CLI profile and path; `available` is false once the Acting user can no longer start a thread there. */
 export async function getThreadTarget(
   ctx: QueryCtx | MutationCtx,
-  recurrence: Pick<Recurrence, "actingUserId" | "projectId"> & { thread: StoredComposer }
+  recurrence: Pick<Recurrence, "actingUserId" | "projectId"> & { thread: Pick<StoredComposer, "profileId" | "pathId"> }
 ): Promise<{ profileName: string | null; path: string | null; available: boolean; problem: "profile" | "path" | null; worktreeParent: boolean }> {
   const { thread } = recurrence;
   const profile = await getCliProfileById(ctx, thread.profileId);
@@ -69,6 +70,19 @@ export async function getThreadTarget(
   // `createThreadCore` branches a new worktree only off a repository path.
   const worktreeParent = profile !== null && entry !== undefined && isWorktreeParent(profile.paths, entry);
   return { profileName: profile?.name ?? null, path, available: problem === null, problem, worktreeParent };
+}
+
+/** A profile and path the caller passes: their own, in this project, with `CLI_THREAD`. Returns whether it holds a worktree. */
+export async function requireOwnThreadTarget(
+  ctx: MutationCtx,
+  principal: AuthenticatedAccess,
+  target: { projectId: Id<"projects">; thread: Pick<StoredComposer, "profileId" | "pathId"> }
+): Promise<{ worktreeParent: boolean }> {
+  await requireAuthorizedProject(ctx, principal, target.projectId, ProjectPermission.CLI_THREAD);
+  const { problem, worktreeParent } = await getThreadTarget(ctx, { ...target, actingUserId: principal.userId });
+  ensure(problem !== "profile").isTrue(errors.RECURRENCE_PROFILE_NOT_OWNED);
+  ensure(problem !== "path").isTrue(errors.RECURRENCE_PATH_NOT_FOUND);
+  return { worktreeParent };
 }
 
 /** The task's delegated agent was deleted; the Recurrence's threads run as it (docs/specs/recurring-tasks.md#thread). */

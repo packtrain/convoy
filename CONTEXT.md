@@ -132,7 +132,7 @@ A Slot at which no Occurrence was created: Convoy reached it too late, the Lates
 _Avoid_: Missed run, pile-up
 
 **Run now**:
-The action that creates an Occurrence immediately, outside the Slots, even while the Latest Occurrence is open. The Occurrence belongs to no Slot, and the next Slot does not move.
+The action that creates an Occurrence immediately, outside the Slots, even while the Latest Occurrence is open. The Occurrence belongs to no Slot, and the next Slot does not move. A member who is not the Acting user runs it on their own CLI profile, as themselves, for that one Occurrence.
 _Avoid_: Trigger, manual run
 
 **Acting user**:

@@ -273,13 +273,15 @@ and starts threads. Every Recurrence has one, with or without a thread.
 - When the Acting user is removed from the project or loses access to it,
   nothing is deleted. Every slot is skipped and the Recurring task shows a
   warning, "Alice is no longer in this project", on its chip and in its
-  sidebar. Run now fails with the same message.
+  sidebar. Run now by the Acting user, or by anyone while the switch is off,
+  fails with the same message. Another member's Run now with the switch on
+  still works, on their own profile (see Run now).
 - "Still a member" means the Acting user still has `TASK_CREATE` in the
   project, the right an Occurrence needs.
 - The sidebar and the popup read the warning live: `get` checks the Acting
   user's access on every run, so it shows without a reload. The table chip
-  reads `tasks.recurrence.needsAttention`. Every Run now and every slot that
-  reaches the skip rules sets it when the Acting user is gone and clears it
+  reads `tasks.recurrence.needsAttention`. Every Run now that runs as the
+  Acting user and every slot that reaches the skip rules sets it when the Acting user is gone and clears it
   when they are back, writing the task only when it flips. The chip can lag
   until then. Nothing hooks member removal, because a user
   loses access in too many ways.
@@ -310,8 +312,8 @@ starts anything.
   keeps `needsAttention` set.
 - The stored profile is the Acting user's machine. So only the Acting user
   turns the switch on without passing a composer; anyone else passes their
-  own profile and becomes the Acting user. Any member can still Run now,
-  Pause and Resume, as before.
+  own profile and becomes the Acting user. Any member can still Pause and
+  Resume, as before, and Run now on their own profile (see Run now).
 - A new Recurrence starts with the switch on when the task has a delegated
   agent, and off otherwise.
 - The stored composer is kept while the switch is off.
@@ -583,7 +585,7 @@ When the switch is on (see Thread), the spawn creates the thread for the
 Occurrence in the same transaction.
 
 - The thread is created as the Acting user on the Recurrence's CLI profile and
-  path, through `internal.cli.threads.core.createForRecurrence`, which calls
+  path (another member's Run now uses theirs, see Run now), through `internal.cli.threads.core.createForRecurrence`, which calls
   `createThreadCore`, the way a workflow run calls `createForWorkflowLane`.
   The checks in rule 4 run first. A throw after them rolls back the whole
   spawn, which retries each tick until the slot is late. Known limit: a cause
@@ -650,6 +652,38 @@ Creates an Occurrence immediately.
 - The Occurrence is created by the Acting user. `createdAttribution` is stored
   only when the caller is the Acting user, since the field means that
   member's agent ([agent-attribution.md](agent-attribution.md)).
+- Another member's Run now with the switch on runs this one Occurrence on
+  their own machine, as them (decided 2026-12-07, OS-2791). Before, it started
+  the thread on the Acting user's machine, and nothing recorded who clicked.
+  - `runNow` takes optional `profileId` and `pathId`. They must be the
+    caller's own, in this project, with that path, and the caller needs
+    `CLI_THREAD`: the check `set` runs on a composer
+    (`requireOwnThreadTarget` in `tasks/recurrences/lib/lifecycle.ts`). The
+    Acting user's are ignored, and so are anyone's with the switch off.
+  - Without them, the server uses the profile and path of the caller's CLI
+    thread when the verified attribution token names one in this project, at
+    the cost of one read. Otherwise it returns `{ ok: false, needsProfile:
+    true, message: "Pick your CLI profile and path to run this occurrence" }`
+    and writes nothing.
+  - The prompt, agent, runtime overrides, workspace and Workflow come from the
+    stored composer. New worktree branches off the caller's path, which must
+    be a repository ("That directory cannot hold a worktree. Pick a
+    repository").
+  - The Occurrence is created by the caller, and its thread or Workflow run
+    starts as the caller. `createdAttribution` is the caller's.
+  - The Recurrence's `actingUserId`, stored composer and `nextFireAt` do not
+    change. A gone Acting user does not block it, and the chip's
+    `needsAttention` is neither set nor cleared: it stays until a save fixes
+    it. A gone agent, a gone or unrunnable Workflow, and a path that cannot
+    hold the worktree still fail it.
+  - The web app's Run now, in the popup footer and the task action menu,
+    calls `runNow` first. A `needsProfile` result opens "Run on your
+    machine": the footer of the popup, or a dialog from the menu, with only
+    the `WorkingDirectorySelector`. It is prefilled as the new-thread composer
+    prefills (`defaultWorkingDirectory` in `lib/threads/draft-flow.ts`): the
+    first online profile, else the first, at its first path. Asking the
+    server first costs no read on the task copy, which does not know the
+    Acting user.
 - The new Occurrence becomes the latest one for rule 3, so the next slot is
   skipped while it is open.
 
@@ -692,7 +726,7 @@ convoy tasks recurrence set <taskId|ref> --every <n><h|d|w|mo|y> [--at HH:mm] [-
                                          [--cli-type <type>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
 convoy tasks recurrence pause <taskId|ref>
 convoy tasks recurrence resume <taskId|ref>
-convoy tasks recurrence run <taskId|ref>
+convoy tasks recurrence run <taskId|ref> [--profile-id <id> --path-id <id>]
 convoy tasks recurrence remove <taskId|ref>
 convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrences, newest first
 ```
@@ -729,6 +763,10 @@ convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrence
   fail with "This task does not repeat".
 - `recurrence run` passes the attribution token and prints the new ref. When
   the Acting user is gone it fails with "Alice is no longer in this project".
+- `recurrence run --profile-id --path-id` is the caller's own profile and path
+  for a member who is not the Acting user (see Run now). In a thread, the
+  server falls back to that thread's, so neither flag is needed there. One
+  without the other fails with "Pass --profile-id and --path-id together."
 - `tasks list --recurring` lists only the Recurring tasks, from every List
   unless `--list` is given; `--status` and `--archived` still apply. It loads
   no subtasks and no Occurrences: a caller that wants them runs `tasks get`
@@ -762,7 +800,9 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
   the task. The task and its Recurrence are two mutations, so a later failure
   names the created task and says to retry with `update_task`.
 - One new tool, `run_recurring_task`, is Run now. It passes the attribution
-  token to `runNow`, and a `{ ok: false }` result comes back as an error.
+  token to `runNow`, and a `{ ok: false }` result comes back as an error. It
+  takes `profileId` and `pathId` for a caller who is not the Acting user, with
+  the same thread fallback as the CLI.
 - Output uses the argument's own fields for the rule, so what an agent reads
   is what it writes. `get_task` returns the Recurrence, the next slot
   (`nextSlotAt`), the last run, and the kept Occurrences on a Recurring task,
@@ -845,7 +885,9 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
 - Run now is in the popup footer and in the task action menu. It shows
   "Created OS-12", or the failure, as a toast. It is disabled in the popup
   while the draft has unsaved changes, since closing on success would drop
-  them, and neither place offers it on a closed or archived task.
+  them, and neither place offers it on a closed or archived task. For a member
+  who is not the Acting user, with the switch on, it opens "Run on your
+  machine" first (see Run now).
 - An Occurrences row opens the Occurrence in place when the view has it
   loaded, and otherwise links to it with `appRoute.task`, for one a user moved
   to another List.

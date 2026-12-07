@@ -179,6 +179,15 @@ function resolveCliEffort({
   return getDefaultCliEffort(cliType);
 }
 
+/** The new-thread composer's default working directory: the first online profile, else the first, at its first path. */
+export function defaultWorkingDirectory(profiles: readonly { _id: string; isOnline: boolean; paths: readonly { id: string }[] }[]): {
+  profileId: string;
+  pathId: string;
+} {
+  const profile = profiles.find((candidate) => candidate.isOnline) ?? profiles[0];
+  return { profileId: profile?._id ?? "", pathId: profile?.paths[0]?.id ?? "" };
+}
+
 export function resolveNewThreadDraftState({
   profiles,
   draft,

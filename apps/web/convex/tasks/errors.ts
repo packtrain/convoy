@@ -23,6 +23,8 @@ export const errors = {
   RECURRENCE_PROFILE_NOT_OWNED: "Pick one of your own CLI profiles in this project",
   RECURRENCE_PATH_NOT_FOUND: "That path is not on the CLI profile",
   RECURRENCE_PROFILE_REQUIRED: "Pick your CLI profile and path to start a thread for every occurrence",
+  RECURRENCE_RUN_PROFILE_REQUIRED: "Pick your CLI profile and path to run this occurrence",
+  RECURRENCE_RUN_WORKTREE_PATH: "That directory cannot hold a worktree. Pick a repository",
   recurrenceTimezoneInvalid: (timezone: string) => `Unknown timezone "${timezone}"`,
   PARENT_TASK_NOT_FOUND: "Parent task not found",
   PARENT_TASK_DIFFERENT_PROJECT: "Parent task must be in the same project",

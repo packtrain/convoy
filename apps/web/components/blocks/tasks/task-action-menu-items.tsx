@@ -57,6 +57,8 @@ export interface TaskActionCallbacks {
   onDelete?: () => void;
   /** Opens the host's Remove repeat confirmation; without it that item is left out. */
   onRemoveRepeat?: () => void;
+  /** Opens the host's "Run on your machine" picker, for a Run now that needs the caller's own profile. */
+  onPickRunMachine?: () => void;
 }
 
 interface TaskActionMenuItemsProps {
@@ -178,7 +180,7 @@ export function TaskActionMenuItems({
       <Separator />
 
       {!isSelectionScope && readOnlyReason === null && task.recurrence ? (
-        <RecurrenceMenuItems task={task} Item={Item} onRemove={callbacks.onRemoveRepeat} />
+        <RecurrenceMenuItems task={task} Item={Item} onRemove={callbacks.onRemoveRepeat} onPickMachine={callbacks.onPickRunMachine} />
       ) : null}
       {isArchived ? (
         callbacks.onUnarchive && (
