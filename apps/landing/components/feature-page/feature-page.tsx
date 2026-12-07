@@ -56,10 +56,11 @@ function SectionHead({ section }: { section: Section }) {
   );
 }
 
-// A large mock cropped at the right and bottom, with its caption in the faded corner.
+// A large mock cropped at the right and bottom, with its caption in the faded corner. A data-fit mock keeps its caption under it.
 function Stage({ mock, caption }: { mock: React.ReactNode; caption?: Caption }) {
+  const fit = caption ? "has-[[data-fit]]:h-[684px] sm:has-[[data-fit]]:h-[728px]" : "has-[[data-fit]]:h-[548px] sm:has-[[data-fit]]:h-[612px]";
   return (
-    <div className="group relative h-[560px] overflow-hidden bg-[radial-gradient(ellipse_70%_60%_at_50%_0%,rgb(255_255_255/0.07),transparent)] sm:h-[700px] has-[[data-fit]]:h-[548px] sm:has-[[data-fit]]:h-[612px]">
+    <div className={`group relative h-[560px] overflow-hidden bg-[radial-gradient(ellipse_70%_60%_at_50%_0%,rgb(255_255_255/0.07),transparent)] sm:h-[700px] ${fit}`}>
       {/* On a phone the mock is as wide as the stage, so it draws its own narrow layout at full size.
           A 500px mock with data-fit shows whole: the stage ends under it, without the fade. */}
       <div aria-hidden inert className="absolute top-6 -right-px left-6 h-[720px] overflow-hidden rounded-[10px] border border-white/10 shadow-[0_24px_64px_-12px_#000c] sm:top-14 sm:right-auto sm:left-14 sm:w-[1080px] has-[[data-fit]]:h-auto">
@@ -68,7 +69,7 @@ function Stage({ mock, caption }: { mock: React.ReactNode; caption?: Caption }) 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[42%] group-has-[[data-fit]]:hidden bg-gradient-to-b from-transparent via-[#08080d]/90 to-[#08080d]" />
       {/* The caption carries its own backing, so it stays readable at any height. */}
       {caption ? (
-        <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(to_bottom,transparent,#08080d_72px)] px-8 pt-24 pb-8 sm:px-10 sm:pb-10">
+        <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(to_bottom,transparent,#08080d_72px)] px-8 pt-24 pb-8 group-has-[[data-fit]]:bg-none group-has-[[data-fit]]:pt-0 sm:px-10 sm:pb-10">
           <CaptionText caption={caption} />
         </div>
       ) : null}
@@ -78,8 +79,19 @@ function Stage({ mock, caption }: { mock: React.ReactNode; caption?: Caption }) 
 
 // Two across; each cell is a small fragment above its caption. A lone cell spans both, its caption beside the fragment.
 // Three cells are steps, at 3 : 3 : 5 from lg: the mocks share one bottom line, and a rule joins the step markers.
-function CaptionGrid({ cells, first = false }: { cells: Cell[]; first?: boolean }) {
+// `plain` keeps three cells in equal columns on the same bottom line from xl, without markers; narrower, each mock sits beside its caption.
+function CaptionGrid({ cells, first = false, plain = false }: { cells: Cell[]; first?: boolean; plain?: boolean }) {
   const steps = cells.length === 3;
+  if (steps && plain) return (
+    <div className={`grid ${first ? "" : "border-t"} ${LINE} xl:grid-cols-3 xl:grid-rows-[auto_auto]`}>
+      {cells.map((cell, i) => (
+        <div key={cell.title} className={`flex min-w-0 flex-col ${LINE} md:max-xl:grid md:max-xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:max-xl:items-center xl:row-span-2 xl:grid xl:grid-rows-subgrid ${i < 2 ? "max-xl:border-b xl:border-r" : ""}`}>
+          <div aria-hidden inert className="flex items-end px-8 pt-12 pb-8 sm:px-10 md:max-xl:py-12 xl:px-12 xl:pt-16 xl:pb-10"><div className="w-full min-w-0">{cell.mock}</div></div>
+          <div className="px-8 pb-10 sm:px-10 md:max-xl:py-12 md:max-xl:pl-2 xl:px-12 xl:pb-14"><CaptionText caption={cell} /></div>
+        </div>
+      ))}
+    </div>
+  );
   return (
     <div className={`grid ${first ? "" : "border-t"} ${LINE} ${steps ? "lg:grid-cols-[minmax(0,3fr)_minmax(0,3fr)_minmax(0,5fr)] lg:grid-rows-[auto_auto]" : "sm:grid-cols-2"}`}>
       {cells.map((cell, i) => (
@@ -118,6 +130,7 @@ function Split({ section, mock, side, wide }: { section: Section; mock: React.Re
         <SectionCopy section={section} />
         <SectionBody section={section} className="mt-5" />
         {section.kind === "split" && section.aside ? <div className="mt-8 lg:-mx-10 lg:-mb-10 lg:flex lg:flex-1 lg:flex-col">{section.aside}</div> : null}
+        {section.kind === "split" && section.caption ? <div className="mt-8 xl:mt-auto xl:pt-8"><div className={`border-t ${LINE} pt-8`}><CaptionText caption={section.caption} /></div></div> : null}
       </div>
       <div className={`min-w-0 self-center p-3 sm:p-6 ${wide ? "pr-0 sm:pr-0" : side === "left" ? "" : "lg:order-1"}`}>{mock}</div>
     </div>
@@ -130,7 +143,14 @@ function FeatureSection({ section }: { section: Section }) {
     <section className={`border-b ${LINE}`}>
       <SectionHead section={section} />
       {section.kind === "stage" ? <><Stage mock={section.mock} caption={section.caption} />{section.cells ? <CaptionGrid cells={section.cells} /> : null}</>
-        : section.kind === "cells" ? <CaptionGrid cells={section.cells} first />
+        : section.kind === "cells" ? <CaptionGrid cells={section.cells} first plain={section.plain} />
+        : section.kind === "diagram" ? <>
+          <div className={`border-b ${LINE} px-8 py-12 sm:px-10 sm:py-16`}>{section.diagram}</div>
+          <div className="grid items-center lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <div className="px-8 pt-10 sm:px-10 lg:py-12"><CaptionText caption={section.caption} /></div>
+            <div aria-hidden inert className="min-w-0 px-8 py-10 sm:px-10 lg:py-12">{section.mock}</div>
+          </div>
+        </>
         : <TabList tabs={section.tabs} />}
     </section>
   );

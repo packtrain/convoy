@@ -6,9 +6,11 @@ export type Cell = Caption & { mock: ReactNode };
 
 export type Layout =
   | { kind: "stage"; mock: ReactNode; caption?: Caption; cells?: Cell[] }
-  | { kind: "cells"; cells: Cell[] }
+  | { kind: "cells"; cells: Cell[]; /** Three cells in equal columns from 1280px, each mock beside its caption from 768px; not numbered steps. */ plain?: boolean }
   | { kind: "tabs"; tabs: Cell[] }
-  | { kind: "split"; mock: ReactNode; side: "left" | "right"; /** Under the body, in the copy column. */ aside?: ReactNode; /** Copy left, beside the mock only from 1280px. */ wide?: boolean };
+  /** A drawn diagram, not product UI, so it stays readable to screen readers; under it a caption beside one mock. */
+  | { kind: "diagram"; diagram: ReactNode; mock: ReactNode; caption: Caption }
+  | { kind: "split"; mock: ReactNode; side: "left" | "right"; /** Under the body, in the copy column. */ aside?: ReactNode; /** Copy left, beside the mock only from 1280px. */ wide?: boolean; /** Under the link, at the foot of the copy column from 1280px. */ caption?: Caption };
 
 /** `soon` adds a "Coming soon" tag to the label. */
 export type Section = { label: string; soon?: boolean; title: string; body: string; link?: { href: string; label: string } } & Layout;

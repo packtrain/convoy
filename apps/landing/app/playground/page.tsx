@@ -18,6 +18,7 @@ const previews = [
   { href: "/playground/artifact-review", title: "Artifact review preview", description: "A plan, a highlighted passage and the feedback attached to it." },
   { href: "/playground/pull-request", title: "Pull request review preview", description: "A pull request's checks and Activity, its Guide, and Reviewed marks on the diff." },
   { href: "/playground/environments", title: "Environments preview", description: "The TUI with its environments, and the Environments feature page crops." },
+  { href: "/playground/agents-and-skills", title: "Agents and skills crops", description: "The agent menu, the slash menu, the agent and skill editors and template updates." },
   { href: "/playground/watch-tower", title: "Watch Tower preview", description: "Runs waiting for input, failed runs and work ready for review across projects." },
   {
     href: "/playground/skills-agents",

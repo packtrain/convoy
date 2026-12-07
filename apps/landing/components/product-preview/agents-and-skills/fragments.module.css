@@ -1,0 +1,223 @@
+/* Product dark tokens, as in the other previews. */
+.hero, .stage, .fragment, .settings, .help { --background:#131313; --foreground:oklch(.93 0 0); --muted:oklch(.65 0 0); --border:oklch(1 0 0 / 12%); --accent:oklch(.269 0 0); --popover:#1b1b1b; --input:oklch(1 0 0 / 4.5%); --violet:#a684ff; --info:#51a2ff; --destructive:oklch(.704 .191 22.216); color:var(--foreground); font:14px/20px var(--font-preview-sans),Inter,Arial,sans-serif; text-align:left; color-scheme:dark; }
+.hero *, .stage *, .fragment *, .settings *, .help * { box-sizing:border-box; }
+.hero svg, .stage svg, .fragment svg, .settings svg { width:16px; height:16px; flex-shrink:0; color:var(--muted); }
+.hero p, .stage p, .fragment p, .settings p { margin:0; }
+.end { margin-left:auto; }
+.violet, .stage .violet { color:var(--violet); }
+.avatar { display:inline-grid; place-items:center; flex-shrink:0; border-radius:50%; color:#fff; font-weight:500; line-height:1; }
+.cmd { color:var(--info); font-weight:500; white-space:nowrap; }
+.cmd[data-command=skill] { color:var(--violet); }
+
+/* dropdown-menu.tsx: the popover surface and its items. */
+.menu { display:flex; flex-direction:column; padding:4px; border:1px solid var(--border); border-radius:8px; background:var(--popover); box-shadow:0 12px 32px #0008; }
+.item { display:flex; align-items:center; gap:6px; height:28px; padding:0 6px; border-radius:6px; color:var(--foreground); white-space:nowrap; }
+.item[data-focused] { background:var(--accent); }
+.item svg { width:16px; height:16px; }
+.danger, .danger svg { color:var(--destructive); }
+
+/* Hero: the composer with the Agent menu (w-56) open under its pill; the padding is the menu's overhang, so the grid centres both. */
+.hero { position:relative; width:560px; max-width:100%; padding-bottom:18px; }
+/* Radix aligns its start to the pill (356px in) and shifts it left when the crop is narrower. */
+.agentMenu { position:absolute; top:37px; left:min(356px, calc(100% - 224px)); width:224px; }
+.agentMenu svg.end { color:var(--foreground); }
+
+/* Section 1: the new-thread view, header, empty state, composer at the bottom with the `/` menu (520px) over it. */
+.stage { display:flex; flex-direction:column; height:100%; background:var(--background); container-type:inline-size; }
+.stage[data-fit] { height:500px; }
+.header { display:flex; align-items:center; gap:8px; height:56px; flex-shrink:0; padding:0 16px; border-bottom:1px solid var(--border); }
+.header b { font-weight:500; }
+.empty { display:flex; flex:1; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:var(--muted); text-align:center; }
+.empty b { color:var(--foreground); font-weight:500; }
+.composerWrap { position:relative; }
+/* Anchored 12px left of the "/" on the first input line, 6px above it, as getSuggestionPosition places it. */
+.slashMenu { position:absolute; z-index:1; bottom:calc(100% - 46px); left:clamp(8px, calc(50% - 384px + 272px), calc(100% - 528px)); width:min(520px, calc(100% - 16px)); gap:1px; }
+.slashRow { display:flex; align-items:center; gap:8px; height:32px; padding:0 12px; border-radius:8px; color:var(--muted); }
+.slashRow[data-focused] { background:oklch(.269 0 0 / 80%); color:var(--foreground); }
+.slashText { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.slashText b { color:var(--foreground); font-weight:500; }
+.slashRow[data-skill] .slashText b { color:var(--violet); }
+.slashText span { margin-left:8px; }
+.scope { flex-shrink:0; padding:2px 6px; border:1px solid var(--border); border-radius:999px; font-size:10px; font-weight:500; line-height:12px; }
+.slashRow[data-skill] .scope { border-color:color-mix(in oklab, var(--violet) 40%, transparent); color:var(--violet); }
+@container (max-width: 600px) { .slashText span { display:none; } }
+
+/* Transcript: message.tsx bubbles, tool rows. */
+.fragment { width:100%; }
+.messages { display:flex; flex-direction:column; gap:14px; }
+.messages p { line-height:1.5; }
+.fragment .messages + section { margin-top:16px; }
+.user { width:fit-content; max-width:100%; margin-left:auto; padding:12px 16px; border-radius:8px; background:oklch(.25 0 0); }
+.user code { font:13px var(--font-preview-mono),ui-monospace,monospace; }
+/* The three nouns' composers sit on the cell's inset, without the thread view's padding. */
+.fragment > section { padding:0; }
+/* Where the model label would cut to "GPT-6.…", the pill keeps its icon only (the nearest container is the composer input). */
+@container (max-width: 332px) { :is(.hero, .stage, .fragment) [data-model] > span { display:none; } }
+.tool { display:flex; align-items:center; gap:8px; min-width:0; color:var(--muted); }
+.tool > span:first-of-type { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tool svg { width:14px; height:14px; }
+.toolRows { display:flex; flex-direction:column; gap:12px; }
+.server { flex-shrink:0; padding:0 6px; border:1px solid var(--border); border-radius:4px; background:var(--accent); font-size:12px; line-height:18px; }
+
+/* Settings pages: settings-layout.tsx sections, title column then fields, stacked when narrow. */
+.settings { container-type:inline-size; background:var(--background); }
+.agentEditor { display:flex; flex-direction:column; gap:24px; padding:24px; border:1px solid var(--border); border-radius:12px; }
+.skillStage { display:flex; flex-direction:column; gap:16px; height:100%; padding:20px 40px; }
+.skillStage .section { padding-bottom:16px; }
+/* settings-layout.tsx: SettingsPageHeader is text-2xl semibold under a text-sm back link; SettingsSectionHeader is text-base semibold over text-sm. */
+.pageHeader { display:flex; flex-direction:column; gap:4px; }
+.pageHeader b { font-size:24px; font-weight:600; line-height:32px; letter-spacing:-.025em; }
+.back { display:flex; align-items:center; gap:2px; margin-left:-4px; color:var(--muted); font-size:14px; }
+.section { display:grid; gap:16px 32px; padding-bottom:24px; border-bottom:1px solid var(--border); }
+.section:last-child { border-bottom:0; padding-bottom:0; }
+@container (min-width: 640px) { .section { grid-template-columns:minmax(0,1fr) minmax(0,2fr); } }
+.sectionHead b { font-size:16px; font-weight:600; line-height:28px; }
+.sectionHead p { margin-top:4px; color:var(--muted); font-size:14px; line-height:24px; }
+.sectionBody { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.grid { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:16px; }
+.field { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.field[data-wide] { grid-column:1 / -1; }
+.label { font-weight:500; line-height:14px; }
+.input { display:flex; align-items:center; min-width:0; height:32px; padding:0 10px; overflow:hidden; border:1px solid oklch(1 0 0 / 15%); border-radius:8px; background:var(--input); white-space:nowrap; text-overflow:ellipsis; }
+.textarea { align-items:flex-start; height:auto; min-height:64px; padding:6px 10px; white-space:normal; }
+.nameRow { display:flex; gap:8px; min-width:0; }
+.nameRow .input { flex:1; }
+.swatch { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border:1px solid var(--border); border-radius:8px; }
+.swatch span { width:16px; height:16px; border-radius:50%; }
+.addon { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; margin-right:-9px; border:1px solid oklch(1 0 0 / 15%); border-radius:8px 0 0 8px; background:oklch(1 0 0 / 8%); color:var(--muted); }
+.nameRow .addonInput { border-radius:0 8px 8px 0; }
+.checkbox { display:flex; align-items:center; gap:8px; font-weight:500; }
+.checkbox > span { display:grid; place-items:center; width:16px; height:16px; border-radius:4px; background:var(--foreground); }
+.checkbox svg { width:12px; height:12px; color:var(--background); stroke-width:3; }
+.automation { border:1px solid oklch(1 0 0 / 15%); border-radius:8px; background:#1d1d1d; }
+.automation p { min-height:56px; padding:12px; }
+.automationBar { display:flex; gap:4px; padding:4px 8px 8px; overflow:hidden; color:var(--muted); font-size:12.8px; font-weight:500; }
+.automationBar span { display:flex; align-items:center; gap:6px; height:28px; padding:0 8px; white-space:nowrap; }
+.automationBar svg { width:14px; height:14px; }
+.automationBar svg:last-child { width:12px; height:12px; opacity:.5; }
+@container (max-width: 480px) { .automationBar { mask-image:linear-gradient(to right, #000 80%, transparent); } }
+
+/* settings-prompt-editor.tsx: the Content label with expand, the mdx toolbar, the body. */
+.contentLabel { display:flex; align-items:center; justify-content:space-between; height:28px; margin-bottom:8px; font-weight:500; }
+.contentLabel svg { width:14px; height:14px; margin-right:7px; }
+.editor { overflow:hidden; border:1px solid var(--border); border-radius:8px; }
+.toolbar { display:flex; align-items:center; gap:8px; height:41px; padding:4px 8px; overflow:hidden; border-bottom:1px solid var(--border); background:oklch(.21 0 0); }
+.toolbar > div { display:flex; align-items:center; gap:4px; }
+.toolbar span { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; flex-shrink:0; }
+.toolbar .paragraph { width:36px; }
+.markdown { display:flex; flex-direction:column; gap:12px; padding:16px; font-size:15px; line-height:1.65; }
+.markdown h4 { margin:0; font-size:20px; font-weight:600; line-height:28px; }
+.markdown h5 { margin:4px 0 0; font-size:16px; font-weight:600; }
+.markdown ul { margin:0; padding-left:20px; list-style:disc; }
+.markdown ol { margin:0; padding-left:22px; list-style:decimal; }
+.markdown li + li { margin-top:4px; }
+.markdown b { font-weight:600; }
+.markdown code { padding:1px 5px; border-radius:4px; background:var(--accent); font:13px var(--font-preview-mono),ui-monospace,monospace; }
+
+/* The prompt form, cropped to its fields. */
+.card { display:flex; flex-direction:column; gap:16px; padding:16px; border:1px solid var(--border); border-radius:12px; }
+.card .markdown { gap:8px; padding:12px; font-size:14px; line-height:1.6; }
+
+/* skill-file-list.tsx */
+.fileList { display:flex; flex-direction:column; align-items:flex-start; gap:12px; width:100%; background:transparent; }
+.fileList .sectionHead { margin-bottom:4px; }
+.files { width:100%; margin:0; padding:0; list-style:none; overflow:hidden; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+.files li { display:flex; align-items:center; gap:12px; padding:10px 16px; }
+.outlineButton { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border:1px solid var(--border); border-radius:8px; background:var(--input); font-weight:500; white-space:nowrap; }
+
+/* project-agents-section.tsx and project-agent-list.tsx */
+.templates { display:flex; flex-direction:column; gap:16px; height:500px; padding:16px 40px; }
+.sectionTitle b { font-size:24px; font-weight:600; line-height:32px; letter-spacing:-.025em; }
+.sectionTitle p { margin-top:4px; color:var(--muted); }
+.toolbar2 { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.search span { overflow:hidden; text-overflow:ellipsis; }
+.search { display:flex; align-items:center; gap:8px; overflow:hidden; white-space:nowrap; width:384px; max-width:100%; height:32px; padding:0 10px; border:1px solid oklch(1 0 0 / 15%); border-radius:8px; color:var(--muted); }
+.group2 { display:flex; }
+.group2 > span:first-child { border-radius:8px 0 0 8px; }
+.group2 > span:last-child { margin-left:-1px; padding:0 8px; border-radius:0 8px 8px 0; }
+.list { width:100%; min-width:0; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+/* The category nav: a 12rem column beside the rows from md, a row of chips above them on a phone. */
+.catalog { display:grid; gap:20px; }
+.categories { display:flex; gap:4px; }
+.categories > span { display:flex; align-items:center; justify-content:space-between; gap:8px; height:32px; padding:0 8px; border-radius:6px; font-size:13px; font-weight:500; white-space:nowrap; }
+.categories > span[data-selected] { background:var(--accent); }
+.categories small { padding:2px 6px; border-radius:999px; background:var(--accent); color:var(--muted); font-size:12px; line-height:16px; }
+@container (min-width: 640px) { .catalog { grid-template-columns:12rem minmax(0,1fr); align-items:start; } .categories { flex-direction:column; } }
+.row { position:relative; display:flex; align-items:center; gap:12px; padding:16px; border-top:1px solid var(--border); }
+.row:first-child { border-top:0; }
+.rowText { display:flex; flex:1; flex-direction:column; min-width:0; }
+.rowText b { overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.rowText small { overflow:hidden; color:var(--muted); font-size:12px; line-height:16px; text-overflow:ellipsis; white-space:nowrap; }
+.badges { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+.version, .category { display:inline-flex; align-items:center; height:20px; padding:0 6px; border:1px solid var(--border); border-radius:6px; font-size:12px; font-weight:400; font-variant-numeric:tabular-nums; }
+.category { padding:0 8px; border-radius:999px; font-weight:500; }
+.version[data-edited] { border-color:transparent; background:color-mix(in oklab, var(--destructive) 20%, transparent); color:var(--destructive); }
+.more { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border-radius:8px; background:var(--accent); }
+.more[data-pressed] { outline:2px solid oklch(1 0 0 / 20%); }
+.rowMenu { position:absolute; z-index:1; top:56px; right:16px; width:192px; }
+.rowMenu[data-skill] { width:160px; }
+@container (max-width: 440px) { .badges .category { display:none; } .search { width:auto; flex:1; } }
+/* On a phone the skill stage starts at SKILL.md, so its first step clears the fade, and the agents list starts at search, so the row menu fits. */
+@media (max-width: 639px) {
+  .templates, .skillStage { padding:20px 16px; }
+  .templates .sectionTitle, .skillStage .sectionHead p, .skillStage > .section:first-child { display:none; }
+}
+
+/* `convoy … --help`, trimmed to the commands, then the MCP tool names. */
+.help { width:100%; padding:20px 24px; border:1px solid var(--border); border-radius:10px; background:#0d0d10; color:var(--foreground); font:13px/20px var(--font-preview-mono),ui-monospace,monospace; }
+.help p { margin:0; }
+.helpHead { color:var(--muted); }
+.helpGroup { margin-bottom:18px; }
+.help dl { display:grid; grid-template-columns:9ch minmax(0,1fr); gap:4px 24px; margin:6px 0 0; padding-left:16px; }
+.help dl > div { display:contents; }
+.help dt { color:var(--foreground); }
+.help dd { margin:0; color:var(--muted); font-family:var(--font-preview-sans),Inter,sans-serif; font-size:13px; }
+.toolList { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:6px 16px; margin:8px 0 0; padding:0; list-style:none; }
+@media (max-width: 639px) { .toolList { grid-template-columns:repeat(2, minmax(0, 1fr)); font-size:12px; } .help { padding:16px; } .help dd { display:none; } .help dl { display:flex; flex-wrap:wrap; gap:4px 16px; } }
+
+/* The plan → build → review run: numbered stages down a spine. New threads fan in from the left to your thread, whose nodes share
+   one column; a loop runs from your thread back under the reviewers. On a phone each stage stacks and the loops become a line. */
+.diagram { --line:rgb(255 255 255 / 22%); --page:#08080d; margin:0; color:#f2f3f5; font:14px/20px var(--font-preview-sans),Inter,Arial,sans-serif; container-type:inline-size; }
+.phase { position:relative; display:grid; grid-template-columns:200px minmax(0,1fr); column-gap:40px; padding-bottom:40px; }
+.phase:has([data-loop]) { padding-bottom:64px; }
+.phase:last-child { padding-bottom:0; }
+.phase:not(:last-child)::before { content:""; position:absolute; top:32px; bottom:8px; left:11.5px; width:1px; background:var(--line); }
+.phaseHead { display:grid; grid-template-columns:24px minmax(0,1fr); align-content:start; column-gap:12px; row-gap:2px; padding-top:10px; }
+.phaseHead b { font-size:16px; font-weight:560; line-height:24px; }
+.phaseHead small { grid-column:2; color:#8f94a1; font-size:13px; line-height:18px; }
+.phaseNumber { grid-row:span 2; display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border:1px solid rgb(255 255 255 / 12%); border-radius:999px; background:var(--page); color:#8f94a1; font-size:12px; font-variant-numeric:tabular-nums; }
+.lane { display:grid; grid-template-columns:240px 56px minmax(0,1fr); align-items:center; max-width:816px; }
+.lane > [data-node] { grid-column:3; }
+.node { display:flex; flex-direction:column; gap:6px; min-width:0; padding:14px 16px; border:1px solid rgb(255 255 255 / 12%); border-radius:12px; background:#111117; }
+.node p { margin:0; color:#8f94a1; font-size:14px; line-height:20px; }
+.nodeThread { display:flex; align-items:center; gap:6px; color:#8f94a1; font-size:12px; font-weight:500; letter-spacing:.06em; text-transform:uppercase; }
+.nodeThread svg { width:13px; height:13px; flex-shrink:0; }
+.nodeModel { display:flex; align-items:center; gap:6px; color:#f2f3f5; font-size:14px; font-weight:500; white-space:nowrap; }
+.nodeModel svg { width:14px; height:14px; flex-shrink:0; }
+/* The parallel threads, joined by a bracket on their right into the arrow. */
+.parallel { position:relative; display:flex; flex-direction:column; gap:8px; }
+.parallel .node { gap:4px; padding:10px 14px; }
+.parallel::after { content:""; position:absolute; top:24px; right:-14px; bottom:24px; width:10px; border:1.5px solid var(--line); border-left:0; border-radius:0 8px 8px 0; }
+.arrow { display:grid; place-items:center; padding-left:8px; color:#8f94a1; }
+.arrow svg { width:20px; height:20px; }
+/* From the middle of your thread's node down, back under the lane and up into the reviewers; percentages resolve against the grid area. */
+.loop { position:relative; grid-row:2; grid-column:1 / 4; height:44px; margin:0 calc((100% - 296px) / 2) 0 120px; border:1.5px solid var(--line); border-top:0; border-radius:0 0 14px 14px; }
+.loop::before { content:""; position:absolute; top:0; left:-6.75px; border:6px solid transparent; border-top:0; border-bottom:8px solid #c6cad3; }
+/* The label hangs under the line, which it is often wider than. */
+.loop span { position:absolute; top:100%; left:50%; display:flex; align-items:center; gap:6px; padding-top:8px; color:#c6cad3; font-size:13px; white-space:nowrap; transform:translateX(-50%); }
+.loop svg { width:14px; height:14px; flex-shrink:0; }
+@container (max-width: 639px) {
+  .phase, .phase:has([data-loop]) { grid-template-columns:minmax(0,1fr); row-gap:14px; padding-bottom:32px; }
+  .phaseHead { padding-top:0; }
+  .lane { display:flex; flex-direction:column; align-items:stretch; margin-left:36px; }
+  .parallel { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); }
+  .parallel::after { display:none; }
+  .parallel .node { padding:10px 12px; }
+  .parallel .nodeModel { font-size:13px; }
+  .arrow { height:32px; padding:0; }
+  .arrow svg { transform:rotate(90deg); }
+  .loop { height:auto; margin:10px 0 0; border:0; }
+  .loop::before { display:none; }
+  .loop span { position:static; align-items:flex-start; padding:0; white-space:normal; transform:none; }
+  .loop svg { margin-top:3px; }
+}

@@ -339,3 +339,123 @@ test('Environments page: overview, first use, three steps, modes, use cases, tea
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('Agents and skills page: the shared playbook, three nouns, agents, skills, prompts, templates and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+  const browser = await launchChromium();
+  const errors = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    page.on('pageerror', error => errors.push(error.message));
+    await serve(page);
+    await page.goto('https://convoy.localhost/features/agents-and-skills');
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), "Write your team's instructions once, for every thread");
+    assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
+    const mocks = page.locator('main [aria-hidden="true"][inert]');
+    for (const mock of await mocks.all()) assert.equal(await mock.getByRole('button').count(), 0);
+    assert.equal(await mocks.count(), 14, 'the hero, three stages, the editor and CLI splits, three nouns, two skill cells, the prompt editor and two template cells');
+
+    // The hero crop's composer is a section too, so mocks are left out.
+    const sections = page.locator('main section:not(section section):not([aria-labelledby]):not([inert] section)');
+    const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
+    assert.deepEqual(titles, ['Reach the whole playbook from any thread', 'Know when to use an agent, a skill or a prompt', 'Turn your review instructions into a Reviewer', 'Stop pasting long procedures into threads', 'Run a team of models from one command', 'Roll it out to every project', 'Script it, or let an agent do it']);
+    const text = await page.locator('main').innerText();
+    for (const word of ['Use cases', 'Best practices', 'Overview']) assert.ok(!text.includes(word), `no ${word} heading or label`);
+
+    const hero = page.locator('main [inert]').first();
+    assert.ok(await hero.getByText('Reviewer', { exact: true }).last().isVisible(), 'the hero menu lists Reviewer');
+    assert.ok(await hero.locator('[data-agent-pill]').isVisible(), 'the hero composer has Reviewer picked');
+    const stage = sections.nth(0);
+    for (const [key, scope] of [['/webhook-triage', 'Organization'], ['/webhooks:test-plan', 'Project'], ['/review-webhooks', 'Skill']]) {
+      assert.equal(await stage.getByText(key, { exact: true }).count(), 1, `the / menu lists ${key}`);
+      assert.ok(await stage.getByText(scope, { exact: true }).count() > 0, `with a ${scope} badge`);
+    }
+    assert.equal(await stage.locator('h3').innerText(), 'One menu for the whole playbook', 'a stage caption explains the badges');
+
+    const nouns = sections.nth(1);
+    assert.equal(await nouns.locator('h3').count(), 3, 'three nouns');
+    assert.equal(await nouns.locator('[data-step]').count(), 0, 'nouns are not numbered steps');
+    const bottoms = await nouns.locator('[inert]').evaluateAll(all => all.map(mock => Math.round(mock.getBoundingClientRect().bottom)));
+    assert.equal(new Set(bottoms).size, 1, 'the three nouns share one bottom line');
+    assert.equal(await nouns.locator('[data-command]').count(), 1, 'the skill loads unnamed; only the prompt cell types a command');
+    const nounText = await nouns.innerText();
+    for (const jargon of ['410', 'signature', '429', 'parsing', 'delivery']) assert.ok(!nounText.includes(jargon), `the nouns read without domain knowledge: no ${jargon}`);
+    const fragments = await nouns.locator('[inert]').evaluateAll(all => all.map(mock => mock.querySelector('div > div').children.length));
+    assert.equal(fragments[0], 1, 'the agent cell is its composer only');
+    assert.equal(fragments[2], 1, 'the prompt cell is its composer only');
+    assert.equal(await nouns.getByText('Load skill', { exact: true }).count(), 1, 'the skill cell shows one tool call');
+    assert.equal(await nouns.getByText('Read skill file', { exact: true }).count(), 0);
+
+    assert.equal(await sections.nth(2).getByText('Enable automation', { exact: true }).count(), 1, 'the agent form shows automation');
+    assert.equal(await sections.nth(2).getByRole('link', { name: 'Tasks and lists' }).count(), 1);
+    assert.equal(await sections.nth(3).locator('li').filter({ hasText: /^models\.md$/ }).count(), 1, 'council keeps models.md as a supporting file');
+    assert.ok(await sections.nth(3).getByText('update_skill', { exact: true }).count() > 0);
+    // The stage's fade starts 58% down.
+    const skillStage = sections.nth(3).locator('[inert]').first();
+    const skillFade = async () => { const [frame, step] = await Promise.all([skillStage.locator('..').boundingBox(), skillStage.getByText('1. Prepare', { exact: true }).boundingBox()]); return step.y + step.height < frame.y + frame.height * 0.58; };
+    assert.ok(await skillFade(), 'at 1440 a SKILL.md step sits above the fade');
+    assert.ok(!text.includes('GPT-6 Astra'), 'every Codex model label is GPT-6.2 Astra');
+    const loop = sections.nth(4), diagram = loop.locator('[data-diagram]');
+    assert.ok(!/workflow/i.test(await loop.innerText()), 'a prompt chain is not the Workflows feature');
+    const stageNames = ['Plan', 'Implement', 'Review', 'UX review', 'Report'];
+    assert.deepEqual(await diagram.locator('[data-stage] > div > b').allInnerTexts(), stageNames, 'five numbered stages');
+    assert.deepEqual(await diagram.locator('[data-stage]').evaluateAll(all => all.map(stage => stage.querySelectorAll('[data-parallel] [data-node]').length)), [3, 0, 2, 2, 0], 'three planners, two reviewers, two UX reviewers in parallel');
+    const models = await diagram.locator('[data-stage]').evaluateAll(all => all.map(stage => ({
+      mine: [...stage.querySelectorAll(':scope > div > [data-node]')].map(node => node.children[1].textContent),
+      parallel: [...stage.querySelectorAll('[data-parallel] [data-node]')].map(node => ({ model: node.children[1].textContent, vendor: node.children[1].querySelector('svg').getAttribute('aria-label') })),
+    })));
+    assert.deepEqual(models.flatMap(stage => stage.mine), Array(5).fill('Opus 5.5'), 'your thread runs Opus 5.5 at every stage');
+    assert.deepEqual(models.map(stage => stage.parallel.map(node => node.model)), [['Fable 5.2', 'GPT-6.2 Astra', 'Gemini 4 Neon'], [], ['GPT-6.2 Astra', 'Gemini 4 Neon'], ['GPT-6.2 Sol', 'Fable 5.2'], []], 'mixed planners and reviewers; Opus never reviews its own work');
+    for (const stage of models) assert.equal(new Set(stage.parallel.map(node => node.vendor)).size, stage.parallel.length, `each parallel group mixes vendors: ${JSON.stringify(stage.parallel)}`);
+    assert.ok((await loop.locator('[inert]').innerText()).includes('Fable 5.2, GPT-6.2 Astra and Gemini 4 Neon'), 'the prompt names the same planners');
+    assert.equal(await diagram.locator('[data-loop]').count(), 2, 'the review and UX rounds loop back');
+    assert.ok(await diagram.locator('[data-node]').evaluateAll(all => all.every(node => node.textContent.startsWith('Your thread') || node.textContent.startsWith('New thread'))), 'each node says whose thread it is');
+    const edges = await diagram.locator('[data-node]').evaluateAll(all => [...new Set(all.map(node => { const style = getComputedStyle(node); return `${style.borderTopColor} ${style.borderTopWidth} ${style.borderLeftColor} ${style.backgroundColor}`; }))]);
+    assert.equal(edges.length, 1, `every node is the same neutral card: ${edges}`);
+    assert.equal(await loop.locator('[data-step]').count(), 0, 'no setup steps');
+    const prompt = loop.locator('[inert]');
+    assert.equal(await prompt.count(), 1, 'one prompt editor under the diagram');
+    assert.ok(await prompt.getByText('Command key', { exact: true }).isVisible());
+    assert.deepEqual(await prompt.locator('ol > li > b').allInnerTexts(), stageNames.map(name => `${name}.`), 'each paragraph is numbered and named like the stage it drives');
+    assert.ok(/start three new threads/i.test(await prompt.innerText()), 'the prompt tells the agent to start threads');
+    for (const internal of ['piar', 'iar:', 'crc', 'planc', 'ux:loop', 'council', 'epic']) assert.ok(!(await loop.innerText()).includes(internal), `no internal prompt name: ${internal}`);
+    const stageRows = async () => diagram.locator('[data-parallel]').first().evaluate(group => new Set([...group.children].map(node => Math.round(node.getBoundingClientRect().top))).size);
+    assert.equal(await stageRows(), 3, 'at 1440 the planners stack, joined into one merge');
+    assert.ok(await page.locator('main [data-command]').evaluateAll(all => all.every(command => command.getClientRects().length === 1)), 'a command never wraps');
+    assert.equal(await sections.nth(5).getByText('Update', { exact: true }).count(), 1, 'a template ahead of its copy offers Update');
+    assert.equal(await sections.nth(5).getByText('Reset', { exact: true }).count(), 1, 'an edited copy offers Reset');
+    assert.equal(await sections.nth(5).locator('[inert]').first().getByText('Engineering', { exact: true }).count(), 4, 'categorized agents get the category nav, as in the product');
+    const cli = sections.nth(6);
+    for (const group of ['project-agents', 'skills', 'prompts']) assert.equal(await cli.getByText(`convoy ${group} --help`, { exact: true }).count(), 1, `the CLI lists convoy ${group}`);
+    for (const tool of ['load_skill', 'install_skill', 'create_project_agent']) assert.equal(await cli.getByText(tool, { exact: true }).count(), 1, `the MCP list has ${tool}`);
+    assert.equal(await cli.getByText('add', { exact: true }).count(), 0, 'convoy skills add has not shipped');
+    const descriptions = await cli.locator('dd').evaluateAll(all => all.map(dd => Math.round(dd.getBoundingClientRect().left)));
+    assert.equal(new Set(descriptions).size, 1, 'every group starts its descriptions on one line');
+
+    assert.equal(await page.getByRole('link', { name: 'Skills in Convoy' }).getAttribute('href'), 'https://docs.convoy.build/docs/using/skills');
+    const more = page.getByRole('navigation', { name: 'More features' }).getByRole('link');
+    assert.deepEqual(await more.evaluateAll(links => links.map(link => link.getAttribute('href'))), ['/features/tasks-and-lists', '/features/agent-threads']);
+
+    // At 1024 the three nouns are narrow: every composer keeps its pills and its text inside.
+    await page.setViewportSize({ width: 1024, height: 900 });
+    const overflow = await nouns.locator('section').evaluateAll(all => all.flatMap(composer => {
+      const bar = composer.querySelector('[data-composer-context]').getBoundingClientRect(), input = composer.querySelector('[data-composer-context] + div');
+      const pills = [...composer.querySelectorAll('[data-composer-context] > *')].filter(pill => pill.offsetParent && pill.getBoundingClientRect().right > bar.right + 0.5);
+      const text = input.firstElementChild;
+      return [...pills.map(pill => `${pill.textContent} past the bar`), ...(text.scrollHeight > text.clientHeight + 1 ? ['text over the footer'] : [])];
+    }));
+    assert.deepEqual(overflow, [], 'at 1024 the composers hold their pills and text');
+    const widths = await nouns.locator('[inert]').evaluateAll(all => all.map(mock => mock.getBoundingClientRect().width));
+    assert.ok(widths.every(width => width >= 400), `at 1024 each noun gets room, not a third of the row: ${widths}`);
+    assert.equal(await stageRows(), 3, 'at 1024 the planners stack');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mocks crop inside the page at 390px');
+    const frame = await stage.locator('[inert]').boundingBox(), menuRow = await stage.getByText('/review-webhooks', { exact: true }).boundingBox();
+    assert.ok(menuRow.x >= 0 && menuRow.x + menuRow.width <= 390 && menuRow.y + menuRow.height <= frame.y + frame.height, 'at 390 the / menu is in frame');
+    assert.ok(await skillFade(), 'at 390 a SKILL.md step sits above the fade');
+    assert.ok(await stageRows() < 3, 'at 390 the planners wrap side by side');
+    const clipped = await diagram.locator('[data-node], [data-node] *, [data-loop] *').evaluateAll(all => all.filter(el => { const box = el.getBoundingClientRect(); return box.left < 0 || box.right > 390 || el.scrollWidth > el.clientWidth + 1; }).map(el => el.textContent));
+    assert.deepEqual(clipped, [], 'at 390 every node reads whole');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

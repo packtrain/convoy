@@ -1,5 +1,5 @@
 import type React from "react";
-import type { SVGProps } from "react";
+import { useId, type SVGProps } from "react";
 import AntigravityIcon from "./antigravity";
 import OpenAIIcon from "./openai";
 
@@ -90,11 +90,18 @@ const CursorIcon = ({
 
 
 
-export type PreviewRuntime = "codex" | "claude-code" | "cursor" | "opencode" | "antigravity";
+// apps/web components/icons/gemini-color.tsx, the gemini runtime's icon.
+function GeminiIcon(props: SVGProps<SVGSVGElement>) {
+  const fill = useId();
+  return <svg {...props} viewBox="0 0 24 24"><defs><linearGradient id={fill} x1="0%" x2="68.73%" y1="100%" y2="30.395%"><stop offset="0%" stopColor="#1C7DFF" /><stop offset="52.021%" stopColor="#1C69FF" /><stop offset="100%" stopColor="#F0DCD6" /></linearGradient></defs><path d="M12 24A14.304 14.304 0 000 12 14.304 14.304 0 0012 0a14.305 14.305 0 0012 12 14.305 14.305 0 00-12 12" fill={`url(#${fill})`} /></svg>;
+}
+
+export type PreviewRuntime = "codex" | "claude-code" | "cursor" | "opencode" | "antigravity" | "gemini";
 export function RuntimeIcon({ runtime }: { runtime: PreviewRuntime }) {
   if (runtime === "codex") return <OpenAIIcon aria-label="Codex" />;
   if (runtime === "claude-code") return <ClaudeColorIcon aria-label="Claude Code" />;
   if (runtime === "cursor") return <CursorIcon aria-label="Cursor" />;
   if (runtime === "antigravity") return <AntigravityIcon aria-label="Antigravity" />;
+  if (runtime === "gemini") return <GeminiIcon aria-label="Gemini" />;
   return <svg aria-label="OpenCode" viewBox="0 0 240 300" fill="none"><path d="M180 240H60V120H180V240Z" fill="#4B4646"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="#F1ECEC"/></svg>;
 }

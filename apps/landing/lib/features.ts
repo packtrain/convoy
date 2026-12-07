@@ -36,7 +36,7 @@ export const featurePages: FeaturePage[] = [
     slug: "agents-and-skills",
     title: "Agents and skills",
     tagline: "Give agents your team's instructions and procedures",
-    blocks: ["Project agents with standing instructions", "Skills and slash commands", "Organization templates copied into projects"],
+    description: "Save your team's roles, procedures and reusable prompts in Convoy, and every teammate's Claude Code or Codex thread can use them.",
   },
   {
     slug: "multi-agent-work",

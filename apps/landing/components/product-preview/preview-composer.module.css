@@ -17,7 +17,7 @@
 .area .meter { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; }
 .meter > span { display: flex; position: relative; width: 20px; height: 20px; align-items: center; justify-content: center; }
 .area .meter svg { position: absolute; inset: 0; width: 20px; height: 20px; transform: rotate(-90deg); }
-.input { position: relative; display: flex; flex-direction: column; width: 100%; min-width: 0; overflow: hidden; border: 1px solid oklch(1 0 0 / 15%); border-radius: 8px; background: #1d1d1d; }
+.input { position: relative; display: flex; flex-direction: column; width: 100%; min-width: 0; overflow: hidden; container-type: inline-size; border: 1px solid oklch(1 0 0 / 15%); border-radius: 8px; background: #1d1d1d; }
 .area .textarea { display: block; width: 100%; height: 64px; min-height: 64px; max-height: 192px; resize: none; border: 0; outline: 0; padding: 16px; background: transparent; color: oklch(.93 0 0); font-size: 14px; line-height: 24px; }
 .textarea::placeholder { color: oklch(.65 0 0); opacity: 1; }
 .footer { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 4px; padding: 6px 10px 8px; font-size: 14px; font-weight: 500; }
@@ -50,7 +50,7 @@
 @container composer-bar (max-width: 1023px) { .path { display: none; } }
 @container composer-bar (max-width: 511px) {
   .area .directory { width: 144px; flex-shrink: 0; }
-  .agent span, .agent .chevron { display: none; }
+  .agent span:not(.avatar), .agent .chevron { display: none; }
   .environment span, .environment .chevron { display: none; }
 }
 @container composer-bar (max-width: 399px) {
@@ -68,3 +68,20 @@
 /* Keep the short fixture label compact inside the Activity sidebar. */
 .area.embedded .directory { width: auto; flex-shrink: 0; }
 .input:has(.textarea:focus-visible) { border-color: oklch(.556 0 0); }
+
+/* agent-avatar.tsx at size-4 with the agent's color; the read-only chip is text-xs muted (thread-agent-chip.tsx). */
+.avatar { display: inline-grid; place-items: center; width: 16px; height: 16px; flex-shrink: 0; border-radius: 50%; color: #fff; font-size: 10px; font-weight: 500; line-height: 1; }
+.agentChip { display: flex; flex-shrink: 0; align-items: center; min-width: 0; max-width: 160px; gap: 6px; padding: 0 8px; font-size: 12px; }
+.agentChip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.area [data-agent-pill] { color: oklch(.93 0 0); }
+/* prompt-input-tiptap-textarea.tsx: a selected command is font-medium text-info, a Skill violet-400. */
+.area .rich { height: auto; white-space: pre-wrap; }
+.rich [data-command] { margin: 0 2px; color: #51a2ff; font-weight: 500; }
+.rich [data-command=skill] { color: #a684ff; }
+.rich [data-caret] { display: inline-block; width: 1px; height: 18px; margin-left: 1px; vertical-align: -4px; background: oklch(.93 0 0); }
+/* thread-agent-selector.tsx shows the agent's name only from a 2xl (672px) bar. */
+@container composer-bar (max-width: 671px) { .area [data-agent-pill] span:not(.avatar), .area [data-agent-pill] .chevron { display: none; } }
+/* A narrow bar with the agent chip drops the meters, so the chip keeps its name. */
+@container composer-bar (max-width: 399px) { .context:has(.agentChip) .meters { display: none; } }
+/* Under 300px the bar keeps the directory, the workspace and the agent. */
+@container composer-bar (max-width: 299px) { .area .branch, .area .workflow { display: none; } }

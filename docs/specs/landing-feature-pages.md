@@ -6,8 +6,9 @@ menu: a title and a short line per area, each opening a page that sells that
 area. Planning record: OS-2735.
 
 Status: the menu and ten pages are built behind a toggle. Tasks and lists
-(OS-2745), Plans and artifacts (OS-2746), Agent threads (OS-2747) and
-Environments (OS-2748) are finished. The other six are stubs.
+(OS-2745), Plans and artifacts (OS-2746), Agent threads (OS-2747),
+Environments (OS-2748) and Agents and skills (OS-2749) are finished. The other
+five are stubs.
 
 ## Toggle
 
@@ -57,7 +58,8 @@ a reader starts, and two neighbour slugs.
   - `stage`: the label and `h2` left, body right, then a framed stage. The mock
     sits at its product size, offset from the top left and cropped at the right
     and bottom, with an optional caption over the faded bottom edge. The caption has
-    its own solid backing, so mock text never shows through it. Optional
+    its own solid backing, so mock text never shows through it. Under a
+    `data-fit` mock the stage grows and the caption sits below the mock. Optional
     caption cells follow, two across, each a small fragment above its
     caption. A fragment starts on the caption's left inset and fades out
     where the cell crops it on the right. A lone cell spans both columns, with
@@ -71,6 +73,16 @@ a reader starts, and two neighbour slugs.
     circle sits above each caption, and a thin rule in the border colour runs
     through the circles and on to the last cell's right inset. Below 1024px
     the steps stack, with their circles and no rule. Step titles carry no number; the circle does.
+    `plain` is for three parallel facts that are not steps: no circles or
+    rule. From 1280px they sit in equal columns on one bottom line. From
+    768px to 1279px each cell is a row, its mock at 3 : 2 beside its caption,
+    because a third of 1024px is too narrow for a composer. Below 768px they
+    stack.
+  - `diagram`: the same head, then a drawn diagram across the section, then
+    a caption beside one mock at 2 : 3 from 1024px, stacked below. The
+    diagram is not product UI and is
+    the one exception to "mocks are product UI", for a page owner who asks
+    for one. Its text stays in the accessibility tree.
   - `tabs`: the same head, then tabs in a 320px column beside a 520px frame
     that shows the selected tab's mock at 80%, so three Board columns fit. All
     panels are in the HTML; the first is shown before scripts run. Arrow keys
@@ -80,7 +92,9 @@ a reader starts, and two neighbour slugs.
     fills the rest of the column edge to edge, down to the section's bottom
     rule. `wide` is for a mock too wide for 1024px beside the copy: the copy
     sits left of it only from 1280px, and above it below that. The mock runs
-    to the section's right edge.
+    to the section's right edge. An optional `caption` sits under the link, after
+    a rule, for a practice that belongs beside the mock. From 1280px it drops
+    to the foot of the copy column.
 - **Details.** Plain lists under a label, for facts the sections leave out.
 - **Close.** The docs link with the start link under it, the GitHub button,
   and the two neighbour pages with their title and tagline.
@@ -507,6 +521,146 @@ Copy follows the product where a draft did not:
 - The `User environments` developer toggle is being removed, so the page
   treats Settings → Environments as shipped.
 
+### Agents and skills
+
+Seven sections. The page sells shared instructions at the top and turns into
+a guide: the three nouns, then agents, skills, prompts, templates and the CLI.
+The page owner ruled out separate Use cases and Best practices sections, so
+each practice is a caption beside its capability. One story runs through it:
+Northstar's Reviewer agent (`projectAgents`), its webhook skills and prompts,
+and the organization's `council` skill and prompts. The prompts are our
+organization's own (`council`, and the plan, build and review prompts behind
+the Prompts diagram), shown as example data; no heading or mock names them. Crops live in
+`product-preview/agents-and-skills/fragments.tsx`, exported as `crops`, and
+show on `/playground/agents-and-skills`. `PreviewComposer` takes
+`projectAgent`, a selected agent drawn as its colored initial and name
+(`thread-agent-selector.tsx`), or with `locked` a started thread's read-only
+chip (`thread-agent-chip.tsx`). The picked agent's name shows only in a bar
+672px or wider, and a narrow bar with the chip drops the meters. `text` as
+nodes draws the input with command pills in it.
+
+The page keeps "agent" for a saved role such as Reviewer and "prompt" for a
+saved `/` command. Where the copy means the model in a thread, it says
+"thread" or names the runtime, and what goes into an agent is its
+"instructions".
+
+The hero crop is a new-thread composer with the Agent menu open under its
+pill: Default, then the four agents, Reviewer checked. Radix aligns the menu's
+start to the pill, so it overhangs the composer's right edge on a desktop and
+shifts left on a phone.
+
+1. **Shared instructions** (stage, `data-fit`, with a caption): "Reach the
+   whole playbook from any thread". The body sets Convoy against CLAUDE.md
+   files and skill folders copied per repo and laptop, and leaves project
+   copies to section 6. The mock is `new-thread-composer-view.tsx`: the "New
+   thread" header and empty state, the composer at the bottom with Reviewer
+   picked and "/webhook" typed, and the `/` menu opening up from the caret
+   line, 12px left of the `/`. The menu covers the agent pill, as in the
+   product, so the hero is where Reviewer shows picked. Rows follow
+   `matchComposerSlashCommands`: key prefix by length, then a later segment,
+   prompts before skills on a tie, so `/webhook-triage` (Organization),
+   `/webhook-replay` (Skill), `/webhooks:test-plan` (Project) and
+   `/review-webhooks` (Skill). Skills are violet with a Skill badge. The
+   caption explains the three badges. A `data-fit` stage with a caption
+   grows so the caption sits under the mock, without a backing.
+2. **Agents, skills and prompts** (three `plain` cells): "Know when to use an
+   agent, a skill or a prompt". This row defines the nouns, so each cell holds
+   one fragment a cold reader follows without domain knowledge: plain
+   requests and plain replies. An agent is a saved role (a new-thread
+   composer with Reviewer picked and "Check my changes before I merge"). A
+   skill loads with nobody naming it, because `load_skill` lists each skill's
+   name and description ("Review the changes on NS-142", one Load skill row as
+   `mcp-tool-part.tsx` draws it, then "Found your webhook review skill"). A
+   prompt saves a request you'd retype (the composer with a
+   `/webhooks:test-plan` pill and "for NS-142"). These composers drop the
+   thread view's padding to sit on the cell's inset, and the input grows with
+   its text.
+3. **Agents** (split, mock right): "Turn your review instructions into a
+   Reviewer". `project-agent-editor-page.tsx`: Edit agent with Details,
+   Automation (enabled, its first message and the runtime, mode and workspace
+   pills of `agent-automation-fields.tsx`) and Prompt. The body says turning on
+   automation with a first message makes assigning the agent a task open a
+   thread ready to send. The caption carries the practice from the docs: the
+   instructions say how the agent works on any task, and each task's request
+   goes in the first message. The section links to Tasks and lists.
+4. **Skills** (stage plus two cells): "Stop pasting long procedures into
+   threads". `skill-form.tsx` for `council` from its Details section (the
+   name's `/` addon and the category), then SKILL.md with the opening and
+   the steps "1. Prepare" and "2. Spawn", the first step above the fade. On
+   a phone the stage starts at SKILL.md. Cells: the Files list with
+   `models.md` and Add file, and the thread fixing `models.md` with
+   `update_skill` after a run used an old Codex model ID, folded under one
+   Worked row because the run is finished. `models.md` maps model names to
+   IDs, as the live skill's does.
+5. **Prompts** (`diagram`): "Run a team of models from one command". The
+   page owner asked for the multi-agent routine our organization prompts run
+   (`piar:loop`, `iar:auto`, `crc`, `planc`, `ux:loop`), drawn as threads,
+   and for one prompt that shows how a thread starts others. Five numbered
+   stages run down a spine: Plan (three new threads on Fable 5.2, GPT-6.2
+   Astra and Gemini 4 Neon, merged in your thread, which waits for approval
+   if asked), Implement, Review (two new reviewer threads on GPT-6.2 Astra
+   and Gemini 4 Neon merged and fixed, then a loop of one reviewer a round
+   until a round is clean, 3 rounds at most), UX review (GPT-6.2 Sol and
+   Fable 5.2, fixed, looping until every category scores 8 or more, 2 rounds at most,
+   as `ux:loop` sets) and Report (a report on the task; no prompt moves the
+   task's status). Your thread runs Opus 5.5 at every stage, and the page
+   owner chose the parallel models: each group mixes vendors, and Opus never
+   reviews its own thread's work. Gemini 4 Neon is the name in council's
+   `models.md`, drawn with the product's gemini runtime icon
+   (`gemini-color.tsx`), ported to `RuntimeIcon`. Every node is the same
+   neutral card; "Your thread" and
+   "New thread" labels with their icons say whose thread it is, not color.
+   Your thread's nodes share one column; new threads stack to its left,
+   joined by a bracket into an arrow, and each loop runs under the lane from
+   your thread back into the reviewers, its label under the line. Below
+   640px of diagram width each stage stacks under its head, parallel threads
+   sit two to a row, and a loop is a line of text with its icon. The prompts
+   say GPT-6 Astra; the page writes GPT-6.2 Astra everywhere, as council's
+   `models.md` reads after the Skills section's fix. Round 1 of review uses
+   two reviewers only on a large or risky change in `iar:auto`; the example
+   prompt always does. Under the diagram, the caption says every thread has
+   Convoy's tools to start a thread on another model, message it and read
+   its reply (`create_thread` with `cliModel`, `send_thread_message`,
+   `list_thread_messages`), beside the prompt form (`slash-command-form.tsx`:
+   Command key `plan-build-review`, then Content) holding five numbered
+   paragraphs trimmed from those prompts, each opening with its stage's name
+   in bold. The section never says "workflow", so it isn't read as the
+   Workflows feature, and names none of the internal prompts; Multi-agent
+   work is still a stub, so it links to the prompts docs.
+6. **Templates** (stage, `data-fit`, plus two cells): "Roll it out to every
+   project". The project's Agents section (`project-agents-section.tsx`):
+   search, the New agent group, the category nav (All, Docs, Engineering with
+   counts) that the product draws once agents have categories, then Docs
+   Writer (made in the project, no version), Implementer (edited, a red `v2`),
+   Planner (`v3`) and Reviewer (the update hint, `v3`, its menu open on
+   Update). On a phone the stage starts at search, so the menu fits. Cells:
+   the edited Implementer row, for the fact Reset depends on, then the Skills
+   row for an edited, current `/council` with its menu on Reset.
+7. **CLI and MCP** (split, mock left): "Script it, or let an agent do it".
+   `convoy project-agents --help`, `convoy skills --help` and `convoy prompts
+   --help` trimmed to their commands and descriptions, in one shared column,
+   then the agent-facing MCP tools. On a phone only the command names show.
+
+Settings crops take their type sizes from `settings-layout.tsx`, menus their
+28px items from `dropdown-menu.tsx`, and user bubbles their padding from
+`message.tsx`. A composer input narrower than 333px shows the model pill's
+icon only, not a cut label.
+
+Copy follows the product where the outline did not:
+
+- `convoy skills add owner/repo` is in `skills.md` but not in the CLI, so the
+  page claims no Git install, and Details lists no source fields.
+- Organization agents and skills install as independent project copies, so
+  the opening says Convoy keeps instructions in one place, not one copy.
+- A prompt is text the thread follows, so the copy says a prompt can tell the
+  thread to load a skill or start threads, not that the prompt does it.
+- Assigning opens a thread ready to send only with the agent's automation on,
+  so the agents body names automation.
+- The agent prompt is supplied on every run (`cli-thread-agents.md`), so the
+  agent cell says it shapes every reply. Claude Code, Codex, Cursor, OpenCode
+  and Antigravity each deliver it, so Details lists them under Runs on.
+- Project settings call the section Agents, not AI Agents.
+
 ## Menu
 
 `components/features-menu.tsx` replaces the Features link when the toggle is
@@ -592,6 +746,27 @@ run) reading left to right at 1440 and 1024 and stacked at 390, the TUI on `dev-
 --host`, the close links, at 1024px no truncated name in steps 1 and 2 and
 New worktree still named, and at 390px no sideways scroll and the Runs list
 in frame.
+
+For Agents and skills it checks one `h1`, fourteen decorative mocks, the
+seven section titles in order, no Use cases, Best practices or Overview text,
+Reviewer in the hero menu and picked in its composer, the `/` menu's
+Organization, Project and Skill rows and the stage caption, three unnumbered
+nouns on one bottom line with no skill named, Enable automation and the Tasks
+and lists link, `models.md`, `update_skill` and a SKILL.md step above the
+fade, no GPT-6 Astra label, nouns with no review jargon and one fragment
+each, the Prompts diagram's five stages with three, two and two parallel
+threads, Opus 5.5 on every node of your thread, the planners and reviewers
+from three, two and two vendors, the prompt naming the same planners, two loops, every node labeled with its thread and
+drawn as one neutral card, one prompt editor whose numbered paragraphs name
+the stages, no setup steps, no "workflow" and no internal prompt name, no
+command wrapping, the category nav, Update and Reset,
+the three `--help` groups on one description column and three MCP tools with
+no `add` command, and the close links. At 1024px every noun composer keeps its
+pills inside the bar and its text inside the input, each noun mock is at
+least 400px wide, and the planners stack in one column at 1440px and
+1024px. At 390px it checks no sideways scroll, the `/` menu in frame, the
+SKILL.md step above the fade, and the planners side by side with no node or
+loop label clipped.
 
 `components/features-menu.test.mjs` needs a build with the toggle on and skips
 otherwise. It drives the built site in Chromium: a pause on the diagonal to
