@@ -60,9 +60,11 @@ export const THREAD_SIDEBAR_RESIZE_BOUNDS = {
   storageKey: "thread-sidebar-width",
 } as const;
 
+/** `max` only bounds stored values; `maxFraction` is the real cap (docs/specs/cli-thread-detail-sidebar.md#width-rules). */
 export const THREAD_DETAIL_SIDEBAR_RESIZE_BOUNDS = {
   min: 400,
-  max: 900,
+  max: 4000,
+  maxFraction: 0.7,
   default: 400,
   storageKey: "thread-detail-sidebar-width",
 } as const;

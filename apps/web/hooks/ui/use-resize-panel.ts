@@ -11,6 +11,8 @@ import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
 export interface ResizeBounds {
   min: number;
   max: number;
+  /** Also caps width at this share of the container's width (0–1). */
+  maxFraction?: number;
   default: number;
   storageKey: string;
 }
@@ -72,7 +74,7 @@ export function useResizePanel(
   containerRef: RefObject<HTMLDivElement | null>,
   options: UseResizePanelOptions
 ) {
-  const { min, max, storageKey } = options.bounds;
+  const { min, max: staticMax, maxFraction, storageKey } = options.bounds;
   const [width, setWidth] = useState<number>(() => getStoredWidth(options.bounds));
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   const [isResizing, setIsResizing] = useState(false);
@@ -104,11 +106,16 @@ export function useResizePanel(
       options.getWidthFromPointer ?? getRightAnchoredWidth;
   }, [options.getWidthFromPointer]);
 
+  const getMax = useCallback(() => {
+    const containerWidth = containerRef.current?.getBoundingClientRect().width;
+    return maxFraction && containerWidth ? Math.min(staticMax, containerWidth * maxFraction) : staticMax;
+  }, [containerRef, maxFraction, staticMax]);
+
   const setClampedWidth = useCallback(
     (nextWidth: number, opts?: { persist?: boolean }) => {
       const clampedWidth = clampWidth(nextWidth, {
         min,
-        max,
+        max: getMax(),
         default: widthRef.current,
         storageKey,
       });
@@ -118,7 +125,7 @@ export function useResizePanel(
         persistWidth(clampedWidth, storageKey);
       }
     },
-    [max, min, storageKey]
+    [getMax, min, storageKey]
   );
 
   const adjustWidthBy = useCallback(
@@ -152,7 +159,7 @@ export function useResizePanel(
         resizeOffset,
       });
       if (deferCommitRef.current) {
-        const clampedWidth = clampWidth(newWidth, { min, max, default: 0, storageKey });
+        const clampedWidth = clampWidth(newWidth, { min, max: getMax(), default: 0, storageKey });
         previewWidthRef.current = clampedWidth;
         setPreviewWidth(clampedWidth);
         return;
@@ -187,7 +194,7 @@ export function useResizePanel(
       document.removeEventListener("mousemove", handleMouseMove);
       document.removeEventListener("mouseup", handleMouseUp);
     };
-  }, [containerRef, max, min, setClampedWidth, storageKey]);
+  }, [containerRef, getMax, min, setClampedWidth, storageKey]);
 
   return {
     width,

@@ -19,7 +19,7 @@ interface ThreadDetailSidebarShellProps {
   isOpen: boolean;
   width: number;
   onClose: () => void;
-  bounds: Pick<ResizeBounds, "min" | "max">;
+  bounds: Pick<ResizeBounds, "min" | "max" | "maxFraction">;
   onResizeMouseDown: (event: ReactMouseEvent<HTMLDivElement>) => void;
   onResizeByStep: (delta: number, options?: { persist?: boolean }) => void;
   title?: string;
@@ -109,7 +109,10 @@ export function ThreadDetailSidebarShell({
     <div
       data-testid="thread-detail-sidebar"
       className="relative h-full shrink-0"
-      style={{ width: `${width}px` }}
+      style={{
+        width: `${width}px`,
+        maxWidth: bounds.maxFraction ? `${bounds.maxFraction * 100}%` : undefined,
+      }}
     >
       <SidebarResizeHandle
         ariaLabel="Resize thread detail sidebar"

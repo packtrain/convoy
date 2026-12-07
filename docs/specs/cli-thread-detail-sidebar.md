@@ -278,7 +278,8 @@ This document defines the reusable task detail presentation infrastructure for t
 - Width persistence is client-side only and stored in local storage.
 - The remembered width is shared across thread detail pages.
 - The sidebar starts from a default width of `400px` when no valid stored value exists.
-- Width is clamped between `400px` and `900px`.
+- Width is clamped between `400px` and 70% of the split pane's width (the window minus the app and thread sidebars). Dragging and keyboard steps both stop at 70%.
+- A stored width up to `4000px` is valid, so a width set on a wide window survives a reload on a narrower one. The sidebar still renders no wider than 70% of the pane.
 - Invalid or out-of-range stored values are ignored and replaced by the default width for the current session.
 - Width persistence and clamping apply only to the desktop sidebar.
 - The mobile drawer ignores remembered sidebar widths.

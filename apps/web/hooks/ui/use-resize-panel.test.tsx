@@ -77,6 +77,41 @@ describe("useResizePanel", () => {
     expect(localStorage.getItem(RESIZE_BOUNDS.storageKey)).toBe(String(RESIZE_BOUNDS.min));
   });
 
+  // Own test: "persists width on mouse resize end" uses fixed bounds with no fraction cap.
+  test("maxFraction caps width at a share of the container on drag and keyboard steps", () => {
+    const FRACTION_BOUNDS = {
+      min: 400,
+      max: 4000,
+      maxFraction: 0.7,
+      default: 400,
+      storageKey: "thread-detail-sidebar-width.fraction-test",
+    } as const;
+    localStorage.removeItem(FRACTION_BOUNDS.storageKey);
+    const container = document.createElement("div");
+    vi.spyOn(container, "getBoundingClientRect").mockImplementation(
+      () => ({ x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800, toJSON: () => ({}) }) as DOMRect
+    );
+    const { result } = renderHook(() =>
+      useResizePanel({ current: container }, { bounds: FRACTION_BOUNDS })
+    );
+
+    act(() => {
+      result.current.handleMouseDown();
+    });
+    act(() => {
+      document.dispatchEvent(new MouseEvent("mousemove", { clientX: 0 }));
+    });
+    expect(result.current.width).toBe(700);
+    act(() => {
+      document.dispatchEvent(new MouseEvent("mouseup"));
+    });
+
+    act(() => {
+      result.current.adjustWidthBy(10_000);
+    });
+    expect(result.current.width).toBe(700);
+  });
+
   test("deferred mode previews during drag and commits + persists on mouse up", () => {
     const DEFERRED_BOUNDS = {
       ...RESIZE_BOUNDS,
