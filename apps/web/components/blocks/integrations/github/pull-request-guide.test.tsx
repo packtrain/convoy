@@ -206,6 +206,26 @@ describe("PullRequestGuideTab", () => {
     fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
     expect(onRetryDiff).toHaveBeenCalled();
   });
+
+  // The other tests have one step; this one needs three to have a first, middle, and last.
+  test("Previous and Next step scroll to the neighbouring step, disabled at the ends", async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    guides = [summary()];
+    convex.query.mockResolvedValue({
+      ...detail,
+      steps: ["One", "Two", "Three"].map((title) => ({ ...detail.steps[0], title, files: [] })),
+    });
+    renderTab();
+    await screen.findByRole("heading", { name: "Two" });
+    const step = (name: string) => screen.getByRole("region", { name });
+    expect(within(step("One")).getByRole("button", { name: "Previous step" })).toHaveProperty("disabled", true);
+    expect(within(step("Three")).getByRole("button", { name: "Next step" })).toHaveProperty("disabled", true);
+    fireEvent.click(within(step("Two")).getByRole("button", { name: "Next step" }));
+    expect(scrollIntoView.mock.contexts).toEqual([step("Three")]);
+    fireEvent.click(within(step("Two")).getByRole("button", { name: "Previous step" }));
+    expect(scrollIntoView.mock.contexts).toEqual([step("Three"), step("One")]);
+  });
 });
 
 describe("Outdated guides and Follow-up guides (OS-2417)", () => {
@@ -517,6 +537,8 @@ describe("GuideMenu", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Only what changed" }));
     expect(screen.queryByRole("heading", { name: "Add the schema" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Render the guide" })).toBeTruthy();
+    // The one step left is now the first.
+    expect(screen.getByRole("button", { name: "Previous step" })).toHaveProperty("disabled", true);
   });
 
   test("a guide still being written shows a spinner in place of its runtime icon (OS-2417)", () => {

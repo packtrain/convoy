@@ -643,7 +643,10 @@ blob SHA at the Guide's head, from GitHub, on submit.
 The tab lays a step out in two columns, as in the playground mockup: on the
 left, sticky, the step number ("01 / 03"), title, explanation, attention
 note, its files (name, folder, +/-, a check once Reviewed; a click scrolls to
-the file's diff), and questions; on the right, the full diffs of its files in
+the file's diff), and questions; on the right of the step number line,
+Previous step and Next step buttons scroll that step to the top of the pane
+(disabled on the first and last visible step; steps that Only what changed hides
+are skipped, and a collapsed step counts); on the right, the full diffs of its files in
 the Diff tab's file sections, with the same Reviewed marks. Reviewed files
 start collapsed. A file outside the reader's loaded diff (the first 100
 files) shows a line with Open on GitHub. The column split is resizable, and the steps take

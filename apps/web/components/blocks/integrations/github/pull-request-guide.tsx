@@ -6,6 +6,7 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  ChevronUp,
   CircleAlert,
   CornerDownRight,
   FileText,
@@ -475,6 +476,7 @@ function GuideSteps({
   // Collapsed Unchanged steps the member opened.
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
   const sections = useRef(new Map<string, HTMLElement>());
+  const stepSections = useRef(new Map<number, HTMLElement>());
   const container = useRef<HTMLDivElement>(null);
   const { width, handleMouseDown, adjustWidthBy } = useResizePanel(container, { bounds, getWidthFromPointer: fromLeft });
   const registerSection = useCallback((path: string, element: HTMLElement | null) => {
@@ -502,6 +504,12 @@ function GuideSteps({
     });
   const since = guide.base ? guide.base.headSha.slice(0, 7) : "";
   const visible = guide.steps.map((step, index) => ({ step, index })).filter(({ step }) => !(onlyChanged && step.change === "unchanged"));
+  const registerStep = (index: number) => (element: HTMLElement | null) => {
+    if (element) stepSections.current.set(index, element);
+    else stepSections.current.delete(index);
+  };
+  const scrollToStep = (position: number) =>
+    stepSections.current.get(visible[position].index)?.scrollIntoView({ block: "start", behavior: "smooth" });
 
   return (
     // Two columns only when the pane, not the viewport, is wide; the steps never take more than half.
@@ -545,7 +553,13 @@ function GuideSteps({
         const rule = position ? "border-t" : undefined;
         if (step.change === "unchanged" && !opened.has(index) && allReviewed(step)) {
           return (
-            <section key={index} aria-labelledby={`guide-step-${index}`} className={cn("relative z-30 bg-(--guide-row)", rule)} style={row}>
+            <section
+              key={index}
+              ref={registerStep(index)}
+              aria-labelledby={`guide-step-${index}`}
+              className={cn("relative z-30 bg-(--guide-row)", rule)}
+              style={row}
+            >
               <div className="flex items-center gap-3 px-5 py-3 md:px-8">
                 {number}
                 <h2 id={`guide-step-${index}`} className="min-w-0 flex-1 truncate text-sm font-medium">
@@ -567,6 +581,7 @@ function GuideSteps({
         return (
           <section
             key={index}
+            ref={registerStep(index)}
             aria-labelledby={`guide-step-${index}`}
             className="bg-(--guide-row) @5xl/guide:grid @5xl/guide:grid-cols-[var(--guide-left)_minmax(0,1fr)]"
             style={row}
@@ -574,7 +589,30 @@ function GuideSteps({
             {/* The rule lines up with the files' top border. */}
             <div className={rule}>
               <div className="px-5 pt-6 pb-8 md:px-8 @5xl/guide:sticky @5xl/guide:top-0">
-                {number}
+                <div className="flex items-center justify-between gap-2">
+                  {number}
+                  {/* Negative margins keep the line as tall as the step number. */}
+                  <div className="-my-1.5 flex">
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="Previous step"
+                      disabled={position === 0}
+                      onClick={() => scrollToStep(position - 1)}
+                    >
+                      <ChevronUp />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="Next step"
+                      disabled={position === visible.length - 1}
+                      onClick={() => scrollToStep(position + 1)}
+                    >
+                      <ChevronDown />
+                    </Button>
+                  </div>
+                </div>
                 <h2 id={`guide-step-${index}`} className="mt-1 text-lg font-semibold">
                   {step.title}
                 </h2>
