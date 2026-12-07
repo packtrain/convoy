@@ -7,8 +7,8 @@ area. Planning record: OS-2735.
 
 Status: the menu and ten pages are built behind a toggle. Tasks and lists
 (OS-2745), Plans and artifacts (OS-2746), Agent threads (OS-2747),
-Environments (OS-2748) and Agents and skills (OS-2749) are finished. The other
-five are stubs.
+Environments (OS-2748) and Agents and skills (OS-2749) are finished.
+Multi-agent work (OS-2750) is built and in review. The other four are stubs.
 
 ## Toggle
 
@@ -74,7 +74,8 @@ a reader starts, and two neighbour slugs.
     through the circles and on to the last cell's right inset. Below 1024px
     the steps stack, with their circles and no rule. Step titles carry no number; the circle does.
     `plain` is for three parallel facts that are not steps: no circles or
-    rule. From 1280px they sit in equal columns on one bottom line. From
+    rule. From 1280px they sit in equal columns on one bottom line, and a
+    fixed-width fragment narrows to its column. From
     768px to 1279px each cell is a row, its mock at 3 : 2 beside its caption,
     because a third of 1024px is too narrow for a composer. Below 768px they
     stack.
@@ -82,7 +83,10 @@ a reader starts, and two neighbour slugs.
     a caption beside one mock at 2 : 3 from 1024px, stacked below. The
     diagram is not product UI and is
     the one exception to "mocks are product UI", for a page owner who asks
-    for one. Its text stays in the accessibility tree.
+    for one. Its text stays in the accessibility tree. With `cells` in
+    place of the caption and mock, caption cells follow the diagram as they
+    follow a stage. With `captions`, two captions sit side by side under it
+    with no mock, for practices the diagram itself shows.
   - `tabs`: the same head, then tabs in a 320px column beside a 520px frame
     that shows the selected tab's mock at 80%, so three Board columns fit. All
     panels are in the HTML; the first is shown before scripts run. Arrow keys
@@ -102,7 +106,8 @@ a reader starts, and two neighbour slugs.
 Hero, stage and caption-cell mocks are `aria-hidden` and `inert`. Tab and
 split mocks stay interactive. Bodies and captions write keys between
 backticks, and the page draws them as keycaps. A backticked run that starts
-with a lowercase letter or `#` is a command and draws as code, as do all
+with a lowercase letter, `#`, or `/` and a letter (`/compact`) is a command
+and draws as code, as do all
 details items. The modifier key is written `Ctrl/⌘`, so it reads on Windows,
 Linux and a Mac.
 
@@ -293,7 +298,7 @@ Copy follows the product where a draft did not:
 ### Agent threads
 
 Eight sections: overview, how to start and use a thread, what keeps it going,
-how to branch it, how to share it, then the CLI. One story runs through it:
+how to branch it and put an attempt away, how to share it, then the CLI. One story runs through it:
 NS-142's "Implement retries" thread on Codex, started in a new worktree,
 `retry-backoff`. The step 3 composer's message is that thread's first
 message in the stages, and NS-142 comes from `product-preview/fixtures.ts`.
@@ -348,7 +353,9 @@ on `/playground/agent-threads`.
    away". The queue strip after a run stopped: Convoy's "Continue where you
    stopped." row with the time and the `TimerReset` "Usage limit" label,
    then a wake-up an agent scheduled, each with Send now and Delete
-   (`scheduled-message-row.tsx`). The mock fills its column, as in the
+   (`scheduled-message-row.tsx`). That row is why Multi-agent work's "Check
+   back later" cell did not move here: this mock already shows an agent's
+   scheduled message. The mock fills its column, as in the
    other splits. The body leads with the continuation, says
    it is opt-in without the settings path, and gives scheduling one sentence.
    On a phone a row shows its icon, text and icon buttons, and the
@@ -359,8 +366,16 @@ on `/playground/agent-threads`.
    pick the CLI and model in the seeded new-thread composer, so the caption
    says so. Right, a forked thread: the copied reply, the "Forked from
    Implement retries" separator (`ThreadForkDivider`), then the fork's own
-   message and reply, captioned with fork's same-session memory. The body
-   leads with handoff to match. The section links to Multi-agent work.
+   message and reply, captioned with fork's same-session memory. Third, the
+   attempt you drop: back on Implement retries, with the fork marked done,
+   so its tab has left the strip. The Done button (`CircleCheckBig`) sits
+   after the ⋯ thread actions, and `DoneThreadMenu` lists the fork with its
+   NS-142 ref and its title, "Forked from: Implement retries", struck
+   through (`thread-groups.md`, Tab strip details; `cli-thread-fork.md`, In a
+   new tab). The three cells are `plain`: parallel facts, not steps. The cell
+   came from Multi-agent work's review loop, rewritten for one reader
+   instead of a coordinator. The body leads with handoff to match. The
+   section links to Multi-agent work.
 7. **Sharing** (stage plus two cells): "Let your team watch the run live".
    A teammate's view of the thread, streaming, with the Read-only badge and
    no composer; it is a 500px `data-fit` stage like section 4. Cells: the
@@ -661,6 +676,143 @@ Copy follows the product where the outline did not:
   and Antigravity each deliver it, so Details lists them under Runs on.
 - Project settings call the section Agents, not AI Agents.
 
+### Multi-agent work
+
+Seven sections. The page sells one thread running others at the top and turns
+into a guide: asking for a team in plain words, review loops, workflows, their
+steps, recovering a run, and the CLI. The page owner set the structure and the
+first section's design, and ruled out Use cases and Best practices sections,
+so each practice is a caption beside its capability. One story runs through
+it: on NS-142 a coordinator thread on Opus 5.5 starts an implementer (Claude
+Code, Opus 5.5), a reviewer (Claude Code, Fable 5.2) and a tester (Codex,
+GPT-6.2 Astra), and the same routine is then saved as the "Ship a task"
+workflow. Crops live in `product-preview/multi-agent-work/fragments.tsx`,
+exported as `crops`, and show on `/playground/multi-agent-work`. The council
+skill and handoff, fork and group sharing belong to Agents and skills and
+Agent threads, so this page names none of them. The hero has no crop: the
+diagram right under it is the page's picture.
+
+1. **Thread groups** (`diagram` with two cells): "See the whole team from one
+   thread". The body says what a thread is (one conversation, one model, one
+   job) and names the coordinator once, for the rest of the page. The page
+   owner's design, half product mock and half diagram: the coordinator drawn
+   as a thread (`thread-header.tsx`, the brief, three Create thread rows and a
+   Send thread message row as `mcp-tool-part.tsx` draws them, and the
+   reviewer's reply in the foreign tint with its `CornerDownLeft` badge), with
+   a trunk and a spine joining it to three child cards. Each card has the
+   title, the status in `THREAD_STATUS_META`'s words with
+   `thread-status-indicator.tsx`'s glyph (a spinner for Working, a muted check
+   for Done, an amber dot for Waiting) and the runtime and model, plus a muted
+   line on what it is doing. From 760px of diagram width the cards sit right
+   of the coordinator; narrower, they stack under it on a spine down the
+   left. Cells: the group's tab strip and the implementer's thread with the
+   forwarded review, tinted and badged (`cli-thread-agent-sent-messages.md`).
+   Tab strips on this page follow `thread-tab-strip.tsx`: each tab has its
+   status glyph in its left padding, tabs are never cut, and the ones that
+   don't fit go behind a chevron in the last visible tab (`computeVisibleTabCount`).
+   At the product's 256px tab width a 520px crop holds two whole tabs, so the
+   strip shows the coordinator and the implementer, then the chevron. Only the
+   coordinator's tab carries NS-142: `create_thread` doesn't inherit the task,
+   and the coordinator's calls pass no `taskId`.
+2. **Built-in tools** (split, mock right): "Ask for a team in plain words".
+   The new-thread view with NS-142 attached and the coordinator's brief, the
+   first message of the thread in section 1. The body keeps the built-in
+   tools fact; the caption says what a brief holds: each job, its model, and
+   who reads its answer.
+3. **Review loops** (`diagram` with two captions): "Pair an implementer with
+   a reviewer". The pair talk to each other directly, since any thread can
+   `send_thread_message` another of the user's threads in the project
+   (`mcp-server.md`), so the body and captions are instructions to the
+   reviewer and the implementer, not the coordinator. The page owner's
+   design: a zigzag of four thread blocks, the implementer top left, the
+   reviewer right, the implementer again left, then the reviewer right. Each
+   head has the title left and the CLI icon and model right (Opus 5.5, Fable
+   5.2), with no round tags. Each block is a transcript crop of three to
+   seven rows. The implementer's Worked for, its confident "All 18 delivery
+   tests pass." and a Send thread message row. The reviewer's incoming
+   message, a `git diff` row, the two issues the tests miss (the attempt
+   count resets on a worker restart, which no test does, and the backoff
+   has no jitter), a Get thread row, the line that the implementer is at 91%
+   of its context so it sends `/compact` first, then two Send thread message
+   rows. A thread can't message itself, so the reviewer compacts the
+   implementer, not itself. The implementer's incoming findings, Worked for,
+   the fixes with a restart test, and a send. The reviewer's incoming
+   request, a `git diff` row and a clean review.
+   Every arrow is one call: it leaves a Send thread message row (from section
+   1's ring) and ends with an arrowhead on the agent-sent bubble (foreign
+   tint, `CornerDownLeft` badge) that call put in the other thread. The
+   labels say why: "Asks for a review", "Sends its findings", "Asks for a
+   re-review". The bubbles fill their block's width so an arrow always lands
+   on one. From 760px of diagram width each block rises beside the one
+   before until its bubble's first line is level with that block's last row,
+   so each arrow runs straight across the gap; the heights are fixed (44px
+   head, 14px padding) so the overlap is a constant. Below 760px the blocks
+   stack, indented in turn, and each arrow steps right from its row, drops in
+   the next block's right padding, clear of its head, and hooks into the
+   bubble's right edge, with its label beside the drop. The captions are the
+   two practices, a different model for the review and `/compact` before it.
+   Marking the reviewer done moved to Agent threads' Fork and handoff
+   section, and the scheduled check-back was dropped, since Agent threads'
+   Usage limits mock already shows an agent's scheduled message. The section
+   links to Agent threads.
+4. **Workflows** (stage, `data-fit`, plus two cells): "Save the routine as a
+   workflow". The editor grid (`workflow-grid.tsx`, drawn with
+   `workflow-preview.module.css`) on the product's tracks: a 224px Stage
+   column, 320px per lane and a filler column. An Engineering Single lane on
+   Opus 5.5 and a Parallel Review lane; Plan (a prompt with a Plan override
+   and the "Approve the plan" wait), Implement (a prompt) and Verify
+   (`pnpm test:once` reporting on failure, beside two reviewers on Fable 5.2
+   and GPT-6.2 Astra, each told its own folder). Prompt cards show pills only
+   for their overrides, as the product does. From 640px the grid draws at
+   95% so the Verify row clears the stage caption; both lanes and the filler
+   still fit at 1024. On a phone the Stage column goes, as in the preview,
+   both lanes narrow to half the frame each, their selectors keep only their
+   icons, and the second review card is hidden. The caption is the payoff of
+   a Single lane: the thread that wrote the plan builds it. The cells are the
+   Threads page composer with the workflow armed (`workflow-selector.tsx`: its
+   name and its color on the icon, through `PreviewComposer`'s `workflow`),
+   NS-142 attached, the first prompt edited for this run and the mode set to
+   Plan, the first prompt step's override (`use-workflow-run-composer.ts`);
+   then the run mid-way in the sidebar's Workflow tab (`ThreadSidebarTabBar`
+   with Changes, Tasks and Workflow): Running, the Plan steps checked, Build
+   the plan spinning and Verify pending. That crop is top-aligned and fades
+   out after Verify's first row.
+5. **Gates** (tabs): "Gate each stage before the next". Each tab is a lane
+   thread in the run's tabs view, titled as `laneThreadTitle` names it, with
+   the step's name ("Ship a task — Review — Review webhooks"). At 256px both
+   Review tabs truncate to the same text, as in the product; the thread under
+   them tells them apart. Bash step: the script request in the bash card's
+   info tint, mono, with the Terminal icon (`thread-message-list.tsx`), then
+   the report the engine sends (`scriptReport` in `lifecycle.ts`) with its
+   output tail as a code block at message size; the report's script block is
+   cropped. Then the agent fixing it. Wait for human: the plan reply and
+   `workflow-wait-card.tsx` with Approve; only the Engineering thread exists
+   yet, since lane threads start lazily, and it is parked Waiting. Parallel
+   lane: a reviewer's thread whose prompt is its grid card's, naming its own
+   area, since lanes share one checkout. On a phone the frame fades its lower
+   third, so the thread reads from the top, its first paragraph hidden, and
+   the composer falls below the crop.
+6. **Run view** (two cells): "Recover a run without starting over". The body
+   says a failed step stops only its lane. `workflow-run-panel.tsx` with every
+   stage, the destructive Needs attention badge, and the Fable 5.2 reviewer
+   failed with Retry and Skip beside the finished Bash script and GPT-6.2
+   Astra review, then `WorkflowRunCancelDialog`. The caption names no cause:
+   the panel shows none, and a runtime missing on the machine fails the step
+   before any thread exists. The steps are named ("Build the plan", "Review
+   webhooks"), so the panel lists names, not prompt excerpts that a narrow
+   cell would cut to a word. All three stages are taller than the cell, so
+   this panel draws at 92% and fades out under the last row; the failed row
+   sits above the fade. Below 480px of cell width a row keeps only its runtime
+   icon, and the toolbar drops the version and Cancel run's label, so step
+   titles and the workflow name read whole. Three cells in thirds left the
+   panel too narrow to read, so step status and Retry share one panel. Cancel
+   stays while the page owner weighs Resume for this section.
+7. **CLI and MCP** (split, mock left): "Run the whole team from a shell".
+   `convoy threads`, `convoy workflows` and `convoy workflows runs --help`,
+   trimmed to the commands the page uses, then the thread MCP tools.
+   Workflows have no MCP tools, so the body says agents without a shell get
+   the thread tools.
+
 ## Menu
 
 `components/features-menu.tsx` replaces the Features link when the toggle is
@@ -709,7 +861,7 @@ their Board columns, the docs and neighbour links, and no sideways scroll at
 390px. `project-organization-preview.test.mjs` checks
 section grouping and the Board columns per grouping.
 
-For Agent threads it checks one `h1`, thirteen decorative mocks, the eight
+For Agent threads it checks one `h1`, fourteen decorative mocks, the eight
 section titles in order, no tab list, the CLI logo wall under the Runtimes body
 (static, decorative, filling the copy column at 1440 with even rows, and
 compact above the picker at 390),
@@ -720,13 +872,16 @@ the captions on one line, the terminal spanning its cell and fitting it at
 toolbar keeping Local Dev, From main and Workflow at 1440, markers and no
 rule at 390, the queue mock filling its column, Steer and Stop (not Send) in the steering stage, which ends
 within 64px of its frame, the usage-limit and scheduled rows, Handoff from
-here open in the left cell, the "Forked from" thread in the right one and
+here open in the left cell, the "Forked from" thread in the middle one,
+the struck fork in the Done menu under its button in the third, no step
+markers, each mock and caption inside its column at 1440 and 1024 and
 each caption under its mock, the Multi-agent work link,
 Read-only and Share with project team, one-line group tabs, the CLI commands
 with `unschedule` and `unwatch-pr`, no "Run command" label, the stage's shell
 calls and `retry-backoff` worktree, the close links, and at 390px no sideways
 scroll, Steer in frame, New worktree visible, the picker's runtime and model
-lists in frame, and CLI command names without descriptions.
+lists in frame, CLI command names without descriptions, and the Done menu
+in frame.
 
 For Environments it checks one `h1`, fourteen decorative mocks (the four
 split mocks included) with the popup title out of the heading outline, the
@@ -767,6 +922,35 @@ least 400px wide, and the planners stack in one column at 1440px and
 1024px. At 390px it checks no sideways scroll, the `/` menu in frame, the
 SKILL.md step above the fade, and the planners side by side with no node or
 loop label clipped.
+
+For Multi-agent work it checks one `h1`, nine decorative mocks, the
+seven section titles in order, no Use cases, Best practices, Overview or
+council, the Gates label, no cut tab in any strip at 1440 or 390 (hidden tabs
+sit behind a chevron in the last visible one), the coordinator's three Create thread rows, Send thread message and
+badged reply, the children Working, Done and Waiting on Opus 5.5, Fable 5.2
+and GPT-6.2 Astra and right of the coordinator at 1440, the review loop's
+four blocks on Opus 5.5 and Fable 5.2 in turn with the model and CLI icon
+right of the title and no round tags or coordinator, at least three rows per
+block, the confident 18 passing tests, the reviewer's tests-miss finding with
+Get thread and `/compact` as code, each later block opening on a badged
+agent-sent message, the zigzag at 1440, the three why labels on Send thread
+message rows, and each arrow touching both its row and the bubble it lands on
+at 1440, 1024 and 390 (where no diagram text is under 12px), the two practice captions with `/compact` as code and never a
+keycap, no Mark finished threads done or Check back later cell, and the
+Agent threads link, the
+grid's three stages and four prompts above the stage caption on the
+product's tracks, the armed workflow in Plan mode, the mid-run steps and
+Running badge, the three tabs with the script request, the script report,
+Approve, step-named lane tabs and the grid card's prompt in the Parallel tab,
+every stage in the Run view with the failed row above the fade and no
+missing-runtime cause, Retry, Skip and
+the cancel dialog, the three `--help` groups and thread MCP tools with no
+workflow tool, the close links, and at 390px no sideways scroll and the
+children stacked under the coordinator, each reading whole, the loop's
+blocks stacked in frame and indented in turn, each keeping its model on the
+right, step titles
+reading whole, both lane headers inside the page, and at 1024 every lane
+header inside the stage.
 
 `components/features-menu.test.mjs` needs a build with the toggle on and skips
 otherwise. It drives the built site in Chromium: a pause on the diagonal to

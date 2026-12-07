@@ -85,7 +85,7 @@ function CaptionGrid({ cells, first = false, plain = false }: { cells: Cell[]; f
   if (steps && plain) return (
     <div className={`grid ${first ? "" : "border-t"} ${LINE} xl:grid-cols-3 xl:grid-rows-[auto_auto]`}>
       {cells.map((cell, i) => (
-        <div key={cell.title} className={`flex min-w-0 flex-col ${LINE} md:max-xl:grid md:max-xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:max-xl:items-center xl:row-span-2 xl:grid xl:grid-rows-subgrid ${i < 2 ? "max-xl:border-b xl:border-r" : ""}`}>
+        <div key={cell.title} className={`flex min-w-0 flex-col ${LINE} md:max-xl:grid md:max-xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:max-xl:items-center xl:row-span-2 xl:grid xl:grid-cols-[minmax(0,1fr)] xl:grid-rows-subgrid ${i < 2 ? "max-xl:border-b xl:border-r" : ""}`}>
           <div aria-hidden inert className="flex items-end px-8 pt-12 pb-8 sm:px-10 md:max-xl:py-12 xl:px-12 xl:pt-16 xl:pb-10"><div className="w-full min-w-0">{cell.mock}</div></div>
           <div className="px-8 pb-10 sm:px-10 md:max-xl:py-12 md:max-xl:pl-2 xl:px-12 xl:pb-14"><CaptionText caption={cell} /></div>
         </div>
@@ -146,10 +146,12 @@ function FeatureSection({ section }: { section: Section }) {
         : section.kind === "cells" ? <CaptionGrid cells={section.cells} first plain={section.plain} />
         : section.kind === "diagram" ? <>
           <div className={`border-b ${LINE} px-8 py-12 sm:px-10 sm:py-16`}>{section.diagram}</div>
-          <div className="grid items-center lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          {"cells" in section ? <CaptionGrid cells={section.cells} first /> : "captions" in section ? <div className="grid sm:grid-cols-2">
+            {section.captions.map((caption, i) => <div key={caption.title} className={`${LINE} px-8 py-10 sm:px-10 ${i === 0 ? "max-sm:border-b sm:border-r" : ""}`}><CaptionText caption={caption} /></div>)}
+          </div> : <div className="grid items-center lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <div className="px-8 pt-10 sm:px-10 lg:py-12"><CaptionText caption={section.caption} /></div>
             <div aria-hidden inert className="min-w-0 px-8 py-10 sm:px-10 lg:py-12">{section.mock}</div>
-          </div>
+          </div>}
         </>
         : <TabList tabs={section.tabs} />}
     </section>

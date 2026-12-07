@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRightLeft, Bug, AtSign, Braces, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Copy, CornerDownRight, Eye, FileDiff, FileDown, GitBranch, Laptop, ListEnd, LoaderCircle, MessageSquarePlus, MoreHorizontal, Pencil, Pin, Plus, RotateCcw, Send, Share2, ShieldQuestion, SquareTerminal, Terminal as TerminalIcon, TimerReset, Trash2, Wrench, X } from "lucide-react";
+import { ArrowRightLeft, Bug, AtSign, Braces, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleCheckBig, Copy, CornerDownRight, Eye, FileDiff, FileDown, GitBranch, Laptop, ListEnd, LoaderCircle, MessageSquarePlus, MoreHorizontal, Pencil, Pin, Plus, RotateCcw, Send, Share2, ShieldQuestion, SquareTerminal, Terminal as TerminalIcon, TimerReset, Trash2, Wrench, X } from "lucide-react";
 import { threads } from "../fixtures";
 import { Terminal, type Shell } from "../project-organization/fragments";
 import { PreviewComposer } from "../preview-composer";
@@ -272,6 +272,20 @@ export function GroupTabs() {
       <span className={styles.newTab}><Plus /></span>
     </div>
     <div className={styles.messages}><User>{firstMessage}</User><Working /></div>
+  </div>;
+}
+
+// DoneThreadMenu in thread-tab-strip.tsx, after the reader went back to Implement retries and marked the fork done: the
+// fork's tab left the strip, and the menu under the Done button (after ⋯) lists it struck through, its task ref kept.
+export function DoneMenu() {
+  return <div className={`${styles.fragment} ${styles.group} ${styles.doneFrame}`}>
+    <div className={styles.tabs}>
+      <span className={styles.tab} data-group-tab data-selected><span className={styles.tabRef}><Bug />{task.id}</span><span className={styles.tabTitle}>Implement retries</span></span>
+      <span className={styles.newTab}><Plus /></span>
+      <span className={styles.tabActions}><MoreHorizontal /><span className={styles.doneButton} aria-label="Done threads"><CircleCheckBig /></span></span>
+    </div>
+    <div className={`${styles.menu} ${styles.doneMenu}`} data-done-menu><span className={styles.item}><span className={styles.tabRef}><Bug />{task.id}</span><span className={styles.struck}>Forked from: Implement retries</span></span></div>
+    <div className={styles.messages}><p>Failed deliveries now retry timeouts and 5xx responses with exponential backoff, up to five attempts. All 18 delivery tests pass.</p></div>
   </div>;
 }
 

@@ -1,0 +1,234 @@
+/* Product dark tokens (apps/web/app/globals.css), as in the other previews. */
+.diagram, .fragment, .newThread, .grid, .lane, .help { --background:#131313; --foreground:oklch(.93 0 0); --muted:oklch(.65 0 0); --border:oklch(1 0 0 / 12%); --accent:oklch(.269 0 0); --popover:#1b1b1b; --card:#181818; --info:#51a2ff; --info-soft:rgba(43,127,255,.16); --info-foreground:#bedbff; --warning:#ffb900; --warning-soft:rgba(254,154,0,.14); --warning-foreground:#fee685; --destructive:oklch(.704 .191 22.216); --line:rgb(255 255 255 / 16%); color:var(--foreground); font:14px/20px var(--font-preview-sans),Inter,Arial,sans-serif; text-align:left; color-scheme:dark; }
+.diagram *, .fragment *, .newThread *, .lane *, .help * { box-sizing:border-box; }
+.diagram svg, .fragment svg, .newThread svg, .lane svg { width:14px; height:14px; flex-shrink:0; color:var(--muted); }
+.diagram p, .fragment p, .newThread p, .lane p { margin:0; }
+
+/* thread-header.tsx */
+.header { display:flex; align-items:center; gap:8px; height:56px; flex-shrink:0; padding:0 16px; border-bottom:1px solid var(--border); }
+.header h3 { min-width:0; margin:0; overflow:hidden; font-size:14px; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.header b { font-weight:500; }
+.header .bug, .tabRef svg { color:#ef4444; }
+.ref { flex-shrink:0; color:var(--muted); font-size:12px; font-weight:500; }
+.end { margin-left:auto; }
+
+/* Transcript: message.tsx bubbles, message-sent-by-badge.tsx, tool rows and the streaming spinner. */
+.messages { display:flex; flex-direction:column; gap:16px; padding:20px 16px; }
+.messages p { line-height:1.5; }
+.user { width:fit-content; max-width:100%; margin-left:auto; padding:12px 16px; border-radius:8px; background:oklch(.25 0 0); }
+.user code, .messages p code { font:13px var(--font-preview-mono),ui-monospace,monospace; }
+.sent { display:flex; flex-direction:column; align-items:flex-end; gap:6px; margin-left:32px; }
+.sent .user { margin-left:0; }
+.foreign { background:#1b2431; }
+.footer { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+.footer [role=img] { display:flex; }
+.tools { display:flex; flex-direction:column; gap:10px; }
+.tool { display:flex; align-items:center; gap:8px; min-width:0; color:var(--muted); }
+.tool > span:first-of-type, .tool code { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tool code { font:12px/16px var(--font-preview-mono),ui-monospace,monospace; }
+.server { flex-shrink:0; padding:0 6px; border:1px solid var(--border); border-radius:4px; background:var(--accent); font-size:12px; line-height:18px; }
+.working { display:flex; align-items:center; gap:6px; color:var(--muted); }
+.spinner { animation:spin 1s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
+
+/* The diagram: the coordinator as product UI, a trunk line, and an elbow from a spine to each child thread. */
+.diagram { --card-height:92px; --reach:40px; container-type:inline-size; margin:0; }
+.layout { display:grid; grid-template-columns:minmax(0,1fr); }
+.coordinator { min-width:0; overflow:hidden; border:1px solid var(--border); border-radius:10px; background:var(--background); box-shadow:0 24px 64px -12px #000c; }
+.trunk { display:none; }
+.children { position:relative; display:flex; flex-direction:column; gap:16px; margin:0; padding:20px 0 0 calc(var(--reach) + 12px); list-style:none; }
+.children::before { content:""; position:absolute; top:0; bottom:calc(var(--card-height) / 2); left:24px; width:1px; background:var(--line); }
+.child { position:relative; display:flex; flex-direction:column; justify-content:center; gap:4px; height:var(--card-height); min-width:0; padding:12px 14px; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+.child::before { content:""; position:absolute; top:50%; left:calc(-1 * (var(--reach) - 12px) - 1px); width:calc(var(--reach) - 12px); height:1px; background:var(--line); }
+.child::after { content:""; position:absolute; top:calc(50% - 3px); left:-4px; width:7px; height:7px; border:1px solid var(--line); border-radius:50%; background:#08080d; }
+.childHead { display:flex; align-items:center; gap:8px; min-width:0; }
+.childHead b { min-width:0; overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.childModel, .childNote { overflow:hidden; color:var(--muted); font-size:12px; line-height:16px; text-overflow:ellipsis; white-space:nowrap; }
+.childModel { display:flex; align-items:center; gap:6px; }
+.status { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; margin-left:auto; font-size:12px; }
+.status[data-status=Working], .status[data-status=Working] svg { color:var(--info); }
+.status[data-status=Waiting] { color:var(--warning); }
+.status[data-status=Done] { color:oklch(.65 0 0 / 70%); }
+.dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+.status[data-status=Done] svg { color:inherit; }
+@container (min-width: 760px) {
+  /* The trunk runs from the coordinator's edge to the spine, which sits on the list's left edge. */
+  .layout { grid-template-columns:minmax(0,560px) var(--reach) minmax(0,calc(300px + var(--reach))); align-items:center; justify-content:center; }
+  .trunk { display:block; height:1px; background:var(--line); }
+  .children { padding:0 0 0 var(--reach); }
+  .children::before { top:calc(var(--card-height) / 2); left:0; }
+  .child::before { left:calc(-1 * var(--reach) - 1px); width:var(--reach); }
+}
+
+/* The review pair: thread crops stacked and indented in turn. Each arrow leaves its Send thread message row, drops in
+   the next block's right padding (clear of its head) and hooks into the right edge of the message it sent. */
+.loop { --gap-y:72px; --gap-x:136px; --arrow:rgb(255 255 255 / 30%); }
+.loop ol { display:flex; flex-direction:column; gap:var(--gap-y); max-width:1040px; margin:0 auto; padding:0; list-style:none; }
+.block { position:relative; min-width:0; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+.block:nth-child(odd) { margin-right:20px; }
+.block:nth-child(even) { margin-left:20px; }
+.blockHead { display:flex; align-items:center; gap:8px; height:44px; padding:0 14px; border-bottom:1px solid var(--border); }
+.blockHead b { min-width:0; overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.blockHead [data-model] { flex-shrink:0; margin-left:auto; }
+.blockBody { gap:12px; padding:14px; }
+.loop .sent { align-items:stretch; }
+.loop .footer { align-self:flex-end; }
+/* The arrow runs from the row's centre (10px down) to the next bubble's first line: past this block's 14px padding and
+   border, the gap, then the next block's border, 44px head, 14px padding and 20px. It drops 7px inside the next block's
+   right edge. Negative margins keep it out of the row's height. */
+.link { --drop:calc(10px + 15px + var(--gap-y) + 79px); position:relative; z-index:1; flex:1; align-self:flex-start; height:var(--drop); margin:10px -28px calc(-1 * var(--drop)) 6px; border:solid var(--arrow); border-width:1px 1px 0 0; }
+.block:nth-child(even) .link { margin-right:12px; }
+.link > span { position:absolute; top:calc(25px + var(--gap-y) / 2); right:12px; width:max-content; max-width:220px; color:var(--muted); font-size:12px; line-height:16px; text-align:right; transform:translateY(-50%); }
+/* S1's ring where the call leaves; the hook and an arrowhead where the message lands. */
+.link::before { content:""; position:absolute; top:-4px; left:-4px; width:7px; height:7px; border:1px solid var(--arrow); border-radius:50%; background:#08080d; }
+.link::after { content:""; position:absolute; right:-1px; bottom:0; width:9px; height:1px; background:var(--arrow); }
+.head { position:absolute; right:-1.5px; bottom:-3px; width:7px; height:7px; border:solid var(--arrow); border-width:0 1px 1px 0; transform:rotate(135deg); }
+/* From 760px the blocks take turns in two columns, each rising beside the one before until its bubble's first line
+   (1px + 44px + 14px + 20px down) is level with that block's last row (10px + 14px + 1px up), so the arrow runs straight across. */
+@container (min-width: 760px) {
+  .loop ol { gap:0; }
+  .block { width:calc((100% - var(--gap-x)) / 2); }
+  .block:nth-child(odd) { margin-right:auto; }
+  .block:nth-child(even) { margin-left:auto; }
+  .block + .block { margin-top:-104px; }
+  .link, .block:nth-child(even) .link { align-self:center; height:1px; margin:0 calc(-1 * (15px + var(--gap-x) + 47px)) 0 8px; border-width:1px 0 0; }
+  .link::after { content:none; }
+  .link > span { top:auto; right:47px; bottom:6px; width:var(--gap-x); max-width:none; padding:0 8px; text-align:center; transform:none; }
+  .head { top:-4px; right:1px; bottom:auto; transform:rotate(-45deg); }
+  /* The reviewer's call leaves from the row's start and runs left to the implementer's bubble, flush with its padding. */
+  .block:nth-child(even) .link { order:-1; flex:none; width:calc(30px + var(--gap-x)); margin:0 -8px 0 calc(-1 * (30px + var(--gap-x))); }
+  .block:nth-child(even) .link > span { right:auto; left:15px; }
+  .block:nth-child(even) .link::before { right:2px; left:auto; }
+  .block:nth-child(even) .head { right:auto; left:1px; transform:rotate(135deg); }
+}
+
+/* Caption-cell crops are 520px wide and narrow with their cell. */
+.fragment { width:100%; max-width:520px; container-type:inline-size; }
+.frame { overflow:hidden; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+.bare.messages, .bare .messages { padding:0; }
+
+/* thread-tab-strip.tsx: one line per tab in the 56px header row. */
+.tabs { display:flex; align-items:stretch; height:56px; flex-shrink:0; padding:0 4px; border-bottom:1px solid var(--border); }
+.tabList { display:flex; align-items:stretch; min-width:0; flex:1; overflow:hidden; }
+.tab { position:relative; display:flex; align-items:center; gap:8px; min-width:0; max-width:256px; flex:0 0 auto; padding:1px 12px 0; border-bottom:2px solid transparent; color:var(--muted); white-space:nowrap; }
+.tab[data-selected=true] { border-bottom-color:var(--foreground); color:var(--foreground); font-weight:500; }
+.tabRef { display:flex; align-items:center; gap:6px; flex-shrink:0; color:var(--muted); font-size:12px; font-weight:500; }
+.tabTitle { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.newTab { display:grid; place-items:center; width:32px; flex-shrink:0; }
+/* The status glyph sits in the tab's widened left padding; the chevron rides in the last visible tab. */
+.tab[data-indicator] { padding-left:28px; padding-right:20px; }
+.indicator { position:absolute; top:0; bottom:0; left:0; display:flex; align-items:center; justify-content:center; width:28px; }
+.tabs .indicator svg { width:12px; height:12px; color:var(--muted); }
+.tab[data-indicator=waiting] .indicator { color:var(--warning); }
+.more { display:grid; place-items:center; width:20px; height:20px; flex-shrink:0; border-radius:4px; }
+.more[data-more=narrow] { display:none; }
+@container (max-width:480px) { .tab[data-wide-tab] { display:none; } .more[data-more=narrow] { display:grid; } }
+/* ThreadSidebarTabBar: Changes, Tasks and Workflow, then the close button. */
+.sideTabs { padding:0 16px 0 4px; align-items:center; }
+.sideTabs .tabList { align-self:stretch; }
+.sideTabs .tab svg { width:16px; height:16px; color:currentColor; }
+
+/* The new-thread view, beside the copy. */
+.newThread { container-type:inline-size; display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--border); border-radius:10px; background:var(--background); }
+.empty { display:flex; flex:1; min-height:240px; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:0 16px; color:var(--muted); text-align:center; }
+.empty b { color:var(--foreground); font-weight:500; }
+.composerWrap { position:relative; padding-bottom:16px; }
+
+/* The workflow editor grid fills the stage frame. */
+.grid { background:#131313; }
+/* The stage frame shows the whole grid, so the preview's own bottom fade is off. */
+.grid::after { content:none !important; }
+/* workflow-grid.tsx's tracks: a 14rem Stage column, 20rem per lane, then a filler column with the lanes' borders.
+   Drawn at 95% from 640px, so the Verify row clears the stage caption. */
+@media (min-width:640px) { .grid { zoom:.95; } }
+.grid[data-fit] [role=table] [role=row] { grid-template-columns:224px 320px 320px minmax(0,1fr); }
+.grid[data-fit] [role=row] > [role=cell]:last-child { border-right:1px solid var(--workflow-border); }
+.filler { border-right:0; }
+/* On a phone the Review lane is cut at the frame's edge, so its second card goes and the grid ends above the caption. */
+@container (max-width:600px) {
+  .grid [data-wide-only], .filler { display:none; }
+  /* Both lanes narrow to fit, so each lane's header is in frame. */
+  .grid[data-fit] [role=table][aria-label] { width:100%; min-width:0; }
+  .grid[data-fit] [role=table] [role=row] { grid-template-columns:repeat(2, minmax(0,1fr)); }
+  .grid[data-fit] [role=row] > [role=cell]:last-child { border-right:0; }
+  /* The lane selectors keep their icon and chevron, so each lane's name reads. */
+  .laneSelector > span { display:none; }
+  .laneName { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+}
+
+/* A lane thread at full height in a tab frame. */
+.laneFrame { container-type:inline-size; height:100%; }
+.lane { display:flex; flex-direction:column; height:100%; background:var(--background); }
+.transcript { display:flex; flex:1; flex-direction:column; justify-content:flex-end; min-height:0; overflow:hidden; }
+.width { display:flex; flex-direction:column; gap:18px; width:100%; max-width:768px; margin:0 auto; padding:24px 16px; }
+.width p { line-height:1.5; }
+/* On a phone the tab frame fades its lower third, so the thread reads from the top and the composer falls below the crop. */
+@container (max-width:500px) {
+  .lane { height:auto; min-height:100%; }
+  .transcript { flex:none; justify-content:flex-start; }
+  .lane [data-wide-only] { display:none; }
+}
+/* The script request: the bash card's info tint, mono, with the Terminal icon (thread-message-list.tsx). */
+.lane .script { display:flex; align-items:flex-start; gap:8px; background:var(--info-soft); color:var(--info-foreground); font:14px/1.5 var(--font-preview-mono),ui-monospace,monospace; }
+.lane .script svg { width:16px; height:16px; margin-top:3px; color:var(--info); }
+/* The report's output tail, a code block inside the message. */
+.output { margin:8px 0 0; padding:8px 10px; border-radius:6px; background:oklch(0 0 0 / 28%); font:14px/1.5 var(--font-preview-mono),ui-monospace,monospace; white-space:pre-wrap; }
+.cardWrap { width:100%; max-width:800px; margin:0 auto; padding:0 16px 8px; }
+.waitCard { padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--warning-soft); }
+.waitTitle { display:flex; align-items:center; gap:8px; margin-bottom:8px !important; color:var(--warning-foreground); font-weight:500; }
+.waitTitle svg, .amber { width:16px; height:16px; color:var(--warning) !important; }
+.waitText { margin-bottom:8px !important; color:var(--muted); font-size:12px; line-height:16px; }
+.approve { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border-radius:6px; background:color-mix(in oklab, #f59e0b 60%, black); color:#fff; font-size:13px; font-weight:500; }
+.approve svg { color:#fff; }
+
+/* workflow-run-panel.tsx: the 41px toolbar row, then steps grouped by stage. */
+.panel { max-height:336px; padding-bottom:4px; mask-image:linear-gradient(#000 calc(100% - 20px), transparent); }
+/* With the sidebar tabs (S4) the crop ends in Verify; without them (S6) it is drawn at 92% so the failed row clears the fade. */
+.panel:has(.sideTabs) { max-height:316px; }
+.panel:not(:has(.sideTabs)) { zoom:.92; }
+@container (max-width:480px) { .version, .cancel > span, .sideTabs .tab:not([data-selected=true]) > span { display:none; } }
+.panelHead { display:flex; align-items:center; gap:8px; height:41px; padding:0 8px 0 16px; border-bottom:1px solid var(--border); background:var(--card); }
+.panelHead b { min-width:0; overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.panelHead small { color:var(--muted); font-size:12px; }
+.badge { flex-shrink:0; white-space:nowrap; padding:1px 8px; border:1px solid var(--border); border-radius:6px; font-size:12px; font-weight:500; }
+.badge[data-attention] { border-color:transparent; background:color-mix(in oklab, var(--destructive) 20%, transparent); color:var(--destructive); }
+.cancel { display:inline-flex; align-items:center; gap:8px; height:24px; margin-left:auto; padding:0 8px; border:1px solid var(--border); border-radius:6px; font-size:12px; font-weight:500; white-space:nowrap; }
+.cancel svg { width:16px; height:16px; color:var(--foreground); }
+.panel ol { display:flex; flex-direction:column; gap:16px; margin:0; padding:12px 16px; list-style:none; }
+.panel ol > li > p { margin-bottom:6px; color:var(--muted); font-size:12px; font-weight:500; text-transform:uppercase; }
+.panel ul { display:flex; flex-direction:column; gap:4px; margin:0; padding:0; list-style:none; }
+.panel ul li { display:flex; align-items:center; gap:8px; margin:0 -6px; padding:4px 6px; border-radius:4px; }
+.waitRow { background:var(--warning-soft); }
+.glyph { display:flex; justify-content:center; width:16px; flex-shrink:0; }
+.glyph svg { width:14px; height:14px; }
+.glyph .spinner { width:12px; height:12px; }
+.stepDot { width:6px; height:6px; border-radius:50%; background:oklch(.65 0 0 / 40%); }
+.stepDot[data-failed] { background:var(--destructive); }
+.retry, .skip { flex-shrink:0; height:20px; padding:0 6px; border-radius:4px; font-size:12px; font-weight:500; line-height:20px; }
+.retry { background:oklch(.92 0 0); color:oklch(.205 0 0); }
+.skip { border:1px solid var(--border); line-height:18px; }
+.stepTitle { min-width:48px; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.stepMeta { display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden; white-space:nowrap; margin-left:auto; color:var(--muted); font-size:12px; }
+/* Below 480px only the runtime icon stays, so the step title reads whole. */
+@container (max-width:480px) { .stepLane { display:none; } }
+
+/* AlertDialogContent: title, description, then the footer's two buttons. */
+.dialog { display:flex; flex-direction:column; gap:8px; padding:24px; border:1px solid var(--border); border-radius:10px; background:var(--background); box-shadow:0 24px 48px -12px #000c; }
+.dialog b { font-size:18px; font-weight:600; line-height:28px; }
+.dialog p { color:var(--muted); }
+.dialog div { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:8px; }
+.outline, .destructive { display:inline-flex; align-items:center; height:36px; padding:0 16px; border-radius:6px; font-weight:500; white-space:nowrap; }
+.outline { border:1px solid var(--border); background:oklch(1 0 0 / 4.5%); }
+.destructive { background:color-mix(in oklab, var(--destructive) 60%, transparent); color:#fff; }
+
+/* `convoy … --help`, trimmed to the commands, then the MCP tool names. */
+.help { width:100%; padding:20px 24px; border:1px solid var(--border); border-radius:10px; background:#0d0d10; font:13px/20px var(--font-preview-mono),ui-monospace,monospace; }
+.help p { margin:0; }
+.helpHead { color:var(--muted); }
+.helpGroup { margin-bottom:18px; }
+.help dl { display:grid; grid-template-columns:9ch minmax(0,1fr); gap:4px 24px; margin:6px 0 0; padding-left:16px; }
+.help dl > div { display:contents; }
+.help dd { margin:0; color:var(--muted); font-family:var(--font-preview-sans),Inter,sans-serif; font-size:13px; }
+.toolList { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:6px 16px; margin:8px 0 0; padding:0; list-style:none; }
+@media (max-width: 639px) { .toolList { grid-template-columns:repeat(2, minmax(0, 1fr)); font-size:12px; } .help { padding:16px; } .help dd { display:none; } .help dl { display:flex; flex-wrap:wrap; gap:4px 16px; } }

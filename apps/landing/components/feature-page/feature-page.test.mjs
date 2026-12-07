@@ -148,7 +148,7 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
     await page.goto('https://convoy.localhost/features/agent-threads');
     assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Run Claude Code, Codex and others from your browser');
     assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
-    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 13, 'the hero phone, three stages and nine caption cells');
+    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 14, 'the hero phone, three stages and ten caption cells');
     const sections = page.locator('main section:not(section section)');
     const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
     assert.deepEqual(titles.slice(0, 8), ['See every command and every diff', 'Pick the right agent for each job', 'Start a thread in three steps', 'Steer the agent while it works', 'Keep threads moving while you\'re away', 'Try another approach without starting over', 'Let your team watch the run live', 'Start threads from any shell']);
@@ -204,8 +204,16 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
 
     const fork = sections.nth(5);
     assert.deepEqual(await fork.locator('[data-focused]').allInnerTexts(), ['Handoff from here', 'In a new thread'], 'the left cell opens the Handoff submenu');
-    assert.equal(await fork.getByText('Forked from', { exact: false }).count(), 1, 'the right cell is the forked thread, under its divider');
-    assert.deepEqual(await fork.locator('h3').allInnerTexts(), ['Plan in Claude Code, build in Codex', 'Fork with the memory intact'], 'each caption sits under its mock');
+    assert.equal(await fork.getByText('Forked from Implement retries', { exact: true }).count(), 1, 'the right cell is the forked thread, under its divider');
+    assert.deepEqual(await fork.locator('h3').allInnerTexts(), ['Plan in Claude Code, build in Codex', 'Fork with the memory intact', 'Put the other attempt away'], 'each caption sits under its mock');
+    assert.equal(await fork.locator('[data-step]').count(), 0, 'three parallel facts, not numbered steps');
+    const dropped = fork.getByText('Forked from: Implement retries', { exact: true });
+    assert.equal(await dropped.evaluate(el => [getComputedStyle(el).textDecorationLine, el.closest('[data-done-menu]') !== null].join()), 'line-through,true', 'the dropped fork sits struck in the Done menu');
+    assert.equal(await fork.locator('[aria-label="Done threads"]').count(), 1, 'under the strip\'s Done button');
+    const doneInFrame = () => fork.locator('[data-done-menu]').evaluate(menu => { const frame = menu.closest('[inert]').getBoundingClientRect(), box = menu.getBoundingClientRect(); return box.left >= frame.left && box.right <= frame.right; });
+    assert.ok(await doneInFrame(), 'the Done menu sits inside its cell');
+    const overflow = () => fork.locator(':scope > div').nth(1).locator(':scope > div').evaluateAll(cells => cells.flatMap(cell => [...cell.querySelectorAll('[inert] > *, h3 + p')].filter(el => el.getBoundingClientRect().right > cell.getBoundingClientRect().right + 0.5).map(el => el.textContent.slice(0, 24))));
+    assert.deepEqual(await overflow(), [], 'each mock and caption stays in its column');
     assert.equal(await fork.getByRole('link', { name: 'Multi-agent work' }).getAttribute('href'), '/features/multi-agent-work');
 
     const share = sections.nth(6);
@@ -224,6 +232,7 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
 
     await page.setViewportSize({ width: 1024, height: 900 });
     assert.deepEqual(await terminalFits(), [], 'at 1024 the terminal still fits its step');
+    assert.deepEqual(await overflow(), [], 'and at 1024, beside its caption');
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mocks crop inside the page at 390px');
     const steerButton = await steer.getByText('Steer', { exact: true }).boundingBox();
@@ -238,6 +247,7 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
       assert.ok(box && box.x >= 0 && box.x + box.width <= 390, `the phone picker keeps ${name} in frame`);
     }
     assert.equal(await sections.nth(7).getByText('Delete a scheduled message before it is sent').isVisible(), false, 'a phone lists command names only');
+    assert.ok(await doneInFrame(), 'a phone keeps the Done menu in frame');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
@@ -456,6 +466,141 @@ test('Agents and skills page: the shared playbook, three nouns, agents, skills, 
     assert.ok(await stageRows() < 3, 'at 390 the planners wrap side by side');
     const clipped = await diagram.locator('[data-node], [data-node] *, [data-loop] *').evaluateAll(all => all.filter(el => { const box = el.getBoundingClientRect(); return box.left < 0 || box.right > 390 || el.scrollWidth > el.clientWidth + 1; }).map(el => el.textContent));
     assert.deepEqual(clipped, [], 'at 390 every node reads whole');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('Multi-agent work page: a coordinator and its threads, plain-words prompts, review loops, workflows, steps, the Run view and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+  const browser = await launchChromium();
+  const errors = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    page.on('pageerror', error => errors.push(error.message));
+    await serve(page);
+    await page.goto('https://convoy.localhost/features/multi-agent-work');
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Let one agent run the team');
+    assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
+    const mocks = page.locator('main [aria-hidden="true"][inert]');
+    for (const mock of await mocks.all()) assert.equal(await mock.getByRole('button').count(), 0);
+    assert.equal(await mocks.count(), 9, 'two team cells, the new thread, the workflow stage and its two cells, two run cells and the CLI');
+
+    const sections = page.locator('main section:not(section section):not([aria-labelledby]):not([inert] section):not([data-diagram] section):not([role=tabpanel] section)');
+    const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
+    assert.deepEqual(titles, ['See the whole team from one thread', 'Ask for a team in plain words', 'Pair an implementer with a reviewer', 'Save the routine as a workflow', 'Gate each stage before the next', 'Recover a run without starting over', 'Run the whole team from a shell']);
+    const text = await page.locator('main').innerText();
+    for (const word of ['Use cases', 'Best practices', 'Overview', 'council']) assert.ok(!text.includes(word), `no ${word}`);
+    assert.equal(await sections.nth(4).evaluate(section => section.querySelector('p').textContent), 'Gates');
+    // thread-tab-strip.tsx never cuts a tab: the ones that don't fit go behind a chevron on the last visible tab.
+    const wholeTabs = () => page.locator('main [data-tab-strip]').evaluateAll(strips => strips.flatMap(strip => {
+      const edge = strip.getBoundingClientRect().right + 0.5;
+      const shown = [...strip.querySelectorAll('[data-tab]')].filter(tab => tab.offsetParent);
+      const last = shown.at(-1);
+      if (!last) return [];
+      return shown.filter(tab => tab.getBoundingClientRect().right > edge).map(tab => tab.innerText)
+        .concat(shown.length < Number(strip.dataset.count) && ![...last.querySelectorAll('[data-more]')].some(more => more.offsetParent) ? [`no chevron in ${last.innerText}`] : []);
+    }));
+    assert.deepEqual(await wholeTabs(), [], 'every tab in a strip shows whole at 1440');
+
+    // The diagram: the coordinator as product UI, joined to three child threads mid-run.
+    const diagram = page.locator('[data-diagram]');
+    const coordinator = diagram.locator('[data-coordinator]');
+    assert.equal(await coordinator.getByText('Create thread', { exact: true }).count(), 3, 'the coordinator starts its threads');
+    assert.equal(await coordinator.getByText('Send thread message', { exact: true }).count(), 1, 'and messages one');
+    assert.equal(await coordinator.locator('[data-sent-by]').count(), 1, 'a reply from another thread is badged');
+    const children = diagram.locator('[data-child]');
+    assert.deepEqual(await children.evaluateAll(all => all.map(child => child.querySelector('[data-status]').dataset.status)), ['Working', 'Done', 'Waiting']);
+    assert.deepEqual(await children.evaluateAll(all => all.map(child => child.children[1].textContent.split(' · ')[1])), ['Opus 5.5', 'Fable 5.2', 'GPT-6.2 Astra'], 'the reviewer runs on another model than the implementer');
+    const beside = async () => { const [left, right] = await Promise.all([coordinator.boundingBox(), children.first().boundingBox()]); return right.x > left.x + left.width; };
+    assert.ok(await beside(), 'at 1440 the threads sit right of the coordinator');
+
+    const loops = sections.nth(2);
+    // The review loop: implementer, reviewer, implementer, reviewer, in a zigzag. Each arrow is a send_thread_message call:
+    // it leaves the sender's tool row and lands on the agent-sent bubble that call put in the other thread.
+    const blocks = loops.locator('[data-loop-block]');
+    assert.deepEqual(await blocks.evaluateAll(all => all.map(block => block.querySelector('[data-model]').textContent)), ['Opus 5.5', 'Fable 5.2', 'Opus 5.5', 'Fable 5.2'], 'the review runs on another model than the build');
+    const heads = () => blocks.evaluateAll(all => all.every(block => { const model = block.querySelector('[data-model]'), title = block.querySelector('b'); return model.querySelector('svg') && model.getBoundingClientRect().left > title.getBoundingClientRect().right && block.getBoundingClientRect().right - model.getBoundingClientRect().right < 20; }));
+    assert.ok(await heads(), 'each block has its title on the left and the CLI icon and model on the right');
+    assert.ok(!/Round \d/.test(await loops.innerText()), 'no round tags');
+    assert.ok(!/coordinator/i.test(await loops.innerText()), 'the pair talk to each other directly');
+    assert.ok(await blocks.evaluateAll(all => all.every(block => block.querySelector('[data-loop-body]').children.length >= 3)), 'every block is a transcript, not a line');
+    assert.ok((await blocks.nth(0).innerText()).includes('All 18 delivery tests pass.'), 'the implementer ends confident');
+    assert.ok(/tests miss/.test(await blocks.nth(1).innerText()) && /restart/.test(await blocks.nth(1).innerText()) && /jitter/.test(await blocks.nth(1).innerText()), 'the reviewer finds what the tests missed');
+    assert.equal(await blocks.nth(1).getByText('Get thread', { exact: true }).count(), 1, 'the reviewer checks the implementer\'s context');
+    assert.equal(await blocks.nth(1).locator('code', { hasText: '/compact' }).count(), 1, 'and sends /compact, written as a command');
+    assert.deepEqual(await blocks.evaluateAll(all => all.slice(1).map(block => { const first = block.querySelector('[data-loop-body]').firstElementChild; return first.matches('[data-sent-by]') && !!first.querySelector('[aria-label="Sent by another thread\'s agent"]'); })), [true, true, true], 'each reply opens on the badged message the other agent sent');
+    const links = loops.locator('[data-loop-link]');
+    assert.deepEqual(await links.allInnerTexts(), ['Asks for a review', 'Sends its findings', 'Asks for a re-review'], 'each arrow says why the call was made');
+    assert.ok(await links.evaluateAll(all => all.every(link => /^Send thread message\s*convoy/.test(link.closest('[data-call]').innerText))), 'each arrow leaves a Send thread message row');
+    const boxes = () => blocks.evaluateAll(all => all.map(block => { const { left, right, top, bottom } = block.getBoundingClientRect(); return { left, right, top, bottom }; }));
+    const zigzag = await boxes();
+    assert.ok(zigzag.every((box, i) => i === 0 || (box.top > zigzag[i - 1].top && (i % 2 ? box.left > zigzag[i - 1].right : box.right < zigzag[i - 1].left))), 'at 1440 the blocks zigzag down, left and right');
+    // Both ends touch: the arrow's box meets the call row it leaves and the bubble it lands on, within 2px.
+    const misses = () => links.evaluateAll(all => all.flatMap(link => {
+      const meet = (a, b) => a.left <= b.right + 2 && b.left <= a.right + 2 && a.top <= b.bottom + 2 && b.top <= a.bottom + 2;
+      const arrow = link.getBoundingClientRect(), row = link.closest('[data-call]').getBoundingClientRect();
+      const bubble = link.closest('[data-loop-block]').nextElementSibling.querySelector('[data-loop-body] > [data-sent-by] > div').getBoundingClientRect();
+      return meet(arrow, row) && meet(arrow, bubble) && arrow.width + arrow.height > 60 ? [] : [link.innerText];
+    }));
+    assert.deepEqual(await misses(), [], 'at 1440 every arrow runs from its call to the message it sent');
+    assert.deepEqual(await loops.locator('h3').allInnerTexts(), ['Review on a different model', 'Compact before a long review'], 'the two practices caption the diagram');
+    assert.equal(await loops.locator('h3 + p code', { hasText: '/compact' }).count(), 1, '/compact in a caption reads as a command');
+    assert.equal(await page.locator('main kbd', { hasText: '/compact' }).count(), 0, 'not as a key');
+    assert.equal(await loops.getByRole('link', { name: 'Agent threads' }).getAttribute('href'), '/features/agent-threads');
+    for (const gone of ['Mark finished threads done', 'Check back later']) assert.equal(await page.getByText(gone, { exact: true }).count(), 0, `${gone} moved to Agent threads`);
+
+    const workflow = sections.nth(3);
+    assert.deepEqual(await workflow.locator('[role=rowheader]').allInnerTexts(), ['Plan', 'Implement', 'Verify']);
+    assert.equal(await workflow.locator('[data-workflow-card="prompt"]').count(), 4);
+    assert.ok(await workflow.getByText('Ship a task', { exact: true }).first().isVisible(), 'the composer has the workflow armed');
+    assert.equal(await workflow.locator('[aria-label="Agent mode: Plan"]').count(), 1, 'in the first prompt step\'s Plan mode');
+    const [grid, caption] = await Promise.all([workflow.locator('[data-fit]').boundingBox(), workflow.getByRole('heading', { name: 'The builder remembers the plan' }).boundingBox()]);
+    assert.ok(grid.y + grid.height < caption.y, 'the whole grid sits above the stage caption');
+    assert.equal(await workflow.locator('[data-fit] [role=row]').first().evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').slice(0, 3).map(track => Math.round(parseFloat(track))).join(' ')), '224 320 320', 'the grid keeps workflow-grid.tsx\'s tracks');
+    assert.deepEqual(await workflow.locator('[data-step-status]').evaluateAll(all => all.map(step => step.dataset.stepStatus)), ['completed', 'completed', 'running', 'pending', 'pending', 'pending'], 'the Run view mid-run');
+    assert.equal(await workflow.getByText('Running', { exact: true }).count(), 1);
+
+    const tabs = page.getByRole('tablist').getByRole('tab');
+    assert.deepEqual(await tabs.allInnerTexts().then(texts => texts.map(text => text.split('\n')[0])), ['BASH STEP', 'WAIT FOR HUMAN', 'PARALLEL LANE']);
+    const panel = page.getByRole('tabpanel');
+    assert.ok(await panel.getByText('Workflow script "Bash script" exited with code 1.').isVisible(), 'a failing script goes back to the agent');
+    assert.equal(await panel.locator('[data-script-request]').count(), 1, 'the script itself is drawn as a script request');
+    assert.ok(await panel.getByText('Ship a task — Review — Review webhooks', { exact: true }).count(), 'lane tabs carry the step names');
+    for (let i = 0; i < 50 && await tabs.nth(1).getAttribute('aria-selected') !== 'true'; i++) { await tabs.nth(1).click(); await page.waitForTimeout(100); }
+    assert.ok(await panel.getByText('Approve', { exact: true }).isVisible(), 'the wait card offers Approve');
+
+    for (let i = 0; i < 50 && await tabs.nth(2).getAttribute('aria-selected') !== 'true'; i++) { await tabs.nth(2).click(); await page.waitForTimeout(100); }
+    assert.equal(await panel.getByText('Review only signature checks and error handling in src/webhooks/.', { exact: true }).count(), 1, 'the lane thread got the grid card\'s prompt');
+    const run = sections.nth(5);
+    assert.deepEqual(await run.locator('[data-run-stage]').allInnerTexts().then(names => names.map(name => name.toUpperCase())), ['PLAN', 'IMPLEMENT', 'VERIFY'], 'the panel lists every stage');
+    assert.ok(!(await run.innerText()).includes('installed'), 'a missing runtime creates no thread to retry');
+    const failedInFrame = () => run.locator('[data-step-status=failed]').evaluate(row => { const panel = row.closest('ol').parentElement.getBoundingClientRect(); return row.getBoundingClientRect().bottom <= panel.bottom - 20; });
+    assert.ok(await failedInFrame(), 'the failed step sits above the panel\'s fade');
+    for (const label of ['Retry', 'Skip', 'Cancel this run?']) assert.equal(await run.getByText(label, { exact: true }).count(), 1, `the Run view shows ${label}`);
+    const cli = sections.nth(6);
+    for (const group of ['threads', 'workflows', 'workflows runs']) assert.equal(await cli.getByText(`convoy ${group} --help`, { exact: true }).count(), 1, `the CLI lists convoy ${group}`);
+    for (const tool of ['create_thread', 'send_thread_message', 'mark_thread_done']) assert.equal(await cli.getByText(tool, { exact: true }).count(), 1);
+    assert.ok(!/start_workflow|workflow_run/.test(await cli.innerText()), 'workflows have no MCP tools');
+
+    assert.equal(await page.getByRole('link', { name: 'Workflows', exact: true }).getAttribute('href'), 'https://docs.convoy.build/docs/using/workflows');
+    const more = page.getByRole('navigation', { name: 'More features' }).getByRole('link');
+    assert.deepEqual(await more.evaluateAll(links => links.map(link => link.getAttribute('href'))), ['/features/agents-and-skills', '/features/agent-threads']);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mocks crop inside the page at 390px');
+    assert.ok(!(await beside()), 'at 390 the threads stack under the coordinator');
+    const stacked = await boxes();
+    assert.ok(stacked.every((box, i) => box.left >= 0 && box.right <= 390 && (i === 0 || (box.top > stacked[i - 1].bottom && (i % 2 ? box.left > stacked[i - 1].left : box.left < stacked[i - 1].left)))), 'at 390 the blocks stack, indented in turn');
+    assert.deepEqual(await misses(), [], 'at 390 every arrow still runs from its call to its message');
+    assert.ok(await heads(), 'and each block keeps its model on the right');
+    assert.deepEqual(await loops.locator('[data-diagram] *').evaluateAll(all => all.filter(el => el.offsetParent && [...el.childNodes].some(node => node.nodeType === 3 && node.textContent.trim()) && parseFloat(getComputedStyle(el).fontSize) < 12).map(el => el.textContent)), [], 'no diagram text under 12px at 390');
+    assert.deepEqual(await wholeTabs(), [], 'every tab in a strip shows whole at 390');
+    assert.ok(await failedInFrame(), 'and at 390');
+    assert.ok(await run.locator('[data-step-status] [data-step-title]').evaluateAll(all => all.every(title => title.scrollWidth <= title.clientWidth + 1)), 'every step title reads whole at 390');
+    assert.ok(await workflow.locator('[data-fit] [role=columnheader]').evaluateAll(all => all.filter(header => header.offsetParent).every(header => header.getBoundingClientRect().right <= innerWidth + 0.5)), 'both lane headers sit whole inside the page at 390');
+    assert.ok(await children.evaluateAll(all => all.every(child => { const box = child.getBoundingClientRect(); return box.left >= 0 && box.right <= 390 && child.scrollWidth <= child.clientWidth + 1; })), 'every child thread reads whole');
+    await page.setViewportSize({ width: 1024, height: 800 });
+    assert.deepEqual(await misses(), [], 'at 1024 every arrow runs from its call to its message');
+    assert.ok(await workflow.locator('[data-fit] [role=columnheader]').evaluateAll(all => all.every(header => header.getBoundingClientRect().right <= innerWidth)), 'every lane header fits the stage at 1024');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

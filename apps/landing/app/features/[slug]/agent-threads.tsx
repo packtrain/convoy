@@ -60,9 +60,11 @@ export const agentThreads: FeaturePageContent = {
       title: "Try another approach without starting over",
       body: "Hand the thread off to another provider's model, and it carries on where the last one stopped. Or fork from a reply to try something else.",
       link: { href: "/features/multi-agent-work", label: "Multi-agent work" },
+      plain: true,
       cells: [
         { title: "Plan in Claude Code, build in Codex", body: "Hand off from any reply and pick Codex for the new thread. It starts with the whole Claude Code conversation attached.", mock: <crops.HandoffMenu /> },
         { title: "Fork with the memory intact", body: "On Claude Code and Codex, a fork resumes the same session, so it remembers everything before that reply.", mock: <crops.ForkedThread /> },
+        { title: "Put the other attempt away", body: "Mark the thread you won't keep done. Its tab moves to the Done menu, where you can still open it.", mock: <crops.DoneMenu /> },
       ],
     },
     {

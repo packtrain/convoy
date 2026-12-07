@@ -10,13 +10,13 @@ import styles from "./preview-composer.module.css";
 // `worktree` as a branch name is a thread already in that worktree; `running` swaps Send for Stop, as while a run streams with the input empty.
 // `directory` is the working-directory pill: the profile's name (an environment's name) and its folder.
 // `projectAgent` is a selected agent (thread-agent-selector.tsx), or with `locked` an existing thread's read-only chip (thread-agent-chip.tsx).
-// `text` as nodes draws the input with pills in it.
+// `text` as nodes draws the input with pills in it. `workflow` is the armed workflow selector (workflow-selector.tsx), its icon in the workflow's color.
 type Model = { runtime: PreviewRuntime; label: string; effort?: string };
 // Mode icons from lib/cli-runtime-ui.
 const modeIcons: Record<string, LucideIcon> = { Act: MousePointerClick, "Ask to approve": MessageCircleQuestion, Plan: ListChecks, Guarded: Shield };
 type ProjectAgent = { name: string; color: string; locked?: boolean };
 const AgentMark = ({ agent }: { agent: ProjectAgent }) => <span className={styles.avatar} style={{ background: agent.color }}>{agent.name.slice(0, 1).toUpperCase()}</span>;
-export function PreviewComposer({ task, agent, projectAgent, text, tools, model = { runtime: "codex", label: "GPT-6.2 Astra" }, mode = "Act", worktree = false, files, placeholder, running = false, directory = ["Local Dev", "workspace"] }: { task?: { id: string; title: string; icon?: LucideIcon; color?: string }; agent?: string; projectAgent?: ProjectAgent; text?: ReactNode; tools?: ReactNode; model?: Model; mode?: string; worktree?: boolean | string; files?: string[]; placeholder?: string; running?: boolean; directory?: [name: string, folder: string] }) {
+export function PreviewComposer({ task, agent, projectAgent, text, tools, model = { runtime: "codex", label: "GPT-6.2 Astra" }, mode = "Act", worktree = false, files, placeholder, running = false, directory = ["Local Dev", "workspace"], workflow }: { task?: { id: string; title: string; icon?: LucideIcon; color?: string }; agent?: string; projectAgent?: ProjectAgent; text?: ReactNode; tools?: ReactNode; model?: Model; mode?: string; worktree?: boolean | string; files?: string[]; placeholder?: string; running?: boolean; directory?: [name: string, folder: string]; workflow?: { name: string; color: string } }) {
   const ModeIcon = modeIcons[mode] ?? MousePointerClick;
   const TaskIcon = task?.icon ?? SquareCheck;
   const circumference = 2 * Math.PI * 7.5;
@@ -35,7 +35,7 @@ export function PreviewComposer({ task, agent, projectAgent, text, tools, model 
           {task || (projectAgent && !projectAgent.locked) ? <>
             {projectAgent ? <button type="button" className={`${styles.control} ${styles.agent}`} aria-disabled="true" aria-label={`Agent: ${projectAgent.name}`} data-agent-pill><AgentMark agent={projectAgent} /><span>{projectAgent.name}</span><ChevronDown className={styles.chevron} /></button>
               : <button type="button" className={`${styles.control} ${agent ? styles.locked : styles.agent}`} aria-disabled="true"><Bot /><span>{agent ?? "Default"}</span>{!agent && <ChevronDown className={styles.chevron} />}</button>}
-            {!agent && <button type="button" className={`${styles.control} ${styles.workflow}`} aria-disabled="true"><Workflow /><span>Workflow</span><ChevronDown className={styles.chevron} /></button>}
+            {!agent && <button type="button" className={`${styles.control} ${styles.workflow}`} aria-disabled="true"><Workflow style={workflow && { color: workflow.color, opacity: 1 }} /><span>{workflow?.name ?? "Workflow"}</span><ChevronDown className={styles.chevron} /></button>}
           </> : worktree === true || files ? null : <div className={styles.meters}>
             <span className={styles.cost}>$4.71</span>
             <button type="button" className={styles.meter} aria-label="Context window 28% used" title="Context window: 28% used (72% left)">

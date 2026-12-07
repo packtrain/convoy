@@ -42,7 +42,7 @@ export const featurePages: FeaturePage[] = [
     slug: "multi-agent-work",
     title: "Multi-agent work",
     tagline: "Agents start threads, message each other and run workflows",
-    blocks: ["An agent starts other threads, messages them and reads their replies", "Implementer and reviewer pairs", "Workflows with Bash checks, human approvals and parallel lanes"],
+    description: "Any thread can start threads on Claude Code, Codex or other runtimes, hand them work and read their replies. A workflow saves the routine to run again.",
   },
   {
     slug: "checks-and-evidence",

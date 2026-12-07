@@ -13,6 +13,7 @@ const previews = [
   { href: "/playground/task-assignment", title: "Task assignment preview", description: "Choose a project agent while keeping a teammate responsible for the task." },
   { href: "/playground/remote-thread", title: "Remote thread preview", description: "Follow an agent on a connected machine from a mobile web conversation." },
   { href: "/playground/agent-threads", title: "Agent threads preview", description: "One thread in the centre and the agent threads it started and messages on both sides." },
+  { href: "/playground/multi-agent-work", title: "Multi-agent work crops", description: "A coordinator thread and the threads it starts, the workflow grid, its steps and the Run view." },
   { href: "/playground/thread-groups", title: "Thread groups preview", description: "Related conversations in a thread container with tabs at the top." },
   { href: "/playground/task-artifacts", title: "Task artifacts preview", description: "Plans, reports and handoffs listed on a task, with the selected document open." },
   { href: "/playground/artifact-review", title: "Artifact review preview", description: "A plan, a highlighted passage and the feedback attached to it." },
