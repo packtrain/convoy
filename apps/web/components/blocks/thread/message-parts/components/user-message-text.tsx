@@ -1,5 +1,4 @@
 import { useQuery } from "convex/react";
-import { File as FileIcon } from "lucide-react";
 import { SlashCommandDisplayText } from "@/lib/slash-commands/display";
 
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
@@ -11,6 +10,7 @@ import { splitModelMentions } from "@/lib/threads/model-mentions";
 import { splitPullRequestMentions } from "@/lib/threads/pull-request-mentions";
 import { splitAttachmentReferences } from "@/lib/threads/message-attachments";
 import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
+import { getFileIcon } from "@/lib/tasks/files";
 import { cn } from "@/lib/utils";
 import type { ThreadMessageAttachment } from "@/components/blocks/thread/response-attachments";
 
@@ -22,18 +22,24 @@ interface UserMessageTextProps {
   projectId?: Id<"projects">;
   /** Overrides the wrapping, e.g. `whitespace-nowrap` for a one-line row. */
   className?: string;
-  /** A queued message's file names: their `#name` refs show as static file labels. */
-  attachmentNames?: readonly string[];
+  /** A queued message's files: their `#name` refs show as static file labels. */
+  attachmentFiles?: readonly AttachmentFile[];
 }
 
-const NO_NAMES: readonly string[] = [];
+export interface AttachmentFile {
+  fileName: string;
+  contentType: string;
+}
+
+const NO_FILES: readonly AttachmentFile[] = [];
 
 const NO_REPOS: readonly { owner: string; name: string }[] = [];
 
-export function UserMessageText({ text, messageId, attachments, projectId, className, attachmentNames = NO_NAMES }: UserMessageTextProps) {
+export function UserMessageText({ text, messageId, attachments, projectId, className, attachmentFiles = NO_FILES }: UserMessageTextProps) {
   const route = useOptionalCurrentOrgProject();
   // One subscription per organization, shared with PullRequestLink and the composer's `#` menu.
   const repos = useQuery(api.integrations.github.core.listLinkTargets, route ? { organizationId: route.organizationId } : "skip") ?? NO_REPOS;
+  const attachmentNames = attachmentFiles.map((file) => file.fileName);
   if (messageId && attachments?.length) {
     return <SentMessageText key={messageId} text={text} messageId={messageId} attachments={attachments} repos={repos} projectId={projectId} />;
   }
@@ -49,10 +55,7 @@ export function UserMessageText({ text, messageId, attachments, projectId, class
             ) : (
               splitAttachmentReferences(segment.value, attachmentNames).map((piece, pieceIndex) =>
                 piece.type === "attachment" ? (
-                  <span key={`${index}-${segmentIndex}-${pieceIndex}`} data-attachment-reference className="inline rounded bg-muted px-1 py-0.5 font-medium text-info">
-                    <FileIcon className="mr-0.5 inline-block size-3.5 align-[-0.125em]" aria-hidden />
-                    {piece.filename}
-                  </span>
+                  renderAttachmentLabel(`${index}-${segmentIndex}-${pieceIndex}`, piece.filename, attachmentFiles)
                 ) : (
                   <SlashCommandDisplayText key={`${index}-${segmentIndex}-${pieceIndex}`} text={piece.value} />
                 )
@@ -61,6 +64,17 @@ export function UserMessageText({ text, messageId, attachments, projectId, class
           )
         )
       )}
+    </span>
+  );
+}
+
+/** Same icon as the composer chip, picked from the file's content type. */
+function renderAttachmentLabel(key: string, filename: string, files: readonly AttachmentFile[]) {
+  const Icon = getFileIcon(files.find((file) => file.fileName === filename)?.contentType ?? "");
+  return (
+    <span key={key} data-attachment-reference className="inline rounded bg-muted px-1 py-0.5 font-medium text-info">
+      <Icon className="mr-0.5 inline-block size-3.5 align-[-0.125em]" aria-hidden />
+      {filename}
     </span>
   );
 }

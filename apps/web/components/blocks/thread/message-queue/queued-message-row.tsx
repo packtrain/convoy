@@ -2,7 +2,7 @@
 
 import { CornerDownRight, ListEnd, Paperclip, Pencil, Send, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
-import { UserMessageText } from "@/components/blocks/thread/message-parts/components/user-message-text";
+import { type AttachmentFile, UserMessageText } from "@/components/blocks/thread/message-parts/components/user-message-text";
 import { Spinner } from "@/components/custom/spinner";
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
@@ -17,8 +17,8 @@ export interface QueuedStripMessage {
   runtimeCommand?: boolean;
   /** Delivered before the rest of the queue (OS-2339), so it leads the strip. */
   queueFirst?: boolean;
-  /** File names of the message's attachments — fallback label + count badge (OS-1877). */
-  attachmentFileNames?: string[];
+  /** The message's attachments — fallback label + count badge (OS-1877), and `#name` ref labels. */
+  attachments?: readonly AttachmentFile[];
   /** Sent by Convoy (a Pull request watch, a usage-limit continuation): the row keeps the badge it shows once processed. */
   automatedSender?: AutomatedSenderKind;
 }
@@ -36,6 +36,8 @@ export interface QueuedRowActions {
   onSendNow?: () => void;
 }
 
+const NO_ATTACHMENTS: readonly AttachmentFile[] = [];
+
 /** One queued message: Steer (or Send now on a held queue's first row), Edit, Delete. */
 export function QueuedMessageRow({
   message,
@@ -47,7 +49,8 @@ export function QueuedMessageRow({
   editDisabledReason,
   onSendNow,
 }: QueuedRowActions & { message: QueuedStripMessage; first: boolean }) {
-  const fileNames = message.attachmentFileNames ?? [];
+  const attachments = message.attachments ?? NO_ATTACHMENTS;
+  const fileNames = attachments.map((attachment) => attachment.fileName);
   return (
     <li data-id={message._id} className="flex min-w-0 max-w-full items-center gap-2 px-3 py-1.5">
       <ListEnd className="size-4 shrink-0 text-muted-foreground" />
@@ -58,14 +61,14 @@ export function QueuedMessageRow({
           {fileNames.length}
         </span>
       )}
-      <QueuedMessagePreview text={message.text} attachmentNames={fileNames}>
+      <QueuedMessagePreview text={message.text} attachments={attachments}>
         <span className="min-w-0 flex-1 truncate text-sm">
           {message.text === "" && fileNames.length > 0 ? (
             <span className="italic text-muted-foreground" title={fileNames.join(", ")}>
               {fileNames.length === 1 ? fileNames[0] : `${fileNames.length} attachments`}
             </span>
           ) : (
-            <UserMessageText text={message.text} attachmentNames={fileNames} className="whitespace-nowrap" />
+            <UserMessageText text={message.text} attachmentFiles={attachments} className="whitespace-nowrap" />
           )}
         </span>
       </QueuedMessagePreview>
@@ -138,10 +141,10 @@ export function QueuedMessagePreview({
   text,
   children,
   label = "Queued message preview",
-  attachmentNames,
+  attachments,
 }: {
   text: string;
-  attachmentNames?: readonly string[];
+  attachments?: readonly AttachmentFile[];
   children: ReactElement;
   label?: string;
 }) {
@@ -156,7 +159,7 @@ export function QueuedMessagePreview({
         aria-label={label}
         className="max-h-80 w-96 max-w-[calc(100vw-2rem)] overflow-y-auto break-words p-3"
       >
-        <UserMessageText text={text} attachmentNames={attachmentNames} />
+        <UserMessageText text={text} attachmentFiles={attachments} />
       </HoverCardContent>
     </HoverCard>
   );

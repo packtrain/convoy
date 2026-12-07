@@ -377,7 +377,7 @@ describe("MessageQueue: queued rows", () => {
     const { container } = render(
       <MessageQueue
         threadId={threadId}
-        queued={[{ _id: "queued-message" as Id<"cliMessages">, text: "check acme/web#12 now", steerRequested: false }, { _id: "queued-file" as Id<"cliMessages">, text: "see #notes.pdf", steerRequested: false, attachmentFileNames: ["notes.pdf"] }]}
+        queued={[{ _id: "queued-message" as Id<"cliMessages">, text: "check acme/web#12 now", steerRequested: false }, { _id: "queued-file" as Id<"cliMessages">, text: "see #notes.pdf #shot.png", steerRequested: false, attachments: [{ fileName: "notes.pdf", contentType: "application/pdf" }, { fileName: "shot.png", contentType: "image/png" }] }]}
         canSteer={false}
         onSteer={vi.fn()}
         onEdit={vi.fn()}
@@ -388,8 +388,12 @@ describe("MessageQueue: queued rows", () => {
 
     expect(container.querySelector("[data-pull-request-mention]")?.textContent).toBe("web#12");
     expect(container.querySelector("li")?.textContent).toContain("check web#12 now");
-    expect(container.querySelector("[data-attachment-reference]")?.textContent).toBe("notes.pdf");
+    const refs = container.querySelectorAll("[data-attachment-reference]");
+    expect(refs[0]?.textContent).toBe("notes.pdf");
     expect(container.querySelectorAll("li")[1]?.textContent).not.toContain("#notes.pdf");
+    // Same icon as the composer chip: picked from the content type.
+    expect(refs[0]?.querySelector("svg.lucide-file-text")).not.toBeNull();
+    expect(refs[1]?.querySelector("svg.lucide-file-image")).not.toBeNull();
   });
 
   test("files-only message shows the file name instead of an empty row (OS-1877)", () => {
@@ -401,7 +405,7 @@ describe("MessageQueue: queued rows", () => {
             _id: "queued-message" as Id<"cliMessages">,
             text: "",
             steerRequested: false,
-            attachmentFileNames: ["CleanShot 2026-09-01 at 19.40.34.png"],
+            attachments: [{ fileName: "CleanShot 2026-09-01 at 19.40.34.png", contentType: "image/png" }],
           },
         ]}
         canSteer={false}
@@ -425,7 +429,7 @@ describe("MessageQueue: queued rows", () => {
             _id: "queued-message" as Id<"cliMessages">,
             text: "",
             steerRequested: false,
-            attachmentFileNames: ["a.png", "b.png", "c.pdf"],
+            attachments: [{ fileName: "a.png", contentType: "image/png" }, { fileName: "b.png", contentType: "image/png" }, { fileName: "c.pdf", contentType: "application/pdf" }],
           },
         ]}
         canSteer={false}
@@ -447,7 +451,7 @@ describe("MessageQueue: queued rows", () => {
             _id: "queued-message" as Id<"cliMessages">,
             text: "fix this",
             steerRequested: false,
-            attachmentFileNames: ["a.png", "b.png"],
+            attachments: [{ fileName: "a.png", contentType: "image/png" }, { fileName: "b.png", contentType: "image/png" }],
           },
         ]}
         canSteer={false}

@@ -685,9 +685,7 @@ export function ThreadView({
         steerRequested: message.steerRequestedAt !== undefined,
         runtimeCommand: message.runtimeCommand,
         queueFirst: message.queueFirst,
-        attachmentFileNames: message.attachments?.map(
-          (attachment) => attachment.fileName
-        ),
+        attachments: message.attachments,
         automatedSender: automatedSenderKind(message.sentBy),
       }));
   }, [envelopes, isCliOffline, isQueueHeld, isThreadStreaming, userTextById]);
