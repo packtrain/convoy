@@ -180,9 +180,9 @@ These commands pass it: `tasks create`, `update`, `delete`, `move`,
 `attachments move|delete`, `artifacts create|update|replace|move|delete`,
 `artifacts comments add|reply`, `labels delete`, which changes the label
 on every task that had it and can archive them, and `tasks recurrence run`.
-Run now stores the Occurrence's `createdAttribution` only when the caller is
-the Recurrence's Acting user, who also creates it; the field means that
-member's agent. An Occurrence the schedule creates has none
+Run now stores the Occurrence's `createdAttribution` only when the caller
+also creates it: the Recurrence's Acting user, or another member who runs this
+one Occurrence on their own CLI profile. The field means that member's agent. An Occurrence the schedule creates has none
 ([recurring-tasks.md](recurring-tasks.md#run-now)). `tasks update --checklist`,
 `artifacts comments resolve` and `tasks recurrence set|pause|resume|remove`
 write nothing that is attributed.

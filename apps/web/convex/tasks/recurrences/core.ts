@@ -12,6 +12,7 @@ import { canonicalTimeZone } from "../../../lib/tasks/recurrence/timezone";
 import { errors } from "../errors";
 import { attributionTokenArgs, verifyThreadContext } from "../../lib/access/threadContext";
 import { getActiveTaskById, getTaskById, getTasksByIds, patchTask } from "../lib/tasksRepo";
+import { getThreadById } from "../../cli/threads/lib/cliThreadsRepo";
 import { TICK_PAGE_SIZE } from "./lib/constants";
 import {
   findUnavailable,
@@ -21,6 +22,7 @@ import {
   getThreadWorkflow,
   isActingUserMember,
   isDelegatedAgentGone,
+  requireOwnThreadTarget,
   runDueSlot,
   spawnOccurrence,
   syncNeedsAttention,
@@ -144,10 +146,7 @@ export const set = mutation({
     // The stored runtime never follows a default that changes after the save.
     const thread = args.thread ? { ...args.thread, cliType: args.thread.cliType ?? DEFAULT_FALLBACK_CLI_TYPE } : existing?.thread;
     if (args.thread) {
-      await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.CLI_THREAD);
-      const { problem, worktreeParent } = await getThreadTarget(ctx, { thread: args.thread, actingUserId: user._id, projectId: task.projectId });
-      ensure(problem !== "profile").isTrue(errors.RECURRENCE_PROFILE_NOT_OWNED);
-      ensure(problem !== "path").isTrue(errors.RECURRENCE_PATH_NOT_FOUND);
+      const { worktreeParent } = await requireOwnThreadTarget(ctx, principal, { thread: args.thread, projectId: task.projectId });
       ensure(args.thread.workspace !== "worktree" || worktreeParent).isTrue(errors.RECURRENCE_WORKTREE_PATH);
       const workflow = await getThreadWorkflow(ctx, { projectId: task.projectId, thread: args.thread });
       ensure(workflow?.gone === true).isFalse(errors.RECURRENCE_WORKFLOW_NOT_FOUND);
@@ -211,11 +210,19 @@ export const set = mutation({
  * A gone Acting user or CLI profile is returned, not thrown, so the chip's flag write commits.
  */
 export const runNow = mutation({
-  args: { taskId: v.id("tasks"), apiKey: v.optional(v.string()), ...attributionTokenArgs },
+  args: {
+    taskId: v.id("tasks"),
+    // Another member's own machine for this one Occurrence; ignored for the Acting user and with the switch off.
+    profileId: v.optional(v.id("cliProfiles")),
+    pathId: v.optional(v.string()),
+    apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
+  },
   returns: v.union(
     // `fallback`: the "Create in" List was gone, so the Occurrence went to the default List.
     v.object({ ok: v.literal(true), occurrenceId: v.id("tasks"), refId: v.string(), fallback: v.optional(v.object({ name: v.union(v.string(), v.null()) })) }),
-    v.object({ ok: v.literal(false), message: v.string() })
+    // `needsProfile`: the caller is not the Acting user and passed no profile, so the UI asks for one.
+    v.object({ ok: v.literal(false), message: v.string(), needsProfile: v.optional(v.literal(true)) })
   ),
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
@@ -225,14 +232,31 @@ export const runNow = mutation({
     ensure(isTaskOpenForSlots(task)).isTrue(errors.RECURRENCE_RUN_CLOSED);
     await ensure(task.recurrence).notNull(errors.RECURRENCE_NOT_FOUND);
 
-    const unavailable = await findUnavailable(ctx, recurrence, task);
-    await syncNeedsAttention(ctx, task, unavailable === null);
-    if (unavailable) return { ok: false as const, message: unavailable.message };
+    const isActingUser = recurrence.actingUserId === user._id;
+    // Another caller's token is stored only when they run it as themselves (docs/specs/agent-attribution.md).
+    const ownRun = !isActingUser && recurrence.startThread && recurrence.thread !== undefined;
+    const attribution = isActingUser || ownRun ? await verifyThreadContext(args.attributionToken, user._id) : undefined;
+    let runAs = recurrence;
+    if (ownRun && recurrence.thread) {
+      // In a thread of the caller's in this project, its profile and path are the default.
+      const fromThread = attribution?.kind === "thread" && attribution.projectId === task.projectId ? await getThreadById(ctx, attribution.threadId) : null;
+      const target = args.profileId && args.pathId ? { profileId: args.profileId, pathId: args.pathId } : fromThread;
+      if (!target) return { ok: false as const, needsProfile: true as const, message: errors.RECURRENCE_RUN_PROFILE_REQUIRED };
+      const thread = { ...recurrence.thread, profileId: target.profileId, pathId: target.pathId };
+      const { worktreeParent } = await requireOwnThreadTarget(ctx, principal, { thread, projectId: task.projectId });
+      ensure(thread.workspace !== "worktree" || worktreeParent).isTrue(errors.RECURRENCE_RUN_WORKTREE_PATH);
+      // This one Occurrence runs as the caller; the stored Recurrence and its chip flag are not touched.
+      runAs = { ...recurrence, actingUserId: user._id, thread };
+      const unavailable = await findUnavailable(ctx, runAs, task);
+      if (unavailable) return { ok: false as const, message: unavailable.message };
+    } else {
+      const unavailable = await findUnavailable(ctx, recurrence, task);
+      await syncNeedsAttention(ctx, task, unavailable === null);
+      if (unavailable) return { ok: false as const, message: unavailable.message };
+    }
 
-    // The field means the Acting user's agent, so another caller's token is not stored (docs/specs/agent-attribution.md).
-    const attribution = recurrence.actingUserId === user._id ? await verifyThreadContext(args.attributionToken, user._id) : undefined;
     const now = Date.now();
-    const { occurrenceId, refNumber, fallback } = await spawnOccurrence(ctx, { project, task, recurrence, slotAt: now, dueDate: now, attribution });
+    const { occurrenceId, refNumber, fallback } = await spawnOccurrence(ctx, { project, task, recurrence: runAs, slotAt: now, dueDate: now, attribution });
     return { ok: true as const, occurrenceId, refId: `${project.alias}-${refNumber}`, ...(fallback ? { fallback } : {}) };
   },
 });

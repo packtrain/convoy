@@ -28,15 +28,18 @@ export function removeRepeatDescription(thread: "stored" | "none" | "unknown"): 
 /**
  * Run now, Pause or Resume, and Remove repeat, for a Recurring task's action menu. Renders nothing for a plain task.
  * `onRemove` opens the host's `RemoveRepeatDialog`, since a menu unmounts its items on close; without it, Remove repeat is left out.
+ * `onPickMachine` opens its `RunOnMachineDialog` when Run now needs the caller's own profile; without it, a toast says so.
  */
 export function RecurrenceMenuItems({
   task,
   Item,
   onRemove,
+  onPickMachine,
 }: {
   task: Pick<Task, "_id" | "recurrence" | "status" | "isArchived">;
   Item: MenuItem;
   onRemove?: () => void;
+  onPickMachine?: () => void;
 }) {
   const { setPaused, runNow } = useRecurrenceMutations(task._id);
   if (!task.recurrence) return null;
@@ -45,7 +48,7 @@ export function RecurrenceMenuItems({
   return (
     <>
       {isRunnable(task) ? (
-        <Item onClick={() => void runNow()}>
+        <Item onClick={() => void runNow({ onNeedsProfile: onPickMachine })}>
           <CirclePlay className="mr-2 h-4 w-4" />
           Run now
         </Item>

@@ -4,6 +4,7 @@ import type { CliProfilePathEntry } from "@/convex/lib/contracts/validators";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   buildProjectAgentDraftPatch,
+  defaultWorkingDirectory,
   resolveNewThreadDraftState,
   type ThreadProjectAgentOption,
 } from "@/lib/threads/draft-flow";
@@ -49,9 +50,7 @@ export function useNewThreadComposer({
   backfillEnabled = true,
   projectAgents = EMPTY_PROJECT_AGENTS,
 }: UseNewThreadComposerParams) {
-  const defaultProfile = profiles.find((profile) => profile.isOnline) ?? profiles[0];
-  const fallbackProfileId = defaultProfile?._id ?? "";
-  const fallbackPathId = defaultProfile?.paths[0]?.id ?? "";
+  const { profileId: fallbackProfileId, pathId: fallbackPathId } = defaultWorkingDirectory(profiles);
 
   const resolvedDraftState = useMemo(
     () =>

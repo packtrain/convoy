@@ -8848,6 +8848,23 @@ describe("recurring tasks against the real mutations", () => {
     await t.run((runCtx) => runCtx.db.patch("cliProfiles", profile._id, { isDeleted: true }));
     const ran = await call("run_recurring_task", { taskId: refId });
     expect(ran?.error?.message).toBe("The CLI profile is gone. Pick one in Repeat");
+
+    // Another member acts now, so this caller runs the Occurrence on a profile of their own.
+    const other = await testCtx.user();
+    await testCtx.orgMember(project.organizationId, other._id, "member");
+    await testCtx.projectMember(project._id, other._id, "member");
+    const theirs = await testCtx.cliProfile(other._id, project._id);
+    await testCtx.asUser(other).mutation(api.tasks.recurrences.core.set, {
+      taskId: taskId as never,
+      thread: { ...row!.thread!, profileId: theirs._id, pathId: theirs.paths[0].id },
+    });
+    expect((await call("run_recurring_task", { taskId: refId }))?.error?.message).toBe("Pick your CLI profile and path to run this occurrence");
+    const mine = await testCtx.cliProfile(user._id, project._id);
+    const own = await call("run_recurring_task", { taskId: refId, profileId: mine._id, pathId: mine.paths[0].id });
+    expect(own?.error).toBeUndefined();
+    const { occurrenceId } = parseToolContentJson(own) as { occurrenceId: string };
+    const runs = await t.run(async (runCtx) => (await runCtx.db.query("workflowRuns").collect()).filter((run) => run.attachedTaskId === occurrenceId));
+    expect(runs[0]).toMatchObject({ startedBy: user._id, selection: { profileId: mine._id } });
   });
 
   test("update_task checks the repeat before it writes the other fields", async () => {

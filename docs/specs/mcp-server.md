@@ -1193,11 +1193,13 @@ Soft-delete only. Permanent deletion is scheduled after 30 days.
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `taskId` | string | Yes | The Recurring task's ID or ref |
+| `profileId` | string | No | The caller's own CLI profile for this one Occurrence, when they are not the Acting user. Pass with `pathId` |
+| `pathId` | string | No | A working path on that profile |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
 Run now ([recurring-tasks.md](recurring-tasks.md#run-now)): calls
 `tasks.recurrences.core.runNow` with the attribution token, as `create_task`
-does. Returns `{ occurrenceId, refId }`, plus a `note` when the Create in List
+does. One of `profileId` and `pathId` without the other is rejected. Returns `{ occurrenceId, refId }`, plus a `note` when the Create in List
 was gone. A gone Acting user, CLI profile, agent or Workflow returns its
 message as an error.
 

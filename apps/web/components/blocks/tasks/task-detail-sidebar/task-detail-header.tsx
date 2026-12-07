@@ -38,7 +38,7 @@ import {
   useTaskLinkActions,
   type TaskActionCallbacks,
 } from "@/components/blocks/tasks/task-action-menu-items";
-import { RemoveRepeatDialog } from "@/components/blocks/tasks/recurrence";
+import { RemoveRepeatDialog, RunOnMachineDialog } from "@/components/blocks/tasks/recurrence";
 import { MoveToListMenuContent } from "@/components/blocks/project/task-lists/move-to-list-menu-content";
 import type { TaskListResultsController } from "@/components/blocks/project/task-lists/use-task-list-results";
 
@@ -101,6 +101,7 @@ export function TaskDetailHeader({
 
   const { handleOpenInNewTab, handleCopyLink } = useTaskLinkActions(task.refId);
   const [removingRepeat, setRemovingRepeat] = useState(false);
+  const [pickingRunMachine, setPickingRunMachine] = useState(false);
   const moveToListProjectId = projectId && onMoveToList && !isArchived
     ? projectId
     : null;
@@ -134,6 +135,7 @@ export function TaskDetailHeader({
       onUnarchive,
       onDelete,
       onRemoveRepeat: () => setRemovingRepeat(true),
+      onPickRunMachine: () => setPickingRunMachine(true),
     }),
     [
       onDuplicate,
@@ -270,6 +272,9 @@ export function TaskDetailHeader({
           </DropdownMenu>
           {task.recurrence ? (
             <RemoveRepeatDialog taskId={task._id} refId={task.refId} open={removingRepeat} onOpenChange={setRemovingRepeat} />
+          ) : null}
+          {task.recurrence && projectId ? (
+            <RunOnMachineDialog taskId={task._id} projectId={projectId} open={pickingRunMachine} onOpenChange={setPickingRunMachine} />
           ) : null}
           <Button
             variant="ghost"

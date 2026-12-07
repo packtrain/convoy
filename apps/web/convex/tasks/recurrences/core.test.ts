@@ -1095,6 +1095,15 @@ describe("tasks.recurrences.core", () => {
       // A lane thread is not the Recurrence's thread, so the Occurrences section shows no status for a run.
       expect((await get())?.occurrences[0]).toMatchObject({ _id: result.occurrenceId });
       expect((await get())?.occurrences[0]).not.toHaveProperty("threadStatus");
+      // Another member's Run now starts the run as them, in a worktree under their own path.
+      const asMember = await base.member("member");
+      const own = await ctx.cliProfile(asMember.userId, project._id);
+      const theirs = await asMember.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, profileId: own._id, pathId: own.paths[0].id });
+      if (!theirs.ok) throw new Error(theirs.message);
+      expect((await runsOn(theirs.occurrenceId))[0]).toMatchObject({
+        startedBy: asMember.userId,
+        selection: { profileId: own._id, workspace: { pathId: own.paths[0].id, worktree: { parentPathId: own.paths[0].id } } },
+      });
 
       // A deleted agent does not block it: the run's lanes bring their own.
       const projectAgentId = await delegate(base);
@@ -1136,21 +1145,83 @@ describe("tasks.recurrences.core", () => {
     });
 
     test("taking over from a gone Acting user needs the new one's own profile while the switch is on", async () => {
-      const { ctx, project, user, task, thread, readRow, member } = await setupThread();
+      const { ctx, project, user, task, thread, readRow, readTask, member } = await setupThread();
       const asMember = await member("member");
       await ctx.t.run(async (runCtx) => {
         for (const row of await runCtx.db.query("projectMembers").collect()) if (row.userId === user._id) await runCtx.db.patch("projectMembers", row._id, { role: "viewer" });
       });
 
       await expect(asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, paused: false })).rejects.toThrow("Pick your CLI profile");
+
+      // Run now on their own profile works while the Acting user is gone, without taking over or clearing the chip's flag.
+      const memberId = asMember.userId;
+      const own = await ctx.cliProfile(memberId, project._id);
+      await ctx.t.run(async (runCtx) => {
+        const copy = (await runCtx.db.get("tasks", task._id))!.recurrence!;
+        await runCtx.db.patch("tasks", task._id, { recurrence: { ...copy, needsAttention: true } });
+      });
+      const ran = await asMember.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, profileId: own._id, pathId: own.paths[0].id });
+      expect(ran.ok).toBe(true);
+      expect(await readRow()).toMatchObject({ actingUserId: user._id, thread: { profileId: thread.profileId } });
+      expect((await readTask())?.recurrence?.needsAttention).toBe(true);
+
       // Pausing a broken Recurrence needs no profile.
       await asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, paused: true });
       expect((await readRow())?.paused).toBe(true);
 
-      const memberId = asMember.userId;
-      const own = await ctx.cliProfile(memberId, project._id);
       await asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, profileId: own._id, pathId: own.paths[0].id } });
       expect((await readRow())?.actingUserId).toBe(memberId);
+    });
+
+    // The Run now test above pins the Acting user's own thread; this one needs a second member with a profile of their own.
+    test("another member's Run now runs this one Occurrence on their own profile, as them, and leaves the Recurrence alone", async () => {
+      vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+      try {
+        const { ctx, project, user, asUser, task, thread, profile, path, readRow, threadsOn, member } = await setupThread();
+        await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, workspace: "worktree" } });
+        const before = await readRow();
+        const asMember = await member("member");
+        const memberId = asMember.userId;
+        const own = await ctx.cliProfile(memberId, project._id, { name: "bob-laptop" });
+        const runAs = (args: { profileId?: Id<"cliProfiles">; pathId?: string; attributionToken?: string }) =>
+          asMember.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, ...args });
+
+        expect(await runAs({})).toEqual({ ok: false, needsProfile: true, message: "Pick your CLI profile and path to run this occurrence" });
+        await expect(runAs({ profileId: profile._id, pathId: path.id })).rejects.toThrow("Pick one of your own CLI profiles in this project");
+        await expect(runAs({ profileId: own._id, pathId: "nope" })).rejects.toThrow("That path is not on the CLI profile");
+        const folder = await ctx.cliProfile(memberId, project._id, { paths: [{ id: "w", path: "/code/x", label: "x", kind: "worktree", parentPathId: "r" }] });
+        await expect(runAs({ profileId: folder._id, pathId: "w" })).rejects.toThrow("That directory cannot hold a worktree. Pick a repository");
+        expect((await readRow())?.occurrenceIds).toEqual([]);
+
+        const token = (await signThreadContext({ kind: "mcpClient", userId: memberId, issuedAt: NOW }))!;
+        const ran = await runAs({ profileId: own._id, pathId: own.paths[0].id, attributionToken: token });
+        if (!ran.ok) throw new Error(ran.message);
+        const occurrence = await ctx.t.run((runCtx) => runCtx.db.get("tasks", ran.occurrenceId));
+        expect(occurrence).toMatchObject({ createdBy: memberId, createdAttribution: { kind: "mcpClient" } });
+        const [started] = await threadsOn(ran.occurrenceId);
+        expect(started).toMatchObject({ userId: memberId, profileId: own._id, pathId: own.paths[0].id, cliType: "codex" });
+        expect(started.git?.worktree).toMatchObject({ parentPathId: own.paths[0].id, branch: `feat/${ran.refId.toLowerCase()}-weekly-review` });
+        // This one Occurrence only: the Acting user, their profile and the schedule stay.
+        expect(await readRow()).toMatchObject({ actingUserId: user._id, thread: before?.thread, nextFireAt: before?.nextFireAt });
+
+        // In a thread of their own in this project, its profile and path are the default.
+        const own2 = await ctx.cliProfile(memberId, project._id, { name: "bob-desktop" });
+        const chat = await ctx.cliThread(memberId, project._id, own2._id, { pathId: own2.paths[0].id });
+        const message = await ctx.cliMessage(chat._id, own2._id);
+        const threadToken = (await signThreadContext({
+          kind: "thread", projectId: project._id, threadId: chat._id, messageId: message._id, cliType: "claude-code", userId: memberId, issuedAt: NOW,
+        }))!;
+        const fromThread = await runAs({ attributionToken: threadToken });
+        if (!fromThread.ok) throw new Error(fromThread.message);
+        expect((await threadsOn(fromThread.occurrenceId))[0]).toMatchObject({ userId: memberId, profileId: own2._id, pathId: own2.paths[0].id });
+
+        // The Acting user's Run now is unchanged: a passed profile is not theirs to use and is ignored.
+        const mine = await asUser.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, profileId: own._id, pathId: own.paths[0].id });
+        if (!mine.ok) throw new Error(mine.message);
+        expect((await threadsOn(mine.occurrenceId))[0]).toMatchObject({ userId: user._id, profileId: profile._id });
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 });

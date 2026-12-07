@@ -186,7 +186,7 @@ describe("tasks recurrence commands", () => {
     ]);
   });
 
-  it("run passes the thread context and prints the new Occurrence", async () => {
+  it("run passes the thread context and the caller's --profile-id and --path-id, and prints the new Occurrence", async () => {
     vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     mutation.mockResolvedValue({ ok: true, occurrenceId: "task_4", refId: "OS-4" });
 
@@ -194,6 +194,12 @@ describe("tasks recurrence commands", () => {
 
     expect(mutation).toHaveBeenCalledWith(api.tasks.recurrences.core.runNow, { taskId: "task_1", attributionToken: "signed.context" });
     expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Created OS-4 (task_4)");
+    // Not the Acting user: the Occurrence runs on the caller's own profile and path.
+    await run(runRecurrenceCommand, { profileId: "prof_2", pathId: "path_2" });
+    expect(mutation).toHaveBeenLastCalledWith(api.tasks.recurrences.core.runNow, {
+      taskId: "task_1", profileId: "prof_2", pathId: "path_2", attributionToken: "signed.context",
+    });
+    await expect(run(runRecurrenceCommand, { profileId: "prof_2" })).rejects.toThrow("Pass --profile-id and --path-id together");
     vi.unstubAllEnvs();
   });
 
