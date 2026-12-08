@@ -1,4 +1,4 @@
-import { isWorktreeParent } from "../lib/contracts/validators";
+import { cliWorktreeLastCommitValidator, isWorktreeParent } from "../lib/contracts/validators";
 import { mutation, query } from "../_generated/server";
 import { ConvexError, v } from "convex/values";
 import { getAuthenticatedAccess } from "../lib/access/auth";
@@ -159,6 +159,7 @@ export const sync = mutation({
         parentPath: v.string(),
         path: v.string(),
         branch: v.string(),
+        lastCommit: v.optional(cliWorktreeLastCommitValidator),
       })
     ),
     apiKey: v.optional(v.string()),

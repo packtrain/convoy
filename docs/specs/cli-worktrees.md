@@ -18,8 +18,13 @@ Ticket: OS-1106.
 A worktree is a regular `cliProfiles.paths[]` entry with metadata:
 
 ```ts
-{ id, path, label, gitRemoteUrl?, kind: "worktree", parentPathId, branch }
+{ id, path, label, gitRemoteUrl?, kind: "worktree", parentPathId, branch, lastCommit? }
 ```
+
+`lastCommit` (`{ hash, subject, committedAt }`) is the worktree's HEAD at the
+last scan, shown in the Connected CLIs hover card
+([cli-thread-list.md](cli-thread-list.md#connected-clis-os-1993)). It is a
+snapshot: a commit made outside a run shows after the next rescan.
 
 A repo detected inside a multi-repo folder is the same shape with
 `kind: "repo"` and the folder as `parentPathId`
@@ -107,6 +112,10 @@ and retry re-attempts creation.
   `git worktree list --porcelain` (location-independent — reads
   `.git/worktrees/` metadata) and calls `cli/worktrees.sync`.
 - Scans exclude the main checkout and detached-HEAD worktrees.
+- Each scanned worktree carries its HEAD commit (`readHeadCommit`, one
+  `git log -1` per worktree, CLI 0.217.0+). A failed read sends none. The
+  profile is written only when an entry changed, so an unchanged HEAD costs
+  no write.
 - Scans exclude worktrees whose directory is missing on this machine (pruned
   or locked worktrees, or host paths seen from a devcontainer that shares the
   repo's `.git`). Git still lists them; opening one would run git in a missing

@@ -321,7 +321,8 @@ script is its repo's (keyed by the repo entry's `gitRemoteUrl`).
   card shows every repo the run changed (below).
 - **Connected CLIs and the profile hover card** list a folder's repos as rows
   under it, each with its worktrees nested. A worktree under a repo shows its
-  branch only; the path is the row's title.
+  branch only; the path is in the row's hover card
+  ([cli-thread-list.md](cli-thread-list.md#connected-clis-os-1993)).
 
 ### Folder access
 

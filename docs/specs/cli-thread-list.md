@@ -439,7 +439,7 @@ freshness** below for the rule that guarantees it.
   or keyboard focus and stays a chevron, pointing down, while expanded. Expanded, the row lists
   the profile's checkouts alphabetically (OS-2038) — every repo path (laptop
   icon, sorted by label) followed by its worktrees (branch icon, sorted by
-  branch name), each with a shortened path — rendered by the worktrees module
+  branch name), each row its name only — rendered by the worktrees module
   (`components/blocks/worktrees`). Checkout rows take the compact thread
   row's type and height; rows are rounded only in the non-compact layout.
   The checkout whose changes view is open is highlighted like the active
@@ -448,6 +448,15 @@ freshness** below for the rule that guarantees it.
   [cli-worktrees.md](cli-worktrees.md#worktree-changes-view-os-1980-componentsblocksworktrees)).
   Expanded profiles persist in
   localStorage (`convoy.worktree-list-expanded-profiles`).
+- Hovering a checkout row opens a card laid out like the thread row's: the
+  name as title, then the repository (`owner/repo` from the remote), the full
+  path, the branch (repo rows; a worktree's title is its branch) and the last
+  commit (short hash and subject). A footer lists the parent checkout
+  ("Worktree of", "Folder" for a repo) and the last commit's date. The commit
+  is the worktree's HEAD at the CLI's last scan
+  ([cli-worktrees.md](cli-worktrees.md#discovery)), so main checkouts and
+  worktrees synced by a CLI older than 0.217.0 show no commit. Pointer-only,
+  like the thread card.
 - Worktree rows (never main checkouts) end in a trash button, shown on
   hover, keyboard focus, and on the selected row (OS-2459). It opens a confirm
   dialog: the worktree's path is deleted from disk, its branch is kept, and a

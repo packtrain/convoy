@@ -66,6 +66,8 @@ Page titles, section content, and form actions should usually share the same con
 
 When validation messages appear, fields in the same row should stay top-aligned. `FormItem` handles this itself (`grid content-start`); a hand-rolled `grid gap-2` field needs `self-start`. Prefer grid defaults, `items-start`, or `self-start` over vertical centering for mixed-height form rows.
 
+An icon beside text that can wrap sits on the first line, not centered on the block. Use `items-start` on the row and give the icon box the text's line height (`h-5` for `text-sm`), with the icon centered inside it. `items-center` only looks right while the text fits on one line; a long path or a two-line subject then leaves the icon floating between lines. `ThreadPopoverValueRow` in `components/blocks/thread/thread-list-item.tsx` is the reference.
+
 ### Cards
 
 Use cards for repeated items, modal content, and genuinely framed tools. Do not use cards as a default page-section wrapper.

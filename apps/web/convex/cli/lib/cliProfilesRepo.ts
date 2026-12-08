@@ -2,7 +2,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { sameStoredValue } from "../../lib/shared/patch";
 import { getBasename } from "./paths";
-import { isConfiguredPath, isInsideRelativePath, isWorktreeParent } from "../../lib/contracts/validators";
+import { isConfiguredPath, isInsideRelativePath, isWorktreeParent, type CliWorktreeLastCommit } from "../../lib/contracts/validators";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -343,6 +343,7 @@ export type IncomingWorktree = {
   parentPath: string;
   path: string;
   branch: string;
+  lastCommit?: CliWorktreeLastCommit;
 };
 
 function isWorktreeEntry(entry: ProfilePathEntry): boolean {
@@ -401,6 +402,7 @@ export function mergeWorktreeEntries(
       kind: "worktree",
       parentPathId: parent.id,
       branch: incoming.branch,
+      lastCommit: incoming.lastCommit,
     });
   }
 

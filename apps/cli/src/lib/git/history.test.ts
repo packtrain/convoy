@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runGit } from "./exec.js";
 import { MAX_FILE_OP_BYTES } from "./checkpoint.js";
-import { COMMIT_PAGE_SIZE, MAX_REFS_PER_COMMIT, MAX_SUBJECT_CHARS, listCommits, readCommitPatch } from "./history.js";
+import { COMMIT_PAGE_SIZE, MAX_REFS_PER_COMMIT, MAX_SUBJECT_CHARS, listCommits, readCommitPatch, readHeadCommit } from "./history.js";
 
 const IDENTITY = ["-c", "user.name=Ada", "-c", "user.email=ada@example.com"];
 
@@ -29,6 +29,7 @@ describe("git history (real git)", () => {
 
   it("returns no commits on an unborn branch", async () => {
     expect(await listCommits(repo)).toEqual({ commits: [] });
+    expect(await readHeadCommit(repo)).toBeUndefined();
   });
 
   it("lists commits newest first with parents, author, time, refs and subject", async () => {
@@ -49,6 +50,7 @@ describe("git history (real git)", () => {
     });
     expect(page.commits[0].committedAt).toBeGreaterThan(1_000_000_000_000);
     expect(page.commits[1]).toMatchObject({ hash: first, parents: [], refs: [] });
+    expect(await readHeadCommit(repo)).toEqual({ hash: second, subject: "second", committedAt: page.commits[0].committedAt });
   });
 
   it("pages from the first page's tip, so new commits do not shift later pages", async () => {

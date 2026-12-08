@@ -13,7 +13,9 @@ import {
   listBranchRefs,
   listCommits,
   listWorktrees,
+  mapLimited,
   readCommitPatch,
+  readHeadCommit,
   readFileAtRef,
   readWorkingFile,
   readWorkingFileBytes,
@@ -102,14 +104,16 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
       profileId: typedProfileId,
       sessionId: typedSessionId,
       scannedParentPaths: successful.map((scan) => scan.parentPath),
-      worktrees: successful.flatMap((scan) =>
-        scan.worktrees
-          .filter((wt) => !wt.isMain && wt.branch !== null)
-          .map((wt) => ({
-            parentPath: scan.parentPath,
-            path: wt.path,
-            branch: wt.branch as string,
-          }))
+      worktrees: await mapLimited(
+        successful.flatMap((scan) =>
+          scan.worktrees.filter((wt) => !wt.isMain && wt.branch !== null).map((wt) => ({ parentPath: scan.parentPath, wt }))
+        ),
+        async ({ parentPath, wt }) => ({
+          parentPath,
+          path: wt.path,
+          branch: wt.branch as string,
+          lastCommit: await readHeadCommit(wt.path).catch(() => undefined),
+        })
       ),
     });
     return successful.length === parentPaths.length;

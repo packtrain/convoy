@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronRight, FolderGit2, GitBranch, Laptop, Loader2, Trash2 } from "lucide-react";
+import { ChevronRight, Folder, FolderGit2, GitBranch, GitCommitHorizontal, GitFork, Laptop, Loader2, Trash2 } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { folderRepos, isConfiguredPath, type CliProfilePathEntry } from "@/convex/lib/contracts/validators";
 import { Button } from "@/components/ui/button";
-import { truncateRepoPath } from "@/components/blocks/project/agent-list-item";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { ThreadPopoverValueRow, formatAbsoluteDateTime, getRepositorySlug } from "@/components/blocks/thread/thread-list-item";
 import { AppLink, appRoute, href, parseWorktreeChangesTarget, useNavigation } from "@/lib/navigation";
 import { readExpandedProfileIds, writeExpandedProfileIds } from "@/lib/worktrees/storage";
 import { useWorktreeRemoval } from "@/lib/worktrees/hooks/use-worktree-removal";
@@ -149,61 +150,58 @@ function CheckoutRows({
     const selected = entry.id === selectedPathId;
     const removing = entry.id === removingPathId;
     const removable = entry.kind === "worktree";
-    const name = entry.kind === "worktree" ? entry.branch : entry.label;
+    const name = (entry.kind === "worktree" ? entry.branch : undefined) ?? entry.label;
     return (
-      <div key={entry.id} className={cn("group/checkout relative", removing && "opacity-60")}>
-        <AppLink
-          aria-current={selected ? "page" : undefined}
-          href={href(
-            appRoute.projectThreadsWithPreselection(organizationSlug, projectAlias, {
-              profileId: String(profileId),
-              ...(entry.kind === "repo" && entry.parentPathId ? { pathId: entry.parentPathId, repo: entry.id } : { pathId: entry.id }),
-              view: "changes",
-            })
-          )}
-          // Same type and height as the compact thread row (px-3 py-2, text-sm leading-5).
-          className={cn(
-            "flex items-center gap-2 py-2 pr-3 text-sm font-medium leading-5 transition-colors group-hover/checkout:bg-accent",
-            !compactLayout && "rounded-lg",
-            INDENT[compactLayout ? "compact" : "regular"][Math.min(depth, 2)],
-            // Room for the remove button while it shows.
-            removable && (selected || removing ? "pr-9" : "group-hover/checkout:pr-9 group-focus-within/checkout:pr-9"),
-            selected && "bg-primary/10 group-hover/checkout:bg-primary/10"
-          )}
-          title={entry.path}
-        >
-          {entry.kind === "worktree" ? (
-            <GitBranch className="size-4 shrink-0 text-muted-foreground" />
-          ) : entry.kind === "repo" ? (
-            <FolderGit2 className="size-4 shrink-0 text-muted-foreground" />
-          ) : (
-            <Laptop className="size-4 shrink-0 text-muted-foreground" />
-          )}
-          <span className="truncate">{name}</span>
-          {/* A repo and its worktrees are named by their row; the path is in the title. */}
-          {entry.kind !== "repo" && !paths.some((path) => path.id === entry.parentPathId && path.kind === "repo") && (
-            <span className="truncate text-xs font-normal text-muted-foreground/70">{truncateRepoPath(entry.path)}</span>
-          )}
-        </AppLink>
-        {removable && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Remove worktree ${name}`}
-            disabled={removing}
-            className={cn(
-              "absolute top-1/2 right-1.5 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-destructive",
-              selected || removing
-                ? "opacity-100"
-                : "opacity-0 focus-visible:opacity-100 group-hover/checkout:opacity-100 group-focus-within/checkout:opacity-100"
+      <CheckoutHoverCard key={entry.id} entry={entry} name={name} parent={paths.find((path) => path.id === entry.parentPathId)}>
+        <div className={cn("group/checkout relative", removing && "opacity-60")}>
+          <AppLink
+            aria-current={selected ? "page" : undefined}
+            href={href(
+              appRoute.projectThreadsWithPreselection(organizationSlug, projectAlias, {
+                profileId: String(profileId),
+                ...(entry.kind === "repo" && entry.parentPathId ? { pathId: entry.parentPathId, repo: entry.id } : { pathId: entry.id }),
+                view: "changes",
+              })
             )}
-            onClick={() => onRemove(entry)}
+            // Same type and height as the compact thread row (px-3 py-2, text-sm leading-5).
+            className={cn(
+              "flex items-center gap-2 py-2 pr-3 text-sm font-medium leading-5 transition-colors group-hover/checkout:bg-accent",
+              !compactLayout && "rounded-lg",
+              INDENT[compactLayout ? "compact" : "regular"][Math.min(depth, 2)],
+              // Room for the remove button while it shows.
+              removable && (selected || removing ? "pr-9" : "group-hover/checkout:pr-9 group-focus-within/checkout:pr-9"),
+              selected && "bg-primary/10 group-hover/checkout:bg-primary/10"
+            )}
           >
-            {removing ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
-          </Button>
-        )}
-      </div>
+            {entry.kind === "worktree" ? (
+              <GitBranch className="size-4 shrink-0 text-muted-foreground" />
+            ) : entry.kind === "repo" ? (
+              <FolderGit2 className="size-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <Laptop className="size-4 shrink-0 text-muted-foreground" />
+            )}
+            <span className="truncate">{name}</span>
+          </AppLink>
+          {removable && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Remove worktree ${name}`}
+              disabled={removing}
+              className={cn(
+                "absolute top-1/2 right-1.5 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-destructive",
+                selected || removing
+                  ? "opacity-100"
+                  : "opacity-0 focus-visible:opacity-100 group-hover/checkout:opacity-100 group-focus-within/checkout:opacity-100"
+              )}
+              onClick={() => onRemove(entry)}
+            >
+              {removing ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+            </Button>
+          )}
+        </div>
+      </CheckoutHoverCard>
     );
   }
 
@@ -215,5 +213,75 @@ function CheckoutRows({
       ])}
       {orphans.map((entry) => renderRow(entry, 0))}
     </div>
+  );
+}
+
+/** The row's details on hover, laid out like the thread row's card (cli-thread-list.md#connected-clis-os-1993). */
+function CheckoutHoverCard({
+  entry,
+  name,
+  parent,
+  children,
+}: {
+  entry: CliProfilePathEntry;
+  name: string;
+  parent?: CliProfilePathEntry;
+  children: ReactNode;
+}) {
+  const repositorySlug = getRepositorySlug(entry.gitRemoteUrl);
+  const { lastCommit } = entry;
+  return (
+    <HoverCard openDelay={250} closeDelay={100}>
+      {/* Pointer-only, as on thread rows: Radix would also open it on focus. */}
+      <HoverCardTrigger asChild onFocus={(event) => event.preventDefault()} onBlur={(event) => event.preventDefault()}>
+        {children}
+      </HoverCardTrigger>
+      <HoverCardContent side="right" align="start" sideOffset={8} className="w-80 max-w-[calc(100vw-2rem)] p-3">
+        <p className="-mx-3 mb-3 break-all border-b border-border px-3 pb-3 text-sm font-medium leading-5 text-foreground">{name}</p>
+        <div className="space-y-2">
+          {repositorySlug ? (
+            <ThreadPopoverValueRow icon={<GitFork className="size-4" aria-hidden />}>
+              <p className="truncate" title={entry.gitRemoteUrl}>
+                {repositorySlug}
+              </p>
+            </ThreadPopoverValueRow>
+          ) : null}
+          <ThreadPopoverValueRow icon={<Folder className="size-4" aria-hidden />}>
+            <p className="break-all font-mono">{entry.path}</p>
+          </ThreadPopoverValueRow>
+          {entry.kind !== "worktree" && entry.branch ? (
+            <ThreadPopoverValueRow icon={<GitBranch className="size-4" aria-hidden />}>
+              <p className="break-all font-mono">{entry.branch}</p>
+            </ThreadPopoverValueRow>
+          ) : null}
+          {lastCommit ? (
+            <ThreadPopoverValueRow icon={<GitCommitHorizontal className="size-4" aria-hidden />}>
+              <p className="line-clamp-2 break-words">
+                <span className="mr-1.5 font-mono text-muted-foreground">{lastCommit.hash.slice(0, 7)}</span>
+                <span>{lastCommit.subject}</span>
+              </p>
+            </ThreadPopoverValueRow>
+          ) : null}
+        </div>
+        {parent || lastCommit ? (
+          <dl className="-mx-3 mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-t border-border px-3 pt-3 text-xs">
+            {parent ? (
+              <>
+                <dt className="text-muted-foreground">{entry.kind === "worktree" ? "Worktree of" : "Folder"}</dt>
+                <dd className="justify-self-end truncate text-foreground" title={parent.path}>
+                  {parent.label}
+                </dd>
+              </>
+            ) : null}
+            {lastCommit ? (
+              <>
+                <dt className="text-muted-foreground">Last commit</dt>
+                <dd className="justify-self-end whitespace-nowrap text-foreground">{formatAbsoluteDateTime(lastCommit.committedAt)}</dd>
+              </>
+            ) : null}
+          </dl>
+        ) : null}
+      </HoverCardContent>
+    </HoverCard>
   );
 }

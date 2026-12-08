@@ -573,7 +573,7 @@ describe("cli worktrees", () => {
         ...syncArgs,
         scannedParentPaths: [s.repoPath.path],
         worktrees: [
-          { parentPath: s.repoPath.path, path: "/wt/a", branch: "feat/a" },
+          { parentPath: s.repoPath.path, path: "/wt/a", branch: "feat/a", lastCommit: { hash: "abc123", subject: "Add a", committedAt: 1_700_000_000_000 } },
           { parentPath: s.repoPath.path, path: "/wt/b", branch: "feat/b" },
         ],
       });
@@ -581,6 +581,7 @@ describe("cli worktrees", () => {
       const firstPaths = await s.t.run(async (runCtx) => (await runCtx.db.get("cliProfiles", s.profile._id))!.paths);
       const firstA = firstPaths.find((path) => path.path === "/wt/a");
       expect(firstPaths.filter((path) => path.kind === "worktree")).toHaveLength(2);
+      expect(firstA?.lastCommit).toEqual({ hash: "abc123", subject: "Add a", committedAt: 1_700_000_000_000 });
 
       // Re-sync: /wt/a survives with the same id, /wt/b was removed on disk.
       await s.t.mutation(api.cli.worktrees.sync, {

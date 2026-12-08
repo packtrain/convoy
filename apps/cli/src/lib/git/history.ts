@@ -184,6 +184,17 @@ export async function listCommits(
   return fork ? { ...page, fork } : page;
 }
 
+/** HEAD's hash, subject and time, or undefined on an unborn branch; synced for the sidebar hover card. */
+export async function readHeadCommit(cwd: string): Promise<Pick<CommitSummary, "hash" | "subject" | "committedAt"> | undefined> {
+  const result = await runGit(cwd, ["-c", "log.showSignature=false", "log", "-1", "-z", "--no-color", `--format=${LOG_FORMAT}`], {
+    allowNonZeroExit: true,
+  });
+  const record = result.exitCode === 0 ? result.stdout.split("\0")[0] : undefined;
+  if (!record) return undefined;
+  const { hash, subject, committedAt } = parseCommit(record);
+  return { hash, subject, committedAt };
+}
+
 /** One commit's body and patch; a merge gets git's dense combined diff (`--cc`). */
 export async function readCommitPatch(cwd: string, hash: string): Promise<CommitPatch> {
   if (!HASH_PATTERN.test(hash)) {

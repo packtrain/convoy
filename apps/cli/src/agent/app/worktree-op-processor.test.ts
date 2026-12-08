@@ -1,5 +1,5 @@
 import { getFunctionName } from "convex/server";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -267,10 +267,18 @@ describe("syncRepos (OS-2521)", () => {
     });
     const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
     const names = () => mutation.mock.calls.map(([fn]) => getFunctionName(fn as never));
+    const app = join(root, "old-app");
+    await runGit(app, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base"]);
+    await runGit(app, ["worktree", "add", "-q", "-b", "feat/a", join(root, "wt-a")]);
+    const hash = (await runGit(app, ["rev-parse", "HEAD"])).stdout.trim();
 
     await processor.syncRepos(root, { published: true });
     await vi.waitFor(() => expect(names()).toEqual(["cli/profiles:syncRepos", "cli/worktrees:sync"]));
-    expect(mutation.mock.calls[1][1]).toMatchObject({ scannedParentPaths: [join(root, "old-app"), join(root, "packages/api")] });
+    expect(mutation.mock.calls[1][1]).toMatchObject({
+      scannedParentPaths: [app, join(root, "packages/api")],
+      // Each worktree carries its HEAD commit for the sidebar's hover card.
+      worktrees: [{ parentPath: app, path: await realpath(join(root, "wt-a")), branch: "feat/a", lastCommit: { hash, subject: "base" } }],
+    });
     // The failed scan isn't remembered, so the next sync scans again (the list itself is already sent).
     await processor.syncRepos(root, { published: true });
     await vi.waitFor(() => expect(names()).toEqual(["cli/profiles:syncRepos", "cli/worktrees:sync", "cli/worktrees:sync"]));

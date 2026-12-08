@@ -57,6 +57,7 @@ import {
   cliCatalogModelValidator,
   codexModelStateValidator,
   cliProfilePathKindValidator,
+  cliWorktreeLastCommitValidator,
 } from "./lib/contracts/validators";
 import { attributionValidator } from "./lib/contracts/attribution";
 import { taskExternalLinkValidator } from "./lib/contracts/taskExternalLinks";
@@ -960,6 +961,7 @@ export default defineSchema({
         kind: v.optional(cliProfilePathKindValidator),
         parentPathId: v.optional(v.string()), // id of the path this worktree or repo belongs to
         branch: v.optional(v.string()), // checked-out branch
+        lastCommit: v.optional(cliWorktreeLastCommitValidator), // worktree HEAD at the last scan
       })
     ),
     createdAt: v.number(),

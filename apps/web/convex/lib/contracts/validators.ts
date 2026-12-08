@@ -1076,6 +1076,14 @@ export function isWorktreeParent<T extends { id: string; kind?: CliProfilePathKi
   return entry.kind === "repo" || (entry.kind === undefined && folderRepos(paths, entry.id).length === 0);
 }
 
+/** A worktree's HEAD commit as of the CLI's last scan, for the sidebar hover card (cli-worktrees.md#core-model). */
+export const cliWorktreeLastCommitValidator = v.object({
+  hash: v.string(),
+  subject: v.string(),
+  committedAt: v.number(),
+});
+export type CliWorktreeLastCommit = Infer<typeof cliWorktreeLastCommitValidator>;
+
 // A profile path entry as returned to clients (regular path, synced worktree or detected repo)
 export const cliProfilePathEntryValidator = v.object({
   id: v.string(),
@@ -1085,6 +1093,7 @@ export const cliProfilePathEntryValidator = v.object({
   kind: v.optional(cliProfilePathKindValidator),
   parentPathId: v.optional(v.string()),
   branch: v.optional(v.string()),
+  lastCommit: v.optional(cliWorktreeLastCommitValidator),
 });
 export type CliProfilePathEntry = Infer<typeof cliProfilePathEntryValidator>;
 

@@ -135,7 +135,7 @@ function shouldOfferMarkRead(chat: ThreadListItemData): boolean {
   return chat.hasUnread || chat.requiresAttention;
 }
 
-function getRepositorySlug(gitRemoteUrl: string | undefined): string | undefined {
+export function getRepositorySlug(gitRemoteUrl: string | undefined): string | undefined {
   if (!gitRemoteUrl) {
     return undefined;
   }
@@ -154,14 +154,14 @@ function getWorkingDirectoryLabel({ pathLabel, pathString }: Pick<ThreadListItem
   return pathLabel ?? fallbackPathLabel;
 }
 
-function formatAbsoluteDateTime(timestamp: number): string {
+export function formatAbsoluteDateTime(timestamp: number): string {
   return new Date(timestamp).toLocaleString([], {
     dateStyle: "medium",
     timeStyle: "short",
   });
 }
 
-function ThreadPopoverValueRow({
+export function ThreadPopoverValueRow({
   icon,
   children,
 }: {
@@ -169,8 +169,9 @@ function ThreadPopoverValueRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 text-sm text-foreground">
-      <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+    // Icon on the first line: `h-5` is text-sm's line height, so a wrapped value doesn't center it.
+    <div className="flex min-w-0 items-start gap-2 text-sm text-foreground">
+      <span className="flex h-5 w-4 shrink-0 items-center justify-center text-muted-foreground">
         {icon}
       </span>
       <div className="min-w-0 flex-1">{children}</div>

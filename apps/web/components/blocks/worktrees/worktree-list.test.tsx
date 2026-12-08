@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { appRoute } from "@/lib/navigation/routes";
 import { WorktreeList } from "./worktree-list";
@@ -10,6 +10,7 @@ import { WorktreeList } from "./worktree-list";
 const navigationState = vi.hoisted(() => ({ search: "", navigate: vi.fn() }));
 const convexState = vi.hoisted(() => ({ op: undefined as unknown, enqueue: vi.fn() }));
 const toastState = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const hoverCardState = vi.hoisted(() => ({ open: false }));
 
 vi.mock("convex/react", () => ({
   useQuery: (_ref: unknown, args: unknown) => (args === "skip" ? undefined : convexState.op),
@@ -17,6 +18,13 @@ vi.mock("convex/react", () => ({
 }));
 
 vi.mock("sonner", () => ({ toast: toastState }));
+
+vi.mock("@/components/ui/hover-card", () => ({
+  HoverCard: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  HoverCardTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  HoverCardContent: ({ children }: { children: React.ReactNode }) =>
+    hoverCardState.open ? <div data-testid="checkout-popover">{children}</div> : null,
+}));
 
 vi.mock("@/lib/navigation", async () => {
   const actual = await vi.importActual<typeof import("@/lib/navigation")>("@/lib/navigation");
@@ -31,9 +39,24 @@ vi.mock("@/lib/navigation", async () => {
   };
 });
 
+/** The entry a row opens: its repo param, else its pathId. */
+const entryIdOf = (link: HTMLElement) => {
+  const params = new URLSearchParams(link.getAttribute("href")?.split("?")[1]);
+  return params.get("repo") ?? params.get("pathId");
+};
+
 const PATHS = [
-  { id: "repo", path: "/home/dev/repo", label: "repo" },
-  { id: "wt", path: "/home/dev/repo-worktrees/feat-a", label: "feat-a", kind: "worktree" as const, parentPathId: "repo", branch: "feat/a" },
+  { id: "repo", path: "/home/dev/repo", label: "repo", gitRemoteUrl: "git@github.com:acme/repo.git" },
+  {
+    id: "wt",
+    path: "/home/dev/repo-worktrees/feat-a",
+    label: "feat-a",
+    gitRemoteUrl: "git@github.com:acme/repo.git",
+    kind: "worktree" as const,
+    parentPathId: "repo",
+    branch: "feat/a",
+    lastCommit: { hash: "0123456789abcdef", subject: "Add the a feature", committedAt: Date.UTC(2026, 11, 8, 15, 10) },
+  },
   { id: "lost", path: "/elsewhere/wt", label: "lost", kind: "worktree" as const, parentPathId: "gone", branch: "orphan" },
 ];
 
@@ -65,6 +88,7 @@ describe("WorktreeList", () => {
     cleanup();
     window.localStorage.clear();
     navigationState.search = "";
+    hoverCardState.open = false;
     navigationState.navigate.mockReset();
     convexState.op = undefined;
     convexState.enqueue.mockReset();
@@ -79,8 +103,27 @@ describe("WorktreeList", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show checkouts" }));
 
     const links = screen.getAllByRole("link").filter((link) => link.getAttribute("href")?.includes("view=changes"));
-    expect(links.map((link) => link.textContent)).toEqual(["repodev/repo", "feat/arepo-worktrees/feat-a", "orphan/elsewhere/wt"]);
+    // The path moved to the hover card (below).
+    expect(links.map((link) => link.textContent)).toEqual(["repo", "feat/a", "orphan"]);
     expect(links[1].getAttribute("href")).toContain("profileId=profile_1&pathId=wt&view=changes");
+  });
+
+  test("a worktree's hover card shows its repo, path, parent checkout and last commit", () => {
+    hoverCardState.open = true;
+    window.localStorage.setItem("convoy.worktree-list-expanded-profiles", JSON.stringify(["profile_1"]));
+    renderList();
+
+    const card = screen.getAllByTestId("checkout-popover")[1]!;
+    expect(within(card).getByText("acme/repo")).toBeTruthy();
+    expect(within(card).getByText("/home/dev/repo-worktrees/feat-a")).toBeTruthy();
+    expect(within(card).getByText("Worktree of")).toBeTruthy();
+    expect(within(card).getAllByText("repo").length).toBeGreaterThan(0);
+    expect(within(card).getByText("0123456")).toBeTruthy();
+    expect(within(card).getByText("Add the a feature")).toBeTruthy();
+    expect(within(card).getByText("Last commit")).toBeTruthy();
+    expect(
+      within(card).getByText(new Date(Date.UTC(2026, 11, 8, 15, 10)).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }))
+    ).toBeTruthy();
   });
 
   test("a multi-repo folder lists its repos under it, each repo its worktrees (OS-2647)", () => {
@@ -104,13 +147,11 @@ describe("WorktreeList", () => {
     );
 
     const links = screen.getAllByRole("link").filter((link) => link.getAttribute("href")?.includes("view=changes"));
-    expect(links.map((link) => link.getAttribute("title"))).toEqual([
-      "/code/acme", "/code/acme/new-app", "/code/acme/new-app-worktrees/x", "/code/acme/packages/api",
-    ]);
+    expect(links.map(entryIdOf)).toEqual(["acme", "r1", "w1", "r2"]);
     // A repo opens in its folder's switcher: one URL per view.
     expect(links[1].getAttribute("href")).toContain("pathId=acme&repo=r1&view=changes");
     expect(links[2].getAttribute("href")).toContain("pathId=w1&view=changes");
-    // Under its repo, a worktree's branch takes the row; the path stays in the title.
+    // Under its repo, a worktree's branch takes the row; the path is in the hover card.
     expect(links[2].textContent).toBe("feat/x");
     expect(screen.queryByText("2 repos")).toBeNull();
   });
@@ -134,7 +175,7 @@ describe("WorktreeList", () => {
       </WorktreeList>
     );
     const current = screen.getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
-    expect(current.map((link) => link.getAttribute("title"))).toEqual(["/code/acme/new-app"]);
+    expect(current.map(entryIdOf)).toEqual(["r1"]);
     navigationState.search = "";
   });
 
@@ -172,8 +213,8 @@ describe("WorktreeList", () => {
     const names = screen
       .getAllByRole("link")
       .filter((link) => link.getAttribute("href")?.includes("view=changes"))
-      .map((link) => link.getAttribute("title"));
-    expect(names).toEqual(["/home/dev/alpha", "/home/dev/zed", "/home/dev/zed-worktrees/a", "/home/dev/zed-worktrees/b"]);
+      .map(entryIdOf);
+    expect(names).toEqual(["alpha", "zed", "zed-a", "zed-b"]);
   });
 
   test("marks the checkout whose changes view is open", () => {
@@ -183,7 +224,7 @@ describe("WorktreeList", () => {
     renderList();
 
     const current = screen.getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
-    expect(current.map((link) => link.textContent)).toEqual(["feat/arepo-worktrees/feat-a"]);
+    expect(current.map((link) => link.textContent)).toEqual(["feat/a"]);
   });
 
   test("only worktree rows offer Remove, behind a confirm dialog (OS-2459)", async () => {
