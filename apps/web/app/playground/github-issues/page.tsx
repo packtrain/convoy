@@ -450,7 +450,7 @@ function IssueRow({
   const pr = task ? undefined : issue.pullRequests[0];
   return (
     <div className={cn("relative flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
-      <Checkbox className="relative z-10" aria-label={`Select issue #${issue.number}`} checked={selected} onCheckedChange={(checked) => onSelectedChange(checked === true)} />
+      <Checkbox className="relative z-10 mt-0.5 self-start" aria-label={`Select issue #${issue.number}`} checked={selected} onCheckedChange={(checked) => onSelectedChange(checked === true)} />
       <span className="min-w-0 flex-1 space-y-1">
         <span className="flex min-w-0 items-center gap-1.5">
           {showState ? <IssueStateIcon state={issue.state} /> : null}

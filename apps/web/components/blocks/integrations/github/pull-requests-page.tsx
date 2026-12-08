@@ -582,7 +582,7 @@ function PullRequestRow({
     >
       {onSelectedChange ? (
         <Checkbox
-          className="relative z-10"
+          className="relative z-10 mt-0.5 self-start"
           aria-label={`Select pull request #${pr.number}`}
           checked={selected}
           onCheckedChange={(checked) => onSelectedChange(checked === true)}
