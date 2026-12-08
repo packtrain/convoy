@@ -125,6 +125,8 @@ export function projectRecurrenceDetail(recurrence: RecurrenceReturn): Record<st
     ...projectRecurrenceRule(recurrence.rule),
     timezone: recurrence.timezone,
     paused: recurrence.paused,
+    // A slot paused it after 60 days without a visit to the project.
+    ...(recurrence.pauseReason ? { pauseReason: recurrence.pauseReason } : {}),
     // Null while paused or while the task is closed or archived.
     nextSlotAt: recurrence.nextFireAt,
     lastRun: recurrence.lastRun,

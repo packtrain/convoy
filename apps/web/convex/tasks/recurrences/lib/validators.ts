@@ -43,6 +43,8 @@ export const recurrenceReturnValidator = v.object({
   rule: recurrenceRuleValidator,
   timezone: v.string(),
   paused: v.boolean(),
+  // "inactive": a slot paused it after 60 days without a visit.
+  pauseReason: v.union(v.literal("inactive"), v.null()),
   firstSlotAt: v.number(),
   // Null while paused or while the task is closed or archived.
   nextFireAt: v.union(v.number(), v.null()),
@@ -87,6 +89,7 @@ export function toRecurrence(
     rule: row.rule,
     timezone: row.timezone,
     paused: row.paused,
+    pauseReason: row.pauseReason ?? null,
     firstSlotAt: row.firstSlotAt,
     nextFireAt: row.nextFireAt ?? null,
     updatedAt: row.updatedAt,

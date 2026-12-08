@@ -31,7 +31,7 @@ import { getDescendants } from "../../lib/tree";
 import { nextSlotAfter } from "@/lib/tasks/recurrence/rule";
 import { formatZoned } from "@/lib/tasks/recurrence/timezone";
 import { toTaskRecurrenceSummary } from "../../../lib/contracts/recurrences";
-import { KEEP_CLOSED_OCCURRENCES, LATE_AFTER_MS } from "./constants";
+import { INACTIVE_AFTER_MS, KEEP_CLOSED_OCCURRENCES, LATE_AFTER_MS } from "./constants";
 import { isTaskOpenForSlots, patchRecurrence } from "./recurrencesRepo";
 
 type Recurrence = Pick<
@@ -155,6 +155,13 @@ export async function runDueSlot(ctx: MutationCtx, recurrence: Doc<"taskRecurren
     await patchRecurrence(ctx, recurrence._id, { nextFireAt: undefined });
     return;
   }
+  if (isInactive(project, recurrence, now)) {
+    await patchRecurrence(ctx, recurrence._id, { paused: true, pauseReason: "inactive", nextFireAt: undefined });
+    const createsInList = recurrence.targetListKey !== undefined;
+    const flag = task.recurrence?.needsAttention ? { needsAttention: true } : {};
+    await patchTask(ctx, task._id, { recurrence: { ...toTaskRecurrenceSummary({ ...recurrence, paused: true, createsInList }), ...flag } }, { bumpUpdatedAt: false });
+    return;
+  }
   const nextFireAt = nextSlotAfter(recurrence.rule, recurrence.timezone, recurrence.firstSlotAt, now);
   const unavailable = await findUnavailable(ctx, recurrence, task);
   await syncNeedsAttention(ctx, task, unavailable === null);
@@ -176,6 +183,12 @@ export async function runDueSlot(ctx: MutationCtx, recurrence: Doc<"taskRecurren
     skippedSinceSpawn: recurrence.skippedSinceSpawn + 1,
     lastRun: { slotAt, outcome: "skipped", reason: skip.reason, occurrenceId, missing: skip.reason === "unavailable" ? skip.missing : undefined },
   });
+}
+
+/** No visit and no save in 60 days; a project never opened counts as not visited (docs/specs/recurring-tasks.md#inactive-project). */
+function isInactive(project: Doc<"projects">, recurrence: Doc<"taskRecurrences">, now: number): boolean {
+  const lastSave = recurrence.savedAt ?? recurrence._creationTime;
+  return now - (project.lastOpenedAt ?? 0) > INACTIVE_AFTER_MS && now - lastSave > INACTIVE_AFTER_MS;
 }
 
 type Skip =

@@ -32,11 +32,12 @@ export function formatSlot(slot: number, ruleTimezone?: string): string {
 }
 
 /** The Next value: the next slot, Paused, or Stopped while the task is closed or archived. */
-export function NextValue({ recurrence }: { recurrence: Pick<RecurrenceReturn, "paused" | "nextFireAt" | "timezone"> }) {
+export function NextValue({ recurrence }: { recurrence: Pick<RecurrenceReturn, "paused" | "pauseReason" | "nextFireAt" | "timezone"> }) {
   if (recurrence.paused) {
     return (
-      <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Pause className="size-3.5" aria-hidden="true" /> Paused
+      <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+        <Pause className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">{recurrence.pauseReason === "inactive" ? "Paused after 60 days without a visit" : "Paused"}</span>
       </span>
     );
   }

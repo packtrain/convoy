@@ -29,6 +29,7 @@ export const projectValidator = v.object({
   publishPullRequestChecks: v.optional(v.boolean()),
   defaultListId: v.optional(v.id("taskLists")),
   pinnedSystemLists: v.optional(v.array(pinnedSystemTaskListValidator)),
+  lastOpenedAt: v.optional(v.number()),
   isArchived: v.boolean(),
   createdBy: v.id("users"),
   createdAt: v.number(),
