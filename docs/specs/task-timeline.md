@@ -21,8 +21,8 @@ contributes layout, not new presentation. Renderers live in
 | Kind | Source | Renders as |
 |---|---|---|
 | `activity` | `taskActivityLogs` | `TimelineActivityGroup` — icon + one line of text on a shared vertical rail; consecutive rows group under one rail |
-| `comment` | `taskComments` | `CommentItem` — the comment **is** the row, not a "added a comment" pointer to it |
-| `thread` | `cliThreads` / `agentThreadWork` | `TimelineThreadRowCard`, wrapping `CompactThreadRowContent` — title, CLI icon, status indicator, relative time, plus the owner's name on another user's thread |
+| `comment` | `taskComments` | `CommentItem` — the comment **is** the row, not a "added a comment" pointer to it. A small avatar sits on the rail column beside the author and time, and the body runs full width under them, with no border or background |
+| `thread` | `cliThreads` / `agentThreadWork` | `TimelineThreadRowCard`, wrapping `CompactThreadRowContent` — title, CLI icon, status indicator, relative time, plus the owner's name on another user's thread. The card has a quiet edge: a half-strength border, and in dark mode a 1px dark ring outside it |
 
 A thread row needs route params to build its href, so `TimelineBlockRow` skips
 thread blocks without them rather than rendering a dead row. Outside a project
@@ -153,7 +153,11 @@ cannot be identified without widening the entry contract.
 Every row aligns on the activity rail's icon column, and each row kind sits behind
 different padding, so each needs a different offset to land there. Those offsets
 are arithmetic over *other* components' internals — the rail's `left-1`/`size-5`,
-`CompactThreadRowContent`'s border and `pl-2`, a trigger icon's `size-4`.
+a mode button's `size-4` icon.
+
+The thread card is the exception: it sits flush with the composer's edges rather
+than shifting its status dot 3px onto the rail. Shifted, it stuck out past the
+input on both sides, which read as a misalignment.
 
 They live in `task-timeline/rail-geometry.ts` as named constants, not as literals
 in the components. Previously three files held magic pixel values derived from
@@ -454,26 +458,27 @@ flips the layout with it:
 
 | Reading | Top → bottom |
 |---|---|
-| oldest-first (default) | header · `Load more` · rows · trigger row · open composer |
-| newest-first | header · open composer · trigger row · rows · `Load more` |
+| oldest-first (default) | header · `Load more` · rows · composer |
+| newest-first | header · composer · rows · `Load more` |
 
-The collapsed trigger row always sits on the **stream side** of the open
-composer, so it reads as the next thing past the newest row; the open composer
-sits at the outer edge against the panel boundary. Reading oldest-first it
-closes the panel and carries bottom padding to sit off that boundary; reading
-newest-first it opens the panel directly under the header, whose own bottom
-spacing already separates the two — a second top padding there reads as a gap.
+The composer's mode buttons stay over its input in both directions: they label
+the input under them, so they don't flip with the stream.
 
 The **header does not move**. It labels the section and owns the control that
 does the flipping — sliding it out from under the pointer on use would be
 self-defeating.
 
-Both flips reorder a **keyed** two-element array rather than branching into two
+The flip reorders a **keyed** two-element array rather than branching into two
 JSX trees. Keys are by identity, not position: an index-keyed (or keyless)
 reorder makes React reconcile the composer against the stream at slot 0 and
 remount both, which discards exactly what the stay-mounted rule below protects —
 in-flight attachment uploads and the thread draft provider. Two hand-written
 branches would instead let the two orders' props drift apart.
+
+Reading newest-first, the open thread composer's tray rises over the header
+(**The composer**), so the header fades out while it is open rather than poke
+out above the tray. Reading oldest-first the tray rises over the newest rows,
+and the header stays.
 
 The `+` action on the `Threads` metadata row scrolls to the composer, so it
 targets `block: "end"` or `"start"` per direction; scrolling to `end`
@@ -515,15 +520,31 @@ only retired events renders nothing at all, line included. (The avatar-attribute
 ## The composer
 
 One composer at the newest end of the stream, in-stream rather than pinned,
-hosting both actions with one open at a time:
+hosting both actions with one open at a time. Two mode buttons sit over the
+input, `Start a thread` and `Add comment`; the pressed one is the input showing.
+The thread side shows by default.
 
-- the **thread composer** open by default, with a collapsed `Add comment...`
-  trigger row on the stream side of it;
-- choosing that trigger swaps in the **comment composer** and collapses the
-  thread side to a `Start a thread...` trigger.
+At rest the input is one quiet line: a half-strength border, plus a dark ring in
+dark mode. Focus opens it without moving the text:
 
-Which end that is, and whether the trigger row lands above or below, follows the
-sort direction — see **Sort direction**.
+- the thread side's context bar (environment, workspace, agent, workflow) and
+  its pill row (the locked task, attached files) rise from behind the input's
+  top edge, over the mode buttons and whatever is above them;
+- the input grows to three lines and the footer (attach, CLI, model, effort,
+  mode, Send) unfolds below it;
+- the comment side has no context bar, so its mode buttons stay visible; its
+  footer holds the attach button and Send. The avatar and the "Press Enter to
+  send" line of the sidebar's old footer composer are gone.
+
+A draft (text or a file) keeps the composer open after focus leaves, so typed
+text never hides behind the one-line input. A menu opened from the composer
+(model, workflow) keeps it open too: focus moving into it counts as inside.
+
+The collapse is opt-in, through `collapsible` on `ThreadComposer` and
+`CommentInput`. Only the timeline hosts turn it on: the task sidebar, the PR
+Overview's Activity (`docs/specs/github-integration.md`), and later the GitHub
+issue view. The Runs popover, the thread page, and every other composer keep
+their usual layout.
 
 Both keep their existing behavior in full: the comment composer's `Enter` /
 `Shift+Enter`, clipboard-image paste, and attachment-upload timing
@@ -544,7 +565,7 @@ unmounting the comment side drops its in-flight attachment uploads, and
 unmounting the thread side tears down its draft provider mid-edit.
 
 Outside a project route there is no thread side, so the comment composer is the
-whole composer and neither trigger row renders.
+whole composer and the mode buttons don't render.
 
 An **archived** task keeps the whole stream visible and disables both
 composers.

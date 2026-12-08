@@ -79,6 +79,14 @@ import { isRecord } from "@/lib/type-guards";
 import { appRoute, href, useRouteParams } from "@/lib/navigation";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
+import { COMPOSER_MOTION_CLASS, ComposerTray, collapsibleFooterClass, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
+
+/**
+ * [contain:inline-size]: without it this non-wrapping row reports its full chip sum as intrinsic width,
+ * and intrinsically sized ancestors grow past the viewport instead of letting the chips shrink.
+ * @container/composer-bar: below 2xl the environment, agent, and workflow pills collapse to icons.
+ */
+const TOP_BAR_CLASS = "flex items-center gap-1 @container/composer-bar [contain:inline-size]";
 
 export type ThreadComposerAttachedTask = Pick<TaskSelectorOption, "_id" | "refId" | "name" | "taskType">;
 
@@ -267,6 +275,13 @@ interface ThreadComposerProps {
   workflowSelector?: ReactNode;
   /** Extra pills in the attachment row above the input (e.g. pending review comments); counts as queued content for send. */
   extraAttachmentPills?: ReactNode;
+  /**
+   * One quiet line at rest; on focus the context bar and pills rise over what sits above, and
+   * the footer unfolds. A draft keeps it open. Timeline hosts only (docs/specs/task-timeline.md).
+   */
+  collapsible?: boolean;
+  /** A collapsible composer's open state, for a host that clears room above it. */
+  onOpenChange?: (open: boolean) => void;
   /** Existing-thread composers show the immutable bound persona below the input. */
   readOnlyAgent?: ThreadAgentChipAgent;
   /** Started threads use their execution metadata, even after a profile path disappears. */
@@ -1047,6 +1062,8 @@ function ThreadComposerContent({
   readOnlyWorkspace,
   pullRequests,
   planProgress,
+  collapsible = false,
+  onOpenChange,
 }: ThreadComposerContentProps) {
   const runtimeSlashCommands = useMemo(
     () => getComposerRuntimeCommands(selectorsProps.cliType, advertisedRuntimeSlashCommands),
@@ -1064,6 +1081,20 @@ function ThreadComposerContent({
     },
     [onComposerDocumentChange]
   );
+  const [hasText, setHasText] = useState(() => initialInput.trim() !== "");
+  const handleInputChange = useCallback(
+    (value: string) => {
+      setHasText(value.trim() !== "");
+      onInputChange?.(value);
+    },
+    [onInputChange]
+  );
+  const { open, focusHandlers } = useCollapsibleComposer({
+    enabled: collapsible,
+    // `initialInput` too: a host's seed (a PR card's Fix) lands without an editor change.
+    hasDraft: hasText || initialInput.trim() !== "" || pendingAttachments.length > 0,
+    onOpenChange,
+  });
   const controlsDisabled = isSubmitting || selectorsProps.disabled === true;
   const attachmentActionsDisabled = textareaDisabled || isSubmitting || selectorsProps.disabled === true;
 
@@ -1228,101 +1259,125 @@ function ThreadComposerContent({
     }
   }, [focusRequestKey]);
 
+  const topBar = showTopBar && !hideContextBar ? (
+    <>
+      {showTopBarWorkingDirectory && (
+        <WorkingDirectorySelector
+          profiles={selectorsProps.profiles}
+          profileId={selectorsProps.profileId}
+          pathId={selectorsProps.pathId}
+          onChange={selectorsProps.onPathChange ?? (() => {})}
+          disabled={controlsDisabled || selectorsProps.lockAgentContext === true}
+          projectId={projectId}
+        />
+      )}
+      {showWorkspaceSelectors && baseRefProfile && onBaseRefChange && (
+        <WorkspaceSelectors
+          profileId={selectorsProps.profileId}
+          pathId={selectorsProps.pathId}
+          paths={baseRefProfile.paths}
+          isProfileOnline={baseRefProfile.isOnline}
+          value={selectorsProps.baseRef}
+          onChange={onBaseRefChange}
+          disabled={controlsDisabled}
+        />
+      )}
+      {showWorkspaceSummary && workspaceSummary ? (
+        <ThreadComposerWorkspaceSummary {...workspaceSummary} tooltip={workspaceSummaryTooltip} />
+      ) : null}
+      {pullRequests && pullRequests.length > 1 ? (
+        // One badge and +N below 2xl, so the meters keep their room (UX OS-2523 round 2).
+        <>
+          <span className="contents @2xl/composer-bar:hidden">
+            <ThreadPrBadges pullRequests={pullRequests} max={1} className="h-7 px-1 @sm/composer-bar:px-2" refClassName="hidden @sm/composer-bar:inline" />
+          </span>
+          <span className="hidden @2xl/composer-bar:contents">
+            <ThreadPrBadges pullRequests={pullRequests} className="h-7 px-2" />
+          </span>
+        </>
+      ) : pullRequests ? (
+        <ThreadPrBadges pullRequests={pullRequests} className="h-7 px-2" />
+      ) : null}
+      <ThreadPlanProgress plan={planProgress ?? null} />
+      {showTopBarAgentSelector && selectorsProps.onProjectAgentChange ? (
+        <ThreadAgentSelector
+          agents={selectorsProps.projectAgents ?? []}
+          value={selectorsProps.projectAgentId}
+          onChange={selectorsProps.onProjectAgentChange}
+          disabled={controlsDisabled}
+          locked={selectorsProps.projectAgentLocked}
+        />
+      ) : null}
+      {showReadOnlyAgent && readOnlyAgent ? (
+        <ThreadAgentChip
+          agent={readOnlyAgent}
+          className="max-w-40 px-2"
+        />
+      ) : null}
+      {workflowSelector}
+      {showMeters ? (
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <BackgroundTasksPill snapshot={backgroundTasks} stopConfirmation={stopConfirmation} />
+          <UsageLimitPills usageLimits={usageLimits} />
+          {costTaskId || costThreadId ? (
+            <CostIndicator taskId={costTaskId ?? undefined} threadId={costThreadId ?? undefined} />
+          ) : null}
+          {showContextWindowMeter || contextWindowUsage ? (
+            <ContextWindowMeter
+              usage={contextWindowUsage}
+              onCompact={onCompact && isRuntimeCommandMessage("/compact", runtimeSlashCommands ?? []) ? onCompact : undefined}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  ) : null;
+  const attachments = (
+    <AttachmentsDisplay
+      projectId={projectId}
+      attachedPullRequest={attachedPullRequest}
+      onRemovePullRequest={isAttachedPullRequestRemovable ? () => setAttachedPullRequest(null) : undefined}
+      attachedTask={attachedTask}
+      isAttachedTaskRemovable={isAttachedTaskRemovable}
+      onOpenTask={onOpenAttachedTask}
+      onRemoveTask={() => {
+        setAttachedTask(null);
+        onAttachedTaskChange?.(null);
+      }}
+      pendingAttachments={pendingAttachments}
+      onAttachmentsChange={onAttachmentsChange}
+      extraAttachmentPills={extraAttachmentPills}
+    />
+  );
+
   return (
     <div
       ref={(node) => {
         containerRef.current = node;
         hotkeyTargetRef.current = node;
       }}
+      {...focusHandlers}
       className={cn(
+        "shrink-0",
         // Conversations render full-screen on mobile (the global nav bar hides
-        // there), so the composer only needs safe-area clearance.
-        "shrink-0 px-4 pb-5 max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))]",
-        containerClassName
+        // there), so the composer only needs safe-area clearance. A host's
+        // padding replaces this whole default: `p-0` can't cancel `max-md:pb-*`.
+        containerClassName ?? "px-4 pb-5 max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))]"
       )}
     >
       <div className={cn("mx-auto max-w-3xl", contentClassName)}>
         <PromptInputProvider key={draftScopeKey} initialInput={initialInput} initialFiles={initialAttachments}>
           {controllerRef ? <ThreadComposerControllerBridge controllerRef={controllerRef} mentionApiRef={mentionApiRef} /> : null}
           <ThreadComposerSeedSync seedKey={seedKey} seedText={initialInput} />
-          <div className="flex flex-col">
-            {showTopBar && !hideContextBar ? (
-              // [contain:inline-size]: without it this non-wrapping row reports its full chip sum
-              // as intrinsic width, and intrinsically sized ancestors grow past the viewport
-              // instead of letting the chips shrink.
-              // @container/composer-bar: below 2xl the environment, agent, and workflow pills collapse
-              // to icons rather than truncating every label to noise.
-              <div className="-mb-2 flex items-center gap-1 rounded-t-xl border border-b-0 border-border/70 bg-muted/50 px-2 pt-1 pb-3 @container/composer-bar [contain:inline-size]">
-                {showTopBarWorkingDirectory && (
-                  <WorkingDirectorySelector
-                    profiles={selectorsProps.profiles}
-                    profileId={selectorsProps.profileId}
-                    pathId={selectorsProps.pathId}
-                    onChange={selectorsProps.onPathChange ?? (() => {})}
-                    disabled={controlsDisabled || selectorsProps.lockAgentContext === true}
-                    projectId={projectId}
-                  />
-                )}
-                {showWorkspaceSelectors && baseRefProfile && onBaseRefChange && (
-                  <WorkspaceSelectors
-                    profileId={selectorsProps.profileId}
-                    pathId={selectorsProps.pathId}
-                    paths={baseRefProfile.paths}
-                    isProfileOnline={baseRefProfile.isOnline}
-                    value={selectorsProps.baseRef}
-                    onChange={onBaseRefChange}
-                    disabled={controlsDisabled}
-                  />
-                )}
-                {showWorkspaceSummary && workspaceSummary ? (
-                  <ThreadComposerWorkspaceSummary {...workspaceSummary} tooltip={workspaceSummaryTooltip} />
-                ) : null}
-                {pullRequests && pullRequests.length > 1 ? (
-                  // One badge and +N below 2xl, so the meters keep their room (UX OS-2523 round 2).
-                  <>
-                    <span className="contents @2xl/composer-bar:hidden">
-                      <ThreadPrBadges pullRequests={pullRequests} max={1} className="h-7 px-1 @sm/composer-bar:px-2" refClassName="hidden @sm/composer-bar:inline" />
-                    </span>
-                    <span className="hidden @2xl/composer-bar:contents">
-                      <ThreadPrBadges pullRequests={pullRequests} className="h-7 px-2" />
-                    </span>
-                  </>
-                ) : pullRequests ? (
-                  <ThreadPrBadges pullRequests={pullRequests} className="h-7 px-2" />
-                ) : null}
-                <ThreadPlanProgress plan={planProgress ?? null} />
-                {showTopBarAgentSelector && selectorsProps.onProjectAgentChange ? (
-                  <ThreadAgentSelector
-                    agents={selectorsProps.projectAgents ?? []}
-                    value={selectorsProps.projectAgentId}
-                    onChange={selectorsProps.onProjectAgentChange}
-                    disabled={controlsDisabled}
-                    locked={selectorsProps.projectAgentLocked}
-                  />
-                ) : null}
-                {showReadOnlyAgent && readOnlyAgent ? (
-                  <ThreadAgentChip
-                    agent={readOnlyAgent}
-                    className="max-w-40 px-2"
-                  />
-                ) : null}
-                {workflowSelector}
-                {showMeters ? (
-                  <div className="ml-auto flex shrink-0 items-center gap-2">
-                    <BackgroundTasksPill snapshot={backgroundTasks} stopConfirmation={stopConfirmation} />
-                    <UsageLimitPills usageLimits={usageLimits} />
-                    {costTaskId || costThreadId ? (
-                      <CostIndicator taskId={costTaskId ?? undefined} threadId={costThreadId ?? undefined} />
-                    ) : null}
-                    {showContextWindowMeter || contextWindowUsage ? (
-                      <ContextWindowMeter
-                        usage={contextWindowUsage}
-                        onCompact={onCompact && isRuntimeCommandMessage("/compact", runtimeSlashCommands ?? []) ? onCompact : undefined}
-                      />
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
+          <div className={cn("flex flex-col", collapsible && "relative")}>
+            {collapsible ? (
+              <ComposerTray open={open} className="rounded-t-xl">
+                {topBar ? <div className={cn(TOP_BAR_CLASS, "rounded-t-xl border border-b-0 border-border/50 bg-muted px-2 pt-1 pb-4")}>{topBar}</div> : null}
+                {/* The input box's rounded top, overlapping the bar by its full radius so the side borders meet. The pills ride here, so focusing never pushes the typed text down. */}
+                <div className="relative -mt-3 min-h-3 rounded-t-xl border-x border-t border-border/50 bg-thread-composer-input first:mt-0">{attachments}</div>
+              </ComposerTray>
+            ) : topBar ? (
+              <div className={cn(TOP_BAR_CLASS, "-mb-2 rounded-t-xl border border-b-0 border-border/70 bg-muted/50 px-2 pt-1 pb-3")}>{topBar}</div>
             ) : null}
             <ThreadComposerTaskDropZone
               projectId={projectId ?? null}
@@ -1338,25 +1393,21 @@ function ThreadComposerContent({
                 maxFileSize={MAX_ATTACHMENT_SIZE}
                 onError={({ message }) => toast.error(message)}
                 as={hideSubmit ? "div" : "form"}
-                className="[&>[data-slot=input-group]]:bg-thread-composer-input"
+                className={cn(
+                  "[&>[data-slot=input-group]]:bg-thread-composer-input",
+                  collapsible &&
+                    cn(
+                      // Opening is the focus cue, so the focus border stays quiet.
+                      "[&>[data-slot=input-group]]:border-border/50 [&>[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:border-border/50 [&>[data-slot=input-group]]:transition-[border-radius,box-shadow,border-color]",
+                      open
+                        ? "[&>[data-slot=input-group]]:rounded-t-none [&>[data-slot=input-group]]:border-t-transparent [&>[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:border-t-transparent dark:[&>[data-slot=input-group]]:shadow-[-1px_0_0_0_rgb(0_0_0/0.35),1px_0_0_0_rgb(0_0_0/0.35),0_1px_0_0_rgb(0_0_0/0.35)]"
+                        : "[&>[data-slot=input-group]]:edge-quiet"
+                    )
+                )}
                 onSubmit={handleSubmit}
                 multiple
               >
-                <AttachmentsDisplay
-                  projectId={projectId}
-                  attachedPullRequest={attachedPullRequest}
-                  onRemovePullRequest={isAttachedPullRequestRemovable ? () => setAttachedPullRequest(null) : undefined}
-                  attachedTask={attachedTask}
-                  isAttachedTaskRemovable={isAttachedTaskRemovable}
-                  onOpenTask={onOpenAttachedTask}
-                  onRemoveTask={() => {
-                    setAttachedTask(null);
-                    onAttachedTaskChange?.(null);
-                  }}
-                  pendingAttachments={pendingAttachments}
-                  onAttachmentsChange={onAttachmentsChange}
-                  extraAttachmentPills={extraAttachmentPills}
-                />
+                {collapsible ? null : attachments}
                 <ThreadComposerTiptapInput
                   pendingAttachments={pendingAttachments}
                   projectId={projectId}
@@ -1369,17 +1420,27 @@ function ThreadComposerContent({
                   textareaDisabled={textareaDisabled}
                   autoFocus={autoFocus}
                   isSubmitting={isSubmitting}
-                  textareaClassName={textareaClassName}
+                  textareaClassName={
+                    collapsible
+                      ? cn(
+                          textareaClassName,
+                          // The scroll fade shrinks to the tighter padding, so a resting line isn't faded.
+                          "px-3 py-2.5 transition-[min-height] [mask-image:linear-gradient(to_bottom,transparent,black_10px,black_calc(100%-10px),transparent)]",
+                          COMPOSER_MOTION_CLASS,
+                          open ? "min-h-[72px]" : "min-h-11"
+                        )
+                      : textareaClassName
+                  }
                   initialInput={initialInput}
                   initialComposerContent={initialComposerContent}
-                  onInputChange={onInputChange}
+                  onInputChange={handleInputChange}
                   onComposerContentChange={onComposerContentChange}
                   onComposerDocumentChange={handleComposerDocumentChange}
                   onAutoSubmit={hideSubmit ? undefined : handleAutoSubmit}
                 />
                 {/* [contain:inline-size]: same as the top bar, so long model labels truncate
                     instead of widening the host past the viewport (OS-2144). */}
-                <PromptInputFooter className="[contain:inline-size]">
+                <PromptInputFooter inert={!open} className={cn("[contain:inline-size]", collapsible && collapsibleFooterClass(open))}>
                   <PromptInputTools className="min-w-0">
                     {!hideAttachmentTools && (
                       <ThreadComposerAttachmentTools

@@ -25,6 +25,7 @@ vi.mock("@/lib/tasks/hooks/comments/use-task-comments", () => ({
 }));
 
 vi.mock("./task-timeline-composer", () => ({
+  COMPOSER_OPEN_HIDES_HEADER_CLASS: "",
   TaskTimelineComposer: ({ sortDirection }: { sortDirection: string }) => (
     <div data-testid="composer">Composer:{sortDirection}</div>
   ),

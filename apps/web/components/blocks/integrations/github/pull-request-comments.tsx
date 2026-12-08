@@ -6,7 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
 import { Github, MessageSquare, MessageSquareMore, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { CommentInput, type CommentMention } from "@/components/blocks/tasks/comments";
-import type { TimelineComposerMode } from "@/components/blocks/tasks/task-timeline";
+import { ComposerModeButton, ComposerModes, type TimelineComposerMode } from "@/components/blocks/tasks/task-timeline";
 import { Spinner } from "@/components/custom/spinner";
 import {
   AlertDialog,
@@ -29,7 +29,6 @@ import { readLocalString, removeLocalValue, writeLocalString } from "@/lib/brows
 import { showConvexErrorToast } from "@/lib/errors";
 import type { RouteTarget } from "@/lib/navigation";
 import { getContentType } from "@/lib/tasks/files";
-import type { TimelineSortDirection } from "@/lib/tasks/timeline/rows";
 import { GithubMarkdown } from "./github-markdown";
 import { useConnectGithubAccount, useConnectGithubPrompt, useLinkedGithubAccounts } from "./linked-github-account";
 import type { PullRequestOverview } from "./types";
@@ -144,25 +143,26 @@ export function mentionCandidates(overview: PullRequestOverview | null, author: 
 }
 
 /**
- * Activity's composer: the comment side and the thread side, one open and
- * the other a trigger row facing the stream, as in the task timeline.
- * Without a Linked GitHub account the trigger connects one instead.
+ * Activity's composer, as in the task timeline: the two mode buttons over the comment side or the
+ * thread side. Without a Linked GitHub account the comment mode connects one instead.
  */
 export function PullRequestActivityComposer({
   commenting,
   threadComposer,
+  threadOpen,
   mode,
   onModeChange,
-  sort,
   returnTo,
   draftKey,
   mentions,
 }: {
   commenting: GithubCommenting;
+  /** A collapsible `TaskThreadComposer`. */
   threadComposer: ReactNode;
+  /** The thread composer's open state, which hides Activity's header under its tray. */
+  threadOpen: boolean;
   mode: TimelineComposerMode;
   onModeChange: (mode: TimelineComposerMode) => void;
-  sort: TimelineSortDirection;
   /** The PR, so Connect comes back to it with both drafts kept. */
   returnTo: RouteTarget;
   /** Where the PR's comment drafts live in local storage; each member's sits under their GitHub account id. */
@@ -173,24 +173,31 @@ export function PullRequestActivityComposer({
   const { organization, account, noAccess, archived } = commenting;
   const canComment = account?.status === "active" && !noAccess && !archived;
   const resolved = canComment ? mode : "thread";
-  const connectTrigger = (label: string) =>
-    organization ? <Trigger key="trigger" icon={Github} label={label} disabled={connecting} onClick={() => connect(organization.organizationId, returnTo)} /> : null;
-  const trigger = !organization ? null : archived ? (
-    <Trigger key="trigger" icon={Github} label="This pull request is archived. Unarchive it to comment." disabled />
-  ) : !account ? (
-    connectTrigger("Connect GitHub to comment...")
-  ) : account.status === "reconnect" ? (
-    connectTrigger("Reconnect GitHub to comment...")
-  ) : noAccess ? (
-    <Trigger key="trigger" icon={Github} label={`@${account.login} has no access to this repository on GitHub`} disabled />
-  ) : resolved === "thread" ? (
-    <Trigger key="trigger" icon={MessageSquare} label="Add comment..." onClick={() => onModeChange("comment")} />
-  ) : (
-    <Trigger key="trigger" icon={MessageSquareMore} label="Start a thread..." onClick={() => onModeChange("thread")} />
-  );
+  const blocked = (label: string) => <ComposerModeButton icon={Github} label={label} active={false} disabled />;
+  const connectMode = (label: string) =>
+    organization ? (
+      <ComposerModeButton icon={Github} label={label} active={false} disabled={connecting} onClick={() => connect(organization.organizationId, returnTo)} />
+    ) : null;
+  const commentMode = !organization
+    ? null
+    : archived
+      ? blocked("This pull request is archived. Unarchive it to comment.")
+      : !account
+        ? connectMode("Connect GitHub to comment")
+        : account.status === "reconnect"
+          ? connectMode("Reconnect GitHub to comment")
+          : noAccess
+            ? blocked(`@${account.login} has no access to this repository on GitHub`)
+            : <ComposerModeButton icon={MessageSquare} label="Add comment" active={resolved === "comment"} onClick={() => onModeChange("comment")} />;
   // Both stay mounted, so switching keeps each draft.
-  const composers = (
-    <div key="composers">
+  return (
+    <div data-composer-open={(threadOpen && resolved === "thread") || undefined} className="py-3">
+      {commentMode ? (
+        <ComposerModes>
+          <ComposerModeButton icon={MessageSquareMore} label="Start a thread" active={resolved === "thread"} onClick={() => onModeChange("thread")} />
+          {commentMode}
+        </ComposerModes>
+      ) : null}
       {canComment ? (
         <div className={resolved === "comment" ? "block" : "hidden"}>
           {/* Keyed by member, so another member signing in on this browser never sees the draft. */}
@@ -200,13 +207,13 @@ export function PullRequestActivityComposer({
             storageKey={`${draftKey}:${account.githubUserId}`}
             onSubmit={commenting.post}
             mentions={mentions}
+            login={account.login}
           />
         </div>
       ) : null}
       <div className={resolved === "thread" ? "block" : "hidden"}>{threadComposer}</div>
     </div>
   );
-  return <div className="space-y-2 py-3">{sort === "asc" ? [trigger, composers] : [composers, trigger]}</div>;
 }
 
 /** A draft's files: uploaded, registered as the member's, and discarded when removed or left unsent. */
@@ -259,11 +266,14 @@ function CommentDraft({
   storageKey,
   onSubmit,
   mentions,
+  login,
 }: {
   projectId: Id<"projects">;
   storageKey: string;
   onSubmit: (body: string, files: Id<"_storage">[]) => Promise<void>;
   mentions: CommentMention[];
+  /** The member's GitHub login, named in the open input's tray. */
+  login: string;
 }) {
   const [draft, setDraft] = useState(() => readLocalString(storageKey) ?? "");
   const files = useCommentFiles(projectId);
@@ -286,6 +296,13 @@ function CommentDraft({
         pendingAttachments={files.pending}
         onAddFiles={files.add}
         onRemoveAttachment={files.remove}
+        collapsible
+        tray={
+          <>
+            <Github className="size-3.5" />
+            Comments on GitHub as {login}
+          </>
+        }
       />
       {files.pending.length ? (
         <p className="mt-1 pl-[7px] text-xs text-muted-foreground">
@@ -293,20 +310,6 @@ function CommentDraft({
         </p>
       ) : null}
     </>
-  );
-}
-
-function Trigger({ icon: Icon, label, onClick, disabled }: { icon: typeof MessageSquare; label: string; onClick?: () => void; disabled?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="flex cursor-pointer items-center gap-2.5 py-1 pl-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:cursor-default disabled:hover:text-muted-foreground"
-    >
-      <Icon className="size-4 shrink-0" />
-      {label}
-    </button>
   );
 }
 
@@ -383,19 +386,46 @@ export function ActivityComment({
     if (await run(() => own!.onSave(editing))) setEditing(null);
   };
   return (
-    <article className="group flex gap-3 py-3">
-      <Avatar className="size-8 shrink-0">
-        <AvatarImage src={comment.authorAvatarUrl ?? undefined} />
-        <AvatarFallback className="text-xs">{comment.author.slice(0, 2).toUpperCase()}</AvatarFallback>
-      </Avatar>
-      <div className="min-w-0 flex-1">
-        <p className="mb-1 text-xs text-muted-foreground">
+    // As the task timeline's CommentItem: a small avatar on the rail column beside the name, the body full width under it.
+    <article className="group py-3 pl-1">
+      <div className="mb-1.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <Avatar className="size-5 shrink-0">
+          <AvatarImage src={comment.authorAvatarUrl ?? undefined} />
+          <AvatarFallback className="text-[10px]">{comment.author.slice(0, 2).toUpperCase()}</AvatarFallback>
+        </Avatar>
+        <span className="min-w-0 truncate">
           <span className="text-sm font-medium text-foreground">{comment.author}</span>
-          {comment.action ? ` ${comment.action}` : null} ·{" "}
-          <a href={comment.url} target="_blank" rel="noreferrer" className="hover:underline">
-            {ago(comment.at)}
-          </a>
-        </p>
+          {comment.action ? ` ${comment.action}` : null}
+        </span>
+        <a href={comment.url} target="_blank" rel="noreferrer" className="shrink-0 hover:underline">
+          {ago(comment.at)}
+        </a>
+        {own && editing === null ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Comment actions"
+                className="-my-1 ml-auto size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
+              >
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => setEditing(comment.body)}>
+                <Pencil className="mr-2 size-4" />
+                Edit
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setConfirming(true)} className="text-destructive focus:text-destructive">
+                <Trash2 className="mr-2 size-4" />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </div>
+      <div className="min-w-0">
         {comment.quote ? <CommentQuote quote={comment.quote} /> : null}
         {editing === null ? (
           <GithubMarkdown>{comment.body}</GithubMarkdown>
@@ -427,30 +457,6 @@ export function ActivityComment({
           </InputGroup>
         )}
       </div>
-      {own && editing === null ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Comment actions"
-              className="size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
-            >
-              <MoreHorizontal className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => setEditing(comment.body)}>
-              <Pencil className="mr-2 size-4" />
-              Edit
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setConfirming(true)} className="text-destructive focus:text-destructive">
-              <Trash2 className="mr-2 size-4" />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
       {own ? (
         <AlertDialog open={confirming} onOpenChange={setConfirming}>
           <AlertDialogContent>

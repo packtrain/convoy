@@ -679,7 +679,7 @@ function IssueReader({ issue, onBack }: { issue: Issue; onBack: () => void }) {
 }
 
 /** Linear's card edge: a faint light border inside a 1px dark ring (dark mode), so a block sits in the page without a hard line. */
-const RIM = "border-border/50 shadow-xs dark:shadow-[0_0_0_1px_rgb(0_0_0/0.35)]";
+const RIM = "edge-quiet";
 const SURFACE = `rounded-lg border bg-card ${RIM}`;
 /** Linear's "+ Add sub-issues" pill. */
 const QUIET_PILL = "inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-muted/60 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
@@ -821,7 +821,7 @@ const QUIET_HEADINGS = "[&_:is(h1,h2,h3,h4,h5,h6)]:mt-5! [&_:is(h1,h2,h3,h4,h5,h
 
 /** The real thread card, on the quiet surface. */
 const QUIET_THREAD_CARDS =
-  "[&_[data-timeline-thread-card]]:mx-0 [&_[data-timeline-thread-card]>div]:border-border/50 [&_[data-timeline-thread-card]>div]:shadow-xs dark:[&_[data-timeline-thread-card]>div]:shadow-[0_0_0_1px_rgb(0_0_0/0.35)] [&_[data-timeline-thread-card]>div:hover]:bg-muted/50";
+  "[&_[data-timeline-thread-card]]:mx-0 [&_[data-timeline-thread-card]>div]:edge-quiet [&_[data-timeline-thread-card]>div:hover]:bg-muted/50";
 
 function IssueOverview({ issue, onCreateTask, onStateChange }: { issue: Issue; onCreateTask: (type: string) => void; onStateChange: (state: IssueState) => void }) {
   const [sources, setSources] = useState<TimelineSources>({ comments: true, threads: true, activity: true });

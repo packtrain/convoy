@@ -5,7 +5,6 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { TimelineThreadRow } from "@/lib/tasks/timeline/rows";
-import { THREAD_CARD_RAIL_OFFSET_CLASS } from "./rail-geometry";
 import { TimelineThreadRowCard } from "./timeline-thread-row";
 
 vi.mock("@/lib/navigation", async (importOriginal) => {
@@ -63,15 +62,6 @@ describe("TimelineThreadRowCard", () => {
     // Positioned overlay, not a wrapper — the row content stays outside the
     // anchor so interactive children can opt back into pointer events.
     expect(link.className).toContain("absolute");
-  });
-
-  // Asserts the card applies the shared offset, not a literal class: the
-  // arithmetic behind it is guarded in `rail-geometry.test.ts`, so moving the
-  // value there does not break this and a padding change upstream does.
-  test("pulls the card back onto the rail's icon column", () => {
-    const { container } = renderRow(threadRow());
-
-    expect(container.firstElementChild?.className).toContain(THREAD_CARD_RAIL_OFFSET_CLASS);
   });
 
   test("shows no owner name on the viewer's own thread", () => {

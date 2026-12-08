@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useAppUser } from "@/lib/auth/hooks";
 import { CornerDownLeft, Paperclip, X } from "lucide-react";
 import { AttachmentDropZone } from "@/components/blocks/attachment-drop-zone";
@@ -25,6 +25,7 @@ import { getFileIcon, formatFileSize } from "@/lib/tasks/files";
 import { getClipboardImageFiles } from "@/lib/browser/clipboard";
 import { useEnterToSubmitTextarea } from "@/hooks/ui/use-enter-to-submit-textarea";
 import { cn } from "@/lib/utils";
+import { COMPOSER_MOTION_CLASS, ComposerTray, OPEN_BOX_RIM_CLASS, collapsibleFooterClass, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
 const EMPTY_ATTACHMENTS: CommentPendingAttachment[] = [];
 
@@ -70,6 +71,10 @@ interface CommentInputProps {
   onValueChange?: (value: string) => void;
   /** Offered by typing `@`; absent, `@` is plain text. */
   mentions?: CommentMention[];
+  /** One quiet line at rest, the actions unfolding on focus; a draft keeps it open (docs/specs/task-timeline.md). */
+  collapsible?: boolean;
+  /** With `collapsible`: a line that rises above the open input, e.g. who the comment posts as. */
+  tray?: ReactNode;
 }
 
 /** Plain helper (not a component) so the icon lookup stays out of a render body. */
@@ -130,6 +135,8 @@ export function CommentInput({
   value,
   onValueChange,
   mentions,
+  collapsible = false,
+  tray,
 }: CommentInputProps) {
   const { user } = useAppUser();
   const [ownContent, setOwnContent] = useState("");
@@ -174,6 +181,10 @@ export function CommentInput({
   const overflowAttachments = pendingAttachments.slice(INLINE_ATTACHMENT_COUNT);
 
   const hasContent = content.trim().length > 0 || pendingAttachments.length > 0;
+  const { open, focusHandlers } = useCollapsibleComposer({ enabled: collapsible, hasDraft: content !== "" || pendingAttachments.length > 0 });
+  // The text box's padding, shared by the textarea and the @mention copy under it. Collapsible, it
+  // matches the thread composer's line, so switching modes doesn't resize the box.
+  const fieldPadding = collapsible ? "px-3 py-2.5 leading-6" : "px-1 py-1.5";
   const hasBlockingPendingAttachments = pendingAttachments.some(
     (attachment) => attachment.status === "uploading" || attachment.status === "error"
   );
@@ -252,14 +263,30 @@ export function CommentInput({
     : "ME";
 
   return (
-    <div>
+    <div {...focusHandlers} className={cn(collapsible && "relative")}>
+      {collapsible && tray ? (
+        <ComposerTray open={open} className="rounded-t-lg">
+          <div className="flex items-center gap-1.5 rounded-t-lg border border-b-0 border-border/50 bg-thread-composer-input px-3 pt-3 pb-0.5 text-xs text-muted-foreground">
+            {tray}
+          </div>
+        </ComposerTray>
+      ) : null}
       {/* Same surface as ThreadComposer's input group so both composers match. The box alone takes drops. */}
       <AttachmentDropZone onDrop={(files) => onAddFiles?.(files)} disabled={!onAddFiles || disabled} className="rounded-lg">
-        <div className="flex gap-2 rounded-lg border border-input bg-thread-composer-input p-2.5 focus-within:border-ring transition-colors">
-          <Avatar className="size-8 shrink-0">
-            <AvatarImage src={user?.imageUrl} />
-            <AvatarFallback className="text-xs">{userInitials}</AvatarFallback>
-          </Avatar>
+        <div
+          className={cn(
+            "flex rounded-lg border bg-thread-composer-input",
+            collapsible
+              ? cn("transition-[border-radius,box-shadow]", COMPOSER_MOTION_CLASS, open && tray ? cn("border-border/50", OPEN_BOX_RIM_CLASS) : "edge-quiet")
+              : "gap-2 border-input p-2.5 transition-colors focus-within:border-ring"
+          )}
+        >
+          {collapsible ? null : (
+            <Avatar className="size-8 shrink-0">
+              <AvatarImage src={user?.imageUrl} />
+              <AvatarFallback className="text-xs">{userInitials}</AvatarFallback>
+            </Avatar>
+          )}
 
           <div className="relative min-w-0 flex-1">
             <div className="relative">
@@ -269,7 +296,8 @@ export function CommentInput({
                   ref={highlightRef}
                   aria-hidden
                   className={cn(
-                    "pointer-events-none absolute inset-0 overflow-hidden px-1 py-1.5 text-sm break-words whitespace-pre-wrap text-foreground",
+                    "pointer-events-none absolute inset-0 overflow-hidden text-sm break-words whitespace-pre-wrap text-foreground",
+                    fieldPadding,
                     (disabled || isSubmitting) && "opacity-50"
                   )}
                 >
@@ -311,10 +339,12 @@ export function CommentInput({
                 disabled={disabled || isSubmitting}
                 rows={1}
                 className={cn(
-                  "relative w-full resize-none bg-transparent px-1 py-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
+                  "relative block w-full resize-none bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
+                  fieldPadding,
+                  collapsible && cn("transition-[min-height]", COMPOSER_MOTION_CLASS, open ? "min-h-[72px]" : "min-h-11"),
                   mentions && "text-transparent caret-foreground"
                 )}
-                style={{ minHeight: "36px", maxHeight: "120px" }}
+                style={{ minHeight: collapsible ? undefined : "36px", maxHeight: "120px" }}
                 onInput={(e) => {
                   const target = e.target as HTMLTextAreaElement;
                   target.style.height = "36px";
@@ -358,7 +388,7 @@ export function CommentInput({
             ) : null}
 
             {/* Actions bar */}
-            <div className="flex items-center gap-1">
+            <div inert={!open} className={cn("flex items-center gap-1", collapsible && cn("px-2 pb-2", collapsibleFooterClass(open)))}>
               {/* Attachments stay on one line; the rest collapse into a dropdown. */}
               <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
                 {visibleAttachments.map((attachment) => (
@@ -461,9 +491,11 @@ export function CommentInput({
         while the avatar column shifts the visual left edge. 7px is the offset
         that reads as aligned under the field without indenting it further.
       */}
-      <p className="mt-1 pl-[7px] text-xs text-muted-foreground">
-        Press Enter to send. Shift+Enter for a new line.
-      </p>
+      {collapsible ? null : (
+        <p className="mt-1 pl-[7px] text-xs text-muted-foreground">
+          Press Enter to send. Shift+Enter for a new line.
+        </p>
+      )}
     </div>
   );
 }

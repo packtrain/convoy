@@ -283,6 +283,50 @@ describe("ThreadComposer", () => {
     expect(document.activeElement === editor).toBe(refocused);
   });
 
+  // The timeline hosts rest as one line and open on focus (docs/specs/task-timeline.md → The composer).
+  test("a collapsible composer opens on focus and closes once focus leaves it", async () => {
+    const onOpenChange = vi.fn();
+    render(
+      <>
+        <ThreadComposer
+          collapsible
+          onOpenChange={onOpenChange}
+          onSubmit={vi.fn()}
+          textareaPlaceholder="Ask"
+          selectorsProps={{ profiles: [], profileId: "", pathId: "", cliType: "claude-code", mode: "agent", cliModel: undefined, onModeChange: vi.fn(), hideWorkingDirectory: true }}
+        />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+
+    act(() => editor.focus());
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+
+    act(() => screen.getByRole("button", { name: "Elsewhere" }).focus());
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  test("a collapsible composer with a draft stays open without focus", async () => {
+    const onOpenChange = vi.fn();
+    render(
+      <ThreadComposer
+        collapsible
+        onOpenChange={onOpenChange}
+        initialInput="Half a thought"
+        onSubmit={vi.fn()}
+        textareaPlaceholder="Ask"
+        selectorsProps={{ profiles: [], profileId: "", pathId: "", cliType: "claude-code", mode: "agent", cliModel: undefined, onModeChange: vi.fn(), hideWorkingDirectory: true }}
+      />
+    );
+    await screen.findByRole("textbox", { name: "Message" });
+
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
   // A relative `?task=` on a thread page points at the thread (OS-2326).
   test("task selector links to the task page when the host passes no getTaskHref", () => {
     window.history.pushState({}, "", "/o/acme/WEB/threads/thread_1");

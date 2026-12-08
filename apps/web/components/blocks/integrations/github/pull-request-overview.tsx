@@ -18,7 +18,7 @@ import {
 import { PullRequestChecksCard, TaskEvidenceCard } from "@/components/blocks/checks";
 import { EmptyValue } from "@/components/blocks/tasks/task-table/badges";
 import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
-import { TimelineHeader, TimelineThreadRowCard, type TimelineComposerMode } from "@/components/blocks/tasks/task-timeline";
+import { COMPOSER_OPEN_HIDES_HEADER_CLASS, TimelineHeader, TimelineThreadRowCard, type TimelineComposerMode } from "@/components/blocks/tasks/task-timeline";
 import { TaskThreadComposer } from "@/components/blocks/tasks/task-thread-composer";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge, badgeVariants } from "@/components/ui/badge";
@@ -75,7 +75,7 @@ function FoldCard({
   children?: ReactNode;
 }) {
   return (
-    <div className="overflow-hidden rounded-lg border">
+    <div className="overflow-hidden rounded-lg border bg-card edge-quiet">
       <div className="relative flex items-center gap-3 p-3 pr-10">
         <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">{icon}</div>
         <div className="flex min-w-0 flex-col">
@@ -108,7 +108,7 @@ function FoldCard({
 /** A FoldCard's outline while its data loads. */
 function CardSkeleton({ label }: { label: string }) {
   return (
-    <div aria-label={label} className="flex items-center gap-3 rounded-lg border p-3">
+    <div aria-label={label} className="flex items-center gap-3 rounded-lg border bg-card edge-quiet p-3">
       <Skeleton className="size-9 shrink-0 rounded-lg" />
       <div className="flex flex-col">
         <span className="flex h-5 items-center">
@@ -122,24 +122,25 @@ function CardSkeleton({ label }: { label: string }) {
   );
 }
 
+/** A rule sets Activity off from the cards above it. */
+const ACTIVITY_SECTION_CLASS = "mt-10 border-t border-border/50 pt-4";
+
 /** Activity's header, composer, a comment row, and an activity rail while the overview loads. */
 function ActivitySkeleton({ composer }: { composer?: ReactNode }) {
   return (
-    <section aria-label="Loading activity" className="mt-8">
+    <section aria-label="Loading activity" className={ACTIVITY_SECTION_CLASS}>
       <div className="flex items-center justify-between py-2">
         <h3 className="text-sm font-medium text-foreground">Activity</h3>
         <Skeleton className="size-7 rounded-md" />
       </div>
       {composer}
-      <div className="flex gap-3 py-3">
-        <Skeleton className="size-8 shrink-0 rounded-full" />
-        <div className="flex-1 space-y-2">
-          <span className="flex h-5 items-center">
-            <Skeleton className="h-3.5 w-40" />
-          </span>
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-3/5" />
+      <div className="space-y-2 py-3 pl-1">
+        <div className="flex h-5 items-center gap-2">
+          <Skeleton className="size-5 shrink-0 rounded-full" />
+          <Skeleton className="h-3.5 w-40" />
         </div>
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-3/5" />
       </div>
       {/* The rail pulses with the circles and sits between them, not behind (pulsing is translucent). */}
       <div className="py-2.5">
@@ -272,8 +273,8 @@ function Activity({
   overview: PullRequestOverview;
   /** Absent without a connected repository: no Threads source, no composer. */
   threads?: TimelineThreadRow[];
-  /** Faces the stream: below it reading oldest first, above it newest first. */
-  composer?: (sort: TimelineSortDirection) => ReactNode;
+  /** At the newest end: below the stream reading oldest first, above it newest first. */
+  composer?: ReactNode;
   commenting?: GithubCommenting;
   organizationSlug: string;
   projectAlias: string;
@@ -355,8 +356,9 @@ function Activity({
   }
 
   return (
-    <section aria-label="Activity" className="mt-8">
-      <div className="-mx-4">
+    <section aria-label="Activity" className={cn("group/activity", ACTIVITY_SECTION_CLASS)}>
+      {/* Reading newest first, the open thread composer's tray rises over this header, so it fades rather than poke out above it. */}
+      <div className={cn("-mx-4", sort === "desc" && COMPOSER_OPEN_HIDES_HEADER_CLASS)}>
         <TimelineHeader
           sources={sources}
           sortDirection={sort}
@@ -365,7 +367,7 @@ function Activity({
           hasThreadSource={threads !== undefined}
         />
       </div>
-      {sort === "desc" ? composer?.(sort) : null}
+      {sort === "desc" ? composer : null}
       {!sources.activity && !sources.comments && !(threads && sources.threads) ? (
         <p className="py-4 text-sm text-muted-foreground">Every source is hidden. Turn one on to see this pull request&apos;s activity.</p>
       ) : null}
@@ -390,7 +392,7 @@ function Activity({
         }
         return (
           <div key={first.key} className="relative py-1 pl-8">
-            <span aria-hidden className="absolute top-4 bottom-4 left-[13px] w-px bg-border" />
+            <span aria-hidden className="absolute top-4 bottom-4 left-[13px] w-px bg-border/60" />
             {block.map((entry) =>
               entry.kind === "activity" ? (
                 <div key={entry.key} className="flex items-start gap-2 py-1.5">
@@ -407,7 +409,7 @@ function Activity({
           </div>
         );
       })}
-      {sort === "asc" ? composer?.(sort) : null}
+      {sort === "asc" ? composer : null}
     </section>
   );
 }
@@ -442,7 +444,7 @@ function SummaryItem({ label, children }: { label: string; children: ReactNode }
 /** The Overview's outline before the PR itself has loaded: title, meta, description, cards, properties. */
 export function PullRequestOverviewSkeleton() {
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-10 px-4 pt-4 pb-6 @xl:px-8 @xl:pt-12 @4xl:grid-cols-[minmax(0,1fr)_18rem]">
+    <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 pt-4 pb-6 @xl:px-8 @xl:pt-12 @4xl:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="min-w-0">
         <div className="flex h-7 items-center justify-between gap-3">
           <Skeleton className="h-5 w-2/3" />
@@ -538,14 +540,15 @@ export function PullRequestOverviewTab({
   };
   // Fix drafts a thread in Activity's composer; the member edits and sends it.
   const canFix = pullRequest !== null;
+  const [threadOpen, setThreadOpen] = useState(false);
   const composer = pullRequest
-    ? (sort: TimelineSortDirection) => (
+    ? (
         <div ref={composerRef}>
           <PullRequestActivityComposer
             commenting={commenting}
             mode={mode}
             onModeChange={setMode}
-            sort={sort}
+            threadOpen={threadOpen}
             returnTo={hrefFor(pr.number)}
             draftKey={`convoy:github:comment-draft:${organizationSlug}:${projectAlias}:${repositoryId}:${pr.number}`}
             mentions={mentionCandidates(overview, pr.author)}
@@ -559,7 +562,8 @@ export function PullRequestOverviewTab({
                 onSeeded={() => onSeed(undefined)}
                 focusRequestKey={focusKey}
                 composerContainerClassName="p-0"
-                composerTextareaClassName="min-h-[88px] p-3"
+                collapsible
+                onOpenChange={setThreadOpen}
               />
             }
           />
@@ -600,7 +604,7 @@ export function PullRequestOverviewTab({
     </span>
   );
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-10 px-4 pt-4 pb-6 @xl:px-8 @xl:pt-12 @4xl:grid-cols-[minmax(0,1fr)_18rem]">
+    <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 pt-4 pb-6 @xl:px-8 @xl:pt-12 @4xl:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="min-w-0">
         {/* Too narrow for the properties column: Status, the branch state, and the rest move into the header. */}
         <div className="flex items-start justify-between gap-3">
@@ -702,7 +706,7 @@ export function PullRequestOverviewTab({
             </>
           ) : null}
           {state.kind === "error" ? (
-            <div className="flex items-center gap-3 rounded-lg border px-3 py-2 text-sm text-destructive">
+            <div className="flex items-center gap-3 rounded-lg border bg-card edge-quiet px-3 py-2 text-sm text-destructive">
               <span className="flex-1">{state.message}</span>
               <Button variant="outline" size="sm" onClick={onRetry}>
                 <RotateCcw />
@@ -713,7 +717,7 @@ export function PullRequestOverviewTab({
           {overview ? (
             <>
               {overview.mergeable === "conflicting" ? (
-                <section aria-label="Conflicts" className="flex items-center gap-3 rounded-lg border p-3">
+                <section aria-label="Conflicts" className="flex items-center gap-3 rounded-lg border bg-card edge-quiet p-3">
                   <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
                     <CircleX className="size-4.5 text-destructive" />
                   </div>
@@ -777,9 +781,9 @@ export function PullRequestOverviewTab({
           />
         ) : state.kind === "loading" ? (
           // Evidence's Fix and the Threads "+" need the composer before GitHub's overview arrives.
-          <ActivitySkeleton composer={composer?.("desc")} />
+          <ActivitySkeleton composer={composer} />
         ) : (
-          composer?.("desc")
+          composer
         )}
       </div>
       <aside aria-label="Pull request properties" className="hidden space-y-6 text-sm @4xl:block">

@@ -14,7 +14,7 @@ export function ConversionFallbackJson({
   detailsJson,
 }: ConversionFallbackJsonProps) {
   return (
-    <Card className="border border-border bg-muted/20">
+    <Card className="bg-muted/20">
       <CardHeader className="flex flex-row items-start justify-between gap-3 border-b border-border">
         <div className="space-y-1">
           <CardTitle className="flex items-center gap-2 text-sm">

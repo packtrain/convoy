@@ -9,15 +9,23 @@ import { getDefaultTaskTypeSummary } from "@/lib/tasks/task-types";
 import { TaskTimelineComposer } from "./task-timeline-composer";
 
 vi.mock("@/components/blocks/tasks/comments", () => ({
-  CommentComposer: ({ disabled }: { disabled?: boolean }) => (
-    <textarea aria-label="Comment composer" disabled={disabled} />
+  CommentComposer: ({ disabled, collapsible }: { disabled?: boolean; collapsible?: boolean }) => (
+    <textarea aria-label="Comment composer" disabled={disabled} data-collapsible={collapsible} />
   ),
 }));
 
 vi.mock("@/components/blocks/tasks/task-thread-composer", () => ({
-  TaskThreadComposer: ({ focusRequestKey }: { focusRequestKey?: number }) => (
+  TaskThreadComposer: ({
+    focusRequestKey,
+    collapsible,
+    onOpenChange,
+  }: {
+    focusRequestKey?: number;
+    collapsible?: boolean;
+    onOpenChange?: (open: boolean) => void;
+  }) => (
     <div>
-      <textarea aria-label="Thread composer" />
+      <textarea aria-label="Thread composer" data-collapsible={collapsible} onFocus={() => onOpenChange?.(true)} />
       <span data-testid="thread-focus-key">{String(focusRequestKey ?? 0)}</span>
     </div>
   ),
@@ -70,45 +78,76 @@ function renderComposer(
   return { ...result, onModeChange };
 }
 
-/**
- * True when the collapsed trigger row precedes the composers in document order.
- * Both composers are always mounted, so this compares against the thread one
- * rather than "whichever is visible".
- */
-function triggerPrecedesComposers(): boolean {
-  const trigger = screen.getByRole("button", { name: /\.\.\.$/ });
+/** True when the mode buttons precede the composers in document order. */
+function modesPrecedeComposers(): boolean {
+  const modes = screen.getByRole("group", { name: "Composer" });
   const composer = screen.getByLabelText("Thread composer");
-  return Boolean(
-    trigger.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING
-  );
+  return Boolean(modes.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
+
+const modeButton = (name: string) => screen.getByRole("button", { name });
 
 describe("TaskTimelineComposer", () => {
   afterEach(() => {
     cleanup();
   });
 
-  test("opens the thread side by default, with the comment side collapsed", () => {
+  test("opens the thread side by default, with both modes on top", () => {
     renderComposer();
 
-    expect(screen.getByRole("button", { name: "Add comment..." })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Start a thread..." })).toBeNull();
+    expect(modeButton("Start a thread").getAttribute("aria-pressed")).toBe("true");
+    expect(modeButton("Add comment").getAttribute("aria-pressed")).toBe("false");
   });
 
-  test("the trigger row requests the other mode rather than swapping locally", () => {
+  test("a mode button requests its mode rather than swapping locally", () => {
     // Mode is owned by the sidebar so the metadata row's "+" can drive it too.
     const { onModeChange } = renderComposer();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add comment..." }));
+    fireEvent.click(modeButton("Add comment"));
 
     expect(onModeChange).toHaveBeenCalledWith("comment");
   });
 
-  test("comment mode collapses the thread side to its own trigger", () => {
+  test("comment mode presses Add comment", () => {
     renderComposer({ mode: "comment" });
 
-    expect(screen.getByRole("button", { name: "Start a thread..." })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Add comment..." })).toBeNull();
+    expect(modeButton("Add comment").getAttribute("aria-pressed")).toBe("true");
+    expect(modeButton("Start a thread").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("both sides collapse to one line at rest", () => {
+    renderComposer();
+
+    expect(screen.getByLabelText("Thread composer").dataset.collapsible).toBe("true");
+    expect(screen.getByLabelText("Comment composer").dataset.collapsible).toBe("true");
+  });
+
+  // The open thread tray rises over the Activity header, which hides on this mark.
+  test("marks itself open while the thread side is open", () => {
+    const { container } = renderComposer();
+    expect(container.querySelector("[data-composer-open]")).toBeNull();
+
+    fireEvent.focus(screen.getByLabelText("Thread composer"));
+
+    expect(container.querySelector("[data-composer-open]")).not.toBeNull();
+  });
+
+  test("a thread draft left open behind comment mode does not mark it open", () => {
+    const { container, rerender } = renderComposer();
+    fireEvent.focus(screen.getByLabelText("Thread composer"));
+
+    rerender(
+      <TaskTimelineComposer
+        task={buildTask()}
+        threadContext={THREAD_CONTEXT}
+        mode="comment"
+        onModeChange={vi.fn()}
+        threadFocusRequestKey={0}
+        sortDirection="asc"
+      />
+    );
+
+    expect(container.querySelector("[data-composer-open]")).toBeNull();
   });
 
   test("keeps the collapsed composer mounted so its pending state survives", () => {
@@ -120,7 +159,7 @@ describe("TaskTimelineComposer", () => {
     expect(screen.getByLabelText("Thread composer")).toBeTruthy();
   });
 
-  test("without project context there is no thread side and no trigger rows", () => {
+  test("without project context there is no thread side and no mode buttons", () => {
     renderComposer({
       threadContext: undefined,
       // Even asked for `thread`, there is nothing to show.
@@ -129,8 +168,7 @@ describe("TaskTimelineComposer", () => {
 
     expect(screen.getByLabelText("Comment composer")).toBeTruthy();
     expect(screen.queryByLabelText("Thread composer")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add comment..." })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Start a thread..." })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Composer" })).toBeNull();
   });
 
   test("forwards the focus request key to the thread composer", () => {
@@ -149,36 +187,14 @@ describe("TaskTimelineComposer", () => {
 describe("TaskTimelineComposer order", () => {
   afterEach(cleanup);
 
-  // The trigger faces the stream in both directions: the stream is above the
-  // composer reading oldest-first, below it reading newest-first.
-  test("puts the trigger above the composer reading oldest-first", () => {
-    renderComposer({ sortDirection: "asc" });
-
-    expect(triggerPrecedesComposers()).toBe(true);
-  });
-
-  test("puts the trigger below the composer reading newest-first", () => {
-    renderComposer({ sortDirection: "desc" });
-
-    expect(triggerPrecedesComposers()).toBe(false);
-  });
-
-  test("flips the comment-mode trigger too, not just the thread one", () => {
-    renderComposer({ sortDirection: "desc", mode: "comment" });
-
-    expect(screen.getByRole("button", { name: "Start a thread..." })).toBeTruthy();
-    expect(triggerPrecedesComposers()).toBe(false);
-  });
-
-  test("pads the bottom edge only when it closes the panel", () => {
-    const { container, unmount } = renderComposer({ sortDirection: "asc" });
-    expect(container.firstElementChild?.className).toContain("pb-4");
-
+  // The mode buttons label the input under them, so they stay on top whichever way the stream reads.
+  test("keeps the mode buttons above the composer in both directions", () => {
+    const { unmount } = renderComposer({ sortDirection: "asc" });
+    expect(modesPrecedeComposers()).toBe(true);
     unmount();
 
-    // Newest-first it sits under the header, which already spaces it off.
-    const flipped = renderComposer({ sortDirection: "desc" });
-    expect(flipped.container.firstElementChild?.className).not.toContain("pt-4");
+    renderComposer({ sortDirection: "desc", mode: "comment" });
+    expect(modesPrecedeComposers()).toBe(true);
   });
 
   // A reorder must move the mounted instances, not remount them: a remount
@@ -210,14 +226,6 @@ describe("TaskTimelineComposer order", () => {
 
     // The same DOM node, moved — a remount would produce a different one.
     expect(screen.getByLabelText("Thread composer")).toBe(before);
-    expect(triggerPrecedesComposers()).toBe(false);
-  });
-
-  test("without a thread side there is no trigger to place", () => {
-    renderComposer({ threadContext: undefined, sortDirection: "desc" });
-
-    expect(screen.getByLabelText("Comment composer")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /\.\.\.$/ })).toBeNull();
   });
 
   describe("without comment access (docs/specs/read-only-viewer-ux.md)", () => {
@@ -229,7 +237,7 @@ describe("TaskTimelineComposer order", () => {
       expect(screen.queryByRole("button")).toBeNull();
     });
 
-    test("keeps the thread side alone, with no trigger to swap to comments", () => {
+    test("keeps the thread side alone, with no mode to swap to comments", () => {
       renderComposer({ canComment: false, mode: "comment" });
 
       expect(screen.queryByLabelText("Comment composer")).toBeNull();

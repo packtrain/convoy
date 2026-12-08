@@ -12,12 +12,15 @@ interface CommentComposerProps {
   taskId: Id<"tasks">;
   disabled?: boolean;
   className?: string;
+  /** Passed to `CommentInput`. */
+  collapsible?: boolean;
 }
 
 export function CommentComposer({
   taskId,
   disabled,
   className,
+  collapsible,
 }: CommentComposerProps) {
   const { createComment, createCommentWithAttachments } = useTaskComments(taskId);
   const {
@@ -111,6 +114,7 @@ export function CommentComposer({
         onAddFiles={handleAddFiles}
         onRemoveAttachment={handleRemoveAttachment}
         disabled={disabled}
+        collapsible={collapsible}
       />
     </div>
   );

@@ -695,12 +695,11 @@ export function TaskDetailSidebar({
                 to be. The composer is inside it, at the end — in-stream rather
                 than pinned (docs/specs/task-timeline.md).
 
-                `mt-12` sets the stream apart from the task's own fields above
-                it: the rule alone read as one more field separator, so Subtasks
-                and Activity ran together as a single list.
+                `mt-6` and the rule set the stream apart from the task's fields;
+                `pt-3` keeps the open thread composer's tray clear of the rule.
               */}
               {isFullContentReady && !isRoleLoading ? (
-                <div ref={timelineSectionRef} className="mt-12 border-t border-border">
+                <div ref={timelineSectionRef} className="mt-6 border-t border-border pt-3">
                   <TaskTimeline
                     task={task}
                     threadContext={threadContext}

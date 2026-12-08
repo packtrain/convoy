@@ -17,9 +17,10 @@ import {
 } from "@/lib/tasks/timeline/rows";
 import type { Task } from "@/lib/tasks/types";
 import { getThreadDisplayStatus } from "@/lib/threads/display-status";
+import { cn } from "@/lib/utils";
 import { TimelineBlockRow } from "./timeline-block";
 import { TimelineHeader } from "./timeline-header";
-import { TaskTimelineComposer, type TimelineComposerMode } from "./task-timeline-composer";
+import { COMPOSER_OPEN_HIDES_HEADER_CLASS, TaskTimelineComposer, type TimelineComposerMode } from "./task-timeline-composer";
 import { useTimelineViewState } from "./use-timeline-view-state";
 
 /**
@@ -217,14 +218,17 @@ export function TaskTimeline({
     that does the flipping, so it stays put at the top.
   */
   return (
-    <div className="flex flex-col">
-      <TimelineHeader
-        sources={sources}
-        sortDirection={sortDirection}
-        onToggleSource={toggleSource}
-        onSortDirectionChange={setSortDirection}
-        hasThreadSource={!!threadContext}
-      />
+    <div className="group/activity flex flex-col">
+      {/* Reading newest first, the open thread composer's tray rises over the header. */}
+      <div className={cn(sortDirection === "desc" && COMPOSER_OPEN_HIDES_HEADER_CLASS)}>
+        <TimelineHeader
+          sources={sources}
+          sortDirection={sortDirection}
+          onToggleSource={toggleSource}
+          onSortDirectionChange={setSortDirection}
+          hasThreadSource={!!threadContext}
+        />
+      </div>
 
       {sortDirection === "asc" ? [stream, composer] : [composer, stream]}
     </div>

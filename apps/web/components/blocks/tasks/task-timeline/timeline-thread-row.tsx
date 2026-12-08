@@ -5,8 +5,6 @@ import { ThreadWorkflowRowBadge } from "@/components/blocks/thread/thread-workfl
 import { AppLink, appRoute } from "@/lib/navigation";
 import { slashCommandDisplayText } from "@/lib/slash-commands/display";
 import type { TimelineThreadRow } from "@/lib/tasks/timeline/rows";
-import { cn } from "@/lib/utils";
-import { THREAD_CARD_RAIL_OFFSET_CLASS } from "./rail-geometry";
 
 /**
 * A thread in the timeline: the same `CompactThreadRowContent` the Threads field and Runs
@@ -19,9 +17,12 @@ import { THREAD_CARD_RAIL_OFFSET_CLASS } from "./rail-geometry";
 * `agentThreadWork`: a drift class and an extra hot-path write, to avoid a dead end reached
 * only by clicking someone else's unshared run.
 */
-/** Back-to-back cards join into one rounded group with dividers between them. */
+/**
+ * Back-to-back cards join into one rounded group. The lower card's top border is the divider:
+ * an upper card's bottom border would sit under the next card's dark ring.
+ */
 const STACKED_CARD_CLASS =
-  "py-1 [[data-timeline-thread-card]+&]:pt-0 [[data-timeline-thread-card]+&]:*:rounded-t-none [[data-timeline-thread-card]+&]:*:border-t-0 has-[+[data-timeline-thread-card]]:pb-0 has-[+[data-timeline-thread-card]]:*:rounded-b-none";
+  "py-1 [[data-timeline-thread-card]+&]:pt-0 [[data-timeline-thread-card]+&]:*:rounded-t-none has-[+[data-timeline-thread-card]]:pb-0 has-[+[data-timeline-thread-card]]:*:rounded-b-none has-[+[data-timeline-thread-card]]:*:border-b-0";
 
 export function TimelineThreadRowCard({
   thread,
@@ -35,14 +36,9 @@ export function TimelineThreadRowCard({
   const label = slashCommandDisplayText(thread.title || "New thread");
 
   return (
-    /*
-      Seats the card's status dot on the activity rail's icon column — the line
-      every other row in the stream hangs off. The offset and its arithmetic live
-      in `rail-geometry.ts`; it comes off *both* sides so the card only shifts,
-      staying symmetric in the sidebar rather than looking indented.
-    */
-    <div data-timeline-thread-card className={cn(THREAD_CARD_RAIL_OFFSET_CLASS, STACKED_CARD_CLASS)}>
-      <div className="group relative rounded-md border border-border bg-card transition-colors hover:bg-muted">
+    // Flush with the composer's edges (docs/specs/task-timeline.md).
+    <div data-timeline-thread-card className={STACKED_CARD_CLASS}>
+      <div className="group relative rounded-md border bg-card edge-quiet transition-colors hover:bg-muted/50">
         {/*
           The link is a positioned overlay rather than a wrapper, matching
           `ThreadListItem`: the row content is `pointer-events-none`, so

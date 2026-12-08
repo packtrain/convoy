@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, test, expect, vi } from "vitest";
-import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { CommentInput } from "./comment-input";
 
@@ -36,6 +36,34 @@ describe("CommentInput", () => {
     const file = new File(["x"], "x.txt");
     fireEvent.drop(input, { dataTransfer: { types: ["Files"], files: [file] } });
     expect(onAddFiles).toHaveBeenCalledWith([file]);
+  });
+
+  // The timeline hosts rest as one line and open on focus (docs/specs/task-timeline.md → The composer).
+  test("a collapsible input drops the avatar and hint, and unfolds its actions and tray on focus", async () => {
+    render(
+      <>
+        <CommentInput onSubmit={vi.fn()} onAddFiles={vi.fn()} collapsible tray="Comments on GitHub as maya" />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    const input = screen.getByPlaceholderText("Add a comment...");
+    expect(screen.queryByText("TU")).toBeNull();
+    expect(screen.queryByText(/Press Enter to send/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Send comment" }).closest("[inert]")).not.toBeNull();
+    expect(screen.getByText("Comments on GitHub as maya").closest("[inert]")).not.toBeNull();
+
+    act(() => input.focus());
+    expect(screen.getByRole("button", { name: "Send comment" }).closest("[inert]")).toBeNull();
+    expect(screen.getByText("Comments on GitHub as maya").closest("[inert]")).toBeNull();
+
+    // A draft keeps it open after focus leaves.
+    fireEvent.change(input, { target: { value: "Ship it" } });
+    act(() => screen.getByRole("button", { name: "Elsewhere" }).focus());
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    expect(screen.getByRole("button", { name: "Send comment" }).closest("[inert]")).toBeNull();
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Send comment" }).closest("[inert]")).not.toBeNull();
   });
 
   test("the attach button is named", () => {

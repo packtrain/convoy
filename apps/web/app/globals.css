@@ -216,6 +216,12 @@
   }
 }
 
+/* The quiet edge of a raised surface: a subtle border, plus a dark outer ring in dark mode.
+   Color and shadow only; the surface sets its own `border` (docs/guidelines/frontend-development.md). */
+@utility edge-quiet {
+  @apply border-border/50 shadow-xs dark:shadow-[0_0_0_1px_rgb(0_0_0/0.35)];
+}
+
 /* Primary action inside a `DangerCallout`: solid callout red, white label and
    icon. Plain CSS so it outranks the Button variant's utilities. */
 .danger-callout-action {

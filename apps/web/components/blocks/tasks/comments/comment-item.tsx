@@ -167,11 +167,11 @@ export function CommentItem({ comment, onUpdate, onDelete, projectRoute }: Comme
   };
 
   return (
-    <div className="group flex gap-3">
-      <AuthorAvatar author={author} />
-
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
+    // `pl-1` centers the small avatar on the timeline rail (`rail-geometry.ts`); the body runs full width under it.
+    <div className="group pl-1">
+      <div className="min-w-0">
+        <div className="mb-1.5 flex items-center gap-2">
+          <AuthorAvatar author={author} compact className="size-5" />
           <AuthorName
             author={author}
             projectRoute={projectRoute}
@@ -216,7 +216,7 @@ export function CommentItem({ comment, onUpdate, onDelete, projectRoute }: Comme
         </div>
 
         {isEditing ? (
-          <InputGroup className="mt-1">
+          <InputGroup>
             <InputGroupTextarea
               value={editContent}
               onChange={(e) => setEditContent(e.target.value)}
@@ -245,7 +245,7 @@ export function CommentItem({ comment, onUpdate, onDelete, projectRoute }: Comme
           </InputGroup>
         ) : (
           <>
-            <div className="mt-1">
+            <div>
               <div
                 ref={commentBodyRef}
                 data-testid={isCollapsedOverflowing ? "comment-expandable-area" : undefined}

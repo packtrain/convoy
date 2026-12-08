@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -73,7 +73,7 @@ type TaskThreadComposerProps = TaskThreadComposerSubject &
   composerContainerClassName?: string;
   /** Overrides the composer input sizing (defaults to the sidebar's 88px minimum). */
   composerTextareaClassName?: string;
-};
+} & Pick<ComponentProps<typeof ThreadComposer>, "collapsible" | "onOpenChange">;
 
 type TaskThreadComposerContentProps = TaskThreadComposerProps & {
   threadKey: string;
@@ -99,6 +99,8 @@ function TaskThreadComposerContent({
   bordered = false,
   composerContainerClassName,
   composerTextareaClassName,
+  collapsible,
+  onOpenChange,
 }: TaskThreadComposerContentProps) {
   const [composerInstanceKey, setComposerInstanceKey] = useState(0);
   const organizationId = useOptionalCurrentOrgProject()?.organizationId;
@@ -247,6 +249,8 @@ function TaskThreadComposerContent({
         textareaDisabled={composerDisabled}
         submitDisabled={composerDisabled || isWorkflowLoading}
         extraSelectorTools={extraSelectorTools}
+        collapsible={collapsible}
+        onOpenChange={onOpenChange}
         containerClassName={composerContainerClassName ?? "p-5"}
         contentClassName="max-w-none"
         textareaClassName={composerTextareaClassName ?? "min-h-[88px] p-3"}

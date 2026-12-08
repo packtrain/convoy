@@ -15,7 +15,7 @@ function stringifyUnknownPart(part: UnknownPartProps["part"]): string {
 
 export function UnknownPart({ part }: UnknownPartProps) {
   return (
-    <Card size="sm" className="border border-border bg-muted/20">
+    <Card size="sm" className="bg-muted/20">
       <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border py-2">
         <CardTitle className="text-sm">Unsupported part type</CardTitle>
         <Badge variant="outline">{part.type ?? "unknown"}</Badge>

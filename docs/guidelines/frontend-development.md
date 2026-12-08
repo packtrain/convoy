@@ -74,6 +74,8 @@ Use cards for repeated items, modal content, and genuinely framed tools. Do not 
 
 Avoid cards inside cards. If a section needs visual separation, use a full-width section, divider, heading, spacing, or a constrained layout before adding another framed surface.
 
+Give a card's edge `border edge-quiet`: a border at half strength, a small shadow, and a dark outer ring in dark mode. `Card` already has it. A hand-built card adds both classes, plus `bg-card`. Leave inputs, tables, and popovers on their own borders. `edge-quiet` (`app/globals.css`) sets only the color and shadow, so side overrides such as `border-b-0` still apply. For a stack of joined cards, let the lower card's top border be the divider: the next card's dark ring covers an upper card's bottom border.
+
 Pending interaction requests above a thread composer use an overlapping deck
 with one open card and up to three waiting previews. Hover spreads the cards
 without moving the composer. The pending-count text opens a picker for all

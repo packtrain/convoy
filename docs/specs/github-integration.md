@@ -173,7 +173,7 @@ playground prototype. On the PR page, the open tab is in the URL
 (`?tab=guide`, `?tab=commits`, or `?tab=diff`; Overview has none), so a refresh or a shared
 link opens it, and the page loads with that tab's skeleton. Picking a tab replaces the URL rather than adding a history
 entry. The thread sidebar's reader keeps its tab in memory, as its URL is the
-thread's. Overview shows the description, the check cards, a folded Commits card, Activity, and properties: Status, referenced Tasks, Stack, Reviewers, Assignees, Labels, Milestone, and Branch. Its padding follows the pane, not the viewport: a pane under 576px (the thread sidebar, a phone) gets the task sidebar's 16px, a wider one the page's 32px sides and 48px top. Changed
+thread's. Overview shows the description, the check cards, a folded Commits card, Activity, and properties: Status, referenced Tasks, Stack, Reviewers, Assignees, Labels, Milestone, and Branch. Its padding follows the pane, not the viewport: a pane under 576px (the thread sidebar, a phone) gets the task sidebar's 16px, a wider one the page's 32px sides and 48px top. The page is up to 72rem wide, with a 16rem properties column and a 48px gap, so the main column gets the width. A rule sets Activity off from the cards above it. Changed
 files live only in the Diff tab. The header's
 Merge status popover shows reviews, checks, behind-base, mergeability
 (including GitHub's `UNKNOWN` while it recomputes), and conflicts with a
@@ -1313,7 +1313,8 @@ compact), and the reader's header, tab row, and Overview.
   the rest; its thread links use the task's own project), the folded
   Commits card, and Activity: the task timeline's header over opened, commits,
   reviews, and comments, read-only, with no Threads source yet. Comments
-  carry the author's GitHub avatar. Images in the description and comments
+  carry the author's GitHub avatar, small, beside the author and time, with
+  the body full width under them, as in the task timeline. Images in the description and comments
   sit inline with their text, as on GitHub, so bot tables keep each icon
   beside its label: they get no download button, and a superscript
   holding only an image is dropped so it doesn't lift the image (OS-2403). An inline review comment shows under
@@ -1733,12 +1734,14 @@ Slice 6 (OS-2183).
   @login", "Not connected", or "@login needs reconnecting", with Disconnect,
   Connect, or Reconnect GitHub. The GitHub page's Your GitHub account section
   shows the same row for its organization to every member. Activity's
-  composer opens on the thread side, as in the task sidebar, with "Add
-  comment..." as its trigger for the comment side (`CommentInput`, "Leave a
-  comment on GitHub..."); Fix and the Threads "+"
+  composer is the task sidebar's (`docs/specs/task-timeline.md` → The
+  composer): "Start a thread" and "Add comment" mode buttons over one input
+  that rests as a single line, opening on the thread side. The comment side is
+  `CommentInput` ("Leave a comment on GitHub..."), and while it is open a line
+  above it reads "Comments on GitHub as <login>". Fix and the Threads "+"
   switch back to the thread side. Without a link
-  the trigger reads "Connect GitHub to comment...", with a revoked one
-  "Reconnect GitHub to comment...", and for an account with no access on
+  the comment mode button reads "Connect GitHub to comment", with a revoked one
+  "Reconnect GitHub to comment", and for an account with no access on
   GitHub it is a disabled "@login has no access to this repository on
   GitHub". Both drafts live in local storage, the comment's under
   `convoy:github:comment-draft:<org>:<project>:<repositoryId>:<number>:<githubUserId>`
@@ -1886,7 +1889,7 @@ Slice 7 (OS-2184).
   pick: it needs a merge. The Overview's Assignees property always shows, with an Edit
   assignees button opening the picker; GitHub's answer replaces the held
   Overview's assignees. The button waits for that answer before taking
-  another edit, so an older answer never lands over a newer one. An Archived PR's composer trigger reads "This pull
+  another edit, so an older answer never lands over a newer one. An Archived PR's comment mode button reads "This pull
   request is archived. Unarchive it to comment.", disabled, and its comments
   lose Edit and Delete.
 - **List.** Stored rows have checkboxes, and the list frame's header row

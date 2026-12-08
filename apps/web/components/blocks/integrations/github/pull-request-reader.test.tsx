@@ -530,7 +530,7 @@ describe("PullRequestReader review round 1", () => {
     });
     render(reader());
     const body = await screen.findByText("Please split this file");
-    expect(body.closest("article")?.querySelector("p")?.textContent).toMatch(/^sam requested changes ·/);
+    expect(body.closest("article")?.firstElementChild?.textContent).toMatch(/sam requested changes/);
   });
 
   test("a base GitHub can't compare is not reported as up to date", async () => {
@@ -629,7 +629,7 @@ describe("PullRequestReader overview layout", () => {
   test("the Overview's padding follows its pane, not the viewport", async () => {
     render(reader());
     await screen.findByText("Commits: 1");
-    const root = screen.getByRole("heading", { level: 2 }).closest(".max-w-5xl")!;
+    const root = screen.getByRole("heading", { level: 2 }).closest(".max-w-6xl")!;
     const classes = root.className.split(" ");
     // Task sidebar spacing in a narrow pane; the page spacing once the pane is wide.
     expect(classes).toEqual(expect.arrayContaining(["px-4", "pt-4", "@xl:px-8", "@xl:pt-12"]));
@@ -684,12 +684,12 @@ describe("PullRequestReader overview layout", () => {
     render(reader());
     const body = await screen.findByText("Rename this");
     const article = body.closest("article")!;
-    expect(article.querySelector("header")?.textContent).toBe("src/a.tsLines 2–3");
+    expect(article.querySelector("figure header")?.textContent).toBe("src/a.tsLines 2–3");
     expect([...article.querySelectorAll("tr")].map((row) => row.textContent)).toEqual(["2+const a = 1;", "3+const b = 2;"]);
-    expect(article.querySelector("p")?.textContent).toMatch(/^sam commented ·/);
     // Laid out like any comment: author line, then the quoted code card, then the body.
+    const [header, quote] = [article.firstElementChild!, article.querySelector("figure header")!];
+    expect(header.textContent).toMatch(/sam commented/);
     expect(article.className).not.toMatch(/\bborder\b/);
-    const [header, quote] = [article.querySelector("p")!, article.querySelector("header")!];
     expect(header.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(4);
     expect(quote.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(4);
   });
@@ -739,7 +739,8 @@ describe("PullRequestReader overview layout", () => {
     render(reader());
     const activity = screen.getByLabelText("Loading activity");
     expect(within(activity).getByRole("heading", { name: "Activity" })).toBeTruthy();
-    expect(activity.querySelector(".size-8.rounded-full")).toBeTruthy();
+    // The comment row: a small avatar beside the author line, as loaded comments have.
+    expect(activity.querySelector(".py-3 .size-5.rounded-full")).toBeTruthy();
     // The rail is a skeleton too, running only between the pulsing circles, never behind them.
     const rail = activity.querySelector('[data-slot="skeleton"].w-px');
     expect(rail).toBeTruthy();
@@ -868,7 +869,7 @@ describe("PullRequestReader threads (OS-2193)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh from GitHub" }));
     await waitFor(() => expect(readDiff).toHaveBeenCalledTimes(2));
     // "+" sits on the Threads label, so the first row keeps its full width.
-    expect(screen.getByRole("button", { name: "Start a thread" }).closest("h3")?.textContent).toBe("Threads");
+    expect(within(screen.getByLabelText("Pull request properties")).getByRole("button", { name: "Start a thread" }).closest("h3")?.textContent).toBe("Threads");
 
     fireEvent.click(screen.getByRole("button", { name: "Fix" }));
     expect(seeded).toEqual(["Fix the failing GitHub checks:\n- lint: 2 errors"]);
@@ -996,7 +997,7 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
 
     expect(screen.getByLabelText("Thread composer")).toBeTruthy();
     expect(screen.queryByPlaceholderText("Leave a comment on GitHub...")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub to comment..." }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub to comment" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://github.com/login/oauth/authorize?state=x"));
     expect(beginLink).toHaveBeenCalledWith({ organizationId: "org_1", returnTo: "/o/org/WEB/pull-requests?repo=repo_1&pr=7" });
     expect(readPermission).not.toHaveBeenCalled();
@@ -1006,7 +1007,7 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
   test("a revoked account asks to reconnect", async () => {
     linkedAs({ login: "maya", githubUserId: 42, status: "reconnect" });
     render(connected());
-    expect(await screen.findByRole("button", { name: "Reconnect GitHub to comment..." })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Reconnect GitHub to comment" })).toBeTruthy();
   });
 
   test("a linked member comments, and the comment joins Activity from GitHub's answer", async () => {
@@ -1016,7 +1017,7 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     await screen.findByText("Nice work");
 
     // The comment side is a trigger away.
-    fireEvent.click(screen.getByRole("button", { name: "Add comment..." }));
+    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
     const input = screen.getByPlaceholderText("Leave a comment on GitHub...");
     fireEvent.change(input, { target: { value: "Ship it" } });
     fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
@@ -1038,7 +1039,7 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     });
     render(connected());
     await screen.findByText("Nice work");
-    fireEvent.click(screen.getByRole("button", { name: "Add comment..." }));
+    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
     const input = screen.getByPlaceholderText("Leave a comment on GitHub...") as HTMLTextAreaElement;
 
     input.focus();
@@ -1063,7 +1064,7 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     createComment.mockResolvedValue({ id: 9, author: "maya", authorId: 42, authorAvatarUrl: null, body: "[shot.png](u)", createdAt: Date.now(), url: "https://github.com/c/9" });
     const { container } = render(connected());
     await screen.findByText("Nice work");
-    fireEvent.click(screen.getByRole("button", { name: "Add comment..." }));
+    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
 
     const file = new File(["png"], "shot.png", { type: "image/png" });
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
@@ -1088,7 +1089,7 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     createComment.mockReturnValue(new Promise((resolve) => (respond = resolve)));
     render(connected());
     await screen.findByText("Nice work");
-    fireEvent.click(screen.getByRole("button", { name: "Add comment..." }));
+    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
     const input = screen.getByPlaceholderText("Leave a comment on GitHub...");
     fireEvent.change(input, { target: { value: "First" } });
     fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
@@ -1107,7 +1108,7 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     readOverview.mockResolvedValue({ ...overview, reviews: [{ ...overview.reviews[0], author: "dana", state: "dismissed" }], requestedTeams: ["alex"] });
     render(connected());
     await screen.findByText("Nice work");
-    fireEvent.click(screen.getByRole("button", { name: "Add comment..." }));
+    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
     const input = screen.getByPlaceholderText("Leave a comment on GitHub...") as HTMLTextAreaElement;
     input.focus();
     fireEvent.change(input, { target: { value: "@", selectionStart: 1, selectionEnd: 1 } });
@@ -1308,7 +1309,7 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
 
     linkedAs({ login: "maya", githubUserId: 42, status: "reconnect" });
     rerender(connected());
-    expect(await screen.findByRole("button", { name: "Reconnect GitHub to comment..." })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Reconnect GitHub to comment" })).toBeTruthy();
     cleanup();
 
     // Back from GitHub: a fresh page load.
@@ -1349,15 +1350,19 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     expect(((await screen.findByPlaceholderText("Leave a comment on GitHub...")) as HTMLTextAreaElement).value).toBe("");
   });
 
-  test("Activity opens on the thread side, as in the task sidebar, with Add comment... as the trigger", async () => {
+  test("Activity opens on the thread side, as in the task sidebar, with Add comment as the other mode", async () => {
     linkedAs({ login: "maya", githubUserId: 42, status: "active" });
     render(connected());
     await screen.findByText("Nice work");
+    const modes = within(screen.getByRole("group", { name: "Composer" }));
     expect(screen.getByLabelText("Thread composer").parentElement?.className).toContain("block");
     expect(screen.getByPlaceholderText("Leave a comment on GitHub...").closest(".hidden")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Add comment..." }));
+    fireEvent.click(modes.getByRole("button", { name: "Add comment" }));
     expect(screen.getByPlaceholderText("Leave a comment on GitHub...").closest(".hidden")).toBeNull();
-    expect(screen.getByRole("button", { name: "Start a thread..." })).toBeTruthy();
+    expect(modes.getByRole("button", { name: "Add comment" }).getAttribute("aria-pressed")).toBe("true");
+    expect(modes.getByRole("button", { name: "Start a thread" }).getAttribute("aria-pressed")).toBe("false");
+    // The open comment input says who it posts as.
+    expect(screen.getByText("Comments on GitHub as maya")).toBeTruthy();
   });
 
   test("Fix switches Activity to the thread side", async () => {
@@ -1365,7 +1370,7 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     render(connected());
     fireEvent.click(await screen.findByRole("button", { name: "Fix" }));
     expect(screen.getByLabelText("Thread composer").parentElement?.className).toContain("block");
-    expect(screen.getByRole("button", { name: "Add comment..." })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add comment" }).getAttribute("aria-pressed")).toBe("false");
   });
 
   const openMergeStatus = async () => {

@@ -48,7 +48,7 @@ export function ChecksCard({
   const unpublished = data.checks.some((check) => check.results[0]?.githubPublishError);
   const failed = rows.filter((row) => row.status === "failed").map(({ check }) => ({ label: check.label, note: check.results[0]?.note }));
   return (
-    <div className="overflow-hidden rounded-lg border">
+    <div className="overflow-hidden rounded-lg border bg-card edge-quiet">
       <div className="relative flex items-center gap-3 p-3 pr-10">
         <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
           <StatusGlyph status={overallStatus(statuses)} className="size-4.5" />

@@ -3,9 +3,6 @@ import {
   COMPOSER_TRIGGER_RAIL_PADDING_CLASS,
   COMPOSER_TRIGGER_RAIL_PADDING_PX,
   RAIL_CENTER_PX,
-  THREAD_CARD_INDICATOR_CENTER_PX,
-  THREAD_CARD_RAIL_OFFSET_CLASS,
-  THREAD_CARD_RAIL_OFFSET_PX,
 } from "./rail-geometry";
 
 /**
@@ -19,16 +16,6 @@ describe("timeline rail geometry", () => {
   test("the rail column is where the activity glyphs center", () => {
     // `left-1` (4px) + half of `size-5` (20px).
     expect(RAIL_CENTER_PX).toBe(14);
-  });
-
-  test("the thread card's dot sits 3px right of the rail before correction", () => {
-    // 1px border + `pl-2` (8px) + half of `size-4` (16px).
-    expect(THREAD_CARD_INDICATOR_CENTER_PX).toBe(17);
-    expect(THREAD_CARD_RAIL_OFFSET_PX).toBe(3);
-  });
-
-  test("the card's offset class matches its derived pixel value", () => {
-    expect(THREAD_CARD_RAIL_OFFSET_CLASS).toBe(`-mx-[${THREAD_CARD_RAIL_OFFSET_PX}px]`);
   });
 
   test("the composer trigger's padding class matches its derived pixel value", () => {
