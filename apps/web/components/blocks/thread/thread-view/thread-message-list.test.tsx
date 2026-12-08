@@ -688,6 +688,7 @@ describe("ThreadMessageList assistant timestamp (OS-1480)", () => {
     test.each([
       ["pullRequestWatch", "GitHub"],
       ["usageLimit", "Usage limit"],
+      ["apiError", "API error"],
     ] as const)("labels a %s message %s, on the foreign tint", (kind, label) => {
       const { container } = renderList({
         visibleMessages: [createUserMessage({ sentBy: { kind } })],

@@ -7,7 +7,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { MAX_USAGE_LIMIT_CONTINUATIONS, USAGE_LIMIT_CONTINUATION_CONTENT } from "@/convex/cli/lib/constants";
+import { API_ERROR_CONTINUATION_DELAYS_MS, CONTINUATION_CONTENT, MAX_USAGE_LIMIT_CONTINUATIONS } from "@/convex/cli/lib/constants";
 import { showConvexErrorToast } from "@/lib/errors";
 import { useUserPreferences } from "@/lib/preferences/use-user-preferences";
 
@@ -21,7 +21,7 @@ type Preferences = Record<Choice, boolean>;
 
 /**
  * Personal agent choices: per project, assignment automation (OS-1131) and Generate guide
- * (OS-2414) as dropdowns so the default reads as a decision, below the usage-limit continuation switch.
+ * (OS-2414) as dropdowns so the default reads as a decision, below the continuation switches.
  */
 export function AgentAutomationSection() {
   const projects = useQuery(api.projects.core.listAccessible, {});
@@ -51,7 +51,7 @@ export function AgentAutomationSection() {
         <p className="text-sm text-muted-foreground">These choices apply only to you.</p>
       </div>
 
-      <UsageLimitContinuationField />
+      <ContinuationFields />
 
       <div>
         <h3 className="text-sm font-medium">Starting threads</h3>
@@ -116,24 +116,57 @@ export function AgentAutomationSection() {
   );
 }
 
-/** Per-user opt-in to the usage-limit continuation (docs/specs/scheduled-thread-messages.md#usage-limit-continuation). */
-function UsageLimitContinuationField() {
-  const { continueAfterUsageLimit, isLoading, setContinueAfterUsageLimit } = useUserPreferences();
+/** Per-user opt-ins to automatic continuations (docs/specs/scheduled-thread-messages.md#usage-limit-continuation). */
+function ContinuationFields() {
+  const preferences = useUserPreferences();
+  return (
+    <>
+      <ContinuationField
+        title="Continue after a usage limit"
+        description={`After a run stops at your plan's usage limit, send "${CONTINUATION_CONTENT}" Up to ${MAX_USAGE_LIMIT_CONTINUATIONS} times per thread per day.`}
+        checked={preferences.continueAfterUsageLimit}
+        disabled={preferences.isLoading}
+        onCheckedChange={preferences.setContinueAfterUsageLimit}
+      />
+      <ContinuationField
+        title="Continue after an API error"
+        description={`After a run fails on a provider error such as an outage or overload, send "${CONTINUATION_CONTENT}" after 5, 10, then 15 minutes, up to ${API_ERROR_CONTINUATION_DELAYS_MS.length} times.`}
+        checked={preferences.continueAfterApiError}
+        disabled={preferences.isLoading}
+        onCheckedChange={preferences.setContinueAfterApiError}
+      />
+    </>
+  );
+}
+
+function ContinuationField({
+  title,
+  description,
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  title: string;
+  description: string;
+  checked: boolean;
+  disabled: boolean;
+  onCheckedChange: (checked: boolean) => Promise<void>;
+}) {
   const descriptionId = useId();
   return (
     <div className="flex items-start justify-between gap-4 rounded-lg border border-border px-4 py-3">
       <div className="space-y-1">
-        <h3 className="text-sm font-medium">Continue after a usage limit</h3>
+        <h3 className="text-sm font-medium">{title}</h3>
         <p id={descriptionId} className="text-sm text-muted-foreground">
-          After a run stops at your plan&apos;s usage limit, send &quot;{USAGE_LIMIT_CONTINUATION_CONTENT}&quot; Up to {MAX_USAGE_LIMIT_CONTINUATIONS} times per thread per day.
+          {description}
         </p>
       </div>
       <Switch
-        aria-label="Continue after a usage limit"
+        aria-label={title}
         aria-describedby={descriptionId}
-        checked={continueAfterUsageLimit}
-        disabled={isLoading}
-        onCheckedChange={(checked) => void setContinueAfterUsageLimit(checked)}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(next) => void onCheckedChange(next)}
       />
     </div>
   );

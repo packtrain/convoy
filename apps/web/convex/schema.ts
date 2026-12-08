@@ -1655,6 +1655,8 @@ export default defineSchema({
     sectionColorStyle: v.optional(sectionColorStyleValidator),
     // Schedule a continuation when a run stops at a usage limit (OS-2662), off by default.
     continueAfterUsageLimit: v.optional(v.boolean()),
+    // Same, after a transient API error, with backoff (OS-2798).
+    continueAfterApiError: v.optional(v.boolean()),
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
 

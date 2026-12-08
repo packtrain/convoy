@@ -38,6 +38,7 @@ const SENDER_LABELS: Record<string, string | undefined> = {
   thread: "from thread",
   pullRequestWatch: "from GitHub",
   usageLimit: "usage-limit continuation",
+  apiError: "API-error continuation",
 } satisfies Record<NonNullable<MessageSummary["sentBy"]>["kind"], string>;
 
 function formatMessage(message: MessageSummary): string {

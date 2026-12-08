@@ -12,6 +12,7 @@ export type UserPreferencesPatch = {
   threadGroupDone?: boolean;
   pullRequestCompactLayout?: boolean;
   continueAfterUsageLimit?: boolean;
+  continueAfterApiError?: boolean;
   cliFavoriteCombos?: CliFavoriteCombos;
   sectionHeaderStyle?: Doc<"userPreferences">["sectionHeaderStyle"];
   sectionColorStyle?: Doc<"userPreferences">["sectionColorStyle"];

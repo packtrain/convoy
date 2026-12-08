@@ -12,7 +12,7 @@ export interface ThreadExportEnvelope {
   status?: string;
   errorMessage?: string;
   /** Another thread's agent (OS-1631), a Pull request watch, or a usage-limit continuation posted this message. */
-  sentBy?: { kind: "thread"; threadId: string } | { kind: "pullRequestWatch" } | { kind: "usageLimit" };
+  sentBy?: { kind: "thread"; threadId: string } | { kind: "pullRequestWatch" } | { kind: "usageLimit" } | { kind: "apiError" };
   attachments?: Array<{ fileName: string; fileSize: number }>;
 }
 
@@ -45,7 +45,7 @@ function authorLabel(
     return cliLabel ?? AGENT_FALLBACK_LABEL;
   }
 
-  const labels = { thread: "Another agent", pullRequestWatch: "GitHub", usageLimit: "Convoy" } satisfies Record<NonNullable<ThreadExportEnvelope["sentBy"]>["kind"], string>;
+  const labels = { thread: "Another agent", pullRequestWatch: "GitHub", usageLimit: "Convoy", apiError: "Convoy" } satisfies Record<NonNullable<ThreadExportEnvelope["sentBy"]>["kind"], string>;
   return envelope.sentBy ? labels[envelope.sentBy.kind] : "You";
 }
 

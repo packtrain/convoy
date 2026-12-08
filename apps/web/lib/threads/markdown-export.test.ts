@@ -121,6 +121,7 @@ describe("buildThreadMarkdown", () => {
   test.each([
     ["pullRequestWatch", "GitHub"],
     ["usageLimit", "Convoy"],
+    ["apiError", "Convoy"],
   ] as const)("labels a %s message %s", (kind, label) => {
     const markdown = build({
       envelopes: [envelope({ _id: "u1", role: "user", sentBy: { kind } })],

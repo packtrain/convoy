@@ -301,15 +301,17 @@ describe("threads commands", () => {
       expect(output).toContain("truncated");
     });
 
-    it("labels who sent a user message (OS-2662)", async () => {
+    it("labels who sent a user message (OS-2662, OS-2798)", async () => {
       query.mockResolvedValueOnce([
         { ...messages[0], sentBy: { kind: "usageLimit" } },
         { ...messages[0], messageId: "msg_3", sentBy: { kind: "pullRequestWatch" } },
+        { ...messages[0], messageId: "msg_4", sentBy: { kind: "apiError" } },
       ]);
       await invoke(listThreadMessagesCommand, ["thr_1"]);
       const output = vi.mocked(console.log).mock.calls.flat().join("\n");
       expect(output).toContain("user (usage-limit continuation)");
       expect(output).toContain("user (from GitHub)");
+      expect(output).toContain("user (API-error continuation)");
     });
 
     it("omits limit when not given, leaving the query's default", async () => {

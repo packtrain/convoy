@@ -763,7 +763,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       .rejects.toThrow("detail=Claude gave up after repeated API errors. API Error: Connection error.");
   });
 
-  describe("usage limit (OS-2662)", () => {
+  describe("run failure reason: usage limit (OS-2662), API error (OS-2798)", () => {
     const limitMessages = (rateLimitEvent: boolean) => [
       SESSION_MESSAGE,
       ...(rateLimitEvent
@@ -794,12 +794,12 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_700_000_000 }), event({ status: "rejected" }), limitError!, limitResult!]))
         .toEqual({ reason: "usageLimit" });
       expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_700_000_000 }), event({ status: "allowed" }), limitError!, limitResult!]))
-        .toBeUndefined();
+        .toEqual({ reason: "apiError" });
     });
 
     it("treats a rejected window on a run using extra usage as a capacity error", async () => {
       expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_800_000_000, isUsingOverage: true }), limitError!, limitResult!]))
-        .toBeUndefined();
+        .toEqual({ reason: "apiError" });
     });
 
     it("needs the last top-level assistant message to carry the rate_limit error", async () => {
@@ -833,8 +833,29 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       expect((error as RunnerExecutionError).failure).toEqual(expected);
     });
 
-    it("treats a 429 with no rejected rate_limit_event (API key, Bedrock) as a plain failure", async () => {
-      expect(await failureOf(limitMessages(false))).toBeUndefined();
+    it("treats a 429 with no rejected rate_limit_event (API key, Bedrock) as a capacity error", async () => {
+      expect(await failureOf(limitMessages(false))).toEqual({ reason: "apiError" });
+    });
+
+    // OS-2798: the provider's status when Claude reports one, else the assistant message's error code.
+    const apiErrorMessages = (assistantError: string | undefined, status?: number) => [
+      SESSION_MESSAGE,
+      makeSdkMessage({ type: "assistant", session_id: "session-123", ...(assistantError ? { error: assistantError } : {}), message: {
+        model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "API Error" }],
+      } }),
+      makeSdkMessage({ ...SUCCESS_RESULT, is_error: true, terminal_reason: "api_error", result: "API Error", ...(status ? { api_error_status: status } : {}) }),
+    ];
+    it.each([
+      ["a Bedrock 503", "unknown", 503, { reason: "apiError" }],
+      ["an overloaded 529", "rate_limit", 529, { reason: "apiError" }],
+      ["a dropped connection", "unknown", undefined, { reason: "apiError" }],
+      ["a server error", "server_error", undefined, { reason: "apiError" }],
+      ["a bad request", "invalid_request", 400, undefined],
+      ["a 401 named unknown", "unknown", 401, undefined],
+      ["a login failure", "authentication_failed", undefined, undefined],
+      ["a billing error", "billing_error", undefined, undefined],
+    ] as const)("classifies %s", async (_label, assistantError, status, expected) => {
+      expect(await failureOf(apiErrorMessages(assistantError, status))).toEqual(expected);
     });
   });
 

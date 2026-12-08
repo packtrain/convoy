@@ -4,7 +4,8 @@ A user message that waits for a send time before it is queued on a thread
 (OS-2661, epic OS-2554). An agent can wake its own thread in a week; a person
 can queue a follow-up for later. A Claude or Codex run that stops at a usage limit
 gets a continuation row the same way ([below](#usage-limit-continuation),
-OS-2662, OS-2663).
+OS-2662, OS-2663), and so does one that fails on a transient API error
+([below](#api-error-continuation), OS-2798).
 
 ## Scope
 
@@ -28,7 +29,7 @@ future-dated `cliMessages` row would need a filter in each of them.
 | `threadId` | Target thread |
 | `content` | Trimmed text, 1 to 10,000 characters. No attachments |
 | `sendAt` | When it fires, Unix ms |
-| `sentBy` | `{ kind: "thread", threadId }` when an agent scheduled it, `{ kind: "usageLimit" }` for a usage-limit continuation; absent for a person |
+| `sentBy` | `{ kind: "thread", threadId }` when an agent scheduled it, `{ kind: "usageLimit" }` or `{ kind: "apiError" }` for an automatic continuation; absent for a person |
 | `scheduledFunctionId` | The `ctx.scheduler.runAt` job; cleared when it fires |
 | `sentAt` | Set when it fired. The row stays: OS-2662 counts fired rows for its cap |
 
@@ -112,7 +113,7 @@ where you stopped." for after the reset, if the thread's owner turned it on.
   resetsAt? }` (`cliRunFailureValidator`), the same for both runtimes. A backend older than CLI 0.193.0
   rejects the field; the CLI warns and calls `fail` again without it, so the run
   still fails.
-- **Scheduling.** `fail` calls the internal `scheduleUsageLimitContinuation`.
+- **Scheduling.** `fail` calls the internal `scheduleContinuation`.
   It writes a row with `sentBy: { kind: "usageLimit" }` at `resetsAt` plus 5
   minutes, or `now` plus 5 minutes when the reset is already past. Without a
   reset time (or one beyond the one-year horizon), the delay is 1 hour.
@@ -138,6 +139,48 @@ where you stopped." for after the reset, if the thread's owner turned it on.
 - Every thread blocked on one account fires at the same reset. Accepted for v1.
 - No CLI command or MCP tool: the switch is a user setting, and an agent has
   nothing to act on.
+
+## API-error continuation
+
+When a run fails on a provider outage, overload, or capacity 429 (a Bedrock
+503, say), the server schedules "Continue where you stopped." with backoff, if
+the thread's owner turned it on. It reuses the usage-limit continuation's path;
+only the signal, the delays, and the cap differ.
+
+- **Setting.** `userPreferences.continueAfterApiError`, off by default. A
+  second switch in user settings → Agents, "Continue after an API error".
+- **Signal (Claude).** The result's `api_error_status` decides when Claude
+  reports one: 429 or 5xx is transient, any other status is not. Without a
+  status, the run must end with `terminal_reason: "api_error"` and the last
+  top-level assistant message's `error` must be `unknown`, `server_error`,
+  `overloaded`, or `rate_limit`. Claude Code tags a 503 or a dropped connection
+  `unknown`. Login, billing, and bad-request errors share the `api_error` end,
+  but their codes keep them out. A usage limit wins over this reason. A capacity
+  429 that is not a usage limit (an API key, Bedrock, extra usage) is an API
+  error.
+- **Signal (Codex).** The root turn's final `codexErrorInfo` is
+  `serverOverloaded`, `internalServerError`, or `rateLimitExceeded`, or one of
+  `httpConnectionFailed`, `responseStreamConnectionFailed`,
+  `responseStreamDisconnected`, `responseTooManyFailedAttempts` with no
+  `httpStatusCode` or a 429 / 5xx one (codex-cli 0.169.0 app-server schema).
+  `codex exec` reports none.
+- **Contract.** `failure: { reason: "apiError" }` on `fail`, from CLI 0.216.0.
+  An older backend rejects the reason, and the CLI's existing retry without
+  `failure` still fails the run.
+- **Backoff.** Attempt n waits the nth of 5, 10, 15, 15, 15, 15 minutes, where
+  n counts this thread's `apiError` rows created in the last 3 hours, fired or
+  pending. Past 6 the thread stays failed. No counter is stored: the rows are the
+  count, read through `by_threadId_and_sentByKind_and_createdAt`.
+- **Skipped** for the same reasons as the usage-limit continuation, with one
+  `apiError` row pending at a time. The two kinds don't block each other.
+- **Dropped at fire time when the thread is no longer `failed`**, as above.
+- **Known gap** (accepted 2026-12-08). The count does not reset when a
+  continuation succeeds, so a new error inside the 3-hour window picks up the
+  ladder where it stopped instead of at 5 minutes. A reset needs a "last
+  successful run" time on the thread.
+- **Display.** A `ServerCrash` icon with "API error", wherever a usage-limit
+  continuation shows "Usage limit". The CLI's `threads messages` prints
+  "API-error continuation"; the Markdown export names the author "Convoy".
 
 ## CLI
 
@@ -192,8 +235,9 @@ A scheduled row shows the send time (the transcript footer's format, "Today" /
 time in its title) and the text with the queued rows' hover preview. Every row
 stays on one line below `sm`: the icon, the text truncated, and Send now and
 Steer with their icons only. On a scheduled row the send time and the "Usage
-limit" label move into the icon's tooltip, and a usage-limit row shows the
-badge's `TimerReset` icon instead, so the two kinds still look different. The
+limit" or "API error" label move into the icon's tooltip, and a continuation row
+shows its badge's icon (`TimerReset`, `ServerCrash`) instead, so the kinds still
+look different. The
 tooltip opens on hover, focus, and tap (Radix's tooltip ignores taps, so the
 icon button opens it on click). The icon's accessible name carries the same
 text ("Usage limit, scheduled for Today, 06:20 PM").
@@ -215,9 +259,9 @@ The transcript marks a message the thread's own agent scheduled with a
 `CalendarClock` and the word "Scheduled", like the "GitHub" and "Usage limit"
 badges beside it.
 
-In user settings → Agents, the "Continue after a usage limit" switch comes
-first, above the per-project start choices, and its description is its
-`aria-describedby`.
+In user settings → Agents, the "Continue after a usage limit" and "Continue
+after an API error" switches come first, above the per-project start choices.
+Each description is its switch's `aria-describedby`.
 
 ## Cost
 
@@ -228,8 +272,8 @@ first, above the per-project start choices, and its description is its
 - Thread delete: up to 20 pending-row reads, a cancel and a delete per row.
 - `fire`: one row read, the owner send's reads (thread, profile, permission),
   the message write, one patch.
-- `scheduleUsageLimitContinuation`: only on a `fail` that carries the
-  usage-limit reason. Reads the thread, the owner's preferences, at most 20
-  pending rows, and at most 3 recent continuations; one insert, one patch.
-- The switch adds a field to the existing `users.preferences.get`
+- `scheduleContinuation`: only on a `fail` that carries a reason. Reads the
+  thread, the owner's preferences, at most 20 pending rows, and at most 3
+  (usage limit) or 6 (API error) recent continuations; one insert, one patch.
+- Each switch adds a field to the existing `users.preferences.get`
   subscription; no new subscription.

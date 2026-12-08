@@ -4,19 +4,26 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
-import { cliMessageThreadSenderValidator, cliScheduledMessageSenderValidator } from "../lib/contracts/validators";
+import {
+  cliMessageThreadSenderValidator,
+  cliRunFailureValidator,
+  cliScheduledMessageSenderValidator,
+  type CliRunFailure,
+} from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
 import { getPreferencesByUser } from "../users/lib/userPreferencesRepo";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { errors } from "./errors";
 import {
+  API_ERROR_CONTINUATION_DELAYS_MS,
+  API_ERROR_CONTINUATION_WINDOW_MS,
+  CONTINUATION_CONTENT,
   MAX_PENDING_SCHEDULED_MESSAGES,
   MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH,
   MAX_SCHEDULE_HORIZON_MS,
   MAX_USAGE_LIMIT_CONTINUATIONS,
   MIN_SELF_SCHEDULE_DELAY_MS,
   USAGE_LIMIT_CONTINUATION_AFTER_RESET_MS,
-  USAGE_LIMIT_CONTINUATION_CONTENT,
   USAGE_LIMIT_CONTINUATION_FALLBACK_DELAY_MS,
   USAGE_LIMIT_CONTINUATION_WINDOW_MS,
 } from "./lib/constants";
@@ -25,7 +32,7 @@ import {
   getScheduledMessageById,
   insertScheduledMessage,
   listPendingScheduledMessages,
-  listUsageLimitContinuationsSince,
+  listContinuationsSince,
   updateScheduledMessage,
 } from "./lib/cliScheduledMessagesRepo";
 import { getThreadById } from "./threads/lib/cliThreadsRepo";
@@ -79,36 +86,60 @@ export const schedule = mutation({
   },
 });
 
+type ContinuationPolicy = {
+  preference: "continueAfterUsageLimit" | "continueAfterApiError";
+  /** Continuations per `windowMs`, fired or pending. */
+  max: number;
+  windowMs: number;
+  sendAt: (now: number, attempt: number, resetsAt: number | undefined) => number;
+};
+
+const CONTINUATION_POLICIES = {
+  usageLimit: {
+    preference: "continueAfterUsageLimit",
+    max: MAX_USAGE_LIMIT_CONTINUATIONS,
+    windowMs: USAGE_LIMIT_CONTINUATION_WINDOW_MS,
+    sendAt: (now, _attempt, resetsAt) =>
+      resetsAt === undefined || !Number.isFinite(resetsAt) || resetsAt > now + MAX_SCHEDULE_HORIZON_MS
+        ? now + USAGE_LIMIT_CONTINUATION_FALLBACK_DELAY_MS
+        : Math.max(resetsAt, now) + USAGE_LIMIT_CONTINUATION_AFTER_RESET_MS,
+  },
+  apiError: {
+    preference: "continueAfterApiError",
+    max: API_ERROR_CONTINUATION_DELAYS_MS.length,
+    windowMs: API_ERROR_CONTINUATION_WINDOW_MS,
+    sendAt: (now, attempt) => now + API_ERROR_CONTINUATION_DELAYS_MS[attempt]!,
+  },
+} satisfies Record<CliRunFailure["reason"], ContinuationPolicy>;
+
 /**
- * From `fail` when a run stopped at a usage limit: queue a continuation for the reset, if the
- * owner opted in, none is pending, and the thread is under the 24-hour cap.
+ * From `fail` when the CLI named why the run failed: queue "Continue where you stopped." if the
+ * owner opted in, none of that kind is pending, and the thread is under the kind's cap.
  */
-export const scheduleUsageLimitContinuation = internalMutation({
-  args: { threadId: v.id("cliThreads"), resetsAt: v.optional(v.number()) },
+export const scheduleContinuation = internalMutation({
+  args: { threadId: v.id("cliThreads"), failure: cliRunFailureValidator },
   returns: v.null(),
-  handler: async (ctx, args) => {
-    const thread = await getThreadById(ctx, args.threadId);
+  handler: async (ctx, { threadId, failure }) => {
+    const policy = CONTINUATION_POLICIES[failure.reason];
+    const thread = await getThreadById(ctx, threadId);
     // A lane thread would run outside its workflow, as in `schedule`.
     if (!thread || thread.isDeleted || isContainerThread(thread) || thread.workflowRunId !== undefined) return null;
-    if ((await getPreferencesByUser(ctx, thread.userId))?.continueAfterUsageLimit !== true) return null;
+    if ((await getPreferencesByUser(ctx, thread.userId))?.[policy.preference] !== true) return null;
     const pending = await listPendingScheduledMessages(ctx, thread._id, MAX_PENDING_SCHEDULED_MESSAGES);
-    if (pending.length >= MAX_PENDING_SCHEDULED_MESSAGES || pending.some((row) => row.sentBy?.kind === "usageLimit")) return null;
+    if (pending.length >= MAX_PENDING_SCHEDULED_MESSAGES || pending.some((row) => row.sentBy?.kind === failure.reason)) return null;
     const now = Date.now();
-    const recent = await listUsageLimitContinuationsSince(ctx, thread._id, now - USAGE_LIMIT_CONTINUATION_WINDOW_MS, MAX_USAGE_LIMIT_CONTINUATIONS);
-    if (recent.length >= MAX_USAGE_LIMIT_CONTINUATIONS) return null;
+    const recent = await listContinuationsSince(ctx, thread._id, failure.reason, now - policy.windowMs, policy.max);
+    if (recent.length >= policy.max) return null;
 
-    const resetsAt = args.resetsAt !== undefined && Number.isFinite(args.resetsAt) && args.resetsAt <= now + MAX_SCHEDULE_HORIZON_MS ? args.resetsAt : undefined;
-    const sendAt = resetsAt === undefined
-      ? now + USAGE_LIMIT_CONTINUATION_FALLBACK_DELAY_MS
-      : Math.max(resetsAt, now) + USAGE_LIMIT_CONTINUATION_AFTER_RESET_MS;
-    await insertAndArm(ctx, { threadId: thread._id, content: USAGE_LIMIT_CONTINUATION_CONTENT, sendAt, sentBy: { kind: "usageLimit" } }, now);
+    const sendAt = policy.sendAt(now, recent.length, failure.resetsAt);
+    await insertAndArm(ctx, { threadId: thread._id, content: CONTINUATION_CONTENT, sendAt, sentBy: { kind: failure.reason } }, now);
     return null;
   },
 });
 
 /**
- * The scheduler's entry. A thread that can no longer receive drops the row unsent, and so does a
- * usage-limit continuation on a thread that is no longer failed: the user already resumed it.
+ * The scheduler's entry. A thread that can no longer receive drops the row unsent, and so does
+ * an automatic continuation on a thread that is no longer failed: the user already resumed it.
  */
 export const fire = internalMutation({
   args: { scheduledMessageId: v.id("cliScheduledMessages") },
@@ -116,7 +147,7 @@ export const fire = internalMutation({
   handler: async (ctx, args) => {
     const row = await getScheduledMessageById(ctx, args.scheduledMessageId);
     if (!row || row.sentAt !== undefined) return null;
-    if (row.sentBy?.kind === "usageLimit" && (await getThreadById(ctx, row.threadId))?.status !== "failed") {
+    if (row.sentBy !== undefined && row.sentBy.kind !== "thread" && (await getThreadById(ctx, row.threadId))?.status !== "failed") {
       await deleteScheduledMessage(ctx, row._id);
       return null;
     }

@@ -8,7 +8,7 @@ import {
   codexProviderEnv, codexProviderLabel, codexSecret, managedAuthArgs, managedAuthEnv, redactAuthParams,
 } from "./auth.js";
 import { isCodexProviderModel } from "./models.js";
-import { collectCodexDiagnostics, formatCodexFailure, sanitizeCodexDiagnostic } from "./errors.js";
+import { collectCodexDiagnostics, formatCodexFailure, isTransientCodexError, sanitizeCodexDiagnostic } from "./errors.js";
 import { getCliVersion } from "../../../lib/version.js";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import {
@@ -417,7 +417,8 @@ export function createCodexAppServerRunner(factoryOptions?: {
       let continuationTimer: NodeJS.Timeout | null = null;
       let stopPause: Promise<boolean> | null = null;
       let failureMessage: string | null = null;
-      let usageLimited = false;
+      // The root turn's final `codexErrorInfo`: names a usage limit or a transient error.
+      let failureInfo: unknown;
       let lastActivityAt = Date.now();
       let idleTimedOut = false;
       // fileChange approval params carry no diff; enrich from item/started.
@@ -553,7 +554,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
         if (method === "error" && isRecord(params.error)) {
           if (params.willRetry !== true) {
             failureMessage = getString(params.error.message) ?? "Codex reported an error.";
-            usageLimited = params.error.codexErrorInfo === "usageLimitExceeded";
+            failureInfo = params.error.codexErrorInfo;
           }
         }
 
@@ -573,7 +574,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
           if (isRecord(params.turn) && params.turn.status === "failed") {
             const error = isRecord(params.turn.error) ? params.turn.error : null;
             failureMessage = getString(error?.message) ?? "Codex could not complete the turn.";
-            if (error) usageLimited = error.codexErrorInfo === "usageLimitExceeded";
+            if (error) failureInfo = error.codexErrorInfo;
           }
           turnCompleted = true;
           rootCompletion = params;
@@ -887,8 +888,11 @@ export function createCodexAppServerRunner(factoryOptions?: {
         }
         if (failureMessage !== null) {
           // The reset time comes from the rate-limit read; without one the server's fixed delay applies.
+          const usageLimited = failureInfo === "usageLimitExceeded";
           const resetsAt = usageLimited ? await usage.read(rpc).then(report => latestExhaustedResetMs(report.buckets), () => undefined) : undefined;
-          const failure: RunFailure | undefined = usageLimited ? { reason: "usageLimit", ...(resetsAt ? { resetsAt } : {}) } : undefined;
+          const failure: RunFailure | undefined = usageLimited
+            ? { reason: "usageLimit", ...(resetsAt ? { resetsAt } : {}) }
+            : isTransientCodexError(failureInfo) ? { reason: "apiError" } : undefined;
           throw new RunnerExecutionError(failureMessage, { continuationId: threadId, turnId, failure });
         }
         if (!turnCompleted || rootCompletion) {

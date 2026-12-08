@@ -7,7 +7,7 @@ import {
   MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH,
   MAX_SCHEDULE_HORIZON_MS,
   MIN_SELF_SCHEDULE_DELAY_MS,
-  USAGE_LIMIT_CONTINUATION_CONTENT,
+  CONTINUATION_CONTENT,
 } from "./lib/constants";
 
 const HOUR = 60 * 60 * 1000;
@@ -252,7 +252,7 @@ describe("usage-limit continuation (OS-2662)", () => {
     vi.useRealTimers();
   });
 
-  async function setupFailingThread(options: { continueAfterUsageLimit?: boolean } = {}) {
+  async function setupFailingThread(options: { continueAfterUsageLimit?: boolean; continueAfterApiError?: boolean } = {}) {
     const base = await setup();
     const { ctx, t, asUser, profile, thread } = base;
     const { id: apiKeyId, key: apiKey } = await asUser.mutation(api.apiKeys.core.create, {
@@ -260,11 +260,9 @@ describe("usage-limit continuation (OS-2662)", () => {
       expiresAt: Date.now() + 30 * 24 * HOUR,
     });
     const session = await ctx.cliSession(profile._id, apiKeyId);
-    if (options.continueAfterUsageLimit !== undefined) {
-      await asUser.mutation(api.users.preferences.upsert, { continueAfterUsageLimit: options.continueAfterUsageLimit });
-    }
+    if (Object.keys(options).length > 0) await asUser.mutation(api.users.preferences.upsert, options);
     // Each call is a fresh claimed run that fails.
-    const fail = async (failure?: { reason: "usageLimit"; resetsAt?: number }) => {
+    const fail = async (failure?: { reason: "usageLimit" | "apiError"; resetsAt?: number }) => {
       await t.run((run) =>
         run.db.patch("cliThreads", thread._id, {
           status: "streaming",
@@ -301,7 +299,7 @@ describe("usage-limit continuation (OS-2662)", () => {
     await fail({ reason: "usageLimit", resetsAt });
 
     expect(await pending()).toEqual([
-      expect.objectContaining({ content: USAGE_LIMIT_CONTINUATION_CONTENT, sendAt: resetsAt + 5 * 60_000, sentBy: { kind: "usageLimit" } }),
+      expect.objectContaining({ content: CONTINUATION_CONTENT, sendAt: resetsAt + 5 * 60_000, sentBy: { kind: "usageLimit" } }),
     ]);
     expect((await t.run((run) => run.db.get("cliThreads", thread._id)))?.status).toBe("failed");
 
@@ -324,7 +322,7 @@ describe("usage-limit continuation (OS-2662)", () => {
   test("skips a lane thread, a group, and a thread at the pending cap; a reset past the horizon waits an hour", async () => {
     const { ctx, t, user, project, profile, thread, schedule, pending } = await setupFailingThread({ continueAfterUsageLimit: true });
     const continueOn = (threadId: Id<"cliThreads">, resetsAt?: number) =>
-      t.mutation(internal.cli.scheduledMessages.scheduleUsageLimitContinuation, { threadId, resetsAt });
+      t.mutation(internal.cli.scheduledMessages.scheduleContinuation, { threadId, failure: { reason: "usageLimit", resetsAt } });
     const rowsOf = (threadId: Id<"cliThreads">) =>
       t.run(async (run) => (await run.db.query("cliScheduledMessages").collect()).filter((row) => row.threadId === threadId));
 
@@ -403,5 +401,40 @@ describe("usage-limit continuation (OS-2662)", () => {
     vi.setSystemTime(Date.now() + 24 * HOUR + 1);
     await failAtLimit();
     expect(await pending()).toHaveLength(1);
+  });
+
+  // Same rules as the usage limit above; only the setting, the delays, and the cap differ.
+  test("an API error backs off 5, 10, 15, 15, 15, 15 minutes behind its own setting, then the thread stays failed (OS-2798)", async () => {
+    const { fail, pending, t, thread, userMessages, asUser } = await setupFailingThread({ continueAfterUsageLimit: true });
+    await fail({ reason: "apiError" });
+    expect(await pending()).toEqual([]);
+
+    await asUser.mutation(api.users.preferences.upsert, { continueAfterApiError: true });
+    const delays: number[] = [];
+    for (let attempt = 0; attempt < 7; attempt++) {
+      await fail({ reason: "apiError" });
+      await fail({ reason: "apiError" });
+      const rows = await pending();
+      if (rows.length === 0) break;
+      expect(rows).toEqual([expect.objectContaining({ content: CONTINUATION_CONTENT, sentBy: { kind: "apiError" } })]);
+      delays.push((rows[0]!.sendAt - rows[0]!.createdAt) / 60_000);
+      await t.mutation(internal.cli.scheduledMessages.fire, { scheduledMessageId: rows[0]!._id });
+      await t.run(async (run) => {
+        for (const message of await run.db.query("cliMessages").collect()) {
+          if (message.role === "user" && message.processedAt === undefined) await run.db.patch("cliMessages", message._id, { processedAt: Date.now() });
+        }
+      });
+    }
+    expect(delays).toEqual([5, 10, 15, 15, 15, 15]);
+    expect((await userMessages()).map((message) => message.sentBy)).toEqual(Array(6).fill({ kind: "apiError" }));
+
+    // A fresh streak, dropped unsent once the user resumed by hand.
+    vi.setSystemTime(Date.now() + 24 * HOUR);
+    await fail({ reason: "apiError" });
+    const [fresh] = await pending();
+    expect(fresh!.sendAt - fresh!.createdAt).toBe(5 * 60_000);
+    await t.run((run) => run.db.patch("cliThreads", thread._id, { status: "completed" }));
+    await t.mutation(internal.cli.scheduledMessages.fire, { scheduledMessageId: fresh!._id });
+    expect(await t.run((run) => run.db.get("cliScheduledMessages", fresh!._id))).toBeNull();
   });
 });

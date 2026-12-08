@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { CliRunFailure } from "../../lib/contracts/validators";
 import { MAX_PENDING_SCHEDULED_MESSAGES } from "./constants";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -23,17 +24,18 @@ export async function listPendingScheduledMessages(
     .take(limit);
 }
 
-/** A thread's usage-limit continuations created since `since`, fired or pending. */
-export async function listUsageLimitContinuationsSince(
+/** A thread's automatic continuations of one kind created since `since`, fired or pending. */
+export async function listContinuationsSince(
   ctx: Ctx,
   threadId: Id<"cliThreads">,
+  kind: CliRunFailure["reason"],
   since: number,
   limit: number
 ): Promise<Doc<"cliScheduledMessages">[]> {
   return await ctx.db
     .query("cliScheduledMessages")
     .withIndex("by_threadId_and_sentByKind_and_createdAt", (q) =>
-      q.eq("threadId", threadId).eq("sentBy.kind", "usageLimit").gte("createdAt", since)
+      q.eq("threadId", threadId).eq("sentBy.kind", kind).gte("createdAt", since)
     )
     .take(limit);
 }

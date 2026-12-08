@@ -588,16 +588,27 @@ export const cliMessageThreadSenderValidator = v.object({
 });
 /** Convoy queued it after a run stopped at a usage limit (OS-2662). */
 export const cliMessageUsageLimitSenderValidator = v.object({ kind: v.literal("usageLimit") });
+/** Convoy queued it after a run failed on a transient API error (OS-2798). */
+export const cliMessageApiErrorSenderValidator = v.object({ kind: v.literal("apiError") });
 export const cliMessageSentByValidator = v.union(
   cliMessageThreadSenderValidator,
   v.object({ kind: v.literal("pullRequestWatch") }),
-  cliMessageUsageLimitSenderValidator
+  cliMessageUsageLimitSenderValidator,
+  cliMessageApiErrorSenderValidator
 );
 export type CliMessageSentBy = Infer<typeof cliMessageSentByValidator>;
 /** Who scheduled a `cliScheduledMessages` row; absent means a person. */
-export const cliScheduledMessageSenderValidator = v.union(cliMessageThreadSenderValidator, cliMessageUsageLimitSenderValidator);
-/** Why a run failed, when the CLI can tell (OS-2662). `resetsAt` is Unix ms. */
-export const cliRunFailureValidator = v.object({ reason: v.literal("usageLimit"), resetsAt: v.optional(v.number()) });
+export const cliScheduledMessageSenderValidator = v.union(
+  cliMessageThreadSenderValidator,
+  cliMessageUsageLimitSenderValidator,
+  cliMessageApiErrorSenderValidator
+);
+/** Why a run failed, when the CLI can tell (OS-2662, OS-2798). `resetsAt` is Unix ms, for a usage limit only. */
+export const cliRunFailureValidator = v.object({
+  reason: v.union(v.literal("usageLimit"), v.literal("apiError")),
+  resetsAt: v.optional(v.number()),
+});
+export type CliRunFailure = Infer<typeof cliRunFailureValidator>;
 
 // Normalized event for CLI message chunks (provider-agnostic semantic event)
 export const cliPlanStepStatusValidator = v.union(

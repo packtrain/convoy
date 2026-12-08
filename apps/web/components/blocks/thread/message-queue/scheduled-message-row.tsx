@@ -3,8 +3,13 @@
 import { useState } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { isToday, isTomorrow } from "date-fns";
-import { CalendarClock, Send, TimerReset, Trash2 } from "lucide-react";
-import { MessageUsageLimitBadge } from "@/components/blocks/thread/message-sent-by-badge";
+import { CalendarClock, Send, Trash2 } from "lucide-react";
+import {
+  AUTOMATED_SENDERS,
+  AutomatedSenderBadge,
+  automatedSenderKind,
+  type AutomatedSenderKind,
+} from "@/components/blocks/thread/message-sent-by-badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/custom/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -33,9 +38,10 @@ function snippet(content: string): string {
 }
 
 /** The row's icon; its tooltip and name carry the send time, which phones hide inline. Opens on tap too. */
-function ScheduleIcon({ sendAt, usageLimit }: { sendAt: number; usageLimit: boolean }) {
+function ScheduleIcon({ sendAt, automated }: { sendAt: number; automated: AutomatedSenderKind | undefined }) {
   const [open, setOpen] = useState(false);
-  const label = `${usageLimit ? "Usage limit, scheduled" : "Scheduled"} for ${formatSendTime(sendAt)}`;
+  const label = `${automated ? `${AUTOMATED_SENDERS[automated].label}, scheduled` : "Scheduled"} for ${formatSendTime(sendAt)}`;
+  const AutomatedIcon = automated && AUTOMATED_SENDERS[automated].Icon;
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger
@@ -48,9 +54,9 @@ function ScheduleIcon({ sendAt, usageLimit }: { sendAt: number; usageLimit: bool
           setOpen(true);
         }}
       >
-        {/* A usage-limit row keeps its own icon on phones, where the label is hidden. */}
-        <CalendarClock className={cn("size-4", usageLimit && "max-sm:hidden")} />
-        {usageLimit && <TimerReset className="size-4 sm:hidden" />}
+        {/* A continuation row keeps its own icon on phones, where the label is hidden. */}
+        <CalendarClock className={cn("size-4", AutomatedIcon && "max-sm:hidden")} />
+        {AutomatedIcon && <AutomatedIcon className="size-4 sm:hidden" />}
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
@@ -71,17 +77,17 @@ export function ScheduledMessageRow({
   onSendNow: () => void;
   onDelete: () => void;
 }) {
-  const usageLimit = message.sentBy?.kind === "usageLimit";
+  const automated = automatedSenderKind(message.sentBy);
   return (
     // One line on phones too: below `sm` the time and label move into the icon's tooltip.
     <li data-id={message._id} className="flex min-w-0 max-w-full items-center gap-2 px-3 py-1.5">
-      <ScheduleIcon sendAt={message.sendAt} usageLimit={usageLimit} />
+      <ScheduleIcon sendAt={message.sendAt} automated={automated} />
       <span className="shrink-0 text-xs text-muted-foreground max-sm:hidden" title={formatAbsoluteTime(message.sendAt)}>
         {formatSendTime(message.sendAt)}
       </span>
-      {usageLimit && (
+      {automated && (
         <span className="shrink-0 max-sm:hidden">
-          <MessageUsageLimitBadge />
+          <AutomatedSenderBadge kind={automated} />
         </span>
       )}
       <QueuedMessagePreview text={message.content} label="Scheduled message preview">

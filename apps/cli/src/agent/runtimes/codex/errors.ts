@@ -87,3 +87,16 @@ export function formatCodexFailure(message: string, auth?: CodexAuth, provider?:
   }
   return `${clean} Codex authentication failed. For an isolated project, pause its connection and open its private shell with convoy project shell <project>. Add --env <environment> for a managed container. Run codex login --device-auth in the runtime's HOME, then reload the project and retry. Alternatively, assign a managed OpenAI API key to this project's Codex runtime.`;
 }
+
+const TRANSIENT_CODES = new Set(["serverOverloaded", "internalServerError", "rateLimitExceeded"]);
+const TRANSIENT_HTTP_FAILURES = ["httpConnectionFailed", "responseStreamConnectionFailed", "responseStreamDisconnected", "responseTooManyFailedAttempts"];
+
+/** A Codex error worth continuing later (OS-2798): an outage, overload, or a dropped stream with no status or a 429 / 5xx. */
+export function isTransientCodexError(codexErrorInfo: unknown): boolean {
+  if (typeof codexErrorInfo === "string") return TRANSIENT_CODES.has(codexErrorInfo);
+  if (typeof codexErrorInfo !== "object" || codexErrorInfo === null) return false;
+  const key = TRANSIENT_HTTP_FAILURES.find((name) => name in codexErrorInfo);
+  if (!key) return false;
+  const status = (codexErrorInfo as Record<string, { httpStatusCode?: unknown } | undefined>)[key]?.httpStatusCode;
+  return typeof status !== "number" || status === 429 || status >= 500;
+}

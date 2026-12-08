@@ -2576,7 +2576,7 @@ export const fail = mutation({
     sessionId: v.id("cliSessions"),
     errorMessage: v.string(),
     cliContext: v.optional(cliMessageContextValidator),
-    /** Why it failed, when the CLI can tell; a usage limit may schedule a continuation (OS-2662). */
+    /** Why it failed, when the CLI can tell; it may schedule a continuation (OS-2662, OS-2798). */
     failure: v.optional(cliRunFailureValidator),
     apiKey: v.optional(v.string()),
   },
@@ -2639,11 +2639,8 @@ export const fail = mutation({
       });
     }
 
-    if (args.failure?.reason === "usageLimit") {
-      await ctx.runMutation(internal.cli.scheduledMessages.scheduleUsageLimitContinuation, {
-        threadId: chat._id,
-        resetsAt: args.failure.resetsAt,
-      });
+    if (args.failure) {
+      await ctx.runMutation(internal.cli.scheduledMessages.scheduleContinuation, { threadId: chat._id, failure: args.failure });
     }
 
     return null;

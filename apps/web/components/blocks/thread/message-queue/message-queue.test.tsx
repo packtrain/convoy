@@ -82,15 +82,18 @@ describe("MessageQueue: scheduled rows (OS-2661)", () => {
     expect(disabled().some(Boolean)).toBe(false);
   });
 
-  test("marks a usage-limit continuation (OS-2662)", () => {
+  test("marks a usage-limit (OS-2662) and an API-error (OS-2798) continuation", () => {
     rows = [
       { _id: scheduledId, content: "Continue where you stopped.", sendAt: Date.now() + 60_000, sentBy: { kind: "usageLimit" }, createdAt: 1 },
       { _id: "sched_2", content: "later", sendAt: Date.now() + 120_000, createdAt: 2 },
+      { _id: "sched_3", content: "Continue where you stopped.", sendAt: Date.now() + 180_000, sentBy: { kind: "apiError" }, createdAt: 3 },
     ];
     render(<Strip />);
     expect(screen.getAllByText("Usage limit")).toHaveLength(1);
+    expect(screen.getAllByText("API error")).toHaveLength(1);
     // Phones hide the inline time and label, so the icon's name carries both.
     expect(screen.getAllByRole("button", { name: /^Usage limit, scheduled for / })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^API error, scheduled for / })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: /^Scheduled for / })).toHaveLength(1);
   });
 
@@ -550,6 +553,7 @@ describe("MessageQueue: queued rows", () => {
   test.each([
     ["pullRequestWatch", "Sent by Convoy's watch on this thread's pull request", "GitHub"],
     ["usageLimit", "Scheduled by Convoy to continue after the usage limit resets", "Usage limit"],
+    ["apiError", "Scheduled by Convoy to continue after an API error", "API error"],
   ] as const)("a queued %s message keeps its badge", (automatedSender, title, label) => {
     render(
       <MessageQueue

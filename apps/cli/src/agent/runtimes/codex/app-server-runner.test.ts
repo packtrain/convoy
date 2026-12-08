@@ -525,7 +525,8 @@ rl.on("line", (line) => {
       return;
     }
     if (behavior.startsWith("usage-limit")) {
-      const error = { message: "You've hit your usage limit.", codexErrorInfo: process.env.FAKE_ERROR_INFO ?? "usageLimitExceeded" };
+      const info = process.env.FAKE_ERROR_INFO;
+      const error = { message: "You've hit your usage limit.", codexErrorInfo: info?.startsWith("{") ? JSON.parse(info) : info ?? "usageLimitExceeded" };
       if (behavior === "usage-limit-error") notify("error", { threadId: msg.params.threadId, turnId: "turn-1", error, willRetry: false });
       else notify("turn/completed", { threadId: msg.params.threadId, turn: { id: "turn-1", status: "failed", error } });
       return;
@@ -1851,8 +1852,19 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
         .toEqual({ reason: "usageLimit" });
     });
 
-    it("treats another error code as a plain failure", async () => {
-      expect(await failureOf("usage-limit-turn", { FAKE_ERROR_INFO: "rateLimitExceeded" })).toBeUndefined();
+    // OS-2798: outages, overloads, and dropped streams with no status or a 429 / 5xx one.
+    it.each([
+      ["serverOverloaded", { reason: "apiError" }],
+      ["internalServerError", { reason: "apiError" }],
+      ["rateLimitExceeded", { reason: "apiError" }],
+      [JSON.stringify({ responseStreamDisconnected: { httpStatusCode: null } }), { reason: "apiError" }],
+      [JSON.stringify({ responseTooManyFailedAttempts: { httpStatusCode: 503 } }), { reason: "apiError" }],
+      [JSON.stringify({ httpConnectionFailed: { httpStatusCode: 429 } }), { reason: "apiError" }],
+      [JSON.stringify({ responseStreamConnectionFailed: { httpStatusCode: 401 } }), undefined],
+      ["unauthorized", undefined],
+      ["contextWindowExceeded", undefined],
+    ])("classifies error code %s", async (info, expected) => {
+      expect(await failureOf("usage-limit-turn", { FAKE_ERROR_INFO: info })).toEqual(expected);
     });
   });
 

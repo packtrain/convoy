@@ -674,7 +674,30 @@ type SdkResultSummary = {
   subtype: string;
   isError: boolean;
   errorText?: string;
+  terminalReason?: unknown;
+  apiErrorStatus?: unknown;
 };
+
+/** Assistant `error` codes worth retrying later; a 503 or a dropped connection is `unknown`. */
+const TRANSIENT_ASSISTANT_ERRORS = new Set<unknown>(["unknown", "server_error", "overloaded", "rate_limit"]);
+
+/**
+ * A provider outage, overload, or capacity 429 (OS-2798): the status Claude reports, or without
+ * one an `api_error` end whose last assistant error is transient. Login and billing errors are not.
+ */
+function isTransientApiError(result: SdkResultSummary, lastAssistantError: unknown): boolean {
+  if (typeof result.apiErrorStatus === "number") return result.apiErrorStatus === 429 || result.apiErrorStatus >= 500;
+  return result.terminalReason === "api_error" && TRANSIENT_ASSISTANT_ERRORS.has(lastAssistantError);
+}
+
+function runFailure(
+  rateLimitInfo: Record<string, unknown> | undefined,
+  lastAssistantError: unknown,
+  result: SdkResultSummary | null
+): RunFailure | undefined {
+  return usageLimitFailure(rateLimitInfo, lastAssistantError) ??
+    (result?.isError && isTransientApiError(result, lastAssistantError) ? { reason: "apiError" } : undefined);
+}
 
 function summarizeResultMessage(message: SDKMessage): SdkResultSummary | null {
   if (message.type !== "result") {
@@ -684,7 +707,13 @@ function summarizeResultMessage(message: SDKMessage): SdkResultSummary | null {
   const record = message as unknown as Record<string, unknown>;
   const subtype = typeof record.subtype === "string" ? record.subtype : "unknown";
   const outcome = claudeResultOutcome(record);
-  return { subtype, isError: outcome.status === "failed", errorText: outcome.errorText };
+  return {
+    subtype,
+    isError: outcome.status === "failed",
+    errorText: outcome.errorText,
+    terminalReason: record.terminal_reason,
+    apiErrorStatus: record.api_error_status,
+  };
 }
 
 /**
@@ -1402,7 +1431,7 @@ export function createClaudeCodeRunner(
               detail: authenticationFailed ? CLAUDE_LOGIN_HINT : resultSummary.errorText ?? syntheticAssistantText,
               stderrTail,
             }),
-            { continuationId, failure: usageLimitFailure(latestRateLimitInfo, lastAssistantError) }
+            { continuationId, failure: runFailure(latestRateLimitInfo, lastAssistantError, resultSummary) }
           );
         }
 
@@ -1430,7 +1459,7 @@ export function createClaudeCodeRunner(
             detail: error instanceof Error ? error.message : String(error),
             stderrTail,
           }),
-          { continuationId, launchFailed, failure: reason === "sdk_error" && !abortRequested ? usageLimitFailure(latestRateLimitInfo, lastAssistantError) : undefined }
+          { continuationId, launchFailed, failure: reason === "sdk_error" && !abortRequested ? runFailure(latestRateLimitInfo, lastAssistantError, resultSummary) : undefined }
         );
       } finally {
         activeSteer = null;
