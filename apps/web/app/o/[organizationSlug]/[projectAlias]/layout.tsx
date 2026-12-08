@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { MarkProjectOpened } from "./mark-project-opened";
 
 interface ProjectLayoutProps {
   children: ReactNode;
@@ -20,5 +21,10 @@ export async function generateMetadata(
 }
 
 export default function ProjectLayout({ children }: ProjectLayoutProps) {
-  return children;
+  return (
+    <>
+      <MarkProjectOpened />
+      {children}
+    </>
+  );
 }

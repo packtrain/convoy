@@ -169,7 +169,9 @@ export const set = mutation({
     const nextFireAt = !paused && isTaskOpenForSlots(task) ? nextSlotAfter(rule, timezone, firstSlotAt, now) : undefined;
 
     if (existing) {
-      await patchRecurrence(ctx, existing._id, { rule, timezone, paused, firstSlotAt, nextFireAt, targetListKey, startThread, thread, datePrefix, actingUserId });
+      const pauseReason = paused ? existing.pauseReason : undefined;
+      const patch = { rule, timezone, paused, pauseReason, firstSlotAt, nextFireAt, targetListKey, startThread, thread, datePrefix, actingUserId };
+      await patchRecurrence(ctx, existing._id, { ...patch, savedAt: now });
     } else {
       await insertRecurrence(ctx, {
         projectId: task.projectId,
@@ -186,6 +188,7 @@ export const set = mutation({
         startThread,
         thread,
         datePrefix,
+        savedAt: now,
       });
     }
 

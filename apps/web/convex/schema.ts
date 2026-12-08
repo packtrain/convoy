@@ -298,6 +298,8 @@ export default defineSchema({
     // `taskLists` row to carry pin state. Persisted Lists pin via their own
     // row (`taskLists.isPinned`); persisted pins follow `taskLists.rank`.
     pinnedSystemLists: v.optional(v.array(pinnedSystemTaskListValidator)),
+    // When a member last opened it in the web app, at most once a day (docs/specs/recurring-tasks.md#inactive-project).
+    lastOpenedAt: v.optional(v.number()),
     isArchived: v.boolean(),
     createdBy: v.id("users"),
     createdAt: v.number(),
@@ -683,6 +685,10 @@ export default defineSchema({
     rule: recurrenceRuleValidator,
     timezone: v.string(), // IANA zone
     paused: v.boolean(),
+    // Set when a slot paused it in an inactive project; cleared on Resume.
+    pauseReason: v.optional(v.literal("inactive")),
+    // The last `set`; slot writes do not move it. Unset means `_creationTime`.
+    savedAt: v.optional(v.number()),
     // The user it creates Occurrences and starts threads as.
     actingUserId: v.id("users"),
     // The interval counts from here; reset when the rule or timezone changes.

@@ -140,15 +140,29 @@ A Recurring task whose agent closes every Occurrence would otherwise run
 forever in a project nobody looks at. GitHub disables scheduled workflows the
 same way after 60 days without repository activity.
 
-- The project stores when a member last opened it in the web app, written at
-  most once a day. CLI, MCP, and agent activity do not count, because agent
-  actions are recorded as the acting user.
-- At a slot, the spawner pauses the Recurring task instead of spawning when
-  both that time and the Recurrence's last save are more than 60 days old.
-- It is the normal Pause with a stored reason. The Recurring task shows
-  "Paused after 60 days without a visit", and a member resumes it by hand.
+- The project stores when a member last opened it in the web app
+  (`projects.lastOpenedAt`), written at most once a day by
+  `projects.core.markOpened`. The project layout calls it on mount, so every
+  project page counts. The browser keeps its last stamp per project in
+  localStorage and skips the call for 24 hours after it. The mutation takes no API key, so CLI, MCP, and
+  agent activity do not count: agent actions are recorded as the acting user.
+  The write leaves the project's `updatedAt` alone, since a visit is not a
+  settings edit.
+- The Recurrence's last save is `savedAt`, set by every `set` (create, edit,
+  Pause, Resume). Slot writes (a spawn or a skip) and Run now do not move it,
+  which is why it is not `updatedAt`. A row without one uses `_creationTime`.
+- At a slot, before the skip rules, the spawner pauses the Recurring task
+  instead of spawning when both `lastOpenedAt` and `savedAt` are more than 60
+  days old. A project never opened counts as not visited. No Occurrence is
+  created and `lastRun` is not touched.
+- It is the normal Pause with a stored reason (`pauseReason: "inactive"`). The
+  Recurring task shows "Paused after 60 days without a visit", and so do
+  `tasks get` and `get_task`. A member resumes it by hand; Resume clears the
+  reason.
 - No notification in v1. 60 days is a constant.
-- Built last, as a follow-up slice.
+- One write to the project document per project per day, only on a day
+  someone opens it. It re-runs that project's open subscriptions once. If that
+  shows up, the stamp moves to its own small table.
 
 ## Recurrence
 
@@ -815,7 +829,9 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
   the same thread fallback as the CLI.
 - Output uses the argument's own fields for the rule, so what an agent reads
   is what it writes. `get_task` returns the Recurrence, the next slot
-  (`nextSlotAt`), the last run, and the kept Occurrences on a Recurring task,
+  (`nextSlotAt`), `pauseReason` after an
+  [inactive-project](#inactive-project) pause, the last run, and the kept
+  Occurrences on a Recurring task,
   and `occurrenceOf` and `previousOccurrence` on an Occurrence. Each costs one
   `tasks.recurrences.core.get`.
 - `list_tasks` and `search_tasks` mark a Recurring task with a `recurrence`

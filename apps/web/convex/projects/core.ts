@@ -16,6 +16,7 @@ import {
   filterProjectsByAccess,
   apiKeyScopeAllowsProject,
   apiKeyScopeAllowsOrganization,
+  requireAuthorizedProject,
 } from "../lib/access/permissions";
 import { getOrgMembership } from "../lib/accessRepo";
 import { OrgPermission, ProjectPermission, hasProjectPermission } from "../../lib/authz/permissions";
@@ -53,6 +54,7 @@ import {
   initializeProjectLists,
   softDeleteProject,
   updateProject,
+  setProjectLastOpenedAt,
   type ProjectUpdatePatch,
 } from "./lib/projectsRepo";
 import { insertMembership, listMembershipsForUser } from "./lib/membersRepo";
@@ -423,6 +425,26 @@ export const setArchived = mutation({
         await patchTask(ctx, row.taskId, { recurrence: toTaskRecurrenceSummary({ ...row, paused: true, createsInList: row.targetListKey !== undefined }) }, { bumpUpdatedAt: false });
       }
     }
+    return null;
+  },
+});
+
+/** `markOpened` writes at most once in this window. */
+const OPENED_STAMP_INTERVAL_MS = 24 * 60 * 60_000;
+
+/**
+ * A member opened the project in the web app (docs/specs/recurring-tasks.md#inactive-project).
+ * No `apiKey` argument, so the CLI and MCP never count as a visit.
+ */
+export const markOpened = mutation({
+  args: { id: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { principal } = await getAuthenticatedAccess(ctx);
+    const { project } = await requireAuthorizedProject(ctx, principal, args.id, ProjectPermission.PROJECT_VIEW);
+    const now = Date.now();
+    if (project.lastOpenedAt !== undefined && now - project.lastOpenedAt < OPENED_STAMP_INTERVAL_MS) return null;
+    await setProjectLastOpenedAt(ctx, project._id, now);
     return null;
   },
 });

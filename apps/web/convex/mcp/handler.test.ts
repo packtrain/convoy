@@ -8709,7 +8709,7 @@ describe("recurring tasks against the real mutations", () => {
   }
 
   test("an agent makes a task repeat, runs it, pauses it, lists it, and removes the repeat", async () => {
-    const { call } = await realCtx();
+    const { call, t } = await realCtx();
     const created = parseToolContentJson(
       await call("create_task", { name: "Daily triage", recurrence: { every: "1d", at: "9:00", timezone: "Europe/Berlin" } })
     ) as { refId: string };
@@ -8741,6 +8741,12 @@ describe("recurring tasks against the real mutations", () => {
       lastRun: { outcome: "created", occurrenceRefId: occurrence.refId },
       occurrences: [{ refId: occurrence.refId }],
     });
+    expect(detail.recurrence).not.toHaveProperty("pauseReason");
+    await t.run(async (runCtx) => {
+      for (const row of await runCtx.db.query("taskRecurrences").collect()) await runCtx.db.patch("taskRecurrences", row._id, { pauseReason: "inactive" });
+    });
+    const inactive = parseToolContentJson(await call("get_task", { taskId: created.refId })) as Record<string, unknown>;
+    expect(inactive.recurrence).toMatchObject({ paused: true, pauseReason: "inactive" });
 
     expect((await call("update_task", { taskId: created.refId, recurrence: null }))?.error).toBeUndefined();
     const removed = parseToolContentJson(await call("get_task", { taskId: created.refId })) as Record<string, unknown>;

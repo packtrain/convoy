@@ -141,6 +141,11 @@ export type ProjectUpdatePatch = {
   defaultListId?: Id<"taskLists">;
 };
 
+/** A visit, not a settings edit, so `updatedAt` stays. */
+export async function setProjectLastOpenedAt(ctx: MutationCtx, projectId: Id<"projects">, lastOpenedAt: number): Promise<void> {
+  await ctx.db.patch("projects", projectId, { lastOpenedAt });
+}
+
 /** Patch project settings, stamping `updatedAt`. */
 export async function updateProject(ctx: MutationCtx, projectId: Id<"projects">, patch: ProjectUpdatePatch): Promise<void> {
   await ctx.db.patch("projects", projectId, {

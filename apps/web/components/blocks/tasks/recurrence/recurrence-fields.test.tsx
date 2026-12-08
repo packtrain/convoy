@@ -442,6 +442,7 @@ describe("RecurrenceFields", () => {
     useQueryMock.mockReturnValue({ ...stored, paused: true, nextFireAt: null });
     render(<RecurrenceFields task={{ ...recurringTask, recurrence: { ...recurringTask.recurrence, paused: true } }} />);
 
+    expect(screen.getByText("Paused")).toBeTruthy();
     await click(screen.getAllByRole("button", { name: "Resume" })[0]);
     expect(setMock).toHaveBeenCalledWith({ taskId, paused: false });
 
@@ -451,6 +452,12 @@ describe("RecurrenceFields", () => {
     expect(screen.getByText("Remove repeat? No more occurrences are created. Existing occurrences stay.")).toBeTruthy();
     await click(screen.getByRole("button", { name: "Remove repeat" }));
     expect(removeMock).toHaveBeenCalledWith({ taskId });
+
+    // A slot paused it in a project nobody opened (docs/specs/recurring-tasks.md#inactive-project).
+    cleanup();
+    useQueryMock.mockReturnValue({ ...stored, paused: true, pauseReason: "inactive", nextFireAt: null });
+    render(<RecurrenceFields task={{ ...recurringTask, recurrence: { ...recurringTask.recurrence, paused: true } }} />);
+    expect(screen.getByText("Paused after 60 days without a visit")).toBeTruthy();
   });
 
   test("Run now in the popup creates an Occurrence; a gone Acting user shows the server's message", async () => {

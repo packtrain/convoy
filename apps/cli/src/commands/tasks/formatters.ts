@@ -25,8 +25,8 @@ export function formatTaskSummaryLine(task: {
 }
 
 /** An ISO time, "paused", or "stopped" while the task is closed or archived. */
-export function formatNextSlot(recurrence: { paused: boolean; nextFireAt: number | null }): string {
-  if (recurrence.paused) return "paused";
+export function formatNextSlot(recurrence: { paused: boolean; pauseReason?: "inactive" | null; nextFireAt: number | null }): string {
+  if (recurrence.paused) return recurrence.pauseReason === "inactive" ? "paused after 60 days without a visit" : "paused";
   return recurrence.nextFireAt === null ? "stopped" : new Date(recurrence.nextFireAt).toISOString();
 }
 

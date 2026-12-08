@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { ConvexError } from "convex/values";
-import { expect, test, describe } from "vitest";
+import { expect, test, describe, vi } from "vitest";
 import { api } from "../_generated/api";
 import { createTestContext } from "../../convex-testing";
 import { errors } from "./errors";
@@ -1418,6 +1418,44 @@ describe("projects", () => {
       await t.run(async (runCtx) => {
         expect((await runCtx.db.get("projects", project._id))?.isDeleted).toBe(true);
       });
+    });
+  });
+
+  describe("markOpened", () => {
+    test("stamps lastOpenedAt at most once a day without moving updatedAt, and only for a signed-in member", async () => {
+      vi.useFakeTimers();
+      try {
+        const start = Date.parse("2026-12-08T12:00:00Z");
+        vi.setSystemTime(start);
+        const ctx = createTestContext();
+        const { project, asUser, t } = await ctx.setupProject();
+        const read = () => t.run((runCtx) => runCtx.db.get("projects", project._id));
+        const updatedAt = (await read())?.updatedAt;
+
+        await asUser.mutation(api.projects.core.markOpened, { id: project._id });
+        const first = (await read())?.lastOpenedAt;
+        expect(first).toBeGreaterThanOrEqual(start);
+        expect((await read())?.updatedAt).toBe(updatedAt);
+
+        vi.setSystemTime(start + 23 * 60 * 60 * 1000);
+        await asUser.mutation(api.projects.core.markOpened, { id: project._id });
+        expect((await read())?.lastOpenedAt).toBe(first);
+
+        vi.setSystemTime(start + 25 * 60 * 60 * 1000);
+        await asUser.mutation(api.projects.core.markOpened, { id: project._id });
+        const second = (await read())?.lastOpenedAt;
+        expect(second).toBeGreaterThanOrEqual(start + 25 * 60 * 60 * 1000);
+        expect((await read())?.updatedAt).toBe(updatedAt);
+
+        // An API key is the CLI or MCP, not a visit.
+        const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+        await expect(t.mutation(api.projects.core.markOpened, { id: project._id, apiKey: key } as never)).rejects.toThrow();
+        const stranger = ctx.asUser(await ctx.user());
+        await expect(stranger.mutation(api.projects.core.markOpened, { id: project._id })).rejects.toThrow();
+        expect((await read())?.lastOpenedAt).toBe(second);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

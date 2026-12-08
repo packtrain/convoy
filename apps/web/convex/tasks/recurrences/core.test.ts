@@ -802,6 +802,51 @@ describe("tasks.recurrences.core", () => {
       }
     });
 
+    // New tests: no test above ages the project or the last save past 60 days.
+    test("a slot pauses the Recurrence once the last visit and the last save are both over 60 days old; Resume clears the reason", async () => {
+      const { ctx, project, asUser, task, tickAt, readRow, readTask, get } = await setupScheduled();
+      await ctx.t.run((runCtx) => runCtx.db.patch("projects", project._id, { lastOpenedAt: NOW }));
+      const taskUpdatedAt = (await readTask())?.updatedAt;
+
+      await tickAt(at("2027-02-02T12:05:00Z")); // 61 days later
+      expect(await readRow()).toMatchObject({ paused: true, pauseReason: "inactive", occurrenceIds: [] });
+      expect((await readRow())?.nextFireAt).toBeUndefined();
+      expect((await readRow())?.lastRun).toBeUndefined();
+      expect((await readTask())?.recurrence?.paused).toBe(true);
+      expect((await readTask())?.updatedAt).toBe(taskUpdatedAt);
+      expect((await get())?.pauseReason).toBe("inactive");
+
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, paused: false });
+      expect((await readRow())?.pauseReason).toBeUndefined();
+      expect((await get())).toMatchObject({ paused: false, pauseReason: null, nextFireAt: at("2027-02-03T12:03:00Z") });
+
+      // No visit at all counts as an old one.
+      await ctx.t.run((runCtx) => runCtx.db.patch("projects", project._id, { lastOpenedAt: undefined }));
+      await tickAt(at("2027-04-05T12:05:00Z"));
+      expect(await readRow()).toMatchObject({ paused: true, pauseReason: "inactive" });
+    });
+
+    test("a visit or a save within 60 days keeps the slots running, and slot writes are not a save", async () => {
+      const { ctx, project, asUser, task, tickAt, readRow } = await setupScheduled();
+      await tickAt(at("2026-12-03T12:05:00Z")); // creates
+      await tickAt(at("2026-12-04T12:05:00Z")); // skips, the Occurrence is open
+      // convex-test's clock moves a millisecond per call.
+      expect((await readRow())?.savedAt).toBeLessThan(NOW + 10);
+
+      // Saved 62 days ago, opened 30 days ago.
+      await ctx.t.run((runCtx) => runCtx.db.patch("projects", project._id, { lastOpenedAt: at("2027-01-04T12:00:00Z") }));
+      await tickAt(at("2027-02-03T12:05:00Z"));
+      expect((await readRow())?.paused).toBe(false);
+      expect((await readRow())?.lastRun?.outcome).toBe("skipped");
+
+      // Never opened, saved the day before.
+      await ctx.t.run((runCtx) => runCtx.db.patch("projects", project._id, { lastOpenedAt: undefined }));
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, datePrefix: false });
+      expect((await readRow())?.savedAt).toBeGreaterThanOrEqual(at("2027-02-03T12:05:00Z"));
+      await tickAt(at("2027-02-04T12:05:00Z"));
+      expect((await readRow())?.paused).toBe(false);
+    });
+
     test("a full page of 200 schedules the tick again, so every due Recurrence is reached", async () => {
       const { ctx, project, user, task, readRow } = await setupScheduled();
       const base = (await readRow())!;
