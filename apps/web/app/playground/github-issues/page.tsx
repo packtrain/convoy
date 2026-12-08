@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { formatDistanceToNow } from "date-fns";
 import {
   ArrowDownWideNarrow,
@@ -43,8 +43,7 @@ import { PullRequestStateIcon } from "@/components/blocks/integrations";
 import { GithubMarkdown } from "@/components/blocks/integrations/github/github-markdown";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
 import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
-import { TaskRefWithType, TaskType } from "@/components/blocks/tasks/task-ref-with-type";
-import { StatusBadge } from "@/components/blocks/tasks/task-table/badges";
+import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { TimelineHeader, TimelineThreadRowCard } from "@/components/blocks/tasks/task-timeline";
 import { ThreadCollapsibleSection } from "@/components/blocks/thread/thread-list-sections";
 import { ThreadStatusIndicator } from "@/components/blocks/thread/thread-status-indicator";
@@ -81,7 +80,6 @@ import type { TimelineSources } from "@/convex/tasks/lib/timeline/validators";
 import { formatCompactRelativeTime, formatRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, appRoute, routeTarget } from "@/lib/navigation";
 import { resolveTaskTypeSummary } from "@/lib/tasks/task-types";
-import { Status } from "@/lib/tasks/types";
 import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
 import { cn } from "@/lib/utils";
 import { CLOSED_COUNT, ISSUES, OPEN_COUNT, type Issue, type IssueLabel, type IssueState, type LinkedPullRequest } from "./fixtures";
@@ -99,10 +97,10 @@ type View = keyof typeof VIEWS;
 /** Composer tray durations to try. */
 const MOTION = { fast: 120, normal: 200, slow: 350, "slow-mo": 900 } as const;
 
-/** t3code's glyphs: open green, completed violet, not planned grey. */
+/** t3code's glyphs: open green, completed violet, not planned grey; colors on the task status scale (`-600`, dark `-400`). */
 const STATE_PRESENTATION: Record<IssueState, { icon: typeof CircleDot; className: string; label: string; verb: string; revert: string }> = {
   open: { icon: CircleDot, className: "text-success", label: "Open", verb: "Reopened", revert: "Reopen" },
-  completed: { icon: CircleCheck, className: "text-violet-600 dark:text-violet-300/90", label: "Closed as completed", verb: "Closed as completed", revert: "Mark completed" },
+  completed: { icon: CircleCheck, className: "text-violet-600 dark:text-violet-400", label: "Closed as completed", verb: "Closed as completed", revert: "Mark completed" },
   not_planned: { icon: CircleSlash, className: "text-muted-foreground", label: "Closed as not planned", verb: "Closed as not planned", revert: "Mark not planned" },
 };
 const CLOSE_STATES = ["completed", "not_planned"] as const;
@@ -345,7 +343,7 @@ function IssueList({ onOpen }: { onOpen: (number: number) => void }) {
                   <span className="flex-1">{selected.length} selected</span>
                   <Button size="xs" variant="outline">
                     <SquarePlus />
-                    Create tasks
+                    Import as tasks
                   </Button>
                   {tab === "open" ? (
                     <DropdownMenu>
@@ -608,15 +606,13 @@ function IssueBrowser({ current, onOpen, onBack }: { current: number; onOpen: (n
 
 function IssueReader({ issue, onBack }: { issue: Issue; onBack: () => void }) {
   const [state, setStateValue] = useState<IssueState>(issue.state);
-  const [tasks, setTasks] = useState(issue.tasks);
   const setState = (next: IssueState) => {
     const previous = state;
     if (next === previous) return;
     setStateValue(next);
     announce(next, previous, `#${issue.number}`, () => setStateValue(previous));
   };
-  const view = { ...issue, state, tasks };
-  const createTask = (type: string) => setTasks([{ refId: "OS-2803", name: issue.title, type }]);
+  const view = { ...issue, state };
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -672,7 +668,7 @@ function IssueReader({ issue, onBack }: { issue: Issue; onBack: () => void }) {
         </Button>
       </header>
       <div className="@container min-h-0 flex-1 overflow-auto">
-        <IssueOverview issue={view} onCreateTask={createTask} onStateChange={setState} />
+        <IssueOverview issue={view} onStateChange={setState} />
       </div>
     </div>
   );
@@ -680,75 +676,6 @@ function IssueReader({ issue, onBack }: { issue: Issue; onBack: () => void }) {
 
 /** Linear's card edge: a faint light border inside a 1px dark ring (dark mode), so a block sits in the page without a hard line. */
 const RIM = "edge-quiet";
-const SURFACE = `rounded-lg border bg-card ${RIM}`;
-/** Linear's "+ Add sub-issues" pill. */
-const QUIET_PILL = "inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-muted/60 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
-
-/** Create the task in place, prefilled from the issue, in the shape of Linear's sub-issue form. */
-function TaskCreator({ issue, open, onOpenChange, onCreate }: { issue: Issue; open: boolean; onOpenChange: (open: boolean) => void; onCreate: (type: string) => void }) {
-  const type = issue.labels.some((label) => label.name === "bug") ? "bug" : "feature";
-  return (
-    <div className="mt-6 space-y-2">
-      <div className="flex items-center gap-1.5">
-        <button type="button" className={QUIET_PILL} aria-expanded={open} onClick={() => onOpenChange(!open)}>
-          <Plus className="size-3" />
-          Create task
-        </button>
-        <button type="button" className={QUIET_PILL}>
-          <Link2 className="size-3" />
-          Link task
-        </button>
-      </div>
-      <div className={cn("grid transition-[grid-template-rows] duration-(--composer-ms) ease-out", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
-        <div className="min-h-0 overflow-hidden">
-          <form
-            inert={!open}
-            className={cn(SURFACE, "p-3")}
-            onSubmit={(event) => {
-              event.preventDefault();
-              onCreate(type);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") onOpenChange(false);
-            }}
-          >
-            <input aria-label="Task name" defaultValue={issue.title} className="w-full bg-transparent text-sm font-medium outline-none" />
-            <input aria-label="Task description" placeholder="Add description..." className="mt-1.5 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              <button type="button" className="cursor-pointer hover:opacity-80" title="List">
-                <span className={CHIP}>
-                  <ListChecks className="size-3" />
-                  Now
-                </span>
-              </button>
-              <button type="button" className="cursor-pointer hover:opacity-80" title="Type, from the bug label">
-                <TaskType taskType={resolveTaskTypeSummary(type)} variant="badge" />
-              </button>
-              <button type="button" className="cursor-pointer hover:opacity-80" title="Status">
-                <StatusBadge status={Status.TODO} />
-              </button>
-              <button type="button" className="cursor-pointer hover:opacity-80" title="Assignee">
-                <span className={CHIP}>
-                  <UserPlus className="size-3" />
-                  Assignee
-                </span>
-              </button>
-              <span className="ml-auto flex items-center gap-1">
-                <Button type="button" size="xs" variant="ghost" onClick={() => onOpenChange(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" size="xs" variant="outline">
-                  Create
-                </Button>
-              </span>
-            </div>
-          </form>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function Property({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="space-y-2">
@@ -764,12 +691,31 @@ function Property({ label, action, children }: { label: string; action?: ReactNo
 const SIDE_ROW = "-mx-1.5 flex h-7 min-w-0 items-center gap-2 rounded-md px-1.5 hover:bg-muted/50";
 const EmptyValue = () => <span className="flex h-7 items-center text-muted-foreground">None</span>;
 
-/** The real sidebar's add button: ghost icon-sm at size-7, as AssigneesButton. */
-function PropertyButton({ icon, label, onClick }: { icon: ReactNode; label: string; onClick?: () => void }) {
+/** The real sidebar's add button: ghost icon-sm at size-7, as AssigneesButton. Spreads the rest, so it can be a menu trigger. */
+function PropertyButton({ icon, label, ...props }: { icon: ReactNode; label: string } & ComponentProps<typeof Button>) {
   return (
-    <Button variant="ghost" size="icon-sm" aria-label={label} title={label} onClick={onClick} className="-my-1.5 size-7 text-muted-foreground [&_svg]:size-3.5">
+    <Button variant="ghost" size="icon-sm" aria-label={label} title={label} className="-my-1.5 size-7 text-muted-foreground [&_svg]:size-3.5" {...props}>
       {icon}
     </Button>
+  );
+}
+
+/** One menu for both ways a task meets an issue: import the issue, or link a task that exists. Both are stubs; import will open a dialog. */
+function TaskMenu({ trigger }: { trigger: ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuItem>
+          <SquarePlus />
+          Import as task
+        </DropdownMenuItem>
+        <DropdownMenuItem>
+          <Link2 />
+          Link existing task
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -823,12 +769,11 @@ const QUIET_HEADINGS = "[&_:is(h1,h2,h3,h4,h5,h6)]:mt-5! [&_:is(h1,h2,h3,h4,h5,h
 const QUIET_THREAD_CARDS =
   "[&_[data-timeline-thread-card]]:mx-0 [&_[data-timeline-thread-card]>div]:edge-quiet [&_[data-timeline-thread-card]>div:hover]:bg-muted/50";
 
-function IssueOverview({ issue, onCreateTask, onStateChange }: { issue: Issue; onCreateTask: (type: string) => void; onStateChange: (state: IssueState) => void }) {
+function IssueOverview({ issue, onStateChange }: { issue: Issue; onStateChange: (state: IssueState) => void }) {
   const [sources, setSources] = useState<TimelineSources>({ comments: true, threads: true, activity: true });
   const [sort, setSort] = useState<"asc" | "desc">("desc");
   const [mode, setMode] = useState<ComposerMode>("thread");
   const [focusKey, setFocusKey] = useState(0);
-  const [creating, setCreating] = useState(false);
   const compose = (next: ComposerMode) => {
     setMode(next);
     setFocusKey((key) => key + 1);
@@ -867,13 +812,20 @@ function IssueOverview({ issue, onCreateTask, onStateChange }: { issue: Issue; o
           />
         </div>
         <section aria-label="Issue summary" className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs empty:hidden @4xl:hidden">
-          {issue.tasks.length ? (
-            <SummaryItem label="Task">
-              {issue.tasks.map((task) => (
-                <TaskLink key={task.refId} task={task} />
-              ))}
-            </SummaryItem>
-          ) : null}
+          <SummaryItem label="Task">
+            {untracked ? (
+              <TaskMenu
+                trigger={
+                  <button type="button" className="flex cursor-pointer items-center gap-0.5 hover:text-foreground">
+                    Add
+                    <ChevronDown className="size-3" />
+                  </button>
+                }
+              />
+            ) : (
+              issue.tasks.map((task) => <TaskLink key={task.refId} task={task} />)
+            )}
+          </SummaryItem>
           {issue.pullRequests.length ? (
             <SummaryItem label="Pull requests">
               {issue.pullRequests.map((pr) => (
@@ -903,7 +855,6 @@ function IssueOverview({ issue, onCreateTask, onStateChange }: { issue: Issue; o
         <section aria-label="Description" className={cn("mt-6 min-h-40", QUIET_HEADINGS)}>
           <GithubMarkdown>{issue.body}</GithubMarkdown>
         </section>
-        {untracked ? <TaskCreator issue={issue} open={creating} onOpenChange={setCreating} onCreate={onCreateTask} /> : null}
         <section aria-label="Activity" className="group/activity mt-10 border-t border-border/50 pt-4">
           {/* The open thread tray reaches into the header without covering it, so the header fades out rather than poke out above it. The comment tray stays below it. */}
           <div
@@ -967,7 +918,7 @@ function IssueOverview({ issue, onCreateTask, onStateChange }: { issue: Issue; o
             <EmptyValue />
           )}
         </Property>
-        <Property label="Tasks" action={untracked ? <PropertyButton icon={<Plus />} label="Create task" onClick={() => setCreating(true)} /> : undefined}>
+        <Property label="Tasks" action={untracked ? <TaskMenu trigger={<PropertyButton icon={<Plus />} label="Add task" />} /> : undefined}>
           {issue.tasks.length ? issue.tasks.map((task) => <TaskLink key={task.refId} task={task} withName className={SIDE_ROW} />) : <EmptyValue />}
         </Property>
         <Property label="Pull requests">

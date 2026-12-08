@@ -43,6 +43,7 @@ function AvatarImage({
 
 function AvatarFallback({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof AvatarPrimitive.Fallback>) {
   return (
@@ -53,7 +54,10 @@ function AvatarFallback({
         className
       )}
       {...props}
-    />
+    >
+      {/* Initials are capitals: trimming the line box to them centers the letters, not Inter's taller box. */}
+      {typeof children === "string" ? <span className="[text-box:trim-both_cap_alphabetic]">{children}</span> : children}
+    </AvatarPrimitive.Fallback>
   )
 }
 
