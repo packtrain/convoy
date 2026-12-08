@@ -5,13 +5,13 @@ import { cn } from "@/lib/utils";
 
 /**
  * The opt-in collapsing composer of the task sidebar and PR Overview timelines
- * (docs/specs/task-timeline.md → The composer): one quiet line at rest, its context sliding out on focus.
+ * (docs/specs/task-timeline.md → The composer): the input and its actions always show; the context above slides out on focus.
  */
 
 /** The open box keeps the ring on its sides and bottom; its top joins the tray. */
 export const OPEN_BOX_RIM_CLASS = "rounded-t-none border-t-transparent dark:shadow-[-1px_0_0_0_rgb(0_0_0/0.35),1px_0_0_0_rgb(0_0_0/0.35),0_1px_0_0_rgb(0_0_0/0.35)]";
 
-/** One duration for every moving part, so the tray, input, and footer land together. */
+/** One duration for every moving part, so the tray and the box's rim land together. */
 export const COMPOSER_MOTION_CLASS = "duration-200 ease-out";
 
 /**
@@ -72,9 +72,4 @@ export function ComposerTray({ open, className, children }: { open: boolean; cla
       </div>
     </div>
   );
-}
-
-/** Folds a footer row away at rest. It stays a direct child, so the input group's layout selectors still match it. */
-export function collapsibleFooterClass(open: boolean) {
-  return cn("overflow-hidden transition-[max-height,padding,opacity]", COMPOSER_MOTION_CLASS, open ? "max-h-24 opacity-100" : "max-h-0 py-0 opacity-0");
 }

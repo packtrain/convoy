@@ -79,7 +79,7 @@ import { isRecord } from "@/lib/type-guards";
 import { appRoute, href, useRouteParams } from "@/lib/navigation";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
-import { COMPOSER_MOTION_CLASS, ComposerTray, collapsibleFooterClass, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
+import { ComposerTray, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
 /**
  * [contain:inline-size]: without it this non-wrapping row reports its full chip sum as intrinsic width,
@@ -276,8 +276,8 @@ interface ThreadComposerProps {
   /** Extra pills in the attachment row above the input (e.g. pending review comments); counts as queued content for send. */
   extraAttachmentPills?: ReactNode;
   /**
-   * One quiet line at rest; on focus the context bar and pills rise over what sits above, and
-   * the footer unfolds. A draft keeps it open. Timeline hosts only (docs/specs/task-timeline.md).
+   * The input and footer always show; on focus the context bar and pills rise over what sits
+   * above. A draft keeps them out. Timeline hosts only (docs/specs/task-timeline.md).
    */
   collapsible?: boolean;
   /** A collapsible composer's open state, for a host that clears room above it. */
@@ -1425,9 +1425,7 @@ function ThreadComposerContent({
                       ? cn(
                           textareaClassName,
                           // The scroll fade shrinks to the tighter padding, so a resting line isn't faded.
-                          "px-3 py-2.5 transition-[min-height] [mask-image:linear-gradient(to_bottom,transparent,black_10px,black_calc(100%-10px),transparent)]",
-                          COMPOSER_MOTION_CLASS,
-                          open ? "min-h-[72px]" : "min-h-11"
+                          "min-h-[72px] px-3 py-2.5 [mask-image:linear-gradient(to_bottom,transparent,black_10px,black_calc(100%-10px),transparent)]"
                         )
                       : textareaClassName
                   }
@@ -1440,7 +1438,7 @@ function ThreadComposerContent({
                 />
                 {/* [contain:inline-size]: same as the top bar, so long model labels truncate
                     instead of widening the host past the viewport (OS-2144). */}
-                <PromptInputFooter inert={!open} className={cn("[contain:inline-size]", collapsible && collapsibleFooterClass(open))}>
+                <PromptInputFooter className="[contain:inline-size]">
                   <PromptInputTools className="min-w-0">
                     {!hideAttachmentTools && (
                       <ThreadComposerAttachmentTools

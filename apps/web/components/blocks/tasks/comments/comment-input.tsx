@@ -25,7 +25,7 @@ import { getFileIcon, formatFileSize } from "@/lib/tasks/files";
 import { getClipboardImageFiles } from "@/lib/browser/clipboard";
 import { useEnterToSubmitTextarea } from "@/hooks/ui/use-enter-to-submit-textarea";
 import { cn } from "@/lib/utils";
-import { COMPOSER_MOTION_CLASS, ComposerTray, OPEN_BOX_RIM_CLASS, collapsibleFooterClass, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
+import { COMPOSER_MOTION_CLASS, ComposerTray, OPEN_BOX_RIM_CLASS, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
 const EMPTY_ATTACHMENTS: CommentPendingAttachment[] = [];
 
@@ -71,7 +71,7 @@ interface CommentInputProps {
   onValueChange?: (value: string) => void;
   /** Offered by typing `@`; absent, `@` is plain text. */
   mentions?: CommentMention[];
-  /** One quiet line at rest, the actions unfolding on focus; a draft keeps it open (docs/specs/task-timeline.md). */
+  /** Drops the avatar and hint; the `tray` slides out on focus, and a draft keeps it out (docs/specs/task-timeline.md). */
   collapsible?: boolean;
   /** With `collapsible`: a line that rises above the open input, e.g. who the comment posts as. */
   tray?: ReactNode;
@@ -341,7 +341,7 @@ export function CommentInput({
                 className={cn(
                   "relative block w-full resize-none bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
                   fieldPadding,
-                  collapsible && cn("transition-[min-height]", COMPOSER_MOTION_CLASS, open ? "min-h-[72px]" : "min-h-11"),
+                  collapsible && "min-h-[72px]",
                   mentions && "text-transparent caret-foreground"
                 )}
                 style={{ minHeight: collapsible ? undefined : "36px", maxHeight: "120px" }}
@@ -388,7 +388,7 @@ export function CommentInput({
             ) : null}
 
             {/* Actions bar */}
-            <div inert={!open} className={cn("flex items-center gap-1", collapsible && cn("px-2 pb-2", collapsibleFooterClass(open)))}>
+            <div className={cn("flex items-center gap-1", collapsible && "px-2 pb-2")}>
               {/* Attachments stay on one line; the rest collapse into a dropdown. */}
               <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
                 {visibleAttachments.map((attachment) => (

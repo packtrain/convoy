@@ -524,23 +524,25 @@ hosting both actions with one open at a time. Two mode buttons sit over the
 input, `Start a thread` and `Add comment`; the pressed one is the input showing.
 The thread side shows by default.
 
-At rest the input is one quiet line: a half-strength border, plus a dark ring in
-dark mode. Focus opens it without moving the text:
+The input and its footer always show, so the composer reads as a place to
+start a thread before anyone clicks it. The footer holds attach, CLI, model,
+effort, mode, and Send on the thread side, and attach and Send on the comment
+side. At rest the box has a half-strength border, plus a dark ring in dark mode.
+Focus adds context above it without moving the text:
 
 - the thread side's context bar (environment, workspace, agent, workflow) and
   its pill row (the locked task, attached files) rise from behind the input's
   top edge, over the mode buttons and whatever is above them;
-- the input grows to three lines and the footer (attach, CLI, model, effort,
-  mode, Send) unfolds below it;
-- the comment side has no context bar, so its mode buttons stay visible; its
-  footer holds the attach button and Send. The avatar and the "Press Enter to
-  send" line of the sidebar's old footer composer are gone.
+- the comment side has no context bar. In the task sidebar its mode buttons
+  stay visible; in the PR Overview a "Comments on GitHub as <login>" line
+  rises the same way. The avatar and the "Press Enter to send" line of the
+  sidebar's old footer composer are gone.
 
-A draft (text or a file) keeps the composer open after focus leaves, so typed
-text never hides behind the one-line input. A menu opened from the composer
-(model, workflow) keeps it open too: focus moving into it counts as inside.
+A draft (text or a file) keeps the context out after focus leaves. A menu
+opened from the composer (model, workflow) keeps it out too: focus moving
+into it counts as inside.
 
-The collapse is opt-in, through `collapsible` on `ThreadComposer` and
+The sliding context is opt-in, through `collapsible` on `ThreadComposer` and
 `CommentInput`. Only the timeline hosts turn it on: the task sidebar, the PR
 Overview's Activity (`docs/specs/github-integration.md`), and later the GitHub
 issue view. The Runs popover, the thread page, and every other composer keep
