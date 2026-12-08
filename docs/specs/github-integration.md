@@ -768,9 +768,10 @@ Convoy (OS-2406).
   the status, output is the Evidence) are V2, behind a confirm that shows
   the commands first.
 - Results belong to the PR's head revision. After a push they show as
-  outdated, like an Outdated guide, until someone runs them again. A row whose
-  current result names an older head than the stored PR's `headSha` gets an
-  Outdated badge, and the card's subtitle says Outdated.
+  outdated, like an Outdated guide, until someone runs them again. When a
+  current result names an older head than the stored PR's `headSha`, the
+  card says so in an amber banner, and marks those rows' dates when only
+  some are outdated ([task-checks.md](task-checks.md#the-pr-pages-cards)).
 - They are separate from the referenced Task's Checks and never count
   toward them: a PR may have no Task, or its Task Checks may never have run.
 - V1: a member with the CLI thread permission runs them by hand from the PR
@@ -842,8 +843,8 @@ Convoy (OS-2406).
     GitHub refused (a 403, or a token mint answering 422: "GitHub refused the
     check run. The Convoy GitHub App needs Checks: write on this repository."),
     GitHub access to the repository was removed (404), or GitHub is down or
-    limiting. The row
-    shows a Not on GitHub badge with the reason, and the card's subtitle says
+    limiting. The row's
+    details popover gives the reason, and the card's header says
     Not on GitHub, since a passed row stays folded. There is no retry: the
     next run publishes again.
   - A push leaves the new commit without Convoy's runs until the checks run
@@ -852,7 +853,7 @@ Convoy (OS-2406).
     (`projects.publishPullRequestChecks`, unset means on, OS-2406) sits under
     Pull requests in the Checks settings once a Checklist is the Pull requests
     default, and always in Settings → Pull requests. Off keeps every result in Convoy: `getPublishTarget` returns
-    nothing, so no run and no Not on GitHub badge. It covers every Git host
+    nothing, so no run and no Not on GitHub note. It covers every Git host
     the project connects, so a GitLab connection would publish under the
     same switch. Turning it off removes nothing already on the host; turning
     it on publishes the next run, not earlier results.
@@ -860,9 +861,9 @@ Convoy (OS-2406).
     and drops Convoy's afterwards, so on a commit with more than 100 runs
     Convoy's can push CI runs off the GitHub checks card.
 - The PR page shows them as a card before GitHub checks: "Pull request
-  checks: 2/3", the checklist and the "1 failed" tail, passed and warning rows
-  folded until the header is clicked. It reuses the Evidence card and
-  `CheckRow`. With a failed row the card has Fix, which drafts "Fix the failed
+  checks", the counts ("1 failed, 2 passed"), worst rows first and passed
+  rows folded into one "N passed" row. It reuses the Evidence card
+  ([task-checks.md](task-checks.md#the-pr-pages-cards)). With a failed row the card has Fix, which drafts "Fix the failed
   pull request checks:" and one line per failed row in the Activity composer.
   The card is hidden while the project has no Pull request checklist and the
   PR has no results. Anyone who can read the PR reads them
@@ -1309,8 +1310,7 @@ compact), and the reader's header, tab row, and Overview.
   GitHub reports `mergeable: false` (with Resolve on GitHub to
   `<pr>/conflicts`), the GitHub checks card (passed rows folded), one
   Evidence card per referenced Task (`TaskEvidenceCard` from the checks
-  module: failed, pending, and not performed rows until the header unfolds
-  the rest; its thread links use the task's own project), the folded
+  module: worst rows first, passed rows folded into one row; its thread links use the task's own project), the folded
   Commits card, and Activity: the task timeline's header over opened, commits,
   reviews, and comments, read-only, with no Threads source yet. Comments
   carry the author's GitHub avatar, small, beside the author and time, with

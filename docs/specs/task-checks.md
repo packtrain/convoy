@@ -290,8 +290,9 @@ Files with no check render below as reply attachments do today.
 
 ### The row and its card (OS-2385)
 
-All four surfaces (transcript card, PR page cards, Checks tab, task sidebar) share
-`CheckRow`. The design was settled in `/playground/check-rows`.
+Three surfaces (transcript card, Checks tab, task sidebar) share
+`CheckRow`. The design was settled in `/playground/check-rows`. The PR page's
+cards have their own rows; see "The PR page's cards" below.
 
 - The header is one button on one line: status, label, value, badge, time,
   chevron. The value is muted with tabular numbers, truncated with an ellipsis
@@ -321,10 +322,36 @@ All four surfaces (transcript card, PR page cards, Checks tab, task sidebar) sha
 - The transcript card is one reply's own results, so it has no footer or
   Older results. It is already a framed table, so its parts stack plainly
   under the label, without the tinted card or dividers.
-- The PR page's cards (Pull request checks and a task's Evidence,
-  `ChecksCard`) use the transcript card's framed layout: full-width rows
-  inset 12px, in line with the header's icon box and chevron, and parts
-  stacked under the label. They keep the footer and Older results.
+
+### The PR page's cards
+
+Pull request checks and a task's Evidence (`ChecksCard`) are read at a
+glance, so a row has no expanding card. GitHub's Checks tab was the model.
+
+- Header: the status icon, the title ("Pull request checks", "OS-12
+  task checks"), and the counts worst first ("1 failed, 1 warning, 3 passed,
+  2 not run"), then Fix and Run checks. "· Not on GitHub" follows the counts,
+  in amber, when a current result failed to publish, since a passed row stays
+  folded.
+- Rows run worst first: failed, warning, not performed. Then one "N passed"
+  row folds the passed Checks until clicked, then the Checks with no result
+  ("Not run").
+- A row is its status icon and label. A failed, warning, or not performed row
+  shows its value and note under the label ("High — Touches the auth
+  middleware"), always visible. The artifact pill and files follow on any row.
+- On the right, each row's own date ("10m ago") opens a popover with the
+  details, label column on the left, all in the body type size:
+  Question (the instruction), Answer (the value), Reported (date and time,
+  `by Name` for a teammate), Thread (a link for its owner only, plain text in
+  the thread being viewed), Commit (short sha and whether it is the PR's
+  head), GitHub (the publish error), Added (reported outside the checklist),
+  then Earlier, under a full-width rule: each older result's icon, value and
+  note, and date.
+- A result from an older head than the PR's says so in words, in an amber
+  banner under the header: "These results are for commit 8a3e7d1. The pull
+  request has newer commits since." When only some are outdated: "2 of 5
+  results are for an older commit; their dates are marked", and those rows'
+  dates turn amber with a history icon.
 
 ### Task sidebar
 

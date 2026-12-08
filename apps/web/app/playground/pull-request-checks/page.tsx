@@ -29,7 +29,8 @@ const CATALOG = [
   { key: "scope", label: "Scope", instruction: "Does the diff stay inside the task?" },
 ];
 const HOUR = 3_600_000;
-const now = Date.now();
+// Whole minutes, so the server and client render the same times.
+const now = Math.floor(Date.now() / 60_000) * 60_000;
 
 let nextId = 0;
 function result(status: CheckResult["status"], extra: Partial<CheckResult> = {}): CheckResult {
@@ -103,7 +104,7 @@ const SCENARIOS = {
       risk: [result("passed", { value: "low" }), result("warning", { value: "high", headSha: OLD_HEAD, reportedAt: now - 5 * HOUR })],
       tests: [result("passed"), result("failed", { note: "Lint failed", headSha: OLD_HEAD, reportedAt: now - 5 * HOUR })],
       db: [result("passed", { value: "0" })],
-      scope: [result("passed")],
+      scope: [result("passed", { headSha: OLD_HEAD, reportedAt: now - 5 * HOUR })],
     }),
   },
   teammate: {
@@ -201,7 +202,7 @@ export default function PullRequestChecksPlaygroundPage() {
           {data ? (
             <ChecksCard
               data={data}
-              title={(count) => `Pull request checks: ${count}`}
+              title="Pull request checks"
               onFix={(failed) => setLog(`Fix → drafts in Activity:\n${failed.map((row) => `- ${row.label}${row.note ? `: ${row.note}` : ""}`).join("\n")}`)}
               action={
                 // The real button opens the thread composer; its disabled reasons are the same function.

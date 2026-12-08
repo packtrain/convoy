@@ -571,7 +571,7 @@ describe("PullRequestReader review round 2", () => {
       ],
     };
     render(reader());
-    fireEvent.click(await screen.findByText("All tests pass"));
+    fireEvent.click(await screen.findByRole("button", { name: "Details for All tests pass" }));
     expect(screen.getByRole("link", { name: "Run API tests" }).getAttribute("href")).toBe("/o/org/API/threads/thread_api");
   });
 });
@@ -844,7 +844,7 @@ describe("PullRequestReader threads (OS-2193)", () => {
     };
     readOverview.mockReturnValue(new Promise(() => {}));
     render(connected());
-    const card = screen.getByText("Pull request checks: 0/1");
+    const card = screen.getByText("Pull request checks");
     expect(card.compareDocumentPosition(screen.getByLabelText("Loading checks")) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(4);
   });
 
@@ -881,7 +881,7 @@ describe("PullRequestReader threads (OS-2193)", () => {
     taskChecks = {
       checklists: [],
       checklistId: null,
-      checks: [{ key: "tests", label: "All tests pass", added: false, results: [{ _id: "r1", status: "failed", note: "2 failing", files: [], createdAt: Date.now() }] }],
+      checks: [{ key: "tests", label: "All tests pass", added: false, results: [{ _id: "r1", status: "failed", note: "2 failing", files: [], reportedAt: Date.now() }] }],
     };
     render(connected());
     expect(await screen.findByText("GitHub is down")).toBeTruthy();

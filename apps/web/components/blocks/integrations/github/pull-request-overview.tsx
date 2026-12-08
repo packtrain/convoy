@@ -752,7 +752,7 @@ export function PullRequestOverviewTab({
                   <>
                     <AppLink
                       href={appRoute.task(organizationSlug, task.refId)}
-                      className="relative z-10 underline-offset-2 hover:underline"
+                      className="underline-offset-2 hover:underline"
                     >
                       {task.refId}
                     </AppLink>{" "}

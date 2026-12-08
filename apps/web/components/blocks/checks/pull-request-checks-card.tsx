@@ -30,7 +30,7 @@ export function PullRequestChecksCard({
   return (
     <ChecksCard
       data={data}
-      title={(count) => `Pull request checks: ${count}`}
+      title="Pull request checks"
       projectRoute={{ organizationSlug, projectAlias }}
       onFix={onFix}
       action={

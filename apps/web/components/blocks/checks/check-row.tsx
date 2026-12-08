@@ -15,7 +15,7 @@ import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import type { CheckGlyph, CheckResult, ProjectRoute, TaskChecks } from "./types";
 
-const GLYPHS: Record<CheckGlyph, { icon: typeof Circle; className: string; word: string }> = {
+export const GLYPHS: Record<CheckGlyph, { icon: typeof Circle; className: string; word: string }> = {
   passed: { icon: CircleCheck, className: "text-success", word: "Passed" },
   warning: { icon: TriangleAlert, className: "text-warning", word: "Warning" },
   failed: { icon: CircleX, className: "text-destructive", word: "Failed" },
@@ -52,14 +52,11 @@ export function isOutdated(data: Pick<TaskChecks, "pullRequest">, result: CheckR
 
 const isMedia = (file: CheckResult["files"][number]) => file.contentType.startsWith("image/") || file.contentType.startsWith("video/");
 
-/**
- * `transcript` is one reply's own results, so it skips time, provenance, and history. `card` is a framed
- * card's rows (the PR page): the transcript's layout, with provenance and history.
- */
-type Surface = "tab" | "task" | "transcript" | "card";
+/** `transcript` is one reply's own results, so it skips time, provenance, and history. */
+type Surface = "tab" | "task" | "transcript";
 
 /** `inSentence` lowercases the first letter, for "Reported just now". */
-function ResultTime({ at, inSentence }: { at: number; inSentence?: boolean }) {
+export function ResultTime({ at, inSentence }: { at: number; inSentence?: boolean }) {
   const text = formatRelativeTime(at);
   return (
     <time dateTime={new Date(at).toISOString()} title={formatAbsoluteTime(at)}>
@@ -69,7 +66,7 @@ function ResultTime({ at, inSentence }: { at: number; inSentence?: boolean }) {
 }
 
 /** A result's files, signed through its task rather than its thread. Inline pages show as cards; the reply shows the page. */
-function ResultFiles({ result }: { result: CheckResult }) {
+export function ResultFiles({ result }: { result: CheckResult }) {
   const convex = useConvex();
   return (
     <ResponseAttachments
@@ -81,7 +78,7 @@ function ResultFiles({ result }: { result: CheckResult }) {
 }
 
 /** The result's artifact as a pill to its page, with Copy ID like the task's own pills. Outside a project route it is plain text. */
-function ArtifactPill({ result, projectRoute, className }: { result: CheckResult; projectRoute?: ProjectRoute; className?: string }) {
+export function ArtifactPill({ result, projectRoute, className }: { result: CheckResult; projectRoute?: ProjectRoute; className?: string }) {
   const params = useRouteParams<{ organizationSlug?: string; projectAlias?: string }>();
   const organizationSlug = projectRoute?.organizationSlug ?? params?.organizationSlug;
   const projectAlias = projectRoute?.projectAlias ?? params?.projectAlias;
@@ -191,9 +188,8 @@ export function CheckRow({
   const [showHistory, setShowHistory] = useState(false);
   const open = toggled ?? Boolean(latest?.files.some(isMedia));
   const status: CheckGlyph = latest?.status ?? "pending";
-  const table = surface === "transcript";
   // Full-width rows inset like the card header, with the open parts stacked under the label.
-  const framed = table || surface === "card";
+  const table = surface === "transcript";
   // The header value is one line; the card repeats it only if the header cut it off.
   const valueRef = useRef<HTMLSpanElement>(null);
   const [valueClipped, setValueClipped] = useState(false);
@@ -213,7 +209,7 @@ export function CheckRow({
       <CollapsibleTrigger
         className={cn(
           "group/check-row flex w-full min-w-0 items-center gap-2 text-left enabled:cursor-pointer",
-          framed ? "px-3 py-2 enabled:hover:bg-muted/50" : "rounded-md px-2 enabled:hover:bg-muted/60",
+          table ? "px-3 py-2 enabled:hover:bg-muted/50" : "rounded-md px-2 enabled:hover:bg-muted/60",
           surface === "tab" && "py-1.5",
           surface === "task" && "py-1"
         )}
@@ -253,10 +249,10 @@ export function CheckRow({
       </CollapsibleTrigger>
       {latest && hasCard ? (
         <CollapsibleContent>
-          {/* A framed card is already a table, so there the parts stack plainly under the label. */}
+          {/* The transcript card is already a table, so there the parts stack plainly under the label. */}
           <div
             className={cn(
-              framed ? "flex flex-col gap-3 pr-3 pb-3 pl-9" : "mt-1 mb-3 divide-y divide-border/70 rounded-md bg-muted/50 *:px-3.5 *:py-2.5"
+              table ? "flex flex-col gap-3 pr-3 pb-3 pl-9" : "mt-1 mb-3 divide-y divide-border/70 rounded-md bg-muted/50 *:px-3.5 *:py-2.5"
             )}
           >
             {valueClipped ? (
@@ -306,7 +302,7 @@ export function CheckRow({
             ) : null}
             {table ? null : (
               // A footer, not a section: who and when, with the older-results toggle.
-              <footer className={cn("flex items-center gap-3 text-xs text-muted-foreground", !framed && "py-2!")}>
+              <footer className={"flex items-center gap-3 py-2! text-xs text-muted-foreground"}>
                 <span className="min-w-0 flex-1 truncate" title={latest.threadTitle}>
                   Reported <Reported result={latest} projectRoute={projectRoute} inSentence />
                 </span>
