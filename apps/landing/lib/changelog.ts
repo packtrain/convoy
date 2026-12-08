@@ -15,6 +15,104 @@ export type ChangelogEntry = {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-08",
+    title: "Recurring tasks",
+    summary:
+      "Set Repeat on a task and Convoy copies it on a schedule. Each copy can start an agent thread.",
+    image: {
+      src: "/images/changelog/2026-12-08-recurring-tasks.png",
+      alt: "The Repeat popup on a Weekly dependency audit task, set to every week on Monday at 09:00 with a thread on Sam's MacBook in a new worktree, above the task's row and its repeat chip",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Set Repeat from the sidebar or the table's repeat chip: every N hours, days, weeks, months or years.",
+          "Each run copies the task and its subtasks as an Occurrence. It can start a thread or a workflow run.",
+          "Pause, Resume and Remove are in the Repeat popup. The CLI has `convoy tasks recurrence`, and MCP has `run_recurring_task`.",
+          "The pull request Guide tab has Previous and Next step buttons.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Drag the thread sidebar up to 70% of the pane.",
+          "Marking a thread group done no longer overwrites each thread's own mark.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed a thread tab losing its pull request ref when you switched tabs.",
+          "Fixed queued messages showing a file icon for images.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-07",
+    title: "Reference pull requests with #",
+    summary:
+      "Type # in a thread's composer to pick one of the project's pull requests, and the agent gets it as `owner/repo#123`. In the thread it shows as a chip, and hovering the chip shows the pull request's state, title and author.",
+    image: {
+      src: "/images/changelog/2026-12-07-pull-request-references.png",
+      alt: "A thread's composer with # typed and the menu above it listing six open pull requests, #218 Retry failed webhook deliveries with backoff at the top",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "The # menu lists the project's open pull requests. Type a number or part of a title to filter. When few match, it also searches GitHub, closed and merged pull requests included, and lists those hits under a GitHub heading.",
+          "Sent and queued messages show a pull request from a connected repository as a chip that opens it in the pull request reader. Hover a chip, or its pill in the composer, for the repository, number, state, title, author and last update.",
+          "Attachments moved from # to the @ menu, which lists the draft's attachments above files and models. Attachment pills show a file icon.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "The @ menu has Files and Models headings, and shows \"Searching files…\" while files load, so the rows don't jump when they arrive.",
+          "The @, # and / menus stay inside narrow windows and open above the caret when they fit. Escape closes any open menu.",
+          "On a board grouped by label, cards no longer repeat the label chip.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed the first line of a description coming out smaller than the rest in the mobile create panel.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-06",
+    title: "Attach the open task to a thread",
+    summary:
+      "On the threads page, the Bot icon in the sidebar's task header now attaches that task to the composer beside it. Before, it opened a separate threads page.",
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Attach to composer in the task header, or Attach opened task in the composer's + menu, attaches the task open in the sidebar. It works on a new thread and on an existing one.",
+          "The TUI's Actions menu has Unenroll environment. It removes the environment from one backend you choose and keeps its other enrollments.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "User settings always list Environments. With no environment yet, the threads page shows `convoy environment enroll` first and moves `connect` under Other ways to connect.",
+          "The New worktree selector in the composer turns blue when it's selected.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed code blocks in thread messages losing their syntax colors and picking up nested borders and floating buttons since Dec 4. Blockquotes lost their bar, table headers were centered and Mermaid diagram buttons covered the diagram's label.",
+          "Fixed a pasted model mention staying plain text instead of turning into a pill.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-04",
     title: "Mention models in the composer",
     summary:

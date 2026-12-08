@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Footer } from "@/components/footer";
@@ -46,6 +48,12 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+// CSS size of a 2x PNG, from its IHDR header, so a focused shot keeps its own aspect ratio.
+function cssSize(src: string) {
+  const png = readFileSync(join(process.cwd(), "public", src));
+  return { width: png.readUInt32BE(16) / 2, height: png.readUInt32BE(20) / 2 };
+}
+
 function Entry({ entry, standalone = false }: { entry: ChangelogEntry; standalone?: boolean }) {
   const Title = standalone ? "h1" : "h2";
   return (
@@ -63,7 +71,7 @@ function Entry({ entry, standalone = false }: { entry: ChangelogEntry; standalon
         </Title>
         <p className="mt-5 max-w-[68ch] text-[16px] leading-[1.65] text-[#c6cad3]">{entry.summary}</p>
         {entry.image ? (
-          <Screenshot src={entry.image.src} alt={entry.image.alt} />
+          <Screenshot src={entry.image.src} alt={entry.image.alt} {...cssSize(entry.image.src)} />
         ) : null}
         {entry.sections.map((section) => (
           <section key={section.heading} className="mt-8">
@@ -90,10 +98,10 @@ function Pagination({ page, count }: { page: number; count: number }) {
     );
   return (
     <nav aria-label="Changelog pages" className="flex flex-col items-center gap-4 px-8 py-8 sm:px-10">
-      <div className="flex w-full items-center justify-between gap-4">
-        {step(page - 1, "prev", <><ArrowLeft aria-hidden className="size-3.5" /> Previous</>)}
+      <div className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-4">
+        <div>{step(page - 1, "prev", <><ArrowLeft aria-hidden className="size-3.5" /> Previous</>)}</div>
         <span className="text-[13px] text-[#8f94a1]">Page {page} of {count}</span>
-        {step(page + 1, "next", <>Next <ArrowRight aria-hidden className="size-3.5" /></>)}
+        <div className="justify-self-end">{step(page + 1, "next", <>Next <ArrowRight aria-hidden className="size-3.5" /></>)}</div>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-1">
         {pageNumbers(page, count).map((n, i) =>

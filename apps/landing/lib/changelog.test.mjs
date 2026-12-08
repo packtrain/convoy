@@ -34,7 +34,9 @@ test('entry screenshots are 2x PNGs under public/images/changelog with alt text'
     const file = new URL(`../public${image.src}`, import.meta.url);
     assert.ok(existsSync(file), `${image.src} is missing`);
     const png = readFileSync(file); // IHDR: width and height at bytes 16 and 20
-    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2880, 1800], `${image.src} must be 1440x900 at 2x`);
+    const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+    assert.ok(width >= 1600 && width <= 2880 && height <= 1800, `${image.src} is ${width}x${height}: capture at 2x from a 1440px-wide viewport, at least 800px wide`);
+    assert.ok(width % 2 === 0 && height % 2 === 0, `${image.src} is ${width}x${height}: a 2x capture has even sides`);
     assert.ok(image.alt.trim(), `${date} needs alt text`);
   }
 });

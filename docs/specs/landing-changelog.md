@@ -13,15 +13,22 @@ Each has:
 - `date`: the UTC day of the commits, `YYYY-MM-DD`. It is also the entry's
   URL, `/changelog/2026-11-28`.
 - `title`: the day's headline change, 2 to 6 words.
-- `summary`: 1 to 3 sentences on the headline change.
+- `summary`: 1 or 2 short sentences on the headline change.
 - `sections`: `New`, `Improvements` and `Fixes`, in that order, each a list of
-  items. Empty sections are left out.
+  items. An item is one short sentence, two at most. Empty sections are left
+  out. An entry runs about 100 words.
 - `image`, optional: a screenshot of the headline change, with alt text. The
   file is `public/images/changelog/<date>-<slug>.png`, where the slug is a few
-  words naming the change (`2026-12-02-agent-credit.png`). It is captured at a
-  1440x900 viewport at 2x pixel density (2880x1800) in dark mode, and shows
-  below the summary as the PNG itself: `next/image` re-encodes to lossy WebP,
-  which blurs UI text. Clicking it opens it full size in a lightbox, a native
+  words naming the change (`2026-12-02-agent-credit.png`). It is captured from
+  a 1440px-wide viewport, 900px tall or shorter, at 2x pixel density in dark
+  mode. It frames the part of
+  the screen that shows the change, such as the thread pane with its menu open,
+  as an element screenshot at least 800px wide (1600 device pixels). The full
+  viewport (2880x1800) is for a change that spans the page, such as a layout
+  or navigation change. The page reads each PNG's size from its header at
+  build time, so a shot keeps its own aspect ratio. It shows below the summary
+  as the PNG itself: `next/image` re-encodes to lossy WebP, which blurs UI
+  text. Clicking it opens it at its CSS size in a lightbox, a native
   `<dialog>` (`app/changelog/screenshot.tsx`). Escape, the close button or a
   click anywhere closes it.
 
@@ -52,7 +59,8 @@ performance work nobody would feel. A fix names the symptom the user saw. Items
 carry no task refs or commit hashes. A day with nothing user-facing gets no
 entry. When the headline change has a screen in the web app, the prompt runs
 the app from a `changelog` worktree on `origin/main`, with its own Convex
-preview deployment, and screenshots it as the demo user. The demo data is a
+preview deployment, and screenshots it as the demo user. A screenshot that
+wouldn't show the change to someone looking at it is left out. The demo data is a
 Convex snapshot outside the repository
 (`/workspace-worktrees/changelog-demo`). Each run restores it, migrates it to
 `origin/main` through any upgrade stops, and exports it again, so the
@@ -112,7 +120,8 @@ arrive. See [landing-seo.md](landing-seo.md).
 
 `node --test lib/changelog.test.mjs` checks the page split, the page-link
 window, that entry dates are unique and newest first, and that each entry
-image is named `<date>-<slug>.png`, exists, is 2880x1800 and has alt text.
+image is named `<date>-<slug>.png`, exists, has even sides between 1600 and
+2880 pixels wide and at most 1800 tall, and has alt text.
 `pnpm --filter @convoy/landing test:seo` checks the list page's canonical,
 title, one `h1` and one `main`, entries linking to their pages, each entry
 page's canonical, title, `h1` and back link, the page 1 redirect, the homepage
