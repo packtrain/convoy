@@ -8,6 +8,11 @@ interface PlaygroundLink {
 
 const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
   {
+    href: "/playground/github-issues",
+    title: "GitHub issues",
+    description: "Issues page, issue reader and Start thread from an issue, shaped like the Pull requests page, on fixtures (OS-1853).",
+  },
+  {
     href: "/playground/checks-running",
     title: "Checks running",
     description: "A watched thread waiting on its PR's CI: today's Working spinner next to the eye and \"Checks running\", on thread rows, tabs and Watch Tower.",
