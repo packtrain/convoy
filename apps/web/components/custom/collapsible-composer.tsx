@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils";
  * (docs/specs/task-timeline.md → The composer): the input and its actions always show; the context above slides out on focus.
  */
 
+/** The dark ring on the sides and top of whatever sits on the input box: the tray, or the classic top bar. */
+export const TOP_RIM_CLASS = "dark:shadow-[-1px_0_0_0_rgb(0_0_0/0.35),1px_0_0_0_rgb(0_0_0/0.35),0_-1px_0_0_rgb(0_0_0/0.35)]";
+
 /** The open box keeps the ring on its sides and bottom; its top joins the tray. */
 export const OPEN_BOX_RIM_CLASS = "rounded-t-none border-t-transparent dark:shadow-[-1px_0_0_0_rgb(0_0_0/0.35),1px_0_0_0_rgb(0_0_0/0.35),0_1px_0_0_rgb(0_0_0/0.35)]";
 
@@ -62,7 +65,8 @@ export function ComposerTray({ open, className, children }: { open: boolean; cla
       <div
         inert={!open}
         className={cn(
-          "transition-transform dark:shadow-[-1px_0_0_0_rgb(0_0_0/0.35),1px_0_0_0_rgb(0_0_0/0.35),0_-1px_0_0_rgb(0_0_0/0.35)]",
+          "transition-transform",
+          TOP_RIM_CLASS,
           COMPOSER_MOTION_CLASS,
           open ? "pointer-events-auto translate-y-0" : "translate-y-full",
           className

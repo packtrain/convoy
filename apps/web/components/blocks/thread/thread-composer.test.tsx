@@ -703,11 +703,12 @@ describe("ThreadComposer", () => {
 
     const contextBar = container.querySelector(".rounded-t-xl");
     expect(contextBar?.classList.contains("mx-2")).toBe(false);
-    expect(contextBar?.classList.contains("-mb-2")).toBe(true);
-    expect(contextBar?.classList.contains("pb-3")).toBe(true);
+    // The box overlaps the bar by its full 12px radius, so the side borders meet.
+    expect(contextBar?.classList.contains("-mb-3")).toBe(true);
+    expect(contextBar?.classList.contains("pb-4")).toBe(true);
     expect(contextBar?.classList.contains("border")).toBe(true);
     expect(contextBar?.classList.contains("border-b-0")).toBe(true);
-    expect(contextBar?.classList.contains("border-border/70")).toBe(true);
+    expect(contextBar?.classList.contains("border-border/50")).toBe(true);
 
     const promptInput = container.querySelector("form");
     expect(promptInput?.className).toContain(

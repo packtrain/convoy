@@ -194,15 +194,17 @@ function OverlayHeader({
   fullHref,
   fullAriaLabel,
   children,
+  className,
 }: {
   title: string;
   onBack?: () => void;
   fullHref: ComponentProps<typeof AppLink>["href"];
   fullAriaLabel: string;
   children?: ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1 border-b border-border px-1.5 py-1">
+    <div className={cn("flex shrink-0 items-center gap-1 border-b border-border px-1.5 py-1", className)}>
       <Button
         type="button"
         variant="ghost"
@@ -358,6 +360,8 @@ function AgentThreadWorkOverlayContent({
             attachedTask: task.refId,
           })}
           fullAriaLabel="Open full page"
+          // The composer's own top edge sets it apart from a bare header.
+          className={showInfoRows ? undefined : "border-b-0"}
         />
         {showInfoRows ? (
           <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto [&>*:last-child]:border-b-0">
@@ -374,9 +378,8 @@ function AgentThreadWorkOverlayContent({
           // The rule separates the composer from the info rows above it, so it
           // is only wanted when there are any.
           bordered={showInfoRows}
-          // max-md:pb-2 cancels the composer's own mobile-nav clearance —
-          // the drawer wrapper already provides it.
-          composerContainerClassName="p-2 max-md:pb-2"
+          // Right under a bare header, the header's own padding is the gap.
+          composerContainerClassName={showInfoRows ? "p-2" : "px-2 pt-0 pb-2"}
           composerTextareaClassName="min-h-12 p-2.5"
           className="shrink-0"
         />

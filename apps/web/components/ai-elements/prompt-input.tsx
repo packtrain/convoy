@@ -736,10 +736,10 @@ export const PromptInput = ({
       });
   };
 
-  // No focus halo: the composer is focused nearly all the time, so InputGroup's
-  // 3px ring reads as a permanent glow. `border-ring` stays as the focus cue.
+  // A faint focus border, no halo: the composer is focused nearly all the time,
+  // so InputGroup's full cue reads as a permanent glow.
   const inputGroup = (
-    <InputGroup className="overflow-hidden has-[[data-slot=input-group-control]:focus-visible]:ring-0">
+    <InputGroup className="overflow-hidden has-[[data-slot=input-group-control]:focus-visible]:border-ring/25 has-[[data-slot=input-group-control]:focus-visible]:ring-0">
       {children}
       {isDraggingFiles ? (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-primary/10">

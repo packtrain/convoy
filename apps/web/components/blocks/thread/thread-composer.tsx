@@ -79,7 +79,7 @@ import { isRecord } from "@/lib/type-guards";
 import { appRoute, href, useRouteParams } from "@/lib/navigation";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
-import { ComposerTray, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
+import { ComposerTray, TOP_RIM_CLASS, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
 /**
  * [contain:inline-size]: without it this non-wrapping row reports its full chip sum as intrinsic width,
@@ -1377,7 +1377,8 @@ function ThreadComposerContent({
                 <div className="relative -mt-3 min-h-3 rounded-t-xl border-x border-t border-border/50 bg-thread-composer-input first:mt-0">{attachments}</div>
               </ComposerTray>
             ) : topBar ? (
-              <div className={cn(TOP_BAR_CLASS, "-mb-2 rounded-t-xl border border-b-0 border-border/70 bg-muted/50 px-2 pt-1 pb-3")}>{topBar}</div>
+              // Overlapped by the box's full radius, so the side borders meet.
+              <div className={cn(TOP_BAR_CLASS, TOP_RIM_CLASS, "-mb-3 rounded-t-xl border border-b-0 border-border/50 bg-muted/50 px-2 pt-1 pb-4")}>{topBar}</div>
             ) : null}
             <ThreadComposerTaskDropZone
               projectId={projectId ?? null}
@@ -1395,10 +1396,10 @@ function ThreadComposerContent({
                 as={hideSubmit ? "div" : "form"}
                 className={cn(
                   "[&>[data-slot=input-group]]:bg-thread-composer-input",
+                  !collapsible && "[&>[data-slot=input-group]]:edge-quiet",
                   collapsible &&
                     cn(
-                      // Opening is the focus cue, so the focus border stays quiet.
-                      "[&>[data-slot=input-group]]:border-border/50 [&>[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:border-border/50 [&>[data-slot=input-group]]:transition-[border-radius,box-shadow,border-color]",
+                      "[&>[data-slot=input-group]]:border-border/50 [&>[data-slot=input-group]]:transition-[border-radius,box-shadow,border-color]",
                       open
                         ? "[&>[data-slot=input-group]]:rounded-t-none [&>[data-slot=input-group]]:border-t-transparent [&>[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:border-t-transparent dark:[&>[data-slot=input-group]]:shadow-[-1px_0_0_0_rgb(0_0_0/0.35),1px_0_0_0_rgb(0_0_0/0.35),0_1px_0_0_rgb(0_0_0/0.35)]"
                         : "[&>[data-slot=input-group]]:edge-quiet"
