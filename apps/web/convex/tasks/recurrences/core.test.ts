@@ -66,6 +66,7 @@ describe("tasks.recurrences.core", () => {
     expect(await asUser.query(api.tasks.recurrences.core.get, { taskId: task._id })).toMatchObject({
       nextFireAt: monday,
       timezone: "Europe/Berlin",
+      datePrefix: true,
     });
     const [listed] = await asUser.query(api.tasks.core.listByProject, { projectId: task.projectId });
     expect(listed.recurrence?.rule).toEqual(weeklyMonday);
@@ -196,7 +197,7 @@ describe("tasks.recurrences.core", () => {
     const thread = { prompt: { displayContent: "Triage" }, profileId: profile._id, pathId: profile.paths[0].id };
     await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: weeklyMonday, timezone: "Asia/Tokyo", startThread: true, thread });
     await asUser.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id });
-    await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "backlog" });
+    await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "backlog", datePrefix: false });
     const other = await ctx.user();
     await ctx.orgMember(org._id, other._id, "member");
     await ctx.projectMember(project._id, other._id, "member");
@@ -216,6 +217,7 @@ describe("tasks.recurrences.core", () => {
       actingUserId: other._id,
       occurrenceIds: [],
       targetListKey: "system:backlog",
+      datePrefix: false,
       // The duplicator is not the Acting user, so the source's profile is not theirs.
       startThread: false,
       thread,
@@ -346,13 +348,14 @@ describe("tasks.recurrences.core", () => {
     }
 
     test("creates an Occurrence as the first subtask: To Do, due now, with the task's fields and subtasks", async () => {
-      const { ctx, project, user, task, runNow, readOccurrence, readRow } = await setupRecurring();
+      const { ctx, project, user, asUser, task, runNow, readOccurrence, readRow } = await setupRecurring();
 
       const { occurrenceId, refId } = await runNow();
 
       const occurrence = await readOccurrence(occurrenceId);
       expect(occurrence).toMatchObject({
-        name: "Weekly review",
+        // Prefixed with its slot in the Recurrence's zone; subtasks keep their names.
+        name: "[2026-12-03 12:00] Weekly review",
         description: "Check the queue",
         priority: "High",
         tags: ["ops"],
@@ -367,7 +370,7 @@ describe("tasks.recurrences.core", () => {
       expect(occurrence?.occurrenceOf?.slotAt).toBe(occurrence?.dueDate);
       expect(occurrence?.recurrence).toBeUndefined();
       expect(refId).toBe(`${project.alias}-${occurrence?.refNumber}`);
-      expect(await childNames(ctx, task._id)).toEqual(["Weekly review", "Agenda", "Notes"]);
+      expect(await childNames(ctx, task._id)).toEqual(["[2026-12-03 12:00] Weekly review", "Agenda", "Notes"]);
       expect(await childNames(ctx, occurrenceId)).toEqual(["Agenda", "Notes"]);
       const subtasks = await ctx.t.run((runCtx) =>
         runCtx.db.query("tasks").withIndex("by_parent_and_isDeleted_and_rank", (q) => q.eq("parentId", occurrenceId).eq("isDeleted", false)).collect()
@@ -382,6 +385,12 @@ describe("tasks.recurrences.core", () => {
         runCtx.db.query("taskActivityLogs").withIndex("by_task_and_createdAt", (q) => q.eq("taskId", occurrenceId)).collect()
       );
       expect(activity.map((entry) => [entry.eventType, entry.userId])).toEqual([["created", user._id]]);
+
+      // With the prefix switched off, the next Occurrence takes the task's name as is.
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, datePrefix: false });
+      expect((await asUser.query(api.tasks.recurrences.core.get, { taskId: task._id }))?.datePrefix).toBe(false);
+      const plain = await runNow();
+      expect((await readOccurrence(plain.occurrenceId))?.name).toBe("Weekly review");
     });
 
     test("notifies the copied assignee, as a created task does", async () => {
@@ -409,7 +418,7 @@ describe("tasks.recurrences.core", () => {
       expect(await childNames(ctx, third.occurrenceId)).toEqual(["Agenda", "Notes"]);
       const recurrence = await asUser.query(api.tasks.recurrences.core.get, { taskId: task._id });
       expect(recurrence?.occurrences.map((occurrence) => occurrence.refId)).toEqual([third.refId, second.refId, first.refId]);
-      expect(recurrence?.occurrences[0]).toMatchObject({ _id: third.occurrenceId, name: "Weekly review", status: "To Do" });
+      expect(recurrence?.occurrences[0]).toMatchObject({ _id: third.occurrenceId, name: "[2026-12-03 12:02] Weekly review", status: "To Do" });
       expect(recurrence?.actingUser).toMatchObject({ isMember: true });
     });
 
@@ -689,7 +698,13 @@ describe("tasks.recurrences.core", () => {
       const row = await readRow();
       const [occurrenceId] = row?.occurrenceIds ?? [];
       const slotAt = at("2026-12-03T12:03:00Z");
-      expect(await readOccurrence(occurrenceId)).toMatchObject({ dueDate: slotAt, occurrenceOf: { taskId: task._id, slotAt }, parentId: task._id });
+      // Named after the slot (12:03), not the moment the spawner reached it (12:05).
+      expect(await readOccurrence(occurrenceId)).toMatchObject({
+        name: "[2026-12-03 12:03] Weekly review",
+        dueDate: slotAt,
+        occurrenceOf: { taskId: task._id, slotAt },
+        parentId: task._id,
+      });
       expect(row?.nextFireAt).toBe(at("2026-12-04T12:03:00Z"));
       const recurrence = await get();
       expect(recurrence?.lastRun).toMatchObject({ slotAt, outcome: "created", occurrenceId, occurrenceRefId: expect.stringMatching(/-\d+$/) });

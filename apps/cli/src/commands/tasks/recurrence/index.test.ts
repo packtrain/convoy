@@ -81,7 +81,7 @@ describe("tasks recurrence commands", () => {
   });
 
   // Not in the test above: it checks the rule flags, and this one rejects a flag pair.
-  it("set --list and --under-task pick where Occurrences go, and not both at once", async () => {
+  it("set --list and --under-task pick where Occurrences go, and not both at once; --no-date-prefix drops the prefix", async () => {
     query.mockResolvedValue({ ...stored, targetList: { ref: "SPRINT", name: "Sprint", gone: false } });
 
     await run(setRecurrenceCommand, { list: "SPRINT" });
@@ -94,6 +94,9 @@ describe("tasks recurrence commands", () => {
     await run(setRecurrenceCommand, {});
     expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Create in: a deleted List: occurrences go to the default List");
     await expect(run(setRecurrenceCommand, { list: "SPRINT", underTask: true } as never)).rejects.toThrow("Use --list or --under-task, not both");
+    // --no-date-prefix names Occurrences after the task alone.
+    await run(setRecurrenceCommand, { datePrefix: false } as never);
+    expect(mutation).toHaveBeenLastCalledWith(api.tasks.recurrences.core.set, { taskId: "task_1", rule, timezone: "Asia/Tokyo", datePrefix: false });
   });
 
   // New: the --list test covers a different flag group.

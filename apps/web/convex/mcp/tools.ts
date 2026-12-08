@@ -346,6 +346,7 @@ export function getToolDefinitions(
     timezone: { type: "string", description: "IANA timezone, e.g. Europe/Berlin. Required to make a task recurring." },
     paused: { type: "boolean", description: "true pauses the schedule, false resumes it." },
     list: { type: ["string", "null"], description: "Create Occurrences at the top of this List (ID, ref, or BACKLOG); null creates them as subtasks of the task, the default." },
+    datePrefix: { type: "boolean", description: "Start each Occurrence's name with its slot time, e.g. \"[2026-12-31 23:59] Weekly review\" (default true)." },
     startThread: { type: "boolean", description: "Start a thread on every Occurrence. Needs a stored or given profileId and pathId." },
     prompt: { type: "string", description: "The thread's first message; may be empty." },
     profileId: { type: "string", description: "One of your own CLI profiles in this project, from list_cli_profiles. Makes you the Acting user." },

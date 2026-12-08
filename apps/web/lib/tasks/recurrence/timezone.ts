@@ -61,3 +61,10 @@ export function fromZoned(wall: ZonedDateTime, timeZone: string): number {
   const valid = [asUtc - offsetBefore, asUtc - offsetAfter].filter((at) => offsetAt(at, timeZone) === asUtc - at);
   return valid.length > 0 ? Math.min(...valid) : asUtc - offsetBefore;
 }
+
+/** `at` as "2026-12-31 23:59" on the wall clock in `timeZone`. */
+export function formatZoned(at: number, timeZone: string): string {
+  const { year, month, day, hour, minute } = toZoned(at, timeZone);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${year}-${pad(month + 1)}-${pad(day)} ${pad(hour)}:${pad(minute)}`;
+}

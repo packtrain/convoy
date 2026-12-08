@@ -30,6 +30,7 @@ export function useRecurrenceMutations(taskId: Id<"tasks">) {
       rule: RecurrenceRule;
       timezone: string;
       targetList?: string | null;
+      datePrefix?: boolean;
       startThread?: boolean;
       thread?: StoredComposer;
       delegatedToAgentId?: Id<"projectAgents"> | null;

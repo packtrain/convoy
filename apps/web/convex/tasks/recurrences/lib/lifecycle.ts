@@ -29,13 +29,14 @@ import { getTaskById, getTasksByIds, patchTask } from "../../lib/tasksRepo";
 import { getActiveProjectById } from "../../../projects/lib/projectsRepo";
 import { getDescendants } from "../../lib/tree";
 import { nextSlotAfter } from "@/lib/tasks/recurrence/rule";
+import { formatZoned } from "@/lib/tasks/recurrence/timezone";
 import { toTaskRecurrenceSummary } from "../../../lib/contracts/recurrences";
 import { KEEP_CLOSED_OCCURRENCES, LATE_AFTER_MS } from "./constants";
 import { isTaskOpenForSlots, patchRecurrence } from "./recurrencesRepo";
 
 type Recurrence = Pick<
   Doc<"taskRecurrences">,
-  "_id" | "projectId" | "actingUserId" | "occurrenceIds" | "targetListKey" | "startThread" | "thread"
+  "_id" | "projectId" | "actingUserId" | "occurrenceIds" | "targetListKey" | "startThread" | "thread" | "timezone" | "datePrefix"
 >;
 
 /** The "Create in" List, null for under the task. `gone` (archived or deleted) sends Occurrences to the default List. */
@@ -224,6 +225,7 @@ export async function spawnOccurrence(
     ...placement,
     status: Status.TODO,
     root: {
+      ...(recurrence.datePrefix === false ? {} : { name: `[${formatZoned(args.slotAt, recurrence.timezone)}] ${task.name}` }),
       dueDate: args.dueDate,
       occurrenceOf: { taskId: task._id, slotAt: args.slotAt, refNumber: task.refNumber },
       createdAttribution: attribution,

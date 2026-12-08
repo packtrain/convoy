@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { applyRuleChange, describeRule, firstSlotAfter, nextSlotAfter, nextSlots, ruleError, type RecurrenceRule } from "./rule";
-import { canonicalTimeZone } from "./timezone";
+import { canonicalTimeZone, formatZoned } from "./timezone";
 
 const base: RecurrenceRule = { every: 1, unit: "week", weekdays: [1], dayOfMonth: 1, month: 0, time: "09:00" };
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -130,4 +130,9 @@ test("canonicalTimeZone", () => {
   expect(canonicalTimeZone("asia/tokyo")).toBe("Asia/Tokyo");
   expect(canonicalTimeZone("Mars/Olympus")).toBeNull();
   expect(canonicalTimeZone("+05:30")).toBeNull();
+});
+
+test("formatZoned writes the wall clock in the zone, zero-padded", () => {
+  expect(formatZoned(at("2026-12-31T22:59:00Z"), "Europe/Berlin")).toBe("2026-12-31 23:59");
+  expect(formatZoned(at("2027-01-05T00:07:00Z"), "UTC")).toBe("2027-01-05 00:07");
 });

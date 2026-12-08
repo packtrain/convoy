@@ -509,6 +509,14 @@ skipped.
 
 Set by the spawner:
 
+- The name starts with the slot time in brackets, on the Recurrence's wall clock, as
+  "[2026-12-31 23:59] Weekly review" (OS-2797). It is the time the Occurrence
+  was due, not the moment the spawner reached it; for Run now both are the
+  moment Run now was used. Its subtasks keep their names. The popup's "Add
+  the date to occurrence names" switch, on by default, turns it off:
+  `taskRecurrences.datePrefix`, where unset means on. The thread's branch is
+  still named after the task's own name. A copy of the Recurring task keeps
+  the choice.
 - Status is `To Do`, for the Occurrence and every subtask.
 - Due date is the slot time. For Run now it is the moment Run now was used.
 - A link back to the Recurring task and the slot time.
@@ -720,7 +728,7 @@ create, edit, and run Recurring tasks.
 
 ```bash
 convoy tasks recurrence set <taskId|ref> --every <n><h|d|w|mo|y> [--at HH:mm] [--on mon,tue] [--day <1-31>] [--month <1-12>] [--tz <iana>]
-                                         [--list <list> | --under-task]
+                                         [--list <list> | --under-task] [--date-prefix | --no-date-prefix]
                                          [--start-thread | --no-start-thread] [--prompt <text>] [--profile-id <id> --path-id <id>]
                                          [--workspace local|worktree] [--workflow <id|name> | --no-workflow]
                                          [--cli-type <type>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
@@ -735,6 +743,8 @@ convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrence
   edits the Recurrence: flags that are left out keep their stored value.
 - `--list` is the "Create in" List. `--under-task` switches back to subtasks,
   which is also the default for a new Recurrence.
+- `--no-date-prefix` names Occurrences after the task alone; `--date-prefix`
+  turns the slot-time prefix back on.
 - `--tz` defaults to the machine's timezone.
 - `--profile-id` and `--path-id` are required with `--start-thread` when none
   are stored. They must be the caller's own, so the caller becomes the Acting
@@ -786,7 +796,7 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
 - `create_task` and `update_task` take a `recurrence` argument with the same
   fields as `recurrence set`, as JSON: `every`, `at`, `on` (an array), `day`,
   `month`, `timezone` for `--tz`, `paused`, `list` (`null` for
-  `--under-task`), `startThread`, `prompt`, `profileId`, `pathId`,
+  `--under-task`), `datePrefix`, `startThread`, `prompt`, `profileId`, `pathId`,
   `workspace`, `workflow` (`null` for `--no-workflow`), `cliType`,
   `cliModel`, `cliEffort` and `cliMode`. The handlers call the same `set`
   and `remove` the UI and CLI use.
@@ -829,10 +839,11 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
   task), the rule, a two-line preview in the controls' column (the rule in
   words, then the next three dates, separated by "; "), a divider, the
   "Create in" picker (half the controls' column wide; a long List name
-  truncates), the "Start a thread for every occurrence" switch (its label
+  truncates), the "Add the date to occurrence names" switch, the "Start a
+  thread for every occurrence" switch (its label
   styled like the row labels above it), the composer, and a footer with Run now, Pause or Resume, Remove
   repeat, and Save or "Make recurring". Save stays disabled until the rule,
-  the timezone, Create in, the switch or the composer changes, and while the
+  the timezone, Create in, a switch or the composer changes, and while the
   draft cannot be stored (the reason shows in place of the preview, or below
   the composer for a missing profile; with no CLI profile at all, the
   composer's place says how to connect one, as the task sidebar's new-thread

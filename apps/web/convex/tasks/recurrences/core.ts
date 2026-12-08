@@ -104,6 +104,8 @@ export const set = mutation({
     thread: v.optional(recurrenceThreadValidator),
     // The composer's agent is the task's delegated agent; null clears it. Written in the same transaction.
     delegatedToAgentId: v.optional(v.union(v.id("projectAgents"), v.null())),
+    // Prefix Occurrence names with their slot time.
+    datePrefix: v.optional(v.boolean()),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
@@ -143,6 +145,7 @@ export const set = mutation({
           : (await ensure(resolveOptionalProjectTaskList(ctx, { projectId: task.projectId, listId: args.targetList })).notNull(errors.LIST_NOT_FOUND)).listKey;
 
     const startThread = args.startThread ?? existing?.startThread ?? false;
+    const datePrefix = args.datePrefix ?? existing?.datePrefix;
     // The stored runtime never follows a default that changes after the save.
     const thread = args.thread ? { ...args.thread, cliType: args.thread.cliType ?? DEFAULT_FALLBACK_CLI_TYPE } : existing?.thread;
     if (args.thread) {
@@ -166,7 +169,7 @@ export const set = mutation({
     const nextFireAt = !paused && isTaskOpenForSlots(task) ? nextSlotAfter(rule, timezone, firstSlotAt, now) : undefined;
 
     if (existing) {
-      await patchRecurrence(ctx, existing._id, { rule, timezone, paused, firstSlotAt, nextFireAt, targetListKey, startThread, thread, actingUserId });
+      await patchRecurrence(ctx, existing._id, { rule, timezone, paused, firstSlotAt, nextFireAt, targetListKey, startThread, thread, datePrefix, actingUserId });
     } else {
       await insertRecurrence(ctx, {
         projectId: task.projectId,
@@ -182,6 +185,7 @@ export const set = mutation({
         targetListKey,
         startThread,
         thread,
+        datePrefix,
       });
     }
 

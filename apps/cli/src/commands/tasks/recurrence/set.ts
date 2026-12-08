@@ -15,6 +15,7 @@ interface SetRecurrenceOptions extends OutputOptions, RecurrenceRuleFlags, Threa
   tz?: string;
   list?: string;
   underTask?: boolean;
+  datePrefix?: boolean;
   startThread?: boolean;
   // false for --no-workflow.
   workflow?: string | false;
@@ -34,6 +35,8 @@ export const setRecurrenceCommand = addGlobalOptions(
       .option("--tz <iana>", "IANA timezone; defaults to this machine's for a new Recurrence")
       .option("--list <list>", "Create Occurrences at the top of this List (ID, ref, or backlog)")
       .option("--under-task", "Create Occurrences as subtasks of the task, the default")
+      .option("--date-prefix", 'Start each Occurrence\'s name with its slot time, e.g. "[2026-12-31 23:59] Weekly review", the default')
+      .option("--no-date-prefix", "Name Occurrences after the task alone")
       .option("--start-thread", "Start a thread on every Occurrence; needs a stored or given --profile-id and --path-id")
       .option("--no-start-thread", "Stop starting threads; the stored composer is kept")
       .option("--prompt <text>", "The thread's first message; may be empty")
@@ -64,6 +67,7 @@ export const setRecurrenceCommand = addGlobalOptions(
       rule: parseRecurrenceRule(options, existing?.rule ?? null),
       timezone: options.tz ?? existing?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(targetList !== undefined ? { targetList } : {}),
+      ...(options.datePrefix !== undefined ? { datePrefix: options.datePrefix } : {}),
       ...(options.startThread !== undefined ? { startThread: options.startThread } : {}),
       ...buildThreadComposer(options, existing?.thread ?? null, workflowId),
     });

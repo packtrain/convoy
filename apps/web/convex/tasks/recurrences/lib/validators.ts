@@ -56,6 +56,8 @@ export const recurrenceReturnValidator = v.object({
   // "Create in"; null is under the task. Ref and name are null once the List is deleted.
   targetList: v.union(v.object({ ref: v.union(v.string(), v.null()), name: v.union(v.string(), v.null()), gone: v.boolean() }), v.null()),
   startThread: v.boolean(),
+  // Occurrence names start with their slot time, e.g. "[2026-12-31 23:59] Weekly review".
+  datePrefix: v.boolean(),
   // The stored composer, kept while the switch is off. `available` is false once its CLI profile or path is gone.
   thread: v.union(
     v.object({
@@ -90,5 +92,6 @@ export function toRecurrence(
     updatedAt: row.updatedAt,
     skippedSinceSpawn: row.skippedSinceSpawn,
     startThread: row.startThread ?? false,
+    datePrefix: row.datePrefix ?? true,
   };
 }

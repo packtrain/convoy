@@ -152,22 +152,28 @@ function RecurrenceEditorSkeleton({ unit, withCreateIn }: { unit: RecurrenceUnit
         </ValueColumn>
       </div>
       {withCreateIn ? (
-        <>
-          <FormRow label="Create in">
-            <Skeleton className="h-8 w-1/2" />
-          </FormRow>
-          <div className="flex items-center justify-between">
-            <Skeleton className="h-4 w-56" />
-            <Skeleton className="h-5 w-9 rounded-full" />
-          </div>
-        </>
+        <FormRow label="Create in">
+          <Skeleton className="h-8 w-1/2" />
+        </FormRow>
       ) : null}
+      {/* The date prefix switch, then the thread switch, which shows with Create in. */}
+      <SwitchRowSkeleton />
+      {withCreateIn ? <SwitchRowSkeleton /> : null}
       <div className={FOOTER_CLASS}>
         <Skeleton className="h-8 w-20" />
         <Skeleton className="h-8 w-16" />
         <Skeleton className="h-8 w-28" />
         <Skeleton className="ml-auto h-8 w-14" />
       </div>
+    </div>
+  );
+}
+
+function SwitchRowSkeleton() {
+  return (
+    <div className="flex items-center justify-between">
+      <Skeleton className="h-4 w-56" />
+      <Skeleton className="h-5 w-9 rounded-full" />
     </div>
   );
 }
@@ -204,6 +210,11 @@ function RecurrenceEditor({
   const [picked, setCreateIn] = useState<CreateIn | undefined>(undefined);
   const createIn = picked === undefined ? storedCreateIn : picked;
   const createInChanged = createInKey(createIn) !== createInKey(storedCreateIn);
+  const storedDatePrefix = recurrence?.datePrefix ?? true;
+  // Undefined until the user flips it, so an untouched switch follows the live value.
+  const [pickedDatePrefix, setDatePrefix] = useState<boolean | undefined>(undefined);
+  const datePrefix = pickedDatePrefix ?? storedDatePrefix;
+  const datePrefixChanged = datePrefix !== storedDatePrefix;
   const [saving, setSaving] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   // Run now by a member who is not the Acting user asks for their own profile (docs/specs/recurring-tasks.md#run-now).
@@ -296,7 +307,7 @@ function RecurrenceEditor({
     needsOwnProfile && !profilesLoading && !isOwnTarget(threadDraft, profiles) ? "Pick your CLI profile and path" : null;
   // The gone-profile warning and the connect hint already say what to pick.
   const noProfiles = !profilesLoading && profiles.length === 0;
-  const unchanged = scheduleUnchanged && !createInChanged && !threadChanged && !startThreadChanged && !agentChanged;
+  const unchanged = scheduleUnchanged && !createInChanged && !datePrefixChanged && !threadChanged && !startThreadChanged && !agentChanged;
   // A stored rule the CLI accepted may not be valid for its new unit yet; slots would throw.
   const invalid = ruleError(rule);
   // The server keeps the first slot unless the rule or timezone changes, so the preview does too.
@@ -328,6 +339,7 @@ function RecurrenceEditor({
         rule,
         timezone,
         ...(createInChanged ? { targetList: createIn?.ref ?? null } : {}),
+        ...(datePrefixChanged ? { datePrefix } : {}),
         ...(startThreadChanged ? { startThread } : {}),
         ...(threadChanged ? { thread: toStoredComposer(draftToStore) } : {}),
         ...(agentChanged ? { delegatedToAgentId: agentId ?? null } : {}),
@@ -375,6 +387,10 @@ function RecurrenceEditor({
           ) : null}
         </div>
       ) : null}
+      <label className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+        Add the date to occurrence names
+        <Switch checked={datePrefix} onCheckedChange={setDatePrefix} />
+      </label>
       {projectId ? (
         <div className="flex flex-col gap-2">
           <label className="flex items-center justify-between gap-3 text-sm text-muted-foreground">

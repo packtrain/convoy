@@ -61,6 +61,7 @@ export async function buildRecurrenceWrite(
         : {}),
       ...(input.paused !== undefined ? { paused: input.paused } : {}),
       ...(input.list !== undefined ? { targetList: input.list } : {}),
+      ...(input.datePrefix !== undefined ? { datePrefix: input.datePrefix } : {}),
       ...(input.startThread !== undefined ? { startThread: input.startThread } : {}),
       ...(thread ? { thread } : {}),
     },

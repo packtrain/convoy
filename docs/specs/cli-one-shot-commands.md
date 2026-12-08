@@ -442,6 +442,9 @@ kept `occurrences`. Plain tasks make no extra query.
   by the server) and `--under-task` sends `targetList: null`. Both at once fail
   with "Use --list or --under-task, not both." Without either, the stored choice
   stays.
+- `--date-prefix` and `--no-date-prefix` send `datePrefix`: whether an
+  Occurrence's name starts with its slot time. Without either, the stored
+  choice stays; a new Recurrence has it on.
 - `--start-thread` and `--no-start-thread` send `startThread`. `--prompt
   <text>`, `--profile-id`, `--path-id`, `--workspace local|worktree`,
   `--cli-type`, `--cli-model`, `--cli-effort` and `--cli-mode` send `thread`: the given flags over the

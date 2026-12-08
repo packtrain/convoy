@@ -697,6 +697,8 @@ export default defineSchema({
     // "Start a thread for every occurrence"; the stored composer is kept while it is off.
     startThread: v.optional(v.boolean()),
     thread: v.optional(recurrenceThreadValidator),
+    // Prefix each Occurrence's name with its slot time; unset means on.
+    datePrefix: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

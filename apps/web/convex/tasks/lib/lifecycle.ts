@@ -312,7 +312,7 @@ export async function copyTaskTree(
     /** Every copied task goes to this List; the root lands in no section. */
     listKey?: string;
     /** Overrides for the root copy only. */
-    root?: Partial<Pick<Doc<"tasks">, "dueDate" | "occurrenceOf" | "createdAttribution">>;
+    root?: Partial<Pick<Doc<"tasks">, "name" | "dueDate" | "occurrenceOf" | "createdAttribution">>;
   }
 ): Promise<{ taskId: Id<"tasks">; refNumber: number }> {
   const { project, createdBy } = args;
@@ -323,17 +323,18 @@ export async function copyTaskTree(
   const copy = async (node: TaskNode, parentId: Id<"tasks"> | undefined, clientId: string, rank: string): Promise<Id<"tasks">> => {
     const { task } = node;
     const nodeRefNumber = refNumber++;
+    const name = (node === tree ? args.root?.name : undefined) ?? task.name;
     const taskId = await insertTask(ctx, {
       projectId: task.projectId,
       parentId,
       taskTypeKey: resolveTaskTypeKey(task.taskTypeKey),
       clientId,
       refNumber: nodeRefNumber,
-      name: task.name,
+      name,
       description: task.description,
       searchText: buildTaskSearchText(project.alias, {
         refNumber: nodeRefNumber,
-        name: task.name,
+        name,
         description: task.description,
         tags: task.tags,
       }),

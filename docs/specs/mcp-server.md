@@ -1026,6 +1026,7 @@ The task detail shape matches `get_task`, except `isArchived` is retained so cal
 | `timezone` | string | `--tz` | IANA zone. Required for a new Recurrence: the server has no machine timezone to default to |
 | `paused` | boolean | `recurrence pause` / `resume` | |
 | `list` | string \| null | `--list` / `--under-task` | Create in List; `null` creates subtasks, the default |
+| `datePrefix` | boolean | `--date-prefix` / `--no-date-prefix` | Start each Occurrence's name with its slot time in brackets, `[2026-12-31 23:59] Weekly review`; default `true` |
 | `startThread` | boolean | `--start-thread` / `--no-start-thread` | |
 | `prompt` | string | `--prompt` | |
 | `profileId`, `pathId` | string | `--profile-id`, `--path-id` | The caller's own CLI profile; the caller becomes the Acting user |

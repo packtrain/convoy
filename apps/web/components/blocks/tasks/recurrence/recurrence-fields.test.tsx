@@ -108,6 +108,7 @@ const stored = {
   lastRun: null as null | Record<string, unknown>,
   skippedSinceSpawn: 0,
   startThread: false,
+  datePrefix: true,
   thread: null as null | Record<string, unknown>,
   agentGone: false,
 };
@@ -155,12 +156,20 @@ describe("RecurrenceFields", () => {
     await click(screen.getByRole("button", { name: "Make recurring" }));
 
     expect(setMock).toHaveBeenCalledWith({ taskId, rule, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+
+    // The date prefix is on by default; turning it off is saved.
+    await click(screen.getByRole("button", { name: /Does not repeat/ }));
+    const datePrefix = screen.getByRole("switch", { name: "Add the date to occurrence names" });
+    expect(datePrefix.getAttribute("aria-checked")).toBe("true");
+    await click(datePrefix);
+    await click(screen.getByRole("button", { name: "Make recurring" }));
+    expect(setMock).toHaveBeenLastCalledWith({ taskId, rule, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, datePrefix: false });
   });
 
   test("a Recurring task shows its rule, Next and Last run, and pauses from the popup", async () => {
     const lastRun = { outcome: "skipped", reason: "previous_open", slotAt: Date.parse("2029-12-31T00:00:00Z"), occurrenceRefId: "OS-3" };
     useQueryMock.mockReturnValue({ ...stored, lastRun, skippedSinceSpawn: 2 });
-    render(<RecurrenceFields task={recurringTask} />);
+    const { rerender } = render(<RecurrenceFields task={recurringTask} />);
 
     expect(screen.getByText("Asia/Tokyo")).toBeTruthy();
     expect(screen.getByText("Next")).toBeTruthy();
@@ -172,6 +181,11 @@ describe("RecurrenceFields", () => {
     // Keyboard users land in the form, not on the trigger behind it.
     expect(document.activeElement).toBe(screen.getByRole("spinbutton", { name: "Interval" }));
     expect(screen.getByText(new RegExp(`^Next \\(${localZone(stored.nextFireAt)}\\): `))).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+    // Another client turns the date prefix off: the untouched switch follows it and the draft stays clean.
+    useQueryMock.mockReturnValue({ ...stored, lastRun, skippedSinceSpawn: 2, datePrefix: false });
+    rerender(<RecurrenceFields task={{ ...recurringTask }} />);
+    expect(screen.getByRole("switch", { name: "Add the date to occurrence names" }).getAttribute("aria-checked")).toBe("false");
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
     await click(screen.getByRole("button", { name: "Pause" }));
 
@@ -227,7 +241,7 @@ describe("RecurrenceFields", () => {
 
     // Off: no composer, and only the switch is sent.
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
-    await click(screen.getByRole("switch"));
+    await click(screen.getByRole("switch", { name: "Start a thread for every occurrence" }));
     expect(screen.queryByRole("button", { name: "Type prompt" })).toBeNull();
     await click(screen.getByRole("button", { name: "Save" }));
     expect(setMock).toHaveBeenLastCalledWith({ taskId, rule, timezone: "Asia/Tokyo", startThread: false });
@@ -235,7 +249,7 @@ describe("RecurrenceFields", () => {
     // An edit made before turning it off is kept with the switch.
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
     await click(screen.getByRole("button", { name: "Type prompt" }));
-    await click(screen.getByRole("switch"));
+    await click(screen.getByRole("switch", { name: "Start a thread for every occurrence" }));
     await click(screen.getByRole("button", { name: "Save" }));
     expect(setMock).toHaveBeenLastCalledWith({
       taskId,
@@ -274,7 +288,7 @@ describe("RecurrenceFields", () => {
     profilesMock.mockReturnValue([]);
     render(<RecurrenceFields task={plainTask} projectId={"project_1" as Id<"projects">} />);
     await click(screen.getByRole("button", { name: /Does not repeat/ }));
-    await click(screen.getByRole("switch"));
+    await click(screen.getByRole("switch", { name: "Start a thread for every occurrence" }));
     expect(screen.getByText(/Connect a CLI profile to start a thread\./)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Learn how" })).toBeTruthy();
     expect(screen.queryByText("Pick your CLI profile and path")).toBeNull();
@@ -293,7 +307,7 @@ describe("RecurrenceFields", () => {
     const { rerender } = render(<RecurrenceFields task={{ ...plainTask, delegatedToAgent: delegated }} projectId={projectId} />);
 
     await click(screen.getByRole("button", { name: /Does not repeat/ }));
-    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("switch", { name: "Start a thread for every occurrence" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("Prompt: Review it")).toBeTruthy();
     expect(screen.getByText("Agent: agent_a")).toBeTruthy();
 

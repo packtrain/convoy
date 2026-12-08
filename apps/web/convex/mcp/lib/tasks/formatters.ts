@@ -131,6 +131,7 @@ export function projectRecurrenceDetail(recurrence: RecurrenceReturn): Record<st
     skippedSinceLastOccurrence: recurrence.skippedSinceSpawn,
     actingUser: recurrence.actingUser,
     list: recurrence.targetList,
+    datePrefix: recurrence.datePrefix,
     startThread: recurrence.startThread,
     thread: thread && {
       prompt: thread.prompt.displayContent,

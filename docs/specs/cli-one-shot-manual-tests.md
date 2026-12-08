@@ -337,6 +337,9 @@ pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WE
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --list NOPE   # fails: List not found
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --list BACKLOG --under-task   # fails: not both
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --under-task   # no Create in line
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # the Occurrence is named "[yyyy-MM-dd HH:mm] <task name>"
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --no-date-prefix
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # named after the task alone
 # Remove the Acting user from the project, then as another member:
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # fails: <name> is no longer in this project
 pnpm --filter @useconvoy/cli run dev -- profiles list   # note your profile and path ids
