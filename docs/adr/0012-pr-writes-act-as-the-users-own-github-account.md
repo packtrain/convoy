@@ -1,6 +1,6 @@
 # PR writes act as the user's own GitHub account
 
-Every change Convoy makes on GitHub (comments, reviews, merges, state changes) runs with the acting user's Linked GitHub account, through a GitHub App user-to-server token. It never runs as a `convoy[bot]` installation token. GitHub then attributes the change to the person, and that person's repository role decides what is allowed, so Convoy grants exactly the rights GitHub does. Reading still uses the project's installation, so members without a Linked GitHub account can browse.
+Every change Convoy makes on GitHub (comments, reviews, merges, state changes) runs with the acting user's Linked GitHub account, through a GitHub App user-to-server token. It never runs as a `convoy[bot]` installation token. GitHub then attributes the change to the person, and that person's repository role decides what is allowed, so Convoy grants exactly the rights GitHub does. Reading still uses the project's installation, so members without a Linked GitHub account can browse. The one exception is the Issue back-link ([ADR 0018](0018-issue-back-links-post-as-the-app.md)).
 
 ## Considered Options
 

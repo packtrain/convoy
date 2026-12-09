@@ -66,6 +66,8 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -240,6 +242,7 @@ function IssueList({ onOpen }: { onOpen: (number: number) => void }) {
   const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [selected, setSelected] = useState<number[]>([]);
   const [closing, setClosing] = useState<(typeof CLOSE_STATES)[number] | null>(null);
+  const [importing, setImporting] = useState(false);
   const allLabels = [...new Map(ISSUES.flatMap((issue) => issue.labels).map((label) => [label.name, label])).values()];
   const SortIcon = order === "desc" ? ArrowDownWideNarrow : ArrowUpNarrowWide;
   const filtered = involvement !== "all" || labels.length > 0;
@@ -381,7 +384,7 @@ function IssueList({ onOpen }: { onOpen: (number: number) => void }) {
                 </span>
                 {selected.length ? (
                   <div className="ml-auto flex items-center gap-2">
-                    <Button size="sm" variant="outline">
+                    <Button size="sm" variant="outline" onClick={() => setImporting(true)}>
                       <SquarePlus />
                       Import as tasks
                     </Button>
@@ -443,6 +446,12 @@ function IssueList({ onOpen }: { onOpen: (number: number) => void }) {
           )}
         </div>
       </div>
+      <ImportDialog
+        issues={ISSUES.filter((issue) => selected.includes(issue.number))}
+        open={importing}
+        onClose={() => setImporting(false)}
+        onImported={() => setSelected([])}
+      />
       <AlertDialog open={closing !== null} onOpenChange={(open) => !open && setClosing(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -736,22 +745,65 @@ function PropertyButton({ icon, label, ...props }: { icon: ReactNode; label: str
   );
 }
 
-/** One menu for both ways a task meets an issue: import the issue, or link a task that exists. Both are stubs; import will open a dialog. */
-function TaskMenu({ trigger }: { trigger: ReactNode }) {
+/** One menu for both ways a task meets an issue: import the issue, or link a task that exists. Link is a stub. */
+function TaskMenu({ issue, trigger }: { issue: Issue; trigger: ReactNode }) {
+  const [importing, setImporting] = useState(false);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
-        <DropdownMenuItem>
-          <SquarePlus />
-          Import as task
-        </DropdownMenuItem>
-        <DropdownMenuItem>
-          <Link2 />
-          Link existing task
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuItem onSelect={() => setImporting(true)}>
+            <SquarePlus />
+            Import as task
+          </DropdownMenuItem>
+          <DropdownMenuItem>
+            <Link2 />
+            Link existing task
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ImportDialog issues={[issue]} open={importing} onClose={() => setImporting(false)} />
+    </>
+  );
+}
+
+/** Fixture Lists; the first is the project's default. */
+const LISTS = ["Inbox", "Now", "Next", "Followups"];
+
+/** Asks only for the List (docs/specs/github-issues.md#import-as-task); everything else comes from the issue. */
+function ImportDialog({ issues, open, onClose, onImported }: { issues: Issue[]; open: boolean; onClose: () => void; onImported?: () => void }) {
+  const [list, setList] = useState(LISTS[0]);
+  const what = issues.length === 1 ? `#${issues[0].number}` : `${issues.length} issues`;
+  return (
+    <ConfirmDialog
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title={issues.length === 1 ? "Import as task" : `Import ${issues.length} issues as tasks`}
+      description="Title, body and labels come along. GitHub gets the convoy label and a comment linking back."
+      confirm={{
+        label: "Import",
+        onClick: () => {
+          toast.success(`Imported ${what} into ${list}`);
+          onImported?.();
+        },
+      }}
+    >
+      <Select value={list} onValueChange={setList}>
+        <SelectTrigger aria-label="List" className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {LISTS.map((name, index) => (
+            <SelectItem key={name} value={name}>
+              {name}
+              {index === 0 ? <span className="text-muted-foreground">Default</span> : null}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </ConfirmDialog>
   );
 }
 
@@ -851,6 +903,7 @@ function IssueOverview({ issue, onStateChange }: { issue: Issue; onStateChange: 
           <SummaryItem label="Task">
             {untracked ? (
               <TaskMenu
+                issue={issue}
                 trigger={
                   <button type="button" className="flex cursor-pointer items-center gap-0.5 hover:text-foreground">
                     Add
@@ -954,7 +1007,7 @@ function IssueOverview({ issue, onStateChange }: { issue: Issue; onStateChange: 
             <EmptyValue />
           )}
         </Property>
-        <Property label="Tasks" action={untracked ? <TaskMenu trigger={<PropertyButton icon={<Plus />} label="Add task" />} /> : undefined}>
+        <Property label="Tasks" action={untracked ? <TaskMenu issue={issue} trigger={<PropertyButton icon={<Plus />} label="Add task" />} /> : undefined}>
           {issue.tasks.length ? issue.tasks.map((task) => <TaskLink key={task.refId} task={task} withName className={SIDE_ROW} />) : <EmptyValue />}
         </Property>
         <Property label="Pull requests">

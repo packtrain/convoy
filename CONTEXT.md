@@ -23,8 +23,20 @@ _Avoid_: Linked PR, thread PR
 The Pull request the CLI found for a CLI thread's Execution branch. It is detected, never chosen.
 _Avoid_: PR snapshot as the product term, attached PR
 
+**Issue**:
+A GitHub issue in a Connected repository, read and changed in Convoy. Tracked in Convoy independently of a Task, like a Pull request.
+_Avoid_: Ticket, GitHub task
+
+**Attached issue**:
+An Issue a member attached to a CLI thread or one of its messages because the work is about it. It is chosen, never detected.
+_Avoid_: Linked issue, thread issue
+
+**Tracked issue**:
+An Issue a Task records as the work it tracks, written when a member imports the Issue as a Task or links it to an existing one. It is chosen, never matched from labels or titles.
+_Avoid_: Linked issue, task issue
+
 **Linked GitHub account**:
-A Convoy user's own GitHub authorization within one Convoy organization. Every change Convoy makes on GitHub acts through it, as that user. The same person may link different GitHub accounts in different organizations.
+A Convoy user's own GitHub authorization within one Convoy organization. Every change a member makes on GitHub acts through it, as that user. Convoy's own back-link on a Tracked issue is the one write that does not. The same person may link different GitHub accounts in different organizations.
 _Avoid_: GitHub connection, Integration (that is the project's)
 
 **Stack**:
@@ -556,6 +568,10 @@ _Avoid_: Run detail page, full run view
 ## Relationships
 
 - A user message may carry one **Task** and one **Attached pull request**. A **CLI thread**'s Attached pull request is the first one sent or attached and is never replaced.
+- A user message may also carry one **Attached issue**. A **CLI thread**'s Attached issue is the first one sent or attached and is never replaced.
+- An **Issue**'s state and its **Task**'s state are independent: closing one never closes the other.
+- An **Issue** is a **Tracked issue** of at most one **Task** in each project; a **Task** may track several Issues. A repository connected in two projects can have its Issue tracked once in each.
+- A **Tracked issue** keeps its **Task** when the Issue is closed, deleted, or transferred on GitHub; only permanently deleting the **Task** removes it.
 - A **CLI thread** may have both an **Attached pull request** and a **Branch pull request**; when they are the same Pull request it shows once.
 - An **Attached pull request**'s state never changes the **CLI thread**'s state; merging it does not make the thread a **Done thread**.
 - A **Guide**'s **CLI thread** has the Guide's Pull request as its **Attached pull request**.
@@ -827,6 +843,7 @@ _Avoid_: Run detail page, full run view
 - "archived" means three things: the **Archived List** holds Tasks removed from planning, archived **CLI threads** are retired (read as **Done**), and an **Archived pull request** is GitHub's closed-and-locked state.
 - "the thread's PR" is ambiguous: the **Attached pull request** is what the work is about, the **Branch pull request** is what the thread's branch opened. Name which.
 - "environment" was used twice: the CLI used it for the place threads run, and the composer used it for the local-or-worktree choice. Resolved: **Environment** is the place, and the composer's choice is the worktree choice.
+- "import" means two things: importing an **Issue** creates a **Task** from it and makes it a **Tracked issue**; copying from the Gallery is a **Pack install**, never an import.
 - "reviewed" on a file is a **Reviewed mark**, not GitHub's Viewed flag: anyone can view every file, but only reviewing it earns the mark.
 - "recurring task" was ambiguous between the Task that carries the schedule and the Tasks it creates. Resolved: the **Recurring task** carries the **Recurrence** and each created Task is an **Occurrence**. "Template" was retired with the Recurring List.
 - "Repeat" is only the UI label for the control that sets a **Recurrence**. Docs and code say Recurrence.

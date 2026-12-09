@@ -1,0 +1,167 @@
+# GitHub issues
+
+Planning specification for OS-1853. The decisions below come from the
+2026-12-09 design interview. The design reference is the playground at
+`/playground/github-issues`. Terms: **Issue**, **Attached issue** and
+**Tracked issue** in [CONTEXT.md](../../CONTEXT.md).
+
+## Scope
+
+An Issues page shows the GitHub issues of a project's Connected
+repositories. A member can read, comment, close and reopen, edit, start a
+thread on an issue, and import an issue as a Task or link it to one.
+
+GitHub only. There is no tracker abstraction for Linear or Jira until a
+second provider is real ([ADR 0013](../adr/0013-one-folder-per-integration-provider.md)).
+Anything this spec doesn't decide works the way it does for Pull requests
+in [github-integration.md](github-integration.md): the reader URL
+(`?repo=&issue=`), when the nav link shows, permissions, and the loading,
+error, connect and no-access states.
+
+Out of scope for now: matching an issue to a Task from a ref in its labels
+or title (v2), creating issues, sub-issue lists, and two-way state sync.
+
+## Page
+
+- Its own page, linked under Pull requests in the project sidebar.
+- Open and Closed tabs with counts, search, filters for repository,
+  involvement ("Involves: Everyone") and labels, and the sort menu.
+- An always-shown list header, the PR list's `BulkActionsBar`: a select-all
+  checkbox and the row count, then "N of M selected" with Import as tasks,
+  Close (completed or not planned, behind a confirm dialog) and Clear.
+- Row, line 1: the title, then the Tracked issue's task ref behind a
+  chevron, on the title's baseline, without the task type (it can change).
+  The state glyph shows only where states mix (Closed tab, search).
+- Row, line 2: `owner/repo #n · author · 2h`, up to three labels as
+  `TaskLabelChip`s, the comment count.
+- Row, right side, packed against Start thread with no fixed columns: the
+  runs badges (`AgentThreadWorkBadges`, the task table's Runs cell), the
+  linked PR, and assignee avatars.
+
+## Reader
+
+As drawn in the playground: a browser pane on the left, a breadcrumb
+header with Close issue (split, completed or not planned) or Reopen,
+Refresh and Open on GitHub, the description, Activity with the composer
+(Start a thread or Add comment), and a sidebar of properties: Status,
+Threads, Task, Pull requests, Assignees, Labels, Milestone. A state change
+goes to GitHub at once; the toast's action is a second write named for
+what it does ("Reopen"), not "Undo".
+
+Editable in the first slice: title, body, labels and assignees. Milestone
+is read-only.
+
+## Storage
+
+Issues follow [ADR 0010](../adr/0010-store-pr-metadata-fetch-changes-on-demand.md),
+as PRs do:
+
+- Sync and webhooks store open issues' metadata. One paged
+  `GET /repos/{owner}/{repo}/issues` per repository carries every list
+  field, including the comment count. Items with a `pull_request` key are
+  PRs and are skipped.
+- The Closed tab imports closed history page by page, like the PR list's.
+- The body, comments and events load when the reader opens.
+- Search is live and stores nothing.
+- The App already has Issues write. It subscribes to the `issues` event,
+  and `httpHandlers.ts` stops dropping `issue_comment` events for issues
+  that aren't PRs.
+- The linked PR comes from stored PRs' "Fixes #n", never from a call per
+  issue.
+
+What each row costs to read:
+
+- The Tracked issue's task id and ref number live on the stored issue row.
+  The list renders the ref with no extra read. The ref number is stored,
+  not the full ref, because a project key can be renamed.
+- Runs badges read a summary table with one row per thread whose Attached
+  issue is that issue, built like `agentThreadWork`
+  ([agent-automation.md](agent-automation.md#task-work-summary-agentthreadwork)).
+  The list reads one indexed range per shown issue. A thread status change
+  re-runs only the views that show that issue, and never rewrites the
+  issue row. Every member's threads show; other members' are info-only.
+
+## Tracked issues
+
+A Tracked issue is a stored link from an Issue to a Task. Only Import as
+task and Link existing task write it; nothing matches it from labels or
+titles.
+
+- An Issue has at most one Task in each project. A repository connected in
+  two projects can have its Issue tracked once in each, because access is
+  per project.
+- A Task may track several Issues, such as duplicate reports.
+- Task and Issue states are independent. Closing one never closes the
+  other.
+- The link survives the Issue being closed, deleted or transferred, so the
+  Task still shows where it came from. Only permanently deleting the Task
+  removes it. A member can unlink from the issue sidebar's Task row.
+- Task detail lists its Tracked issues in an Issues row next to Pull
+  requests. It reads one indexed range by task, on the detail view only.
+- Any member who can create Tasks in the project may import or link. No
+  Linked GitHub account is needed, because the member writes nothing to
+  GitHub.
+
+### Import as task
+
+Import opens a popup that asks only for the List, with the project's
+default List preselected. Bulk import uses the same popup, and every
+selected Issue goes to that one List. The new Task gets:
+
+- Name: the Issue title.
+- Description: the Issue body, with a link back to the Issue at the top.
+- Type: the first label, in GitHub's order, whose name matches a project
+  task type's name or key, ignoring case (`bug` → Bug). With no match, the
+  project's default type. No synonyms: `enhancement` sets nothing.
+- Tags: every label name, the matched one included. They are copied once
+  and never synced.
+
+Everything else is edited on the Task afterwards.
+
+### Link existing task
+
+A task picker links the Issue to a Task that already exists. It copies no
+Tags.
+
+### Back-link on GitHub
+
+Import and Link existing task both mark the Issue on GitHub
+([ADR 0018](../adr/0018-issue-back-links-post-as-the-app.md)):
+
+- They add the shared `convoy` label, creating it in the repository on
+  first use with a fixed color and the description "Tracked in Convoy". A
+  deleted label is created again by the next import.
+- They post one comment: "Tracked in Convoy as [OS-123](task URL)".
+
+Both are written with the project's installation token, so they show as
+`convoy[bot]`. Both are best-effort: if GitHub refuses, the Task and the
+link still exist, and the toast says the back-link was skipped. Convoy
+writes them once and never reads them back. Unlinking or deleting the Task
+leaves them on GitHub. Every other write on this page acts as the member's
+own Linked GitHub account
+([ADR 0012](../adr/0012-pr-writes-act-as-the-users-own-github-account.md)).
+
+## Attached issues
+
+Threads attach Issues the way they attach Pull requests
+([github-integration.md](github-integration.md#pull-requests-in-threads)):
+
+- A user message carries at most one Attached issue, beside its Task and
+  Attached pull request. A thread's Attached issue is the first one sent
+  or attached and is never replaced. It is stored indexed so the Issue can
+  find its threads.
+- The CLI adds `issue(github): owner/repo#412 <url>` before the message
+  body. The prompt carries the reference, not the body; the agent reads
+  the Issue with `gh issue view`.
+- Start thread on a row, and the reader's composer in thread mode, open
+  the composer with the issue pill in place.
+
+## CLI and MCP
+
+- `convoy tasks import-issue <owner/repo#n> [--list <ref>]`
+- `convoy tasks link-issue <task> <owner/repo#n>`
+- `convoy threads attach-issue <thread> <owner/repo#n>`
+- MCP `attach_issue_to_thread`, mirroring `attach_pull_request_to_thread`.
+
+There is no `convoy issues list`, `comment` or `close`: agents use `gh`,
+as they do for PRs.
