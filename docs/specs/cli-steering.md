@@ -53,7 +53,10 @@ runs (CLI 0.155.0 and newer).
   is the signed URL for preview). Exact, unambiguous `#filename` references
   become composer pills linked to those file-part IDs, including JSON-quoted
   filenames. Their hover previews and lightbox actions work immediately.
-  Unknown or duplicate filenames remain plain text. Re-sending converts the
+  Unknown or duplicate filenames remain plain text. Prompt and Skill links
+  (`convoy://command/…`, `convoy://skill/…`) become pills again when the
+  composer's catalog has them, and their refs go back into the composer
+  document; a link the catalog lacks stays plain text. Re-sending converts the
   pending rows back into refs; removing the pill or abandoning the composer deletes the blob
   via the standard pending-upload cleanup. If the composer already holds a
   draft, the queued text is appended after a blank line so neither text is

@@ -737,4 +737,27 @@ describe("PromptInputTiptapTextarea", () => {
       ],
     });
   });
+
+  // Editing a queued message restores its serialized text through the provider.
+  test("rebuilds skill and command pills from links synced in from the provider", async () => {
+    const [pdfSkill] = buildSkillComposerItems([{ _id: "skill_pdf" as Id<"skills">, name: "pdf-tools" }]);
+    const onComposerDocumentChange = vi.fn();
+    const props = { placeholder: "Ask", slashCommands: [planCommand, pdfSkill], onComposerDocumentChange };
+    const { rerender } = render(<PromptInputTiptapTextarea {...props} />);
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+
+    providerText = "use [/pdf-tools](convoy://skill/pdf-tools) then [/plan](convoy://command/org:plan) [/gone](convoy://skill/gone)";
+    rerender(<PromptInputTiptapTextarea {...props} />);
+
+    const skillRef = { type: "skill", id: "skill_pdf", scope: "skill", key: "pdf-tools", canonicalKey: "skill:pdf-tools", displayLabel: "/pdf-tools" };
+    const planRef = { type: "slash-command", id: "cmd_plan", scope: "organization", key: "plan", canonicalKey: "org:plan", displayLabel: "/plan" };
+    expect(textbox.editor?.getJSON().content?.[0].content).toEqual([
+      { type: "text", text: "use " },
+      { type: "slashCommand", attrs: skillRef },
+      { type: "text", text: " then " },
+      { type: "slashCommand", attrs: planRef },
+      { type: "text", text: " [/gone](convoy://skill/gone)" },
+    ]);
+    expect(onComposerDocumentChange).toHaveBeenLastCalledWith({ version: 1, refs: [skillRef, planRef] });
+  });
 });

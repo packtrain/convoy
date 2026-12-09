@@ -37,10 +37,10 @@ import type {
 } from "@/lib/slash-commands/composer";
 import {
   buildSlashCommandMarkdownLink,
-  createEmptyThreadComposerDocument,
   getSlashCommandMenuDescription,
   getSlashCommandMenuTitle,
   matchComposerSlashCommands,
+  SLASH_COMMAND_MARKDOWN_LINK_PATTERN,
 } from "@/lib/slash-commands/composer";
 import { useFileMentionSearch, type FileMentionContext } from "@/lib/threads/hooks/use-file-mention-search";
 import { isRecord } from "@/lib/type-guards";
@@ -181,23 +181,36 @@ function serializeNode(node: JSONContent, refs: ThreadComposerCommandRef[]): str
 function plainTextToDoc(
   text: string,
   files: readonly { id: string; filename?: string }[] = [],
-  repos: readonly { owner: string; name: string }[] = []
+  repos: readonly { owner: string; name: string }[] = [],
+  commands: readonly ComposerSlashCommandItem[] = []
 ): JSONContent {
+  const commandAttrs = commands.flatMap(command => command.scope === "runtime" ? [] : [attrsFromCommand(command)]);
   const filenames = files.flatMap(file => file.filename ? [file.filename] : []);
   const attachmentContent = (value: string) => splitAttachmentReferences(value, filenames).map<JSONContent>(part => {
     if (part.type === "text") return { type: "text", text: part.value };
     const file = files.find(file => file.filename === part.filename)!;
     return { type: "fileMention", attrs: { kind: "attachment", attachmentId: file.id, path: part.filename } };
   });
+  const mentionContent = (value: string) => value === "" ? [] : splitModelMentions(value).flatMap<JSONContent>(segment => segment.type === "model"
+    ? [{ type: "modelMention", attrs: { ...segment.mention } }]
+    : splitPullRequestMentions(segment.value, repos).flatMap(part => part.type === "pullRequest" ? [{ type: "pullRequestMention", attrs: { ...part.mention } }] : attachmentContent(part.value)));
+  // Slash-command links become pills when the catalog knows them; unknown links stay text.
+  const lineContent = (line: string) => {
+    const content: JSONContent[] = [];
+    let lastIndex = 0;
+    for (const match of line.matchAll(SLASH_COMMAND_MARKDOWN_LINK_PATTERN)) {
+      const attrs = commandAttrs.find(item => buildSlashCommandMarkdownLink(item) === match[0]);
+      if (!attrs) continue;
+      content.push(...mentionContent(line.slice(lastIndex, match.index)), { type: "slashCommand", attrs: { ...attrs } });
+      lastIndex = match.index + match[0].length;
+    }
+    return [...content, ...mentionContent(line.slice(lastIndex))];
+  };
   return {
     type: "doc",
     content: text.split("\n").map((line) => ({
       type: "paragraph",
-      ...(line ? {
-        content: splitModelMentions(line).flatMap<JSONContent>(segment => segment.type === "model"
-          ? [{ type: "modelMention", attrs: { ...segment.mention } }]
-          : splitPullRequestMentions(segment.value, repos).flatMap(part => part.type === "pullRequest" ? [{ type: "pullRequestMention", attrs: { ...part.mention } }] : attachmentContent(part.value))),
-      } : {}),
+      ...(line ? { content: lineContent(line) } : {}),
     })),
   };
 }
@@ -539,7 +552,7 @@ export function PromptInputTiptapTextarea({
       ModelMentionNode,
       PullRequestMentionNode.configure({ projectId: pullRequestMentions?.projectId }),
     ],
-    content: typeof initialContent === "object" ? initialContent : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", attachments.files, pullRequestMentions?.repos),
+    content: typeof initialContent === "object" ? initialContent : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", attachments.files, pullRequestMentions?.repos, slashCommands),
     editorProps: {
       handleDOMEvents: { drop: (_view, event) => (event.dataTransfer?.files.length ?? 0) > 0 },
       attributes: {
@@ -764,10 +777,10 @@ export function PromptInputTiptapTextarea({
     }
 
     lastSyncedTextRef.current = providerText;
-    editor.commands.setContent(plainTextToDoc(providerText || "", attachmentsRef.current.files, pullRequestsRef.current?.repos), {
+    editor.commands.setContent(plainTextToDoc(providerText || "", attachmentsRef.current.files, pullRequestsRef.current?.repos, slashCommandsRef.current), {
       emitUpdate: false,
     });
-    onComposerDocumentChange?.(createEmptyThreadComposerDocument());
+    onComposerDocumentChange?.(serializeComposerDocument(editor.getJSON()).document);
   }, [controller.textInput.value, editor, onComposerDocumentChange]);
 
   useEffect(() => {
