@@ -8,7 +8,8 @@ area. Planning record: OS-2735.
 Status: the menu and ten pages are built behind a toggle. Tasks and lists
 (OS-2745), Plans and artifacts (OS-2746), Agent threads (OS-2747),
 Environments (OS-2748) and Agents and skills (OS-2749) are finished.
-Multi-agent work (OS-2750) is built and in review. The other four are stubs.
+Multi-agent work (OS-2750) and Checks and evidence (OS-2751) are built and in
+review. The other three are stubs.
 
 ## Toggle
 
@@ -77,7 +78,9 @@ a reader starts, and two neighbour slugs.
     sits at its product size, offset from the top left and cropped at the right
     and bottom, with an optional caption over the faded bottom edge. The caption has
     its own solid backing, so mock text never shows through it. Under a
-    `data-fit` mock the stage grows and the caption sits below the mock. Optional
+    `data-fit` mock the stage grows and the caption sits below the mock. A
+    `data-end` mock keeps its right edge 24px inside the stage, so a stage
+    narrower than the mock crops its left side instead. Optional
     caption cells follow, two across, each a small fragment above its
     caption. A fragment starts on the caption's left inset and fades out
     where the cell crops it on the right. A lone cell spans both columns, with
@@ -115,8 +118,9 @@ a reader starts, and two neighbour slugs.
     rule. `wide` is for a mock too wide for 1024px beside the copy: the copy
     sits left of it only from 1280px, and above it below that. The mock runs
     to the section's right edge. An optional `caption` sits under the link, after
-    a rule, for a practice that belongs beside the mock. From 1280px it drops
-    to the foot of the copy column.
+    a rule, for a practice that belongs beside the mock. Two captions stack,
+    each after its own rule. From 1280px they drop to the foot of the copy
+    column.
 - **Details.** Plain lists under a label, for facts the sections leave out.
 - **Close.** The docs link with the start link under it, the GitHub button,
   and the two neighbour pages with their title and tagline.
@@ -831,6 +835,112 @@ diagram right under it is the page's picture.
    Workflows have no MCP tools, so the body says agents without a shell get
    the thread tools.
 
+### Checks and evidence
+
+Six sections. The page sells proof at the top and turns into a guide: the
+judgment calls a Check can ask for, writing Checks and Checklists, reruns,
+pull requests, and the CLI. The page owner set the structure and the
+benefit, reviewing proof instead of rereading the whole diff, and left out
+"Checks never block anything" and threads without a task. Practices are
+captions beside their capability. One story runs through it: NS-142's Bug
+fix Checklist (`checks/fixtures.ts` → `bugFix`), answered by Alex Morgan's
+Codex thread "Implement retries", then PR #128 from the Pull request
+preview's fixtures. Five Checks, so the Checks tab fits its stage whole:
+Regression test and All tests pass passed, Schema changes a Warning with
+`+1 index`, Mobile layout Failed with two screenshots, Performance impact
+pending, which makes 3/5. Crops live in `product-preview/checks/fragments.tsx`,
+exported as `crops` beside the homepage's `ChecksPreview`, and show on
+`/playground/checks-and-evidence`. Rows follow `CheckRow`
+(`check-row.tsx`): one header line, then for the tab and task surfaces a
+tinted card split into Description, Attachments and Older result, with the
+Reported footer; the transcript and PR cards stack the parts plainly. The
+footer shows the time alone for a result from the thread on screen, and
+`by <name> in “<thread>”` otherwise. Screenshots are drawn in code as the
+gallery's 128px thumbnails: one 390px phone screen of NS's delivery history,
+in its own blue-slate palette, shown whole and then zoomed onto the failing
+row. Only the latest attempt has "Next retry in 4m", so only its Retry wraps
+under the status.
+
+The hero crop is the reply's checks card (`reply-checks.tsx`): "3/5 checks
+passed", "Bug fix · 1 failed · 1 warning · 1 pending", and Performance impact
+"Not reported". It sits in the hero rather than in a section-1 cell, so the
+hero has a crop and section 1 opens on new ground. Mobile layout is drawn
+folded by hand: the product opens a row with images on first render.
+
+1. **Checks** (stage, `data-fit`, plus one cell): "See proof, not just
+   “done”". The thread page with the sidebar's Checks tab open: the tab row
+   with the NS-142 tab, the 41px Checks toolbar with 3/5 and Run checks, and
+   the five rows, Mobile layout open as image rows start. The thread is masked
+   in from the left: the user's "Fix NS-142, then run the checks.", "Worked
+   for 6m", the reply's text, and its checks card cut by the composer after
+   its head, so the hero's card does not show whole a second time. The stage
+   fits the whole panel, so the pending row shows. The mock is `data-end`, so
+   from 640px to about 1140px the stage crops the thread and keeps the Checks
+   tab whole. On a phone the mock is as wide as the stage: below 760px of mock
+   width the thread drops out, and below 560px the tab row and row times do.
+   The cell is the task sidebar's Checks section seen by a
+   teammate: the pass-count badge, the Bug fix selector, compact rows, and
+   Schema changes open on its note and "Reported 2h ago by Alex Morgan in
+   “Implement retries”". Mobile layout is drawn folded, as after a toggle, so
+   the cell fits.
+2. **Judgment calls** (three `plain` cells): "Ask the questions CI can't
+   answer". One open Checks-tab row each, from other NS work: Merge risk
+   Failed with `High` and its note, Test cases Passed with `12 cases` and a
+   "Signature test cases" artifact pill, UI verified Not performed with "No
+   browser in this environment." They are not NS-142's, so its Bug fix
+   Checklist leaves them out.
+3. **Checklists** (split, mock right, two captions): "Write the questions
+   once". Settings → Checks (`checks-settings-section.tsx`): the page header
+   with the product's description, the catalog in key order (label, key badge,
+   instruction) cut after six rows, so Checks the Checklists name further
+   down the list stay out of frame. Performance impact, the last row, fades
+   out with its Low, Medium or High instruction. Then Bug fix, Feature and Pull request review with their Bug,
+   Feature and Pull requests pills (`checklist-dialog.tsx`) and their Checks
+   joined by " · ". The captions carry the docs' advice: phrase a Check as
+   the reviewer's question, and ask for levels, not a 0 to 100 score. The
+   Pull requests group a PR default adds fades out at the foot.
+4. **Run checks** (three steps): "Send back only what failed". The body
+   says the agent answers when someone asks, by typing it or from Run checks.
+   The Checks
+   toolbar with `run-checks-menu.tsx` open under Run checks: Pending and
+   failed focused, All checks, Switch checklist with Bug fix checked and
+   Default, then Feature and Pull request review in name order. The rows show
+   under the menu, as in the product. Then the message Pending and failed
+   sends, as the user bubble shows it (`runChecksPrompt`, plain text, so the
+   backticks show): its opening line and the `mobile` and `performance`
+   lines, cut by a fade in the attach instruction. Then All tests pass open with its Older
+   result, a Failed run with its log, and the footer's "1 older result"
+   toggle.
+5. **Pull requests** (stage, caption, one cell): "Put your questions on every
+   pull request". `pull-request-overview.tsx` for PR #128: the Pull request
+   checks card unfolded with Run checks, Performance impact Outdated, then
+   GitHub checks (Convoy's own runs stay out of it, as in the product), then
+   NS-142's task checks card with Fix and its unsettled rows, Commits, and the
+   details sidebar. The caption explains Outdated. The cell is Settings → Pull
+   requests (`pull-request-checks-settings.tsx`): Default checklist and
+   Publish results to the Git host, switched on; its caption says each result
+   is its own check run, so branch protection can require "Extra database
+   requests". The page
+   draws no GitHub UI. The section links to Pull requests.
+6. **CLI and MCP** (split, mock left): "Report a Check with one command".
+   Two terminals from `apps/cli` `threads/checks.ts` and `threads/attach.ts`:
+   `convoy threads checks` with its real output, cut by a fade after two or
+   three Checks, then two `convoy threads attach --check` reports with
+   `--message-id` and `--session-id`, one with `--value Low`, and their ✓
+   lines. Then the MCP tools: `get_checks`, the catalog and Checklist tools,
+   and `update_task`. Reporting is CLI only, so the body says agents without
+   a shell read the list over MCP, and edit Checks and Checklists there.
+
+Copy follows the product where the outline did not:
+
+- The reply card can't read 4/5 with a Failed row in the tab: the card counts
+  this run's answers, warnings as passed, and Not reported as pending. One
+  run gives both, so the page shows 3/5.
+- The outline's Warning, "adds an index on `tasks`", moved to the NS story's
+  `deliveries` table, as the Schema changes value and note.
+- "Pending and failed" sends a message through `cli.messages.send`, so the
+  body says it waits for the agent's turn, not that it runs at once.
+
 ## Menu
 
 `components/features-menu.tsx` replaces the Features link when the toggle is
@@ -968,6 +1078,21 @@ blocks stacked in frame and indented in turn, each keeping its model on the
 right, step titles
 reading whole, both lane headers inside the page, and at 1024 every lane
 header inside the stage.
+
+For Checks and evidence it checks one `h1`, thirteen decorative mocks with
+no buttons, the six section titles in order, no Use cases, Best practices,
+Overview or "never block", the hero's 3/5 card with one Not reported row, the
+stage's open Mobile layout note, its time-only footer and one pending row,
+the last row inside the stage frame, Run checks and the open note inside the
+frame at 1024 and 768px, the teammate's "by Alex Morgan in
+“Implement retries”" footer, three unnumbered judgment rows on one bottom
+line with `High`, `12 cases`, the artifact pill and the Not performed note,
+two practice captions and the key badges beside Settings, the Run checks
+menu's items with Pull request review, the sent message's lines, three
+steps on one bottom line, an Older result, the Outdated badge, GitHub checks and the
+publish switch, the Pull requests link, the CLI commands and MCP tools, the
+docs and neighbour links, and at 390px no sideways scroll with Mobile layout
+and its note in frame. The features menu test opens Watch Tower, a stub.
 
 `components/features-menu.test.mjs` needs a build with the toggle on and skips
 otherwise. It drives the built site in Chromium: a pause on the diagonal to

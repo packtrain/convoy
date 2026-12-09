@@ -54,9 +54,9 @@ export const featurePages: FeaturePage[] = [
   {
     slug: "checks-and-evidence",
     title: "Checks and evidence",
-    tagline: "Agents answer your checklist on every task and attach proof for each check",
+    tagline: "Agents answer your checklist on the task and attach proof for each check",
     color: "#a3e635",
-    blocks: ["Checks as named questions", "Checklists per task type", "Four results, each with evidence", "Run failed checks again", "Pull request checks published to GitHub"],
+    description: "Write the questions you'd ask about any change. The agent answers each one on the task with a note and the screenshot, log or test output behind it.",
   },
   {
     slug: "watch-tower",

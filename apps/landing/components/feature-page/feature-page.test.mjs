@@ -604,3 +604,92 @@ test('Multi-agent work page: a coordinator and its threads, plain-words prompts,
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('Checks and evidence page: proof on the task, judgment calls, Checklists, reruns, pull requests and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+  const browser = await launchChromium();
+  const errors = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    page.on('pageerror', error => errors.push(error.message));
+    await serve(page);
+    await page.goto('https://convoy.localhost/features/checks-and-evidence');
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Agents answer your checklist with proof');
+    assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
+    const mocks = page.locator('main [aria-hidden="true"][inert]');
+    for (const mock of await mocks.all()) assert.equal(await mock.getByRole('button').count(), 0);
+    assert.equal(await mocks.count(), 13, 'the hero, two stages, the Settings and CLI splits, and eight cells');
+
+    const sections = page.locator('main section:not(section section):not([aria-labelledby]):not([inert] section)');
+    const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
+    assert.deepEqual(titles, ['See proof, not just “done”', "Ask the questions CI can't answer", 'Write the questions once', 'Send back only what failed', 'Put your questions on every pull request', 'Report a Check with one command']);
+    const text = await page.locator('main').innerText();
+    for (const word of ['Use cases', 'Best practices', 'Overview', 'never block']) assert.ok(!text.includes(word), `no ${word}`);
+
+    const hero = mocks.first();
+    assert.ok((await hero.innerText()).includes('3/5 checks passed'), 'the hero is the reply checks card');
+    assert.equal(await hero.getByText('Not reported', { exact: true }).count(), 1, 'a skipped Check reads Not reported');
+
+    // The thread's Checks tab: the task's results, Mobile layout open on its note and screenshots, the whole panel in frame.
+    const stage = sections.nth(0).locator('[inert]').first();
+    assert.ok(await stage.getByText('The Retry button wraps under the status at 390px.', { exact: true }).isVisible());
+    assert.equal(await stage.getByText('Reported 2h ago', { exact: true }).count(), 1, 'a result from the thread on screen shows its time only');
+    assert.equal(await stage.getByText('Pending', { exact: true }).count(), 1, 'one Check is still pending');
+    const [frame, last] = await Promise.all([stage.locator('..').boundingBox(), stage.getByText('Performance impact', { exact: true }).last().boundingBox()]);
+    assert.ok(last.y + last.height <= frame.y + frame.height, 'the last row is inside the stage frame');
+    assert.ok((await sections.nth(0).locator('[inert]').nth(1).innerText()).includes('Reported 2h ago by Alex Morgan in “Implement retries”'), 'a teammate sees who reported it and in which thread');
+
+    // On a tablet the stage crops the thread, not the Checks tab.
+    for (const width of [1024, 768]) {
+      await page.setViewportSize({ width, height: 900 });
+      const box = await stage.locator('..').boundingBox();
+      for (const text of ['Run checks', 'The Retry button wraps under the status at 390px.']) {
+        const item = await stage.getByText(text, { exact: true }).filter({ visible: true }).first().boundingBox();
+        assert.ok(item.x >= box.x && item.x + item.width <= box.x + box.width, `${text} is in frame at ${width}px`);
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const judgments = sections.nth(1);
+    assert.equal(await judgments.locator('[data-step]').count(), 0, 'parallel facts, not steps');
+    const bottoms = await judgments.locator('[inert]').evaluateAll(all => all.map(mock => Math.round(mock.getBoundingClientRect().bottom)));
+    assert.equal(new Set(bottoms).size, 1, 'the three rows share one bottom line');
+    for (const value of ['High', '12 cases', 'Signature test cases', 'No browser in this environment.']) assert.equal(await judgments.getByText(value, { exact: true }).count(), 1, `shows ${value}`);
+
+    const settings = sections.nth(2);
+    assert.equal(await settings.locator('h3').count(), 2, 'two practice captions beside Settings → Checks');
+    for (const key of ['merge-risk', 'mobile', 'performance']) assert.equal(await settings.getByText(key, { exact: true }).count(), 1, `the ${key} key badge`);
+    assert.equal(await settings.getByText('Pull requests', { exact: true }).count(), 2, 'a Checklist is the Pull requests default, which adds the Pull requests group');
+
+    const reruns = sections.nth(3);
+    for (const item of ['Pending and failed', 'All checks', 'Switch checklist', 'Pull request review']) assert.equal(await reruns.getByText(item, { exact: true }).count(), 1, `the Run checks menu has ${item}`);
+    const message = await reruns.locator('[inert]').nth(1).innerText();
+    for (const line of ['Run the pending and failed checks for this task:', '- `mobile` Mobile layout:', '- `performance` Performance impact:']) assert.ok(message.includes(line), `the sent message has ${line}`);
+    assert.equal(await reruns.locator('[data-step]').count(), 3, 'menu, message and history are steps');
+    const rerunBottoms = await reruns.locator('[inert]').evaluateAll(all => all.map(mock => Math.round(mock.getBoundingClientRect().bottom)));
+    assert.equal(new Set(rerunBottoms).size, 1, 'the three mocks share one bottom line');
+    assert.equal(await reruns.getByText('Older result', { exact: true }).count(), 1, 'the rerun keeps its older result');
+
+    const prs = sections.nth(4);
+    assert.equal(await prs.getByText('Outdated', { exact: true }).count(), 1, 'a result from an older head is Outdated');
+    assert.equal(await prs.getByText('GitHub checks: 3/3', { exact: true }).count(), 1, "GitHub's own checks sit under the Pull request checks card");
+    assert.equal(await prs.getByText('Publish results to the Git host', { exact: true }).count(), 1);
+    assert.equal(await prs.getByRole('link', { name: 'Pull requests' }).count(), 1);
+
+    const cli = sections.nth(5);
+    for (const command of ['convoy threads checks', '--check mobile --passed', 'get_checks', 'create_checklist']) assert.ok((await cli.innerText()).includes(command), `the CLI section shows ${command}`);
+
+    assert.equal(await page.getByRole('link', { name: 'Checks', exact: true }).getAttribute('href'), 'https://docs.convoy.build/docs/using/checks');
+    assert.deepEqual(await page.getByRole('navigation', { name: 'More features' }).getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), ['/features/pull-requests', '/features/plans-and-artifacts']);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll at 390px');
+    const narrow = await stage.locator('..').boundingBox();
+    for (const text of ['Mobile layout', 'The Retry button wraps under the status at 390px.']) {
+      const box = await stage.getByText(text, { exact: true }).filter({ visible: true }).first().boundingBox();
+      assert.ok(box.x >= narrow.x && box.x + box.width <= narrow.x + narrow.width + 1, `${text} is in frame at 390px`);
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

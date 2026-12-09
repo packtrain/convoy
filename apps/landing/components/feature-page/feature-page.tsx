@@ -62,8 +62,9 @@ function Stage({ mock, caption }: { mock: React.ReactNode; caption?: Caption }) 
   return (
     <div className={`group relative h-[560px] overflow-hidden bg-[radial-gradient(ellipse_70%_60%_at_50%_0%,rgb(255_255_255/0.07),transparent)] sm:h-[700px] ${fit}`}>
       {/* On a phone the mock is as wide as the stage, so it draws its own narrow layout at full size.
-          A 500px mock with data-fit shows whole: the stage ends under it, without the fade. */}
-      <div aria-hidden inert className="absolute top-6 -right-px left-6 h-[720px] overflow-hidden rounded-[10px] border border-white/10 shadow-[0_24px_64px_-12px_#000c] sm:top-14 sm:right-auto sm:left-14 sm:w-[1080px] has-[[data-fit]]:h-auto">
+          A 500px mock with data-fit shows whole: the stage ends under it, without the fade.
+          A data-end mock keeps its right edge in frame, so a narrow stage crops its left side instead. */}
+      <div aria-hidden inert className="absolute top-6 -right-px left-6 h-[720px] overflow-hidden rounded-[10px] border border-white/10 shadow-[0_24px_64px_-12px_#000c] sm:top-14 sm:right-auto sm:left-14 sm:w-[1080px] has-[[data-fit]]:h-auto sm:has-[[data-end]]:left-[min(3.5rem,calc(100%_-_1104px))]">
         {mock}
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[42%] group-has-[[data-fit]]:hidden bg-gradient-to-b from-transparent via-[#08080d]/90 to-[#08080d]" />
@@ -130,7 +131,7 @@ function Split({ section, mock, side, wide }: { section: Section; mock: React.Re
         <SectionCopy section={section} />
         <SectionBody section={section} className="mt-5" />
         {section.kind === "split" && section.aside ? <div className="mt-8 lg:-mx-10 lg:-mb-10 lg:flex lg:flex-1 lg:flex-col">{section.aside}</div> : null}
-        {section.kind === "split" && section.caption ? <div className="mt-8 xl:mt-auto xl:pt-8"><div className={`border-t ${LINE} pt-8`}><CaptionText caption={section.caption} /></div></div> : null}
+        {section.kind === "split" && section.caption ? <div className="mt-8 xl:mt-auto xl:pt-8">{[section.caption].flat().map(caption => <div key={caption.title} className={`border-t ${LINE} py-8 last:pb-0`}><CaptionText caption={caption} /></div>)}</div> : null}
       </div>
       <div className={`min-w-0 self-center p-3 sm:p-6 ${wide ? "pr-0 sm:pr-0" : side === "left" ? "" : "lg:order-1"}`}>{mock}</div>
     </div>

@@ -4,13 +4,14 @@ import { FeaturePageView, type FeaturePageContent } from "@/components/feature-p
 import { featurePages, featurePagesEnabled } from "@/lib/features";
 import { agentThreads } from "./agent-threads";
 import { agentsAndSkills } from "./agents-and-skills";
+import { checksAndEvidence } from "./checks-and-evidence";
 import { environments } from "./environments";
 import { multiAgentWork } from "./multi-agent-work";
 import { plansAndArtifacts } from "./plans-and-artifacts";
 import { tasksAndLists } from "./tasks-and-lists";
 
 // Feature pages, built only with LANDING_FEATURE_PAGES=1; pages without content are stubs. Spec: docs/specs/landing-feature-pages.md.
-const content: Record<string, FeaturePageContent> = { "tasks-and-lists": tasksAndLists, "plans-and-artifacts": plansAndArtifacts, "agent-threads": agentThreads, environments, "agents-and-skills": agentsAndSkills, "multi-agent-work": multiAgentWork };
+const content: Record<string, FeaturePageContent> = { "tasks-and-lists": tasksAndLists, "plans-and-artifacts": plansAndArtifacts, "agent-threads": agentThreads, environments, "agents-and-skills": agentsAndSkills, "multi-agent-work": multiAgentWork, "checks-and-evidence": checksAndEvidence };
 const LINE = "border-white/[0.07]";
 
 export const dynamicParams = false;

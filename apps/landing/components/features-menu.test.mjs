@@ -129,9 +129,9 @@ test('Features menu survives a diagonal move, closes on a sideways one, and work
     await settle();
     assert.equal(await state(), 'open', 'a mouse move does not close the menu under keyboard focus');
 
-    await menu.getByRole('link', { name: 'Checks and evidence' }).click();
-    await page.waitForURL('**/features/checks-and-evidence');
-    assert.equal(await page.getByRole('heading', { level: 1, name: 'Checks and evidence', exact: true }).count(), 1);
+    await menu.getByRole('link', { name: 'Watch Tower' }).click();
+    await page.waitForURL('**/features/watch-tower');
+    assert.equal(await page.getByRole('heading', { level: 1, name: 'Watch Tower', exact: true }).count(), 1);
     assert.equal(await state(), 'closed', 'the menu is closed on the page it opened');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
