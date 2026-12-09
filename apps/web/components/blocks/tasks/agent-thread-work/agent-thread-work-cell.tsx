@@ -39,12 +39,14 @@ import { AgentThreadWorkStatusDot } from "./agent-thread-work-status";
 // Beyond that the second slot becomes a "+N" counter instead of more icons.
 const MAX_STACKED_ICONS = 2;
 
+type BadgeEntry = Pick<TaskAgentThreadWorkEntry, "threadId" | "cliType" | "status">;
+
 function AgentThreadWorkBadge({
   entry,
   className,
   style,
 }: {
-  entry: TaskAgentThreadWorkEntry;
+  entry: BadgeEntry;
   className?: string;
   style?: CSSProperties;
 }) {
@@ -62,6 +64,29 @@ function AgentThreadWorkBadge({
         <Bot className="size-3 text-muted-foreground" />
       )}
       <AgentThreadWorkStatusDot status={entry.status} className="absolute right-0 bottom-0 size-1.5" />
+    </span>
+  );
+}
+
+/** Stacked CLI-icon badges with status dots, newest first; past two the second slot is "+N". */
+export function AgentThreadWorkBadges({ entries }: { entries: BadgeEntry[] }) {
+  const stacked = entries.slice(0, entries.length > MAX_STACKED_ICONS ? 1 : MAX_STACKED_ICONS);
+  const overflowCount = entries.length - stacked.length;
+  return (
+    <span className="flex items-center">
+      {stacked.map((entry, index) => (
+        <AgentThreadWorkBadge
+          key={entry.threadId}
+          entry={entry}
+          className={cn(index > 0 && "-ml-2.5")}
+          style={{ zIndex: stacked.length + 1 - index }}
+        />
+      ))}
+      {overflowCount > 0 && (
+        <span className="z-0 -ml-2.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-medium text-muted-foreground">
+          +{overflowCount}
+        </span>
+      )}
     </span>
   );
 }
@@ -91,29 +116,7 @@ export function AgentThreadWorkCell({
   const isMobile = useIsMobile();
 
   const entries = [...(task.agentThreadWork ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
-  const stacked = entries.slice(0, entries.length > MAX_STACKED_ICONS ? 1 : MAX_STACKED_ICONS);
-  const overflowCount = entries.length - stacked.length;
-
-  const badges =
-    entries.length > 0 ? (
-      <span className="flex items-center">
-        {stacked.map((entry, index) => (
-          <AgentThreadWorkBadge
-            key={entry.threadId}
-            entry={entry}
-            className={cn(index > 0 && "-ml-2.5")}
-            style={{ zIndex: stacked.length + 1 - index }}
-          />
-        ))}
-        {overflowCount > 0 && (
-          <span className="z-0 -ml-2.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-medium text-muted-foreground">
-            +{overflowCount}
-          </span>
-        )}
-      </span>
-    ) : (
-      <EmptyValue />
-    );
+  const badges = entries.length > 0 ? <AgentThreadWorkBadges entries={entries} /> : <EmptyValue />;
 
   // Outside a project route (or without a project or threads access) there is nothing to open.
   if (!projectId || !organizationSlug || !projectAlias || !canUseThreads) {

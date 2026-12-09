@@ -47,6 +47,8 @@ import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { TimelineHeader, TimelineThreadRowCard } from "@/components/blocks/tasks/task-timeline";
 import { ThreadCollapsibleSection } from "@/components/blocks/thread/thread-list-sections";
 import { ThreadStatusIndicator } from "@/components/blocks/thread/thread-status-indicator";
+import { AgentThreadWorkBadges } from "@/components/blocks/tasks/agent-thread-work/agent-thread-work-cell";
+import type { TaskAgentThreadWorkStatus } from "@/lib/tasks/types";
 import { DropdownSearchInput } from "@/components/custom/dropdown-search-input";
 import { EmptyState } from "@/components/custom/empty-state";
 import { SearchInput } from "@/components/custom/search-input";
@@ -138,9 +140,38 @@ function TaskLink({ task, withName = false, className }: { task: Issue["tasks"][
   );
 }
 
-/** The thread to surface on a row: a live one beats a settled one. */
-function liveThread(issue: Issue) {
-  return issue.threads.find((thread) => thread.status === "streaming" || thread.status === "pending" || thread.status === "waiting_input");
+/** The imported task's ref after the title, without its type (that can change). Callers align it on the title's baseline. */
+function ImportedRef({ issue }: { issue: Issue }) {
+  const task = issue.tasks[0];
+  if (!task) return null;
+  return (
+    <span className="flex shrink-0 items-baseline gap-0.5">
+      <ChevronRight aria-hidden className="size-3.5 shrink-0 self-center text-muted-foreground/60" />
+      <AppLink
+        href={appRoute.task(ORG, task.refId)}
+        title={`Imported as ${task.refId}`}
+        className="relative z-10 font-mono text-xs text-muted-foreground hover:text-foreground"
+      >
+        {task.refId}
+      </AppLink>
+    </span>
+  );
+}
+
+/** The task table's Runs badges, newest first: a row says whether agents are on the issue, not which task tracks it. */
+function IssueThreadBadges({ issue }: { issue: Issue }) {
+  if (!issue.threads.length) return null;
+  const threads = [...issue.threads].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  return (
+    <span
+      role="img"
+      aria-label={`${threads.length} ${threads.length === 1 ? "thread" : "threads"}`}
+      title={threads.map((thread) => `${THREAD_STATUS_META[thread.status].label}: ${thread.title}`).join("\n")}
+    >
+      {/* A fixture thread never shows `checks_running`, the one status agentThreadWork lacks. */}
+      <AgentThreadWorkBadges entries={threads.map((thread) => ({ ...thread, status: thread.status as TaskAgentThreadWorkStatus }))} />
+    </span>
+  );
 }
 
 /** State writes go to GitHub at once, so the way back is a second write, named for what it does. */
@@ -338,36 +369,46 @@ function IssueList({ onOpen }: { onOpen: (number: number) => void }) {
           </div>
           {rows.length ? (
             <SettingsCatalogListFrame>
-              {selected.length ? (
-                <div className="flex items-center gap-2 bg-muted/50 px-4 py-2 text-sm first:rounded-t-lg">
-                  <span className="flex-1">{selected.length} selected</span>
-                  <Button size="xs" variant="outline">
-                    <SquarePlus />
-                    Import as tasks
-                  </Button>
-                  {tab === "open" ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button size="xs" variant="outline">
-                          Close
-                          <ChevronDown />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-56">
-                        {CLOSE_STATES.map((state) => (
-                          <DropdownMenuItem key={state} onSelect={() => setClosing(state)}>
-                            <IssueStateIcon state={state} />
-                            {STATE_PRESENTATION[state].label}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : null}
-                  <Button size="xs" variant="ghost" onClick={() => setSelected([])}>
-                    Clear
-                  </Button>
-                </div>
-              ) : null}
+              {/* The PR list's BulkActionsBar: always shown, actions once something is selected. */}
+              <div className="flex min-h-12 flex-wrap items-center gap-3 rounded-t-lg bg-muted/40 px-4 py-2">
+                <Checkbox
+                  aria-label="Select all visible issues"
+                  checked={selected.length === rows.length ? true : selected.length ? "indeterminate" : false}
+                  onCheckedChange={(checked) => setSelected(checked === true ? rows.map((issue) => issue.number) : [])}
+                />
+                <span className="text-xs font-medium">
+                  {selected.length ? `${selected.length} of ${rows.length} selected` : `${rows.length} ${rows.length === 1 ? "issue" : "issues"}`}
+                </span>
+                {selected.length ? (
+                  <div className="ml-auto flex items-center gap-2">
+                    <Button size="sm" variant="outline">
+                      <SquarePlus />
+                      Import as tasks
+                    </Button>
+                    {tab === "open" ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button size="sm" variant="outline">
+                            Close
+                            <ChevronDown />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-56">
+                          {CLOSE_STATES.map((state) => (
+                            <DropdownMenuItem key={state} onSelect={() => setClosing(state)}>
+                              <IssueStateIcon state={state} />
+                              {STATE_PRESENTATION[state].label}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
+                    <Button size="sm" variant="ghost" onClick={() => setSelected([])}>
+                      Clear
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
               {rows.map((issue) => (
                 <IssueRow
                   key={issue.number}
@@ -442,24 +483,24 @@ function IssueRow({
   onSelectedChange: (checked: boolean) => void;
   onOpen: () => void;
 }) {
-  const thread = liveThread(issue);
-  const task = issue.tasks[0];
-  // The task leads to its PR, so the PR shows only for an untracked issue.
-  const pr = task ? undefined : issue.pullRequests[0];
+  const pr = issue.pullRequests[0];
   return (
     <div className={cn("relative flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
       <Checkbox className="relative z-10 mt-0.5 self-start" aria-label={`Select issue #${issue.number}`} checked={selected} onCheckedChange={(checked) => onSelectedChange(checked === true)} />
       <span className="min-w-0 flex-1 space-y-1">
         <span className="flex min-w-0 items-center gap-1.5">
           {showState ? <IssueStateIcon state={issue.state} /> : null}
-          <button
-            type="button"
-            onClick={onOpen}
-            title={issue.title}
-            className="truncate text-left text-sm font-medium after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-          >
-            {issue.title}
-          </button>
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <button
+              type="button"
+              onClick={onOpen}
+              title={issue.title}
+              className="truncate text-left text-sm font-medium after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+            >
+              {issue.title}
+            </button>
+            <ImportedRef issue={issue} />
+          </span>
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <span className="shrink-0">
@@ -479,23 +520,21 @@ function IssueRow({
           ) : null}
         </span>
       </span>
-      <span className="relative z-10 flex w-24 shrink-0 items-center justify-end gap-1.5 text-xs text-muted-foreground">
-        {thread ? (
-          <span role="img" aria-label={`${THREAD_STATUS_META[thread.status].label}: ${thread.title}`} title={`${THREAD_STATUS_META[thread.status].label}: ${thread.title}`}>
-            <ThreadStatusIndicator status={thread.status} resting="blank" className="flex size-4 items-center justify-center" />
-          </span>
-        ) : null}
-        {task ? <TaskLink task={task} /> : null}
+      {/* Packed against the action, no fixed columns: a missing item leaves no hole. */}
+      <span className="relative z-10 flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
+        <IssueThreadBadges issue={issue} />
         {pr ? (
           <span title={`Pull request #${pr.number} · ${pr.state}: ${pr.title}`} className="flex items-center gap-1">
             <PrIcon pr={pr} className="size-3.5" />#{pr.number}
           </span>
         ) : null}
-      </span>
-      <span className="hidden w-12 shrink-0 justify-end -space-x-1 sm:flex" title={issue.assignees.join(", ") || undefined}>
-        {issue.assignees.slice(0, 3).map((login) => (
-          <Login key={login} login={login} />
-        ))}
+        {issue.assignees.length ? (
+          <span className="hidden -space-x-1 sm:flex" title={issue.assignees.join(", ")}>
+            {issue.assignees.slice(0, 3).map((login) => (
+              <Login key={login} login={login} />
+            ))}
+          </span>
+        ) : null}
       </span>
       <Button variant="ghost" size="icon-sm" aria-label="Start thread" title="Start thread" className="relative z-10 shrink-0">
         <MessageSquarePlus />
@@ -515,13 +554,12 @@ function IssueReaderPage({ issue, onOpen, onBack }: { issue: Issue; onOpen: (num
   );
 }
 
-/** Same card rows as the PR browser's BrowserRow: number, title, time, then repository and task. */
+/** Same card rows as the PR browser's BrowserRow: number, title, time, then repository and threads. */
 function IssueBrowser({ current, onOpen, onBack }: { current: number; onOpen: (number: number) => void; onBack: () => void }) {
   const [query, setQuery] = useState("");
   const currentClosed = ISSUES.find((issue) => issue.number === current)?.state !== "open";
   const row = (issue: Issue) => {
     const selected = issue.number === current;
-    const live = liveThread(issue);
     return (
       <div
         key={issue.number}
@@ -531,26 +569,24 @@ function IssueBrowser({ current, onOpen, onBack }: { current: number; onOpen: (n
           <div className="flex min-w-0 items-center gap-2">
             {issue.state === "open" ? null : <IssueStateIcon state={issue.state} className="size-3.5" />}
             <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">#{issue.number}</span>
-            <button
-              type="button"
-              onClick={() => onOpen(issue.number)}
-              aria-current={selected ? "page" : undefined}
-              title={issue.title}
-              className="min-w-0 flex-1 truncate text-left text-sm leading-5 font-medium after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
-            >
-              {issue.title}
-            </button>
-            <span className="shrink-0 text-xs text-muted-foreground/70">{formatRelativeTime(issue.updatedAt)}</span>
+            <span className="flex min-w-0 items-baseline gap-2">
+              <button
+                type="button"
+                onClick={() => onOpen(issue.number)}
+                aria-current={selected ? "page" : undefined}
+                title={issue.title}
+                className="min-w-0 truncate text-left text-sm leading-5 font-medium after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+              >
+                {issue.title}
+              </button>
+              <ImportedRef issue={issue} />
+            </span>
+            <span className="ml-auto shrink-0 text-xs text-muted-foreground/70">{formatRelativeTime(issue.updatedAt)}</span>
           </div>
           <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground/70">
             <span className="min-w-0 truncate">{issue.repository}</span>
             <span className="ml-auto flex shrink-0 items-center gap-1.5">
-              {live ? (
-                <span title={`${THREAD_STATUS_META[live.status].label}: ${live.title}`} className="flex size-4 items-center justify-center">
-                  <ThreadStatusIndicator status={live.status} isDone={false} resting="placeholder" className="flex size-4 items-center justify-center" />
-                </span>
-              ) : null}
-              {issue.tasks[0] ? <span className="font-mono">{issue.tasks[0].refId}</span> : null}
+              <IssueThreadBadges issue={issue} />
             </span>
           </div>
         </div>
