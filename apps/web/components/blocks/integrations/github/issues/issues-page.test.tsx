@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import { IssuesPage } from "./issues-page";
@@ -24,13 +24,19 @@ vi.mock("convex/react", () => ({
 }));
 vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }), useAppSignOut: () => vi.fn() }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
+let search = "";
 vi.mock("@/lib/navigation", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/navigation")>()),
   useRouteParams: () => ({ organizationSlug: "org", projectAlias: "WEB" }),
+  useNavigation: () => ({ location: { pathname: "/o/org/WEB/issues", search, hash: "" } }),
+}));
+vi.mock("./issue-reader", () => ({
+  IssueReader: ({ repositoryId, number }: { repositoryId: string; number: number }) => <div aria-label="Issue reader">{`${repositoryId}#${number}`}</div>,
 }));
 
 afterEach(() => {
   cleanup();
+  search = "";
   results = [];
   paginatedArgs.mockClear();
 });
@@ -77,6 +83,8 @@ describe("IssuesPage", () => {
     expect(screen.getByText("p1")).toBeTruthy();
     expect(screen.queryByText("extra")).toBeNull();
     expect(screen.getByTitle("maya")).toBeTruthy();
+    // The title opens the reader.
+    expect(screen.getByRole("link", { name: "Issue 412" }).getAttribute("href")).toBe("/o/org/WEB/issues?repo=repo_2&issue=412");
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible issues" }));
     expect(screen.getByText("2 of 2 selected")).toBeTruthy();
@@ -114,5 +122,22 @@ describe("IssuesPage", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "acme/api" }));
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: "repo_2" });
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+
+  test("?repo=&issue= opens the reader beside the browser pane, by repository id or owner/name", () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(1, "web"), link(2, "api")] };
+    results = [issue(412), issue(7)];
+    search = "?repo=acme%2Fapi&issue=412";
+    const view = render(<IssuesPage />);
+    expect(screen.getByLabelText("Issue reader").textContent).toBe("repo_2#412");
+    const browser = screen.getByRole("complementary", { name: "Issue browser" });
+    expect(within(browser).getByRole("link", { name: "Issue 412" }).getAttribute("aria-current")).toBe("page");
+    expect(within(browser).getByRole("link", { name: "Issue 7" }).getAttribute("href")).toBe("/o/org/WEB/issues?repo=repo_2&issue=7");
+    expect(within(browser).getByRole("link", { name: "Back to issues" }).getAttribute("href")).toBe("/o/org/WEB/issues");
+
+    search = "?repo=repo_1&issue=nope";
+    view.rerender(<IssuesPage />);
+    expect(screen.queryByLabelText("Issue reader")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Issues" })).toBeTruthy();
   });
 });

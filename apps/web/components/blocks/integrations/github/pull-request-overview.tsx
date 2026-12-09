@@ -126,7 +126,7 @@ function CardSkeleton({ label }: { label: string }) {
 const ACTIVITY_SECTION_CLASS = "mt-10 border-t border-border/50 pt-4";
 
 /** Activity's header, composer, a comment row, and an activity rail while the overview loads. */
-function ActivitySkeleton({ composer }: { composer?: ReactNode }) {
+export function ActivitySkeleton({ composer }: { composer?: ReactNode }) {
   return (
     <section aria-label="Loading activity" className={ACTIVITY_SECTION_CLASS}>
       <div className="flex items-center justify-between py-2">
@@ -134,6 +134,15 @@ function ActivitySkeleton({ composer }: { composer?: ReactNode }) {
         <Skeleton className="size-7 rounded-md" />
       </div>
       {composer}
+      <ActivityRowsSkeleton />
+    </section>
+  );
+}
+
+/** A comment row and an activity rail, standing in for the stream. */
+export function ActivityRowsSkeleton() {
+  return (
+    <div>
       <div className="space-y-2 py-3 pl-1">
         <div className="flex h-5 items-center gap-2">
           <Skeleton className="size-5 shrink-0 rounded-full" />
@@ -154,12 +163,12 @@ function ActivitySkeleton({ composer }: { composer?: ReactNode }) {
           <Skeleton className="h-3.5 w-72" />
         </div>
       </div>
-    </section>
+    </div>
   );
 }
 
 /** A one-line property value while the overview loads. */
-const PropertySkeleton = () => <Skeleton className="h-4 w-32" aria-label="Loading" />;
+export const PropertySkeleton = () => <Skeleton className="h-4 w-32" aria-label="Loading" />;
 
 function CommitsCard({ overview }: { overview: PullRequestOverview }) {
   const [open, setOpen] = useState(false);
@@ -240,7 +249,7 @@ const REVIEW_TEXT: Record<Exclude<PullRequestOverview["reviews"][number]["state"
   commented: { text: "reviewed", icon: <MessageSquare className="size-3.5" /> },
 };
 
-type Entry =
+export type ActivityEntry =
   | { kind: "activity"; key: string; at: number; icon: ReactNode; text: ReactNode }
   | { kind: "thread"; key: string; at: number; thread: TimelineThreadRow }
   /** An issue comment, or a review with a body (`action` says what the review did). */
@@ -259,7 +268,115 @@ type Entry =
       ownId?: number;
     };
 
-/** The task timeline's header over GitHub's conversation: commits, reviews, comments, and threads. */
+/** Conversation comments as entries, the viewer's own marked for Edit and Delete. */
+export function commentEntries(comments: PullRequestOverview["comments"], commenting: GithubCommenting | undefined): ActivityEntry[] {
+  return comments.map((comment) => ({
+    kind: "comment" as const,
+    key: `comment:${comment.id}`,
+    ...comment,
+    at: comment.createdAt,
+    ownId: comment.authorId !== null && comment.authorId === commenting?.viewerId && !commenting.noAccess ? comment.id : undefined,
+  }));
+}
+
+/** The task timeline's header over GitHub's conversation; `build` lists the entries of the sources shown. */
+export function ActivitySection({
+  build,
+  hasThreadSource,
+  composer,
+  commenting,
+  organizationSlug,
+  projectAlias,
+  subject,
+  placeholder,
+}: {
+  build: (sources: TimelineSources) => ActivityEntry[];
+  hasThreadSource: boolean;
+  /** At the newest end: below the stream reading oldest first, above it newest first. */
+  composer?: ReactNode;
+  commenting?: GithubCommenting;
+  organizationSlug: string;
+  projectAlias: string;
+  /** "pull request" or "issue", named when every source is hidden. */
+  subject: string;
+  /** Shown instead of the stream while it loads or after it failed; the header and composer stay mounted. */
+  placeholder?: ReactNode;
+}) {
+  const [sources, setSources] = useState<TimelineSources>({ comments: true, threads: true, activity: true });
+  const [sort, setSort] = useState<TimelineSortDirection>("desc");
+  const entries = build(sources).sort((a, b) => (sort === "asc" ? a.at - b.at : b.at - a.at));
+
+  // Consecutive activity rows share one rail, as in the task timeline.
+  const blocks: ActivityEntry[][] = [];
+  for (const entry of entries) {
+    const last = blocks.at(-1);
+    if (entry.kind === "activity" && last?.[0].kind === "activity") last.push(entry);
+    else blocks.push([entry]);
+  }
+
+  return (
+    <section aria-label="Activity" className={cn("group/activity flex flex-col", ACTIVITY_SECTION_CLASS)}>
+      {/* Reading newest first, the open thread composer's tray rises over this header, so it fades rather than poke out above it. */}
+      <div className={cn("-mx-4", sort === "desc" && COMPOSER_OPEN_HIDES_HEADER_CLASS)}>
+        <TimelineHeader
+          sources={sources}
+          sortDirection={sort}
+          onToggleSource={(source, enabled) => setSources({ ...sources, [source]: enabled })}
+          onSortDirectionChange={setSort}
+          hasThreadSource={hasThreadSource}
+        />
+      </div>
+      {/* One place in the tree, moved by `order`, so switching the sort never remounts the composer's draft and files. */}
+      <div className={sort === "asc" ? "order-last" : undefined}>{composer}</div>
+      <div>
+        {placeholder !== undefined ? placeholder : null}
+        {placeholder === undefined && !sources.activity && !sources.comments && !(hasThreadSource && sources.threads) ? (
+          <p className="py-4 text-sm text-muted-foreground">Every source is hidden. Turn one on to see this {subject}&apos;s activity.</p>
+        ) : null}
+        {(placeholder === undefined ? blocks : []).map((block) => {
+          const first = block[0];
+          if (first.kind === "thread") {
+            return <TimelineThreadRowCard key={first.key} thread={first.thread} organizationSlug={organizationSlug} projectAlias={projectAlias} />;
+          }
+          if (first.kind === "comment") {
+            const { ownId } = first;
+            return (
+              <ActivityComment
+                key={first.key}
+                comment={first}
+                own={
+                  ownId !== undefined && commenting
+                    ? { onSave: (body) => commenting.edit(ownId, body), onDelete: () => commenting.remove(ownId) }
+                    : undefined
+                }
+              />
+            );
+          }
+          return (
+            <div key={first.key} className="relative py-1 pl-8">
+              <span aria-hidden className="absolute top-4 bottom-4 left-[13px] w-px bg-border/60" />
+              {block.map((entry) =>
+                entry.kind === "activity" ? (
+                  <div key={entry.key} className="flex items-start gap-2 py-1.5">
+                    <span className="absolute left-1 flex size-5 items-center justify-center bg-background text-muted-foreground">
+                      {entry.icon}
+                    </span>
+                    <p className="text-sm leading-5 text-muted-foreground">
+                      {entry.text}
+                      <span className="text-xs whitespace-nowrap"> · {ago(entry.at)}</span>
+                    </p>
+                  </div>
+                ) : null
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** The PR's commits, reviews, comments, and threads in Activity. */
 function Activity({
   pr,
   overview,
@@ -273,15 +390,12 @@ function Activity({
   overview: PullRequestOverview;
   /** Absent without a connected repository: no Threads source, no composer. */
   threads?: TimelineThreadRow[];
-  /** At the newest end: below the stream reading oldest first, above it newest first. */
   composer?: ReactNode;
   commenting?: GithubCommenting;
   organizationSlug: string;
   projectAlias: string;
 }) {
-  const [sources, setSources] = useState<TimelineSources>({ comments: true, threads: true, activity: true });
-  const [sort, setSort] = useState<TimelineSortDirection>("desc");
-  const entries: Entry[] = [
+  const build = (sources: TimelineSources): ActivityEntry[] => [
     ...(sources.activity
       ? [
           {
@@ -302,7 +416,7 @@ function Activity({
               </>
             ),
           })),
-          ...overview.reviews.flatMap((review): Entry[] => {
+          ...overview.reviews.flatMap((review): ActivityEntry[] => {
             if (review.state === "dismissed") return [];
             const { icon, text } = REVIEW_TEXT[review.state];
             const key = `review:${review.id}`;
@@ -325,13 +439,7 @@ function Activity({
       : []),
     ...(sources.comments
       ? [
-          ...overview.comments.map((comment) => ({
-            kind: "comment" as const,
-            key: `comment:${comment.id}`,
-            ...comment,
-            at: comment.createdAt,
-            ownId: comment.authorId !== null && comment.authorId === commenting?.viewerId && !commenting.noAccess ? comment.id : undefined,
-          })),
+          ...commentEntries(overview.comments, commenting),
           ...overview.reviewComments.map(({ path, line, quote, ...comment }) => ({
             kind: "comment" as const,
             key: `review-comment:${comment.id}`,
@@ -345,72 +453,17 @@ function Activity({
     ...(sources.threads && threads
       ? threads.map((thread) => ({ kind: "thread" as const, key: `thread:${thread.threadId}`, at: thread.createdAt, thread }))
       : []),
-  ].sort((a, b) => (sort === "asc" ? a.at - b.at : b.at - a.at));
-
-  // Consecutive activity rows share one rail, as in the task timeline.
-  const blocks: Entry[][] = [];
-  for (const entry of entries) {
-    const last = blocks.at(-1);
-    if (entry.kind === "activity" && last?.[0].kind === "activity") last.push(entry);
-    else blocks.push([entry]);
-  }
-
+  ];
   return (
-    <section aria-label="Activity" className={cn("group/activity", ACTIVITY_SECTION_CLASS)}>
-      {/* Reading newest first, the open thread composer's tray rises over this header, so it fades rather than poke out above it. */}
-      <div className={cn("-mx-4", sort === "desc" && COMPOSER_OPEN_HIDES_HEADER_CLASS)}>
-        <TimelineHeader
-          sources={sources}
-          sortDirection={sort}
-          onToggleSource={(source, enabled) => setSources({ ...sources, [source]: enabled })}
-          onSortDirectionChange={setSort}
-          hasThreadSource={threads !== undefined}
-        />
-      </div>
-      {sort === "desc" ? composer : null}
-      {!sources.activity && !sources.comments && !(threads && sources.threads) ? (
-        <p className="py-4 text-sm text-muted-foreground">Every source is hidden. Turn one on to see this pull request&apos;s activity.</p>
-      ) : null}
-      {blocks.map((block) => {
-        const first = block[0];
-        if (first.kind === "thread") {
-          return <TimelineThreadRowCard key={first.key} thread={first.thread} organizationSlug={organizationSlug} projectAlias={projectAlias} />;
-        }
-        if (first.kind === "comment") {
-          const { ownId } = first;
-          return (
-            <ActivityComment
-              key={first.key}
-              comment={first}
-              own={
-                ownId !== undefined && commenting
-                  ? { onSave: (body) => commenting.edit(ownId, body), onDelete: () => commenting.remove(ownId) }
-                  : undefined
-              }
-            />
-          );
-        }
-        return (
-          <div key={first.key} className="relative py-1 pl-8">
-            <span aria-hidden className="absolute top-4 bottom-4 left-[13px] w-px bg-border/60" />
-            {block.map((entry) =>
-              entry.kind === "activity" ? (
-                <div key={entry.key} className="flex items-start gap-2 py-1.5">
-                  <span className="absolute left-1 flex size-5 items-center justify-center bg-background text-muted-foreground">
-                    {entry.icon}
-                  </span>
-                  <p className="text-sm leading-5 text-muted-foreground">
-                    {entry.text}
-                    <span className="text-xs whitespace-nowrap"> · {ago(entry.at)}</span>
-                  </p>
-                </div>
-              ) : null
-            )}
-          </div>
-        );
-      })}
-      {sort === "asc" ? composer : null}
-    </section>
+    <ActivitySection
+      build={build}
+      hasThreadSource={threads !== undefined}
+      composer={composer}
+      commenting={commenting}
+      organizationSlug={organizationSlug}
+      projectAlias={projectAlias}
+      subject="pull request"
+    />
   );
 }
 
@@ -419,7 +472,7 @@ function bulletList(heading: string, rows: [string, string | undefined][]) {
   return [heading, ...rows.map(([name, note]) => (note ? `- ${name}: ${note}` : `- ${name}`))].join("\n");
 }
 
-function Property({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
+export function Property({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="space-y-2">
       <h3 className="flex h-5 items-center justify-between text-sm text-muted-foreground">
@@ -432,7 +485,7 @@ function Property({ label, action, children }: { label: string; action?: ReactNo
 }
 
 /** One labelled value in the narrow-pane summary row. */
-function SummaryItem({ label, children }: { label: string; children: ReactNode }) {
+export function SummaryItem({ label, children }: { label: string; children: ReactNode }) {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
       <span className="text-muted-foreground">{label}</span>

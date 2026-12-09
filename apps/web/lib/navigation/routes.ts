@@ -227,6 +227,9 @@ export const appRoute = {
   /** The project's GitHub issues (docs/specs/github-issues.md). */
   projectIssues: (organizationSlug: string, projectAlias: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/issues`),
+  /** The issue reader; `repository` is its ID or `owner/name`. */
+  projectIssue: (organizationSlug: string, projectAlias: string, repository: string, number: number) =>
+    withQuery(`/o/${organizationSlug}/${projectAlias}/issues`, { repo: repository, issue: String(number) }),
   /** `repository` is its ID or `owner/name`; `tab` reopens a reader tab (docs/specs/github-integration.md). */
   projectPullRequest: (
     organizationSlug: string,

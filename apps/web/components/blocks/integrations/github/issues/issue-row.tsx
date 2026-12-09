@@ -4,35 +4,43 @@ import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
+import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 export type IssueSummary = FunctionReturnType<typeof api.integrations.github.issues.list>["page"][number];
 
-/** Two lines of GitHub's data, assignees on the right (docs/specs/github-issues.md#page). */
+/** Two lines of GitHub's data, assignees on the right; the title link opens the reader (docs/specs/github-issues.md#page). */
 export function IssueRow({
   issue,
   repository,
+  href,
   selected,
   onSelectedChange,
 }: {
   issue: IssueSummary;
   /** `owner/name`. */
   repository: string;
+  href: RouteTarget;
   selected: boolean;
   onSelectedChange: (selected: boolean) => void;
 }) {
   return (
-    <div className={cn("flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
+    // The title link covers the row, leaving the checkbox clickable on top.
+    <div className={cn("relative flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
       <Checkbox
-        className="mt-0.5 self-start"
+        className="relative z-10 mt-0.5 self-start"
         aria-label={`Select issue #${issue.number}`}
         checked={selected}
         onCheckedChange={(checked) => onSelectedChange(checked === true)}
       />
       <span className="min-w-0 flex-1 space-y-1">
-        <span className="block truncate text-sm font-medium" title={issue.title}>
+        <AppLink
+          href={href}
+          title={issue.title}
+          className="block truncate text-sm font-medium after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+        >
           {issue.title}
-        </span>
+        </AppLink>
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">
             {repository} #{issue.number} · {issue.author} · {formatCompactRelativeTime(issue.providerUpdatedAt)}

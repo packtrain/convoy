@@ -23,6 +23,7 @@ describe("appRoute", () => {
     expect(href(appRoute.projectPullRequest("acme", "WEB", "repo_1", 42, "diff"))).toBe(
       "/o/acme/WEB/pull-requests?repo=repo_1&pr=42&tab=diff"
     );
+    expect(href(appRoute.projectIssue("acme", "WEB", "acme/api", 7))).toBe("/o/acme/WEB/issues?repo=acme%2Fapi&issue=7");
     expect(href(appRoute.projectGithubIntegration("acme", "WEB"))).toBe("/o/acme/WEB/settings/integrations/github");
     expect(href(appRoute.projectGithubIntegration("acme", "WEB", "setup_1"))).toBe(
       "/o/acme/WEB/settings/integrations/github?setup=setup_1"

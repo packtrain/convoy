@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../../_generated/api";
-import { connectedProject, linkGithubAccount, signedWebhook, stubGithubAppEnv, type FakeGithubUser, type T } from "../../../convex-testing/github";
+import { connectedProject, fakeIssue, fakePullRequest, linkGithubAccount, signedWebhook, stubGithubAppEnv, type FakeGithubUser, type T } from "../../../convex-testing/github";
 import { errors } from "./errors";
 import { readGithubAppConfig } from "./lib/constants";
 import { encryptToken } from "./lib/github";
@@ -22,8 +22,8 @@ afterEach(() => {
 const MAYA: FakeGithubUser = { id: 42, login: "maya" };
 
 /** `expiring`: the App expires tokens, so links get 8-hour tokens with a refresh token. */
-async function linkedProject({ expiring = false } = {}) {
-  const setup = await connectedProject();
+async function linkedProject({ expiring = false, issues = [] as ReturnType<typeof fakeIssue>[] } = {}) {
+  const setup = await connectedProject([fakePullRequest(1), fakePullRequest(2)], {}, issues);
   setup.github.state.expiringTokens = expiring;
   await linkGithubAccount(setup.asUser, setup.github, setup.org._id, MAYA);
   const target = { projectId: setup.project._id, repositoryId: setup.repositoryId, number: 1 };
@@ -113,8 +113,8 @@ describe("integrations.github.accounts", () => {
 });
 
 describe("integrations.github.comments", () => {
-  test("comments, edits, and deletes on the PR as the member's own GitHub account", async () => {
-    const { asUser, github, target } = await linkedProject();
+  test("comments, edits, and deletes on a PR or an issue as the member's own GitHub account", async () => {
+    const { asUser, github, target } = await linkedProject({ issues: [fakeIssue(7)] });
     const created = await asUser.action(api.integrations.github.comments.create, { ...target, body: "  Looks good  " });
     expect(created).toMatchObject({ author: "maya", authorId: 42, body: "Looks good" });
     const pr = github.state.pulls.get(1)!.find((candidate) => candidate.number === 1)!;
@@ -123,6 +123,18 @@ describe("integrations.github.comments", () => {
     expect(await asUser.action(api.integrations.github.comments.update, { ...target, commentId: created.id, body: "Ship it" })).toMatchObject({ body: "Ship it" });
     await asUser.action(api.integrations.github.comments.remove, { ...target, commentId: created.id });
     expect(pr.comments).toEqual([]);
+
+    // Issues share GitHub's conversation endpoints, with no stored PR behind them.
+    const onIssue = { ...target, number: 7 };
+    const posted = await asUser.action(api.integrations.github.comments.create, { ...onIssue, body: "Repro attached" });
+    const issue = github.state.issues.get(1)!.find((candidate) => candidate.number === 7)!;
+    expect(issue.conversation).toMatchObject([{ id: posted.id, login: "maya", body: "Repro attached" }]);
+    await asUser.action(api.integrations.github.comments.update, { ...onIssue, commentId: posted.id, body: "Repro below" });
+    expect(issue.conversation).toMatchObject([{ body: "Repro below" }]);
+    // A comment belongs to the issue it was left on.
+    await expect(asUser.action(api.integrations.github.comments.remove, { ...target, commentId: posted.id })).rejects.toThrow(errors.COMMENT_NOT_YOURS);
+    await asUser.action(api.integrations.github.comments.remove, { ...onIssue, commentId: posted.id });
+    expect(issue.conversation).toEqual([]);
   });
 
   test("the Overview marks the viewer's own comments by GitHub user id", async () => {

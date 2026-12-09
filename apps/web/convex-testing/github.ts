@@ -91,6 +91,12 @@ export type FakeIssue = {
   author: string;
   createdAt: number;
   updatedAt: number;
+  body?: string;
+  milestone?: { title: string; html_url: string };
+  /** Conversation comments; `comments` is GitHub's count of them. */
+  conversation?: NonNullable<FakePullRequest["comments"]>;
+  /** Raw timeline items, served as GitHub's issue timeline. */
+  timeline?: Record<string, unknown>[];
 };
 
 export type FakeRepository = { id: number; owner: string; name: string; private: boolean; admin: boolean; installationId: number };
@@ -105,6 +111,7 @@ const REQUIRED_PERMISSIONS: [RegExp, string][] = [
   [/\/commits\/[^/]+$/, "contents"],
   [/\/pulls/, "pull_requests"],
   [/\/issues(\/\d+)?$/, "issues"],
+  [/\/issues\/\d+\/timeline$/, "issues"],
   [/\/repositories\/\d+\/branches\//, "contents"],
   [/\/rules\/branches\//, "metadata"],
 ];
@@ -157,6 +164,9 @@ export function issueJson(issue: FakeIssue) {
     labels: issue.labels,
     assignees: issue.assignees.map((login) => ({ ...githubUser(login), id: fakeUserId(login) })),
     comments: issue.comments,
+    body: issue.body ?? null,
+    milestone: issue.milestone ?? null,
+    html_url: `https://github.com/acme/issues/${issue.number}`,
     user: { ...githubUser(issue.author), id: fakeUserId(issue.author) },
     created_at: new Date(issue.createdAt).toISOString(),
     updated_at: new Date(issue.updatedAt).toISOString(),
@@ -246,6 +256,15 @@ export function createFakeGithub() {
       app: { id: number };
     }[],
   };
+
+  /** The PR or issue a conversation comment lives on: `number`, or the one holding `commentId`. */
+  function conversationOf(repositoryId: number, number: number | null, commentId: number | null) {
+    const holders = [
+      ...(state.pulls.get(repositoryId) ?? []).map((pr) => ({ number: pr.number, comments: (pr.comments ??= []) })),
+      ...(state.issues.get(repositoryId) ?? []).map((issue) => ({ number: issue.number, comments: (issue.conversation ??= []) })),
+    ];
+    return holders.find((holder) => (number !== null ? holder.number === number : holder.comments.some((comment) => comment.id === commentId)));
+  }
 
   function addRepository(repo: Partial<FakeRepository> & { id: number }, pulls: FakePullRequest[] = [], issues: FakeIssue[] = []) {
     const full: FakeRepository = { owner: "acme", name: `repo-${repo.id}`, private: true, admin: true, installationId: 77, ...repo };
@@ -419,14 +438,13 @@ export function createFakeGithub() {
     if (match && (method !== "GET" || match[3])) {
       if (!person) return json(401, {});
       const [, repositoryId, number, commentId] = match;
-      const pulls = state.pulls.get(Number(repositoryId)) ?? [];
-      const pr = number ? pulls.find((candidate) => candidate.number === Number(number)) : pulls.find((candidate) => candidate.comments?.some((comment) => comment.id === Number(commentId)));
-      if (!pr) return json(404, {});
-      const comments = (pr.comments ??= []);
+      const holder = conversationOf(Number(repositoryId), number ? Number(number) : null, Number(commentId));
+      if (!holder) return json(404, {});
+      const comments = holder.comments;
       const toJson = (comment: (typeof comments)[number]) => ({ ...comment, user: { ...githubUser(comment.login), id: comment.userId }, html_url: `https://github.com/c/${comment.id}` });
       if (method === "GET") {
         const comment = comments.find((candidate) => candidate.id === Number(commentId))!;
-        return json(200, { ...toJson(comment), issue_url: `https://api.github.com/repos/acme/repo-${repositoryId}/issues/${pr.number}` });
+        return json(200, { ...toJson(comment), issue_url: `https://api.github.com/repos/acme/repo-${repositoryId}/issues/${holder.number}` });
       }
       if (method === "POST") {
         const comment = { id: 5000 + comments.length, login: person.login, userId: person.id, body: (JSON.parse(String(init?.body)) as { body: string }).body, created_at: new Date().toISOString() };
@@ -645,10 +663,26 @@ export function createFakeGithub() {
     match = /^\/repositories\/(\d+)\/issues\/(\d+)\/comments$/.exec(path);
     if (match) {
       const [, repositoryId, number] = match;
-      const pr = state.pulls.get(Number(repositoryId))?.find((candidate) => candidate.number === Number(number));
-      return pr
-        ? json(200, listPage(pr.comments ?? [], url).map((comment) => ({ ...comment, ...association(comment), user: { ...githubUser(comment.login), id: comment.userId }, html_url: `https://github.com/c/${comment.id}` })))
+      const holder = conversationOf(Number(repositoryId), Number(number), null);
+      return holder
+        ? json(200, listPage(holder.comments, url).map((comment) => ({ ...comment, ...association(comment), user: { ...githubUser(comment.login), id: comment.userId }, html_url: `https://github.com/c/${comment.id}` })))
         : json(404, {});
+    }
+    match = /^\/repositories\/(\d+)\/issues\/(\d+)\/timeline$/.exec(path);
+    if (match) {
+      const issue = state.issues.get(Number(match[1]))?.find((candidate) => candidate.number === Number(match![2]));
+      const pr = state.pulls.get(Number(match[1]))?.some((candidate) => candidate.number === Number(match![2]));
+      // Comments are timeline items too.
+      const commented = (issue?.conversation ?? []).map((comment) => ({
+        ...comment,
+        ...association(comment),
+        event: "commented",
+        user: { ...githubUser(comment.login), id: comment.userId },
+        actor: githubUser(comment.login),
+        html_url: `https://github.com/c/${comment.id}`,
+      }));
+      const items = [...(issue?.timeline ?? []), ...commented].sort((a, b) => Date.parse(String(a.created_at)) - Date.parse(String(b.created_at)));
+      return issue || pr ? json(200, listPage(items, url)) : json(404, {});
     }
     match = /^\/repositories\/(\d+)\/check-runs$/.exec(path);
     if (match && method === "POST") {
@@ -750,7 +784,8 @@ export function createFakeGithub() {
       const issue = state.issues.get(Number(match[1]))?.find((candidate) => candidate.number === Number(match![2]));
       if (issue) return json(200, issueJson(issue));
       const pr = state.pulls.get(Number(match[1]))?.find((candidate) => candidate.number === Number(match![2]));
-      return pr ? json(200, { number: pr.number, state: pr.state, closed_by: pr.closedBy ?? null }) : json(404, {});
+      // GitHub serves a PR as an issue too, flagged by `pull_request`.
+      return pr ? json(200, { number: pr.number, state: pr.state, closed_by: pr.closedBy ?? null, pull_request: {} }) : json(404, {});
     }
     match = /^\/repositories\/(\d+)\/pulls(?:\/(\d+)(\/files)?)?$/.exec(path);
     if (match) {

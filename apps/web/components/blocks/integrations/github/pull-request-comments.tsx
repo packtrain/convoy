@@ -107,7 +107,8 @@ export function useGithubCommenting({
     /** `files`: uploads registered with `useCommentFiles`; the comment links them. */
     post: (body: string, files: Id<"_storage">[] = []) =>
       createComment({ ...target, body, files })
-        .then((comment) => onCommentsChange((comments) => [...comments, comment]))
+        // Keyed by id, so replaying it over a read that already has it adds nothing.
+        .then((comment) => onCommentsChange((comments) => [...comments.filter((existing) => existing.id !== comment.id), comment]))
         .catch(report("Could not post the comment")),
     edit: (commentId: number, body: string) =>
       updateComment({ ...target, commentId, body })
@@ -122,8 +123,11 @@ export function useGithubCommenting({
 
 export type GithubCommenting = ReturnType<typeof useGithubCommenting>;
 
+/** What `@` draws on: a PR's Overview, or an issue's, which has no reviews. */
+type MentionSource = Pick<PullRequestOverview, "assignees" | "comments"> & Partial<Pick<PullRequestOverview, "reviews" | "requestedReviewers" | "reviewComments">>;
+
 /** Who `@` offers: the author, reviewers, assignees, then commenters, without bots. */
-export function mentionCandidates(overview: PullRequestOverview | null, author: string): CommentMention[] {
+export function mentionCandidates(overview: MentionSource | null, author: string): CommentMention[] {
   const avatars = new Map<string, string | null>();
   for (const person of [...(overview?.assignees ?? []), ...(overview?.reviews ?? []), ...(overview?.comments ?? []), ...(overview?.reviewComments ?? [])]) {
     const [login, avatarUrl] = "login" in person ? [person.login, person.avatarUrl] : [person.author, person.authorAvatarUrl];
@@ -131,11 +135,11 @@ export function mentionCandidates(overview: PullRequestOverview | null, author: 
   }
   const logins = [
     author,
-    ...(overview?.reviews.map((review) => review.author) ?? []),
+    ...(overview?.reviews?.map((review) => review.author) ?? []),
     ...(overview?.requestedReviewers ?? []),
     ...(overview?.assignees.map(({ login }) => login) ?? []),
     ...(overview?.comments.map((comment) => comment.author) ?? []),
-    ...(overview?.reviewComments.map((comment) => comment.author) ?? []),
+    ...(overview?.reviewComments?.map((comment) => comment.author) ?? []),
   ];
   return [...new Set(logins)]
     .filter((login) => !login.endsWith("[bot]"))
@@ -144,7 +148,8 @@ export function mentionCandidates(overview: PullRequestOverview | null, author: 
 
 /**
  * Activity's composer, as in the task timeline: the two mode buttons over the comment side or the
- * thread side. Without a Linked GitHub account the comment mode connects one instead.
+ * thread side. Without a Linked GitHub account the comment mode connects one instead. Without
+ * `threadComposer` it is the comment side alone.
  */
 export function PullRequestActivityComposer({
   commenting,
@@ -158,11 +163,11 @@ export function PullRequestActivityComposer({
 }: {
   commenting: GithubCommenting;
   /** A collapsible `TaskThreadComposer`. */
-  threadComposer: ReactNode;
+  threadComposer?: ReactNode;
   /** The thread composer's open state, which hides Activity's header under its tray. */
-  threadOpen: boolean;
-  mode: TimelineComposerMode;
-  onModeChange: (mode: TimelineComposerMode) => void;
+  threadOpen?: boolean;
+  mode?: TimelineComposerMode;
+  onModeChange?: (mode: TimelineComposerMode) => void;
   /** The PR, so Connect comes back to it with both drafts kept. */
   returnTo: RouteTarget;
   /** Where the PR's comment drafts live in local storage; each member's sits under their GitHub account id. */
@@ -172,7 +177,7 @@ export function PullRequestActivityComposer({
   const { connect, connecting } = useConnectGithubAccount();
   const { organization, account, noAccess, archived } = commenting;
   const canComment = account?.status === "active" && !noAccess && !archived;
-  const resolved = canComment ? mode : "thread";
+  const resolved = !threadComposer ? "comment" : canComment ? (mode ?? "thread") : "thread";
   const blocked = (label: string) => <ComposerModeButton icon={Github} label={label} active={false} disabled />;
   const connectMode = (label: string) =>
     organization ? (
@@ -188,13 +193,15 @@ export function PullRequestActivityComposer({
           ? connectMode("Reconnect GitHub to comment")
           : noAccess
             ? blocked(`@${account.login} has no access to this repository on GitHub`)
-            : <ComposerModeButton icon={MessageSquare} label="Add comment" active={resolved === "comment"} onClick={() => onModeChange("comment")} />;
+            : <ComposerModeButton icon={MessageSquare} label="Add comment" active={resolved === "comment"} onClick={() => onModeChange?.("comment")} />;
   // Both stay mounted, so switching keeps each draft.
   return (
     <div data-composer-open={(threadOpen && resolved === "thread") || undefined} className="py-3">
       {commentMode ? (
         <ComposerModes>
-          <ComposerModeButton icon={MessageSquareMore} label="Start a thread" active={resolved === "thread"} onClick={() => onModeChange("thread")} />
+          {threadComposer ? (
+            <ComposerModeButton icon={MessageSquareMore} label="Start a thread" active={resolved === "thread"} onClick={() => onModeChange?.("thread")} />
+          ) : null}
           {commentMode}
         </ComposerModes>
       ) : null}
@@ -211,7 +218,7 @@ export function PullRequestActivityComposer({
           />
         </div>
       ) : null}
-      <div className={resolved === "thread" ? "block" : "hidden"}>{threadComposer}</div>
+      {threadComposer ? <div className={resolved === "thread" ? "block" : "hidden"}>{threadComposer}</div> : null}
     </div>
   );
 }

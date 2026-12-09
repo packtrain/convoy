@@ -2128,6 +2128,7 @@ Defined in `apps/web/convex/integrations/github/errors.ts`; tests assert on them
 | GitHub down or failing | GitHub could not be reached. Try again in a moment. |
 | GitHub rate limit | GitHub is limiting requests from Convoy. Try again in a few minutes. |
 | Unknown PR number | GitHub has no pull request with this number in the connected repository |
+| Unknown issue number, or a number that is a PR | GitHub has no issue with this number in the connected repository |
 | Whole file missing at that revision | GitHub has no file at this path in this revision |
 | Commit missing in the connected repository | GitHub has no commit with this SHA in the connected repository |
 | PR pushed during every read | The pull request changed while loading. Refresh to load the new revision. |
@@ -2145,7 +2146,7 @@ Defined in `apps/web/convex/integrations/github/errors.ts`; tests assert on them
 | GitHub refuses or fails a merge (405, `merge-async`'s 400, or `failed`) | GitHub could not merge this pull request. (followed by GitHub's reason) |
 | `merge-async` while GitHub already has a merge of the PR pending (409) | GitHub is already merging this pull request. It shows as merged here once it's done. |
 | GitHub refuses Update branch (422) | GitHub could not update the branch. (followed by GitHub's reason) |
-| Edit or delete of another author's comment, or one on another PR | You can only edit or delete your own comments on this pull request |
+| Edit or delete of another author's comment, or one on another PR or issue | You can only edit or delete your own comments here |
 | GitHub refuses a comment write or a review | GitHub refused this. Your GitHub account may not have access to the repository, or the conversation is locked. |
 | Request changes without a body | Say what should change before requesting changes |
 | A review with more than 100 inline comments | A review can hold at most 100 inline comments |
