@@ -184,6 +184,8 @@ When the profile's Codex runtime reports `provider: "mantle"` or `"bedrock"`
   nested submenus (provider icon + name on the trigger, no icons on model
   rows); unlabeled groups render as plain rows above them. Cursor and
   OpenCode group by provider; Claude Code and Codex keep flat lists.
+  OpenCode lists its models flat when the machine has one connected
+  provider, because a single provider submenu only repeats a name.
 - Grouped runtimes place a group's Reasoning options above its models
   inside the provider submenu (Cursor); when groups carry no reasoning of
   their own, the selected-model Reasoning section stays at the top of the

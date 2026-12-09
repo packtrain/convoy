@@ -69,6 +69,11 @@ function groupOpencodeModelOptions(
     }
   }
 
+  // One provider: a lone submenu only repeats the runtime name, so list flat.
+  if (byProvider.size <= 1) {
+    return [{ key: "top", options }];
+  }
+
   return [
     ...(ungrouped.length > 0 ? [{ key: "top", options: ungrouped }] : []),
     // Insertion order = advertised inventory order.

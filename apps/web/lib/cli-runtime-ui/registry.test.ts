@@ -5,6 +5,7 @@ import {
   DEFAULT_CLAUDE_CODE_MODEL,
   isCliSelectable,
   getCliEffortOptions,
+  getCliModelGroups,
   getCliModelOption,
   getCliModelOptions,
   getCliModes,
@@ -193,6 +194,20 @@ describe("cli runtime ui registry", () => {
         availableClis,
       }).map((option) => option.value)
     ).toEqual(["default", "low", "high"]);
+  });
+
+  // New test: the nearest one (opencode effort context, above) covers efforts, not grouping.
+  test("opencode nests models by provider only when more than one provider is connected", () => {
+    const options = (slugs: string[]) =>
+      getCliModelOptions("opencode", [
+        { type: "opencode", version: "1.17.13", models: slugs.map((slug) => ({ slug, name: slug })) },
+      ]);
+
+    const single = options(["opencode/big-pickle", "opencode/flint-1.1-free"]);
+    expect(getCliModelGroups("opencode", single)).toEqual([{ key: "top", options: single }]);
+
+    const multiple = getCliModelGroups("opencode", options(["opencode/big-pickle", "amazon-bedrock/claude-sonnet-5"]));
+    expect(multiple?.map((group) => group.label)).toEqual([undefined, "OpenCode", "Amazon Bedrock"]);
   });
 
   test.each(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra"])("codex forwards %s model context to the reasoning picker", (cliModel) => {
