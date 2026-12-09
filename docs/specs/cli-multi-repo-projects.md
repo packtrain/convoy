@@ -131,9 +131,8 @@ only on a change: a repo added or removed, or a branch switched between runs.
 
 ## Web
 
-The working-directory selector shows a folder with repos as `N repos` next to
-it (`RepoCount`, `components/blocks/cli/profiles/repo-count.tsx`) and lists
-its repos as [picking a repo](#picking-a-repo) says. The Connected CLIs
+The working-directory selector lists a folder's repos as
+[picking a repo](#picking-a-repo) says, with no repo count on the folder row. The Connected CLIs
 checkout list and the profile hover card list the repos under the folder,
 indented, by relative path. The Connected CLIs row's `+N more` counts
 configured paths only, never repo or worktree entries. The data comes from the

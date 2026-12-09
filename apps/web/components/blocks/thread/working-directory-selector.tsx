@@ -28,7 +28,6 @@ import { toProfileDetails } from "@/components/blocks/cli/profiles/profile-detai
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AvailableCliInfo } from "@/lib/threads/types";
-import { RepoCount } from "@/components/blocks/cli/profiles/repo-count";
 import { NotSetUpGroup, useEnvironmentSetup } from "@/components/blocks/cli/environment-setup";
 
 export type WorkingDirectorySelectorProfile = {
@@ -541,10 +540,7 @@ function FolderRows({
         <ModelSelectorDropdownName>
           <span className="flex flex-col gap-0.5">
             <span>{folder.label}</span>
-            <span className="flex gap-2 text-[10px] text-muted-foreground/60">
-              <span className="truncate">{truncatePath(folder.path)}</span>
-              <RepoCount paths={repos} parentId={folder.id} />
-            </span>
+            <span className="truncate text-[10px] text-muted-foreground/60">{truncatePath(folder.path)}</span>
           </span>
         </ModelSelectorDropdownName>
       </ModelSelectorDropdownItem>
