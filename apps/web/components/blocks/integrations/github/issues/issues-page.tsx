@@ -13,17 +13,20 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppConvexAuth } from "@/lib/auth/hooks";
-import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
+import { AppLink, appRoute, useNavigation, useRouteParams, type RouteTarget } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { repositoryName } from "../pull-request-browser";
-import { syncErrorText, useIntegrationStatus, type IntegrationStatus } from "../use-integration-status";
+import { resolveRepository, syncErrorText, useIntegrationStatus, type IntegrationStatus } from "../use-integration-status";
+import { IssueBrowser, IssueBrowserSkeleton } from "./issue-browser";
+import { IssueReader } from "./issue-reader";
+import { IssueReaderSkeleton } from "./issue-reader-skeleton";
 import { IssueRow, type IssueSummary } from "./issue-row";
 
 type Connection = IntegrationStatus["connections"][number];
 
 const PAGE_SIZE = 30;
 
-/** The project's open GitHub issues across its connected repositories (docs/specs/github-issues.md#page). */
+/** The project's open GitHub issues, or the reader when `?repo=&issue=` name one (docs/specs/github-issues.md). The filter survives opening one. */
 export function IssuesPage() {
   const { organizationSlug, projectAlias } = useRouteParams<{ organizationSlug: string; projectAlias: string }>();
   const { organizationId } = useCurrentOrgProject();
@@ -31,12 +34,52 @@ export function IssuesPage() {
   const project = useQuery(api.projects.core.getByAlias, isAuthenticated ? { organizationId, alias: projectAlias } : "skip");
   const status = useIntegrationStatus(project?._id);
   const [repositoryId, setRepositoryId] = useState<string | undefined>(undefined);
+  const params = new URLSearchParams(useNavigation().location.search);
+  const readerRepositoryId = resolveRepository(params.get("repo"), status);
+  const number = Number(params.get("issue"));
 
   if (project === null) {
     return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this project." />;
   }
   const active = status?.connections.filter((connection) => connection.status === "active") ?? [];
   const integrationHref = appRoute.projectGithubIntegration(organizationSlug, projectAlias);
+  const issueHref = (repository: string, issue: number) => appRoute.projectIssue(organizationSlug, projectAlias, repository, issue);
+  const listHref = appRoute.projectIssues(organizationSlug, projectAlias);
+
+  if (readerRepositoryId && Number.isInteger(number) && number > 0) {
+    return (
+      <main className="flex h-svh min-h-0 flex-col bg-background text-foreground md:flex-row">
+        {!project || status === undefined ? (
+          <>
+            <IssueBrowserSkeleton />
+            <IssueReaderSkeleton />
+          </>
+        ) : (
+          <>
+            {status && active.length ? (
+              <IssueBrowser
+                projectId={project._id}
+                active={active}
+                repositoryId={repositoryId}
+                current={{ repositoryId: readerRepositoryId, number }}
+                hrefFor={issueHref}
+                backHref={listHref}
+              />
+            ) : null}
+            <IssueReader
+              key={`${readerRepositoryId}#${number}`}
+              projectId={project._id}
+              repositoryId={readerRepositoryId}
+              number={number}
+              status={status}
+              organizationSlug={organizationSlug}
+              projectAlias={projectAlias}
+            />
+          </>
+        )}
+      </main>
+    );
+  }
 
   return (
     <main className="flex min-h-screen flex-col bg-background text-foreground">
@@ -53,7 +96,7 @@ export function IssuesPage() {
           {project === undefined || status === undefined ? (
             <ListSkeleton toolbar />
           ) : status && active.length ? (
-            <IssueList projectId={project._id} active={active} repositoryId={repositoryId} onRepositoryChange={setRepositoryId} />
+            <IssueList projectId={project._id} active={active} repositoryId={repositoryId} onRepositoryChange={setRepositoryId} hrefFor={issueHref} />
           ) : (
             <EmptyState
               fill
@@ -84,11 +127,13 @@ function IssueList({
   active,
   repositoryId,
   onRepositoryChange,
+  hrefFor,
 }: {
   projectId: Id<"projects">;
   active: Connection[];
   repositoryId: string | undefined;
   onRepositoryChange: (repositoryId: string | undefined) => void;
+  hrefFor: (repositoryId: string, number: number) => RouteTarget;
 }) {
   // A filter naming a repository that was disconnected meanwhile falls back to all.
   const filtered = active.find((connection) => connection.repositoryId === repositoryId);
@@ -148,6 +193,7 @@ function IssueList({
               key={issue._id}
               issue={issue}
               repository={names.get(issue.repositoryId) ?? ""}
+              href={hrefFor(issue.repositoryId, issue.number)}
               selected={selectedIds.includes(issue._id)}
               onSelectedChange={(checked) => select(checked ? [...selectedIds, issue._id] : selectedIds.filter((id) => id !== issue._id))}
             />

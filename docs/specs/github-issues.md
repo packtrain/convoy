@@ -51,6 +51,23 @@ what it does ("Reopen"), not "Undo".
 Editable in the first slice: title, body, labels and assignees. Milestone
 is read-only.
 
+- The header, Status, Assignees and Labels come from the stored row, so
+  webhooks update them live. An issue Convoy never stored (a closed one, an
+  old link) shows GitHub's live copy until the Closed tab stores it.
+- One action reads the issue and its timeline when the reader
+  opens and on Refresh, and the reader holds the answer until the next
+  Refresh. The comments come from the timeline, which reads up to 1,000
+  items of every kind, oldest first, so a longer conversation loses its
+  newest items.
+- Activity shows comments and these timeline events: labeled, unlabeled,
+  assigned, unassigned, milestoned, demilestoned, renamed, closed, reopened,
+  cross-referenced and referenced. Other kinds are dropped.
+- A number with no issue, or one that is a PR, shows "This issue isn't
+  available" with Retry. A failed Refresh keeps the copy on screen with an
+  inline Retry.
+- A live read newer than the stored row, or an open issue never stored,
+  means a webhook was missed: it schedules a refresh of that issue.
+
 ## Storage
 
 Issues follow [ADR 0010](../adr/0010-store-pr-metadata-fetch-changes-on-demand.md),

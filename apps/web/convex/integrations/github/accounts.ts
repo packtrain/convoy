@@ -414,7 +414,7 @@ export async function withUserToken<T>(
 }
 
 /**
- * Runs `write` as the caller on a PR in the project's connected repository.
+ * Runs `write` as the caller on a PR or issue in the project's connected repository.
  * GitHub refusing it reads as `refused`; `refresh` resyncs the stored PR, or the PRs it names, afterwards.
  */
 export async function writeAs<T>(

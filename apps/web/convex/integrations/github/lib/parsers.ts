@@ -1,6 +1,16 @@
 import type { NormalizedIssue, NormalizedPullRequest, PullRequestStack } from "../../../lib/contracts/github";
 import { GithubError } from "./github";
-import type { Mergeability, PullRequestComment, PullRequestOverview, PullRequestReview, PullRequestReviewComment, PullRequestSearchHit } from "./validators";
+import {
+  ISSUE_EVENT_KINDS,
+  type IssueEvent,
+  type IssueOverview,
+  type Mergeability,
+  type PullRequestComment,
+  type PullRequestOverview,
+  type PullRequestReview,
+  type PullRequestReviewComment,
+  type PullRequestSearchHit,
+} from "./validators";
 
 /** Diff budget per request: provider file entries past these limits come back without patches. */
 export const DIFF_MAX_FILES = 100;
@@ -376,5 +386,65 @@ export function normalizeOverview(appId: string, raw: {
     settledThreads: settledThreads(raw.node),
     assignees: list(pr.assignees ?? []).map((user) => ({ login: login(user), avatarUrl: avatarUrl(user) })),
     milestone: pr.milestone ? { title: str(record(pr.milestone).title), url: text(record(pr.milestone).html_url) } : null,
+  };
+}
+
+// --- Issue reader ---
+
+/** A commit's API URL as its github.com page. */
+function commitPage(apiUrl: string): string | null {
+  const match = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/commits\/(\w+)$/.exec(apiUrl);
+  return match ? `https://github.com/${match[1]}/commit/${match[2]}` : null;
+}
+
+/** An object field, or an empty one: timeline items are read leniently, so one odd item never fails the read. */
+const field = (value: unknown, key: string): Record<string, unknown> => {
+  const inner = typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+  return typeof inner === "object" && inner !== null ? (inner as Record<string, unknown>) : {};
+};
+
+type EventSubject = (item: Record<string, unknown>) => Pick<IssueEvent, "subject" | "url" | "reason">;
+const labelName: EventSubject = (item) => ({ subject: text(field(item, "label").name), url: null });
+const assigneeLogin: EventSubject = (item) => ({ subject: login(item.assignee), url: null });
+const milestoneTitle: EventSubject = (item) => ({ subject: text(field(item, "milestone").title), url: null });
+
+/** What each kind's `subject` and `url` hold. */
+const EVENT_SUBJECTS: Record<IssueEvent["kind"], EventSubject> = {
+  labeled: labelName,
+  unlabeled: labelName,
+  assigned: assigneeLogin,
+  unassigned: assigneeLogin,
+  milestoned: milestoneTitle,
+  demilestoned: milestoneTitle,
+  renamed: (item) => ({ subject: text(field(item, "rename").to), url: null }),
+  closed: (item) => ({ subject: "", url: null, reason: item.state_reason === "not_planned" || item.state_reason === "duplicate" ? "not_planned" : "completed" }),
+  reopened: () => ({ subject: "", url: null }),
+  "cross-referenced": (item) => {
+    const source = field(field(item, "source"), "issue");
+    return { subject: `${text(source.title)} #${typeof source.number === "number" ? source.number : ""}`, url: text(source.html_url) || null };
+  },
+  referenced: (item) => ({ subject: text(item.commit_id).slice(0, 7), url: commitPage(text(item.commit_url)) }),
+};
+
+/** GitHub's issue and its timeline, whose `commented` items are the comments, narrowed for the reader; null when the number is a PR. */
+export function normalizeIssueOverview(raw: { issue: unknown; timeline: unknown }): IssueOverview | null {
+  const issue = normalizeIssue(raw.issue);
+  if (!issue) return null;
+  const detail = record(raw.issue);
+  const items = list(raw.timeline).map(record);
+  const events = items.flatMap((item, index): IssueEvent[] => {
+    const kind = text(item.event);
+    if (!ISSUE_EVENT_KINDS.has(kind)) return [];
+    const known = kind as IssueEvent["kind"];
+    // Cross-references carry no id.
+    const id = typeof item.id === "number" || typeof item.id === "string" ? `${item.id}` : `${known}:${index}`;
+    return [{ id, kind: known, actor: login(item.actor), at: Date.parse(text(item.created_at)) || 0, ...EVENT_SUBJECTS[known](item) }];
+  });
+  return {
+    issue,
+    body: text(detail.body),
+    milestone: detail.milestone ? { title: str(record(detail.milestone).title), url: text(record(detail.milestone).html_url) } : null,
+    comments: items.filter((item) => item.event === "commented").map(normalizeComment),
+    events,
   };
 }

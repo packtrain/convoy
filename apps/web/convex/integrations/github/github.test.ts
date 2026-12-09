@@ -530,6 +530,72 @@ describe("fencing and revocation", () => {
   });
 });
 
+describe("reading an issue", () => {
+  const at = (minutes: number) => new Date(Date.parse("2026-11-02T10:00:00Z") + minutes * 60_000).toISOString();
+  const actor = (login: string) => ({ login });
+
+  test("get returns the stored row; readOverview reads the body, comments, timeline events, and milestone live, and repairs a stale row", async () => {
+    const issue = fakeIssue(7, {
+      body: "Steps to reproduce",
+      comments: 1,
+      milestone: { title: "v2", html_url: "https://github.com/acme/milestone/1" },
+      conversation: [{ id: 91, login: "sam", userId: 3, body: "Same here", created_at: at(5) }],
+      timeline: [
+        { id: 1, event: "labeled", actor: actor("maya"), created_at: at(1), label: { name: "bug", color: "d73a4a" } },
+        { id: 2, event: "assigned", actor: actor("maya"), created_at: at(2), assignee: actor("maya") },
+        { id: 3, event: "assigned", actor: actor("maya"), created_at: at(3), assignee: actor("sam") },
+        { id: 4, event: "renamed", actor: actor("sam"), created_at: at(4), rename: { from: "Old", to: "New" } },
+        { event: "cross-referenced", actor: actor("sam"), created_at: at(6), source: { type: "issue", issue: { number: 12, title: "Fix it", html_url: "https://github.com/acme/pull/12" } } },
+        { id: 7, event: "referenced", actor: actor("sam"), created_at: at(7), commit_id: "abcdef1234567", commit_url: "https://api.github.com/repos/acme/repo-1/commits/abcdef1234567" },
+        { id: 8, event: "closed", actor: actor("maya"), created_at: at(8), state_reason: "duplicate" },
+        { id: 9, event: "reopened", actor: actor("maya"), created_at: at(9) },
+        { id: 10, event: "subscribed", actor: actor("maya"), created_at: at(10) },
+      ],
+    });
+    const { project, asUser, repositoryId, ctx, t } = await connectedProject([], {}, [issue]);
+    const target = { projectId: project._id, repositoryId, number: 7 };
+    expect((await asUser.query(api.integrations.github.issues.get, target))?.issue).toMatchObject({ number: 7, title: "Issue 7", state: "open" });
+    expect(await asUser.query(api.integrations.github.issues.get, { ...target, number: 8 })).toEqual({ issue: null });
+
+    const overview = await asUser.action(api.integrations.github.issues.readOverview, target);
+    expect(overview).toMatchObject({
+      issue: { number: 7, title: "Issue 7", state: "open", author: "octocat" },
+      body: "Steps to reproduce",
+      milestone: { title: "v2", url: "https://github.com/acme/milestone/1" },
+      comments: [{ id: 91, author: "sam", authorId: 3, body: "Same here" }],
+    });
+    expect(overview.events.map(({ kind, actor, subject, url, reason }) => [kind, actor, subject, url, reason])).toEqual([
+      ["labeled", "maya", "bug", null, undefined],
+      ["assigned", "maya", "maya", null, undefined],
+      ["assigned", "maya", "sam", null, undefined],
+      ["renamed", "sam", "New", null, undefined],
+      ["cross-referenced", "sam", "Fix it #12", "https://github.com/acme/pull/12", undefined],
+      ["referenced", "sam", "abcdef1", "https://github.com/acme/repo-1/commit/abcdef1234567", undefined],
+      ["closed", "maya", "", null, "not_planned"],
+      ["reopened", "maya", "", null, undefined],
+    ]);
+    expect(new Set(overview.events.map((event) => event.id)).size).toBe(8);
+
+    // A row that missed a webhook is refreshed from GitHub once the live read shows a newer copy.
+    Object.assign(issue, { title: "Renamed on GitHub", updatedAt: issue.updatedAt + 60_000 });
+    await asUser.action(api.integrations.github.issues.readOverview, target);
+    await drain(t);
+    expect((await asUser.query(api.integrations.github.issues.get, target))?.issue?.title).toBe("Renamed on GitHub");
+
+    // Outside the project, nothing reads.
+    const outsider = await ctx.user();
+    await expect(ctx.asUser(outsider).action(api.integrations.github.issues.readOverview, target)).rejects.toThrow(errors.NOT_CONNECTED);
+    expect(await ctx.asUser(outsider).query(api.integrations.github.issues.get, target)).toBeNull();
+  });
+
+  test("a number GitHub has no issue for, or one that is a PR, reads as not found", async () => {
+    const { project, asUser, repositoryId } = await connectedProject([fakePullRequest(1)], {}, [fakeIssue(7)]);
+    const target = { projectId: project._id, repositoryId, number: 404 };
+    await expect(asUser.action(api.integrations.github.issues.readOverview, target)).rejects.toThrow(errors.ISSUE_NOT_FOUND);
+    await expect(asUser.action(api.integrations.github.issues.readOverview, { ...target, number: 1 })).rejects.toThrow(errors.ISSUE_NOT_FOUND);
+  });
+});
+
 describe("reading a diff", () => {
   test("returns GitHub's file entries for the PR revision", async () => {
     const { project, asUser, repositoryId } = await connectedProject();

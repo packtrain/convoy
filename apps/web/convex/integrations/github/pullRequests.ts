@@ -271,7 +271,7 @@ type ReadArgs = { projectId: Id<"projects">; repositoryId: string; number: numbe
  * may have been removed while GitHub answered. A token GitHub refuses
  * schedules the access check a missed webhook would have.
  */
-async function readLive<T>(
+export async function readLive<T>(
   ctx: ActionCtx,
   args: ReadArgs,
   read: (token: string, context: SyncContext) => Promise<T>,

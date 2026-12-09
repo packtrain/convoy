@@ -268,6 +268,14 @@ export async function fetchPullRequestComments(token: string, context: SyncConte
   return { comments, reviewComments, reviews: await readPages(token, `${base}/pulls/${number}/reviews`, list) };
 }
 
+/** Issue `number` and its timeline, comments included, oldest first. */
+// ponytail: CHECKS_PAGES_MAX pages (1,000 items of every kind), so a longer conversation loses its newest; page from the end if issues outgrow that.
+export async function fetchIssue(token: string, context: SyncContext, number: number) {
+  const base = `${repoPath(context)}/issues/${number}`;
+  const [issue, timeline] = await Promise.all([githubFetch(base, { token }), readPages(token, `${base}/timeline`, list)]);
+  return { issue, timeline };
+}
+
 /** The checks `baseRef` requires before a merge: branch protection (Contents read) and rulesets (Metadata read). */
 export async function fetchRequiredChecks(token: string, context: SyncContext, baseRef: string): Promise<string[]> {
   const branch = encodeURIComponent(baseRef);

@@ -388,6 +388,43 @@ export const pullRequestOverviewValidator = v.object({
 });
 export type PullRequestOverview = Infer<typeof pullRequestOverviewValidator>;
 
+/** A timeline event the issue reader shows; GitHub's other kinds are dropped. */
+export const issueEventValidator = v.object({
+  id: v.string(),
+  kind: v.union(
+    v.literal("labeled"),
+    v.literal("unlabeled"),
+    v.literal("assigned"),
+    v.literal("unassigned"),
+    v.literal("milestoned"),
+    v.literal("demilestoned"),
+    v.literal("renamed"),
+    v.literal("closed"),
+    v.literal("reopened"),
+    v.literal("cross-referenced"),
+    v.literal("referenced")
+  ),
+  actor: v.string(),
+  at: v.number(),
+  /** What `kind` names: the label, assignee, milestone, new title, referencing issue, or commit. */
+  subject: v.string(),
+  url: v.union(v.string(), v.null()),
+  /** A `closed` event's reason, `duplicate` folded into not planned as in the stored state. */
+  reason: v.optional(v.union(v.literal("completed"), v.literal("not_planned"))),
+});
+export type IssueEvent = Infer<typeof issueEventValidator>;
+export const ISSUE_EVENT_KINDS: ReadonlySet<string> = new Set(issueEventValidator.fields.kind.members.map((member) => member.value));
+
+/** The issue reader's live GitHub read (docs/specs/github-issues.md#reader). */
+export const issueOverviewValidator = v.object({
+  issue: normalizedIssueValidator,
+  body: v.string(),
+  milestone: pullRequestOverviewValidator.fields.milestone,
+  comments: v.array(pullRequestCommentValidator),
+  events: v.array(issueEventValidator),
+});
+export type IssueOverview = Infer<typeof issueOverviewValidator>;
+
 /** The Overview's mergeability, re-read alone while GitHub computes it. */
 export const mergeabilityValidator = v.object({
   mergeable: pullRequestOverviewValidator.fields.mergeable,

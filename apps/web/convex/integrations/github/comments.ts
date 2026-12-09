@@ -14,7 +14,7 @@ import { normalizeComment, record, str } from "./lib/parsers";
 import { pullRequestCommentValidator, type PullRequestComment } from "./lib/validators";
 
 // Conversation comments, written as the member's own Linked GitHub account (ADR 0012). GitHub decides who may write;
-// Convoy also limits edits and deletes to the author's own comments on this PR.
+// Convoy also limits edits and deletes to the author's own comments on this PR or issue.
 
 /** GitHub's limit for a comment body. */
 const MAX_COMMENT_LENGTH = 65_536;
@@ -35,7 +35,7 @@ function requireBody(body: string): string {
 
 /**
  * GitHub lets anyone with write access edit or delete any comment; Convoy
- * allows only the author's own, and only on this PR.
+ * allows only the author's own, and only on this PR or issue.
  */
 async function requireOwnComment(token: string, repository: string, githubUserId: number, number: number, commentId: number) {
   const comment = record(await githubFetch(`${repository}/issues/comments/${commentId}`, { token }));
