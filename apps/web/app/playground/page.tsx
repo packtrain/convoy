@@ -8,6 +8,11 @@ interface PlaygroundLink {
 
 const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
   {
+    href: "/playground/account-usage-stale",
+    title: "Account usage without a login",
+    description: "The real /usage card on fixtures: the fallback to the thread's last seen limits when the runner has no Claude login (warning callout, age badge), next to a live report.",
+  },
+  {
     href: "/playground/github-issues",
     title: "GitHub issues",
     description: "Issues page, issue reader and Start thread from an issue, shaped like the Pull requests page, on fixtures (OS-1853).",

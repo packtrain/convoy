@@ -640,8 +640,20 @@ request to avoid command text ever reaching a model on an older executable.
 On unavailable lookup, chunk insertion freezes the thread's existing
 `metadata.usageLimits` into the stored report. Each window retains its original
 `reportedAt` observation time. Legacy snapshots without that field stay undated.
-The UI labels this fallback historical thread data with an unverified account,
-since those snapshots carry no login identity. With no snapshots it shows
-unavailable. Later quota events do not rewrite an earlier report. Automatic
+With no snapshots it shows unavailable.
+
+The fallback card leads with a warning callout, "Live quota unavailable", that
+carries the lookup's reason. A badge in the header corner replaces the
+account-information control and gives the newest observation time as a relative
+time ("Last seen 2m ago", or "at an unknown time" for undated snapshots). The
+badge opens a popover with the full date and the caveat that the limits may
+belong to a previous login, since those snapshots carry no login identity. A row
+shows its own "Seen" time only when windows were observed at different times,
+and the bars draw dimmer than live ones.
+
+In every card a window with a reading shows the percentage beside its label, the
+bar, then the reset time. A window without a reading shows its reset time in the
+percentage's place, or "Usage unavailable" when that is unknown too. Row
+dividers run from one card edge to the other. Later quota events do not rewrite an earlier report. Automatic
 warning pills and their thresholds remain unchanged. Schema additions are
 optional, so historical documents need no backfill.
