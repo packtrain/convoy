@@ -54,10 +54,14 @@ so a later run the same day adds the new commits to today's entry instead of
 writing a second one.
 
 An entry covers what a user or self-hoster would notice. It leaves out
-refactors, tests, internal docs, work behind a developer toggle, and
-performance work nobody would feel. A fix names the symptom the user saw. Items
+refactors, tests, internal docs, work behind a developer toggle,
+performance work nobody would feel, and every change to the landing site, new
+pages included. A fix names the symptom the user saw. Items
 carry no task refs or commit hashes. A day with nothing user-facing gets no
-entry. When the headline change has a screen in the web app, the prompt runs
+entry. A day with only one or two small fixes or improvements gets none
+either, unless the fix is a big one. The prompt writes its items to the
+"Carried over" comment above `changelog` in `lib/changelog.ts`, and the next
+run that writes an entry moves them into it. When the headline change has a screen in the web app, the prompt runs
 the app from a `changelog` worktree on `origin/main`, with its own Convex
 preview deployment, and screenshots it as the demo user. A screenshot that
 wouldn't show the change to someone looking at it is left out. The demo data is a
@@ -65,8 +69,10 @@ Convex snapshot outside the repository
 (`/workspace-worktrees/changelog-demo`). Each run restores it, migrates it to
 `origin/main` through any upgrade stops, and exports it again, so the
 snapshot stays on the current schema.
-The prompt lists the left-out commits for the user to check, and does not
-commit.
+Every run attaches a screenshot of each added or changed entry as it renders
+on `/changelog`, served from the worktree, so the user can review it in the
+thread. The prompt lists the left-out commits for the user to check, and does
+not commit.
 
 ## Pages
 

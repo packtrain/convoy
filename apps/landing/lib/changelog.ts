@@ -13,6 +13,8 @@ export type ChangelogEntry = {
   image?: { src: string; alt: string };
 };
 
+// Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
+// - Fixes (2026-12-09): Fixed prompt and Skill pills turning into raw links when you edited a queued message.
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-08",
@@ -31,11 +33,15 @@ export const changelog: ChangelogEntry[] = [
           "Each run copies the task and its subtasks as an Occurrence. It can start a thread or a workflow run.",
           "Pause, Resume and Remove are in the Repeat popup. The CLI has `convoy tasks recurrence`, and MCP has `run_recurring_task`.",
           "The pull request Guide tab has Previous and Next step buttons.",
+          "A Recurring task pauses itself when nobody has opened its project for 60 days. Resume it from the Repeat popup.",
+          "Hover a checkout under a Connected CLI for its repository, path, branch and last commit.",
         ],
       },
       {
         heading: "Improvements",
         items: [
+          "The Pull request checks card lists failed checks first and folds passed ones into one row. Click a row's date for the answer, reporter and earlier results.",
+          "Activity in the task sidebar has Start a thread and Add comment buttons. Its composer shows its context when you click into it.",
           "Drag the thread sidebar up to 70% of the pane.",
           "Marking a thread group done no longer overwrites each thread's own mark.",
         ],
