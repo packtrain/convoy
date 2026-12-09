@@ -1,0 +1,66 @@
+import type { FunctionReturnType } from "convex/server";
+import type { api } from "@/convex/_generated/api";
+import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Checkbox } from "@/components/ui/checkbox";
+import { formatCompactRelativeTime } from "@/lib/format-relative-time";
+import { cn } from "@/lib/utils";
+
+export type IssueSummary = FunctionReturnType<typeof api.integrations.github.issues.list>["page"][number];
+
+/** Two lines of GitHub's data, assignees on the right (docs/specs/github-issues.md#page). */
+export function IssueRow({
+  issue,
+  repository,
+  selected,
+  onSelectedChange,
+}: {
+  issue: IssueSummary;
+  /** `owner/name`. */
+  repository: string;
+  selected: boolean;
+  onSelectedChange: (selected: boolean) => void;
+}) {
+  return (
+    <div className={cn("flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
+      <Checkbox
+        className="mt-0.5 self-start"
+        aria-label={`Select issue #${issue.number}`}
+        checked={selected}
+        onCheckedChange={(checked) => onSelectedChange(checked === true)}
+      />
+      <span className="min-w-0 flex-1 space-y-1">
+        <span className="block truncate text-sm font-medium" title={issue.title}>
+          {issue.title}
+        </span>
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="min-w-0 truncate">
+            {repository} #{issue.number} · {issue.author} · {formatCompactRelativeTime(issue.providerUpdatedAt)}
+          </span>
+          {issue.labels.length ? (
+            <span className="hidden min-w-0 items-center gap-1 overflow-hidden sm:flex">
+              {issue.labels.slice(0, 3).map((label) => (
+                <TaskLabelChip key={label.name} label={{ name: label.name, color: label.color ? `#${label.color}` : undefined }} />
+              ))}
+            </span>
+          ) : null}
+          {issue.commentCount ? (
+            <span className="shrink-0">
+              · {issue.commentCount} {issue.commentCount === 1 ? "comment" : "comments"}
+            </span>
+          ) : null}
+        </span>
+      </span>
+      {issue.assignees.length ? (
+        <span className="hidden shrink-0 -space-x-1 sm:flex" title={issue.assignees.map((person) => person.login).join(", ")}>
+          {issue.assignees.slice(0, 3).map((person) => (
+            <Avatar key={person.login} className="size-5 ring-1 ring-background">
+              <AvatarImage src={person.avatarUrl ?? undefined} alt={person.login} />
+              <AvatarFallback className="text-[10px]">{person.login.slice(0, 2).toUpperCase()}</AvatarFallback>
+            </Avatar>
+          ))}
+        </span>
+      ) : null}
+    </div>
+  );
+}

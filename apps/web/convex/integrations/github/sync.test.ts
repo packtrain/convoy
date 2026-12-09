@@ -5,7 +5,10 @@ import {
   authorizedSetup,
   connectedProject,
   drain,
+  fakeIssue,
   fakePullRequest,
+  fakeUserId,
+  listIssueTitles,
   listTitles,
   signedWebhook,
   stubGithubAppEnv,
@@ -161,8 +164,8 @@ describe("reconciliation", () => {
     await t.action(internal.integrations.github.sync.syncRepository, job);
     await t.action(internal.integrations.github.sync.syncRepository, job);
     await drain(t);
-    // Page 1 once, page 2 once; the duplicate of page 1 claims nothing.
-    expect(github.state.requests.filter((request) => request.startsWith("GET /repositories/1/pulls"))).toHaveLength(2);
+    // Page 1 once, page 2 once, then the pass the import ends with (Changed, two Open pages); the duplicate of page 1 claims nothing.
+    expect(github.state.requests.filter((request) => request.startsWith("GET /repositories/1/pulls"))).toHaveLength(5);
     const repository = await t.run((run) => run.db.get("integrationRepositories", repositoryId));
     expect(repository).toMatchObject({ syncStatus: "synced", importedCount: 35 });
   });
@@ -314,5 +317,92 @@ describe("count repair", () => {
     await runReconciliation(t);
     const status = await asUser.query(api.integrations.github.core.get, { projectId: project._id });
     expect(status?.connections[0]?.repository).toMatchObject({ openCount: 2, closedCount: 0, counting: false });
+  });
+});
+
+describe("issues", () => {
+  test("connecting imports the open issues without PRs, and the list filters by repository", async () => {
+    const issues = [
+      fakeIssue(10, { labels: [{ name: "bug", color: "d73a4a" }], assignees: ["maya"], comments: 3 }),
+      fakeIssue(11, { state: "closed" }),
+      fakeIssue(12),
+    ];
+    const { project, asUser, github, t } = await connectedProject([fakePullRequest(1)], {}, issues);
+    expect(await listIssueTitles(asUser, project._id)).toEqual(["Issue 12", "Issue 10"]);
+    const [row] = await t.run((run) => run.db.query("integrationIssues").collect()).then((rows) => rows.filter((issue) => issue.number === 10));
+    expect(row).toMatchObject({ state: "open", author: "octocat", labels: [{ name: "bug", color: "d73a4a" }], commentCount: 3 });
+    expect(row.assignees.map((person) => person.login)).toEqual(["maya"]);
+    // GitHub user IDs, for the Involves filter's match against a Linked GitHub account.
+    expect(row).toMatchObject({ authorId: fakeUserId("octocat"), assigneeIds: [fakeUserId("maya")] });
+
+    github.addRepository({ id: 2, name: "repo-2" }, [], [fakeIssue(20)]);
+    const setupId = await authorizedSetup(asUser, project._id);
+    const [secondLinkId] = await asUser.action(api.integrations.github.setup.saveRepositories, { setupId, providerRepositoryIds: [2], removeRepositoryLinkIds: [] });
+    await drain(t);
+    const second = await t.run((run) => run.db.get("integrationRepositoryLinks", secondLinkId));
+    expect(await listIssueTitles(asUser, project._id)).toEqual(["Issue 20", "Issue 12", "Issue 10"]);
+    expect(await listIssueTitles(asUser, project._id, second!.repositoryId)).toEqual(["Issue 20"]);
+  });
+
+  test("reconciliation repairs a missed close, edit, and new issue, and a repository from before issues imports them", async () => {
+    const { project, asUser, github, t, repositoryId } = await connectedProject([fakePullRequest(1)], {}, [fakeIssue(10), fakeIssue(11)]);
+    vi.advanceTimersByTime(60_000);
+    const [ten, eleven] = github.state.issues.get(1)!;
+    Object.assign(ten, { title: "Issue 10 edited", comments: 1, updatedAt: Date.now() });
+    Object.assign(eleven, { state: "closed", stateReason: "not_planned", updatedAt: Date.now() });
+    github.state.issues.get(1)!.push(fakeIssue(12, { updatedAt: Date.now() }));
+    await runReconciliation(t);
+    expect(await listIssueTitles(asUser, project._id)).toEqual(["Issue 12", "Issue 10 edited"]);
+    const closed = await t.run(async (run) => (await run.db.query("integrationIssues").collect()).filter((row) => row.state !== "open"));
+    expect(closed.map((row) => [row.number, row.state])).toEqual([[11, "not_planned"]]);
+
+    // Once the open issues were listed, a pass reads only the issues that changed.
+    const issuesImported = async () => (await asUser.query(api.integrations.github.core.get, { projectId: project._id }))?.connections[0]?.repository.issuesImported;
+    expect(await issuesImported()).toBe(true);
+    vi.advanceTimersByTime(60 * 60_000);
+    github.state.requests.length = 0;
+    await runReconciliation(t);
+    expect(github.state.requests.filter((request) => request === "GET /repositories/1/issues")).toHaveLength(1);
+
+    // A repository connected before issues synced: the page says it is importing until a pass lists them.
+    await t.run(async (run) => {
+      for (const row of await run.db.query("integrationIssues").collect()) await run.db.delete("integrationIssues", row._id);
+      await run.db.patch("integrationRepositories", repositoryId, { issuesImportedAt: undefined });
+    });
+    expect(await issuesImported()).toBe(false);
+    vi.advanceTimersByTime(60 * 60_000);
+    await runReconciliation(t);
+    expect(await listIssueTitles(asUser, project._id)).toEqual(["Issue 12", "Issue 10 edited"]);
+    expect(await issuesImported()).toBe(true);
+    expect((await t.run((run) => run.db.get("integrationRepositories", repositoryId)))?.reconcileStartedAt).toBeUndefined();
+  });
+
+  test("an issue closing between pages of the first listing never hides an unchanged issue", async () => {
+    const issues = Array.from({ length: 101 }, (_, index) => fakeIssue(index + 1));
+    const { project, asUser, github, t, repositoryId } = await connectedProject([], {}, issues);
+    await t.run(async (run) => {
+      for (const row of await run.db.query("integrationIssues").collect()) await run.db.delete("integrationIssues", row._id);
+      await run.db.patch("integrationRepositories", repositoryId, { issuesImportedAt: undefined });
+    });
+    // Issue 1 closes right after page 1 is served, so issue 101 moves onto page 1.
+    github.state.onIssuesListed = (url) => {
+      if (url.searchParams.get("state") !== "open") return;
+      github.state.onIssuesListed = null;
+      Object.assign(issues[0], { state: "closed", updatedAt: Date.now() });
+    };
+    vi.advanceTimersByTime(60 * 60_000);
+    await runReconciliation(t);
+    expect(await listIssueTitles(asUser, project._id)).toContain("Issue 101");
+  });
+
+  test("an issue phase that recovers on retry clears the sync error", async () => {
+    const { t, github, repositoryId } = await connectedProject([], {}, [fakeIssue(1)]);
+    github.state.failures.push({ match: /^GET \/repositories\/1\/issues$/, status: 502 });
+    vi.advanceTimersByTime(60 * 60_000);
+    await runReconciliation(t);
+    await drain(t, 120_000);
+    const repository = await t.run((run) => run.db.get("integrationRepositories", repositoryId));
+    expect(repository?.reconcileStartedAt).toBeUndefined();
+    expect(repository?.syncStatus).toBe("synced");
   });
 });

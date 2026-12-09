@@ -311,6 +311,10 @@ describe("NavProjects", () => {
     expect(prLinks.map((link) => link.getAttribute("href"))).toEqual(["/o/org/ABC/pull-requests", "/o/org/XYZ/pull-requests"]);
     // A provider-neutral pull request icon: GitHub is one possible source.
     expect(prLinks[0].querySelector(".lucide-git-pull-request")).not.toBeNull();
+    // Issues sit right under Pull requests, for every member like the PR link.
+    const issueLinks = screen.getAllByRole("link", { name: "Issues" });
+    expect(issueLinks.map((link) => link.getAttribute("href"))).toEqual(["/o/org/ABC/issues", "/o/org/XYZ/issues"]);
+    expect(prLinks[0].compareDocumentPosition(issueLinks[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       screen.getAllByRole("link", { name: "Watch Tower" })[0].compareDocumentPosition(prLinks[0]) &
         Node.DOCUMENT_POSITION_FOLLOWING
@@ -335,6 +339,11 @@ describe("NavProjects", () => {
     window.history.replaceState(null, "", "/o/org/ABC/pull-requests");
     view.rerender(<NavProjects organizationId={"org_1" as Id<"organizations">} organizationSlug="org" />);
     expect(screen.getAllByRole("link", { name: "Pull Requests" })[0].getAttribute("aria-current")).toBe("page");
+    usePathnameMock.mockReturnValue("/o/org/ABC/issues");
+    window.history.replaceState(null, "", "/o/org/ABC/issues");
+    view.rerender(<NavProjects organizationId={"org_1" as Id<"organizations">} organizationSlug="org" />);
+    expect(screen.getAllByRole("link", { name: "Issues" })[0].getAttribute("aria-current")).toBe("page");
+    expect(screen.getAllByRole("link", { name: "Pull Requests" })[0].getAttribute("aria-current")).toBeNull();
   });
 
   test.each(["expanded", "collapsed"] as const)(

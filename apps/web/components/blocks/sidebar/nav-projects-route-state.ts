@@ -4,6 +4,7 @@ export type ProjectRouteSection =
   | "threads"
   | "watch-tower"
   | "pull-requests"
+  | "issues"
   | "artifacts"
   | "other"
   | null;
@@ -58,7 +59,8 @@ export function deriveProjectRouteState(
     section === "threads" ||
     section === "artifacts" ||
     section === "watch-tower" ||
-    section === "pull-requests"
+    section === "pull-requests" ||
+    section === "issues"
   ) {
     return {
       activeProjectAlias,

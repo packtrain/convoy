@@ -1544,6 +1544,13 @@ targets, schedules their work, and schedules its own continuation in the same
 transaction.
 
 - `pull_request` refreshes that PR in every tenant copy of the repository.
+- `issues`, and `issue_comment` on an issue that is not a PR, refresh that
+  issue in every tenant copy under the lease, as a PR refresh does. The
+  payload is never stored: an out-of-order or same-second delivery would
+  reopen a closed issue or bring back a deleted one, and its comment count
+  may lag. A 404 or 410, or a transfer's redirect to another number, deletes
+  the row. A closed issue Convoy never stored is not added
+  ([github-issues.md](github-issues.md#storage)).
 - `installation` and `installation_repositories` schedule an access check per
   active link of the installation. Only a confirmed loss (GitHub refuses a
   repository-scoped token with 403, 404, or 422 that is not a rate limit) revokes, and only for the
@@ -1555,9 +1562,10 @@ transaction.
 Disconnect (project admins) and confirmed revocation hide the project's PRs
 at once and set a deletion date 30 days out. A purge job runs at that date
 and checks the generation and deadline in its transaction, so a reconnect
-wins. It deletes shared PR rows only when no other link, active or retained,
-references the repository, in batches of 30. Each batch that leaves rows
-clears the repository's counts and its closed-history coverage, so a
+wins. It deletes shared PR and issue rows only when no other link, active or
+retained, references the repository, in batches of 30. Each batch that leaves rows
+clears the repository's counts, its closed-history coverage, and
+`issuesImportedAt`, so a
 reconnect between batches recounts what is left instead of adding to counts
 of deleted rows, and imports history again from the newest page. Deleting a project disconnects
 its links the same way.
@@ -1587,8 +1595,23 @@ sync job:
    before that, closed history is imported only on request.
 2. **Open**: every page of open PRs, inserting any the import skipped, and
    checking the stored open count against how many it listed.
-3. The pass records its start as `reconciledAt`. A first import sets it to
-   the connect time, so the first pass covers what changed during the import.
+   The PRs are current once this phase ends, so it records `lastSuccessAt`
+   and clears a recovered error; a failing issue phase still sets the sync
+   error, which both pages show.
+3. **Issues changed**: pages of `/issues?state=all&since=` back to the same
+   time as Changed, 100 a page. It updates stored issues and inserts open
+   ones.
+4. **Issues open**: every page of open issues, only until a pass first
+   lists them all (`issuesImportedAt`), which covers a first import and a
+   repository connected before issues synced. GitHub lists PRs in the same
+   pages, so they count toward the pages and are skipped. Since no later
+   pass repairs what this listing skips, each page re-reads the page before,
+   so up to 100 issues or PRs closing between pages shift nothing past it.
+   Until then the Issues page says it is importing. The pass's last phase
+   clears a sync error an issue page left before a retry worked.
+5. The pass records its start as `reconciledAt`. A first import sets it to
+   the connect time and starts a pass when it ends, so the pass covers what
+   changed during the import and imports the issues.
 
 Each case webhooks alone left open is covered:
 
@@ -1602,8 +1625,10 @@ Each case webhooks alone left open is covered:
 - an uninstall or revocation whose webhook was missed: the pass mints a
   repository token, and GitHub's refusal schedules the access check.
 
-Each pass costs one Changed page in a quiet repository plus one request per
-30 open PRs, every 15 minutes.
+Each pass costs one Changed page and one Issues changed page in a quiet
+repository, plus one request per 30 open PRs, every 15 minutes. The first
+pass also reads two pages per 100 open issues and PRs together. An issue deleted or transferred while its
+webhook was missed keeps its row; no phase can see that it is gone.
 
 ### Attached pull requests
 

@@ -718,8 +718,8 @@ describe("comments and reviews (slice 3)", () => {
     expect(parseGithubEvent("pull_request_review", { ...base, action: "submitted", pull_request: { number: 4 } })).toEqual(comments);
     expect(parseGithubEvent("pull_request_review_comment", { ...base, action: "created", pull_request: { number: 4 } })).toEqual(comments);
     expect(parseGithubEvent("issue_comment", { ...base, action: "created", issue: { number: 4, pull_request: { url: "x" } } })).toEqual(comments);
-    // An issue's comment, and edits, are no news.
-    expect(parseGithubEvent("issue_comment", { ...base, action: "created", issue: { number: 4 } })).toBeNull();
+    // An issue's comment refreshes the issue, not a watch; edits are no news.
+    expect(parseGithubEvent("issue_comment", { ...base, action: "created", issue: { number: 4 } })?.github.kind).toBe("issue");
     expect(parseGithubEvent("pull_request_review", { ...base, action: "edited", pull_request: { number: 4 } })).toBeNull();
     expect(parseGithubEvent("issue_comment", { ...base, action: "deleted", issue: { number: 4, pull_request: { url: "x" } } })).toBeNull();
   });

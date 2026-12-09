@@ -123,8 +123,8 @@ export async function createAppJwt(config: GithubAppConfig, now = Date.now()): P
   return `${unsigned}.${base64Url(new Uint8Array(signature))}`;
 }
 
-/** Every read Convoy makes: PRs and their comments, check runs, commit statuses, and compare/file contents. */
-const READ_PERMISSIONS = { pull_requests: "read", checks: "read", statuses: "read", contents: "read", metadata: "read" };
+/** Every read Convoy makes: PRs and their comments, issues, check runs, commit statuses, and compare/file contents. */
+const READ_PERMISSIONS = { pull_requests: "read", issues: "read", checks: "read", statuses: "read", contents: "read", metadata: "read" };
 
 /** An installation token limited to the given repositories, read-only. */
 export async function mintRepositoryToken(config: GithubAppConfig, installationId: number, ...providerRepositoryIds: number[]) {

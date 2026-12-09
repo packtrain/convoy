@@ -92,6 +92,7 @@ import {
   guideStatusValidator,
   guideStepValidator,
   normalizedPullRequestValidator,
+  normalizedIssueValidator,
   repositoryLinkStatusValidator,
   linkedAccountStatusValidator,
   repositorySyncStatusValidator,
@@ -1732,6 +1733,8 @@ export default defineSchema({
     history: v.optional(v.object({ nextPage: v.number(), coveredThrough: v.number(), complete: v.boolean() })),
     // The page a history job is importing; identifies its chain like importPage.
     historyRequest: v.optional(v.object({ page: v.number(), requestedAt: v.number() })),
+    // When a reconciliation pass first listed every open issue; until then the Issues page says it is importing.
+    issuesImportedAt: v.optional(v.number()),
   })
     .index("by_provider_and_host_and_providerRepositoryId_and_organizationId", [
       "provider",
@@ -1749,6 +1752,15 @@ export default defineSchema({
     .index("by_repositoryId_and_state_and_providerUpdatedAt", ["repositoryId", "state", "providerUpdatedAt"])
     .index("by_repositoryId_and_state_and_providerCreatedAt", ["repositoryId", "state", "providerCreatedAt"])
     .index("by_repositoryId_and_stackId", ["repositoryId", "stack.id"]),
+
+  // Open issues of a repository, plus rows that closed after they were stored (docs/specs/github-issues.md#storage).
+  integrationIssues: defineTable({
+    repositoryId: v.id("integrationRepositories"),
+    ...normalizedIssueValidator.fields,
+    syncedAt: v.number(),
+  })
+    .index("by_repositoryId_and_number", ["repositoryId", "number"])
+    .index("by_repositoryId_and_state_and_providerUpdatedAt", ["repositoryId", "state", "providerUpdatedAt"]),
 
   // A Guide: an agent-written walkthrough of one PR revision (docs/specs/github-integration.md → Guides).
   // Owned by the project, so another project linking the same repository never sees it.

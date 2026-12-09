@@ -4,7 +4,7 @@ import { errors } from "./errors";
 import { writeAs } from "./accounts";
 import { githubFetch, githubGraphql } from "./lib/github";
 import { list as asList, record, str } from "./lib/parsers";
-import { assigneeValidator, type Assignee } from "./lib/validators";
+import { assigneeValidator, type Assignee } from "../../lib/contracts/github";
 
 // PR assignees, read and written as the member's own Linked GitHub account (ADR 0012).
 

@@ -44,6 +44,7 @@ import {
   BotMessageSquare,
   TowerControl,
   GitPullRequest,
+  CircleDot,
   ChevronDown,
   ChevronRight,
   Hash,
@@ -319,6 +320,7 @@ function ProjectPinnedListsDropdown({
   threadsHref,
   watchTowerHref,
   pullRequestsHref,
+  issuesHref,
   getListEntryHref,
   pinnedLists,
   open,
@@ -329,6 +331,7 @@ function ProjectPinnedListsDropdown({
   threadsHref: string | null;
   watchTowerHref: string | null;
   pullRequestsHref: string;
+  issuesHref: string;
   getListEntryHref: (list: PinnedSidebarList) => string;
   pinnedLists: PinnedSidebarList[];
   open: boolean;
@@ -377,6 +380,12 @@ function ProjectPinnedListsDropdown({
             <span className="min-w-0 flex-1 truncate">Pull Requests</span>
           </AppLink>
         </DropdownMenuItem>
+        <DropdownMenuItem asChild className="cursor-pointer gap-2">
+          <AppLink href={issuesHref}>
+            <CircleDot className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">Issues</span>
+          </AppLink>
+        </DropdownMenuItem>
         {pinnedLists.map((list) => (
           <DropdownMenuItem
             key={pinnedListKey(list)}
@@ -415,6 +424,7 @@ interface ProjectItemProps {
   isThreadsActive: boolean;
   isWatchTowerActive: boolean;
   isPullRequestsActive: boolean;
+  isIssuesActive: boolean;
   /** False for viewers: no Threads row (docs/specs/read-only-viewer-ux.md). */
   canUseThreads: boolean;
   myRole: ProjectRole | null;
@@ -438,6 +448,7 @@ const ProjectItem = memo(
     isThreadsActive,
     isWatchTowerActive,
     isPullRequestsActive,
+    isIssuesActive,
     canUseThreads,
     myRole,
     orgRole,
@@ -483,6 +494,7 @@ const ProjectItem = memo(
       : null;
     // Every member reads PRs, viewers included (docs/specs/github-integration.md).
     const pullRequestsHref = href(appRoute.projectPullRequests(organizationSlug, project.alias));
+    const issuesHref = href(appRoute.projectIssues(organizationSlug, project.alias));
     const getListEntryHref = (list: PinnedSidebarList) =>
       href(
         projectEntryTarget(projectPath, project, {
@@ -542,6 +554,7 @@ const ProjectItem = memo(
               threadsHref={threadsHref}
               watchTowerHref={watchTowerHref}
               pullRequestsHref={pullRequestsHref}
+              issuesHref={issuesHref}
               getListEntryHref={getListEntryHref}
               pinnedLists={pinnedLists}
               open={pinnedListsOpen}
@@ -636,6 +649,14 @@ const ProjectItem = memo(
                   </AppLink>
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>
+              <SidebarMenuSubItem className={isIssuesActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}>
+                <SidebarMenuSubButton asChild isActive={isIssuesActive} className={SUB_ITEM_BUTTON_CLASS}>
+                  <AppLink href={issuesHref} aria-current={isIssuesActive ? "page" : undefined} className="cursor-pointer">
+                    <CircleDot className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">Issues</span>
+                  </AppLink>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
               {pinnedLists.length > 0 ? (
                 <ProjectPinnedLists
                   projectId={project._id}
@@ -675,6 +696,7 @@ const ProjectItem = memo(
     prevProps.isThreadsActive === nextProps.isThreadsActive &&
     prevProps.isWatchTowerActive === nextProps.isWatchTowerActive &&
     prevProps.isPullRequestsActive === nextProps.isPullRequestsActive &&
+    prevProps.isIssuesActive === nextProps.isIssuesActive &&
     prevProps.canUseThreads === nextProps.canUseThreads &&
     prevProps.myRole === nextProps.myRole &&
     prevProps.orgRole === nextProps.orgRole &&
@@ -701,6 +723,7 @@ interface ProjectViewModel {
   isThreadsActive: boolean;
   isWatchTowerActive: boolean;
   isPullRequestsActive: boolean;
+  isIssuesActive: boolean;
   canUseThreads: boolean;
   myRole: ProjectRole | null;
   pinnedLists: PinnedSidebarList[];
@@ -881,6 +904,7 @@ const NavProjectsContent = memo(function NavProjectsContent({
       const isChatActive = isCurrentProject && activeSection === "threads";
       const isWatchTowerActive = isCurrentProject && activeSection === "watch-tower";
       const isPullRequestsActive = isCurrentProject && activeSection === "pull-requests";
+      const isIssuesActive = isCurrentProject && activeSection === "issues";
       const isKanbanActive = isCurrentProject && activeSection === "kanban";
       const isArtifactsActive = isCurrentProject && activeSection === "artifacts";
       const isListActive = isCurrentProject && activeSection === "list";
@@ -890,10 +914,17 @@ const NavProjectsContent = memo(function NavProjectsContent({
         project,
         projectPath,
         isActive:
-          isListActive || isKanbanActive || isChatActive || isArtifactsActive || isWatchTowerActive || isPullRequestsActive,
+          isListActive ||
+          isKanbanActive ||
+          isChatActive ||
+          isArtifactsActive ||
+          isWatchTowerActive ||
+          isPullRequestsActive ||
+          isIssuesActive,
         isThreadsActive: isChatActive,
         isWatchTowerActive,
         isPullRequestsActive,
+        isIssuesActive,
         canUseThreads: hasProjectPermission(project.myRole, ProjectPermission.CLI_THREAD),
         myRole: project.myRole,
         pinnedLists: pinnedListsByProject.get(project._id) ?? EMPTY_PINNED_LISTS,
@@ -940,6 +971,7 @@ const NavProjectsContent = memo(function NavProjectsContent({
                   isThreadsActive={projectRow.isThreadsActive}
                   isWatchTowerActive={projectRow.isWatchTowerActive}
                   isPullRequestsActive={projectRow.isPullRequestsActive}
+                  isIssuesActive={projectRow.isIssuesActive}
                   canUseThreads={projectRow.canUseThreads}
                   myRole={projectRow.myRole}
                   orgRole={orgRole}

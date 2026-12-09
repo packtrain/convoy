@@ -9,7 +9,10 @@ import {
   connectedProject,
   createFakeGithub,
   drain,
+  fakeIssue,
   fakePullRequest,
+  issueJson,
+  listIssueTitles,
   listTitles,
   signedWebhook,
   stubGithubAppEnv,
@@ -226,6 +229,51 @@ describe("webhooks", () => {
     await signedWebhook(t, "pull_request", pullRequestEvent(1));
     await drain(t, 5000);
     expect(await listTitles(asUser, project._id)).toEqual(["PR 2"]);
+  });
+
+  test("an issues event refreshes the issue from GitHub; closing, deleting, and transferring take it off the list", async () => {
+    const { project, asUser, t, github, repositoryId } = await connectedProject([], {}, [fakeIssue(1), fakeIssue(2), fakeIssue(3)]);
+    const issues = github.state.issues.get(1)!;
+    // The payload is only a hint: a stale or out-of-order one never decides what is stored.
+    const issueEvent = (action: string, number: number) =>
+      signedWebhook(t, "issues", { action, installation: { id: 77 }, repository: { id: 1 }, issue: issueJson(fakeIssue(number, { title: "Stale", updatedAt: 0 })) });
+    const edit = (number: number, patch: Partial<ReturnType<typeof fakeIssue>>) =>
+      Object.assign(issues.find((issue) => issue.number === number)!, { updatedAt: Date.now() + number }, patch);
+
+    issues.push(fakeIssue(4, { updatedAt: Date.now() + 4 }), fakeIssue(9, { state: "closed", updatedAt: Date.now() + 9 }));
+    edit(1, { title: "Renamed" });
+    expect((await issueEvent("opened", 4)).status).toBe(202);
+    await issueEvent("edited", 1);
+    // A closed issue never stored stays out.
+    await issueEvent("closed", 9);
+    await drain(t);
+    expect(await listIssueTitles(asUser, project._id)).toEqual(["Issue 4", "Renamed", "Issue 3", "Issue 2"]);
+
+    // A close in the same second as a comment whose payload still says open.
+    edit(2, { state: "closed", stateReason: "completed", updatedAt: Date.now() });
+    await signedWebhook(t, "issue_comment", { action: "created", installation: { id: 77 }, repository: { id: 1 }, issue: issueJson(fakeIssue(2, { updatedAt: Date.now() })) });
+    await issueEvent("closed", 2);
+    // Deleted and transferred issues are gone from the repository.
+    github.state.issues.set(1, issues.filter((issue) => issue.number !== 3 && issue.number !== 4));
+    await issueEvent("deleted", 3);
+    await issueEvent("transferred", 4);
+    // A late delivery for a deleted issue brings nothing back.
+    await issueEvent("edited", 3);
+    await drain(t);
+    expect(await listIssueTitles(asUser, project._id)).toEqual(["Renamed"]);
+    const rows = await t.run((run) => run.db.query("integrationIssues").withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId)).collect());
+    expect(rows.map((row) => [row.number, row.state])).toEqual([[1, "open"], [2, "completed"]]);
+  });
+
+  test("a comment on an issue refreshes its comment count, and a payload GitHub can't read is ignored", async () => {
+    const { t, github, repositoryId } = await connectedProject([], {}, [fakeIssue(1)]);
+    Object.assign(github.state.issues.get(1)![0], { comments: 1, updatedAt: Date.now() });
+    // GitHub's payload may still count the comments from before this one.
+    await signedWebhook(t, "issue_comment", { action: "created", installation: { id: 77 }, repository: { id: 1 }, issue: issueJson(fakeIssue(1)), comment: { id: 1 } });
+    expect((await signedWebhook(t, "issues", { action: "opened", installation: { id: 77 }, repository: { id: 1 }, issue: { title: 5 } })).status).toBe(202);
+    await drain(t);
+    const rows = await t.run((run) => run.db.query("integrationIssues").withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId)).collect());
+    expect(rows.map((row) => [row.number, row.commentCount])).toEqual([[1, 1]]);
   });
 
   test("an invalid signature is rejected and schedules nothing", async () => {

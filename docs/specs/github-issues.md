@@ -56,10 +56,20 @@ is read-only.
 Issues follow [ADR 0010](../adr/0010-store-pr-metadata-fetch-changes-on-demand.md),
 as PRs do:
 
-- Sync and webhooks store open issues' metadata. One paged
-  `GET /repos/{owner}/{repo}/issues` per repository carries every list
-  field, including the comment count. Items with a `pull_request` key are
-  PRs and are skipped.
+- Sync and webhooks store open issues' metadata in `integrationIssues`.
+  One paged `GET /repos/{owner}/{repo}/issues` per repository carries every
+  list field, including the comment count. Items with a `pull_request` key
+  are PRs and are skipped. The reconciliation pass reads issues after PRs
+  ([github-integration.md](github-integration.md#reconciliation)).
+- The stored state folds in GitHub's close reason: `open`, `completed`, or
+  `not_planned` (which `duplicate` joins), so the Closed tab's glyphs need
+  no second field. A closed issue updates a stored row and is never added,
+  until the Closed tab imports history.
+- Rows store GitHub user IDs beside logins (`authorId`, `assigneeIds`) for
+  the Involves filter.
+- A webhook refreshes the issue with one read under the repository lease,
+  never from the payload. `deleted` and `transferred` find it gone and
+  delete the row.
 - The Closed tab imports closed history page by page, like the PR list's.
 - The body, comments and events load when the reader opens.
 - Search is live and stores nothing.
