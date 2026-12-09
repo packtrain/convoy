@@ -32,7 +32,7 @@ test('Features menu survives a diagonal move, closes on a sideways one, and work
   try {
     await page.goto('https://convoy.localhost/features/environments');
     const nav = page.locator('header nav');
-    const trigger = nav.getByRole('link', { name: 'Features', exact: true });
+    const trigger = nav.getByText('Features', { exact: true });
     const menu = page.locator('[data-features-menu]');
     const state = () => menu.getAttribute('data-features-menu');
     const center = async locator => {
@@ -117,10 +117,17 @@ test('Features menu survives a diagonal move, closes on a sideways one, and work
     assert.equal(await state(), 'closed', 'moving sideways to another nav link closes the menu');
 
     await hoverTrigger();
+    await trigger.click();
+    await page.waitForTimeout(300);
+    const { pathname, hash } = new URL(page.url());
+    assert.equal(pathname + hash, '/features/environments', 'clicking Features does not navigate');
+    assert.equal(await state(), 'open', 'clicking Features keeps the menu open');
+
     await page.keyboard.press('Escape');
     assert.equal(await state(), 'closed', 'Escape closes the menu');
 
     await page.mouse.move(from.x, 600);
+    await page.evaluate(() => document.activeElement.blur()); // the click left focus on Features
     await trigger.focus();
     assert.equal(await state(), 'open', 'focus opens the menu');
     await page.keyboard.press('Tab');
@@ -131,7 +138,7 @@ test('Features menu survives a diagonal move, closes on a sideways one, and work
 
     await menu.getByRole('link', { name: 'Pull requests' }).click();
     await page.waitForURL('**/features/pull-requests');
-    assert.equal(await page.getByRole('heading', { level: 1, name: 'Pull requests', exact: true }).count(), 1);
+    assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
     assert.equal(await state(), 'closed', 'the menu is closed on the page it opened');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }

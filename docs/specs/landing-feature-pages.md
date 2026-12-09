@@ -1136,8 +1136,8 @@ that covers pull requests today.
 on. The panel hangs below the header across the page's 1200px column, three
 rows of three cells, and the list runs across each row.
 
-- Hovering Features with a mouse opens the panel. Clicking Features still goes
-  to the feature index on the homepage, and closes the panel.
+- Hovering Features with a mouse opens the panel. Features is a button, not a
+  link: clicking it leaves the page where it is and keeps the panel open.
 - The panel stays open while the cursor is on Features, on the panel, or
   inside the triangle between the cursor's last position on Features and the
   panel's two top corners. A diagonal move to a far cell stays inside that
@@ -1151,8 +1151,8 @@ rows of three cells, and the list runs across each row.
 
 Below 768px the hover menu is gone. The header's phone menu
 ([landing-hero.md](landing-hero.md)) lists the ten page titles in two columns
-under its Features link, without taglines. Touch devices wider than that go to
-the feature index on tap.
+under its Features link, without taglines. Touch devices wider than that open
+the panel on tap.
 
 ## Verification
 

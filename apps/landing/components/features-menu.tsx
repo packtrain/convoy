@@ -11,7 +11,7 @@ const CLOSE_DELAY_MS = 150;
 export function FeaturesMenu({ pages, className }: { pages: FeaturePage[]; className: string }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLAnchorElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   // The cursor's last position on the trigger: the tip of the safe triangle.
   const apex = useRef<{ x: number; y: number } | null>(null);
@@ -64,19 +64,21 @@ export function FeaturesMenu({ pages, className }: { pages: FeaturePage[]; class
       onFocus={() => setOpen(true)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
     >
-      <Link
+      {/* A button, not a link: clicking Features only opens the menu. */}
+      <button
         ref={trigger}
-        href="/#features"
+        type="button"
+        aria-expanded={open}
         className={`flex h-[61px] items-center ${className} ${open ? "text-[#f2f3f5]" : ""}`}
         onPointerEnter={(event) => {
           if (event.pointerType !== "mouse") return;
           apex.current = { x: event.clientX, y: event.clientY };
           setOpen(true);
         }}
-        onClick={() => setOpen(false)}
+        onClick={() => setOpen(true)}
       >
         Features
-      </Link>
+      </button>
       <div
         ref={panel}
         data-features-menu={open ? "open" : "closed"}
