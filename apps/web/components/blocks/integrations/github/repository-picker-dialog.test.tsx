@@ -55,6 +55,7 @@ const connection = (id: number) => ({
     closedCount: 0,
     counting: false,
     history: { started: false, complete: false, loading: false },
+    issuesImported: true,
   },
 });
 

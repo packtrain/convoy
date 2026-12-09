@@ -24,6 +24,7 @@ import {
 } from "./lib/integrationRepositoryLinksRepo";
 import { deleteRepository, getRepositoryById, updateRepositorySync } from "./lib/integrationRepositoriesRepo";
 import { deletePullRequestsBatch } from "./lib/integrationPullRequestsRepo";
+import { deleteIssuesBatch } from "./lib/integrationIssuesRepo";
 import { deleteGuidesBatch } from "./lib/integrationPullRequestGuidesRepo";
 import { findSetupByIdString } from "./lib/integrationSetupsRepo";
 
@@ -228,7 +229,9 @@ export const purge = internalMutation({
       return null;
     }
     if (!(await hasOtherRepositoryLink(ctx, link.repositoryId, link._id))) {
-      if ((await deletePullRequestsBatch(ctx, link.repositoryId, PAGE_SIZE)) === PAGE_SIZE) {
+      const pullRequests = await deletePullRequestsBatch(ctx, link.repositoryId, PAGE_SIZE);
+      const issues = pullRequests === PAGE_SIZE ? 0 : await deleteIssuesBatch(ctx, link.repositoryId, PAGE_SIZE);
+      if (pullRequests === PAGE_SIZE || issues === PAGE_SIZE) {
         // A reconnect between batches reuses the repository, so its next commit recounts the rows left,
         // and closed history starts over since the deleted rows no longer cover it.
         await updateRepositorySync(ctx, link.repositoryId, {
@@ -237,6 +240,7 @@ export const purge = internalMutation({
           countedThroughNumber: undefined,
           history: undefined,
           historyRequest: undefined,
+          issuesImportedAt: undefined,
         });
         await ctx.scheduler.runAfter(0, internal.integrations.github.core.purge, args);
         return null;

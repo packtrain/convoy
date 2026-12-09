@@ -2,9 +2,11 @@ import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import { cliModelValidator, cliTypeValidator } from "../../../lib/contracts/validators";
 import {
+  assigneeValidator,
   guideChangesValidator,
   guideStatusValidator,
   guideStepValidator,
+  normalizedIssueValidator,
   type NormalizedPullRequest,
   pullRequestStackValidator,
   pullRequestStateValidator,
@@ -13,19 +15,20 @@ import {
 } from "../../../lib/contracts/github";
 
 /**
- * What a sync job fetches: one page of the open-PR import, one PR, one page
+ * What a sync job fetches: one page of the open-PR import, one PR or issue, one page
  * of closed history, or one page of a reconciliation pass started at
  * `startedAt`. A pass reads the PRs updated since `since` (phase "changed"),
- * then every open PR (phase "open").
+ * every open PR ("open"), then the same two for issues.
  */
 export const syncTargetValidator = v.union(
   v.object({ kind: v.literal("import"), page: v.number() }),
   v.object({ kind: v.literal("pullRequest"), number: v.number() }),
+  v.object({ kind: v.literal("issue"), number: v.number() }),
   /** One page of closed history, newest updated first, as `historyRequest` asked for it. */
   v.object({ kind: v.literal("history"), page: v.number(), requestedAt: v.number() }),
   v.object({
     kind: v.literal("reconcile"),
-    phase: v.union(v.literal("changed"), v.literal("open")),
+    phase: v.union(v.literal("changed"), v.literal("open"), v.literal("issuesChanged"), v.literal("issuesOpen")),
     page: v.number(),
     since: v.number(),
     startedAt: v.number(),
@@ -58,6 +61,8 @@ export const verifiedEventValidator = v.object({
       pushed: v.optional(v.literal(true)),
     }),
     v.object({ kind: v.literal("accessChanged"), installationId: v.number() }),
+    // Any change to issue `number`, or a comment on it: its row is read again.
+    v.object({ kind: v.literal("issue"), installationId: v.number(), repositoryId: v.number(), number: v.number() }),
     // A new review or comment on PR `number`: only its watches care.
     v.object({ kind: v.literal("comments"), installationId: v.number(), repositoryId: v.number(), number: v.number() }),
     // A check started or finished, or a status changed, on `headSha`; `numbers` lists the PRs GitHub matched, empty for a fork.
@@ -71,10 +76,6 @@ export const verifiedEventValidator = v.object({
   ),
 });
 export type VerifiedEvent = Infer<typeof verifiedEventValidator>;
-
-/** A GitHub person who is, or can be, assigned to a PR. */
-export const assigneeValidator = v.object({ login: v.string(), avatarUrl: v.union(v.string(), v.null()) });
-export type Assignee = Infer<typeof assigneeValidator>;
 
 /** Live link context a sync or diff job needs; null once the link is obsolete. */
 export const syncContextValidator = v.object({
@@ -128,6 +129,32 @@ export function toPullRequestSummary(row: Doc<"integrationPullRequests">): PullR
     stack: row.stack,
     archived: row.archived === true,
     conflicts: row.state === "open" && row.conflicts === true,
+  };
+}
+
+/** An Issues page row. */
+export const issueSummaryValidator = v.object({
+  _id: v.id("integrationIssues"),
+  repositoryId: v.id("integrationRepositories"),
+  ...normalizedIssueValidator.fields,
+});
+export type IssueSummary = Infer<typeof issueSummaryValidator>;
+
+export function toIssueSummary(row: Doc<"integrationIssues">): IssueSummary {
+  return {
+    _id: row._id,
+    repositoryId: row.repositoryId,
+    number: row.number,
+    title: row.title,
+    state: row.state,
+    author: row.author,
+    authorId: row.authorId,
+    assigneeIds: row.assigneeIds,
+    labels: row.labels,
+    assignees: row.assignees,
+    commentCount: row.commentCount,
+    providerCreatedAt: row.providerCreatedAt,
+    providerUpdatedAt: row.providerUpdatedAt,
   };
 }
 
@@ -215,6 +242,8 @@ export const connectionValidator = v.object({
     counting: v.boolean(),
     /** Closed history: some or every page imported, whether a page is on its way, and how far back it reaches. */
     history: v.object({ started: v.boolean(), complete: v.boolean(), loading: v.boolean(), coveredThrough: v.optional(v.number()) }),
+    /** A pass has listed every open issue, so an empty Issues list is really empty. */
+    issuesImported: v.boolean(),
   }),
 });
 export type Connection = Infer<typeof connectionValidator>;
@@ -247,6 +276,7 @@ export function toConnection(link: Doc<"integrationRepositoryLinks">, repository
         loading: repository.historyRequest !== undefined,
         coveredThrough: repository.history?.coveredThrough,
       },
+      issuesImported: repository.issuesImportedAt !== undefined,
     },
   };
 }

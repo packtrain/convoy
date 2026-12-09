@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../../_generated/api";
-import { authorizedSetup, connectedProject, drain, fakePullRequest, listTitles, stubGithubAppEnv } from "../../../convex-testing/github";
+import { authorizedSetup, connectedProject, drain, fakeIssue, fakePullRequest, listTitles, stubGithubAppEnv } from "../../../convex-testing/github";
 import { RETENTION_MS } from "./lib/integrationRepositoryLinksRepo";
 import { errors } from "./errors";
 
@@ -67,7 +67,9 @@ describe("integrations.core", () => {
   });
 
   test("the retention purge deletes the data after 30 days, and a reconnect cancels it", async () => {
-    const first = await connectedProject();
+    // More issues than one purge batch.
+    const first = await connectedProject(undefined, {}, Array.from({ length: 31 }, (_, index) => fakeIssue(index + 1)));
+    expect(await first.t.run((run) => run.db.query("integrationIssues").take(40))).toHaveLength(31);
     await first.asUser.mutation(api.integrations.github.core.disconnect, {
       projectId: first.project._id,
       repositoryLinkId: first.repositoryLinkId,
@@ -78,9 +80,10 @@ describe("integrations.core", () => {
 
     vi.setSystemTime(Date.now() + RETENTION_MS + 1);
     await first.t.mutation(internal.integrations.github.core.purge, { repositoryLinkId: first.repositoryLinkId, generation: 2 });
-    await first.t.finishInProgressScheduledFunctions();
+    await drain(first.t, 2000);
     expect(await first.t.run((run) => run.db.get("integrationRepositories", first.repositoryId))).toBeNull();
     expect(await first.t.run((run) => run.db.query("integrationPullRequests").take(1))).toEqual([]);
+    expect(await first.t.run((run) => run.db.query("integrationIssues").take(1))).toEqual([]);
     expect(await first.t.run((run) => run.db.get("integrationRepositoryLinks", first.repositoryLinkId))).toBeNull();
 
     const second = await connectedProject();

@@ -4,10 +4,10 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internal } from "../../_generated/api";
 import { getProjectById } from "../../lib/accessRepo";
-import { normalizedPullRequestValidator } from "../../lib/contracts/github";
+import { normalizedIssueValidator, normalizedPullRequestValidator } from "../../lib/contracts/github";
 import { GITHUB_HOST, MAX_SYNC_ATTEMPTS, PAGE_SIZE, readGithubAppConfig, syncRetryDelayMs } from "./lib/constants";
 import { GithubError, githubFetch, isAccessLoss, mintRepositoryToken, repoPath, requireConfig } from "./lib/github";
-import { list, normalizePullRequest } from "./lib/parsers";
+import { list, normalizeIssue, normalizePullRequest } from "./lib/parsers";
 import {
   getActiveRepositoryLinkForRepository,
   getRepositoryLinkById,
@@ -22,6 +22,7 @@ import {
 import { markWatchesPushed, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
 import { listWatchesForHead, listWatchesForPullRequest } from "./lib/integrationPullRequestWatchesRepo";
 import { listPullRequestsAfterNumber, upsertPullRequest } from "./lib/integrationPullRequestsRepo";
+import { deleteIssue, upsertIssue } from "./lib/integrationIssuesRepo";
 import {
   syncContextValidator,
   syncJobValidator,
@@ -153,6 +154,9 @@ export const commitSync = internalMutation({
     ...jobArgs,
     leaseToken: v.string(),
     pullRequests: v.array(normalizedPullRequestValidator),
+    issues: v.optional(v.array(normalizedIssueValidator)),
+    /** Issues GitHub no longer has in this repository: deleted or transferred away. */
+    removedIssues: v.optional(v.array(v.number())),
     hasMore: v.boolean(),
     failure: v.optional(
       v.object({
@@ -164,13 +168,14 @@ export const commitSync = internalMutation({
     ),
   },
   returns: v.boolean(),
-  handler: async (ctx, { leaseToken, pullRequests, hasMore, failure, ...job }) => {
+  handler: async (ctx, { leaseToken, pullRequests, issues, removedIssues, hasMore, failure, ...job }) => {
     const repository = await getRepositoryById(ctx, job.repositoryId);
     if (!repository || repository.leaseToken !== leaseToken) {
       return false;
     }
     await updateRepositorySync(ctx, job.repositoryId, { leaseToken: undefined, leaseClaimedAt: undefined });
-    if (!isCurrentTarget(repository, job.target) || !(await getLiveLink(ctx, job.repositoryLinkId, job.generation))) {
+    const live = isCurrentTarget(repository, job.target) ? await getLiveLink(ctx, job.repositoryLinkId, job.generation) : null;
+    if (!live) {
       await releaseHistoryRequest(ctx, job.repositoryId, job.target);
       return false;
     }
@@ -207,6 +212,8 @@ export const commitSync = internalMutation({
         else closedDelta++;
       }
     }
+    for (const issue of issues ?? []) await upsertIssue(ctx, job.repositoryId, issue);
+    for (const number of removedIssues ?? []) await deleteIssue(ctx, job.repositoryId, number);
     const counts = {
       openCount: (repository.openCount ?? 0) + openDelta,
       closedCount: (repository.closedCount ?? 0) + closedDelta,
@@ -225,7 +232,7 @@ export const commitSync = internalMutation({
       });
     // Recovery clears a refresh's error, but never an unfinished import's.
     const recovered = repository.importPage === undefined ? { syncStatus: "synced" as const, error: undefined } : {};
-    if (target.kind === "pullRequest") {
+    if (target.kind === "pullRequest" || target.kind === "issue") {
       await updateRepositorySync(ctx, job.repositoryId, { ...counts, lastSuccessAt: now, ...recovered });
       return true;
     }
@@ -264,20 +271,33 @@ export const commitSync = internalMutation({
       } else if (target.phase === "changed") {
         await updateRepositorySync(ctx, job.repositoryId, counts);
         await next({ ...target, phase: "open", page: 1 });
-      } else {
+      } else if (target.phase === "issuesChanged" && repository.issuesImportedAt === undefined) {
+        // Only a repository whose open issues were never listed needs the full read.
+        await updateRepositorySync(ctx, job.repositoryId, counts);
+        await next({ ...target, phase: "issuesOpen", page: 1 });
+      } else if (target.phase === "open") {
         // A count that disagrees drifted (or raced a change mid-pass): recount it in batches.
         const drifted = countedThrough === Infinity && counts.openCount !== openSeen;
+        // The PRs are current, whatever the issue phases meet.
         await updateRepositorySync(ctx, job.repositoryId, {
           ...counts,
           ...(drifted ? { openCount: 0, closedCount: 0, countedThroughNumber: 0 } : {}),
-          reconcileStartedAt: undefined,
-          reconciledAt: target.startedAt,
           lastSuccessAt: now,
           ...recovered,
         });
         if (drifted) {
           await ctx.scheduler.runAfter(0, internal.integrations.github.sync.countPullRequests, { repositoryId: job.repositoryId });
         }
+        await next({ ...target, phase: "issuesChanged", page: 1, openSeen: undefined });
+      } else {
+        await updateRepositorySync(ctx, job.repositoryId, {
+          ...counts,
+          reconcileStartedAt: undefined,
+          reconciledAt: target.startedAt,
+          ...(target.phase === "issuesOpen" ? { issuesImportedAt: now } : {}),
+          // An issue page that failed and then succeeded on retry.
+          ...recovered,
+        });
       }
       return true;
     }
@@ -296,6 +316,8 @@ export const commitSync = internalMutation({
         lastSuccessAt: now,
         error: undefined,
       });
+      // Covers the PRs changed while the import ran, and imports the issues.
+      await startReconcile(ctx, repository, live.link);
     }
     return true;
   },
@@ -316,7 +338,20 @@ function classifyFailure(error: unknown, message: string) {
   return { message, retryable: true, checkAccess: false };
 }
 
+/** Issue pages are cheap rows, so they take GitHub's largest page. */
+const ISSUE_PAGE_SIZE = 100;
+
 async function fetchTarget(token: string, context: SyncContext, target: SyncTarget) {
+  if (target.kind === "issue") {
+    const raw = await githubFetch(`${repoPath(context)}/issues/${target.number}`, { token }).catch((error: unknown) => {
+      // 410 is deleted; a transfer redirects to the new repository, where the token reads nothing or another number.
+      if (error instanceof GithubError && (error.status === 404 || error.status === 410)) return null;
+      throw error;
+    });
+    const issue = raw === null ? null : normalizeIssue(raw);
+    const gone = raw === null || (issue !== null && issue.number !== target.number);
+    return { pullRequests: [], issues: issue && !gone ? [issue] : [], removedIssues: gone ? [target.number] : [], hasMore: false };
+  }
   if (target.kind === "pullRequest") {
     const raw = await githubFetch(`${repoPath(context)}/pulls/${target.number}`, { token }).catch((error: unknown) => {
       if (error instanceof GithubError && error.status === 404) return null;
@@ -335,6 +370,20 @@ async function fetchTarget(token: string, context: SyncContext, target: SyncTarg
     // re-reading it catches up to 30 such moves, and the commit steps back past more.
     const [previous, raw] = await Promise.all([target.page > 1 ? page(target.page - 1) : [], page(target.page)]);
     return { pullRequests: [...previous, ...raw].map(normalizePullRequest), hasMore: raw.length === PAGE_SIZE };
+  }
+  if (target.kind === "reconcile" && (target.phase === "issuesChanged" || target.phase === "issuesOpen")) {
+    const query =
+      target.phase === "issuesChanged"
+        ? `state=all&sort=updated&direction=desc&since=${new Date(target.since).toISOString()}`
+        : "state=open&sort=created&direction=asc";
+    const page = async (number: number) =>
+      list(await githubFetch(`${repoPath(context)}/issues?${query}&per_page=${ISSUE_PAGE_SIZE}&page=${number}`, { token }));
+    // The open listing runs once, so an issue closing between pages must not shift another past it:
+    // re-reading the page before catches up to 100 such moves.
+    const [previous, raw] = await Promise.all([target.phase === "issuesOpen" && target.page > 1 ? page(target.page - 1) : [], page(target.page)]);
+    // PRs share the issues list and count toward its pages.
+    // ponytail: an issue deleted or transferred while webhooks were missed keeps its row; sweep unseen rows if that shows up.
+    return { pullRequests: [], issues: [...previous, ...raw].flatMap((item) => normalizeIssue(item) ?? []), hasMore: raw.length === ISSUE_PAGE_SIZE };
   }
   if (target.kind === "reconcile" && target.phase === "changed") {
     const raw = list(
@@ -436,6 +485,15 @@ export const fanOutWebhook = internalMutation({
       for (const repository of result.page) {
         const link = await getActiveRepositoryLinkForRepository(ctx, repository._id);
         if (!link || link.github.installationId !== event.installationId) {
+          continue;
+        }
+        if (event.kind === "issue") {
+          await ctx.scheduler.runAfter(0, internal.integrations.github.sync.syncRepository, {
+            repositoryId: repository._id,
+            repositoryLinkId: link._id,
+            generation: link.generation,
+            target: { kind: "issue", number: event.number },
+          });
           continue;
         }
         if (event.kind === "checks") {

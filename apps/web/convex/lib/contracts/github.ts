@@ -55,6 +55,32 @@ export const normalizedPullRequestValidator = v.object({
 });
 export type NormalizedPullRequest = Infer<typeof normalizedPullRequestValidator>;
 
+/** A GitHub person who is, or can be, assigned to a PR or issue. */
+export const assigneeValidator = v.object({ login: v.string(), avatarUrl: v.union(v.string(), v.null()) });
+export type Assignee = Infer<typeof assigneeValidator>;
+
+/** An issue's state with GitHub's close reason folded in (docs/specs/github-issues.md#storage). */
+export const issueStateValidator = v.union(v.literal("open"), v.literal("completed"), v.literal("not_planned"));
+export type IssueState = Infer<typeof issueStateValidator>;
+
+/** Issue list metadata as fetched from GitHub; the stored row adds repositoryId and syncedAt. */
+export const normalizedIssueValidator = v.object({
+  number: v.number(),
+  title: v.string(),
+  state: issueStateValidator,
+  author: v.string(),
+  /** GitHub user IDs, which the Involves filter matches; a deleted author has none. */
+  authorId: v.optional(v.number()),
+  assigneeIds: v.array(v.number()),
+  /** GitHub's order; `color` is hex without `#`. */
+  labels: v.array(v.object({ name: v.string(), color: v.string() })),
+  assignees: v.array(assigneeValidator),
+  commentCount: v.number(),
+  providerCreatedAt: v.number(),
+  providerUpdatedAt: v.number(),
+});
+export type NormalizedIssue = Infer<typeof normalizedIssueValidator>;
+
 /** A PR attached to a CLI thread or message, by name; title and state resolve live. */
 export const attachedPullRequestValidator = v.object({
   owner: v.string(),

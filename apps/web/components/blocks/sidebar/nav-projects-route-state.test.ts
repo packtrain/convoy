@@ -86,6 +86,10 @@ describe("deriveProjectRouteState", () => {
     });
   });
 
+  test("recognizes project issues", () => {
+    expect(deriveProjectRouteState("/o/org/ABC/issues", "org")).toEqual({ activeProjectAlias: "ABC", activeSection: "issues" });
+  });
+
   test("recognizes project Watch Tower", () => {
     expect(deriveProjectRouteState("/o/org/ABC/watch-tower", "org")).toEqual({
       activeProjectAlias: "ABC", activeSection: "watch-tower",

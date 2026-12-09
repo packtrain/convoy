@@ -99,6 +99,7 @@ export type RepositorySyncPatch = Partial<
     | "reconciledAt"
     | "history"
     | "historyRequest"
+    | "issuesImportedAt"
   >
 >;
 

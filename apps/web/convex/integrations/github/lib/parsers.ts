@@ -1,4 +1,4 @@
-import type { NormalizedPullRequest, PullRequestStack } from "../../../lib/contracts/github";
+import type { NormalizedIssue, NormalizedPullRequest, PullRequestStack } from "../../../lib/contracts/github";
 import { GithubError } from "./github";
 import type { Mergeability, PullRequestComment, PullRequestOverview, PullRequestReview, PullRequestReviewComment, PullRequestSearchHit } from "./validators";
 
@@ -56,6 +56,26 @@ export function normalizePullRequest(raw: unknown): NormalizedPullRequest {
     stack: parseStack(pr.stack),
     archived: pr.archived === true ? true : undefined,
     conflicts: typeof pr.mergeable === "boolean" ? !pr.mergeable : undefined,
+  };
+}
+
+/** A REST or webhook issue; null for a PR, which GitHub lists as an issue with `pull_request`. */
+export function normalizeIssue(raw: unknown): NormalizedIssue | null {
+  const issue = record(raw);
+  if (issue.pull_request !== undefined) return null;
+  const reason = issue.state_reason;
+  return {
+    number: num(issue.number),
+    title: str(issue.title),
+    state: str(issue.state) === "open" ? "open" : reason === "not_planned" || reason === "duplicate" ? "not_planned" : "completed",
+    author: issue.user ? str(record(issue.user).login) : "ghost",
+    authorId: userId(issue.user),
+    assigneeIds: list(issue.assignees ?? []).flatMap((user) => userId(user) ?? []),
+    labels: list(issue.labels ?? []).map((label) => ({ name: str(record(label).name), color: text(record(label).color) })),
+    assignees: list(issue.assignees ?? []).map((user) => ({ login: login(user), avatarUrl: avatarUrl(user) })),
+    commentCount: typeof issue.comments === "number" ? issue.comments : 0,
+    providerCreatedAt: Date.parse(str(issue.created_at)),
+    providerUpdatedAt: Date.parse(str(issue.updated_at)),
   };
 }
 

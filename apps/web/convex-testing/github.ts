@@ -78,6 +78,21 @@ export type FakePullRequest = {
 
 export type FakeGithubUser = { id: number; login: string };
 
+/** An issue that is not a PR; the issues list serves PRs beside it, as GitHub does. */
+export type FakeIssue = {
+  id: number;
+  number: number;
+  title: string;
+  state: "open" | "closed";
+  stateReason?: "completed" | "not_planned" | "reopened" | "duplicate";
+  labels: { name: string; color: string }[];
+  assignees: string[];
+  comments: number;
+  author: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
 export type FakeRepository = { id: number; owner: string; name: string; private: boolean; admin: boolean; installationId: number };
 
 export type FakeGithub = ReturnType<typeof createFakeGithub>;
@@ -89,7 +104,7 @@ const REQUIRED_PERMISSIONS: [RegExp, string][] = [
   [/\/(compare|contents)\//, "contents"],
   [/\/commits\/[^/]+$/, "contents"],
   [/\/pulls/, "pull_requests"],
-  [/\/issues\/\d+$/, "issues"],
+  [/\/issues(\/\d+)?$/, "issues"],
   [/\/repositories\/\d+\/branches\//, "contents"],
   [/\/rules\/branches\//, "metadata"],
 ];
@@ -126,6 +141,28 @@ export async function stubGithubAppEnv(): Promise<string> {
 
 let nextPullId = 1000;
 
+export function fakeIssue(number: number, overrides: Partial<FakeIssue> = {}): FakeIssue {
+  const at = Date.parse("2026-11-01T10:00:00Z") + number * 1000;
+  return { id: 5000 + number, number, title: `Issue ${number}`, state: "open", labels: [], assignees: [], comments: 0, author: "octocat", createdAt: at, updatedAt: at, ...overrides };
+}
+
+/** An issue as the REST API and webhook payloads carry it. */
+export function issueJson(issue: FakeIssue) {
+  return {
+    id: issue.id,
+    number: issue.number,
+    title: issue.title,
+    state: issue.state,
+    state_reason: issue.stateReason ?? null,
+    labels: issue.labels,
+    assignees: issue.assignees.map((login) => ({ ...githubUser(login), id: fakeUserId(login) })),
+    comments: issue.comments,
+    user: { ...githubUser(issue.author), id: fakeUserId(issue.author) },
+    created_at: new Date(issue.createdAt).toISOString(),
+    updated_at: new Date(issue.updatedAt).toISOString(),
+  };
+}
+
 export function fakePullRequest(number: number, overrides: Partial<FakePullRequest> = {}): FakePullRequest {
   const at = Date.parse("2026-11-01T10:00:00Z") + number * 1000;
   return {
@@ -152,6 +189,7 @@ export function createFakeGithub() {
     repositories: new Map<number, FakeRepository>(),
     installations: new Map<number, { login: string; repositoryIds: Set<number>; suspended: boolean }>(),
     pulls: new Map<number, FakePullRequest[]>(),
+    issues: new Map<number, FakeIssue[]>(),
     /** File contents by `<repositoryId>:<ref>:<path>`, served base64 by the Contents API. */
     contents: new Map<string, string>(),
     /** Changed files of a compare by `<base>...<head>`, for a revision the PR has moved past. */
@@ -183,6 +221,8 @@ export function createFakeGithub() {
     reviewRequests: [] as { number: number; commit_id: string; event: string; body: string; comments: { path: string; line: number; side: string; body: string }[] }[],
     /** Branches deleted through the Git refs API, as `<repositoryId>:<ref>`. */
     deletedBranches: [] as string[],
+    /** Called after each issues list page is served, to simulate a change between pages. */
+    onIssuesListed: null as ((url: URL) => void) | null,
     /** Called between the two PR reads of a diff, to simulate a push mid-read. */
     onFilesRead: null as (() => void) | null,
     requests: [] as string[],
@@ -207,13 +247,14 @@ export function createFakeGithub() {
     }[],
   };
 
-  function addRepository(repo: Partial<FakeRepository> & { id: number }, pulls: FakePullRequest[] = []) {
+  function addRepository(repo: Partial<FakeRepository> & { id: number }, pulls: FakePullRequest[] = [], issues: FakeIssue[] = []) {
     const full: FakeRepository = { owner: "acme", name: `repo-${repo.id}`, private: true, admin: true, installationId: 77, ...repo };
     state.repositories.set(full.id, full);
     const installation = state.installations.get(full.installationId) ?? { login: full.owner, repositoryIds: new Set(), suspended: false };
     installation.repositoryIds.add(full.id);
     state.installations.set(full.installationId, installation);
     state.pulls.set(full.id, pulls);
+    state.issues.set(full.id, issues);
     return full;
   }
 
@@ -687,8 +728,27 @@ export function createFakeGithub() {
       const checks = state.requiredChecks.rulesets.map((context) => ({ context }));
       return json(200, checks.length > 0 ? [{ type: "required_status_checks", parameters: { required_status_checks: checks } }] : []);
     }
+    match = /^\/repositories\/(\d+)\/issues$/.exec(path);
+    if (match && method === "GET") {
+      const repositoryId = Number(match[1]);
+      // PRs are issues too, flagged by `pull_request`.
+      const items = [
+        ...(state.issues.get(repositoryId) ?? []).map(issueJson),
+        ...(state.pulls.get(repositoryId) ?? []).map((pr) => ({ ...searchItemJson(pr), state: pr.state, comments: 0, assignees: [], user: { id: fakeUserId("octocat"), login: "octocat" } })),
+      ];
+      const listState = url.searchParams.get("state") ?? "open";
+      const kept = items.filter((item) => listState === "all" || item.state === listState);
+      const key = url.searchParams.get("sort") === "updated" ? "updated_at" : "created_at";
+      const sign = url.searchParams.get("direction") === "asc" ? 1 : -1;
+      kept.sort((a, b) => sign * (Date.parse(a[key]) - Date.parse(b[key])));
+      const served = listPage(kept, url);
+      state.onIssuesListed?.(url);
+      return json(200, served);
+    }
     match = /^\/repositories\/(\d+)\/issues\/(\d+)$/.exec(path);
     if (match && method === "GET") {
+      const issue = state.issues.get(Number(match[1]))?.find((candidate) => candidate.number === Number(match![2]));
+      if (issue) return json(200, issueJson(issue));
       const pr = state.pulls.get(Number(match[1]))?.find((candidate) => candidate.number === Number(match![2]));
       return pr ? json(200, { number: pr.number, state: pr.state, closed_by: pr.closedBy ?? null }) : json(404, {});
     }
@@ -748,12 +808,13 @@ export async function authorizedSetup(asUser: ReturnType<T["withIdentity"]>, pro
 
 export async function connectedProject(
   pulls = [fakePullRequest(1), fakePullRequest(2)],
-  options: Parameters<typeof createTestContext>[0] = {}
+  options: Parameters<typeof createTestContext>[0] = {},
+  issues: FakeIssue[] = []
 ) {
   const ctx = createTestContext(options);
   const setup = await ctx.setupProject();
   const github = createFakeGithub();
-  github.addRepository({ id: 1 }, pulls);
+  github.addRepository({ id: 1 }, pulls, issues);
   const setupId = await authorizedSetup(setup.asUser, setup.project._id);
   const [repositoryLinkId] = await setup.asUser.action(api.integrations.github.setup.saveRepositories, {
     setupId,
@@ -794,6 +855,12 @@ export async function listTitles(
     paginationOpts: { numItems: 100, cursor: null },
   });
   return result.page.map((pr) => pr.title);
+}
+
+/** The Issues page's open issues, newest updated first. */
+export async function listIssueTitles(asUser: ReturnType<T["withIdentity"]>, projectId: Id<"projects">, repositoryId?: string) {
+  const result = await asUser.query(api.integrations.github.issues.list, { projectId, repositoryId, paginationOpts: { numItems: 100, cursor: null } });
+  return result.page.map((issue) => issue.title);
 }
 
 export async function signedWebhook(t: T, event: string, payload: unknown, secret = "webhook-secret") {

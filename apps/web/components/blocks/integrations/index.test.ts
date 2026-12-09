@@ -12,8 +12,13 @@ const usesHooks = (source: string) =>
 describe("integrations barrel", () => {
   test.each(modules)("%s is a client module if it uses hooks", (module) => {
     const file = [".ts", ".tsx"].map((ext) => join(dir, module + ext)).find(existsSync);
-    expect(file).toBeDefined();
-    const source = readFileSync(file!, "utf8");
-    if (usesHooks(source)) expect(source.trimStart().startsWith('"use client"')).toBe(true);
+    // A feature folder: check the modules its index re-exports.
+    const entry = join(dir, module, "index.ts");
+    const files = file ? [file] : [...readFileSync(entry, "utf8").matchAll(/from "(\.\/[^"]+)"/g)].map((match) => join(dir, module, `${match[1]}.tsx`));
+    expect(files.length).toBeGreaterThan(0);
+    for (const path of files) {
+      const source = readFileSync(path, "utf8");
+      if (usesHooks(source)) expect(source.trimStart().startsWith('"use client"')).toBe(true);
+    }
   });
 });
