@@ -90,6 +90,20 @@ export function estimateTokenCost(model: string, quantities: PricingQuantities, 
     if (!Number.isFinite(rate) || rate < 0 || !Number.isFinite(quantity * rate)) {
       return { ...resolved, status: "unpriced", reason: "invalid-rate", category } as const;
     }
+    if (category === "cacheWrite" && quantities.cacheWrite1h) {
+      const longQuantity = quantities.cacheWrite1h;
+      if (!Number.isSafeInteger(longQuantity) || longQuantity > quantity) {
+        return { ...resolved, status: "unpriced", reason: "invalid-quantity", category: "cacheWrite1h" } as const;
+      }
+      // 1-hour writes bill at their own rate; without one, at the 5-minute rate.
+      const longRate = resolved.rates.cacheWrite1h ?? rate;
+      if (resolved.rates.cacheWrite1h === undefined) fallbackCategories.push("cacheWrite1h");
+      if (!Number.isFinite(longRate) || longRate < 0) {
+        return { ...resolved, status: "unpriced", reason: "invalid-rate", category: "cacheWrite1h" } as const;
+      }
+      categoryCosts[category] = (quantity - longQuantity) * rate + longQuantity * longRate;
+      continue;
+    }
     categoryCosts[category] = quantity * rate;
   }
   const provenance = { ...resolved, categoryCosts, fallbackCategories };

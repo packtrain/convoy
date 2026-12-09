@@ -1252,6 +1252,8 @@ export type CostModelUsage = Infer<typeof costModelUsageValidator>;
 // Extraction/scheduler inputs only; never persisted or returned as rollup fields.
 export const extractedCostModelUsageValidator = v.object({
   ...costModelUsageValidator.omit("costMetadata").fields,
+  // The 1-hour share of `cacheWriteTokens`, priced at its own rate; not persisted.
+  cacheWrite1hTokens: v.optional(v.number()),
   // true = runtime amount including zero; false = missing; absent = legacy.
   reportedCost: v.optional(v.boolean()),
   // Missing input/output quantities prohibit estimation even if displayed as zero.

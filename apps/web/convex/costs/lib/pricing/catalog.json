@@ -1,5 +1,5 @@
 {
-  "snapshotVersion": "litellm-v3-1b101e8a61c2fb9e3477f15bf2cb5872d68dbd6d",
+  "snapshotVersion": "litellm-v4-1b101e8a61c2fb9e3477f15bf2cb5872d68dbd6d",
   "sourceUrl": "https://raw.githubusercontent.com/BerriAI/litellm/1b101e8a61c2fb9e3477f15bf2cb5872d68dbd6d/model_prices_and_context_window.json",
   "sourceRevision": "1b101e8a61c2fb9e3477f15bf2cb5872d68dbd6d",
   "sourceSha256": "6d910af737f1c4853765535aaebc55965b1a817765f4d96a63466f167ca60422",
@@ -11,6 +11,7 @@
       "input": 0.000011,
       "cacheRead": 0.0000011,
       "cacheWrite": 0.00001375,
+      "cacheWrite1h": 0.000022,
       "output": 0.000055
     },
     "apac.anthropic.claude-haiku-4-5-20251001-v1:0": {
@@ -23,36 +24,42 @@
       "input": 1.1e-7,
       "cacheRead": 1.1e-8,
       "cacheWrite": 1.375e-7,
+      "cacheWrite1h": 2.2e-7,
       "output": 5.5e-7
     },
     "apac.anthropic.claude-mythos-preview": {
       "input": 0.0000275,
       "cacheRead": 0.00000275,
       "cacheWrite": 0.000034375,
+      "cacheWrite1h": 0.000055,
       "output": 0.0001375
     },
     "apac.anthropic.claude-opus-4-7": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "apac.anthropic.claude-opus-4-8": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "apac.anthropic.claude-opus-5": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "apac.anthropic.claude-opus-5-5": {
       "input": 0.0000044,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.0000055,
+      "cacheWrite1h": 0.0000088,
       "output": 0.000022
     },
     "apac.anthropic.claude-sonnet-4-20250514-v1:0": {
@@ -65,156 +72,182 @@
       "input": 0.0000033,
       "cacheRead": 3.3e-7,
       "cacheWrite": 0.000004125,
+      "cacheWrite1h": 0.0000066,
       "output": 0.0000165
     },
     "apac.anthropic.claude-sonnet-5": {
       "input": 0.0000022,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "apac.anthropic.claude-sonnet-5-5": {
       "input": 0.0000022,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "au.anthropic.claude-fable-5": {
       "input": 0.000011,
       "cacheRead": 0.0000011,
       "cacheWrite": 0.00001375,
+      "cacheWrite1h": 0.000022,
       "output": 0.000055
     },
     "au.anthropic.claude-haiku-4-5-20251001-v1:0": {
       "input": 0.0000011,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.000001375,
+      "cacheWrite1h": 0.0000022,
       "output": 0.0000055
     },
     "au.anthropic.claude-haiku-5-5": {
       "input": 1.1e-7,
       "cacheRead": 1.1e-8,
       "cacheWrite": 1.375e-7,
+      "cacheWrite1h": 2.2e-7,
       "output": 5.5e-7
     },
     "au.anthropic.claude-mythos-preview": {
       "input": 0.0000275,
       "cacheRead": 0.00000275,
       "cacheWrite": 0.000034375,
+      "cacheWrite1h": 0.000055,
       "output": 0.0001375
     },
     "au.anthropic.claude-opus-4-6-v1": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "au.anthropic.claude-opus-4-7": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "au.anthropic.claude-opus-4-8": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "au.anthropic.claude-opus-5": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "au.anthropic.claude-opus-5-5": {
       "input": 0.0000044,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.0000055,
+      "cacheWrite1h": 0.0000088,
       "output": 0.000022
     },
     "au.anthropic.claude-sonnet-4-5-20250929-v1:0": {
       "input": 0.0000033,
       "cacheRead": 3.3e-7,
       "cacheWrite": 0.000004125,
+      "cacheWrite1h": 0.0000066,
       "output": 0.0000165
     },
     "au.anthropic.claude-sonnet-4-6": {
       "input": 0.0000033,
       "cacheRead": 3.3e-7,
       "cacheWrite": 0.000004125,
+      "cacheWrite1h": 0.0000066,
       "output": 0.0000165
     },
     "au.anthropic.claude-sonnet-5": {
       "input": 0.0000022,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "au.anthropic.claude-sonnet-5-5": {
       "input": 0.0000022,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "bedrock_mantle/anthropic.claude-fable-5": {
       "input": 0.000011,
       "cacheRead": 0.0000011,
       "cacheWrite": 0.00001375,
+      "cacheWrite1h": 0.000022,
       "output": 0.000055
     },
     "bedrock_mantle/anthropic.claude-haiku-4-5": {
       "input": 0.0000011,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.000001375,
+      "cacheWrite1h": 0.0000022,
       "output": 0.0000055
     },
     "bedrock_mantle/anthropic.claude-haiku-5-5": {
       "input": 1.1e-7,
       "cacheRead": 1.1e-8,
       "cacheWrite": 1.375e-7,
+      "cacheWrite1h": 2.2e-7,
       "output": 5.5e-7
     },
     "bedrock_mantle/anthropic.claude-mythos-5": {
       "input": 0.000011,
       "cacheRead": 0.0000011,
       "cacheWrite": 0.00001375,
+      "cacheWrite1h": 0.000022,
       "output": 0.000055
     },
     "bedrock_mantle/anthropic.claude-opus-4-7": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "bedrock_mantle/anthropic.claude-opus-4-8": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "bedrock_mantle/anthropic.claude-opus-5": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "bedrock_mantle/anthropic.claude-opus-5-5": {
       "input": 0.0000044,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.0000055,
+      "cacheWrite1h": 0.0000088,
       "output": 0.000022
     },
     "bedrock_mantle/anthropic.claude-sonnet-5": {
       "input": 0.0000022,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "bedrock_mantle/anthropic.claude-sonnet-5-5": {
       "input": 0.0000022,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "bedrock_mantle/openai.gpt-5.4": {
@@ -297,180 +330,210 @@
       "input": 0.00001,
       "cacheRead": 0.000001,
       "cacheWrite": 0.0000125,
+      "cacheWrite1h": 0.00002,
       "output": 0.00005
     },
     "claude-fable-5-1": {
       "input": 0.00001,
       "cacheRead": 2.5e-7,
       "cacheWrite": 0.0000125,
+      "cacheWrite1h": 0.00002,
       "output": 0.00005
     },
     "claude-fable-5-2": {
       "input": 0.000008,
       "cacheRead": 2e-7,
       "cacheWrite": 0.00001,
+      "cacheWrite1h": 0.000016,
       "output": 0.00004
     },
     "claude-haiku-4-5": {
       "input": 0.000001,
       "cacheRead": 1e-7,
       "cacheWrite": 0.00000125,
+      "cacheWrite1h": 0.000002,
       "output": 0.000005
     },
     "claude-haiku-4-5-20251001": {
       "input": 0.000001,
       "cacheRead": 1e-7,
       "cacheWrite": 0.00000125,
+      "cacheWrite1h": 0.000002,
       "output": 0.000005
     },
     "claude-haiku-5-5": {
       "input": 1e-7,
       "cacheRead": 1e-8,
       "cacheWrite": 1.25e-7,
+      "cacheWrite1h": 2e-7,
       "output": 5e-7
     },
     "claude-mythos-5": {
       "input": 0.00001,
       "cacheRead": 0.000001,
       "cacheWrite": 0.0000125,
+      "cacheWrite1h": 0.00002,
       "output": 0.00005
     },
     "claude-mythos-5-1": {
       "input": 0.00001,
       "cacheRead": 2.5e-7,
       "cacheWrite": 0.0000125,
+      "cacheWrite1h": 0.00002,
       "output": 0.00005
     },
     "claude-mythos-5-2": {
       "input": 0.000008,
       "cacheRead": 2e-7,
       "cacheWrite": 0.00001,
+      "cacheWrite1h": 0.000016,
       "output": 0.00004
     },
     "claude-mythos-preview": {
       "input": 0.00001,
       "cacheRead": 0.000001,
       "cacheWrite": 0.0000125,
+      "cacheWrite1h": 0.00002,
       "output": 0.00005
     },
     "claude-opus-4-5": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "claude-opus-4-5-20251101": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "claude-opus-4-6": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "claude-opus-4-6-20260205": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "claude-opus-4-7": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "claude-opus-4-7-20260416": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "claude-opus-4-8": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "claude-opus-5": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "claude-opus-5-5": {
       "input": 0.000004,
       "cacheRead": 2e-7,
       "cacheWrite": 0.000005,
+      "cacheWrite1h": 0.000008,
       "output": 0.00002
     },
     "claude-sonnet-4-5": {
       "input": 0.000003,
       "cacheRead": 3e-7,
       "cacheWrite": 0.00000375,
+      "cacheWrite1h": 0.000006,
       "output": 0.000015
     },
     "claude-sonnet-4-5-20250929": {
       "input": 0.000003,
       "cacheRead": 3e-7,
       "cacheWrite": 0.00000375,
+      "cacheWrite1h": 0.000006,
       "output": 0.000015
     },
     "claude-sonnet-4-6": {
       "input": 0.000003,
       "cacheRead": 3e-7,
       "cacheWrite": 0.00000375,
+      "cacheWrite1h": 0.000006,
       "output": 0.000015
     },
     "claude-sonnet-5": {
       "input": 0.000002,
       "cacheRead": 2e-7,
       "cacheWrite": 0.0000025,
+      "cacheWrite1h": 0.000004,
       "output": 0.00001
     },
     "claude-sonnet-5-5": {
       "input": 0.000002,
       "cacheRead": 1e-7,
       "cacheWrite": 0.0000025,
+      "cacheWrite1h": 0.000004,
       "output": 0.00001
     },
     "eu.anthropic.claude-fable-5": {
       "input": 0.000011,
       "cacheRead": 0.0000011,
       "cacheWrite": 0.00001375,
+      "cacheWrite1h": 0.000022,
       "output": 0.000055
     },
     "eu.anthropic.claude-fable-5-1": {
       "input": 0.000011,
       "cacheRead": 2.75e-7,
       "cacheWrite": 0.00001375,
+      "cacheWrite1h": 0.000022,
       "output": 0.000055
     },
     "eu.anthropic.claude-fable-5-2": {
       "input": 0.0000088,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.000011,
+      "cacheWrite1h": 0.0000176,
       "output": 0.000044
     },
     "eu.anthropic.claude-haiku-4-5-20251001-v1:0": {
       "input": 0.0000011,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.000001375,
+      "cacheWrite1h": 0.0000022,
       "output": 0.0000055
     },
     "eu.anthropic.claude-haiku-5-5": {
       "input": 1.1e-7,
       "cacheRead": 1.1e-8,
       "cacheWrite": 1.375e-7,
+      "cacheWrite1h": 2.2e-7,
       "output": 5.5e-7
     },
     "eu.anthropic.claude-mythos-5-2": {
       "input": 0.0000088,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.000011,
+      "cacheWrite1h": 0.0000176,
       "output": 0.000044
     },
     "eu.anthropic.claude-opus-4-1-20250805-v1:0": {
@@ -489,36 +552,42 @@
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "eu.anthropic.claude-opus-4-6-v1": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "eu.anthropic.claude-opus-4-7": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "eu.anthropic.claude-opus-4-8": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "eu.anthropic.claude-opus-5": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "eu.anthropic.claude-opus-5-5": {
       "input": 0.0000044,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.0000055,
+      "cacheWrite1h": 0.0000088,
       "output": 0.000022
     },
     "eu.anthropic.claude-sonnet-4-20250514-v1:0": {
@@ -531,24 +600,28 @@
       "input": 0.0000033,
       "cacheRead": 3.3e-7,
       "cacheWrite": 0.000004125,
+      "cacheWrite1h": 0.0000066,
       "output": 0.0000165
     },
     "eu.anthropic.claude-sonnet-4-6": {
       "input": 0.0000033,
       "cacheRead": 3.3e-7,
       "cacheWrite": 0.000004125,
+      "cacheWrite1h": 0.0000066,
       "output": 0.0000165
     },
     "eu.anthropic.claude-sonnet-5": {
       "input": 0.0000022,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "eu.anthropic.claude-sonnet-5-5": {
       "input": 0.0000022,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "gemini/gemini-2.5-flash": {
@@ -640,78 +713,91 @@
       "input": 0.00001,
       "cacheRead": 0.000001,
       "cacheWrite": 0.0000125,
+      "cacheWrite1h": 0.00002,
       "output": 0.00005
     },
     "global.anthropic.claude-fable-5-1": {
       "input": 0.00001,
       "cacheRead": 2.5e-7,
       "cacheWrite": 0.0000125,
+      "cacheWrite1h": 0.00002,
       "output": 0.00005
     },
     "global.anthropic.claude-fable-5-2": {
       "input": 0.000008,
       "cacheRead": 2e-7,
       "cacheWrite": 0.00001,
+      "cacheWrite1h": 0.000016,
       "output": 0.00004
     },
     "global.anthropic.claude-haiku-4-5-20251001-v1:0": {
       "input": 0.000001,
       "cacheRead": 1e-7,
       "cacheWrite": 0.00000125,
+      "cacheWrite1h": 0.000002,
       "output": 0.000005
     },
     "global.anthropic.claude-haiku-5-5": {
       "input": 1e-7,
       "cacheRead": 1e-8,
       "cacheWrite": 1.25e-7,
+      "cacheWrite1h": 2e-7,
       "output": 5e-7
     },
     "global.anthropic.claude-mythos-5-1": {
       "input": 0.00001,
       "cacheRead": 2.5e-7,
       "cacheWrite": 0.0000125,
+      "cacheWrite1h": 0.00002,
       "output": 0.00005
     },
     "global.anthropic.claude-mythos-5-2": {
       "input": 0.000008,
       "cacheRead": 2e-7,
       "cacheWrite": 0.00001,
+      "cacheWrite1h": 0.000016,
       "output": 0.00004
     },
     "global.anthropic.claude-opus-4-5-20251101-v1:0": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "global.anthropic.claude-opus-4-6-v1": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "global.anthropic.claude-opus-4-7": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "global.anthropic.claude-opus-4-8": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "global.anthropic.claude-opus-5": {
       "input": 0.000005,
       "cacheRead": 5e-7,
       "cacheWrite": 0.00000625,
+      "cacheWrite1h": 0.00001,
       "output": 0.000025
     },
     "global.anthropic.claude-opus-5-5": {
       "input": 0.000004,
       "cacheRead": 2e-7,
       "cacheWrite": 0.000005,
+      "cacheWrite1h": 0.000008,
       "output": 0.00002
     },
     "global.anthropic.claude-sonnet-4-20250514-v1:0": {
@@ -724,24 +810,28 @@
       "input": 0.000003,
       "cacheRead": 3e-7,
       "cacheWrite": 0.00000375,
+      "cacheWrite1h": 0.000006,
       "output": 0.000015
     },
     "global.anthropic.claude-sonnet-4-6": {
       "input": 0.000003,
       "cacheRead": 3e-7,
       "cacheWrite": 0.00000375,
+      "cacheWrite1h": 0.000006,
       "output": 0.000015
     },
     "global.anthropic.claude-sonnet-5": {
       "input": 0.000002,
       "cacheRead": 2e-7,
       "cacheWrite": 0.0000025,
+      "cacheWrite1h": 0.000004,
       "output": 0.00001
     },
     "global.anthropic.claude-sonnet-5-5": {
       "input": 0.000002,
       "cacheRead": 1e-7,
       "cacheWrite": 0.0000025,
+      "cacheWrite1h": 0.000004,
       "output": 0.00001
     },
     "global.openai.gpt-5.4": {
@@ -1201,60 +1291,70 @@
       "input": 0.0000011,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.000001375,
+      "cacheWrite1h": 0.0000022,
       "output": 0.0000055
     },
     "jp.anthropic.claude-haiku-5-5": {
       "input": 1.1e-7,
       "cacheRead": 1.1e-8,
       "cacheWrite": 1.375e-7,
+      "cacheWrite1h": 2.2e-7,
       "output": 5.5e-7
     },
     "jp.anthropic.claude-opus-4-7": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "jp.anthropic.claude-opus-4-8": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "jp.anthropic.claude-opus-5": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "jp.anthropic.claude-opus-5-5": {
       "input": 0.0000044,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.0000055,
+      "cacheWrite1h": 0.0000088,
       "output": 0.000022
     },
     "jp.anthropic.claude-sonnet-4-5-20250929-v1:0": {
       "input": 0.0000033,
       "cacheRead": 3.3e-7,
       "cacheWrite": 0.000004125,
+      "cacheWrite1h": 0.0000066,
       "output": 0.0000165
     },
     "jp.anthropic.claude-sonnet-4-6": {
       "input": 0.0000033,
       "cacheRead": 3.3e-7,
       "cacheWrite": 0.000004125,
+      "cacheWrite1h": 0.0000066,
       "output": 0.0000165
     },
     "jp.anthropic.claude-sonnet-5": {
       "input": 0.0000022,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "jp.anthropic.claude-sonnet-5-5": {
       "input": 0.0000022,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "o1": {
@@ -1323,54 +1423,63 @@
       "input": 0.000011,
       "cacheRead": 0.0000011,
       "cacheWrite": 0.00001375,
+      "cacheWrite1h": 0.000022,
       "output": 0.000055
     },
     "us.anthropic.claude-fable-5-1": {
       "input": 0.000011,
       "cacheRead": 2.75e-7,
       "cacheWrite": 0.00001375,
+      "cacheWrite1h": 0.000022,
       "output": 0.000055
     },
     "us.anthropic.claude-fable-5-2": {
       "input": 0.0000088,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.000011,
+      "cacheWrite1h": 0.0000176,
       "output": 0.000044
     },
     "us.anthropic.claude-haiku-4-5-20251001-v1:0": {
       "input": 0.0000011,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.000001375,
+      "cacheWrite1h": 0.0000022,
       "output": 0.0000055
     },
     "us.anthropic.claude-haiku-5-5": {
       "input": 1.1e-7,
       "cacheRead": 1.1e-8,
       "cacheWrite": 1.375e-7,
+      "cacheWrite1h": 2.2e-7,
       "output": 5.5e-7
     },
     "us.anthropic.claude-mythos-5": {
       "input": 0.000011,
       "cacheRead": 0.0000011,
       "cacheWrite": 0.00001375,
+      "cacheWrite1h": 0.000022,
       "output": 0.000055
     },
     "us.anthropic.claude-mythos-5-1": {
       "input": 0.000011,
       "cacheRead": 2.75e-7,
       "cacheWrite": 0.00001375,
+      "cacheWrite1h": 0.000022,
       "output": 0.000055
     },
     "us.anthropic.claude-mythos-5-2": {
       "input": 0.0000088,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.000011,
+      "cacheWrite1h": 0.0000176,
       "output": 0.000044
     },
     "us.anthropic.claude-mythos-preview": {
       "input": 0.0000275,
       "cacheRead": 0.00000275,
       "cacheWrite": 0.000034375,
+      "cacheWrite1h": 0.000055,
       "output": 0.0001375
     },
     "us.anthropic.claude-opus-4-1-20250805-v1:0": {
@@ -1389,36 +1498,42 @@
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "us.anthropic.claude-opus-4-6-v1": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "us.anthropic.claude-opus-4-7": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "us.anthropic.claude-opus-4-8": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "us.anthropic.claude-opus-5": {
       "input": 0.0000055,
       "cacheRead": 5.5e-7,
       "cacheWrite": 0.000006875,
+      "cacheWrite1h": 0.000011,
       "output": 0.0000275
     },
     "us.anthropic.claude-opus-5-5": {
       "input": 0.0000044,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.0000055,
+      "cacheWrite1h": 0.0000088,
       "output": 0.000022
     },
     "us.anthropic.claude-sonnet-4-20250514-v1:0": {
@@ -1431,24 +1546,28 @@
       "input": 0.0000033,
       "cacheRead": 3.3e-7,
       "cacheWrite": 0.000004125,
+      "cacheWrite1h": 0.0000066,
       "output": 0.0000165
     },
     "us.anthropic.claude-sonnet-4-6": {
       "input": 0.0000033,
       "cacheRead": 3.3e-7,
       "cacheWrite": 0.000004125,
+      "cacheWrite1h": 0.0000066,
       "output": 0.0000165
     },
     "us.anthropic.claude-sonnet-5": {
       "input": 0.0000022,
       "cacheRead": 2.2e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "us.anthropic.claude-sonnet-5-5": {
       "input": 0.0000022,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
       "output": 0.000011
     },
     "us.openai.gpt-5.4": {

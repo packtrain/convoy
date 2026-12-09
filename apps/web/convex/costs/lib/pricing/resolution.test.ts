@@ -153,6 +153,16 @@ describe("baseline token arithmetic", () => {
     expect(result).toMatchObject({ status: "priced", costUsd: 14, fallbackCategories: ["cacheRead", "cacheWrite"] });
   });
 
+  it("charges the 1-hour share of cache writes at its own rate", () => {
+    const write = { input: 0, cacheRead: 0, cacheWrite: 10, cacheWrite1h: 4, output: 0 };
+    expect(estimateTokenCost("test", write, catalogWith({ input: 1, cacheRead: 1, cacheWrite: 2, cacheWrite1h: 3, output: 1 })))
+      .toMatchObject({ status: "priced", costUsd: 6 * 2 + 4 * 3, fallbackCategories: [] });
+    expect(estimateTokenCost("test", write, catalogWith({ input: 1, cacheRead: 1, cacheWrite: 2, output: 1 })))
+      .toMatchObject({ status: "priced", costUsd: 10 * 2, fallbackCategories: ["cacheWrite1h"] });
+    expect(estimateTokenCost("test", { ...write, cacheWrite1h: 11 }, catalogWith({ input: 1, cacheWrite: 2, cacheWrite1h: 3, output: 1 })))
+      .toMatchObject({ status: "unpriced", reason: "invalid-quantity", category: "cacheWrite1h" });
+  });
+
   it("does not replace explicit zero rates with fallbacks", () => {
     expect(estimateTokenCost("test", quantities, catalogWith({ input: 1, cacheRead: 0, cacheWrite: 0, output: 0 }))).toMatchObject({
       status: "priced",

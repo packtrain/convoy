@@ -72,7 +72,7 @@ describe("catalog coverage", () => {
       "gpt-oss-120b-medium": "unpriced",
     });
     expect(resolveModelPricing("gemini-3.8-flash")).toMatchObject({ modelKey: "gemini/gemini-3.8-flash", match: "alias" });
-    expect(pricingCatalog.snapshotVersion).toMatch(/^litellm-v3-/);
+    expect(pricingCatalog.snapshotVersion).toMatch(/^litellm-v4-/);
   });
 
   it("contains finite nonnegative rates and pinned provenance", () => {
@@ -129,7 +129,7 @@ describe("catalog refresh", () => {
     };
     const catalog = buildPricingCatalog(JSON.stringify(source), revision, retrievedOn);
     expect(Object.keys(catalog.models)).toEqual(["gemini/gemini-3.8-flash", "gemini/gemini-4-neon"]);
-    expect(catalog.snapshotVersion).toBe(`litellm-v3-${revision}`);
+    expect(catalog.snapshotVersion).toBe(`litellm-v4-${revision}`);
   });
 
   it("keeps only base direct-provider rates, preserving zeros and missing prices", () => {
@@ -137,6 +137,7 @@ describe("catalog refresh", () => {
       "gpt-6-astra": {
         ...model,
         cache_read_input_token_cost: 0,
+        cache_creation_input_token_cost_above_1hr: 0.00002,
         input_cost_per_token_priority: 10,
         input_cost_per_token_above_272k_tokens: 20,
       },
@@ -148,7 +149,7 @@ describe("catalog refresh", () => {
     };
     expect(buildPricingCatalog(JSON.stringify(source), revision, retrievedOn).models).toEqual({
       "claude-sonnet-5": {},
-      "gpt-6-astra": { input: 0.00001, cacheRead: 0, output: 0.00005 },
+      "gpt-6-astra": { input: 0.00001, cacheRead: 0, cacheWrite1h: 0.00002, output: 0.00005 },
     });
   });
 

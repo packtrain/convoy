@@ -92,7 +92,7 @@ describe("extractClaudeCostUsage", () => {
     });
   });
 
-  test("uses only the last result chunk (cumulative cost, not summed)", () => {
+  test("without model_usage_since_last_result, uses only the last result chunk", () => {
     const usage = extractClaudeCostUsage([
       resultChunk({ total_cost_usd: 0.01, usage: { input_tokens: 1 } }),
       resultChunk({ total_cost_usd: 0.03, usage: { input_tokens: 5 } }),
@@ -112,6 +112,33 @@ describe("extractClaudeCostUsage", () => {
         quantitiesIncomplete: true,
       },
     ]);
+  });
+
+  // A resumed or forked session restores its saved totals, so `modelUsage` repeats the thread's history.
+  test("sums model_usage_since_last_result instead of the restored cumulative totals", () => {
+    const history = { inputTokens: 900, outputTokens: 900, costUSD: 40 };
+    const usage = extractClaudeCostUsage([
+      resultChunk({
+        total_cost_usd: 40.5,
+        modelUsage: { "claude-opus-5-5": { ...history, costUSD: 40.5 } },
+        model_usage_since_last_result: {
+          "claude-opus-5-5": { inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 30, cacheCreationInputTokens: 40, costUSD: 0.5 },
+        },
+      }),
+      resultChunk({
+        total_cost_usd: 40.75,
+        modelUsage: { "claude-opus-5-5": { ...history, costUSD: 40.75 } },
+        model_usage_since_last_result: {
+          "claude-opus-5-5": { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4, costUSD: 0.25 },
+        },
+      }),
+    ]);
+
+    expect(usage).toMatchObject({ costUsd: 0.75, reportedCost: true });
+    expect(resolveCostUsage(usage!)).toMatchObject({
+      costUsd: 0.75,
+      byModel: [{ model: "claude-opus-5-5", inputTokens: 11, outputTokens: 22, cacheReadTokens: 33, cacheWriteTokens: 44, costUsd: 0.75 }],
+    });
   });
 
   test("returns null without result chunks", () => {
@@ -140,8 +167,11 @@ describe("extractClaudeCostUsage", () => {
 
   // Claude Code prices Bedrock at its built-in list rates, without the AWS geo or Mantle uplift.
   describe("Bedrock list prices", () => {
-    const tokens = { inputTokens: 1000, outputTokens: 2000, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
-    const listCost = (1000 * 4e-6 + 2000 * 2e-5);
+    const tokens = {
+      inputTokens: 1000, outputTokens: 2000, cacheReadInputTokens: 0,
+      cacheCreationInputTokens: 300, cacheCreationEphemeral1hInputTokens: 200,
+    };
+    const listCost = 1000 * 4e-6 + 2000 * 2e-5 + 100 * 5e-6 + 200 * 8e-6;
 
     test.each([
       ["bedrock", "us.anthropic.claude-opus-5-5", "us.anthropic.claude-opus-5-5"],
@@ -162,7 +192,8 @@ describe("extractClaudeCostUsage", () => {
 
       const rates = pricingCatalog.models[pricedAs];
       const resolved = resolveCostUsage(usage!);
-      expect(resolved.costUsd).toBeCloseTo(1000 * rates.input! + 2000 * rates.output! + 0.01, 12);
+      expect(resolved.costUsd).toBeCloseTo(
+        1000 * rates.input! + 2000 * rates.output! + 100 * rates.cacheWrite! + 200 * rates.cacheWrite1h! + 0.01, 12);
       expect(resolved.costUsd).toBeCloseTo(listCost * 1.1 + 0.01, 12);
     });
 

@@ -46,7 +46,7 @@ export function buildPricingCatalog(sourceText: string, revision: string, retrie
   }
   if (Object.keys(models).length === 0) throw new Error("No supported models in source");
   return {
-    snapshotVersion: `litellm-v3-${revision}`,
+    snapshotVersion: `litellm-v4-${revision}`,
     sourceUrl,
     sourceRevision: revision,
     sourceSha256: createHash("sha256").update(sourceText).digest("hex"),

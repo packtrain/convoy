@@ -60,12 +60,19 @@ summaries).
    per-runtime capability (`extractCostUsageFromChunks`) on the runtime
    registry (`convex/cli/lib/runtimes/registry.ts`), implemented per runtime
    in `<runtime>/costUsage.ts`:
-   - **Claude Code** — `result` chunks. `total_cost_usd` is cumulative for
-     the Claude process; each run starts a fresh forked process, so only the
-     **last** result chunk of an append call is used (never summed). Prefers
-     the `modelUsage` map (per-model tokens + `costUSD`); falls back to the
-     aggregate `usage` object under model `"unknown"`. If a future streaming
-     mode reuses one process across runs, this needs delta handling.
+   - **Claude Code** — `result` chunks. `total_cost_usd` and `modelUsage` are
+     cumulative per process, and a resumed or forked session starts from the
+     totals its transcript saved. Each run resumes the thread's session, so
+     those totals repeat the thread's whole history (verified on Claude Code
+     2.1.325). Summing them made a $40 thread show $1,534. Each result's
+     `model_usage_since_last_result` holds only the calls since the process's
+     previous result, so the extractor sums that map over every result chunk
+     of an append call. A run that holds for background agents emits several
+     results, and each one counts once. The total is the sum of the entries'
+     `costUSD`. A Claude Code that omits the field falls back to the last
+     result's cumulative total: the `modelUsage` map (per-model tokens +
+     `costUSD`), else the aggregate `usage` object under model `"unknown"`.
+     Totals recorded before this fix stay inflated.
      An entry with `provider: "bedrock"` or `"mantle"` and `costBasis: "list"`
      was priced at Claude Code's built-in list rates, which miss the AWS geo
      and Mantle uplift. When the catalog has its AWS row (the model ID, or
@@ -270,17 +277,25 @@ cache read and output rates and no cache write rate. Each model has one row
 for every thinking level; LiteLLM prices reasoning tokens at the output rate,
 so the level changes the token count, not the rate.
 
+Format `v4` also keeps LiteLLM's `cache_creation_input_token_cost_above_1hr`
+as `cacheWrite1h`, the rate for 1-hour cache writes. Claude Code writes its
+prompt cache with a 1-hour TTL, which bills at twice the input rate. The
+5-minute `cacheWrite` rate is 1.25 times input, so pricing those writes at it
+under-estimated every Bedrock Claude run. The `v4` snapshot was rebuilt from the
+same upstream revision; no other rate changed.
+
 Metadata records the immutable source URL, full revision, source SHA-256,
 retrieval date, snapshot version, `USD/token` units, and tariff basis
 `standard-short-context-api-equivalent`. The format/selection version is
-`v3`; change that version when changing the catalog's derivation rules.
+`v4`; change that version when changing the catalog's derivation rules.
 
 This is a standard short-context API-equivalent estimate. It does not predict
 subscription spending or invoices. Base text-token fields exclude batch,
 flex/priority tiers, long-context surcharges, regional/provider uplifts,
 account discounts, tools, and non-token fees. The AWS rows are the exception:
 their geo and Mantle uplift is part of the row. Cache writes use the base
-upstream write rate, excluding extended cache TTL rates. Do not choose a
+upstream write rate. The 1-hour share uses the `cacheWrite1h` rate when the
+runtime reports the split. Do not choose a
 long-context tariff from tokens aggregated across calls or runs.
 
 `resolveModelPricing` checks exact catalog keys before the explicit
@@ -343,7 +358,14 @@ Quantities must be explicit nonnegative safe integers. A missing cache rate
 falls back to the input rate and appears in `fallbackCategories`. Zero rates
 remain zero. A missing quantity stays unknown, even with a zero rate; never
 pass the combined `cachedInputTokens` as both cache categories or infer an
-absent split to be zero. Known zero quantities need no rate.
+absent split to be zero. Known zero quantities need no rate. An optional
+`cacheWrite1h` quantity is the 1-hour share of `cacheWrite`, not a fifth
+category. It bills at the `cacheWrite1h` rate and the rest at `cacheWrite`.
+Without a 1-hour rate it falls back to the `cacheWrite` rate and appears in
+`fallbackCategories`. A share larger than `cacheWrite` is unpriced. Claude Code
+reports it as `cacheCreationEphemeral1hInputTokens`. The extractor passes it
+as `cacheWrite1hTokens`, a pricing input only; rollups keep the combined
+`cacheWriteTokens`.
 
 A complete result has `status: "priced"`, `costUsd`, per-category costs,
 resolved model key, exact/alias match, snapshot version, tariff basis, and

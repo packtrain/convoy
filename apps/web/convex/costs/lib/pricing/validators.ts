@@ -4,6 +4,8 @@ export const pricingRatesValidator = v.object({
   input: v.optional(v.number()),
   cacheRead: v.optional(v.number()),
   cacheWrite: v.optional(v.number()),
+  // As a quantity, the 1-hour share of `cacheWrite`; as a rate, its price.
+  cacheWrite1h: v.optional(v.number()),
   output: v.optional(v.number()),
 });
 export type PricingRates = Infer<typeof pricingRatesValidator>;
@@ -28,6 +30,7 @@ const sourceFields = {
   input: "input_cost_per_token",
   cacheRead: "cache_read_input_token_cost",
   cacheWrite: "cache_creation_input_token_cost",
+  cacheWrite1h: "cache_creation_input_token_cost_above_1hr",
   output: "output_cost_per_token",
 } as const;
 

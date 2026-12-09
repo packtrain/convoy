@@ -47,6 +47,7 @@ export function resolveCostUsage(
           input: entry.inputTokens,
           cacheRead: entry.cacheReadTokens,
           cacheWrite: entry.cacheWriteTokens,
+          cacheWrite1h: entry.cacheWrite1hTokens,
           output: entry.outputTokens,
         });
         if (result.status === "priced") {

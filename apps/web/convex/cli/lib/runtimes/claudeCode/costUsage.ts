@@ -4,13 +4,26 @@ import { pricingCatalog } from "@/convex/costs/lib/pricing/resolution";
 import type { RawCliChunk } from "../contracts";
 
 /**
- * Extract the run's spend from Claude Code `result` chunks (OS-1132).
- *
- * `total_cost_usd` is cumulative per process and each run forks a fresh one, so
- * the LAST result chunk covers exactly this run — earlier ones are superseded,
- * not summed.
+ * Extract the batch's spend from Claude Code `result` chunks (OS-1132).
+ * Sums each result's `model_usage_since_last_result`; totals are cumulative and
+ * restored on resume. Spec: docs/specs/cost-tracking.md.
  */
 export function extractClaudeCostUsage(chunks: readonly RawCliChunk[]): ExtractedCostUsage | null {
+  const deltas = chunks.flatMap((chunk) => {
+    const delta = chunk.type === "result" ? parseRecord(chunk.data)?.model_usage_since_last_result : undefined;
+    return isRecord(delta) ? [delta] : [];
+  });
+  if (deltas.length > 0) {
+    const byModel = deltas.flatMap(modelUsageEntries);
+    if (byModel.length === 0) return null;
+    return {
+      costUsd: byModel.reduce((sum, entry) => sum + entry.costUsd, 0),
+      reportedCost: byModel.every((entry) => entry.reportedCost),
+      byModel,
+    };
+  }
+
+  // Older Claude Code without the delta: the last result's cumulative total.
   for (let i = chunks.length - 1; i >= 0; i--) {
     const chunk = chunks[i];
     if (chunk.type !== "result") {
@@ -50,31 +63,7 @@ function extractByModel(
 ): ExtractedCostModelUsage[] {
   // Preferred: per-model breakdown with tokens and USD per model.
   if (isRecord(result.modelUsage)) {
-    const entries: ExtractedCostModelUsage[] = [];
-    for (const [model, value] of Object.entries(result.modelUsage)) {
-      if (!isRecord(value)) {
-        continue;
-      }
-      const usage = value;
-      const inputTokens = getFiniteNumber(usage.inputTokens);
-      const outputTokens = getFiniteNumber(usage.outputTokens);
-      const cost = getFiniteNumber(usage.costUSD);
-      const hasCost = cost !== undefined && cost >= 0;
-      const cacheReadTokens = getFiniteNumber(usage.cacheReadInputTokens);
-      const cacheWriteTokens = getFiniteNumber(usage.cacheCreationInputTokens);
-      const awsModel = awsPricingKey(model, usage);
-      entries.push({
-        model: awsModel ?? model,
-        inputTokens: inputTokens ?? 0,
-        cachedInputTokens: (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0),
-        cacheReadTokens,
-        cacheWriteTokens,
-        outputTokens: outputTokens ?? 0,
-        costUsd: hasCost && !awsModel ? cost : 0,
-        reportedCost: hasCost && !awsModel,
-        quantitiesIncomplete: inputTokens === undefined || outputTokens === undefined,
-      });
-    }
+    const entries = modelUsageEntries(result.modelUsage);
     if (entries.length > 0) {
       return entries;
     }
@@ -106,6 +95,42 @@ function extractByModel(
       quantitiesIncomplete: inputTokens === undefined || outputTokens === undefined,
     },
   ];
+}
+
+function parseRecord(data: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(data);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One entry per model of a `modelUsage`-shaped map. */
+function modelUsageEntries(modelUsage: Record<string, unknown>): ExtractedCostModelUsage[] {
+  return Object.entries(modelUsage).flatMap(([model, usage]) => {
+    if (!isRecord(usage)) return [];
+    const inputTokens = getFiniteNumber(usage.inputTokens);
+    const outputTokens = getFiniteNumber(usage.outputTokens);
+    const cost = getFiniteNumber(usage.costUSD);
+    const hasCost = cost !== undefined && cost >= 0;
+    const cacheReadTokens = getFiniteNumber(usage.cacheReadInputTokens);
+    const cacheWriteTokens = getFiniteNumber(usage.cacheCreationInputTokens);
+    const cacheWrite1hTokens = getFiniteNumber(usage.cacheCreationEphemeral1hInputTokens);
+    const awsModel = awsPricingKey(model, usage);
+    return [{
+      model: awsModel ?? model,
+      inputTokens: inputTokens ?? 0,
+      cachedInputTokens: (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0),
+      cacheReadTokens,
+      cacheWriteTokens,
+      ...(cacheWrite1hTokens ? { cacheWrite1hTokens } : {}),
+      outputTokens: outputTokens ?? 0,
+      costUsd: hasCost && !awsModel ? cost : 0,
+      reportedCost: hasCost && !awsModel,
+      quantitiesIncomplete: inputTokens === undefined || outputTokens === undefined,
+    }];
+  });
 }
 
 /**
