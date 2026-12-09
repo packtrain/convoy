@@ -9,9 +9,10 @@ import { environments } from "./environments";
 import { multiAgentWork } from "./multi-agent-work";
 import { plansAndArtifacts } from "./plans-and-artifacts";
 import { tasksAndLists } from "./tasks-and-lists";
+import { watchTower } from "./watch-tower";
 
 // Feature pages, built only with LANDING_FEATURE_PAGES=1; pages without content are stubs. Spec: docs/specs/landing-feature-pages.md.
-const content: Record<string, FeaturePageContent> = { "tasks-and-lists": tasksAndLists, "plans-and-artifacts": plansAndArtifacts, "agent-threads": agentThreads, environments, "agents-and-skills": agentsAndSkills, "multi-agent-work": multiAgentWork, "checks-and-evidence": checksAndEvidence };
+const content: Record<string, FeaturePageContent> = { "tasks-and-lists": tasksAndLists, "plans-and-artifacts": plansAndArtifacts, "agent-threads": agentThreads, environments, "agents-and-skills": agentsAndSkills, "multi-agent-work": multiAgentWork, "checks-and-evidence": checksAndEvidence, "watch-tower": watchTower };
 const LINE = "border-white/[0.07]";
 
 export const dynamicParams = false;

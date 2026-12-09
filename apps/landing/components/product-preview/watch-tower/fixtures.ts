@@ -17,3 +17,43 @@ export const watchThreads = [
   { id: "WEB-41", type: "bug", title: "Fix the signup form validation", age: "8m", status: "failed", project: "Website", cli: "codex", branch: "fix/signup-validation", added: 18, removed: 6, prompt: "Fix validation on the signup form and run its tests.", intro: "I'll check the validation rules and the form tests.", tools: [{ label: "Run form tests", detail: "pnpm test signup" }], result: "The run stopped because the test browser could not start. The validation change is saved, but verification is incomplete.", checks: [] },
   { id: "NS-119", type: "bug", title: "Fix duplicate event timestamps", age: "1h", status: "done", project: "Northstar", cli: "claude-code", branch: "fix/event-timestamps", added: 12, removed: 5, prompt: "Fix duplicate timestamps in the event log.", intro: "I traced the duplicate entries to the event serializer.", tools: [{label: "Update event serializer", detail: "src/events/serialize.ts"}], result: "Duplicate timestamps are fixed and the regression tests pass. This thread has been marked as done.", checks: ["Event ordering tests pass"] },
 ] as const;
+
+// The Watch Tower feature page: Northstar seen by Alex Morgan, and Alex's own threads. Team titles: watch-tower-view.ts.
+export type Bucket = "running" | "waiting_input" | "failed" | "needs_review" | "done";
+export type Row = { title: string; unread?: boolean; /** A thread group: its live child count. */ group?: number; cli: "codex" | "claude-code"; age: string; project?: string; owner?: string; branch?: string; task?: { id: string; type: "bug" | "feature" | "task" | "epic"; /** Shown when it differs from the title. */ name?: string }; added?: number; removed?: number };
+type Board = Partial<Record<Bucket, Row[]>>;
+
+export const teamSections = { running: ["Running", "Agents working, and PR checks running."], waiting_input: ["Waiting for input", "Waiting for the thread owner's input."], failed: ["Failed", "Runs that stopped with an error."], needs_review: ["Needs review", "Finished threads awaiting their owner's review."], done: ["Done", "Threads marked done by their owner."] } as const;
+export const mineSections = { running: ["Running", "Agents working, and PR checks running."], waiting_input: ["Waiting for your input", "Agents asked a question and are blocked until you answer."], failed: ["Failed", "Runs that stopped with an error and can be retried."], needs_review: ["Needs your review", "Finished threads you haven't marked as done yet."], done: ["Done", "Threads you marked as done, newest first."] } as const;
+
+const retries: Row = { title: "Add retry handling for failed deliveries", cli: "codex", age: "Just now", branch: "fix/delivery-retries", task: { id: "NS-142", type: "bug" }, added: 86, removed: 12 };
+const attempts: Row = { title: "Show attempts in the delivery history", unread: true, cli: "codex", age: "2h ago", branch: "feat/attempt-history", task: { id: "NS-148", type: "feature" }, added: 54, removed: 9 };
+const pick: Row = { title: "Pick a retry limit", cli: "claude-code", age: "1m ago", branch: "plan/retry-limit" };
+const payload: Row = { title: "Add event payload previews", cli: "claude-code", age: "2m ago", owner: "Priya Shah" };
+const filters: Row = { title: "Keep delivery filters in the URL", cli: "codex", age: "6m ago", owner: "Maya Chen" };
+const plan: Row = { title: "Review the webhook delivery plan", cli: "claude-code", age: "1h ago", owner: "Sam Rivera" };
+
+// Northstar's Watch Tower on All threads: Alex's rows carry branch, task and diff; a teammate's carry the owner.
+export const team: Board = {
+  waiting_input: [pick, filters],
+  failed: [{ title: "Run the delivery load test", cli: "codex", age: "31m ago", owner: "Priya Shah" }],
+  needs_review: [plan, attempts],
+};
+export const hero: Board = { running: [payload], waiting_input: [filters], needs_review: [plan] };
+
+// Alex's own Watch Tower: every project in the organization.
+const docs: Row = { title: "Document webhook authentication", cli: "claude-code", age: "4m ago", project: "Documentation", branch: "docs/webhook-auth", task: { id: "DOC-28", type: "task" }, added: 48, removed: 2 };
+const signup: Row = { title: "Fix the signup form validation", cli: "codex", age: "8m ago", project: "Website", branch: "fix/signup-validation", task: { id: "WEB-41", type: "bug" }, added: 18, removed: 6 };
+export const mine: Board = {
+  running: [retries],
+  waiting_input: [pick, docs],
+  failed: [{ title: "Fix the worker test", cli: "codex", age: "3m ago", branch: "fix/worker-test", added: 7, removed: 3 }, signup, { title: "Review the retry changes", cli: "codex", age: "52m ago", group: 3, branch: "fix/delivery-retries", task: { id: "NS-142", type: "bug", name: "Add retry handling for failed deliveries" } }],
+  needs_review: [attempts, { title: "Add a replay button to deliveries", cli: "codex", age: "3h ago", branch: "feat/replay-delivery", task: { id: "NS-150", type: "feature" }, added: 112, removed: 17 }, { title: "Explain retry limits in the guide", cli: "claude-code", age: "5h ago", project: "Documentation", branch: "docs/retry-limits", task: { id: "DOC-31", type: "task" }, added: 36, removed: 4 }],
+  done: [{ title: "Fix duplicate event timestamps", cli: "claude-code", age: "Yesterday", branch: "fix/event-timestamps", task: { id: "NS-119", type: "bug" }, added: 12, removed: 5 }, { title: "Add event type filters", cli: "codex", age: "Yesterday", branch: "feat/event-filters", task: { id: "NS-131", type: "feature" }, added: 64, removed: 11 }],
+};
+export const question = "Should a delivery stop retrying after five attempts or after ten? I need your decision before I change the worker.";
+
+// Usage → project-usage-dashboard.tsx, last 30 days.
+export const members = [["Alex Morgan", 412.8], ["Maya Chen", 286.15], ["Priya Shah", 174.4], ["Sam Rivera", 91.25]] as const;
+export const models = [["claude-opus-5-5", "38.2m", 61, 598.3, "var(--chart-1)"], ["gpt-6.2", "19.6m", 31, 301.75, "var(--chart-2)"], ["claude-sonnet-5-5", "5.1m", 8, 64.55, "var(--chart-3)"]] as const;
+export const tasks = [["NS-142", "Add retry handling for failed deliveries", "9.4m", 14, 162.4], ["NS-139", "Review the webhook delivery plan", "6.8m", 9, 118.9], ["NS-150", "Add a replay button to deliveries", "4.1m", 6, 71.2], ["NS-136", "Keep delivery filters in the URL", "2.9m", 5, 48.35]] as const;

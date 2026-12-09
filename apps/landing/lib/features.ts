@@ -61,9 +61,9 @@ export const featurePages: FeaturePage[] = [
   {
     slug: "watch-tower",
     title: "Watch Tower",
-    tagline: "See every project's agent threads, grouped by which ones are waiting on you",
+    tagline: "See where every agent on your team stands, sorted by what it needs next",
     color: "#f87171",
-    blocks: ["Threads from every project, grouped by what needs you", "Batch actions", "Notifications", "Usage and costs"],
+    description: "Watch Tower sorts every teammate's Claude Code or Codex thread in a project by what it needs next: an answer, a fix or a review.",
   },
   {
     slug: "pull-requests",

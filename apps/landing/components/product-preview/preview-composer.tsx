@@ -16,7 +16,7 @@ type Model = { runtime: PreviewRuntime; label: string; effort?: string };
 const modeIcons: Record<string, LucideIcon> = { Act: MousePointerClick, "Ask to approve": MessageCircleQuestion, Plan: ListChecks, Guarded: Shield };
 type ProjectAgent = { name: string; color: string; locked?: boolean };
 const AgentMark = ({ agent }: { agent: ProjectAgent }) => <span className={styles.avatar} style={{ background: agent.color }}>{agent.name.slice(0, 1).toUpperCase()}</span>;
-export function PreviewComposer({ task, agent, projectAgent, text, tools, model = { runtime: "codex", label: "GPT-6.2 Astra" }, mode = "Act", worktree = false, files, placeholder, running = false, directory = ["Local Dev", "workspace"], workflow }: { task?: { id: string; title: string; icon?: LucideIcon; color?: string }; agent?: string; projectAgent?: ProjectAgent; text?: ReactNode; tools?: ReactNode; model?: Model; mode?: string; worktree?: boolean | string; files?: string[]; placeholder?: string; running?: boolean; directory?: [name: string, folder: string]; workflow?: { name: string; color: string } }) {
+export function PreviewComposer({ task, agent, projectAgent, text, tools, model = { runtime: "codex", label: "GPT-6.2 Astra" }, mode = "Act", worktree = false, files, placeholder, running = false, directory = ["Local Dev", "workspace"], workflow, cost = "$4.71" }: { task?: { id: string; title: string; icon?: LucideIcon; color?: string }; agent?: string; projectAgent?: ProjectAgent; text?: ReactNode; tools?: ReactNode; model?: Model; mode?: string; worktree?: boolean | string; files?: string[]; placeholder?: string; running?: boolean; directory?: [name: string, folder: string]; workflow?: { name: string; color: string }; /** The cost chip: one total, or the task's and the thread's. */ cost?: string }) {
   const ModeIcon = modeIcons[mode] ?? MousePointerClick;
   const TaskIcon = task?.icon ?? SquareCheck;
   const circumference = 2 * Math.PI * 7.5;
@@ -37,7 +37,7 @@ export function PreviewComposer({ task, agent, projectAgent, text, tools, model 
               : <button type="button" className={`${styles.control} ${agent ? styles.locked : styles.agent}`} aria-disabled="true"><Bot /><span>{agent ?? "Default"}</span>{!agent && <ChevronDown className={styles.chevron} />}</button>}
             {!agent && <button type="button" className={`${styles.control} ${styles.workflow}`} aria-disabled="true"><Workflow style={workflow && { color: workflow.color, opacity: 1 }} /><span>{workflow?.name ?? "Workflow"}</span><ChevronDown className={styles.chevron} /></button>}
           </> : worktree === true || files ? null : <div className={styles.meters}>
-            <span className={styles.cost}>$4.71</span>
+            <span className={styles.cost}>{cost}</span>
             <button type="button" className={styles.meter} aria-label="Context window 28% used" title="Context window: 28% used (72% left)">
               <span><svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r={7.5} fill="none" stroke="color-mix(in oklab, currentColor 35%, transparent)" strokeWidth="2.5" />

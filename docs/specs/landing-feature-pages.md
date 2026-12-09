@@ -8,8 +8,8 @@ area. Planning record: OS-2735.
 Status: the menu and ten pages are built behind a toggle. Tasks and lists
 (OS-2745), Plans and artifacts (OS-2746), Agent threads (OS-2747),
 Environments (OS-2748) and Agents and skills (OS-2749) are finished.
-Multi-agent work (OS-2750) and Checks and evidence (OS-2751) are built and in
-review. The other three are stubs.
+Multi-agent work (OS-2750), Checks and evidence (OS-2751) and Watch Tower
+(OS-2752) are built and in review. Pull requests is a stub.
 
 ## Toggle
 
@@ -941,6 +941,89 @@ Copy follows the product where the outline did not:
 - "Pending and failed" sends a message through `cli.messages.send`, so the
   body says it waits for the agent's turn, not that it runs at once.
 
+### Watch Tower
+
+Six sections. The page owner set the team benefit first: a project's Watch
+Tower shows where every teammate's agent stands, and each person keeps their
+own agents moving. It turns into a guide after section 2: the morning queue in
+order, then closing it out, then the milestone cost review as a caption beside
+its capability. The desktop tray app is left out, since it is not publicly
+shipped. A teammate's row shows title, owner, project, status and activity
+time, with no conversation link and no actions (`watch-tower.md`, foreign
+rows), so section 1 says the conversation stays with its owner, and the copy
+says "see where it stands" and never "step in". One story runs through it:
+Northstar seen by Alex Morgan, with Maya Chen, Priya Shah and Sam Rivera as
+teammates (`watch-tower/fixtures.ts` → `team`, `mine`). Alex's own rows carry
+branch, task chip and diff; a teammate's carry the owner's name after the
+project, with no separator and "—" for Changes, as `thread-meta.tsx` draws
+them. Row words come from `THREAD_STATUS_META` (Working, Waiting, Failed,
+Needs review) and times from `formatRelativeTime` ("6m ago", "Yesterday").
+Crops live in `product-preview/watch-tower/fragments.tsx`, exported as `crops`
+beside the homepage's `WatchTowerPreview`, whose row and board CSS they reuse,
+and show on `/playground/watch-tower`.
+
+The hero sentence names Claude Code and Codex, so "thread" needs no
+definition. The hero crop is three list sections in team mode, Running,
+Waiting for input and Needs review, each with one teammate's row. At 520px it
+is under the 640px container break, so rows show the thread cell only, as in
+the product below `sm`.
+
+1. **Project Watch Tower** (stage, caption): "Spot the blocked agent, and
+   whose it is". `watch-tower-page.tsx` in list layout on All threads, with
+   the team section titles and descriptions ("Waiting for the thread owner's
+   input."). The hero already shows Running, so the stage starts at the
+   blocked sections: Waiting for input with Alex's row beside Maya's, then
+   Failed with Priya's, both whole above the fade; Needs review fades out.
+   Four one-row sections do not fit the 700px stage above its caption. The
+   caption says the owner's name tells you who to nudge.
+2. **Your Watch Tower** (split, mock right, one caption): "Never be the reason
+   an agent waits". Alex's own Watch Tower across Northstar, Documentation and
+   Website, fading out under the toast `notification-toasts.tsx` raises for
+   "Pick a retry limit": the Claude Code icon, "is waiting for your input",
+   the thread title and the question, View, and Sonner's close button on the
+   top-left corner. Section 6 answers the same question from the terminal.
+   The toast sits 24px from the window's corner, and spans it below 480px.
+3. **Sections** (three steps): "Clear the queue in order". Steps 1 and 2 are
+   Board columns (`thread-board.tsx`, `thread-card.tsx`), so each card shows
+   Waiting or Failed in its color: Waiting for your input and Failed, two
+   cards each, the first one's title whole at 1440px. Step 3 is Needs your
+   review in the narrow list. Step 2 says a failed thread stays in Failed
+   after you open it and leaves on a reply or Mark as read
+   (`cli-thread-read-state.md`, attention acknowledgment).
+4. **Batch actions** (split, mock left): "Close out the morning in one pass".
+   Alex's own list with all three Needs your review rows selected, each
+   checkbox in place of its icon, and the section header's actions from
+   `SectionBulkActions`: "3 selected", Mark as read, Mark as done, Delete and
+   ✕; Done fades out below. Below 640px the actions take their own line and
+   Mark as read gives way, so the rest fit. The view settings (List or Board,
+   All threads or Only mine, hidden sections) are parity, so they are a
+   Details row, not a stage.
+5. **Usage** (four cells): "Know what the team spends on agents". Spend by
+   member, Tokens by model and Most expensive tasks from
+   `project-usage-dashboard.tsx`, and the cost chip's popover over the
+   composer's top bar (`cost-indicators.tsx`): Task cost and Thread cost with
+   their model lines. `PreviewComposer` takes `cost` for the chip's text. Each
+   fragment sits in a 272px slot, so all four start 34px under their cell's
+   top. The body says the cost is priced at each model's API rate, and calls
+   the runtime a coding tool, since "CLI" reads as Convoy's. Token bars scale
+   by tokens, as in the product. Below a 600px card the tasks table keeps Task
+   and Cost and wraps the names; on a phone it shows the top three without
+   refs. Members and models add up to the same $964.60.
+6. **CLI and MCP** (split, mock right): "Work your queue from the terminal".
+   `convoy threads list`, `send`, `get` and `done`, in section 3's order, with
+   their real output, then the four thread MCP tools. `list` shows Alex's six
+   open Northstar threads newest first, the thread group as its
+   `[group 3 children needs_attention]` row. A wrapped line continues under
+   its indent. `list` returns only the caller's own threads (`listSummaries`),
+   so the body says "your open threads" and the section claims no team view.
+
+Copy follows the product where the outline did not:
+
+- The CLI heading was "Check the project from the terminal"; the CLI has no
+  team view, so it is about your own queue.
+- The outline's "Watch it your way" stage became a Details row (section 4).
+- No Watch Tower docs page exists, so the docs link is AI threads.
+
 ## Menu
 
 `components/features-menu.tsx` replaces the Features link when the toggle is
@@ -1092,7 +1175,22 @@ menu's items with Pull request review, the sent message's lines, three
 steps on one bottom line, an Older result, the Outdated badge, GitHub checks and the
 publish switch, the Pull requests link, the CLI commands and MCP tools, the
 docs and neighbour links, and at 390px no sideways scroll with Mobile layout
-and its note in frame. The features menu test opens Watch Tower, a stub.
+and its note in frame.
+
+For Watch Tower it checks one `h1`, twelve decorative mocks, the six section
+titles in order, no Use cases, Best practices, Overview, "step in", "answer
+for them", "sits waiting" or desktop, the hero's three sections and three
+teammates, the team stage's blocked sections with owner descriptions and your
+own row's branch, ending well above the caption, your own Watch Tower across
+three projects with the toast's question, three steps running Waiting for
+your input, Failed and Needs your review on one bottom line with the cards'
+status words, the batch header's actions, the usage cards and the
+`$162.40 / $41.80` chip, the terminal's `list`, `send`, `get`, `done` order and
+the thread MCP tools, the docs and neighbour links, and at 1440px and 390px
+that no mock paints over a caption: it hit-tests each caption title with the
+mocks' `inert` lifted. At 390px it also checks no sideways scroll, a Waiting
+row's owner above the stage caption and the toast in frame. The features menu
+test opens Pull requests, a stub.
 
 `components/features-menu.test.mjs` needs a build with the toggle on and skips
 otherwise. It drives the built site in Chromium: a pause on the diagonal to

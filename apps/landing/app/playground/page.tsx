@@ -21,7 +21,7 @@ const previews = [
   { href: "/playground/environments", title: "Environments preview", description: "The TUI with its environments, and the Environments feature page crops." },
   { href: "/playground/agents-and-skills", title: "Agents and skills crops", description: "The agent menu, the slash menu, the agent and skill editors and template updates." },
   { href: "/playground/checks-and-evidence", title: "Checks and evidence crops", description: "A task's Checks with their results, the reply's checks card, Settings → Checks, Run checks and a pull request's checks." },
-  { href: "/playground/watch-tower", title: "Watch Tower preview", description: "Runs waiting for input, failed runs and work ready for review across projects." },
+  { href: "/playground/watch-tower", title: "Watch Tower preview", description: "Runs waiting for input, failed runs and work ready for review, then the Watch Tower page crops: the team view, the Board, a toast, usage and the CLI." },
   {
     href: "/playground/skills-agents",
     title: "Skills and agents preview",

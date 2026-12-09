@@ -693,3 +693,95 @@ test('Checks and evidence page: proof on the task, judgment calls, Checklists, r
     await browser.close();
   }
 });
+
+test('Watch Tower page: the team view, your own queue, three steps, batch close-out, usage and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+  const browser = await launchChromium();
+  const errors = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    page.on('pageerror', error => errors.push(error.message));
+    await serve(page);
+    await page.goto('https://convoy.localhost/features/watch-tower');
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'See where every agent on your team stands');
+    assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
+    const mocks = page.locator('main [aria-hidden="true"][inert]');
+    assert.equal(await mocks.count(), 12, 'the hero, a stage, three splits, three steps and four cells');
+
+    const sections = page.locator('main section:not(section section):not([aria-labelledby]):not([inert] section)');
+    const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
+    assert.deepEqual(titles, ['Spot the blocked agent, and whose it is', 'Never be the reason an agent waits', 'Clear the queue in order', 'Close out the morning in one pass', 'Know what the team spends on agents', 'Work your queue from the terminal']);
+    const text = await page.locator('main').innerText();
+    for (const word of ['Use cases', 'Best practices', 'Overview', 'step in', 'answer for them', 'desktop', 'sits waiting']) assert.ok(!text.toLowerCase().includes(word.toLowerCase()), `no ${word}`);
+
+    // Hero: three teammates, one per section, each row naming its owner.
+    const hero = await mocks.first().innerText();
+    for (const line of ['Running', 'Waiting for input', 'Needs review', 'Priya Shah', 'Maya Chen', 'Sam Rivera']) assert.ok(hero.includes(line), `the hero shows ${line}`);
+
+    // The team stage starts at the blocked sections: teammates' rows carry their owner; your own carry the branch.
+    const team = sections.nth(0).locator('[inert]').first();
+    assert.deepEqual(await team.locator('h3').allInnerTexts(), ['Waiting for input', 'Failed', 'Needs review'], 'the team sections, blocked first');
+    assert.ok((await team.innerText()).includes('Waiting for the thread owner\'s input.'), 'team descriptions name the owner');
+    assert.ok(await team.getByText('plan/retry-limit', { exact: true }).count() > 0, 'your own row has its branch');
+    const failed = await team.locator('[data-bucket="failed"]').boundingBox();
+    const stageCaption = await page.getByRole('heading', { name: 'Know who to nudge' }).boundingBox();
+    assert.ok(failed.y + failed.height < stageCaption.y - 64, 'the blocked sections end well above the caption; Needs review fades out');
+
+    // Your own Watch Tower spans projects, and the toast quotes the question.
+    const mine = sections.nth(1).locator('[inert]').first();
+    for (const project of ['Documentation', 'Website', 'Northstar']) assert.ok(await mine.getByText(project, { exact: true }).count() > 0, `a ${project} row`);
+    assert.equal(await mine.getByText('is waiting for your input', { exact: true }).count(), 1);
+    assert.ok((await mine.innerText()).includes('Should a delivery stop retrying after five attempts'), 'the toast quotes the question');
+
+    const steps = sections.nth(2);
+    assert.equal(await steps.locator('[data-step]').count(), 3, 'unblock, fix, review are steps');
+    assert.deepEqual(await steps.locator('[inert] h3').allInnerTexts(), ['Waiting for your input', 'Failed', 'Needs your review'], 'the steps run through the sections in order');
+    for (const [i, word] of [[0, 'Waiting'], [1, 'Failed']]) assert.ok(await steps.locator('[inert]').nth(i).getByText(word, { exact: true }).count() > 0, `step ${i + 1}'s cards read ${word}`);
+    const stepBottoms = await steps.locator('[inert]').evaluateAll(all => all.map(mock => Math.round(mock.getBoundingClientRect().bottom)));
+    assert.equal(new Set(stepBottoms).size, 1, 'the three mocks share one bottom line');
+
+    const closeOut = sections.nth(3).locator('[inert]').first();
+    assert.deepEqual(await closeOut.locator('section h3').allInnerTexts(), ['Needs your review', 'Done'], 'finished work, then Done');
+    for (const item of ['3 selected', 'Mark as read', 'Mark as done', 'Delete']) assert.equal(await closeOut.getByText(item, { exact: true }).count(), 1, `the bulk actions show ${item}`);
+
+    const usage = sections.nth(4);
+    for (const item of ['Spend by member', 'Tokens by model', 'Most expensive tasks', 'Task cost', 'Thread cost', '$162.40 / $41.80']) assert.ok(await usage.getByText(item, { exact: true }).count() > 0, `usage shows ${item}`);
+
+    const cli = await sections.nth(5).innerText();
+    for (const command of ['list_threads', 'send_thread_message', 'mark_thread_done']) assert.ok(cli.includes(command), `the CLI section shows ${command}`);
+    const at = ['list', 'send', 'get', 'done'].map(command => cli.indexOf(`convoy threads ${command}`));
+    assert.ok(at[0] >= 0 && at.every((index, i) => i === 0 || index > at[i - 1]), 'the terminal answers first and marks done last, as section 3 does');
+
+    assert.equal(await page.getByRole('link', { name: 'AI threads', exact: true }).getAttribute('href'), 'https://docs.convoy.build/docs/using/ai-threads');
+    assert.deepEqual(await page.getByRole('navigation', { name: 'More features' }).getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), ['/features/agent-threads', '/features/multi-agent-work']);
+
+    // Nothing in a mock paints over a caption: hit-test each caption title with the mocks made hit-testable.
+    const coveredCaptions = () => page.evaluate(() => {
+      const mocks = [...document.querySelectorAll('main [inert]')];
+      const titles = [...document.querySelectorAll('main h3')].filter(title => !title.closest('[inert]'));
+      mocks.forEach(mock => mock.removeAttribute('inert'));
+      const covered = titles.filter(title => {
+        title.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const box = range.getBoundingClientRect();
+        return [0.05, 0.25, 0.5, 0.75, 0.95].some(at => !title.contains(document.elementFromPoint(box.x + box.width * at, box.y + box.height / 2)));
+      }).map(title => title.innerText);
+      mocks.forEach(mock => mock.setAttribute('inert', ''));
+      return covered;
+    });
+    assert.deepEqual(await coveredCaptions(), [], 'no mock covers a caption at 1440px');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll at 390px');
+    assert.deepEqual(await coveredCaptions(), [], 'no mock covers a caption at 390px');
+    // On a phone the team stage drops Running, so a Waiting row with its owner sits above the caption.
+    const owner = await team.getByText('Maya Chen', { exact: true }).filter({ visible: true }).first().boundingBox();
+    const caption = await page.getByRole('heading', { name: 'Know who to nudge' }).boundingBox();
+    assert.ok(owner.y + owner.height < caption.y - 24 && owner.x + owner.width <= 390, 'the Waiting row and its owner are above the stage caption');
+    const toast = await mine.getByText('is waiting for your input', { exact: true }).boundingBox();
+    assert.ok(toast.x >= 0 && toast.x + toast.width <= 390, 'the toast is in frame');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
