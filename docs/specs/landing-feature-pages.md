@@ -22,8 +22,10 @@ checks the line count. Each page also has a `description`: its hero sentence
 and its meta description, 160 characters at most.
 
 The nine pages, in menu order: Tasks and lists, Plans and artifacts, Agent
-threads, Environments, Agents and skills, Multi-agent work, Checks and
-evidence, Watch Tower, Pull requests. Self-hosting has no page; the homepage
+threads, Multi-agent work, Agents and skills, Environments, Watch Tower,
+Checks and evidence, Pull requests. The menu shows them three to a row, so
+each row is a stage: start the work, scale the agents, review and ship.
+Self-hosting has no page; the homepage
 section covers it. Recurring tasks and triggers get no page until they ship.
 
 In the desktop menu each item has a 26px icon on its left, beside both the

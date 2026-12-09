@@ -4,7 +4,7 @@
 // `color` is the menu icon's hover color, one hue per page.
 export type FeaturePage = { slug: string; title: string; tagline: string; color: string; description: string };
 
-// Menu order: three rows of three, read across each row.
+// Menu order: three rows of three, read across each row: start the work, scale the agents, review and ship.
 export const featurePages: FeaturePage[] = [
   {
     slug: "tasks-and-lists",
@@ -28,11 +28,11 @@ export const featurePages: FeaturePage[] = [
     description: "Your coding agent runs on your own machine, in your repo. You follow it and steer it from any browser, including your phone.",
   },
   {
-    slug: "environments",
-    title: "Environments",
-    tagline: "Run agents on a laptop, a dev box, a VM or in Docker, next to your code",
-    color: "#34d399",
-    description: "Enroll a laptop, a dev box, a VM or a container once. Your agents run there, next to your code and logins, in every project you work on.",
+    slug: "multi-agent-work",
+    title: "Multi-agent work",
+    tagline: "Agents start threads, message each other and save the routine as a workflow",
+    color: "#f472b6",
+    description: "Any thread can start threads on Claude Code, Codex or other runtimes, hand them work and read their replies. A workflow saves the routine to run again.",
   },
   {
     slug: "agents-and-skills",
@@ -42,18 +42,11 @@ export const featurePages: FeaturePage[] = [
     description: "Save your team's roles, procedures and reusable prompts in Convoy, and every teammate's Claude Code or Codex thread can use them.",
   },
   {
-    slug: "multi-agent-work",
-    title: "Multi-agent work",
-    tagline: "Agents start threads, message each other and save the routine as a workflow",
-    color: "#f472b6",
-    description: "Any thread can start threads on Claude Code, Codex or other runtimes, hand them work and read their replies. A workflow saves the routine to run again.",
-  },
-  {
-    slug: "checks-and-evidence",
-    title: "Checks and evidence",
-    tagline: "Agents answer your checklist on the task and attach proof for each check",
-    color: "#a3e635",
-    description: "Write the questions you'd ask about any change. The agent answers each one on the task with a note and the screenshot, log or test output behind it.",
+    slug: "environments",
+    title: "Environments",
+    tagline: "Run agents on a laptop, a dev box, a VM or in Docker, next to your code",
+    color: "#34d399",
+    description: "Enroll a laptop, a dev box, a VM or a container once. Your agents run there, next to your code and logins, in every project you work on.",
   },
   {
     slug: "watch-tower",
@@ -61,6 +54,13 @@ export const featurePages: FeaturePage[] = [
     tagline: "See where every agent on your team stands, sorted by what it needs next",
     color: "#f87171",
     description: "Watch Tower sorts every teammate's Claude Code or Codex thread in a project by what it needs next: an answer, a fix or a review.",
+  },
+  {
+    slug: "checks-and-evidence",
+    title: "Checks and evidence",
+    tagline: "Agents answer your checklist on the task and attach proof for each check",
+    color: "#a3e635",
+    description: "Write the questions you'd ask about any change. The agent answers each one on the task with a note and the screenshot, log or test output behind it.",
   },
   {
     slug: "pull-requests",
