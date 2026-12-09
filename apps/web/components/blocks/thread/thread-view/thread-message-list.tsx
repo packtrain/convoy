@@ -432,7 +432,10 @@ export const ThreadMessageList = memo(function ThreadMessageList({
 
   const body = (
     <>
-      {transcriptHeader}
+      {transcriptHeader ? (
+        // Hidden while this list has a top cut, so the cut is never mid-transcript; stays mounted to keep its pages.
+        <div className={showOlderMessagesCut ? "hidden" : "contents"}>{transcriptHeader}</div>
+      ) : null}
       {isLoadingMessages && visibleMessages.length === 0 ? (
         <LoadingMessagesPlaceholder />
       ) : null}

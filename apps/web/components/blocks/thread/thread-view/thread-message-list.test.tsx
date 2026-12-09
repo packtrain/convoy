@@ -810,6 +810,17 @@ describe("ThreadMessageList embedded fork prefix (OS-1397)", () => {
     expect(wrapper.classList.contains("contents")).toBe(true);
     expect(wrapper.querySelectorAll(":scope > [data-thread-message-row]").length).toBe(2);
   });
+
+  test("the header hides while the host list has a top cut, and stays mounted", () => {
+    const header = <p data-testid="fork-history">earlier parent messages</p>;
+    const { props, rerender } = renderList({ transcriptHeader: header, showOlderMessagesCut: true });
+    const mounted = screen.getByTestId("fork-history");
+    expect(mounted.parentElement?.className).toBe("hidden");
+
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut={false} />);
+    expect(screen.getByTestId("fork-history")).toBe(mounted);
+    expect(mounted.parentElement?.className).toBe("contents");
+  });
 });
 
 describe("ThreadMessageList show more keeps the view (OS-2170)", () => {

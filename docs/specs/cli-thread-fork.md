@@ -213,6 +213,13 @@ A fork renders as one seamless transcript, in this order:
    same separator line a context-compaction notice uses,
 4. the fork's own messages.
 
+The ancestors' messages (1) show only once the fork's own list has no top cut
+of its own (`cli-thread-message-pagination.md`). While the fork's own rows are
+hidden by the part budget, still loading, or beyond the envelope window, the
+history is hidden so the cut stays at the top of the transcript and never
+between two stretches of messages. It stays mounted, so its loaded pages
+survive a cut that appears mid-session.
+
 There is no card, accordion, or toggle. The title links to the parent and
 is read once with the Convex client, not subscribed. When the parent is gone
 or not viewable the divider reads "Forked from a deleted thread".
