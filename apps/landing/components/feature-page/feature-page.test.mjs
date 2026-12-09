@@ -785,3 +785,152 @@ test('Watch Tower page: the team view, your own queue, three steps, batch close-
     await browser.close();
   }
 });
+
+test('Pull requests page: Guides, the work behind it, the list, review and merge, Fix, pull request watch and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+  const browser = await launchChromium();
+  const errors = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    page.on('pageerror', error => errors.push(error.message));
+    await serve(page);
+    await page.goto('https://convoy.localhost/features/pull-requests');
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Review pull requests with the work behind them');
+    assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
+    const mocks = page.locator('main [aria-hidden="true"][inert]');
+    for (const mock of await mocks.all()) assert.equal(await mock.getByRole('button').count(), 0);
+    assert.equal(await mocks.count(), 16, 'the hero, three stages, ten cells, the list and the CLI');
+
+    const sections = page.locator('main section:not(section section):not([aria-labelledby]):not([inert] section)');
+    const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
+    assert.deepEqual(titles, ['Read the change in order, not file by file', 'Open the task, threads and proof from the pull request', 'See every pull request in the project', 'Review and merge without leaving Convoy', 'Turn a red check into a fix', 'Let the agent babysit its pull request', 'Attach and watch from the shell']);
+    const labels = await sections.evaluateAll(all => all.map(section => section.querySelector('p').innerText.toLowerCase()));
+    for (const word of ['overview', 'how to', 'use cases', 'best practices']) assert.ok(!labels.some(label => label.includes(word)), `no ${word} label`);
+    const text = await page.locator('main').innerText();
+    for (const word of ['Use cases', 'Best practices', 'as they were built', 'order it was built']) assert.ok(!text.includes(word), `no ${word}`);
+    // OS-2805's ChecksCard: counts worst first, no "n/m" titles, no "·"-joined subtitle.
+    assert.ok(!/Pull request checks: \d|\d\/\d passed|Pull request review ·/.test(text), 'check cards follow the current ChecksCard');
+
+    // The hero is a Guide step under the reader's tab row, Guide active.
+    const hero = mocks.first();
+    for (const item of ['02 / 02', 'Delivery history', 'Product:']) assert.ok((await hero.innerText()).includes(item), `the hero is one Guide step with ${item}`);
+    assert.equal(await hero.locator('[data-active]').innerText(), 'Guide');
+
+    // Guides: the Guide tab of #128, then a Follow-up guide and the project's Guide prompt.
+    const guides = sections.nth(0);
+    const stage = guides.locator('[inert]').first();
+    assert.deepEqual(await stage.locator('[class*="readerTabs"] > span:not([class*="corner"])').allInnerTexts(), ['Overview', 'Guide', 'Commits', 'Diff']);
+    assert.equal(await stage.getByText('Question: Should 429 responses honour the Retry-After header?', { exact: true }).count(), 1);
+    const since = guides.getByText('Since 4f2a91c: 1 updated, 1 unchanged', { exact: true });
+    const cell = await guides.locator('[inert]').nth(1).boundingBox();
+    assert.ok((await since.boundingBox()).y >= cell.y, 'the follow-up bar is in its cell, not cropped above it');
+    assert.ok(await since.evaluate(node => node.scrollWidth <= node.clientWidth), 'the follow-up counts read whole at 1440px');
+    const followUp = await guides.locator('[inert]').nth(1).innerText();
+    assert.equal(await guides.getByText('Updated', { exact: true }).count(), 1);
+    assert.ok(followUp.includes('Attempts group under their delivery') && !followUp.includes('Each attempt gets its own row') && !followUp.includes('Product:'), 'the Updated step matches its What changed note');
+    assert.equal(await guides.getByText('Save prompt', { exact: true }).isVisible(), true, 'the Guide prompt cell shows its Save prompt button');
+    // The prompt's last line sits whole inside the textarea.
+    const lastLine = () => guides.locator('pre').filter({ hasText: 'How to write the guide' }).evaluate(pre => {
+      const range = document.createRange(), at = pre.textContent.indexOf('- Skip');
+      range.setStart(pre.firstChild, at); range.setEnd(pre.firstChild, pre.textContent.length);
+      return range.getBoundingClientRect().bottom <= pre.getBoundingClientRect().bottom - 4;
+    });
+    assert.ok(await lastLine(), 'the Guide prompt shows all five lines at 1440px');
+
+    // The task its branch names, the threads on it, the Checklist's answers and the task's Checks beside GitHub's.
+    const context = sections.nth(1);
+    assert.equal(await context.locator('[data-step]').count(), 0, 'parallel facts, not steps');
+    assert.equal(await context.locator('[inert]').count(), 4, 'four cells, two across');
+    assert.ok((await context.locator('[inert]').first().innerText()).includes('ns-142-webhook-retries'), 'the branch carries the ref');
+    assert.equal(await context.locator('[inert]').first().getByText('NS-142', { exact: true }).count(), 1, 'the Tasks property shows NS-142');
+    assert.equal(await context.getByRole('link', { name: 'Checks and evidence' }).getAttribute('href'), '/features/checks-and-evidence');
+    assert.equal(await context.getByText('Pull request checks', { exact: true }).count(), 1, 'the Checklist card');
+    assert.equal(await context.getByText('1 warning, 2 passed, 1 not run', { exact: true }).count(), 1, 'counts worst first, joined by commas');
+    assert.equal(await context.getByText('NS-142 task checks').count(), 1, 'the Evidence card');
+    assert.equal(await context.getByText('1 failed, 3 passed, 1 not run', { exact: true }).count(), 1);
+    assert.ok(await context.getByText('Mobile layout', { exact: true }).isVisible(), 'the failed Check reads whole');
+    assert.equal(await context.getByText('Not run', { exact: true }).count(), 2, 'a Check with no result says Not run');
+
+    // The list fills its frame: no empty band under Closed.
+    const list = sections.nth(2);
+    for (const item of ['Open', 'Drafts', 'Closed', 'Stack 2/3', 'Search pull requests…']) assert.equal(await list.getByText(item, { exact: true }).count(), 1, `the list shows ${item}`);
+    const [closed, listFrame] = await Promise.all([list.getByText('Closed', { exact: true }).boundingBox(), list.locator('[inert]').boundingBox()]);
+    assert.ok(closed.y + closed.height <= listFrame.y + listFrame.height && listFrame.y + listFrame.height - closed.y - closed.height < 48, 'Closed ends near the frame bottom');
+
+    // Review and merge: Reviewed on retry.ts, a pending comment, a blocked Merge status under its button, and the stack.
+    const review = sections.nth(3);
+    const diff = review.locator('[inert]').first();
+    assert.equal(await diff.locator('[data-checked]').count(), 1, 'retry.ts is marked Reviewed');
+    assert.equal(await diff.getByText('Pending', { exact: true }).count(), 1);
+    const [button, popover, frame] = await Promise.all([diff.locator('[data-pressed]').boundingBox(), diff.getByText('Merge status', { exact: true }).nth(1).locator('..').boundingBox(), diff.locator('..').boundingBox()]);
+    assert.ok(Math.abs(button.x + button.width - (popover.x + popover.width)) <= 1 && popover.y > button.y + button.height, 'the popover hangs under Merge status, aligned to its end');
+    assert.ok(popover.y + popover.height <= frame.y + frame.height, 'the whole popover is in the stage frame');
+    assert.equal(await diff.getByText('Changes requested', { exact: true }).count(), 1, 'Merge status shows what blocks the merge');
+    assert.equal(await review.getByText('Request changes', { exact: true }).count(), 0, 'no Finish your review cell');
+    for (const layer of ['#133', '#132', '#131', 'main']) assert.equal(await review.getByText(layer, { exact: true }).count(), 1, `the stack map lists ${layer}`);
+    assert.deepEqual(await review.locator('kbd').allInnerTexts(), ['Shift+K', 'Shift+J']);
+    const stackCell = review.locator('[inert]').nth(1);
+    const [stackMock, stackArea] = await Promise.all([stackCell.locator(':scope > div > div').boundingBox(), stackCell.locator(':scope > div').boundingBox()]);
+    assert.ok(Math.abs(stackMock.x + stackMock.width - stackArea.x - stackArea.width) <= 1, 'the stack map hangs at the end of its cell, under its button');
+
+    // Fix: #126, the conflicting pull request, not the #128 the watch shows.
+    const fix = sections.nth(4);
+    assert.equal(await fix.locator('[inert]').first().getByText('Fix', { exact: true }).count(), 2, 'Fix on the Conflicts card and the failed checks card');
+    assert.equal(await fix.locator('[inert]').first().getByText('Resolve on GitHub', { exact: true }).count(), 1);
+    assert.ok((await fix.locator('[inert]').nth(1).innerText()).includes('Rebase #126 on main, resolve the conflicts, and push.'), 'the thread got the drafted message');
+    assert.ok(!(await fix.innerText()).includes('retry.test.ts'), 'Fix does not repeat the watch story');
+    const fixBottoms = await fix.locator('[inert] > div > *').evaluateAll(all => all.map(mock => Math.round(mock.getBoundingClientRect().bottom)));
+    assert.equal(new Set(fixBottoms).size, 1, 'the two Fix mocks share one bottom line');
+
+    // Watch: the agent starts it, failed checks and review comments wake it, all badged GitHub.
+    const watch = sections.nth(5);
+    assert.ok((await watch.innerText()).includes('convoy threads watch-pr'), 'the agent starts the watch');
+    assert.ok(!(await watch.innerText()).includes('gh pr create'), 'no gh pr create row');
+    assert.equal(await watch.getByText('GitHub', { exact: true }).count(), 2, 'both watch messages are badged GitHub');
+    assert.ok((await watch.locator('[inert]').nth(1).innerText()).includes('sam commented on convex/webhooks/retry.test.ts: "Can we also cover a 429?'), 'a review comment wakes the agent');
+    assert.equal(await watch.getByRole('link').count(), 0, 'the Checks and evidence link moved with the Checklist');
+    const watchCaption = () => watch.getByRole('heading', { name: 'Nobody relays what CI said' }).boundingBox();
+    const secondRun = () => watch.getByText(/^The fifth attempt still schedules a retry/).boundingBox();
+    assert.ok((await secondRun()).y + (await secondRun()).height < (await watchCaption()).y - 72, 'the second run reads above the caption at 1440px');
+
+    const cli = sections.nth(6);
+    for (const command of ['convoy threads attach-pr', 'convoy threads watch-pr', 'unwatch-pr', 'read-guide', 'submit-guide', 'attach_pull_request_to_thread', 'read_pull_request_guide', 'submit_pull_request_guide']) assert.ok((await cli.innerText()).includes(command), `the CLI section shows ${command}`);
+
+    assert.ok(!(await page.locator('main').innerText()).includes('Reader tabs'), 'no Details row for tabs the mocks already show');
+    assert.equal(await page.getByRole('link', { name: 'Set up the GitHub integration', exact: true }).getAttribute('href'), 'https://docs.convoy.build/docs/deployment/github-integration');
+    assert.deepEqual(await page.getByRole('navigation', { name: 'More features' }).getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), ['/features/checks-and-evidence', '/features/agent-threads']);
+
+    const inFrame = async (section, text, nth = 0, area = section.locator('[inert]').first().locator('..')) => {
+      const [box, frame] = await Promise.all([section.getByText(text, { exact: true }).nth(nth).boundingBox(), area.boundingBox()]);
+      return box.x >= frame.x && box.x + box.width <= frame.x + frame.width + 1 && box.y + box.height <= frame.y + frame.height;
+    };
+
+    await page.setViewportSize({ width: 1024, height: 800 });
+    for (const nth of [0, 1]) assert.ok(await inFrame(review, 'Reviewed', nth), `Reviewed ${nth + 1} is in the review stage at 1024px`);
+    const [tab, threadCell] = await Promise.all([fix.locator('[inert]').nth(1).locator('[data-active]', { hasText: '#126' }).boundingBox(), fix.locator('[inert]').nth(1).boundingBox()]);
+    assert.ok(tab.x >= threadCell.x && tab.x + tab.width <= threadCell.x + threadCell.width - 40, 'the sidebar tab #126 is in its cell at 1024px');
+    assert.ok((await secondRun()).y + (await secondRun()).height < (await watchCaption()).y - 72, 'the second run reads above the caption at 1024px');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll at 390px');
+    assert.ok(await inFrame(review, 'Reviewed'), 'Reviewed is in the review stage at 390px');
+    const [pending, reader] = await Promise.all([diff.getByText(/^Agreed\./).boundingBox(), diff.boundingBox()]);
+    assert.ok(pending.y + pending.height <= reader.y + reader.height, 'the pending comment reads whole at 390px');
+    // A phone shows the first file header and diff lines above the stage's fade.
+    const [pre, guideStage] = await Promise.all([stage.locator('pre').first().boundingBox(), stage.locator('..').boundingBox()]);
+    assert.ok(pre.y + 60 <= guideStage.y + guideStage.height * 0.58, 'three diff lines sit above the fade at 390px');
+    assert.ok(await lastLine(), 'the Guide prompt shows all five lines at 390px');
+    assert.ok(await inFrame(fix, /Rebase #126 on main, resolve the conflicts, and push\.$/, 0, fix.locator('[inert]').nth(1)), 'the Fix thread keeps its sent message at 390px');
+    assert.ok((await context.getByText('Pull request checks', { exact: true }).boundingBox()).height <= 21, 'the Checklist card title stays on one line at 390px');
+    // The failed check's line, measured on its text, sits above the caption's backing.
+    const line = await watch.getByText(/Checks failed on 1d8b6f0/).evaluate(node => {
+      const text = node.firstChild, range = document.createRange(), at = text.data.indexOf('  - test');
+      range.setStart(text, at); range.setEnd(text, at + 8);
+      return range.getBoundingClientRect().bottom;
+    });
+    assert.ok(line < (await watchCaption()).y - 72, 'the failed check is above the stage caption at 390px');
+    assert.ok(await guides.getByText('Only what changed', { exact: true }).isVisible(), 'the follow-up switch is in its cell at 390px');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

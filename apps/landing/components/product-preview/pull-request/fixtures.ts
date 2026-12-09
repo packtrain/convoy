@@ -13,7 +13,9 @@ export const pullRequest = {
   title: "Retry failed webhook deliveries",
   author: "alex",
   base: "main",
-  head: "fix/webhook-retries",
+  // The task ref in the branch is what links the pull request to NS-142.
+  head: "ns-142-webhook-retries",
+  repo: "northstar/ns",
   sha: "4f2a91c",
   task: { id: "NS-142", title: "Retry failed webhook deliveries" },
   description: "Failed deliveries now retry with exponential backoff, up to five attempts. The delivery history shows each attempt.",
@@ -114,3 +116,21 @@ export const chapters = [
 ];
 
 export const files = chapters.flatMap(chapter => chapter.files);
+
+// The Pull requests page (fragments.tsx): a push after the Guide, and the Follow-up guide it gets.
+export const followUp = {
+  sha: "7be3d20",
+  commit: "fix: group attempts under their delivery",
+  whatChanged: "Attempts now group under their delivery, so a failing endpoint adds one row with five attempts inside it.",
+  explanation: "Attempts group under their delivery; the row expands to show each one, with its status code and the time of the next retry.",
+};
+
+// Another NS stack, three Layers bottom first; #132 is the one on screen.
+export const stack = {
+  number: 4,
+  layers: [
+    { number: 131, title: "Store a signing secret per endpoint", state: "open" },
+    { number: 132, title: "Sign webhook payloads", state: "open" },
+    { number: 133, title: "Verify signatures in the SDK", state: "draft" },
+  ],
+} as const;

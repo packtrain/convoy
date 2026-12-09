@@ -8,8 +8,8 @@ area. Planning record: OS-2735.
 Status: the menu and ten pages are built behind a toggle. Tasks and lists
 (OS-2745), Plans and artifacts (OS-2746), Agent threads (OS-2747),
 Environments (OS-2748) and Agents and skills (OS-2749) are finished.
-Multi-agent work (OS-2750), Checks and evidence (OS-2751) and Watch Tower
-(OS-2752) are built and in review. Pull requests is a stub.
+Multi-agent work (OS-2750), Checks and evidence (OS-2751), Watch Tower
+(OS-2752) and Pull requests (OS-2753) are built and in review.
 
 ## Toggle
 
@@ -80,7 +80,9 @@ a reader starts, and two neighbour slugs.
     its own solid backing, so mock text never shows through it. Under a
     `data-fit` mock the stage grows and the caption sits below the mock. A
     `data-end` mock keeps its right edge 24px inside the stage, so a stage
-    narrower than the mock crops its left side instead. Optional
+    narrower than the mock crops its left side instead. A `data-shrink` mock
+    narrows with a stage under 1168px, its right edge 32px inside, instead of
+    being cropped. Optional
     caption cells follow, two across, each a small fragment above its
     caption. A fragment starts on the caption's left inset and fades out
     where the cell crops it on the right. A lone cell spans both columns, with
@@ -1024,6 +1026,110 @@ Copy follows the product where the outline did not:
 - The outline's "Watch it your way" stage became a Details row (section 4).
 - No Watch Tower docs page exists, so the docs link is AI threads.
 
+### Pull requests
+
+Seven sections. The page owner set the arc: it sells reviewing a pull request
+together with the agent work behind it, turns into a guide (the list, review
+and merge, Fix), then into how teams use it well (pull request watch, then the
+CLI). Stacks are a cell in Review and merge, not a section. Practices and use
+cases are captions beside their capability: a Guide before a 40-file review,
+the task ref in the branch name, and "babysit the PR". One story runs through
+it: PR #128 "Retry failed webhook deliveries" from `pull-request/fixtures.ts`,
+whose branch is now `ns-142-webhook-retries`, so the Task match the page
+claims is true of its own mock. Its two-step Guide (Retry schedule, Delivery
+history) is the homepage preview's, written by Sonnet 5.5 on 4f2a91c. A
+second NS stack (#131, #132, #133) shows stacks. Crops live in
+`product-preview/pull-request/fragments.tsx`, exported as `crops` beside the
+homepage's `PullRequestPreview`, and show on `/playground/pull-requests`. The
+reader follows `pull-request-reader.tsx`: the 56px header (state icon, title,
+Merge status, Submit review, More actions, the sidebar's eye, Refresh, Open on
+GitHub) and the 41px tab row with Overview, Guide, Commits and Diff. In a
+narrow pane Merge status and Submit review are icons, as in the product.
+
+The hero crop is step 2's notes column (`pull-request-guide.tsx`) under the
+reader's tab row with Guide active: 02 / 02, Delivery history, its Product
+attention note and its file. The `description` is one sentence: the task,
+threads and proof behind a pull request, and a Guide that walks you through it
+beside its diffs.
+
+Check cards follow OS-2805's `ChecksCard` (`task-evidence-card.tsx`, see
+[Task checks → The PR page's cards](task-checks.md#the-pr-pages-cards)): the
+title, counts worst first joined by commas ("1 failed, 3 passed, 1 not run"),
+problem rows with their answer and note under the label and the date on the
+right, one "N passed" fold row, then Not run rows. The Checks and evidence
+page and the homepage preview still draw the older card.
+
+1. **Guides** (stage, caption, two cells): "Read the change in order, not file
+   by file". The Guide tab of #128 with the Guide menu's trigger in the corner,
+   step 1's notes beside its two diffs, step 2 under the crop. Below 900px of
+   mock width a step stacks above its diffs. Below 560px the crop starts at the
+   tab row and the step keeps its title and explanation (no attention note,
+   file list or question), so the first file and its diff lines sit above the
+   fade. The caption is the 40-file use case. The cells are a Follow-up guide
+   after the push 7be3d20 ("Since 4f2a91c: 1 updated, 1 unchanged", Only what
+   changed on, step 2 Updated with its What changed note and an explanation
+   that matches it, no Product note), cut by a fade, and Settings → Pull
+   requests' Guide prompt with five short lines that fit unwrapped on a phone.
+   Under 600px of cell the follow-up bar drops the Guide trigger.
+2. **Tasks, threads and proof** (four cells, two across): "Open the task,
+   threads and proof from the pull request", linking to Checks and evidence.
+   The Overview's title and branch with the Tasks property (NS-142), the
+   Threads property with four threads, the Pull request checks card with Run
+   checks (1 warning, 2 passed, 1 not run), and the GitHub checks card folded
+   above NS-142's task checks (1 failed, 3 passed, 1 not run) with Fix. The
+   first caption is the practice: put the ref in the branch.
+3. **Pull request list** (`wide` split): "See every pull request in the
+   project". A 520px frame: the reader's left pane (`pull-request-browser.tsx`)
+   in its card layout, Open with five rows (Stack badges, a conflict mark),
+   Drafts and Closed folded, beside the top of #128's Overview down to its Pull
+   request checks card. The filter menu stays closed: open under its button, as
+   in the product, it covered the list the section is about. Its options are a
+   Details row. Below 700px of mock width the pane fills the frame.
+4. **Review and merge** (stage `data-fit data-shrink`, caption, one cell):
+   "Review and merge without leaving Convoy". The Diff tab: retry.ts Reviewed
+   and folded, sam's comment and your Pending one under line 7 of the test,
+   and Merge status open under its button, end-aligned and blocked: Changes
+   requested by sam, three checks passed, no conflicts, Squash and merge
+   disabled. The stage narrows with the page under 1168px, so both Reviewed
+   marks stay in frame at 1024px. The caption says Reviewed marks are shared
+   with the Guide. Below 560px the popover is closed, and on a phone the reader
+   is 512px tall so the Pending comment reads whole. The cell is the Stack 2/3
+   button open on Stack #4's map with #132 current, at the cell's end under its
+   button; its caption carries `Shift+K`, `Shift+J` and merging the open Layers
+   below. An earlier draft had a Finish your review cell, which is GitHub's own
+   flow.
+5. **Fix** (two cells): "Turn a red check into a fix". #126, the list's
+   conflicting pull request, so Fix doesn't retell the watch: its Overview
+   title, the Conflicts card with Fix and Resolve on GitHub, and a failed
+   GitHub checks card with Fix. Then the thread with the Conflicts draft sent
+   (PR pill, "Rebase #126 on main, resolve the conflicts, and push.") and the
+   sidebar's #126 tab. Both mocks are 300px frames, so they share a bottom
+   line. From 1280px the thread is 620px wide and the cell crops and fades its
+   right edge; narrower, the sent message sits above the sidebar.
+6. **Pull request watch** (stage, caption, one cell): "Let the agent babysit
+   its pull request". The thread that opened #128: the user's "babysit it"
+   message, `convoy threads watch-pr`, the agent ending its turn, then the
+   watch's message (the spec's wording, tinted and badged GitHub), and the
+   agent's next run above the caption. The sidebar's tab is the eye, "#128",
+   and its reader has the eye pressed. Below 560px the first reply drops out,
+   so the watch message sits above the caption. The cell is a later watch
+   message, bottom first with its top faded: sam's line comment and requested
+   changes in `pullRequestWatches.ts`' wording, then the agent's reply and
+   `git push`.
+7. **CLI and MCP** (split, mock left): "Attach and watch from the shell".
+   `threads attach-pr` and `threads watch-pr` with their real output
+   (`watch-pr.ts` prints running checks and the "End your turn now." line),
+   the five PR commands with their `--help` descriptions, and the three MCP
+   tools. The body claims only what ships: attach and watch from the CLI,
+   `submit-guide` from the thread that writes the Guide, and MCP for agents
+   without a shell. Listing, reviewing, merging, Fix and requesting a Guide
+   have no command.
+
+Details: Watch reports (failed checks, passed checks, conflicts, comments,
+reviews), state actions, merge methods and list options. The docs link, "Set
+up the GitHub integration", goes to the deployment page, the only docs page
+that covers pull requests today.
+
 ## Menu
 
 `components/features-menu.tsx` replaces the Features link when the toggle is
@@ -1191,6 +1297,28 @@ that no mock paints over a caption: it hit-tests each caption title with the
 mocks' `inert` lifted. At 390px it also checks no sideways scroll, a Waiting
 row's owner above the stage caption and the toast in frame. The features menu
 test opens Pull requests, a stub.
+
+For Pull requests it checks one `h1`, sixteen decorative mocks with no
+buttons, the seven section titles in order, no Overview, How to, Use cases or
+Best practices label, no check card in the pre-OS-2805 shape, the hero's Guide
+tab and step, the four reader tabs and the step's question in the Guides
+stage, the follow-up bar inside its cell with its counts whole, the Updated
+step's matching explanation, Save prompt and the prompt's last line inside its
+box, four context cells with the `ns-142-webhook-retries` branch, NS-142, the
+Checks and evidence link, both check cards' counts and two Not run rows, the
+list's groups and Closed near the frame's bottom, the Reviewed mark, the Pending
+comment, the blocked Merge status under its button, end-aligned and inside the
+frame, no review verdicts, the stack map's Layers, end-aligned, and the two
+keycaps, Fix twice and Resolve on GitHub on #126, its sent draft, no
+`retry.test.ts` in Fix and one bottom line, the watch-pr call, no `gh pr
+create`, two GitHub badges, sam's comment in the watch cell, the second run
+above the caption, the PR commands and MCP tools, no Reader tabs row, the docs
+and neighbour links. At 1024px: both Reviewed marks in frame, the #126 tab in
+its cell and the second run above the caption. At 390px: no sideways scroll,
+the Reviewed mark in frame, the Pending comment inside the reader, the first
+diff lines above the Guides stage's fade, the prompt's last line, the sent Fix
+message, a one-line Pull request checks title, the failed check above the watch
+stage's caption and the follow-up switch in its cell.
 
 `components/features-menu.test.mjs` needs a build with the toggle on and skips
 otherwise. It drives the built site in Chromium: a pause on the diagonal to

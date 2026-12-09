@@ -70,6 +70,6 @@ export const featurePages: FeaturePage[] = [
     title: "Pull requests",
     tagline: "Read, review and merge GitHub pull requests with their checks and threads",
     color: "#818cf8",
-    blocks: ["Connect repositories", "Pull requests with their checks, commits and threads", "Guides that walk a pull request chapter by chapter", "Pull request watch, where the agent fixes failing CI", "Stacks and merging"],
+    description: "Read GitHub pull requests with the task, threads and proof behind them, and let an agent's Guide walk you through each one beside its diffs.",
   },
 ];
