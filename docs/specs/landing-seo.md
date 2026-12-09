@@ -1,11 +1,10 @@
 # Landing SEO
 
-The landing site in `apps/landing` has two kinds of public, indexable page: the
-English homepage at `https://convoy.build/` and the
-[changelog](landing-changelog.md) under `/changelog`. Everything else is either a
-crawler file or a noindex review page. Planning record: OS-2096.
-[Feature pages](landing-feature-pages.md) under `/features` are a third kind,
-present only in a build with `LANDING_FEATURE_PAGES=1`.
+The landing site in `apps/landing` has three kinds of public, indexable page:
+the English homepage at `https://convoy.build/`, the
+[changelog](landing-changelog.md) under `/changelog`, and the
+[feature pages](landing-feature-pages.md) under `/features`. Everything else is
+either a crawler file or a noindex review page. Planning record: OS-2096.
 
 ## Site constants
 
@@ -35,13 +34,16 @@ and description, and `viewport.themeColor` `#08080d` to match the manifest.
 
 The homepage sets the canonical, Open Graph (`website`, URL, site name,
 title, description, `en_US`) and a `summary_large_image` Twitter card. Each
-changelog page sets its own title, description, canonical and Open Graph URL. Putting
+changelog and feature page sets its own title, description, canonical, Open
+Graph URL and Twitter card through `meta()` in `app/changelog/entries.tsx`. Putting
 the canonical in the root layout would hand it to every playground page.
 
 The share card is a static `app/opengraph-image.png`, 1200 × 630 and under
 200 KB, with alt text in `opengraph-image.alt.txt`. Next's file convention
 emits the Open Graph image, size and alt tags. Twitter metadata names the same
-image explicitly. The alt file has no trailing newline, because Next copies the
+image explicitly. A page that sets its own `openGraph` replaces the root's,
+file-convention image included, so `meta()` names the card and its alt text
+again. The alt file has no trailing newline, because Next copies the
 file verbatim into the tag. The current card is a capture of the built hero with
 the nav links and buttons hidden. Recapture it when the hero or brand changes.
 A generated image route was rejected. It needs a renderer and font loading for
@@ -72,13 +74,12 @@ the year. "AI project management" is falling and draws unrelated intent.
 ## Crawling
 
 `/robots.txt` allows everything and names `https://convoy.build/sitemap.xml`.
-`/sitemap.xml` lists the homepage, `/changelog` and each changelog entry page,
-with no `lastmod`, priority or change frequency. A build date says nothing about whether content changed.
+`/sitemap.xml` lists the homepage, `/changelog`, each changelog entry page and
+each feature page, with no `lastmod`, priority or change frequency. A build date says nothing about whether content changed.
 
 Output is the same in every build with the same variables. Vercel already
 sends `X-Robots-Tag: noindex` on preview deployments, so the app has no
-environment branch. A `LANDING_FEATURE_PAGES=1` build adds each feature page
-to the sitemap after the changelog entries.
+environment branch.
 
 `app/playground/layout.tsx` sets noindex, nofollow for every playground route,
 and each page keeps its own metadata too. Robots does not disallow

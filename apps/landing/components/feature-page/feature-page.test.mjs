@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { launchChromium } from '../../lib/browser.mjs';
 
-// Run after `LANDING_FEATURE_PAGES=1 pnpm build`. features-menu.test.mjs covers the header menu on a stub page; this covers a finished page.
+// Run after `pnpm build`. features-menu.test.mjs covers the header menu; this covers each page.
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const built = existsSync(`${root}.next/server/app/features/tasks-and-lists.html`);
 
 const serve = page => page.route('**/*', async route => {
   const url = new URL(route.request().url());
@@ -22,7 +20,7 @@ const serve = page => page.route('**/*', async route => {
   } catch { await route.abort(); }
 });
 
-test('Tasks and lists page: agents lead, tabs switch the Board, mocks stay decorative, the close links out, phones never scroll sideways', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Tasks and lists page: agents lead, tabs switch the Board, mocks stay decorative, the close links out, phones never scroll sideways', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -77,7 +75,7 @@ test('Tasks and lists page: agents lead, tabs switch the Board, mocks stay decor
   } finally { await browser.close(); }
 });
 
-test('Plans and artifacts page: artifacts, then adding them, commenting, sending to an agent and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Plans and artifacts page: artifacts, then adding them, commenting, sending to an agent and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -138,7 +136,7 @@ test('Plans and artifacts page: artifacts, then adding them, commenting, sending
   } finally { await browser.close(); }
 });
 
-test('Agent threads page: overview, the CLIs, three steps, steering, usage limits, fork and handoff, sharing and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Agent threads page: overview, the CLIs, three steps, steering, usage limits, fork and handoff, sharing and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -252,7 +250,7 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
   } finally { await browser.close(); }
 });
 
-test('Environments page: overview, first use, three steps, modes, use cases, team environments soon and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Environments page: overview, first use, three steps, modes, use cases, team environments soon and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -350,7 +348,7 @@ test('Environments page: overview, first use, three steps, modes, use cases, tea
   } finally { await browser.close(); }
 });
 
-test('Agents and skills page: the shared playbook, three nouns, agents, skills, prompts, templates and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Agents and skills page: the shared playbook, three nouns, agents, skills, prompts, templates and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -470,7 +468,7 @@ test('Agents and skills page: the shared playbook, three nouns, agents, skills, 
   } finally { await browser.close(); }
 });
 
-test('Multi-agent work page: a coordinator and its threads, plain-words prompts, review loops, workflows, steps, the Run view and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Multi-agent work page: a coordinator and its threads, plain-words prompts, review loops, workflows, steps, the Run view and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -605,7 +603,7 @@ test('Multi-agent work page: a coordinator and its threads, plain-words prompts,
   } finally { await browser.close(); }
 });
 
-test('Checks and evidence page: proof on the task, judgment calls, Checklists, reruns, pull requests and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Checks and evidence page: proof on the task, judgment calls, Checklists, reruns, pull requests and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -694,7 +692,7 @@ test('Checks and evidence page: proof on the task, judgment calls, Checklists, r
   }
 });
 
-test('Watch Tower page: the team view, your own queue, three steps, batch close-out, usage and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Watch Tower page: the team view, your own queue, three steps, batch close-out, usage and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -786,7 +784,7 @@ test('Watch Tower page: the team view, your own queue, three steps, batch close-
   }
 });
 
-test('Pull requests page: Guides, the work behind it, the list, review and merge, Fix, pull request watch and the CLI', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Pull requests page: Guides, the work behind it, the list, review and merge, Fix, pull request watch and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {

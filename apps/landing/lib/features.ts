@@ -1,11 +1,8 @@
 // Feature pages and the header's Features menu. Spec: docs/specs/landing-feature-pages.md.
 
-// Build-time toggle: off, the header keeps its plain Features link and /features/* is 404.
-export const featurePagesEnabled = process.env.LANDING_FEATURE_PAGES === "1";
-
-// A finished page has a `description`, its hero sentence and meta description; a stub lists its `blocks`.
+// `description` is the page's hero sentence and meta description.
 // `color` is the menu icon's hover color, one hue per page.
-export type FeaturePage = { slug: string; title: string; tagline: string; color: string; description?: string; blocks?: string[] };
+export type FeaturePage = { slug: string; title: string; tagline: string; color: string; description: string };
 
 // Menu order: three rows of three, read across each row.
 export const featurePages: FeaturePage[] = [

@@ -134,7 +134,7 @@ test('phones get a GitHub icon and a menu with the header links', async () => {
     const github = nav.getByRole('link', { name: 'View on GitHub', exact: true });
     assert.equal(await github.count(), 1, 'one GitHub link in the header');
     assert.equal((await github.innerText()).trim(), '', 'the GitHub link is the mark alone');
-    const button = nav.getByRole('button');
+    const button = nav.getByRole('button', { name: /menu/i });
     assert.ok((await github.boundingBox()).x < (await button.boundingBox()).x, 'GitHub mark sits left of the menu button');
     // The click handler exists only after hydration, so retry until the menu opens.
     const openMenu = async () => {
@@ -145,7 +145,7 @@ test('phones get a GitHub icon and a menu with the header links', async () => {
       assert.equal(await button.getAttribute('aria-expanded'), 'true');
     };
     await openMenu();
-    // A LANDING_FEATURE_PAGES build lists the feature pages under Features.
+    // The feature pages sit under Features.
     const pages = await page.locator('[data-features-menu] a').allTextContents();
     const titles = await page.locator('[data-features-menu] a > span > span:first-child').allTextContents();
     assert.equal(titles.length, pages.length);

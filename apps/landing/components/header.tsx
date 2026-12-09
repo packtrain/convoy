@@ -4,7 +4,7 @@ import { FeaturesMenu } from "@/components/features-menu";
 import { Logo } from "@/components/logo";
 import { MobileMenu } from "@/components/mobile-menu";
 import { site } from "@/lib/copy";
-import { featurePages, featurePagesEnabled } from "@/lib/features";
+import { featurePages } from "@/lib/features";
 
 export const GLASS_PILL = "group inline-flex cursor-pointer items-center rounded-full border border-white/15 bg-white/[0.04] font-[510] text-[#f2f3f5] backdrop-blur-md transition-[background-color,border-color,transform] duration-150 ease-[var(--ease-out)] hover:border-white/25 hover:bg-white/[0.08] active:scale-[0.97] motion-reduce:active:scale-[1]";
 
@@ -49,7 +49,7 @@ export function Header() {
         </Link>
         <div className="ml-10 hidden items-center gap-7 text-[14px] leading-5 text-[#8f94a1] md:flex">
           {links.map((link) =>
-            featurePagesEnabled && link.label === "Features" ? (
+            link.label === "Features" ? (
               <FeaturesMenu key={link.label} pages={featurePages} className={LINK} />
             ) : (
               <Link key={link.label} href={link.href} className={LINK}>{link.label}</Link>
@@ -61,7 +61,7 @@ export function Header() {
           <a href={site.repoUrl} aria-label="View on GitHub" className={`${GLASS_PILL} h-8 gap-2 px-3.5 text-[12px] max-md:size-9 max-md:justify-center max-md:border-transparent max-md:bg-transparent max-md:px-0 max-md:backdrop-blur-none`}>
             <GitHubIcon className="size-4 max-md:size-5" /> <span className="max-md:hidden">View on GitHub</span>
           </a>
-          <MobileMenu links={links} pages={featurePagesEnabled ? featurePages : []} />
+          <MobileMenu links={links} pages={featurePages} />
         </div>
       </nav>
     </header>

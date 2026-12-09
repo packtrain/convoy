@@ -15,11 +15,15 @@ const LINE = "border-white/[0.07]";
 const description = "What changed in Convoy, day by day: new features, improvements and fixes.";
 const pageHref = (page: number) => (page === 1 ? "/changelog" : `/changelog/page/${page}`);
 
+// A page's own openGraph replaces the root's, file-convention image included, so the card is named here.
+const card = { url: "/opengraph-image.png", width: 1200, height: 630, alt: readFileSync(join(process.cwd(), "app", "opengraph-image.alt.txt"), "utf8") };
+
 export const meta = (title: string, url: string, text = description): Metadata => ({
   title,
   description: text,
   alternates: { canonical: url },
-  openGraph: { type: "website", url, siteName: site.name, title, description: text, locale: "en_US" },
+  openGraph: { type: "website", url, siteName: site.name, title, description: text, locale: "en_US", images: [card] },
+  twitter: { card: "summary_large_image", title, description: text, images: [card.url] },
 });
 
 export const listMetadata = (page: number) =>

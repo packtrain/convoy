@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { launchChromium } from '../lib/browser.mjs';
 
-// Run after `LANDING_FEATURE_PAGES=1 pnpm build`; serves the built HTML through browser interception.
+// Run after `pnpm build`; serves the built HTML through browser interception.
 const root = fileURLToPath(new URL('../', import.meta.url));
-const built = existsSync(`${root}.next/server/app/features/environments.html`);
 
 const serve = page => page.route('**/*', async route => {
   const url = new URL(route.request().url());
@@ -23,7 +21,7 @@ const serve = page => page.route('**/*', async route => {
   } catch { await route.abort(); }
 });
 
-test('Features menu survives a diagonal move, closes on a sideways one, and works from the keyboard', { skip: !built && 'build with LANDING_FEATURE_PAGES=1' }, async () => {
+test('Features menu survives a diagonal move, closes on a sideways one, and works from the keyboard', async () => {
   const browser = await launchChromium();
   const page = await browser.newPage({ viewport: { width: 1560, height: 1000 } });
   const errors = [];

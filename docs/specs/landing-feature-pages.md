@@ -5,20 +5,12 @@ from a menu under the header's Features link. The model is Linear's product
 menu: a title and a short line per area, each opening a page that sells that
 area. Planning record: OS-2735.
 
-Status: the menu and ten pages are built behind a toggle. Tasks and lists
+Status: the menu and nine pages are live in every build. Tasks and lists
 (OS-2745), Plans and artifacts (OS-2746), Agent threads (OS-2747),
 Environments (OS-2748) and Agents and skills (OS-2749) are finished.
 Multi-agent work (OS-2750), Checks and evidence (OS-2751), Watch Tower
-(OS-2752) and Pull requests (OS-2753) are built and in review.
-
-## Toggle
-
-`LANDING_FEATURE_PAGES=1` at build time turns the feature on
-(`featurePagesEnabled` in `apps/landing/lib/features.ts`). Any other value
-leaves the site as it was: the header keeps its plain Features link to
-`/#features`, `/features/*` returns 404, and the sitemap lists no feature page.
-It is a build-time variable like `LANDING_REPO_URL`, because every landing page
-is prerendered. Remove the toggle once the pages are written.
+(OS-2752) and Pull requests (OS-2753) are built and in review. The
+`LANDING_FEATURE_PAGES` build toggle and the stub renderer are gone.
 
 ## Pages
 
@@ -26,10 +18,8 @@ is prerendered. Remove the toggle once the pages are written.
 routes and the sitemap. Each page has a `slug`, a `title` and a `tagline` (the
 menu's second line, with no full stop). In the 1200px menu every tagline
 wraps to exactly two lines, the second more than a word or two; the menu test
-checks the line count. A stub has `blocks`, the headlines of
-the sections the finished page will have. A finished page has a
-`description` instead: its hero sentence and its meta description, 160
-characters at most.
+checks the line count. Each page also has a `description`: its hero sentence
+and its meta description, 160 characters at most.
 
 The nine pages, in menu order: Tasks and lists, Plans and artifacts, Agent
 threads, Environments, Agents and skills, Multi-agent work, Checks and
@@ -52,16 +42,13 @@ focusing an item fades its icon, over 200ms, to that page's own `color` from
 blue `#09a7de` (Tasks and lists) and orange `#f5a524` (Plans and artifacts).
 The mobile menu has no icons.
 
-A stub shows the title as its `h1`, the tagline, and one section per block
-with placeholder text. It uses the changelog's page shell and metadata helper
-(`app/changelog/entries.tsx`), so it has its own title, description, canonical
-and Open Graph URL.
-
 ## Finished pages
 
 The writing and mock rules are the feature page framework (artifact on
-OS-2744). `app/features/[slug]/page.tsx` maps a slug to its content; a slug
-with no content renders the stub. Content for a page lives beside the route
+OS-2744). `app/features/[slug]/page.tsx` maps a slug to its content and uses
+the changelog's page shell and metadata helper (`app/changelog/entries.tsx`),
+so each page has its own title, description, canonical, Open Graph URL and the
+homepage's share card. Content for a page lives beside the route
 (`tasks-and-lists.tsx`) as a `FeaturePageContent`: the `h1`, an optional hero
 crop, the sections, the details lists, a docs link, an optional link to where
 a reader starts, and two neighbour slugs.
@@ -1132,8 +1119,8 @@ that covers pull requests today.
 
 ## Menu
 
-`components/features-menu.tsx` replaces the Features link when the toggle is
-on. The panel hangs below the header across the page's 1200px column, three
+`components/features-menu.tsx` is the header's Features item. The panel hangs
+below the header across the page's 1200px column, three
 rows of three cells, and the list runs across each row.
 
 - Hovering Features with a mouse opens the panel. Features is a button, not a
@@ -1156,12 +1143,11 @@ the panel on tap.
 
 ## Verification
 
-`app/seo.test.mjs` follows the build it reads. With the toggle off it checks
-that no feature page was prerendered or listed and that the header has no
-menu. With it on it checks each page's canonical, title, description, single
-`h1` and sitemap entry.
+`app/seo.test.mjs` checks that the header has the menu and each page's
+canonical, title, description, share card, single `h1` and sitemap entry, and
+that no page is a stub.
 
-`components/feature-page/feature-page.test.mjs` needs the same build. For
+`components/feature-page/feature-page.test.mjs` reads the same build. For
 Plans and artifacts it checks one `h1`, four decorative mocks, the section
 order (artifacts, adding, comments, sending, CLI), no handoff note, Detached
 group or seeded message, the Markdown and HTML tabs with a dark HTML page and
@@ -1295,8 +1281,7 @@ status words, the batch header's actions, the usage cards and the
 the thread MCP tools, the docs and neighbour links, and at 1440px and 390px
 that no mock paints over a caption: it hit-tests each caption title with the
 mocks' `inert` lifted. At 390px it also checks no sideways scroll, a Waiting
-row's owner above the stage caption and the toast in frame. The features menu
-test opens Pull requests, a stub.
+row's owner above the stage caption and the toast in frame.
 
 For Pull requests it checks one `h1`, sixteen decorative mocks with no
 buttons, the seven section titles in order, no Overview, How to, Use cases or
@@ -1320,7 +1305,7 @@ diff lines above the Guides stage's fade, the prompt's last line, the sent Fix
 message, a one-line Pull request checks title, the failed check above the watch
 stage's caption and the follow-up switch in its cell.
 
-`components/features-menu.test.mjs` needs a build with the toggle on and skips
-otherwise. It drives the built site in Chromium: a pause on the diagonal to
+`components/features-menu.test.mjs` drives the built site in Chromium: a pause
+on the diagonal to
 the first and last column keeps the menu open, a sideways move to Changelog
 closes it, and it covers Escape, keyboard focus and choosing a page.
