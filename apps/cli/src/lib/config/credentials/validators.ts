@@ -52,6 +52,8 @@ export const credentialStoreSchema = z
     bindings: z.record(z.string().regex(/^[a-f0-9]{64}$/), bindingSchema),
     /** Claude Code bindings (OS-2108); `bindings` stays Codex's. */
     claudeBindings: z.record(z.string().regex(/^[a-f0-9]{64}$/), bindingSchema).optional(),
+    /** More Claude Code entries a message can pick beside the binding (OS-2835). */
+    claudeKeys: z.record(z.string().regex(/^[a-f0-9]{64}$/), z.array(keyNameSchema).max(16)).optional(),
     /** Cursor bindings (OS-2017). */
     cursorBindings: z.record(z.string().regex(/^[a-f0-9]{64}$/), bindingSchema).optional(),
     /** Antigravity bindings (OS-2476). */
@@ -63,7 +65,7 @@ export const credentialStoreSchema = z
   })
   .strict()
   .superRefine((s, ctx) => {
-    if ([s.entries, s.bindings, s.claudeBindings ?? {}, s.cursorBindings ?? {}, s.antigravityBindings ?? {}, s.opencodeBindings ?? {}].some((record) => Object.keys(record).length > 128))
+    if ([s.entries, s.bindings, s.claudeBindings ?? {}, s.claudeKeys ?? {}, s.cursorBindings ?? {}, s.antigravityBindings ?? {}, s.opencodeBindings ?? {}].some((record) => Object.keys(record).length > 128))
       ctx.addIssue({ code: "custom", message: "Credential capacity exceeded" });
     for (const e of Object.values(s.entries))
       if (!e.revisions.some((r) => r.revision === e.current) || new Set(e.revisions.map((r) => r.revision)).size !== e.revisions.length)
@@ -82,9 +84,11 @@ const runtimeAuthDescriptorSchema = z
 const opencodeDescriptorSchema = z.object({
   openai: runtimeAuthDescriptorSchema.optional(), anthropic: runtimeAuthDescriptorSchema.optional(), "amazon-bedrock": runtimeAuthDescriptorSchema.optional(),
 }).strict();
+/** Claude Code's, with its extra keys (OS-2835). */
+const claudeDescriptorSchema = runtimeAuthDescriptorSchema.extend({ keys: z.array(runtimeAuthDescriptorSchema).max(16).optional() }).strict();
 /** Codex's descriptor, with Claude Code's (OS-2108), Cursor's (OS-2017), Antigravity's (OS-2476) and OpenCode's (OS-2018) beside it when bound. */
 export const authDescriptorSchema = runtimeAuthDescriptorSchema
-  .extend({ claude: runtimeAuthDescriptorSchema.optional(), cursor: runtimeAuthDescriptorSchema.optional(), antigravity: runtimeAuthDescriptorSchema.optional(), opencode: opencodeDescriptorSchema.optional() })
+  .extend({ claude: claudeDescriptorSchema.optional(), cursor: runtimeAuthDescriptorSchema.optional(), antigravity: runtimeAuthDescriptorSchema.optional(), opencode: opencodeDescriptorSchema.optional() })
   .strict();
 export type AuthDescriptor = z.infer<typeof authDescriptorSchema>;
 const RUNTIME_DESCRIPTORS: Record<ManagedRuntime, (descriptor: AuthDescriptor) => z.infer<typeof runtimeAuthDescriptorSchema> | undefined> = {
@@ -93,6 +97,11 @@ const RUNTIME_DESCRIPTORS: Record<ManagedRuntime, (descriptor: AuthDescriptor) =
   cursor: (descriptor) => descriptor.cursor,
   antigravity: (descriptor) => descriptor.antigravity,
 };
+/** Every entry name a descriptor grants, so a consumer cannot miss a runtime or an extra key. */
+export const descriptorEntryNames = (descriptor?: AuthDescriptor): string[] => !descriptor ? [] : [
+  descriptor.name, descriptor.claude?.name, ...(descriptor.claude?.keys ?? []).map((key) => key.name), descriptor.cursor?.name,
+  descriptor.antigravity?.name, ...Object.values(descriptor.opencode ?? {}).map((slot) => slot.name),
+].filter((name): name is string => !!name);
 /** One runtime's part of a descriptor; Codex's is the top level. */
 export const runtimeDescriptor = (runtime: ManagedRuntime, descriptor?: AuthDescriptor) => descriptor && RUNTIME_DESCRIPTORS[runtime](descriptor);
 /** An AWS launch payload carries a key or the instance-role marker, never neither (OS-2732). */
@@ -107,14 +116,14 @@ export const codexAuthSchema = z.union([
   z.object({ mode: z.literal("native") }).strict(),
 ]);
 export type CodexAuth = z.infer<typeof codexAuthSchema>;
+const anthropicKeyAuth = z.object({ mode: z.literal("anthropic"), secret: secretSchema }).strict();
 /** Claude Code payload: an AWS or Anthropic key, the instance role, or disabled; native login sends none (OS-2108, OS-2016, OS-2732). */
-export const claudeAuthSchema = z.union([
-  awsKeyAuth,
-  awsRoleAuth,
-  z.object({ mode: z.literal("anthropic"), secret: secretSchema }).strict(),
-  z.object({ mode: z.literal("disabled") }).strict(),
-]);
+export const claudeAuthSchema = z.union([awsKeyAuth, awsRoleAuth, anthropicKeyAuth, z.object({ mode: z.literal("disabled") }).strict()]);
 export type ClaudeAuth = z.infer<typeof claudeAuthSchema>;
+/** The extra Claude Code keys a message can pick, by entry name (OS-2835). */
+export const claudeKeysSchema = z.record(keyNameSchema, z.union([awsKeyAuth, awsRoleAuth, anthropicKeyAuth]))
+  .refine((keys) => Object.keys(keys).length <= 16, "Too many Claude Code keys");
+export type ClaudeKeys = z.infer<typeof claudeKeysSchema>;
 /** Cursor payload: a Cursor account key or disabled; native login sends none (OS-2017). */
 export const cursorAuthSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("managed"), secret: secretSchema }).strict(),
@@ -151,6 +160,8 @@ export const credentialMutationSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("bind"), profile: z.string().min(1).max(80), runtime: keyRuntimeSchema.optional(), binding: bindingSchema,
   }).strict(),
+  /** Offers, or with `remove` withdraws, one more Claude Code key per message (OS-2835). */
+  z.object({ action: z.literal("extra"), profile: z.string().min(1).max(80), name: keyNameSchema, remove: z.literal(true).optional() }).strict(),
 ]);
 export type CredentialMutation = z.infer<typeof credentialMutationSchema>;
 

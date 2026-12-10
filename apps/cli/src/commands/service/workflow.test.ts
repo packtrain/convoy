@@ -819,6 +819,17 @@ it("never vouches for a running worker whose Cursor holds a removed credential (
   expect(calls).toEqual([[], [desired[0].identity]]);
 });
 
+it("never vouches for a running worker that holds a removed credential as an extra Claude Code key (OS-2835)", async () => {
+  const p=paths(); const {config,environment}=snapshot();
+  const desired=serviceSnapshot(config,environment).map(e=>({...e,auth:{mode:"native" as const,claude:{mode:"native" as const,keys:[{mode:"managed" as const,name:"work",entryId:"id",revision:1}]}}}));
+  const calls: string[][] = [];
+  const service=await runService(p,desired,()=>spawn(process.execPath,["-e","process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]),1000,100,
+    {snapshot:()=>desired,credentials:(_request,accounted)=>{calls.push(accounted ?? []);}}); services.push(service);
+  await serviceRequest(p.socket,{op:"credentials.mutate",credentials:{action:"remove",name:"work"}});
+  await serviceRequest(p.socket,{op:"credentials.mutate",credentials:{action:"remove",name:"other"}});
+  expect(calls).toEqual([[], [desired[0].identity]]);
+});
+
 it("never vouches for a running worker whose Antigravity holds a removed credential (OS-2476)", async () => {
   const p=paths(); const {config,environment}=snapshot();
   const desired=serviceSnapshot(config,environment).map(e=>({...e,auth:{mode:"native" as const,antigravity:{mode:"managed" as const,name:"work",entryId:"id",revision:1}}}));

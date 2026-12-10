@@ -205,6 +205,13 @@ it("lists Claude Code bindings beside Codex's (OS-2108)", async () => {
       state: "offline", pending: undefined, applied: undefined, authResult: undefined, verified: false }],
   });
   expect(log.mock.calls.flat().join("\n")).toContain("; Claude Code managed, desired 2, applied unknown");
+  // Extra keys a message can pick follow the binding (OS-2835).
+  printManagedStatus({
+    service: false, compatible: true, configurationError: false, entries: [],
+    projects: [{ identity: "a", profiles: ["a"], desired: { mode: "native", claude: { mode: "native", keys: [{ mode: "managed", name: "team" }, { mode: "managed", name: "api" }] } },
+      state: "offline", pending: undefined, applied: undefined, authResult: undefined, verified: false }],
+  });
+  expect(log.mock.calls.flat().join("\n")).toContain("; Claude Code native, desired none, applied unknown, also team, api");
   log.mockRestore();
 });
 

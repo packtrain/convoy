@@ -62,6 +62,17 @@ function managedBind(cmd: Command, binding: Binding): CredentialMutation {
   };
 }
 
+/** `--extra`: offer or withdraw one more Claude Code key per message on a managed project (OS-2835). */
+async function extraKey(cmd: Command, name: string | undefined, remove?: true) {
+  if ((cmd.opts().runtime ?? "claude-code") !== "claude-code") throw new Error("Only Claude Code takes extra keys.");
+  if (!name) throw new Error("Name the extra key: convoy keys unassign <name> --extra.");
+  const profile = targeted() ? undefined : resolveProfile(process.cwd(), { profile: cmd.optsWithGlobals().profile }).profile;
+  if (profile && !profile.project_isolation && !profile.project_mode)
+    throw new Error("This profile already offers every [keys.*] entry per message. Extra keys are for isolated and shared projects.");
+  await runManagedCommand(async () =>
+    changeCredentials({ action: "extra", profile: managedProfile(cmd.optsWithGlobals().profile), name, ...(remove ? { remove } : {}) }));
+}
+
 function resolveProfileKeyOrExit(
   cmd: Command,
   resolution = resolveProfile(process.cwd(), { profile: cmd.optsWithGlobals().profile })
@@ -265,7 +276,9 @@ const useCommand = addGlobalOptions(
     .description("Assign a provider key to a profile (agents will run through it)")
     .argument("<name>", "Key name")
     .option("--runtime <runtime>", `Runtime to assign: ${RUNTIMES} (default Claude Code; required for managed keys)`)
+    .option("--extra", "Offer the key per message beside the project's own, without changing it (isolated or shared Claude Code)")
 ).action(async (name: string, _options: unknown, cmd: Command) => {
+  if (cmd.opts().extra) return extraKey(cmd, name);
   const ordinaryKey = ordinaryRuntimeProfile(cmd);
   const codexProfileKey = cmd.opts().runtime === "codex" ? ordinaryKey : undefined;
   if (codexProfileKey) {
@@ -299,9 +312,13 @@ const useCommand = addGlobalOptions(
 const unassignCommand = addGlobalOptions(
   new Command("unassign")
     .description("Clear a profile's provider key (back to the machine's own config)")
+    .argument("[name]", "With --extra, the extra key to withdraw")
     .option("--runtime <runtime>", `Runtime to clear: ${RUNTIMES} (default Claude Code; required for managed keys)`)
     .option("--native-login", "Explicitly restore the runtime's private native login (isolated projects)")
-).action(async (_options: unknown, cmd: Command) => {
+    .option("--extra", "Withdraw an extra key offered per message (isolated or shared Claude Code)")
+).action(async (name: string | undefined, _options: unknown, cmd: Command) => {
+  if (cmd.opts().extra) return extraKey(cmd, name, true);
+  if (name) throw new Error("unassign takes a name only with --extra.");
   const ordinaryKey = ordinaryRuntimeProfile(cmd);
   const codexProfileKey = cmd.opts().runtime === "codex" ? ordinaryKey : undefined;
   if (codexProfileKey) {

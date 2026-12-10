@@ -162,5 +162,8 @@ describe("detectClaudeCode", () => {
     expect(JSON.stringify(detected)).not.toContain("secret-");
     await expect(detectClaudeCode({})).resolves.not.toHaveProperty("keys");
     await expect(detectClaudeCode({ claudeKeyEnvs, claudeAuth: { mode: "disabled" } })).resolves.not.toHaveProperty("keys");
+    // An isolated project's extra keys sit beside its managed binding (OS-2835).
+    const managed = await detectClaudeCode({ claudeKeyEnvs, claudeAuth: { mode: "mantle", secret: "secret-3", region: "us-east-1" } });
+    expect(managed).toMatchObject({ provider: "mantle", keys: detected?.keys });
   });
 });

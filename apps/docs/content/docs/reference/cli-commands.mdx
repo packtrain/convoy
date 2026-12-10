@@ -121,6 +121,8 @@ a separate private store. They are not legacy `config.toml` tokens:
 | `keys add <name> --provider gemini --auth api-key` | The same for a Gemini API key, for Antigravity only |
 | `keys use <name> --runtime codex\|claude-code\|cursor\|antigravity\|opencode --profile <key>` | Assign a managed key to one runtime of a registered project; Codex takes OpenAI and AWS keys, Claude Code takes Anthropic and AWS keys, Cursor takes Cursor keys, Antigravity takes Gemini keys, OpenCode takes one OpenAI and one Anthropic key |
 | `keys unassign --runtime codex\|claude-code\|cursor\|antigravity\|opencode --profile <key>` | Disable managed use for that runtime (for OpenCode, both keys); add `--native-login` to explicitly restore private native login |
+| `keys use <name> --extra --profile <key>` | Offer one more managed key for Claude Code per message, beside the project's own; at most 16 |
+| `keys unassign <name> --extra --profile <key>` | Withdraw that extra key |
 | `keys status` | Desired/applied revisions and observed request results; `--json` for structured output |
 | `keys rotate <name>` | Replace and enable the key; masked prompt or `--from-env` / `--stdin` |
 | `keys rollback <name> --revision <number>` | Select a retained revision; does not re-enable a disabled key |

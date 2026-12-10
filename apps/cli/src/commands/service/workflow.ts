@@ -2,7 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { CAPABILITIES, serviceServer } from "./server.js";
 import { serviceRuns } from "./runs.js";
-import { authResultSchema } from "../../lib/config/credentials/validators.js";
+import { authResultSchema, descriptorEntryNames } from "../../lib/config/credentials/validators.js";
 import { launchAuth } from "../../lib/config/credentials/resolution.js";
 import { spawnProjectLauncher, spawnSharedWorker } from "../project/launcher.js";
 import { ServiceLogs } from "./logs.js";
@@ -208,8 +208,7 @@ export async function runService(
       const change = request.credentials;
       // Direct workers report nothing, so only this service's live children can be vouched for.
       const accounted = change.action === "remove" ? [...workers].filter(([, worker]) => worker.child &&
-        ![worker.entry.auth?.name, worker.entry.auth?.claude?.name, worker.entry.auth?.cursor?.name, worker.entry.auth?.antigravity?.name,
-          ...Object.values(worker.entry.auth?.opencode ?? {}).map((slot) => slot.name)].includes(change.name)).map(([identity]) => identity) : [];
+        !descriptorEntryNames(worker.entry.auth).includes(change.name)).map(([identity]) => identity) : [];
       await management.credentials(change, accounted);
       try { return { registered: true, applied: await reconcile() }; } catch { return { registered: true, applied: false }; }
     }

@@ -2,14 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const mocks = vi.hoisted(() => ({ directory: "", launch: vi.fn(), runner: vi.fn(), states: vi.fn(), watch: vi.fn(), mode: "isolated", profile: {} as Record<string, unknown> }));
-vi.mock("../project/launcher.js", () => ({ isProjectEnvironment: () => true, launchProject: mocks.launch, sharedRuntimeStates: mocks.states, watchSharedLogins: mocks.watch }));
+const mocks = vi.hoisted(() => ({ directory: "", launch: vi.fn(), runner: vi.fn(), states: vi.fn(), watch: vi.fn(), subscription: vi.fn(async () => false), mode: "isolated", profile: {} as Record<string, unknown> }));
+vi.mock("../project/launcher.js", () => ({ isProjectEnvironment: () => true, launchProject: mocks.launch, sharedRuntimeStates: mocks.states, watchSharedLogins: mocks.watch,
+  claudeSubscriptionSignedIn: mocks.subscription }));
 vi.mock("../environment/resolution.js", () => ({ environmentMode: () => mocks.mode }));
 vi.mock("../service/paths.js", async (actual) => ({ ...await actual<object>(), leasePath: (identity: string) => join(mocks.directory, `${identity}.lease`) }));
 vi.mock("../../agent/app/runner.js", () => ({
   createAgentRunner: mocks.runner, ConnectDiagnosticError: class extends Error {}, SessionConflictError: class extends Error {},
 }));
-vi.mock("../../lib/config/index.js", () => ({ getProfileByKey: () => mocks.profile }));
+vi.mock("../../lib/config/index.js", async (actual) => ({ ...await actual<object>(), getProfileByKey: () => mocks.profile }));
 vi.mock("../../lib/config/toml.js", () => ({
   getConfigPath: () => join(mocks.directory, "config.toml"),
   readConfig: () => ({ keys: {} }),
@@ -118,6 +119,35 @@ describe("shared registrations (OS-2248)", () => {
       codexProvider: { provider: "bedrock", token: "dummy", region: "us-east-1" },
     });
     expect(mocks.runner.mock.calls[0][0].codexAuth).toBeUndefined();
+  });
+  it("offers the project's own Claude.ai sign-in as a key beside a managed binding, only when it has one (OS-2835)", async () => {
+    const claudeAuth = { mode: "bedrock" as const, secret: "s", region: "us-east-1" };
+    const native = { CLAUDE_CODE_USE_BEDROCK: "0", CLAUDE_CODE_USE_MANTLE: "0" };
+    const team = { CLAUDE_CODE_USE_MANTLE: "1" };
+    mocks.subscription.mockClear();
+    // A foreground connect asks too, not only the service's JSON-events worker.
+    for (const signedIn of [true, false]) {
+      mocks.subscription.mockResolvedValueOnce(signedIn);
+      await runConnect({ ...config, nonInteractive: true, leaseHolder: "service", claudeAuth, claudeKeyEnvs: { team } }).catch(() => {});
+    }
+    await runConnect({ ...config, nonInteractive: true, leaseHolder: "service", claudeKeyEnvs: { team } }).catch(() => {});
+    expect(mocks.runner.mock.calls[0][0].claudeKeyEnvs).toEqual({ "claude-subscription": expect.objectContaining(native), team });
+    expect(mocks.runner.mock.calls[1][0].claudeKeyEnvs).toEqual({ team });
+    // Native login is already the default, so it is not offered twice, and nobody asked.
+    expect(mocks.runner.mock.calls[2][0].claudeKeyEnvs).toEqual({ team });
+    expect(mocks.subscription).toHaveBeenCalledTimes(2);
+    // An isolated worker reads the login from the launcher's environment.
+    mocks.profile = {};
+    vi.stubEnv("CONVOY_PROJECT_RUNTIMES", "claude-code,codex");
+    vi.stubEnv("CONVOY_PROJECT_LOGGED_OUT", "codex");
+    try {
+      await runConnect({ ...config, nonInteractive: true, claudeAuth }).catch(() => {});
+    } finally { vi.unstubAllEnvs(); }
+    expect(mocks.runner.mock.calls[3][0].claudeKeyEnvs).toEqual({ "claude-subscription": expect.objectContaining(native) });
+  });
+  it("offers a shared project's bound keys only, never the machine's own [keys.*] (OS-2835)", async () => {
+    await runConnect({ ...config, nonInteractive: true, claudeKeyEnvs: { machine: { CLAUDE_CODE_USE_MANTLE: "1" } } }).catch(() => {});
+    expect(mocks.runner.mock.calls[0][0].claudeKeyEnvs).toEqual({});
   });
   it("rejects exec mode with a managed Codex key", async () => {
     new CredentialStore().mutate((data) => {

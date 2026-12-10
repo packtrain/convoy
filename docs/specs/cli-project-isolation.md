@@ -308,6 +308,11 @@ advertises `credentials-claude-v1` and accepts only those shapes. The worker
 passes the key to the Claude Code child env and its private `--settings` file
 only, never to its own environment or argv.
 
+Extra Claude Code keys (OS-2835) send `claudeKeys`, at most 16 names that
+each map to a `claudeAuth` payload other than `disabled`. The launcher
+advertises `credentials-claude-keys-v1` and checks every name and payload; see
+[Managed projects](cli-provider-keys.md#managed-projects-os-2835).
+
 Managed Anthropic keys (OS-2016) send `claudeAuth: { mode: "anthropic", secret }`.
 The launcher advertises `credentials-anthropic-v1` for that shape; Codex never
 accepts it.
