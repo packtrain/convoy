@@ -55,7 +55,7 @@ export type CliRuntimeUiDefinition = {
   groupModelOptions?: (options: CliModelOption[]) => CliModelGroup[];
   /** The model and the connection key a value names; keyed values are picked in a Key section (OS-2802). */
   splitModelKey?: (model: CliModel) => { model: CliModel; key?: string };
-  /** The model on a key, or the bare model for the connection's own; "Continue now on <key>" runs it (OS-2837). */
+  /** The model on a key, or the bare model for the connection's own; the "Continue on" menu runs it (OS-2837). */
   joinModelKey?: (model: CliModel, key?: string) => CliModel;
   /** Icon and title for a key's type; no key names the connection's own (OS-2802). */
   getKeyType?: (availableClis: readonly AvailableCliInfo[] | undefined, key?: string) => CliKeyType | undefined;

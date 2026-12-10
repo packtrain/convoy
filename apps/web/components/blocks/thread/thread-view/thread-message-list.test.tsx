@@ -266,7 +266,7 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
   });
 
-  test("a usage limit or API error offers Continue now on each other key, naming the failed key (OS-2837)", () => {
+  test("a usage limit or API error offers a Continue on menu of the other keys, naming the failed key (OS-2837)", () => {
     const availableClis = [{ type: "claude-code" as const, version: "2.1.325", provider: "anthropic" as const, keys: [
       { name: "mantle", provider: "mantle" as const },
       { name: "bedrock", provider: "bedrock" as const },
@@ -278,34 +278,39 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
         visibleMessages: [createUserMessage(), createAssistantMessage({ status: "failed", errorMessage: "You've hit your limit", cliModel, cliEffort: "high", failureReason })],
       });
     };
-    const continueOnButtons = () => screen.queryAllByRole("button", { name: /^Continue now on/ }).map((button) => button.getAttribute("aria-label"));
+    // Opens from the keyboard, as Enter and Space do.
+    const openMenu = () => fireEvent.keyDown(screen.getByRole("button", { name: "Continue on" }), { key: "Enter" });
+    const keyItems = () => screen.getAllByRole("menuitem").map((item) => item.getAttribute("aria-label"));
 
     const { props } = failedOn("opus-5-5", "usageLimit");
+    // One button; the failed key and the other keys live in its menu, not on the card.
+    expect(screen.queryByText(/Key:/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Continue now on/ })).toBeNull();
+    openMenu();
     // Default says what it is, as the picker's Key section does.
-    expect(screen.getByText("Key: Default · This machine's Claude sign-in")).toBeDefined();
-    expect(continueOnButtons()).toEqual(["Continue now on mantle", "Continue now on bedrock"]);
-    fireEvent.click(screen.getByRole("button", { name: "Continue now on mantle" }));
+    expect(screen.getByText("Failed on Default · This machine's Claude sign-in")).toBeDefined();
+    expect(keyItems()).toEqual(["mantle", "bedrock"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "mantle" }));
     expect(props.onContinueFailedSession).toHaveBeenCalledWith(ASSISTANT_MESSAGE_ID, { cliModel: "opus-5-5@mantle", cliEffort: "high" });
 
     failedOn("opus-5-5@mantle", "apiError");
-    expect(screen.getByText("Key: mantle")).toBeDefined();
-    expect(continueOnButtons()).toEqual(["Continue now on Default", "Continue now on bedrock"]);
+    openMenu();
+    expect(screen.getByText("Failed on mantle")).toBeDefined();
+    expect(keyItems()).toEqual(["Default", "bedrock"]);
 
     // Any other failure keeps the plain Continue only.
     failedOn("opus-5-5");
-    expect(continueOnButtons()).toEqual([]);
-    expect(screen.queryByText(/^Key:/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue on" })).toBeNull();
   });
 
-  test("a usage limit offers no key buttons when the connection has no other key (OS-2837)", () => {
+  test("a usage limit offers no Continue on menu when the connection has no other key (OS-2837)", () => {
     renderList({
       availableClis: [{ type: "claude-code", version: "2.1.325", provider: "anthropic" }],
       visibleMessages: [createUserMessage(), createAssistantMessage({ status: "failed", errorMessage: "You've hit your limit", cliModel: "opus-5-5", failureReason: "usageLimit" })],
     });
 
-    expect(screen.queryByRole("button", { name: /^Continue now on/ })).toBeNull();
-    expect(screen.queryByText(/^Key:/)).toBeNull();
-    expect(screen.getByRole("button", { name: /Continue/ })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Continue on" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDefined();
   });
 
   test("splits multi-line failure copy into headline and detail", () => {
