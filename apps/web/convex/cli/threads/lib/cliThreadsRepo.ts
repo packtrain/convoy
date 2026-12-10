@@ -42,7 +42,7 @@ type Ctx = QueryCtx | MutationCtx;
  * DB access for the `cliThreads` table — no caller touches `ctx.db` directly.
  * Writes are intent-named, stamp `lastActivityAt`, and mirror task association,
  * status, title and delete state into the thread's `agentThreadWork` row
- * (OS-1094, OS-2579), and access fields into its `cliThreadAccess` row (OS-2615).
+ * (OS-1094, OS-2579) and its issue badge row (OS-2818), and access fields into its `cliThreadAccess` row (OS-2615).
  */
 
 // ---------------------------------------------------------------------------
@@ -1333,6 +1333,7 @@ export async function setThreadAttachedPullRequest(ctx: MutationCtx, threadId: I
 /** Attach an Issue to a thread after creation; attach-once is the caller's check. */
 export async function setThreadAttachedIssue(ctx: MutationCtx, threadId: Id<"cliThreads">, issue: AttachedIssue): Promise<void> {
   await patchThreadRow(ctx, threadId, { attachedIssue: issue });
+  await syncAgentThreadWorkById(ctx, threadId);
 }
 
 /** Whether the watched PR's checks still run; writes only a flip, since every thread list reads this row. */

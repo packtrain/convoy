@@ -26,6 +26,13 @@ async function getAgentThreadWork(asUser: AsUser, taskId: Id<"tasks">) {
   return (await asUser.query(api.tasks.core.getById, { id: taskId }))?.agentThreadWork;
 }
 
+const ISSUE_412 = "https://github.com/Contoso/Convoy/issues/412";
+
+/** The issue row's runs badges (OS-2818), read the way the Issues page does. */
+async function getIssueThreads(asUser: AsUser, projectId: Id<"projects">) {
+  return asUser.query(api.integrations.github.issues.threads, { projectId, owner: "contoso", name: "CONVOY", number: 412 });
+}
+
 describe("agentThreadWork sync", () => {
   test("creating a thread with an attached task adds a pending manual_attachment entry", async () => {
     const ctx = createTestContext();
@@ -119,7 +126,8 @@ describe("agentThreadWork sync", () => {
 
   test("stream lifecycle updates the entry status (streaming, completed, waiting_input)", async () => {
     const ctx = createTestContext();
-    const { asUser, t, profile, task } = await setupThreadFixture(ctx);
+    const { project, asUser, t, profile, task } = await setupThreadFixture(ctx);
+    const issueStatus = async () => (await getIssueThreads(asUser, project._id)).map((row) => row.status);
     const apiKeyResult = await asUser.mutation(api.apiKeys.core.create, {
       name: "CLI Key",
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
@@ -132,6 +140,7 @@ describe("agentThreadWork sync", () => {
       cliType: "claude-code",
       content: "Run this",
       taskId: task._id,
+      issueUrl: ISSUE_412,
     });
 
     const processRun = async (chatStatus?: "waiting_input") => {
@@ -157,6 +166,7 @@ describe("agentThreadWork sync", () => {
 
       const streamingEntries = await getAgentThreadWork(asUser, task._id);
       expect(streamingEntries?.[0]?.status).toBe("streaming");
+      expect(await issueStatus()).toEqual(["streaming"]);
 
       await t.mutation(api.cli.messages.complete, {
         messageId: started.assistantMessageId,
@@ -166,17 +176,21 @@ describe("agentThreadWork sync", () => {
       });
     };
 
+    expect(await issueStatus()).toEqual(["pending"]);
     await processRun();
     let entries = await getAgentThreadWork(asUser, task._id);
     expect(entries?.[0]?.status).toBe("completed");
+    expect(await issueStatus()).toEqual(["completed"]);
 
     await asUser.mutation(api.cli.messages.send, { threadId, content: "Follow up" });
     entries = await getAgentThreadWork(asUser, task._id);
     expect(entries?.[0]?.status).toBe("pending");
+    expect(await issueStatus()).toEqual(["pending"]);
 
     await processRun("waiting_input");
     entries = await getAgentThreadWork(asUser, task._id);
     expect(entries?.[0]?.status).toBe("waiting_input");
+    expect(await issueStatus()).toEqual(["waiting_input"]);
   });
 
   test("a follow-up queued mid-stream keeps the entry streaming", async () => {
@@ -286,9 +300,9 @@ describe("agentThreadWork sync", () => {
     expect(entries?.[0]?.status).toBe("streaming");
   });
 
-  test("renaming a thread updates the stored entry title", async () => {
+  test("renaming a thread updates the stored entry title and its issue badge's", async () => {
     const ctx = createTestContext();
-    const { asUser, profile, task } = await setupThreadFixture(ctx);
+    const { project, asUser, profile, task } = await setupThreadFixture(ctx);
 
     const threadId = await asUser.mutation(api.cli.threads.core.create, {
       profileId: profile._id,
@@ -296,12 +310,14 @@ describe("agentThreadWork sync", () => {
       cliType: "claude-code",
       content: "Rename me",
       taskId: task._id,
+      issueUrl: ISSUE_412,
     });
 
     await asUser.mutation(api.cli.threads.core.updateTitle, { threadId, title: "Renamed thread" });
 
     const entries = await getAgentThreadWork(asUser, task._id);
     expect(entries?.[0]?.threadTitle).toBe("Renamed thread");
+    expect((await getIssueThreads(asUser, project._id)).map((row) => row.threadTitle)).toEqual(["Renamed thread"]);
   });
 
   // OS-1561: done replaced archive, and done does NOT remove the entry —
@@ -326,9 +342,9 @@ describe("agentThreadWork sync", () => {
     expect(entries?.[0]).toMatchObject({ threadId, source: "assignment_automation" });
   });
 
-  test("soft-deleting a thread removes the entry", async () => {
+  test("soft-deleting a thread removes the entry and its issue badge", async () => {
     const ctx = createTestContext();
-    const { asUser, profile, task } = await setupThreadFixture(ctx);
+    const { project, asUser, profile, task } = await setupThreadFixture(ctx);
 
     const threadId = await asUser.mutation(api.cli.threads.core.create, {
       profileId: profile._id,
@@ -336,10 +352,61 @@ describe("agentThreadWork sync", () => {
       cliType: "claude-code",
       content: "Delete me",
       taskId: task._id,
+      issueUrl: ISSUE_412,
     });
+    expect(await getIssueThreads(asUser, project._id)).toHaveLength(1);
 
     await asUser.mutation(api.cli.threads.core.remove, { threadId });
     expect(await getAgentThreadWork(asUser, task._id)).toHaveLength(0);
+    expect(await getIssueThreads(asUser, project._id)).toEqual([]);
+  });
+
+  // Closest: "renaming a thread updates the stored entry title", which moves no key.
+  test("an issue badge follows a changed Attached issue on the next sync", async () => {
+    const ctx = createTestContext();
+    const { project, asUser, t, profile } = await setupThreadFixture(ctx);
+    const threadId = await asUser.mutation(api.cli.threads.core.create, {
+      profileId: profile._id, pathId: "path-1", cliType: "claude-code", content: "Run", issueUrl: "contoso/convoy#9",
+    });
+    await t.run((runCtx) => runCtx.db.patch("cliThreads", threadId, { attachedIssue: { owner: "Contoso", name: "Convoy", number: 412, ref: "contoso/convoy#412" } }));
+
+    // Same title, same status: only the ref differs, so only the ref check writes.
+    const title = (await t.run((runCtx) => runCtx.db.get("cliThreads", threadId)))!.title;
+    await asUser.mutation(api.cli.threads.core.updateTitle, { threadId, title });
+
+    expect((await getIssueThreads(asUser, project._id)).map((row) => row.threadId)).toEqual([threadId]);
+  });
+
+  // Closest: "supports multiple thread entries on the same task", which reads a task, not an issue, and has one member.
+  test("issue badges list every member's threads, newest first, and nothing to outsiders (OS-2818)", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser, profile } = await setupThreadFixture(ctx);
+    const teammate = await ctx.user({ name: "Teammate" });
+    await ctx.orgMember(project.organizationId, teammate._id, "member");
+    await ctx.projectMember(project._id, teammate._id, "member");
+    const teammateProfile = await ctx.cliProfile(teammate._id, project._id, {
+      paths: [{ id: "path-1", path: "/home/teammate/myproject", label: "myproject" }],
+    });
+
+    const mine = await asUser.mutation(api.cli.threads.core.create, {
+      profileId: profile._id, pathId: "path-1", cliType: "claude-code", content: "Mine", issueUrl: ISSUE_412,
+    });
+    await asUser.mutation(api.cli.threads.core.create, {
+      profileId: profile._id, pathId: "path-1", cliType: "claude-code", content: "Other issue", issueUrl: "contoso/convoy#9",
+    });
+    const theirs = await ctx.asUser(teammate).mutation(api.cli.threads.core.create, {
+      profileId: teammateProfile._id, pathId: "path-1", cliType: "codex", content: "Theirs", issueUrl: "Contoso/Convoy#412",
+    });
+    const plain = await ctx.cliThread(user._id, project._id, profile._id);
+    await asUser.mutation(api.cli.threads.core.attachIssue, { threadId: plain._id, issue: ISSUE_412 });
+
+    // Titles and owner names feed the popover's info rows for teammates' threads.
+    expect(await getIssueThreads(asUser, project._id)).toEqual([
+      { threadId: plain._id, threadTitle: plain.title, userName: user.name, cliType: "claude-code", status: "waiting_input", updatedAt: expect.any(Number) },
+      { threadId: theirs, threadTitle: "Theirs", userName: "Teammate", cliType: "codex", status: "pending", updatedAt: expect.any(Number) },
+      { threadId: mine, threadTitle: "Mine", userName: user.name, cliType: "claude-code", status: "pending", updatedAt: expect.any(Number) },
+    ]);
+    expect(await getIssueThreads(ctx.asUser(await ctx.user()), project._id)).toEqual([]);
   });
 
   test("supports multiple thread entries on the same task", async () => {

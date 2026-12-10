@@ -67,6 +67,8 @@ export type IssueState = Infer<typeof issueStateValidator>;
 export const ISSUE_FILTER_MAX_LABELS = 10;
 /** Issues one Import as task call takes; the bulk bar sends more in batches. */
 export const IMPORT_MAX_ISSUES = 10;
+/** Threads one issue's runs badges read; at the cap the row says "100+". */
+export const ISSUE_THREADS_MAX = 100;
 /** A label name search can't quote; the search leaves it out and says so. */
 export const UNSEARCHABLE_LABEL = /["\\]/;
 

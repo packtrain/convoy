@@ -190,12 +190,32 @@ What each row costs to read:
   `owner/name`, so it still shows where the Task came from after the issue
   or the repository is gone. A sync that stores an issue row again (Closed
   history, a reconnect) copies its entries back from this table.
-- Runs badges read a summary table with one row per thread whose Attached
-  issue is that issue, built like `agentThreadWork`
-  ([agent-automation.md](agent-automation.md#task-work-summary-agentthreadwork)).
-  The list reads one indexed range per shown issue. A thread status change
-  re-runs only the views that show that issue, and never rewrites the
-  issue row. Every member's threads show; other members' are info-only.
+- Runs badges read `integrationIssueThreads`, one row per thread whose
+  Attached issue is that issue: the thread, its runtime, its display
+  status, and its title and owner's name (snapshotted, like
+  `agentThreadWork`'s). `syncAgentThreadWork` writes it at the same points as
+  `agentThreadWork`
+  ([agent-automation.md](agent-automation.md#task-work-summary-agentthreadwork)),
+  and only when the status, runtime, title or issue changes, each of which
+  restamps `updatedAt`; a soft delete removes it.
+  Rows are keyed by project and the lowercased `owner/name#n`, like
+  `cliThreads.attachedIssue`, so a thread attached before its repository
+  is connected still counts, and a reconnect keeps the rows. Each issue
+  row on the page subscribes to `integrations.github.issues.threads`: a
+  project-access check and one indexed range of up to 100 rows, newest
+  `updatedAt` first, so a rename moves a thread to the front. A thread
+  status change re-runs only the views that show that issue, and never
+  rewrites the issue row. Every member's threads
+  show, shared or not, as on a task's Runs cell, so the reader's Threads
+  list, which shows only the viewer's own and shared threads, may list
+  fewer. The badges' accessible name gives the count ("100+" at the cap)
+  and the distinct statuses, e.g. "2 threads: Working, Done".
+- The badges open the task table's Runs popover (a bottom drawer on
+  mobile): the viewer's latest own thread in a mini preview, the list, and
+  a composer with the issue attached. Teammates' threads are info rows
+  from the summary rows. Only the open popover subscribes to
+  `cli.threads.lists.listByAttachedIssue`. Without threads access the
+  badges only show, and a click opens the reader like the rest of the row.
 
 ## Tracked issues
 

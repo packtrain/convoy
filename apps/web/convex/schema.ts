@@ -1797,6 +1797,22 @@ export default defineSchema({
     // The tenant first, so a public issue tracked in other organizations never crowds the range; one row per project.
     .index("by_organizationId_and_providerRepositoryId_and_number", ["organizationId", "providerRepositoryId", "number"]),
 
+  // Runs badges on an issue row: one row per thread whose Attached issue it is, synced like agentThreadWork
+  // (docs/specs/github-issues.md#storage). Keyed by the lowercased `owner/name#n`, as `cliThreads.attachedIssue` is.
+  integrationIssueThreads: defineTable({
+    projectId: v.id("projects"),
+    ref: v.string(),
+    threadId: v.id("cliThreads"),
+    // The title and the owner's name, snapshotted like agentThreadWork's, for a teammate's info row.
+    threadTitle: v.string(),
+    userName: v.string(),
+    cliType: cliTypeValidator,
+    status: cliThreadStatusValidator,
+    updatedAt: v.number(),
+  })
+    .index("by_threadId", ["threadId"])
+    .index("by_projectId_and_ref_and_updatedAt", ["projectId", "ref", "updatedAt"]),
+
   // A Guide: an agent-written walkthrough of one PR revision (docs/specs/github-integration.md → Guides).
   // Owned by the project, so another project linking the same repository never sees it.
   integrationPullRequestGuides: defineTable({

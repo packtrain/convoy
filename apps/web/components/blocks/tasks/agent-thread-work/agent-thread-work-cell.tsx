@@ -12,6 +12,7 @@ import { useQuery } from "convex/react";
 import { ArrowUpRight, Bot, ChevronLeft, Plus } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { AttachedIssue } from "@/convex/lib/contracts/github";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -112,8 +113,6 @@ export function AgentThreadWorkCell({
   const params = useRouteParams<{ organizationSlug?: string; projectAlias?: string }>();
   const organizationSlug = params?.organizationSlug;
   const projectAlias = params?.projectAlias;
-  const [open, setOpen] = useState(false);
-  const isMobile = useIsMobile();
 
   const entries = [...(task.agentThreadWork ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
   const badges = entries.length > 0 ? <AgentThreadWorkBadges entries={entries} /> : <EmptyValue />;
@@ -127,32 +126,59 @@ export function AgentThreadWorkCell({
     );
   }
 
-  const trigger = (
+  return (
+    <AgentThreadWorkPopover
+      label="Task agent threads"
+      description="View active threads or start a new thread for this task."
+      triggerClassName="flex h-9 w-full cursor-pointer items-center justify-center outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      trigger={badges}
+      overlay={(className) => (
+        <TaskRunsOverlay
+          projectId={projectId}
+          organizationSlug={organizationSlug}
+          projectAlias={projectAlias}
+          task={task}
+          className={className}
+        />
+      )}
+    />
+  );
+}
+
+/** The badges as a button that opens `overlay` in a popover, or a bottom drawer on mobile. */
+export function AgentThreadWorkPopover({
+  label,
+  description,
+  trigger,
+  triggerClassName,
+  overlay,
+}: {
+  /** The trigger's accessible name and the drawer's title. */
+  label: string;
+  description: string;
+  trigger: ReactNode;
+  triggerClassName?: string;
+  /** Mounted only while open, so its thread query subscribes only then. */
+  overlay: (className: string | undefined) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const isMobile = useIsMobile();
+
+  const triggerButton = (
     <button
       type="button"
-      aria-label="Task agent threads"
+      aria-label={label}
       onClick={(event) => event.stopPropagation()}
-      className="flex h-9 w-full cursor-pointer items-center justify-center outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      className={triggerClassName}
     >
-      {badges}
+      {trigger}
     </button>
-  );
-
-  const overlayContent = (
-    <AgentThreadWorkOverlayContent
-      projectId={projectId}
-      organizationSlug={organizationSlug}
-      projectAlias={projectAlias}
-      task={task}
-      // pb keeps the drawer content clear of the floating mobile nav.
-      className={isMobile ? "max-h-none min-h-0 flex-1 pb-(--mobile-nav-clearance)" : undefined}
-    />
   );
 
   if (isMobile) {
     return (
       <Drawer open={open} onOpenChange={setOpen} direction="bottom">
-        <DrawerTrigger asChild>{trigger}</DrawerTrigger>
+        <DrawerTrigger asChild>{triggerButton}</DrawerTrigger>
         {/* No stopPropagation here: it would also cancel the native event
             before Radix's document-level tap-outside dismissal sees it; the
             task row ignores portal-bubbled events instead. */}
@@ -161,12 +187,11 @@ export function AgentThreadWorkCell({
           className="max-h-[80dvh] overflow-hidden bg-popover p-0 text-popover-foreground"
         >
           <DrawerHeader className="sr-only">
-            <DrawerTitle>Task agent threads</DrawerTitle>
-            <DrawerDescription>
-              View active threads or start a new thread for this task.
-            </DrawerDescription>
+            <DrawerTitle>{label}</DrawerTitle>
+            <DrawerDescription>{description}</DrawerDescription>
           </DrawerHeader>
-          {overlayContent}
+          {/* pb keeps the drawer content clear of the floating mobile nav. */}
+          {overlay("max-h-none min-h-0 flex-1 pb-(--mobile-nav-clearance)")}
         </DrawerContent>
       </Drawer>
     );
@@ -174,16 +199,46 @@ export function AgentThreadWorkCell({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
       <PopoverContent
         side="bottom"
         align="end"
         onOpenAutoFocus={(event) => event.preventDefault()}
         className="w-[30rem] overflow-hidden border border-border bg-popover p-0 text-popover-foreground ring-0"
       >
-        {overlayContent}
+        {overlay(undefined)}
       </PopoverContent>
     </Popover>
+  );
+}
+
+function TaskRunsOverlay({
+  projectId,
+  organizationSlug,
+  projectAlias,
+  task,
+  className,
+}: {
+  projectId: Id<"projects">;
+  organizationSlug: string;
+  projectAlias: string;
+  task: Task;
+  className?: string;
+}) {
+  const threads = useQuery(api.cli.threads.lists.listByAssociatedTask, { projectId, taskId: task._id });
+  return (
+    <AgentThreadWorkOverlay
+      projectId={projectId}
+      organizationSlug={organizationSlug}
+      projectAlias={projectAlias}
+      threads={threads}
+      entries={task.agentThreadWork ?? []}
+      composerSubject={{ task }}
+      newThreadHref={appRoute.projectThreadsWithPreselection(organizationSlug, projectAlias, {
+        attachedTask: task.refId,
+      })}
+      className={className}
+    />
   );
 }
 
@@ -230,20 +285,37 @@ function OverlayHeader({
   );
 }
 
-function AgentThreadWorkOverlayContent({
+/** A run as the overlay's info rows show it: another member's thread, or one the viewer can't open. */
+export type AgentThreadWorkRun = Pick<
+  TaskAgentThreadWorkEntry,
+  "threadId" | "threadTitle" | "userName" | "cliType" | "status" | "updatedAt"
+>;
+
+/**
+ * The viewer's latest own thread in a mini preview, the plain list, or the
+ * new-thread composer; other members' runs are info-only rows.
+ */
+export function AgentThreadWorkOverlay({
   projectId,
   organizationSlug,
   projectAlias,
-  task,
+  threads,
+  entries,
+  composerSubject,
+  newThreadHref,
   className,
 }: {
   projectId: Id<"projects">;
   organizationSlug: string;
   projectAlias: string;
-  task: Task;
+  /** The viewer's own threads on the subject; undefined while loading. */
+  threads: ComponentProps<typeof ThreadListItem>["chat"][] | undefined;
+  entries: AgentThreadWorkRun[];
+  /** What a thread started here is attached to. */
+  composerSubject: { task: Task } | { issue: AttachedIssue };
+  newThreadHref: ComponentProps<typeof AppLink>["href"];
   className?: string;
 }) {
-  const threads = useQuery(api.cli.threads.lists.listByAssociatedTask, { projectId, taskId: task._id });
   const isLoading = threads === undefined;
   // Which of the viewer's own threads is open in the mini preview: null means
   // "auto" (latest own thread once loaded), "list" is the plain thread list,
@@ -251,13 +323,13 @@ function AgentThreadWorkOverlayContent({
   const [selection, setSelection] = useState<Id<"cliThreads"> | "list" | "new" | null>(null);
   // While the query loads, show one skeleton per stored work entry — the list
   // can only end up with that many rows or more, never fewer.
-  const skeletonCount = task.agentThreadWork?.length ?? 0;
+  const skeletonCount = entries.length;
   // Entries not among the viewer's own threads belong to other users. Wait for
   // the query so rows don't flash as info-only before their thread loads.
   const ownThreadIds = new Set((threads ?? []).map((thread) => thread._id));
   const otherUsersEntries = isLoading
     ? []
-    : [...(task.agentThreadWork ?? [])]
+    : [...entries]
         .filter((entry) => !ownThreadIds.has(entry.threadId))
         .sort((a, b) => b.updatedAt - a.updatedAt);
 
@@ -359,9 +431,7 @@ function AgentThreadWorkOverlayContent({
         <OverlayHeader
           title="New thread"
           onBack={isInitialComposer ? undefined : () => setSelection("list")}
-          fullHref={appRoute.projectThreadsWithPreselection(organizationSlug, projectAlias, {
-            attachedTask: task.refId,
-          })}
+          fullHref={newThreadHref}
           fullAriaLabel="Open full page"
           // The composer's own top edge sets it apart from a bare header.
           className={showInfoRows ? undefined : "border-b-0"}
@@ -375,7 +445,7 @@ function AgentThreadWorkOverlayContent({
           projectId={projectId}
           organizationSlug={organizationSlug}
           projectAlias={projectAlias}
-          task={task}
+          {...composerSubject}
           autoFocus
           onThreadCreated={setSelection}
           // The rule separates the composer from the info rows above it, so it
