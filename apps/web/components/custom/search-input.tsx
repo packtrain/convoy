@@ -47,6 +47,8 @@ export function SearchInput({
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();
+              // The button unmounts once the box is empty; focus stays in the box for the next query.
+              event.currentTarget.closest('[data-slot="input-group"]')?.querySelector("input")?.focus();
               onClear?.();
             }}
           >

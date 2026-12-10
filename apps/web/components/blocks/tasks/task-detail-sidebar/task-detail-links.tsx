@@ -119,16 +119,13 @@ export function TaskDetailIssues({ taskId, organizationSlug, projectAlias }: { t
             key={`${issue.repository}#${issue.number}`}
             // By name, which survives the repository being disconnected and connected again.
             href={appRoute.projectIssue(organizationSlug, projectAlias, issue.repository, issue.number)}
-            title={issue.url}
+            title={`${issue.repository}#${issue.number}`}
             className="flex min-w-0 items-center gap-1.5 text-sm text-foreground transition-opacity hover:opacity-80"
           >
             {/* No stored state, so no open/closed color. */}
             <CircleDot className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate">
-              <span className="text-muted-foreground">
-                {issue.repository}#{issue.number}
-              </span>{" "}
-              {issue.title}
+              <span className="text-muted-foreground">#{issue.number}</span> {issue.title}
             </span>
           </AppLink>
         ))}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, CircleDot, Github, SquarePlus } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -76,7 +76,8 @@ export function IssuesPage() {
 
   if (readerRepositoryId && Number.isInteger(number) && number > 0) {
     return (
-      <main className="flex h-svh min-h-0 flex-col bg-background text-foreground md:flex-row">
+      // The browser pane shows only beside a reader column wide enough to read in.
+      <main className="@container/issues flex h-svh min-h-0 flex-col bg-background text-foreground md:flex-row">
         {!project || status === undefined ? (
           <>
             <IssueBrowserSkeleton />
@@ -223,9 +224,18 @@ function IssueList({
   ].sort((a, b) => a.name.localeCompare(b.name));
   const hasLabel = (name: string) => selectedLabels.some((picked) => picked.toLowerCase() === name.toLowerCase());
   const labelsFull = selectedLabels.length >= ISSUE_FILTER_MAX_LABELS;
+  const labelsText = selectedLabels.length === 1 ? `Label: ${selectedLabels[0]}` : selectedLabels.length ? `Labels: ${selectedLabels.length}` : "All labels";
+  const sortField = filters.sort === "created" ? "created on" : "last updated";
+  const sortOrder = filters.order === "desc" ? "Newest" : "Oldest";
   // A pick reloads the list the options come from, so the open menu keeps the items it opened with.
   const [frozenLabels, setFrozenLabels] = useState<typeof labelOptions | null>(null);
   const SortIcon = filters.order === "desc" ? ArrowDownWideNarrow : ArrowUpNarrowWide;
+  // The empty states' Clear buttons unmount once used, so focus goes to the search box.
+  const searchRef = useRef<HTMLInputElement>(null);
+  const clearSearch = () => {
+    onQueryChange("");
+    searchRef.current?.focus();
+  };
   // Changing the tab or a filter clears the selection, and an issue that leaves the list leaves it.
   const [selection, setSelection] = useState<{ key: string; ids: Id<"integrationIssues">[] }>({ key: listKey, ids: [] });
   const selectedIds = selection.key === listKey ? selection.ids.filter((id) => results.some((issue) => issue._id === id)) : [];
@@ -279,6 +289,7 @@ function IssueList({
         </div>
         <div className="flex w-full flex-wrap items-center gap-2">
           <SearchInput
+            ref={searchRef}
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             placeholder="Search issues"
@@ -289,7 +300,7 @@ function IssueList({
           />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="settings" aria-label="Filter by repository">
+              <Button variant="outline" size="settings" aria-label={`Filter by repository, ${filtered ? repositoryName(filtered) : "All repositories"}`}>
                 {filtered ? repositoryName(filtered) : "All repositories"}
                 <ChevronDown />
               </Button>
@@ -308,7 +319,7 @@ function IssueList({
           {you !== undefined ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="settings" aria-label="Filter by involvement">
+                <Button variant="outline" size="settings" aria-label={`Filter by involvement, ${INVOLVES[filters.involves ?? "all"]}`}>
                   Involves: {INVOLVES[filters.involves ?? "all"]}
                   <ChevronDown />
                 </Button>
@@ -329,8 +340,8 @@ function IssueList({
           ) : null}
           <DropdownMenu onOpenChange={(open) => setFrozenLabels(open ? labelOptions : null)}>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="settings" aria-label="Filter by label">
-                {selectedLabels.length ? `Labels: ${selectedLabels.length}` : "All labels"}
+              <Button variant="outline" size="settings" aria-label={`Filter by label, ${labelsText}`}>
+                {labelsText}
                 <ChevronDown />
               </Button>
             </DropdownMenuTrigger>
@@ -360,9 +371,9 @@ function IssueList({
           </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="settings" aria-label="Sort issues" title={`Sort by ${filters.sort === "created" ? "created on" : "last updated"}`}>
+              <Button variant="outline" size="settings" aria-label={`Sort issues, ${sortField}, ${sortOrder.toLowerCase()} first`}>
                 <SortIcon />
-                {filters.order === "desc" ? "Newest" : "Oldest"}
+                {filters.sort === "created" ? "Created" : "Updated"} · {sortOrder}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
@@ -388,7 +399,17 @@ function IssueList({
         </div>
       </div>
       {search.active ? (
-        <SearchResults projectId={projectId} canUseThreads={canUseThreads} search={search} names={names} hrefFor={hrefFor} threadHrefFor={threadHrefFor} notices={notices} onTaskAction={taskAction} />
+        <SearchResults
+          projectId={projectId}
+          canUseThreads={canUseThreads}
+          search={search}
+          names={names}
+          hrefFor={hrefFor}
+          threadHrefFor={threadHrefFor}
+          notices={notices}
+          onTaskAction={taskAction}
+          onClear={clearSearch}
+        />
       ) : status === "LoadingFirstPage" ? (
         <ListSkeleton />
       ) : results.length ? (
@@ -413,6 +434,7 @@ function IssueList({
               <CloseSelectedIssues
                 projectId={projectId}
                 organizationSlug={organizationSlug}
+                returnTo={appRoute.projectIssues(organizationSlug, projectAlias)}
                 selected={results.filter((issue) => selectedIds.includes(issue._id))}
                 running={batch.running}
                 onConfirm={(state) => {
@@ -432,7 +454,6 @@ function IssueList({
               issue={issue}
               repository={names.get(issue.repositoryId) ?? ""}
               href={hrefFor(issue.repositoryId, issue.number)}
-              showState={tab === "closed"}
               selectionDisabled={busy}
               selected={selectedIds.includes(issue._id)}
               onSelectedChange={(checked) => select(checked ? [...selectedIds, issue._id] : selectedIds.filter((id) => id !== issue._id))}
@@ -454,11 +475,19 @@ function IssueList({
       ) : (
         <EmptyState
           icon={CircleDot}
-          title={tab === "open" ? "No open issues" : "No closed issues"}
-          description={tab === "open" ? "Open issues from the connected repositories show up here." : "Closed issues from the connected repositories show up here."}
+          title={narrowed ? `No ${tab} issues match these filters` : tab === "open" ? "No open issues" : "No closed issues"}
+          description={
+            narrowed ? "Clear the filters to see every issue." : tab === "open" ? "Open issues from the connected repositories show up here." : "Closed issues from the connected repositories show up here."
+          }
           action={
             narrowed ? (
-              <Button variant="secondary" onClick={() => onFiltersChange({ repositoryId: undefined, involves: undefined, labels: undefined })}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  onFiltersChange({ repositoryId: undefined, involves: undefined, labels: undefined });
+                  searchRef.current?.focus();
+                }}
+              >
                 Clear filters
               </Button>
             ) : null
@@ -491,9 +520,11 @@ function SearchResults({
   threadHrefFor,
   notices,
   onTaskAction,
+  onClear,
 }: {
   projectId: Id<"projects">;
   canUseThreads: boolean;
+  onClear: () => void;
   search: ReturnType<typeof useIssueSearch>;
   names: Map<string, string>;
   hrefFor: (repositoryId: string, number: number) => RouteTarget;
@@ -523,14 +554,22 @@ function SearchResults({
               issue={issue}
               repository={names.get(issue.repositoryId) ?? ""}
               href={hrefFor(issue.repositoryId, issue.number)}
-              showState
               onTaskAction={onTaskAction(issue)}
               threadHref={threadHrefFor(issue.repositoryId, issue.number)}
             />
           ))}
         </SettingsCatalogListFrame>
       ) : search.retryable ? null : (
-        <EmptyState icon={CircleDot} title="No matching issues" description="GitHub found nothing for this search in the connected repositories." />
+        <EmptyState
+          icon={CircleDot}
+          title="No matching issues"
+          description="GitHub found nothing for this search in the connected repositories."
+          action={
+            <Button variant="secondary" onClick={onClear}>
+              Clear search
+            </Button>
+          }
+        />
       )}
       {search.retryable ? (
         <div className="flex items-center gap-3 text-sm text-destructive">

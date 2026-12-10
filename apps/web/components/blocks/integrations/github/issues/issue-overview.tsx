@@ -149,12 +149,15 @@ function IssueTitle({ issue, blocker, onSave }: { issue: IssueView; blocker: str
             .catch(() => undefined)
             .finally(() => setSaving(null));
         }}
-        className="min-h-0 w-auto min-w-0 leading-7"
+        // No height cap: a narrow column wraps the title onto many lines.
+        className="max-h-none min-h-0 w-auto min-w-0 leading-7"
       />
       <span className="shrink-0 font-normal text-muted-foreground">#{issue.number}</span>
     </h2>
   );
 }
+
+const byTeammates = (count: number) => (count === 1 ? "1 thread by a teammate" : `${count} threads by teammates`);
 
 const labelChips = (issue: IssueView) =>
   issue.labels.map((label) => <TaskLabelChip key={label.name} label={{ name: label.name, color: label.color ? `#${label.color}` : undefined }} />);
@@ -204,7 +207,7 @@ export function IssueOverviewPane({
     setUnlinking(true);
     unlinkIssue({ projectId: commenting.projectId, repositoryId, number: issue.number, taskId })
       .then(
-        () => toast.success(`Unlinked #${issue.number} from ${refId}`),
+        () => toast.success(`Unlinked #${issue.number} from ${refId}`, { description: "The “Tracked in Convoy” comment stays on GitHub." }),
         (error: unknown) => showConvexErrorToast(error, "Could not unlink the task")
       )
       .finally(() => setUnlinking(false));
@@ -218,6 +221,8 @@ export function IssueOverviewPane({
   // The author edits their own issue's title and body; anyone else needs write access. Labels and assignees need triage.
   const editBlocker = writeBlocker(account, account && issue.authorId === account.githubUserId ? null : role, "write");
   const triageBlocker = writeBlocker(account, role, "triage");
+  // Without an active Linked GitHub account, every edit opens the connect popup, as Close issue does.
+  const connectFirst = commenting.connect.needed ? commenting.connect.prompt : undefined;
   const patchIssue = (fields: Partial<IssueView>) => onOverviewChange((held) => ({ ...held, issue: { ...held.issue, ...fields } }));
   // Only the written field takes the answer: another save may have changed the other since.
   const edit = (fields: { title: string } | { body: string }) =>
@@ -233,6 +238,15 @@ export function IssueOverviewPane({
     api.cli.threads.lists.listByAttachedIssue,
     attachedIssue ? { projectId: commenting.projectId, owner: attachedIssue.owner, name: attachedIssue.name, number: attachedIssue.number } : "skip"
   );
+  // Every member's threads, as the list's runs badge counts them; the reader can open only the ones above.
+  const everyone = useQuery(
+    api.integrations.github.issues.threads,
+    attachedIssue ? { projectId: commenting.projectId, owner: attachedIssue.owner, name: attachedIssue.name, number: attachedIssue.number } : "skip"
+  );
+  const teammates = threads && everyone ? everyone.filter((row) => !threads.some((thread) => thread._id === row.threadId)).length : 0;
+  // The summary counts by owner: a teammate's shared thread is listed above but isn't yours.
+  const yours = threads?.filter((thread) => thread.ownerName === undefined).length ?? 0;
+  const byOthers = Math.max(everyone?.length ?? 0, threads?.length ?? 0) - yours;
   const composerRef = useRef<HTMLDivElement>(null);
   // Threads first, as on a PR; "Add comment..." swaps in the GitHub comment.
   const [mode, setMode] = useState<TimelineComposerMode>("thread");
@@ -290,7 +304,7 @@ export function IssueOverviewPane({
     <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 pt-4 pb-6 @xl:px-8 @xl:pt-12 @4xl:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="min-w-0">
         {/* Too narrow for the properties column: Status moves beside the title and the rest into the summary row. */}
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col items-start gap-2 @md:flex-row @md:justify-between @md:gap-3">
           <IssueTitle issue={issue} blocker={editBlocker} onSave={(title) => edit({ title })} />
           <StatusValue state={issue.state} chip />
         </div>
@@ -309,6 +323,9 @@ export function IssueOverviewPane({
               )
             )}
           </SummaryItem>
+          {yours || byOthers ? (
+            <SummaryItem label="Threads">{[yours ? `${yours} yours` : null, byOthers ? byTeammates(byOthers) : null].filter(Boolean).join(", ")}</SummaryItem>
+          ) : null}
           {pullRequests.length ? (
             <SummaryItem label="Pull requests">
               {pullRequests.map((pr) => (
@@ -343,14 +360,17 @@ export function IssueOverviewPane({
           {overview && editingBody === null ? (
             <>
               {/* The span holds the reason: a disabled button takes no pointer events. */}
-              <span title={editBlocker ?? undefined} className="absolute top-0 right-0 opacity-0 transition-opacity group-hover/description:opacity-100 has-[:focus-visible]:opacity-100">
+              <span
+                title={connectFirst ? undefined : (editBlocker ?? undefined)}
+                className="absolute top-0 right-0 opacity-0 transition-opacity group-hover/description:opacity-100 has-[:focus-visible]:opacity-100"
+              >
                 <Button
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Edit description"
-                  title={editBlocker ? undefined : "Edit description"}
-                  disabled={editBlocker !== null}
-                  onClick={() => setEditingBody(overview.body)}
+                  title={editBlocker && !connectFirst ? undefined : "Edit description"}
+                  disabled={editBlocker !== null && !connectFirst}
+                  onClick={() => (connectFirst ? connectFirst() : setEditingBody(overview.body))}
                   className="size-7 text-muted-foreground [&_svg]:size-3.5"
                 >
                   <Pencil />
@@ -380,7 +400,14 @@ export function IssueOverviewPane({
         </Property>
         {attachedIssue ? (
           <Property label="Threads" action={<AttachedThreadsComposeButton onClick={compose} />}>
-            <AttachedThreadsProperty threads={threads} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+            {teammates && !threads?.length ? (
+              <span className="flex h-7 items-center text-muted-foreground">{byTeammates(teammates)}</span>
+            ) : (
+              <>
+                <AttachedThreadsProperty threads={threads} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+                {teammates ? <p className="mt-1 text-xs text-muted-foreground">+{byTeammates(teammates)}</p> : null}
+              </>
+            )}
           </Property>
         ) : null}
         <Property
@@ -441,7 +468,8 @@ export function IssueOverviewPane({
               number={issue.number}
               kind="issue"
               assignees={issue.assignees}
-              blocker={triageBlocker}
+              blocker={connectFirst ? null : triageBlocker}
+              onConnect={connectFirst}
               onChange={(assignees) => patchIssue({ assignees })}
             />
           }
@@ -462,7 +490,7 @@ export function IssueOverviewPane({
             </span>
           )}
         </Property>
-        <Property label="Labels" action={<IssueLabelsButton target={target} labels={issue.labels} blocker={triageBlocker} onChange={(labels) => patchIssue({ labels })} />}>
+        <Property label="Labels" action={<IssueLabelsButton target={target} labels={issue.labels} blocker={connectFirst ? null : triageBlocker} onConnect={connectFirst} onChange={(labels) => patchIssue({ labels })} />}>
           {issue.labels.length ? (
             <div className="flex flex-wrap gap-1">{labelChips(issue)}</div>
           ) : (

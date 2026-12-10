@@ -13,6 +13,7 @@ import { IssueReader } from "./issue-reader";
 
 // Closest: pull-request-reader.test.tsx, which renders PullRequestReader; the issue reader is its own component.
 let stored: unknown;
+let sharedThread = false;
 let linkedAccounts: unknown;
 const readOverview = vi.fn();
 const readPermission = vi.fn();
@@ -37,7 +38,10 @@ vi.mock("convex/react", () => ({
       [name(api.integrations.github.issues.get)]: stored,
       [name(api.integrations.github.accounts.listMine)]: linkedAccounts,
       [name(api.projects.members.getMyRole)]: "member",
-      [name(api.cli.threads.lists.listByAttachedIssue)]: (args as { number?: number } | undefined)?.number === 7 ? [issueThread] : [],
+      [name(api.cli.threads.lists.listByAttachedIssue)]:
+        (args as { number?: number } | undefined)?.number === 7 ? [sharedThread ? { ...issueThread, ownerName: "Sam" } : issueThread] : [],
+      // Every member's threads: the viewer's own, plus a teammate's the reader can't open.
+      [name(api.integrations.github.issues.threads)]: (args as { number?: number } | undefined)?.number === 7 ? [{ threadId: "thread_1" }, { threadId: "thread_9" }] : [],
     }[name(fn)];
   },
   useMutation: (fn: Parameters<typeof getFunctionName>[0]) => (name(fn) === name(api.integrations.github.trackedIssues.unlink) ? unlinkIssue : vi.fn()),
@@ -146,6 +150,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  sharedThread = false;
   cleanup();
   vi.clearAllMocks();
 });
@@ -193,6 +198,10 @@ describe("IssueReader", () => {
     // The Threads row lists the issue's threads; Activity lists them too.
     expect(within(sidebar).getByText("Fix Safari login")).toBeTruthy();
     expect(within(sidebar).getByRole("button", { name: "Start a thread" }).closest("h3")?.textContent).toBe("Threads");
+    // A teammate's thread the row's runs badge counts is named, not missing.
+    expect(within(sidebar).getByText("+1 thread by a teammate")).toBeTruthy();
+    // The narrow summary counts the same threads.
+    expect(within(screen.getByRole("region", { name: "Issue summary" })).getByText("1 yours, 1 thread by a teammate")).toBeTruthy();
   });
 
   test("Refresh and the Activity sort keep the composer and its draft mounted", async () => {
@@ -438,11 +447,31 @@ describe("IssueReader", () => {
     expect(screen.queryByRole("button", { name: "Close as" })).toBeNull();
   });
 
-  test("without a Linked GitHub account the composer offers Connect", async () => {
+  // Closest: the first test, whose one thread is the viewer's own; this one is a teammate's shared thread.
+  test("a teammate's shared thread counts as a teammate's, not yours", async () => {
+    sharedThread = true;
+    renderReader();
+    await screen.findByText("Steps to reproduce");
+    expect(within(screen.getByRole("region", { name: "Issue summary" })).getByText("2 threads by teammates")).toBeTruthy();
+  });
+
+  test("without a Linked GitHub account the composer offers Connect, and so does every edit", async () => {
     linkedAccounts = { configured: true, organizations: [{ organizationId: "org_1", organizationSlug: "org", organizationName: "Org", account: null }] };
     renderReader();
     await screen.findByText("Steps to reproduce");
     expect(screen.getByRole("button", { name: "Connect GitHub to comment" })).toBeTruthy();
+    // One recovery path, as Close issue has: each edit opens the Connect popup.
+    const sidebar = screen.getByRole("complementary", { name: "Issue properties" });
+    for (const button of [within(sidebar).getByRole("button", { name: "Edit labels" }), within(sidebar).getByRole("button", { name: "Edit assignees" }), screen.getByRole("button", { name: "Edit description" })]) {
+      expect(button.hasAttribute("disabled")).toBe(false);
+      button.focus();
+      fireEvent.click(button);
+      const dialog = await screen.findByRole("dialog", { name: "Connect your GitHub account" });
+      // It closes with focus back on the button that opened it.
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    }
+    expect(listLabels).not.toHaveBeenCalled();
   });
 
   test("the sidebar's Task row links the tracked task with Unlink, also for an issue Convoy never stored, or offers Import and Link", async () => {
@@ -459,7 +488,8 @@ describe("IssueReader", () => {
     // Names the task it showed, and one call at a time.
     expect(unlink.hasAttribute("disabled")).toBe(true);
     finish();
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Unlinked #7 from WEB-12"));
+    // The bot's comment on GitHub isn't removed, and the toast says so.
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Unlinked #7 from WEB-12", { description: "The “Tracked in Convoy” comment stays on GitHub." }));
     expect(unlink.hasAttribute("disabled")).toBe(false);
     cleanup();
 
@@ -472,14 +502,14 @@ describe("IssueReader", () => {
     renderReader();
     fireEvent.pointerDown(within(screen.getByRole("complementary", { name: "Issue properties" })).getByRole("button", { name: "Add task" }), { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitem", { name: /Import as task/ }));
-    expect(screen.getByRole("dialog", { name: "Import as task" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Import #7 as a task" })).toBeTruthy();
     cleanup();
 
     linkIssue.mockResolvedValue({ status: "linked", repositoryId: "repo_1", number: 7, taskId: "task_5", refId: "WEB-5" });
     renderReader();
     fireEvent.pointerDown(within(screen.getByRole("complementary", { name: "Issue properties" })).getByRole("button", { name: "Add task" }), { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitem", { name: /Link existing task/ }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Link #7 to a task" })).getByRole("button", { name: "WEB-5" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Link #7 to a task" })).getByRole("button", { name: "WEB-5" }));
     expect(linkIssue).toHaveBeenCalledWith({ taskId: "task_5", issue: { repositoryId: "repo_1", number: 7 } });
     expect(toast.loading).toHaveBeenCalledWith("Linking #7…");
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Linked #7 to WEB-5", { id: "toast_1" }));
@@ -511,6 +541,10 @@ describe("IssueReader", () => {
     renderReader(404);
     expect(await screen.findByText("This issue isn't available")).toBeTruthy();
     expect(screen.getByText("GitHub has no issue with this number in the connected repository")).toBeTruthy();
+    // The header keeps its place: where you are, and a way back.
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("#404")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open on GitHub" }).getAttribute("href")).toBe("https://github.com/acme/web/issues/404");
+    expect(screen.getByRole("link", { name: "Back to issues" }).getAttribute("href")).toBe("/o/org/WEB/issues");
     readOverview.mockResolvedValue(overview);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Steps to reproduce")).toBeTruthy();

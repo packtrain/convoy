@@ -246,6 +246,22 @@ describe("ThreadTaskSelectorDialog", () => {
     expect(screen.getByTestId("thread-task-selector-dialog").className).toContain("h-[32rem]");
   });
 
+  // Closest: the shell test above, which renders without a notice.
+  test("shows its notice as visible text under the list", () => {
+    usePaginatedQueryMock.mockReturnValue({ results: [], status: "Exhausted", loadMore: vi.fn() });
+    render(
+      <ThreadTaskSelectorDialog
+        projectId={"project_1" as Id<"projects">}
+        open
+        onOpenChange={vi.fn()}
+        onSelectTask={vi.fn()}
+        getTaskHref={(task) => `/o/acme/OS/threads?task=${task.refId}`}
+        notice="Convoy posts a comment on GitHub."
+      />
+    );
+    expect(screen.getByText("Convoy posts a comment on GitHub.").className).not.toContain("sr-only");
+  });
+
   test("switches to live search results when typing a query", () => {
     usePaginatedQueryMock.mockImplementation((_query: unknown, args: unknown) => {
       if (args === "skip") {

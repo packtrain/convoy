@@ -46,7 +46,10 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
   more, as the PR list's You filters do. Closed sorted by Created on reads
   past rows below the history floor under the same cap. An empty page
   that stopped short says "No matches in the newest issues" above Load
-  more.
+  more. Any other empty filtered page says "No open (closed) issues match
+  these filters", with Clear filters; an empty search offers Clear search.
+- The sort button names its field and order ("Updated · Newest"), and the
+  filter buttons' accessible names carry their value.
 - Search goes to GitHub's search (`is:issue`, the project's repositories,
   the filters) in every state and stores nothing. It deselects the tabs,
   rows show the state glyph and take no selection, and picking a tab clears
@@ -59,9 +62,13 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
   Close (completed or not planned, behind a confirm dialog) and Clear.
 - Row, line 1: the title, then the Tracked issue's task ref behind a
   chevron, on the title's baseline, without the task type (it can change).
-  The state glyph shows only where states mix (Closed tab, search).
-- Row, line 2: `owner/repo #n · author · 2h`, up to three labels as
-  `TaskLabelChip`s, the comment count.
+  Every row starts with its state glyph, as PR rows do. On a phone the
+  title takes two lines and Start thread hides (the reader has it).
+- Row, line 2: `owner/repo #n · updated 2h ago · author · N comments`,
+  then up to three labels as whole `TaskLabelChip`s and "+N" naming the
+  rest. The repository and author truncate first; the number, time and
+  count don't. A label that doesn't fit wraps out of sight, and a row too
+  narrow for chips drops them.
 - Row, right side, packed against Start thread with no fixed columns: the
   runs badges (`AgentThreadWorkBadges`, the task table's Runs cell), the
   linked PR (the newest open one, else the newest; see
@@ -69,7 +76,8 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
 
 ## Reader
 
-As drawn in the playground: a browser pane on the left, a breadcrumb
+As drawn in the playground: a browser pane on the left (only while the
+page is at least 48rem wide, so the reader keeps a column to read in), a breadcrumb
 header with Close issue (split, completed or not planned; a Close issue button
 alone closes as completed) or Reopen,
 Refresh and Open on GitHub, the description, Activity with the composer
@@ -95,7 +103,10 @@ is read-only.
   `PATCH /issues/{n}`, one at a time per field, and its answer updates only
   the field it wrote. An open description editor survives Refresh. The
   issue's author can edit both with any role; anyone else needs write
-  access, and the reader makes them read-only with the reason.
+  access, and the reader makes them read-only with the reason. Without an
+  active Linked GitHub account, Edit description, Edit labels, Edit
+  assignees and bulk Close open the connect popup, as Close issue does;
+  the title stays read-only.
 - The sidebar's Edit labels lists the repository's labels (read with the
   installation token, up to 1,000). A pick adds or removes that one label
   (`POST /issues/{n}/labels`, `DELETE /issues/{n}/labels/{name}`), so a
@@ -128,7 +139,8 @@ is read-only.
   (docs/specs/github-integration.md, References). Refs inside code and link
   text stay text. Event lines are not scanned: a cross-reference already
   links to its source.
-- A number with no issue shows "This issue isn't available" with Retry. A
+- A number with no issue shows "This issue isn't available" with Retry and
+  Back to issues, under the header's breadcrumb and Open on GitHub. A
   number that is a PR opens the PR reader in its place: GitHub's issue read
   says it is a PR, so this costs no Convoy read. A failed Refresh keeps the
   copy on screen with an inline Retry.
@@ -213,9 +225,10 @@ What each row costs to read:
   `updatedAt` first, so a rename moves a thread to the front. A thread
   status change re-runs only the views that show that issue, and never
   rewrites the issue row. Every member's threads
-  show, shared or not, as on a task's Runs cell, so the reader's Threads
-  list, which shows only the viewer's own and shared threads, may list
-  fewer. The badges' accessible name gives the count ("100+" at the cap)
+  show, shared or not, as on a task's Runs cell. The reader's Threads
+  list shows only the viewer's own and shared threads, and counts the rest
+  ("+1 thread by a teammate") from the same query; a pane too narrow for
+  the properties column shows both counts in the summary row. The badges' accessible name gives the count ("100+" at the cap)
   and the distinct statuses, e.g. "2 threads: Working, Done".
 - The badges open the task table's Runs popover (a bottom drawer on
   mobile): the viewer's latest own thread in a mini preview, the list, and
@@ -275,7 +288,11 @@ with no priority, created by the member who imported it.
   can create Tasks.
 - An Issue the project already tracks is skipped, and the answer names its
   Task; bulk import skips those and imports the rest. The row's Tasks menu
-  shows "Tracked as OS-123" instead of Import.
+  shows "Open OS-123", a link to the Task, instead of Import.
+- The dialog names the issue ("Import #12 as a task") and says Convoy posts
+  a "Tracked in Convoy" comment on GitHub; so does a line under the Link
+  picker's list. Every dialog opened without a trigger returns focus to
+  what opened it.
 - Each Issue's Task and link commit in their own transaction, so a long
   body never pushes a batch past Convex's write limits. One call takes up
   to 10 issues ([Back-link on GitHub](#back-link-on-github)).
@@ -300,7 +317,7 @@ no type, no description.
   the most its Issues row lists, so a permanent delete reaches every link
   in one read.
 - An Issue the project already tracks keeps its Task; the answer names it.
-  The Tasks menu of a tracked row shows "Tracked as OS-123", with no Link.
+  The Tasks menu of a tracked row shows "Open OS-123", with no Link.
 - The CLI links with `convoy tasks link-issue <task> <owner/repo#n>`.
 
 ### Unlink
@@ -310,7 +327,8 @@ deletes the project's Tracked issue row and the ref on the stored issue row.
 The Task is left as it is, and the Issue can be imported or linked again.
 Unlink names the Task the reader showed: if the Issue has moved to another
 Task since, it fails and asks for a refresh, and if it is already unlinked,
-it succeeds. The button is disabled while the call runs.
+it succeeds. The button is disabled while the call runs. Its toast says the
+"Tracked in Convoy" comment stays on GitHub.
 There is no CLI command: unlinking is rare, and the reader is where a wrong
 link shows.
 

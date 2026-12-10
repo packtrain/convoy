@@ -93,8 +93,9 @@ const defaults = [...Object.values(defaultRemarkPlugins), () => boldMentions];
 export function GithubMarkdown({ children }: { children: string }) {
   const references = useContext(GithubReferencesContext);
   const remarkPlugins = useMemo(() => (references ? [...defaults, () => (tree: MdastNode) => linkReferences(tree, references)] : defaults), [references]);
+  // A task-list item shows its checkbox alone, as on GitHub.
   return (
-    <MessageResponse className="text-sm" components={components} remarkPlugins={remarkPlugins}>
+    <MessageResponse className="text-sm [&_li:has(>input[type=checkbox])]:list-none" components={components} remarkPlugins={remarkPlugins}>
       {children}
     </MessageResponse>
   );

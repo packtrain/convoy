@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { ConfirmDialog, TitledDialog } from "./dialog";
+import { ConfirmDialog, Dialog, DialogContent, DialogTitle, TitledDialog } from "./dialog";
 
 afterEach(cleanup);
 
@@ -39,5 +40,32 @@ describe("ConfirmDialog", () => {
     fireEvent.click(confirm);
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Closest: the ConfirmDialog test above, which never checks focus.
+describe("DialogContent", () => {
+  test("a dialog opened without a trigger returns focus to what opened it, even when a child takes focus on mount", async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open</button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogTitle>Pick one</DialogTitle>
+              <input aria-label="Search" autoFocus />
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    render(<Harness />);
+    const opener = screen.getByRole("button", { name: "Open" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog", { name: "Pick one" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 });
