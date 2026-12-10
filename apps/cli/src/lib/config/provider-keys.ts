@@ -11,6 +11,7 @@ export const PROVIDER_LABELS: Record<ProviderKey["provider"], string> = {
   bedrock: "AWS Bedrock",
   mantle: "AWS Bedrock (Mantle)",
   anthropic: "Claude.ai subscription",
+  "anthropic-api": "Anthropic API key",
 };
 
 /** Managed store entries (`keys status`, TUI); here `anthropic` is an API key, not the sign-in entry. */
@@ -73,12 +74,19 @@ export function resolveProviderKeyByName(name: string): ResolvedProviderKey {
  * `~/.claude/settings.json`, so the run lands on the machine's Claude sign-in even where
  * Bedrock is enabled globally. A lingering AWS_BEARER_TOKEN_BEDROCK needs no unsetting —
  * Claude Code ignores it while the flags are off.
+ *
+ * `anthropic-api` clears every env source that outranks or replaces the key and pins the endpoint (OS-2016).
  */
 export function buildProviderKeyEnv(key: ProviderKey): Record<string, string> {
   // Vertex and Foundry are switched off too, so a settings file enabling one cannot compete.
   const otherClouds = { CLAUDE_CODE_USE_VERTEX: "0", CLAUDE_CODE_USE_FOUNDRY: "0" };
-  if (key.provider === "anthropic") {
-    return { CLAUDE_CODE_USE_BEDROCK: "0", CLAUDE_CODE_USE_MANTLE: "0", ...otherClouds };
+  const firstParty = { CLAUDE_CODE_USE_BEDROCK: "0", CLAUDE_CODE_USE_MANTLE: "0", ...otherClouds };
+  if (key.provider === "anthropic") return firstParty;
+  if (key.provider === "anthropic-api") {
+    return {
+      ...firstParty,
+      ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_CUSTOM_HEADERS: "", ANTHROPIC_API_KEY: key.token ?? "", ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+    };
   }
 
   const env: Record<string, string> = {
@@ -107,17 +115,10 @@ export function claudeKeyEnvs(connectedName?: string): Record<string, Record<str
   );
 }
 
-/**
- * Provider env of a managed Claude Code credential (OS-2108); none when disabled. An Anthropic key
- * clears every env source that outranks or replaces it and pins the endpoint (OS-2016).
- */
+/** Provider env of a managed Claude Code credential (OS-2108); none when disabled. */
 export function claudeAuthEnv(auth?: ClaudeAuth): Record<string, string> | undefined {
   if (!auth || auth.mode === "disabled") return undefined;
-  if (auth.mode === "anthropic")
-    return {
-      ...buildProviderKeyEnv({ provider: "anthropic" }),
-      ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_CUSTOM_HEADERS: "", ANTHROPIC_API_KEY: auth.secret, ANTHROPIC_BASE_URL: "https://api.anthropic.com",
-    };
+  if (auth.mode === "anthropic") return buildProviderKeyEnv({ provider: "anthropic-api", token: auth.secret });
   // The empty token hides one in the private home's settings, so the run signs with the instance role (OS-2732).
   if ("auth" in auth) return { ...buildProviderKeyEnv({ provider: auth.mode, region: auth.region }), AWS_BEARER_TOKEN_BEDROCK: "" };
   return buildProviderKeyEnv({ provider: auth.mode, token: auth.secret, region: auth.region });

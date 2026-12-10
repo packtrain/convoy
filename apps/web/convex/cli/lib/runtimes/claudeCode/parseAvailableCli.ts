@@ -37,6 +37,11 @@ function parseClaudeAvailableModel(
   });
 }
 
+/** Keeps only the auth value this backend knows; anything else reads as the sign-in. */
+function apiKeyAuth(value: Record<string, unknown>): { auth?: "api-key" } {
+  return value.auth === "api-key" ? { auth: "api-key" } : {};
+}
+
 export function parseClaudeAvailableCli(
   cli: Record<string, unknown>,
   version: string,
@@ -72,6 +77,7 @@ export function parseClaudeAvailableCli(
       ? [{
           name: key.name,
           provider: isClaudeCodeProvider(key.provider) ? key.provider : ("unknown" as const),
+          ...apiKeyAuth(key),
         }]
       : [],
   );
@@ -82,6 +88,7 @@ export function parseClaudeAvailableCli(
     provider,
     models,
     ...toRuntimeLogin(cli),
+    ...apiKeyAuth(cli),
     ...(keys.length > 0 ? { keys } : {}),
   });
 }

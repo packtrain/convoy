@@ -74,7 +74,7 @@ machine, not only the profile's assigned key
   names are not offered. Drafts, messages, favorites, workflows, MCP and
   `convoy threads create --model` store and pass the value unchanged.
 - The Claude entry of `availableClis` lists the other keys as
-  `keys: [{ name, provider }]`. The backend drops malformed entries and
+  `keys: [{ name, provider, auth? }]`. The backend drops malformed entries and
   degrades an unknown provider to `unknown`, like the runtime's own provider.
 - The model picker lists each model once. Below the models, a **Key**
   section has **Default** (the connection's own key) and one row per key
@@ -89,6 +89,7 @@ machine, not only the profile's assigned key
 - Each Key row starts with an icon for the key's type; hovering it shows
   the title. Bedrock: AWS icon, **AWS Bedrock**. Mantle: AWS icon, **AWS Bedrock
   (Mantle)**. Anthropic: Claude icon, **This machine's Claude sign-in**.
+  Anthropic API key (`auth: "api-key"`, OS-2807): Claude icon, **Anthropic API key**.
   The Default row uses the connection's own provider. An `unknown` provider gets no icon.
 - The exact model ID comes from the key's provider catalog. A value whose key
   the connection no longer advertises resolves to the portable name, and the

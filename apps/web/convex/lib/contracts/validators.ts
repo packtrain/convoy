@@ -11,6 +11,7 @@ import { Priority } from "../../../lib/tasks/priority";
 import { isCatalogCliType, type CatalogCliRuntimeSlug, type CliRuntimeSlug as RuntimeCliType } from "../../cli/lib/runtimes/contracts";
 import { availableCliValidator, availableGenericCliValidator, cliTypeValidator } from "../../cli/lib/runtimes/validators";
 import { cliCatalogModelValidator, runtimeLoginValidator, type CliCatalogModel } from "../../cli/lib/runtimes/shared/validators";
+import { claudeCodeAuthValidator } from "../../cli/lib/runtimes/claudeCode/validators";
 // Type-only: the validator itself stays in the cli domain, since importing it as a
 // value here would close a cycle through the runtime registry.
 import type { CliRuntimeCatalog } from "../../cli/lib/validators";
@@ -152,6 +153,7 @@ export const cliRuntimeSummaryValidator = v.object({
   version: v.string(),
   provider: v.optional(v.string()),
   login: v.optional(runtimeLoginValidator),
+  auth: v.optional(claudeCodeAuthValidator),
   /** Catalog size, for surfaces that only report that a catalog exists. */
   modelCount: v.optional(v.number()),
   cliModels: v.optional(
@@ -193,6 +195,7 @@ export function toRuntimeSummaries(
       version: cli.version,
       provider: "provider" in cli ? cli.provider : undefined,
       login: "login" in cli ? cli.login : undefined,
+      ...("auth" in cli && cli.auth ? { auth: cli.auth } : {}),
       modelCount: cliModels === undefined && "models" in cli && cli.models ? cli.models.length : undefined,
       cliModels,
     };
@@ -240,6 +243,7 @@ export function splitAdvertisedCatalogs(
         version: cli.version,
         provider: cli.provider,
         ...(cli.login ? { login: cli.login } : {}),
+        ...(cli.auth ? { auth: cli.auth } : {}),
         ...(cli.keys ? { keys: cli.keys } : {}),
       });
       continue;

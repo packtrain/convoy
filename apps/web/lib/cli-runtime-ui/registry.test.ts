@@ -102,6 +102,7 @@ describe("cli runtime ui registry", () => {
         { name: "work", provider: "bedrock" as const },
         { name: "proxy", provider: "mantle" as const },
         { name: "sub", provider: "anthropic" as const },
+        { name: "api", provider: "anthropic" as const, auth: "api-key" as const },
         { name: "next", provider: "unknown" as const },
       ],
     }];
@@ -110,6 +111,9 @@ describe("cli runtime ui registry", () => {
     expect(title("work")).toBe("AWS Bedrock");
     expect(title("proxy")).toBe("AWS Bedrock (Mantle)");
     expect(title("sub")).toBe("This machine's Claude sign-in");
+    expect(title("api")).toBe("Anthropic API key");
+    const onApiKey = [{ type: "claude-code" as const, version: "2.1.325", provider: "anthropic" as const, auth: "api-key" as const }];
+    expect(getCliKeyType("claude-code", onApiKey)?.title).toBe("Anthropic API key");
     expect(title("next")).toBeUndefined();
     expect(title("gone")).toBeUndefined();
     expect(getCliKeyType("codex", availableClis)).toBeUndefined();

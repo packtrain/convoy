@@ -54,13 +54,31 @@ outranks that file, so the run stays on the subscription. A leftover
 `--token` and `--region` are rejected for this provider — there is nothing to
 store.
 
+## Use an Anthropic API key
+
+`--provider anthropic-api` stores an Anthropic Console API key (`sk-ant-api…`):
+
+```bash
+convoy keys add work-api --provider anthropic-api
+```
+
+The CLI prompts for the key with masked input. `--region` is rejected. Usage
+bills to the key's Console organization, not to a Claude.ai subscription.
+
+Runs on this key ignore a Claude sign-in, a `CLAUDE_CODE_OAUTH_TOKEN`, an
+`ANTHROPIC_AUTH_TOKEN` and an `ANTHROPIC_BASE_URL` set on the machine or in the
+repository, and always call `api.anthropic.com`. Before sending the prompt,
+the CLI checks that Claude Code will use the key, and the run fails if it
+would not. A gateway that needs its own base URL is not supported on this key.
+
 ## Pick a key per message
 
 `convoy connect` offers every stored key except the profile's own to the web.
 In a Claude Code thread, the model picker has a **Key** section below the
 models. Pick a key there and the selected model runs on that key for the next
 message. Pick **Default** to go back to the profile's own key. A thread that
-hits the subscription's usage limit can carry on under a Bedrock or Mantle key.
+hits the subscription's usage limit can carry on under a Bedrock, Mantle or
+Anthropic API key.
 
 Keys added after `convoy connect` appear once you reconnect. Isolated projects
 don't offer extra keys.

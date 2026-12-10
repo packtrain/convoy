@@ -79,6 +79,15 @@ describe("buildProviderKeyEnv", () => {
       CLAUDE_CODE_USE_FOUNDRY: "0",
     });
   });
+
+  it("builds the managed Anthropic env for an anthropic-api entry (OS-2807)", () => {
+    const env = buildProviderKeyEnv({ provider: "anthropic-api", token: "sk-ant-api-x" });
+    expect(env).toEqual({
+      CLAUDE_CODE_USE_BEDROCK: "0", CLAUDE_CODE_USE_MANTLE: "0", CLAUDE_CODE_USE_VERTEX: "0", CLAUDE_CODE_USE_FOUNDRY: "0",
+      ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_CUSTOM_HEADERS: "", ANTHROPIC_API_KEY: "sk-ant-api-x", ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+    });
+    expect(claudeAuthEnv({ mode: "anthropic", secret: "sk-ant-api-x" })).toEqual(env);
+  });
 });
 
 // buildProviderKeyEnv's tests cover the keyed modes; a keyless entry also blanks a stored token.
@@ -103,10 +112,12 @@ describe("ProviderKeySchema", () => {
     });
   });
 
-  it("rejects a bedrock entry without a token", () => {
-    const result = ProviderKeySchema.safeParse({ provider: "bedrock" });
-    expect(result.success).toBe(false);
-    expect(result.error?.issues[0]?.message).toMatch(/requires a token/);
+  it("rejects a bedrock or anthropic-api entry without a token", () => {
+    for (const provider of ["bedrock", "anthropic-api"]) {
+      const result = ProviderKeySchema.safeParse({ provider });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toMatch(/requires a token/);
+    }
   });
 });
 

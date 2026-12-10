@@ -90,7 +90,7 @@ export function formatRuntimeDetail(runtime: CliRuntimeSummary) {
   const count = runtime.type === "antigravity" ? undefined : runtime.modelCount;
   return [
     runtime.version,
-    runtime.provider ? getRuntimeProviderLabel(runtime.provider) : undefined,
+    runtime.auth === "api-key" ? "Anthropic API key" : runtime.provider ? getRuntimeProviderLabel(runtime.provider) : undefined,
     count !== undefined ? `${count} ${count === 1 ? "model" : "models"}` : undefined,
   ].filter(Boolean).join(" · ");
 }

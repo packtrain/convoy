@@ -9,12 +9,12 @@ import { z } from "zod";
  * via `provider_key`; never sent to the backend.
  *
  * `anthropic` is credential-free: it pins agents to this machine's Claude sign-in, which
- * is how a profile opts out of inherited Bedrock/Mantle flags.
+ * is how a profile opts out of inherited Bedrock/Mantle flags. `anthropic-api` holds an API key (OS-2807).
  */
 export const ProviderKeySchema = z
   .object({
-    provider: z.enum(["bedrock", "mantle", "anthropic"]),
-    /** Injected as AWS_BEARER_TOKEN_BEDROCK; unused by `anthropic`. */
+    provider: z.enum(["bedrock", "mantle", "anthropic", "anthropic-api"]),
+    /** AWS_BEARER_TOKEN_BEDROCK, or ANTHROPIC_API_KEY for `anthropic-api`; unused by `anthropic`. */
     token: z.string().min(1).optional(),
     /** Injected as AWS_REGION when set; unused by `anthropic`. */
     region: z.string().optional(),

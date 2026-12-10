@@ -18,7 +18,7 @@ import { awsRegionSchema, keyRuntimeSchema, type Binding, type CredentialMutatio
 import { changeCredentials, inputSecret, managedProfile, managedStatus, printManagedStatus, runManagedCommand, targeted, via } from "./workflow.js";
 import { addGlobalOptions } from "../../cli.js";
 
-const PROVIDERS = ["bedrock", "mantle", "anthropic"] as const;
+const PROVIDERS = ["bedrock", "mantle", "anthropic", "anthropic-api"] as const;
 const RUNTIMES = keyRuntimeSchema.options.join(", ");
 /** Runtimes with a legacy config.toml assignment on ordinary profiles. */
 const TOML_RUNTIMES: unknown[] = ["codex", "claude-code"];
@@ -89,12 +89,18 @@ async function buildEntry(provider: ProviderKey["provider"], options: { token?: 
     return { provider };
   }
 
+  const apiKey = provider === "anthropic-api";
+  if (apiKey && options.region) {
+    console.error(chalk.red(`\nProvider "${provider}" takes no --region.`));
+    process.exit(1);
+  }
   const prompted = options.token === undefined;
-  const token = options.token ?? (await password({ message: "API key / token", mask: "*" }));
+  const token = options.token ?? (await password({ message: apiKey ? "Anthropic API key" : "API key / token", mask: "*" }));
   if (!token.trim()) {
     console.error(chalk.red("\nToken cannot be empty."));
     process.exit(1);
   }
+  if (apiKey) return { provider, token: token.trim() };
   const region = options.region ?? (prompted
     ? (await input({ message: "AWS region (optional for Claude Code, required for Codex)" })).trim()
     : undefined);
@@ -113,8 +119,8 @@ const addCommand = new Command("add")
   .option("--auth <mode>", "Managed authentication mode: iam (mantle/bedrock on this machine's AWS instance role, isolated or shared Claude Code and Codex; no key stored) or api-key (openai for isolated Codex, anthropic for isolated Claude Code, mantle/bedrock for both, cursor for isolated Cursor, gemini for isolated Antigravity; openai, anthropic and bedrock also serve isolated OpenCode)")
   .option("--from-env <name>", "Import managed key from an environment variable")
   .option("--stdin", "Read managed key from stdin")
-  .option("--token <token>", "API key / bearer token (prompted if omitted; not used by anthropic)")
-  .option("--region <region>", "AWS region (e.g. us-east-1; required for Codex and managed Bedrock or Mantle entries, not used by anthropic)")
+  .option("--token <token>", "API key / bearer token (prompted if omitted; not used by anthropic, the Console key for anthropic-api)")
+  .option("--region <region>", "AWS region (e.g. us-east-1; required for Codex and managed Bedrock or Mantle entries, not used by anthropic or anthropic-api)")
   .action(
     async (
       name: string,

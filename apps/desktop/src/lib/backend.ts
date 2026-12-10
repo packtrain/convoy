@@ -30,7 +30,7 @@ export interface ProfileInfo {
  */
 export interface ProviderKeyInfo {
   name: string;
-  provider: "bedrock" | "mantle" | "anthropic" | string;
+  provider: "bedrock" | "mantle" | "anthropic" | "anthropic-api" | string;
   token?: string | null;
   region?: string | null;
 }
@@ -65,7 +65,7 @@ export function setDefaultProfile(key: string): Promise<void> {
 
 export function saveProviderKey(args: {
   name: string;
-  provider: "bedrock" | "mantle" | "anthropic";
+  provider: "bedrock" | "mantle" | "anthropic" | "anthropic-api";
   /** Ignored for `anthropic`, which stores no credential. */
   token: string;
   region?: string | null;

@@ -102,6 +102,11 @@ export function detectProvider(
   return "anthropic";
 }
 
+/** An API key runs on the first-party provider; `auth` tells the picker it is not the sign-in (OS-2807). */
+function keyAuth(env: Record<string, string> | undefined): { auth?: "api-key" } {
+  return env?.ANTHROPIC_API_KEY ? { auth: "api-key" } : {};
+}
+
 export type AvailableClaudeCli = DetectedCli & {
   type: "claude-code";
   provider: ClaudeCodeProvider;
@@ -138,11 +143,13 @@ export async function detectClaudeCode(options?: CliRuntimeDetectOptions): Promi
 
     // A managed credential (isolated project) pins one key, so no others are offered.
     const keys = options?.claudeAuth ? [] : Object.entries(options?.claudeKeyEnvs ?? {})
-      .map(([name, env]) => ({ name, provider: detectProvider(settings, env) }));
+      .map(([name, env]) => ({ name, provider: detectProvider(settings, env), ...keyAuth(env) }));
+    const env = claudeAuthEnv(options?.claudeAuth) ?? options?.claudeProviderEnv;
     return {
       type: "claude-code",
       version,
-      provider: detectProvider(settings, claudeAuthEnv(options?.claudeAuth) ?? options?.claudeProviderEnv),
+      provider: detectProvider(settings, env),
+      ...keyAuth(env),
       ...(keys.length > 0 ? { keys } : {}),
     };
   } catch {

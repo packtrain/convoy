@@ -26,6 +26,9 @@ export const claudeCodeProviderValidator = v.union(
   v.literal("unknown"),
 );
 
+/** Claude Code runs on an Anthropic API key rather than the machine's sign-in (OS-2807). */
+export const claudeCodeAuthValidator = v.literal("api-key");
+
 export const claudeCodeAvailableModelValidator = v.object({
   slot: claudeCodeModelValidator,
   label: v.string(),
@@ -38,9 +41,11 @@ export const availableClaudeCliValidator = v.object({
   provider: v.optional(claudeCodeProviderValidator),
   models: v.optional(v.array(claudeCodeAvailableModelValidator)),
   login: v.optional(runtimeLoginValidator),
+  auth: v.optional(claudeCodeAuthValidator),
   /** Other keys a run can pick as `slot@name`; never their tokens (OS-2802). */
   keys: v.optional(v.array(v.object({
     name: v.string(),
     provider: claudeCodeProviderValidator,
+    auth: v.optional(claudeCodeAuthValidator),
   }))),
 });

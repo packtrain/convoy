@@ -1,4 +1,4 @@
-# CLI Provider Keys (Bedrock / Mantle / claude.ai / API keys per profile)
+# CLI Provider Keys (Bedrock / Mantle / claude.ai / Anthropic API keys per profile)
 
 Profiles can pin the model provider their agents run through, instead of
 inheriting whatever the machine's global Claude Code config happens to be.
@@ -17,6 +17,10 @@ region = "us-east-1"        # optional, injected as AWS_REGION
 [keys.claude-sub]
 provider = "anthropic"      # credential-free: pins this machine's Claude sign-in
 
+[keys.work-api]
+provider = "anthropic-api"  # Anthropic API key (OS-2807)
+token = "sk-ant-api..."     # injected as ANTHROPIC_API_KEY
+
 [profiles.os-local]
 # ...existing profile fields...
 provider_key = "work-bedrock"   # optional; absent = machine's own Claude config
@@ -30,6 +34,11 @@ provider_key = "work-bedrock"   # optional; absent = machine's own Claude config
   only for `bedrock`/`mantle`; a token stored on an `anthropic` entry would
   never be used, so `keys add --provider anthropic` refuses `--token` and
   `--region` instead of silently keeping them.
+- `provider = "anthropic-api"` requires `token`, an Anthropic API key, and
+  takes no `region`. It is a provider value of its own, not a field on the
+  `anthropic` entry, so a CLI older than 0.220.0 cannot read the config
+  instead of running the key's entry on the machine's sign-in. The key is
+  never told apart by its `sk-ant-api` prefix.
 - `profiles.<key>.provider_key` assigns one entry to a profile.
 - A profile without `provider_key` connects with the machine's own Claude
   config — *whatever* that config says. This is **not** the same as an
@@ -38,10 +47,11 @@ provider_key = "work-bedrock"   # optional; absent = machine's own Claude config
 
 ## Commands
 
-- `convoy keys add <name> [--provider bedrock|mantle|anthropic] [--token <t>] [--region <r>]`
+- `convoy keys add <name> [--provider bedrock|mantle|anthropic|anthropic-api] [--token <t>] [--region <r>]`
   — stores (or overwrites) an entry; prompts for provider/token when omitted
   (token via masked prompt). `--provider anthropic` stores no credential and
-  errors if `--token`/`--region` are passed.
+  errors if `--token`/`--region` are passed. `--provider anthropic-api` prompts
+  for the key, asks for no region and errors on `--region`.
 - `convoy keys list` — lists keys with masked tokens and the profiles using
   each key.
 - `convoy keys remove <name>` — deletes a key; refuses while any profile
@@ -76,6 +86,13 @@ Assignment changes take effect on the next `convoy connect`.
   - `anthropic`:
     - `CLAUDE_CODE_USE_BEDROCK=0`
     - `CLAUDE_CODE_USE_MANTLE=0`
+  - `anthropic-api`: the env of a [managed Anthropic key](#managed-anthropic-keys-for-isolated-claude-code-os-2016),
+    built by the same function: the `0` flags, empty `ANTHROPIC_AUTH_TOKEN`
+    and `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_API_KEY=<token>` and
+    `ANTHROPIC_BASE_URL=https://api.anthropic.com`. `CLAUDE_CODE_OAUTH_TOKEN`
+    and the machine's login rank below the key, so they need no clearing. The
+    `accountInfo()` check of that section runs before every prompt on this
+    key, whether it is the connection's key or one picked per message.
   - Every entry also sets `CLAUDE_CODE_USE_VERTEX=0` and
     `CLAUDE_CODE_USE_FOUNDRY=0`, so a settings file that enables Vertex or
     Foundry cannot compete with the chosen provider (CLI 0.115.0).
@@ -107,7 +124,8 @@ Assignment changes take effect on the next `convoy connect`.
   layer. Leaving `provider_key` unset cannot achieve this — with no key there
   is no `--settings` layer at all, so the machine config wins.
 - Connect prints the active provider (`Provider: AWS Bedrock ("work-bedrock")`,
-  `Provider: Claude.ai subscription ("claude-sub")`).
+  `Provider: Claude.ai subscription ("claude-sub")`,
+  `Provider: Anthropic API key ("work-api")`).
 
 ## Choosing the key per message (OS-2802)
 
@@ -118,13 +136,19 @@ reconnect. The model value carries the choice (`opus-5-5@work-bedrock`); see
 
 - Detection lists each key's name and the provider its env resolves to. The
   web shows the provider as the key's type. Tokens never leave the machine.
+- An API key resolves to provider `anthropic`, so it gets the first-party
+  model catalog. Detection adds `auth: "api-key"` to that key, and to the
+  runtime itself when the connection's own key or a managed credential is
+  one, so the picker and the profile hover card don't call it the sign-in
+  (OS-2807). A backend that predates the field drops it.
 - A run whose value names a key gets that key's env, in the child env and the
   private `--settings` file, instead of the connection's. Every other rule of
   Connect behavior applies.
 - A key added after connect is not offered and not usable until reconnect. A
   value naming a key the connection lacks fails the run before Claude Code
   starts: `Key "<name>" is not available on this connection.`
-- Every snapshotted key's token joins the upload redaction list.
+- Every snapshotted key's token joins the upload redaction list: the AWS
+  token and the Anthropic API key.
 - When a run fails because the machine's Claude login is missing, the error
   lists the connection's other keys as the first way out.
 - Isolated and managed-credential profiles (`claudeAuth`) offer no keys, and
@@ -137,8 +161,8 @@ a machine offers is its own sign-in. Storing a `claude setup-token` token
 for a second account was built and dropped before release: Claude Code's
 [terms](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use)
 say developers "may not collect, store, or intermediate Claude.ai
-credentials or session tokens". Anthropic API keys are allowed and planned
-(OS-2807).
+credentials or session tokens". Anthropic API keys are allowed: see
+`anthropic-api` above (OS-2807).
 
 ## Provider detection (no key assigned)
 
@@ -165,7 +189,9 @@ report `anthropic`.
 - The profile hover card ("Available agents") shows a human label next to
   each runtime version: `anthropic` → **Claude.ai**, `bedrock` →
   **AWS Bedrock**, `mantle` → **AWS Bedrock (Mantle)**; unknown values
-  render as-is. Future providers (Vertex, Azure) extend this label map.
+  render as-is. Future providers (Vertex, Azure) extend this label map. A
+  runtime that reports `auth: "api-key"` shows **Anthropic API key** instead
+  of **Claude.ai**.
   A runtime a shared service found logged out adds "Not logged in" here; see
   [Runtimes and logins](cli-shared-environments.md#runtimes-and-logins).
   The desktop app and `convoy keys` output use the same map, except that a
@@ -181,7 +207,8 @@ The desktop settings window manages the same config (see
 `desktop-app.md` → Settings window): a dedicated **API keys** tab
 adds/lists/deletes `[keys.<name>]` entries in one shared list, with the same
 delete-while-referenced guard as `convoy keys remove` (Codex users are labeled
-`profile (Codex)`); each profile card has a **Claude Code provider**
+`profile (Codex)`) and stores **Anthropic API key** entries with a key and no
+region; each profile card has a **Claude Code provider**
 select bound to `provider_key` ("This machine's Claude config" = unset,
 listed entries use a `key:` value prefix so a key named like the sentinel
 cannot collide with it) and a **Codex provider** select bound to
@@ -224,7 +251,8 @@ applies immediately.
   ending early. Codex sends usage after the model's response, not mid-message.
 - Claude Code's local debug logs are not redacted; they stay on the key
   owner's machine.
-- `keys list` masks tokens (`ABSKTW...gtE=`-style prefix/suffix) and prints
+- `keys list` masks tokens (`ABSKTW...gtE=`-style prefix/suffix, `sk-ant...AbCd`
+  for an API key) and prints
   `none (this machine's Claude sign-in)` for credential-free entries.
 
 ## Codex on AWS Bedrock and Mantle (OS-2105)
@@ -510,8 +538,9 @@ convoy keys use work-anthropic --profile a --runtime claude-code
 - Isolation keeps A's key from project B. It does not keep A's key from A's own
   agent: Claude Code exports its env to every tool subprocess, so Bash can print
   `ANTHROPIC_API_KEY`, as with the AWS token (OS-2108).
-- Detection reports `anthropic`, so the model catalog and the **Claude.ai**
-  label match a native-login profile. `keys status` shows
+- Detection reports `anthropic`, so the model catalog matches a native-login
+  profile, plus `auth: "api-key"`, so the label reads **Anthropic API key**
+  (OS-2807). `keys status` shows
   `work-anthropic: Anthropic API usage, ...`. The key is redacted from uploads
   like the AWS keys. A rejected key fails the run; it never falls back to the
   project's native login.

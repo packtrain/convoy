@@ -59,6 +59,8 @@ export type ClaudeCodeAvailableCli = {
   models?: Array<ClaudeCodeAvailableModel>;
   /** Set by a shared service worker (OS-2654). */
   login?: RuntimeLogin;
+  /** Runs on an Anthropic API key, not the machine's sign-in (OS-2807). */
+  auth?: "api-key";
   /** Other keys of the connection a run can pick as `slot@name` (OS-2802). */
-  keys?: Array<{ name: string; provider: ClaudeCodeProvider }>;
+  keys?: Array<{ name: string; provider: ClaudeCodeProvider; auth?: "api-key" }>;
 };

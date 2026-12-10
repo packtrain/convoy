@@ -1242,9 +1242,9 @@ export function createClaudeCodeRunner(
         } else {
           promptInput = prompt;
         }
-        // A managed Anthropic run holds its prompt until Claude Code confirms it will use the key (OS-2016).
+        // An Anthropic API key run holds its prompt until Claude Code confirms it will use the key (OS-2016, OS-2807).
         let releasePrompt: (() => void) | undefined;
-        if (runnerOptions?.claudeAuth?.mode === "anthropic" && !usageCommand) {
+        if (providerEnv?.ANTHROPIC_API_KEY && !usageCommand) {
           const source = typeof promptInput === "string" ? [promptToSdkUserMessage(promptInput)] : promptInput;
           const ready = new Promise<void>((resolve) => { releasePrompt = resolve; });
           promptInput = (async function* () { await ready; yield* source; })();

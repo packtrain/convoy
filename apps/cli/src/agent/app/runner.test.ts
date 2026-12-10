@@ -337,7 +337,7 @@ describe("agent-runner shutdown lifecycle", () => {
   it("redacts the Claude and Codex provider tokens and gives the Claude keys' env to Claude only (OS-2705, OS-2802)", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const claudeProviderEnv = { CLAUDE_CODE_USE_BEDROCK: "1", AWS_BEARER_TOKEN_BEDROCK: "claude-token" };
-    const claudeKeyEnvs = { "work-bedrock": { CLAUDE_CODE_USE_BEDROCK: "1", AWS_BEARER_TOKEN_BEDROCK: "other-token" }, sub: { CLAUDE_CODE_USE_BEDROCK: "0" } };
+    const claudeKeyEnvs = { "work-bedrock": { CLAUDE_CODE_USE_BEDROCK: "1", AWS_BEARER_TOKEN_BEDROCK: "other-token" }, sub: { CLAUDE_CODE_USE_BEDROCK: "0" }, api: { ANTHROPIC_API_KEY: "api-token" } };
     const runner = await createAgentRunner({
       convexUrl: "https://example.convex.cloud",
       apiKey: "api_test_123",
@@ -353,7 +353,7 @@ describe("agent-runner shutdown lifecycle", () => {
     try {
       const runPromise = runner.run();
       await vi.waitFor(() => expect(createMessageHandlerMock).toHaveBeenCalled());
-      expect(createConvexClientMock).toHaveBeenCalledWith(expect.objectContaining({ secrets: ["claude-token", "other-token", undefined, "codex-token", undefined, undefined] }));
+      expect(createConvexClientMock).toHaveBeenCalledWith(expect.objectContaining({ secrets: ["claude-token", "other-token", undefined, undefined, undefined, undefined, "api-token", "codex-token", undefined, undefined] }));
       expect(detectAvailableClisMock).toHaveBeenCalledWith(expect.objectContaining({ claudeProviderEnv, claudeKeyEnvs }));
       const runnerFactory = (createMessageHandlerMock.mock.calls[0] as unknown[])[0] as (cliType: string) => unknown;
       runnerFactory("claude-code");

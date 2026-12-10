@@ -325,8 +325,10 @@ export interface DetectedCli {
   /** Dynamic model inventory (OpenCode, Antigravity). */
   models?: DetectedCliModel[];
   defaultModel?: string;
+  /** `api-key` when Claude Code runs on an Anthropic API key, not the sign-in (OS-2807). */
+  auth?: "api-key";
   /** Other Claude keys a run can pick, names and providers only (OS-2802). */
-  keys?: Array<{ name: string; provider: string }>;
+  keys?: Array<{ name: string; provider: string; auth?: "api-key" }>;
 }
 
 export interface CliRuntimeDetectOptions {

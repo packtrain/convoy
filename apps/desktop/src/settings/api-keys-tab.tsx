@@ -21,6 +21,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   bedrock: "AWS Bedrock",
   mantle: "AWS Bedrock (Mantle)",
   anthropic: "Claude.ai subscription",
+  "anthropic-api": "Anthropic API key",
 };
 
 /** `anthropic` stores no credential — it pins this machine's Claude sign-in. */
@@ -175,7 +176,7 @@ function ClaudeCodeKeysCard({ config, onReload }: { config: ConfigInfo; onReload
   );
 }
 
-const PROVIDER_OPTIONS = ["bedrock", "mantle", "anthropic"] as const;
+const PROVIDER_OPTIONS = ["bedrock", "mantle", "anthropic", "anthropic-api"] as const;
 
 type ProviderOption = (typeof PROVIDER_OPTIONS)[number];
 
@@ -205,6 +206,8 @@ function ProviderKeyForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isApiKey = provider === "anthropic-api";
+
   async function save() {
     setError(null);
     setSaving(true);
@@ -214,7 +217,7 @@ function ProviderKeyForm({
         name: name.trim(),
         provider,
         token: credentialFree ? "" : token.trim(),
-        region: credentialFree ? null : region.trim() || null,
+        region: credentialFree || isApiKey ? null : region.trim() || null,
       });
       onDone();
     } catch (err) {
@@ -257,17 +260,19 @@ function ProviderKeyForm({
             type="password"
             value={token}
             onChange={(event) => setToken(event.target.value)}
-            placeholder="API key / bearer token"
+            placeholder={isApiKey ? "Anthropic API key (sk-ant-api…)" : "API key / bearer token"}
             className="h-8 font-mono text-[12.5px]"
-            aria-label="API key or bearer token"
+            aria-label={isApiKey ? "Anthropic API key" : "API key or bearer token"}
           />
-          <Input
-            value={region}
-            onChange={(event) => setRegion(event.target.value)}
-            placeholder="AWS region (required for Codex, e.g. us-east-1)"
-            className="h-8 font-mono text-[12.5px]"
-            aria-label="AWS region"
-          />
+          {isApiKey ? null : (
+            <Input
+              value={region}
+              onChange={(event) => setRegion(event.target.value)}
+              placeholder="AWS region (required for Codex, e.g. us-east-1)"
+              className="h-8 font-mono text-[12.5px]"
+              aria-label="AWS region"
+            />
+          )}
         </>
       ) : (
         <div className="text-[12.5px] text-faint">

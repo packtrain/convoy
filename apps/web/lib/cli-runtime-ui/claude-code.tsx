@@ -56,6 +56,7 @@ export const claudeCodeRuntimeUi: CliRuntimeUiDefinition = {
     const cli = getClaudeAvailableCli(availableClis);
     const entry = key === undefined ? cli : cli?.keys?.find((candidate) => candidate.name === key);
     if (!entry?.provider) return undefined;
+    if (entry.auth === "api-key") return { icon: ClaudeColorIcon, title: "Anthropic API key" };
     const types: Record<typeof entry.provider, CliKeyType | undefined> = {
       bedrock: { icon: AwsColorIcon, title: "AWS Bedrock" },
       mantle: { icon: AwsColorIcon, title: "AWS Bedrock (Mantle)" },

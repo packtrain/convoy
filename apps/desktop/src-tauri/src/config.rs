@@ -27,7 +27,7 @@ pub struct ProfileInfo {
 /// A `[keys.<name>]` entry: a local model provider assignable to profiles via
 /// `provider_key`. Never leaves this machine. `token` is absent for the
 /// credential-free `anthropic` provider, which pins agents to this machine's
-/// Claude sign-in.
+/// Claude sign-in; `anthropic-api` holds an Anthropic API key.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderKeyInfo {
@@ -334,7 +334,7 @@ pub fn save_provider_key(
     if name.trim().is_empty() {
         return Err("Key name cannot be empty".to_string());
     }
-    if provider != "bedrock" && provider != "mantle" && provider != "anthropic" {
+    if !["bedrock", "mantle", "anthropic", "anthropic-api"].contains(&provider.as_str()) {
         return Err(format!("Unknown provider: {provider}"));
     }
     // `anthropic` carries no credential — it pins agents to this machine's
@@ -368,7 +368,8 @@ pub fn save_provider_key(
     entry["provider"] = value(&provider);
     if !credential_free {
         entry["token"] = value(token.trim());
-        if let Some(region) = region.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+        // An API key takes no AWS region.
+        if let Some(region) = region.as_deref().map(str::trim).filter(|r| !r.is_empty() && provider != "anthropic-api") {
             entry["region"] = value(region);
         }
     }

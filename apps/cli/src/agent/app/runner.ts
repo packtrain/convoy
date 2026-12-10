@@ -539,7 +539,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         secrets: [
           // Isolated profiles take no provider_key, so at most one Claude token exists.
           options.claudeProviderToken ?? (options.claudeAuth && "secret" in options.claudeAuth ? options.claudeAuth.secret : undefined),
-          ...Object.values(options.claudeKeyEnvs ?? {}).map((env) => env.AWS_BEARER_TOKEN_BEDROCK),
+          ...Object.values(options.claudeKeyEnvs ?? {}).flatMap((env) => [env.AWS_BEARER_TOKEN_BEDROCK, env.ANTHROPIC_API_KEY]),
           codexSecret(options.codexAuth, options.codexProvider),
           options.cursorAuth?.mode === "managed" ? options.cursorAuth.secret : undefined,
           options.antigravityAuth?.mode === "managed" ? options.antigravityAuth.secret : undefined,

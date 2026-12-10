@@ -23,7 +23,7 @@ vi.mock("../../cli.js", () => ({
 }));
 vi.mock("../../lib/config/toml.js", () => ({ getConfigPath: () => join(mocks.directory, "config.toml") }));
 vi.mock("../../lib/config/index.js", () => ({
-  PROVIDER_LABELS: { anthropic: "Claude", bedrock: "Bedrock", mantle: "Mantle" },
+  PROVIDER_LABELS: { anthropic: "Claude", "anthropic-api": "Anthropic API key", bedrock: "Bedrock", mantle: "Mantle" },
   deleteProviderKey: mocks.remove,
   getProviderKey: (name: string) =>
     name === "openai" ? undefined : name === "aws" ? { provider: "mantle", token: "t", region: "us-east-1" } : { provider: "anthropic" },
@@ -80,6 +80,16 @@ it("stores a Claude entry without invoking managed auth", async () => {
   await run("add", "claude", "--provider", "anthropic");
   expect(mocks.set).toHaveBeenCalledWith("claude", { provider: "anthropic" });
   expect(mocks.mutate).not.toHaveBeenCalled();
+});
+it("stores an Anthropic API key entry without a region (OS-2807)", async () => {
+  await run("add", "api", "--provider", "anthropic-api");
+  expect(mocks.input).not.toHaveBeenCalled();
+  expect(mocks.set).toHaveBeenCalledWith("api", { provider: "anthropic-api", token: "token" });
+  const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await expect(run("add", "api", "--provider", "anthropic-api", "--token", "t", "--region", "us-east-1")).rejects.toThrow("exit 1");
+  expect(exit).toHaveBeenCalledWith(1);
+  expect(mocks.set).toHaveBeenCalledTimes(1);
 });
 it("asks for the provider in a select that does not wrap around", async () => {
   mocks.select.mockResolvedValue("anthropic");

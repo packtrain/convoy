@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Options as ClaudeAgentOptions, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { RunnerExecutionError } from "../contracts.js";
+import { buildProviderKeyEnv } from "../../../lib/config/provider-keys.js";
 
 const { resolveExecutableMock } = vi.hoisted(() => ({
   resolveExecutableMock: vi.fn(
@@ -477,6 +478,14 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     const allowed = createClaudeCodeRunner({ createQuery: direct.createQuery, claudeAuth: { mode: "anthropic", secret: "sk-ant-managed" } });
     await drain(allowed.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
     expect(await firstFrame(direct.calls[0]?.prompt)).toBe("sent");
+
+    // A config.toml API key picked per message gets the same check (OS-2807).
+    const keyed = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT], accountInfo: async () => ({ apiProvider: "firstParty", apiKeySource: "/login managed key" }) });
+    const keyedRunner = createClaudeCodeRunner({ createQuery: keyed.createQuery, claudeKeyEnvs: { api: buildProviderKeyEnv({ provider: "anthropic-api", token: "sk-ant-api" }) } });
+    await expect(drain(keyedRunner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", cliModel: "opus-5-5@api" }))).rejects.toThrow(
+      "would not use the assigned Anthropic key"
+    );
+    expect(await firstFrame(keyed.calls[0]?.prompt)).toBe("held");
 
   });
 
