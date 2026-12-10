@@ -1,20 +1,25 @@
-# Agent files: soul, memory and docs
+# Agent files
 
 Tracking task: OS-2833.
 
 ## Scope
 
-An Agent or Project agent carries files besides its `prompt`:
+An Agent or Project agent has its own set of files besides its `prompt`: a
+small file system stored in Convoy, like a Skill's files, never in a repository
+or on a machine. Two paths are reserved:
 
-- `SOUL.md`: who the agent is. Its name in prose, voice, and how it behaves.
+- `SOUL.md`: the agent's voice and how it behaves. The agent's name
+  and appearance stay the Project agent's `name` and `appearance` fields, the
+  only source every chip, label and bot display reads.
 - `MEMORY.md`: facts and preferences the agent picks up while working
   ("deploys go through #releases", "Ana owns billing").
-- `docs/*.md`: reference docs such as runbooks and checklists the agent ships
-  with or writes for itself.
+
+Every other path is a file the agent ships with or writes for itself, such as
+`runbooks/release.md` or `checklists/review.md`.
 
 People edit them in settings. The agent edits its own files from a thread, and
 only its own. Every thread bound to the agent receives the soul and memory in
-its prompt, plus a list of its docs.
+its prompt, plus a list of its other files.
 
 Related specs: [agents.md](agents.md) (templates, install, refresh),
 [cli-thread-agents.md](cli-thread-agents.md) (prompt delivery),
@@ -31,7 +36,6 @@ to Skills, and installing an organization Agent from the thread composer.
 - **Agent file**: one file of an Agent or Project agent, addressed by `path`.
 - **Soul**: the `SOUL.md` Agent file.
 - **Memory**: the `MEMORY.md` Agent file.
-- **Agent doc**: an Agent file under `docs/`.
 
 `prompt` stays. The soul says who the agent is; the prompt says how it works.
 Both are delivered.
@@ -48,7 +52,7 @@ One table, `agentFiles`, holds the files of both templates and copies:
 - indexes `by_agentId_and_path`, `by_projectAgentId_and_path`
 
 Files live in their own table, not on the agent row, so agent list queries
-never load memory or docs.
+never load file content.
 
 A missing `SOUL.md` or `MEMORY.md` row reads as an empty file. Writing either
 creates it. Neither can be moved or deleted; writing empty content clears it.
@@ -57,18 +61,17 @@ Deleting an agent is a soft delete with no cascade, as for `skillFiles`.
 
 ### Path rules
 
-- `SOUL.md` and `MEMORY.md` at the root, nothing else at the root.
-- Docs are `docs/<name>.md`, where `<name>` is lowercase letters, digits and
-  hyphens, 1 to 64 characters. No nesting in v1.
-- Path normalization and the traversal rejections follow
-  [skills.md](skills.md#path-rules).
+- The rules of [skills.md](skills.md#path-rules): relative POSIX paths,
+  folders allowed, no `..`, 200 characters at most, unique per agent.
+- `SOUL.md` and `MEMORY.md` are reserved at the root.
+- Text files only, as for Skill files.
 
 ### Caps
 
 Checked against the whole file set on every write, as Skills do:
 
 - `SOUL.md`: 16 KB. `MEMORY.md`: 16 KB. Both go into every thread's prompt.
-- Each doc: 256 KB. Docs are read on demand, not pushed.
+- Every other file: 256 KB. Those are read on demand, not pushed.
 - 50 files and 1 MB per agent.
 
 A write over a cap fails with an error that names the cap. For `MEMORY.md` the
@@ -84,8 +87,8 @@ Ownership on refresh (`replaceFromAgent`):
 | File | Owner | Refresh |
 |---|---|---|
 | `SOUL.md` | template | overwritten |
-| `docs/*` the template ships | template | overwritten |
-| `docs/*` only the copy has | copy | kept |
+| other files the template ships | template | overwritten |
+| other files only the copy has | copy | kept |
 | `MEMORY.md` | copy | never touched |
 
 - A template's `MEMORY.md` is starting memory. The copy takes it at install
@@ -93,12 +96,12 @@ Ownership on refresh (`replaceFromAgent`):
   another.
 - Editing a template-owned file on a copy sets `locallyEdited`, the same as
   editing `prompt`. That includes edits the agent makes. Editing `MEMORY.md`
-  or a copy-only doc does not.
-- Saving `SOUL.md` or a doc on a template bumps the template `version`.
+  or a copy-only file does not.
+- Saving `SOUL.md` or another file on a template bumps the template `version`.
   Saving its `MEMORY.md` does not: refresh never delivers it, so a bump would
   advertise an update that changes nothing.
-- The refresh confirmation lists the docs it overwrites.
-- Cross-project import (`copyFromProjectAgent`) copies `SOUL.md` and the docs,
+- The refresh confirmation lists the files it overwrites.
+- Cross-project import (`copyFromProjectAgent`) copies `SOUL.md` and the other files,
   not `MEMORY.md`. Memory is about the project it was learned in.
 
 ## Who can read and write
@@ -134,6 +137,12 @@ A member can copy the context out of their environment and call the write by
 hand. That gives them nothing new: they can start a thread with that agent and
 ask it to write the same thing.
 
+The rule holds for the agent tools only. A thread runs with its member's API
+key, so an agent in a thread of a member with `AGENTS_MANAGE` can still call
+`convoy project-agents files <otherId>`, as it can already call
+`update_project_agent` on any agent. Blocking that inside threads cannot be
+enforced: the agent holds the key and can unset `CONVOY_THREAD_CONTEXT`.
+
 Every agent write stores the context's attribution in `updatedAttribution`.
 
 ## Delivery to the runtime
@@ -144,8 +153,8 @@ When a thread is created with a bound agent, `createThreadCore` snapshots,
 next to `agentPromptSnapshot`:
 
 - `SOUL.md` and `MEMORY.md` content
-- the doc list: each doc's path and its first `# ` heading, or the path when
-  it has none
+- the file list: the path of every other file and its first `# ` heading,
+  or nothing when it has none
 
 The snapshot goes in its own table keyed by thread, not on `cliThreads`, so
 thread list queries never load it. The CLI receives it with the claimed thread
@@ -155,7 +164,7 @@ The snapshot never changes. Re-reading memory on each run would change the
 system prompt between runs and invalidate the provider's prompt cache for the
 whole conversation (see the delivery invariants in
 [cli-thread-agents.md](cli-thread-agents.md#delivery-invariants)). A thread
-sees memory as it was at thread start, plus what it wrote itself. A doc
+sees memory as it was at thread start, plus what it wrote itself. A file
 another thread creates later is missing from the list but can still be read.
 
 ### Composition
@@ -176,10 +185,10 @@ The CLI composes the agent block and delivers it through the existing
 ...MEMORY.md...
 </agent-memory>
 
-<agent-docs agent="Reviewer">
-docs/release-runbook.md: Release runbook
-docs/review-checklist.md: Review checklist
-</agent-docs>
+<agent-files agent="Reviewer">
+runbooks/release.md: Release runbook
+checklists/review.md: Review checklist
+</agent-files>
 
 ...files instructions...
 ```
@@ -195,11 +204,12 @@ commands it lacks.
 ### Files instructions
 
 ```text
-Your soul, memory and docs are stored in Convoy, not on this machine, and every thread you run in starts with them. Manage them with `convoy agent files` (see `convoy agent files --help`).
+Your soul, memory and other files are stored in Convoy, not on this machine, and every thread you run in starts with them. Manage them with `convoy agent files` (see `convoy agent files --help`).
 - When you learn something later threads will need (a convention, who owns what, a decision, a correction from a person), add it to MEMORY.md. Keep entries short. Replace or remove stale entries instead of only appending. MEMORY.md is capped at 16 KB.
-- Never store secrets, credentials or personal data. Everyone who works with you in this project reads your memory and docs.
-- Change SOUL.md only when a person asks you to change who you are or how you behave.
-- Read a doc from <agent-docs> when your work needs it. Write a doc under docs/ for a procedure you will reuse.
+- Never store secrets, credentials or personal data. Everyone who works with you in this project reads your files.
+- Change SOUL.md only when a person asks you to change who you are or how you behave. Your name is set in Convoy; don't rename yourself in SOUL.md.
+- Read a file before you edit it: another thread may have changed it since yours started.
+- Read a file listed in <agent-files> when your work needs it. Write a new file for a procedure or checklist you will reuse.
 ```
 
 ## Editing
@@ -213,13 +223,13 @@ set in one transaction, which saves all of it or none of it. Edit kinds:
   defaulting to false, which needs exactly one match
 - `append`: add text to the end of `path`, separated by a newline, creating it
   when missing
-- `move`: rename a doc; never `SOUL.md` or `MEMORY.md`
-- `delete`: remove a doc; never `SOUL.md` or `MEMORY.md`
+- `move`: rename a file; never `SOUL.md` or `MEMORY.md`
+- `delete`: remove a file; never `SOUL.md` or `MEMORY.md`
 
 A `replace` that cannot be placed returns `ok: false` with `code`
 (`old_string_not_found` or `multiple_matches`), `occurrences` and `index`
 instead of throwing, as `update_skill` does. Everything else that is wrong
-(bad path, cap, a missing doc for `replace` or `move`) throws.
+(bad path, cap, a missing file for `replace` or `move`) throws.
 
 `replace` and `append` matter here more than for Skills. Two threads of one
 agent can write memory at the same moment. Convex serializes the two
@@ -244,7 +254,10 @@ convoy agent files delete <path>
 ```
 
 Outside a thread (no `CONVOY_THREAD_CONTEXT`) these fail with a message saying
-they work only in a thread bound to an agent.
+they work only in a thread bound to an agent. In a thread with no agent they
+fail with: "This thread runs without an agent; pick one in the composer to give
+it memory." Memory belongs to a Project agent, never to a project, so a thread
+with no agent has no files.
 
 For people, with `AGENTS_MANAGE`: the same subcommands under
 `convoy project-agents files <projectAgentId>`.
@@ -266,14 +279,17 @@ The Project agent edit page and the Agent template edit page gain:
 
 - a **Soul** editor and a **Memory** editor, using the shared MDX editor like
   `prompt`, each with its byte count against the cap
-- a **Docs** file list with create, rename and delete, using the Skill
+- a **Files** list with create, rename and delete, using the Skill
   editor's file list
 - under each file, who last changed it and when, with the attribution label
   ("Claude for Ana · 2h ago")
+
+Saving an editor overwrites the file. An agent write made after the page
+loaded is lost; there is no conflict check.
 
 ## Deferred
 
 - Version history and undo for agent writes.
 - Organization-wide memory shared by every copy of a template.
-- Nested doc folders and non-markdown docs.
+- Binary files.
 - Materializing agent files on disk.

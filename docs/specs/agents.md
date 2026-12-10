@@ -20,8 +20,8 @@ V1 does not start agent executions or bind agents to local/cloud runners. What a
 - **Agent**: an organization-owned work actor template.
 - **Project agent**: an editable project-local copy of an Agent, or a project-local agent created without an Agent source.
 - **Agent prompt**: an optional reusable working prompt stored on an Agent or Project agent. Runtime delivery to CLI threads is specified in `cli-thread-agents.md` (OS-1138).
-- **Agent file**: a soul (`SOUL.md`), memory (`MEMORY.md`) or doc
-  (`docs/*.md`) of an Agent or Project agent. Storage, install and refresh
+- **Agent file**: a file in an Agent's or Project agent's own file set:
+  `SOUL.md`, `MEMORY.md`, or any other path. Storage, install and refresh
   ownership, agent writes and delivery: [agent-files.md](agent-files.md)
   (OS-2833).
 - **Agent appearance**: the visual identity of an Agent or Project agent.

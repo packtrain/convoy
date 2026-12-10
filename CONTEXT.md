@@ -240,20 +240,20 @@ A Slash command behavior where selecting or typing the command key inserts the S
 _Avoid_: Auto-run, execute
 
 **Agent file**:
-A file an Agent or Project agent carries besides its Agent prompt: its Soul, its Memory, or an Agent doc. The agent edits its own files from a thread.
-_Avoid_: Agent attachment, agent artifact
+A text file in an Agent's or Project agent's own file set, stored in Convoy and addressed by relative path, like a Skill file. Soul and Memory are two reserved Agent files; the rest are runbooks, checklists or anything else the agent keeps. The agent edits its own files from a thread.
+_Avoid_: Agent doc, reference doc, agent attachment, agent artifact
 
 **Soul**:
-The `SOUL.md` Agent file: who the agent is, its voice and how it behaves. Separate from the Agent prompt, which says how it works.
+The `SOUL.md` Agent file: the agent's voice and how it behaves. Its name and Agent appearance are not part of it. Separate from the Agent prompt, which says how it works.
 _Avoid_: Persona, identity file
 
 **Memory**:
-The `MEMORY.md` Agent file: facts and preferences a Project agent picks up while working. It belongs to the Project agent; a template's memory is only its starting memory.
+The `MEMORY.md` Agent file: facts and preferences a Project agent picks up while working. It belongs to the Project agent, never to the Agent it was copied from.
 _Avoid_: Knowledge base, notes
 
-**Agent doc**:
-An Agent file under `docs/`, such as a runbook or checklist, read by the agent when its work needs it.
-_Avoid_: Reference file, skill file
+**Starting memory**:
+The Memory an Agent carries. A Project agent takes it when the Agent is installed and owns it from then on.
+_Avoid_: Default memory, template memory
 
 **Agent appearance**:
 The visual identity of an Agent or Project agent. In v1 it is a selected color; UI derives avatar initials from the Agent name.
@@ -624,12 +624,18 @@ _Avoid_: Run detail page, full run view
 - A **Project agent** copies the Agent prompt and Agent appearance at creation and can later change them independently.
 - A **Project agent** copies the Agent category string at creation and can later change it independently.
 - A **Project agent** name, description, prompt, category, and appearance are local to the project after creation.
-- Project members with task write access can create and manage all **Project agents** in their project.
+- Project members with `AGENTS_MANAGE` can create and manage all **Project agents** in their project.
 - A **Project agent** means an Agent is available in a project; it is not a project member and does not carry project permissions.
 - Project-created **Project agents** do not automatically become organization **Agents**.
 - Editing an **Agent** does not automatically change existing **Project agents** copied from it.
 - Deleted **Agents** and **Project agents** may leave historical references that display as deleted agent placeholders.
 - Removing a **Project agent** from future selection does not clear existing **Task** assignments to that Project agent.
+- A **Project agent** has one **Soul**, one **Memory**, and other **Agent files** up to a cap.
+- An **Agent** has one **Soul**, one **Starting memory**, and other **Agent files**; installing it copies all of them.
+- Refreshing a **Project agent** replaces its **Soul** and the **Agent files** its Agent ships, keeps the files only the copy has, and never touches its **Memory**.
+- An agent edits only its own **Agent files**, from a **CLI thread** bound to its **Project agent**.
+- A **CLI thread** starts with its **Project agent**'s **Soul**, **Memory**, and list of other **Agent files** as they were when the thread was created; later edits reach the next thread.
+- A **Project agent**'s **Memory** is shared by every member whose threads run as that agent.
 - An **Agent execution** runs work for exactly one **Agent**.
 - An **Agent execution** has one **Agent trigger**.
 - An **Agent execution** has one **Execution principal**.
