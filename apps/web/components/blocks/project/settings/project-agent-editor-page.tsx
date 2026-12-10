@@ -17,7 +17,7 @@ import {
   type AgentAutomationDraft,
 } from "@/components/blocks/agents/agent-automation-fields";
 import { useAgentFormSubmission } from "@/components/blocks/agents/agent-form-submission";
-import { AgentMemorySection } from "@/components/blocks/agents/agent-memory-section";
+import { AgentFileSection } from "@/components/blocks/agents/agent-file-section";
 import { AgentReadonlyDetail } from "@/components/blocks/organization/settings/agents/agent-readonly-detail";
 import {
   SettingsPageContainer,
@@ -205,8 +205,9 @@ export function ProjectAgentEditorPage({
       >
         <AgentReadonlyDetail agent={agent} onBack={goBack} />
         {projectAgentId ? (
-          <div className="mx-auto mt-6 w-full max-w-4xl">
-            <AgentMemorySection projectAgentId={projectAgentId} canManage={false} />
+          <div className="mx-auto mt-6 flex w-full max-w-4xl flex-col gap-8">
+            <AgentFileSection path="SOUL.md" projectAgentId={projectAgentId} canManage={false} />
+            <AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage={false} />
           </div>
         ) : null}
       </div>
@@ -237,30 +238,34 @@ export function ProjectAgentEditorPage({
           }
           extraSettingsPageSection={
             organizationId && projectId ? (
-              <>
-                <SettingsTwoColumnSection
-                  title="Automation"
-                  description="Optionally start a thread when a task is assigned to this agent."
-                >
-                  <AgentAutomationFields
-                    key={projectAgentId ?? "new"}
-                    organizationId={organizationId}
-                    projectId={projectId}
-                    value={resolvedAutomationDraft}
-                    onChange={(patch) =>
-                      setAutomationDraft((previous) => ({
-                        ...(previous ?? automationToDraft(agent?.automation)),
-                        ...patch,
-                      }))
-                    }
-                    disabled={!canManage || isSubmitting}
-                  />
-                </SettingsTwoColumnSection>
-                {projectAgentId ? <AgentMemorySection projectAgentId={projectAgentId} canManage={canManage} /> : null}
-              </>
+              <SettingsTwoColumnSection
+                title="Automation"
+                description="Optionally start a thread when a task is assigned to this agent."
+              >
+                <AgentAutomationFields
+                  key={projectAgentId ?? "new"}
+                  organizationId={organizationId}
+                  projectId={projectId}
+                  value={resolvedAutomationDraft}
+                  onChange={(patch) =>
+                    setAutomationDraft((previous) => ({
+                      ...(previous ?? automationToDraft(agent?.automation)),
+                      ...patch,
+                    }))
+                  }
+                  disabled={!canManage || isSubmitting}
+                />
+              </SettingsTwoColumnSection>
             ) : null
           }
         />
+        {/* Saved on their own, outside the form: its Save navigates away (docs/specs/agent-files.md#settings-ui). */}
+        {projectAgentId ? (
+          <>
+            <AgentFileSection path="SOUL.md" projectAgentId={projectAgentId} canManage={canManage} />
+            <AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage={canManage} />
+          </>
+        ) : null}
       </SettingsPageContainer>
       {props.mode === "detail" && agent ? (
         <SettingsCatalogDeleteDialog

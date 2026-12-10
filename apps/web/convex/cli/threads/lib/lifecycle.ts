@@ -11,7 +11,7 @@ import { ProjectPermission } from "../../../../lib/authz/permissions";
 import { isValidWorktreeBranchName } from "../../../../lib/threads/worktree-branches";
 import { errors as agentErrors } from "../../../agents/errors";
 import { getProjectAgentById } from "../../../agents/lib/projectAgentsRepo";
-import { getProjectAgentMemory } from "../../../agents/lib/agentFilesRepo";
+import { getProjectAgentPromptFiles } from "../../../agents/lib/agentFilesRepo";
 import { getActiveProjectById } from "../../../projects/lib/projectsRepo";
 import { findLinkedPullRequest } from "../../../integrations/github/lib/integrationPullRequestsRepo";
 import { listActiveRepositoryLinksForProject } from "../../../integrations/github/lib/integrationRepositoryLinksRepo";
@@ -100,8 +100,7 @@ async function resolveThreadSelection(
     // Stored prompts are already normalized by the agents domain; trim
     // defensively and keep the snapshot unset when the prompt is empty.
     agentPromptSnapshot = projectAgent.prompt?.trim() || undefined;
-    const memory = await getProjectAgentMemory(ctx, projectAgent._id);
-    agentFilesSnapshot = { agentName: projectAgent.name, memory: memory?.content.trim() ? memory.content : undefined };
+    agentFilesSnapshot = { agentName: projectAgent.name, ...(await getProjectAgentPromptFiles(ctx, projectAgent._id)) };
   }
 
   const task = args.taskId ? await requireAccessibleCliTask(ctx, principal, args.taskId, profile.projectId) : null;

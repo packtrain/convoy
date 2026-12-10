@@ -116,8 +116,8 @@ New runtimes must declare one explicitly.
 
 The runner supplies the agent block on **every** run of the thread. For a
 thread with an Agent files snapshot the block is the one composed in
-[agent-files.md](agent-files.md#composition): the prompt, memory and files
-instructions in tags named with the snapshotted agent name. A thread created
+[agent-files.md](agent-files.md#composition): the soul, prompt, memory and
+files instructions in tags named with the snapshotted agent name. A thread created
 before agent files gets the raw prompt, as before. Both paths below say "agent
 prompt" for this block.
 
@@ -240,7 +240,9 @@ context. Spec: [task-checks.md](task-checks.md#reporting-agent-side).
 
 - Identical prompt content is supplied on every run of a thread (or carried
   by the runtime transcript); the effective system prefix of a session never
-  changes mid-thread.
+  changes mid-thread. The one exception is a CLI upgrade that changes the
+  agent files instructions
+  ([agent-files.md](agent-files.md#files-instructions)).
 - The CLI receives `agentPromptSnapshot`, the agent display name and the
   `agentFiles` snapshot with the claimed thread data; runners read them from run
   options. The tags of a snapshotted thread use the name in `agentFiles`, never

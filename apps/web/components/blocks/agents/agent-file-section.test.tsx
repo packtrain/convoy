@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
-import { AgentMemorySection } from "./agent-memory-section";
+import { AgentFileSection } from "./agent-file-section";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const editMock = vi.hoisted(() => vi.fn());
@@ -20,7 +20,7 @@ vi.mock("next/dynamic", () => ({
     function MockMdxEditor({ value, onChange }: { value: string; onChange: (value: string) => void }) {
       // The real editor publishes the markdown it was given, on mount and on every new value.
       useEffect(() => onChange(value), [value]); // eslint-disable-line react-hooks/exhaustive-deps
-      return <textarea aria-label="Memory content" value={value} onChange={(event) => onChange(event.target.value)} />;
+      return <textarea aria-label="File content" value={value} onChange={(event) => onChange(event.target.value)} />;
     },
 }));
 
@@ -34,7 +34,7 @@ const threadAttribution = {
   agent: { projectAgentId, name: "Reviewer", color: "#22c55e" },
 };
 
-describe("AgentMemorySection", () => {
+describe("AgentFileSection", () => {
   afterEach(() => {
     cleanup();
     useQueryMock.mockReset();
@@ -50,9 +50,9 @@ describe("AgentMemorySection", () => {
       updatedByName: "Ana",
       updatedAttribution: threadAttribution,
     });
-    render(<AgentMemorySection projectAgentId={projectAgentId} canManage />);
+    render(<AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage />);
 
-    expect(screen.getByLabelText("Memory content")).toHaveProperty("value", "- Ana owns billing");
+    expect(screen.getByLabelText("File content")).toHaveProperty("value", "- Ana owns billing");
     expect(screen.getByText("18 B of 16 KB")).toBeTruthy();
     expect(screen.getByText("Reviewer for Ana")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save memory" })).toHaveProperty("disabled", true);
@@ -61,9 +61,9 @@ describe("AgentMemorySection", () => {
   test("saving overwrites MEMORY.md with a write edit", async () => {
     useQueryMock.mockReturnValue({ path: "MEMORY.md", content: "", bytes: 0 });
     editMock.mockResolvedValue({ ok: true });
-    render(<AgentMemorySection projectAgentId={projectAgentId} canManage />);
+    render(<AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage />);
 
-    fireEvent.change(screen.getByLabelText("Memory content"), { target: { value: "- Deploys go through #releases" } });
+    fireEvent.change(screen.getByLabelText("File content"), { target: { value: "- Deploys go through #releases" } });
     fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
 
     await waitFor(() =>
@@ -76,34 +76,49 @@ describe("AgentMemorySection", () => {
 
   test("a thread's write shows live while the draft is untouched, and Save stays disabled", () => {
     useQueryMock.mockReturnValue({ path: "MEMORY.md", content: "- Ana owns billing", bytes: 18 });
-    const { rerender } = render(<AgentMemorySection projectAgentId={projectAgentId} canManage />);
+    const { rerender } = render(<AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage />);
 
     useQueryMock.mockReturnValue({ path: "MEMORY.md", content: "- Ana owns billing\n- Deploys go through #releases", bytes: 49 });
-    rerender(<AgentMemorySection projectAgentId={projectAgentId} canManage />);
+    rerender(<AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage />);
 
-    expect(screen.getByLabelText("Memory content")).toHaveProperty("value", "- Ana owns billing\n- Deploys go through #releases");
+    expect(screen.getByLabelText("File content")).toHaveProperty("value", "- Ana owns billing\n- Deploys go through #releases");
     expect(screen.getByRole("button", { name: "Save memory" })).toHaveProperty("disabled", true);
     expect(screen.queryByText(/Memory changed since you started editing/)).toBeNull();
   });
 
   test("a thread's write during an edit keeps the edit, warns, and Reload drops it", () => {
     useQueryMock.mockReturnValue({ path: "MEMORY.md", content: "- Ana owns billing", bytes: 18 });
-    const { rerender } = render(<AgentMemorySection projectAgentId={projectAgentId} canManage />);
-    fireEvent.change(screen.getByLabelText("Memory content"), { target: { value: "- Bo owns billing" } });
+    const { rerender } = render(<AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage />);
+    fireEvent.change(screen.getByLabelText("File content"), { target: { value: "- Bo owns billing" } });
 
     useQueryMock.mockReturnValue({ path: "MEMORY.md", content: "- Ana owns billing\n- New", bytes: 24 });
-    rerender(<AgentMemorySection projectAgentId={projectAgentId} canManage />);
+    rerender(<AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage />);
 
-    expect(screen.getByLabelText("Memory content")).toHaveProperty("value", "- Bo owns billing");
+    expect(screen.getByLabelText("File content")).toHaveProperty("value", "- Bo owns billing");
     expect(screen.getByText(/Memory changed since you started editing/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
-    expect(screen.getByLabelText("Memory content")).toHaveProperty("value", "- Ana owns billing\n- New");
+    expect(screen.getByLabelText("File content")).toHaveProperty("value", "- Ana owns billing\n- New");
     expect(screen.getByRole("button", { name: "Save memory" })).toHaveProperty("disabled", true);
+  });
+
+  test("the soul section saves SOUL.md under its own name", async () => {
+    useQueryMock.mockReturnValue({ path: "SOUL.md", content: "", bytes: 0 });
+    editMock.mockResolvedValue({ ok: true });
+    render(<AgentFileSection path="SOUL.md" projectAgentId={projectAgentId} canManage />);
+
+    expect(useQueryMock).toHaveBeenCalledWith("read", { projectAgentId, path: "SOUL.md" });
+    expect(screen.getByText("Soul")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("File content"), { target: { value: "You speak like a pirate." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save soul" }));
+
+    await waitFor(() =>
+      expect(editMock).toHaveBeenCalledWith({ projectAgentId, edits: [{ op: "write", path: "SOUL.md", content: "You speak like a pirate." }] })
+    );
   });
 
   test("viewers get no save action", () => {
     useQueryMock.mockReturnValue({ path: "MEMORY.md", content: "x", bytes: 1 });
-    render(<AgentMemorySection projectAgentId={projectAgentId} canManage={false} />);
+    render(<AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage={false} />);
 
     expect(screen.queryByRole("button", { name: "Save memory" })).toBeNull();
   });

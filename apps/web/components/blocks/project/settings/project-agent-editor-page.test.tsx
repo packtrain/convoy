@@ -1,0 +1,59 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { ProjectAgentEditorPage } from "./project-agent-editor-page";
+
+// New file: no test renders this page; agent-form.test.tsx renders the form alone and cannot see the page's sections.
+vi.mock("convex/react", () => ({
+  useQuery: (ref: string) =>
+    ({
+      org: { _id: "org_1" },
+      project: { _id: "project_1" },
+      agent: { _id: "agent_1", name: "Reviewer", appearance: { color: "#22c55e" } },
+    })[ref],
+  useMutation: () => vi.fn(),
+}));
+vi.mock("@/convex/_generated/api", () => ({
+  api: {
+    organizations: { core: { getBySlug: "org" } },
+    projects: { core: { getByAlias: "project" } },
+    agents: { projectAgents: { get: "agent", create: "create", update: "update", deleteProjectAgent: "delete" } },
+  },
+}));
+vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
+vi.mock("@/lib/authz/use-project-permissions", () => ({ useProjectPermissions: () => ({ canManageProjectAgents: true }) }));
+vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: vi.fn() }) }));
+vi.mock("@/components/blocks/agents/agent-automation-fields", () => ({
+  AgentAutomationFields: () => null,
+  automationToDraft: () => ({}),
+  draftToAutomation: () => undefined,
+}));
+vi.mock("@/components/blocks/agents/agent-file-section", () => ({
+  AgentFileSection: ({ path }: { path: string }) => <section data-testid={path} />,
+}));
+vi.mock("next/dynamic", () => ({ default: () => () => null }));
+
+describe("ProjectAgentEditorPage", () => {
+  beforeAll(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+  });
+  afterEach(cleanup);
+
+  test("soul and memory sit outside the agent form, so its Save never discards their drafts", () => {
+    render(<ProjectAgentEditorPage mode="detail" projectAgentId="agent_1" organizationSlug="acme" projectAlias="OS" />);
+
+    expect(screen.getByRole("button", { name: "Save" }).closest("form")).not.toBeNull();
+    for (const path of ["SOUL.md", "MEMORY.md"]) {
+      expect(screen.getByTestId(path).closest("form")).toBeNull();
+    }
+  });
+});

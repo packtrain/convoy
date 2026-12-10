@@ -295,7 +295,7 @@ export function getToolDefinitions(
       required: ["op", "path"],
     },
   };
-  const agentFilePathProperty = { type: "string", enum: ["MEMORY.md"], description: "The Agent file" };
+  const agentFilePathProperty = { type: "string", enum: ["SOUL.md", "MEMORY.md"], description: "SOUL.md: who you are and how you behave. MEMORY.md: facts you keep between threads." };
   const agentAppearanceSchema = {
     type: "object",
     properties: {
@@ -1028,7 +1028,7 @@ export function getToolDefinitions(
     {
       name: "list_agent_files",
       description:
-        "List your own Agent files (MEMORY.md) with their sizes. Works only in a thread bound to an agent; the agent comes from the thread, never from an argument.",
+        "List your own Agent files (SOUL.md, MEMORY.md) with their sizes. Works only in a thread bound to an agent; the agent comes from the thread, never from an argument.",
       inputSchema: { type: "object", properties: {} },
     },
     {
@@ -1044,7 +1044,7 @@ export function getToolDefinitions(
       name: "edit_agent_files",
       description:
         "Edit your own Agent files in one ordered batch, saved whole or not at all. Prefer append and replace over write: another thread of yours may have changed the file since you read it. " +
-        "A replace that cannot be placed returns ok: false and saves nothing; re-read the file and retry. MEMORY.md is capped at 16 KB. Works only in a thread bound to an agent.",
+        "A replace that cannot be placed returns ok: false and saves nothing; re-read the file and retry. Change SOUL.md only when a person asks you to change who you are or how you behave. SOUL.md and MEMORY.md are capped at 16 KB each. Works only in a thread bound to an agent.",
       inputSchema: {
         type: "object",
         properties: {

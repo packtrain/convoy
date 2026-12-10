@@ -12,7 +12,7 @@ import { replaceExactString } from "../lib/shared/strings";
 import { getUserById } from "../users/lib/usersRepo";
 import { errors } from "./errors";
 import { getProjectAgentFileByPath, upsertProjectAgentFile } from "./lib/agentFilesRepo";
-import { AGENT_MEMORY_PATH, agentFileByteLength, ensureAgentFileContent, ensureAgentFileFits, normalizeAgentFilePath } from "./lib/normalize";
+import { AGENT_FILE_PATHS, agentFileByteLength, ensureAgentFileContent, ensureAgentFileFits, normalizeAgentFilePath, type AgentFilePath } from "./lib/normalize";
 import { getProjectAgentById } from "./lib/projectAgentsRepo";
 import {
   agentFileEditResultValidator,
@@ -47,10 +47,14 @@ async function requireViewableProjectAgent(ctx: Ctx, args: { projectAgentId: Id<
   return (await authorizeProjectAccess(ctx, access.principal, projectAgent.projectId, ProjectPermission.PROJECT_VIEW)) ? projectAgent : null;
 }
 
-/** Slice 1 has one file; a missing row reads as empty. */
+/** Soul and memory always list; a missing row reads as empty. */
 async function listFiles(ctx: Ctx, projectAgent: Doc<"projectAgents">): Promise<AgentFileSummary[]> {
-  const memory = await getProjectAgentFileByPath(ctx, projectAgent._id, AGENT_MEMORY_PATH);
-  return [{ path: AGENT_MEMORY_PATH, bytes: agentFileByteLength(memory?.content ?? ""), updatedAt: memory?.updatedAt }];
+  return Promise.all(
+    AGENT_FILE_PATHS.map(async (path) => {
+      const row = await getProjectAgentFileByPath(ctx, projectAgent._id, path);
+      return { path, bytes: agentFileByteLength(row?.content ?? ""), updatedAt: row?.updatedAt };
+    })
+  );
 }
 
 async function readFile(ctx: Ctx, projectAgent: Doc<"projectAgents">, input: string): Promise<AgentFile> {
@@ -70,13 +74,13 @@ async function readFile(ctx: Ctx, projectAgent: Doc<"projectAgents">, input: str
 
 type EditFailure = Extract<AgentFileEditResult, { ok: false }>;
 
-function applyEdit(content: string, edit: AgentFileEdit, index: number): string | EditFailure {
+function applyEdit(path: AgentFilePath, content: string, edit: AgentFileEdit, index: number): string | EditFailure {
   if (edit.op === "write") return edit.content;
   if (edit.op === "append") return content === "" || content.endsWith("\n") ? content + edit.content : `${content}\n${edit.content}`;
 
   ensure(edit.oldString).notEq("", errors.AGENT_FILE_OLD_STRING_REQUIRED);
   const growth = agentFileByteLength(edit.newString) - agentFileByteLength(edit.oldString);
-  const result = replaceExactString(content, edit, (occurrences) => ensureAgentFileFits(agentFileByteLength(content) + occurrences * growth));
+  const result = replaceExactString(content, edit, (occurrences) => ensureAgentFileFits(path, agentFileByteLength(content) + occurrences * growth));
   return "content" in result ? result.content : { ok: false, index, ...result };
 }
 
@@ -87,7 +91,7 @@ async function saveEdits(
   edits: AgentFileEdit[],
   author: { userId: Id<"users">; attribution: Attribution | undefined }
 ): Promise<AgentFileEditResult> {
-  const files = new Map<string, { row: Doc<"agentFiles"> | null; content: string }>();
+  const files = new Map<AgentFilePath, { row: Doc<"agentFiles"> | null; content: string }>();
   for (const [index, edit] of edits.entries()) {
     const path = normalizeAgentFilePath(edit.path);
     let file = files.get(path);
@@ -96,13 +100,13 @@ async function saveEdits(
       file = { row, content: row?.content ?? "" };
       files.set(path, file);
     }
-    const next = applyEdit(file.content, edit, index);
+    const next = applyEdit(path, file.content, edit, index);
     if (typeof next !== "string") return next;
     file.content = next;
   }
 
   for (const [path, file] of files) {
-    ensureAgentFileContent(file.content);
+    ensureAgentFileContent(path, file.content);
     if (file.content === (file.row?.content ?? "")) continue;
     await upsertProjectAgentFile(ctx, file.row, {
       projectAgentId,

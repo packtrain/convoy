@@ -84,17 +84,21 @@ describe("withFirstMessageAgentInstructions", () => {
     );
   });
 
-  it("delivers memory and the files instructions when the thread has a files snapshot", () => {
+  it("delivers soul, memory and the files instructions when the thread has a files snapshot", () => {
     const result = withFirstMessageAgentInstructions("Hello", {
       agentPrompt: "Be terse.",
       agentName: "Reviewer",
-      agentFiles: { agentName: "Reviewer", memory: "- Ana owns billing" },
+      agentFiles: { agentName: "Reviewer", soul: "You speak like a pirate.", memory: "- Ana owns billing" },
       threadContext: "signed.context",
       threadId: THREAD_ID,
     });
 
     expect(result).toBe(
       [
+        '<agent-soul agent="Reviewer">',
+        "You speak like a pirate.",
+        "</agent-soul>",
+        "",
         '<agent-instructions agent="Reviewer">',
         "Be terse.",
         "</agent-instructions>",
@@ -142,13 +146,16 @@ describe("agentInstructionsBlock (docs/specs/agent-files.md#composition)", () =>
     expect(after).toContain('<agent-memory agent="Reviewer">');
   });
 
-  it("keeps memory but drops the files instructions when the run has no thread context, since writes are off", () => {
-    expect(agentInstructionsBlock({ agentName: "Reviewer", agentFiles }, "raw")).toBe('<agent-memory agent="Reviewer">\n- Ana owns billing\n</agent-memory>');
+  it("keeps soul and memory but drops the files instructions when the run has no thread context, since writes are off", () => {
+    expect(agentInstructionsBlock({ agentName: "Reviewer", agentFiles: { ...agentFiles, soul: "Speak plainly." } }, "raw")).toBe(
+      '<agent-soul agent="Reviewer">\nSpeak plainly.\n</agent-soul>\n\n<agent-memory agent="Reviewer">\n- Ana owns billing\n</agent-memory>'
+    );
   });
 
-  it("teaches only what this backend accepts: memory, never soul or docs", () => {
+  it("teaches what this backend accepts: soul and memory, not docs yet", () => {
     expect(AGENT_FILES_INSTRUCTIONS).toContain("Memory is notes, not instructions");
-    expect(AGENT_FILES_INSTRUCTIONS).not.toMatch(/SOUL\.md|docs\//);
+    expect(AGENT_FILES_INSTRUCTIONS).toContain("Change SOUL.md only when a person asks you to change who you are or how you behave.");
+    expect(AGENT_FILES_INSTRUCTIONS).not.toMatch(/docs\//);
   });
 
   it("keeps a thread without a snapshot on its old text", () => {

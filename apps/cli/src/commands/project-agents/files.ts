@@ -89,7 +89,7 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
   );
 
   const show = subcommand("show", "Print a file")
-    .argument("<path>", "File path, e.g. MEMORY.md")
+    .argument("<path>", "SOUL.md or MEMORY.md")
     .action(
       action(withAgentId, async (calls, [path], options: OutputOptions) => {
         const file = await calls.read(path);
@@ -103,14 +103,14 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
       .option("--file <file>", "Read the content from a local file")
       .addHelpText("after", "\nWithout --text or --file, the content is read from piped stdin.");
 
-  const write = withContent(subcommand("write", "Overwrite a file; --text \"\" clears it").argument("<path>", "File path, e.g. MEMORY.md")).action(
+  const write = withContent(subcommand("write", "Overwrite a file; --text \"\" clears it").argument("<path>", "SOUL.md or MEMORY.md")).action(
     action(withAgentId, async (calls, [path], options: ContentOptions) => {
       await saveEdit(calls, { op: "write", path, content: await readContent(options) }, options);
     })
   );
 
   const replace = subcommand("replace", "Replace one exact string in a file")
-    .argument("<path>", "File path, e.g. MEMORY.md")
+    .argument("<path>", "SOUL.md or MEMORY.md")
     .requiredOption("--old <text>", "Exact existing text")
     .requiredOption("--new <text>", "Replacement text")
     .option("--all", "Replace every occurrence")
@@ -120,14 +120,14 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
       })
     );
 
-  const append = withContent(subcommand("append", "Add text to the end of a file, on a new line").argument("<path>", "File path, e.g. MEMORY.md")).action(
+  const append = withContent(subcommand("append", "Add text to the end of a file, on a new line").argument("<path>", "SOUL.md or MEMORY.md")).action(
     action(withAgentId, async (calls, [path], options: ContentOptions) => {
       await saveEdit(calls, { op: "append", path, content: await readContent(options) }, options);
     })
   );
 
   return new Command("files")
-    .description(withAgentId ? "A Project agent's memory" : "Your memory, in a thread bound to an agent")
+    .description(withAgentId ? "A Project agent's soul and memory" : "Your soul and memory, in a thread bound to an agent")
     .addCommand(list)
     .addCommand(show)
     .addCommand(write)

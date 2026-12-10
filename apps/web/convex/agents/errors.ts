@@ -13,10 +13,11 @@ export const errors = {
   AGENT_PROJECT_MISMATCH: "Agent must belong to the same organization as the project",
   PROJECT_AGENT_HAS_LOCAL_EDITS: "This project agent has local changes that updating would overwrite",
   PROJECT_AGENT_DIFFERENT_PROJECT: "Project agent must belong to the thread's project",
-  AGENT_FILE_PATH_UNSUPPORTED: "Agent file path must be MEMORY.md",
+  AGENT_FILE_PATH_UNSUPPORTED: "Agent file path must be SOUL.md or MEMORY.md",
+  AGENT_SOUL_BYTES: "SOUL.md must be 16 KB or less",
   AGENT_MEMORY_BYTES: "MEMORY.md must be 16 KB or less. Consolidate its entries and retry",
   AGENT_FILE_OLD_STRING_REQUIRED: "oldString is required",
-  AGENT_FILE_CLOSING_TAG: "Agent files cannot contain </agent-memory>",
+  AGENT_FILE_CLOSING_TAG: 'Agent files cannot contain the text "</agent-"',
   AGENT_FILES_NEED_AGENT_THREAD: "Agent files work only in a thread bound to an agent",
 } as const;
 

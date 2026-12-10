@@ -2416,7 +2416,7 @@ describe("project agent binding (OS-1138)", () => {
     });
   });
 
-  test("listPendingThreads exposes the agent name, prompt and memory snapshots to the CLI", async () => {
+  test("listPendingThreads exposes the agent name, prompt, soul and memory snapshots to the CLI", async () => {
     const ctx = createTestContext();
     const { project, asUser, profile } = await setupBindingFixture(ctx);
     const projectAgentId = await asUser.mutation(api.agents.projectAgents.create, {
@@ -2427,6 +2427,8 @@ describe("project agent binding (OS-1138)", () => {
     });
     const writeMemory = (content: string) =>
       asUser.mutation(api.agents.agentFiles.editForProjectAgent, { projectAgentId, edits: [{ op: "write", path: "MEMORY.md", content }] });
+    // A blank soul reads as empty, like a missing one.
+    await asUser.mutation(api.agents.agentFiles.editForProjectAgent, { projectAgentId, edits: [{ op: "write", path: "SOUL.md", content: "  \n" }] });
     const emptyMemoryThreadId = await asUser.mutation(api.cli.threads.core.create, {
       profileId: profile._id,
       pathId: "path-1",
@@ -2435,6 +2437,7 @@ describe("project agent binding (OS-1138)", () => {
       projectAgentId,
     });
     await writeMemory("- Ana owns billing");
+    await asUser.mutation(api.agents.agentFiles.editForProjectAgent, { projectAgentId, edits: [{ op: "write", path: "SOUL.md", content: "Speak plainly." }] });
 
     const boundThreadId = await asUser.mutation(api.cli.threads.core.create, {
       profileId: profile._id,
@@ -2459,7 +2462,7 @@ describe("project agent binding (OS-1138)", () => {
     const bound = pending.find((item) => item._id === boundThreadId);
     expect(bound?.agentName).toBe("Reviewer");
     expect(bound?.agentPromptSnapshot).toBe("You are a meticulous reviewer.");
-    expect(bound?.agentFiles).toEqual({ agentName: "Reviewer", memory: "- Ana owns billing" });
+    expect(bound?.agentFiles).toEqual({ agentName: "Reviewer", soul: "Speak plainly.", memory: "- Ana owns billing" });
     expect(pending.find((item) => item._id === emptyMemoryThreadId)?.agentFiles).toEqual({ agentName: "Reviewer" });
 
     const unbound = pending.find((item) => item._id === unboundThreadId);
@@ -2641,7 +2644,7 @@ describe("fork", () => {
       attachedPullRequest: FORK_PR,
       attachedIssue: FORK_ISSUE,
     });
-    await t.run((runCtx) => runCtx.db.insert("cliThreadAgentFiles", { threadId: parent._id, agentName: "Reviewer", memory: "- Ana owns billing" }));
+    await t.run((runCtx) => runCtx.db.insert("cliThreadAgentFiles", { threadId: parent._id, agentName: "Reviewer", soul: "Speak plainly.", memory: "- Ana owns billing" }));
 
     const user1 = await ctx.cliMessage(parent._id, profile._id, {
       role: "user", content: [], nextChunkOrder: 1, processedAt: BASE + 1, runId: "run-1",
@@ -2732,7 +2735,7 @@ describe("fork", () => {
     const { threadId: forkId } = await asUser.mutation(api.cli.threads.core.fork, { messageId: reply2._id });
     const { thread, messages, chunks } = await readFork(t, forkId);
     const forkAgentFiles = await t.run((runCtx) => runCtx.db.query("cliThreadAgentFiles").withIndex("by_threadId", (q) => q.eq("threadId", forkId)).unique());
-    expect(forkAgentFiles?.memory).toBe("- Ana owns billing");
+    expect(forkAgentFiles).toMatchObject({ agentName: "Reviewer", soul: "Speak plainly.", memory: "- Ana owns billing" });
 
     expect(thread).toMatchObject({
       title: "Fix the bug",
