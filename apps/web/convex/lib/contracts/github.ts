@@ -106,7 +106,7 @@ export type AttachedPullRequest = Infer<typeof attachedPullRequestValidator>;
 export const pullRequestChecksRunValidator = v.object({ headSha: v.string() });
 
 const GITHUB_PULL_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#]|$)/i;
-const GITHUB_PULL_REF = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
+const GITHUB_REF = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
 
 type PullRequestName = Pick<AttachedPullRequest, "owner" | "name" | "number">;
 
@@ -124,9 +124,8 @@ export function isSameRepository(a: { owner: string; name: string }, b: { owner:
   return a.owner.toLowerCase() === b.owner.toLowerCase() && a.name.toLowerCase() === b.name.toLowerCase();
 }
 
-/** A github.com PR URL or `owner/name#number` as an Attached pull request; null for anything else. */
-export function parseAttachedPullRequest(input: string): AttachedPullRequest | null {
-  const match = GITHUB_PULL_URL.exec(input.trim()) ?? GITHUB_PULL_REF.exec(input.trim());
+function parseGithubRef(input: string, url: RegExp): AttachedPullRequest | null {
+  const match = url.exec(input.trim()) ?? GITHUB_REF.exec(input.trim());
   if (!match) return null;
   const [, owner, name, digits] = match;
   const number = Number(digits);
@@ -134,8 +133,30 @@ export function parseAttachedPullRequest(input: string): AttachedPullRequest | n
   return toAttachedPullRequest({ owner, name, number });
 }
 
+/** A github.com PR URL or `owner/name#number` as an Attached pull request; null for anything else. */
+export function parseAttachedPullRequest(input: string): AttachedPullRequest | null {
+  return parseGithubRef(input, GITHUB_PULL_URL);
+}
+
 export function attachedPullRequestUrl(pr: PullRequestName): string {
   return `https://github.com/${pr.owner}/${pr.name}/pull/${pr.number}`;
+}
+
+/** An Issue attached to a CLI thread or message (docs/specs/github-issues.md#attached-issues); same shape as a PR's. */
+export const attachedIssueValidator = attachedPullRequestValidator;
+export type AttachedIssue = AttachedPullRequest;
+export const toAttachedIssue = toAttachedPullRequest;
+export const attachedIssueName = attachedPullRequestName;
+
+const GITHUB_ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)(?:[/?#]|$)/i;
+
+/** A github.com issue URL or `owner/name#number` as an Attached issue; null for anything else. */
+export function parseAttachedIssue(input: string): AttachedIssue | null {
+  return parseGithubRef(input, GITHUB_ISSUE_URL);
+}
+
+export function attachedIssueUrl(issue: PullRequestName): string {
+  return `https://github.com/${issue.owner}/${issue.name}/issues/${issue.number}`;
 }
 
 // --- Guides (docs/specs/github-integration.md → Guides) ---

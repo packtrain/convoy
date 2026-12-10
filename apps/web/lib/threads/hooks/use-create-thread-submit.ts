@@ -133,7 +133,7 @@ export function useCreateThreadSubmit({
       setIsSubmitting(true);
       try {
         const uploadedAttachments = await prepareAttachmentsForSubmit();
-        if (text.length === 0 && uploadedAttachments.length === 0 && !message.taskId && !message.pullRequestUrl) {
+        if (text.length === 0 && uploadedAttachments.length === 0 && !message.taskId && !message.pullRequestUrl && !message.issueUrl) {
           return;
         }
 
@@ -169,6 +169,7 @@ export function useCreateThreadSubmit({
           attachments: uploadedAttachments.length > 0 ? uploadedAttachments : undefined,
           taskId: message.taskId,
           pullRequestUrl: message.pullRequestUrl,
+          issueUrl: message.issueUrl,
           pullRequestChecks,
           pullRequestGuide,
           agentWorkSource,

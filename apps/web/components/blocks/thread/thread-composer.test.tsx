@@ -65,6 +65,8 @@ vi.mock("@tanstack/react-hotkeys", () => ({
 }));
 
 const setInputMock = vi.fn();
+// The mocked form's Submit sends this text.
+const submitTextMock = vi.hoisted(() => ({ text: "" }));
 const attachmentFilesMock = vi.hoisted(() => ({
   files: [] as Array<{ id: string; type: "file"; filename: string; mediaType: string; url: string }>,
 }));
@@ -85,7 +87,7 @@ vi.mock("@/components/ai-elements/prompt-input", () => ({
     const content = (
       <>
         {children}
-        <button type="button" onClick={() => onSubmit?.({ text: "", files: [] })}>
+        <button type="button" onClick={() => onSubmit?.({ text: submitTextMock.text, files: [] })}>
           Submit
         </button>
       </>
@@ -100,7 +102,7 @@ vi.mock("@/components/ai-elements/prompt-input", () => ({
   PromptInputFooter: ({ children, className }: { children: ReactNode; className?: string }) => <div className={className}>{children}</div>,
   PromptInputHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PromptInputProvider: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  PromptInputSubmit: ({ children }: { children?: ReactNode }) => <button type="button">{children ?? "Send"}</button>,
+  PromptInputSubmit: ({ children, disabled }: { children?: ReactNode; disabled?: boolean }) => <button type="button" disabled={disabled}>{children ?? "Send"}</button>,
   PromptInputTextarea: () => <textarea name="message" />,
   PromptInputTools: ({ children, className }: { children: ReactNode; className?: string }) => <div className={className}>{children}</div>,
   usePromptInputAttachments: () => ({
@@ -196,6 +198,8 @@ vi.mock("@/components/blocks/integrations", () => ({
   AttachedPullRequestPill: ({ pullRequest, onRemove }: { pullRequest: { ref: string }; onRemove?: () => void }) => (
     <button type="button" onClick={onRemove}>Remove {pullRequest.ref}</button>
   ),
+  AttachedIssuePill: ({ issue, onRemove }: { issue: { ref: string }; onRemove?: () => void }) =>
+    onRemove ? <button type="button" onClick={onRemove}>Remove issue {issue.ref}</button> : <span>Issue {issue.ref}</span>,
   PullRequestSelectorDialog: ({ onSelect }: { onSelect: (pr: { owner: string; name: string; number: number; ref: string }) => void }) => (
     <button type="button" onClick={() => onSelect({ owner: "contoso", name: "convoy", number: 482, ref: "contoso/convoy#482" })}>
       Pick PR
@@ -454,6 +458,79 @@ describe("ThreadComposer", () => {
       expect.objectContaining({ pullRequestUrl: "https://github.com/contoso/convoy/pull/482" })
     ));
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Remove contoso/convoy#482" })).toBeNull());
+  });
+
+  // Attached issues follow the PR's composer path (docs/specs/github-issues.md#attached-issues).
+  test("an attached issue goes out with the message as a URL; a removable one clears after send, a locked one stays", async () => {
+    const issue = { owner: "contoso", name: "convoy", number: 412, ref: "contoso/convoy#412" };
+    const onSubmit = vi.fn();
+    const view = render(
+      <ThreadComposer projectId={"project_1" as Id<"projects">} onSubmit={onSubmit} textareaPlaceholder="Ask" initialAttachedIssue={issue} selectorsProps={selectorsWithCli("0.223.0")} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ issueUrl: "https://github.com/contoso/convoy/issues/412" })));
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Remove issue contoso/convoy#412" })).toBeNull());
+
+    view.unmount();
+    render(
+      <ThreadComposer
+        projectId={"project_1" as Id<"projects">}
+        onSubmit={onSubmit}
+        textareaPlaceholder="Ask"
+        initialAttachedIssue={issue}
+        isAttachedIssueRemovable={false}
+        selectorsProps={selectorsWithCli("0.223.0")}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Issue contoso/convoy#412")).toBeTruthy();
+  });
+
+  // A native command skips the message envelope, so it would drop the `issue(github):` line.
+  test("a known runtime command with an attached issue goes out as a message, not raw", async () => {
+    submitTextMock.text = "/review fix this";
+    const onSubmit = vi.fn();
+    const renderWith = (issue?: { owner: string; name: string; number: number; ref: string }) =>
+      render(
+        <ThreadComposer
+          projectId={"project_1" as Id<"projects">}
+          onSubmit={onSubmit}
+          textareaPlaceholder="Ask"
+          runtimeSlashCommands={[{ name: "review" }]}
+          initialAttachedIssue={issue}
+          selectorsProps={selectorsWithCli("0.223.0")}
+        />
+      );
+    try {
+      const view = renderWith();
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      await vi.waitFor(() => expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ runtimeCommand: true }));
+      view.unmount();
+
+      renderWith({ owner: "contoso", name: "convoy", number: 412, ref: "contoso/convoy#412" });
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+      expect(onSubmit.mock.calls[1]![0].runtimeCommand).toBeUndefined();
+      expect(onSubmit.mock.calls[1]![0].issueUrl).toBe("https://github.com/contoso/convoy/issues/412");
+    } finally {
+      submitTextMock.text = "";
+    }
+  });
+
+  // An older CLI drops `issue(github):`, so an issue-only message would reach the agent empty.
+  test("an attached issue can't be sent to a CLI older than 0.223.0, and says why", () => {
+    render(
+      <ThreadComposer
+        projectId={"project_1" as Id<"projects">}
+        onSubmit={vi.fn()}
+        textareaPlaceholder="Ask"
+        initialAttachedIssue={{ owner: "contoso", name: "convoy", number: 412, ref: "contoso/convoy#412" }}
+        selectorsProps={selectorsWithCli("0.222.0")}
+      />
+    );
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Update the Convoy CLI to 0.223.0 to send an issue.")).toBeTruthy();
   });
 
   test("a removed pull request is not sent", async () => {

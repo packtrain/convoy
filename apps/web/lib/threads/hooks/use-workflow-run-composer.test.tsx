@@ -131,12 +131,13 @@ async function startAndCatch(
   return error;
 }
 
-function submitMessage(text: string, overrides: { files?: { url: string }[]; pullRequestUrl?: string } = {}) {
+function submitMessage(text: string, overrides: { files?: { url: string }[]; pullRequestUrl?: string; issueUrl?: string } = {}) {
   return {
     text,
     composerDocument: { version: 1 as const, refs: [REF] },
     files: (overrides.files ?? []) as never[],
     pullRequestUrl: overrides.pullRequestUrl,
+    issueUrl: overrides.issueUrl,
   };
 }
 
@@ -303,14 +304,16 @@ describe("useWorkflowRunComposer", () => {
     expect(getDraft()?.text).toBe(PROMPT_TEXT);
   });
 
-  test("attachments cannot ride along on a run start", async () => {
+  test("attachments and an Attached issue cannot ride along on a run start", async () => {
     const { result, select } = setup();
     await select();
 
     expect(await startAndCatch(result, submitMessage(PROMPT_TEXT, { files: [{ url: "blob:x" }] }))).not.toBeNull();
+    // Runs don't carry an issue yet (docs/specs/github-issues.md#attached-issues).
+    expect(await startAndCatch(result, submitMessage(PROMPT_TEXT, { issueUrl: "https://github.com/contoso/convoy/issues/412" }))).not.toBeNull();
 
     expect(startRunMock).not.toHaveBeenCalled();
-    expect(toastErrorMock).toHaveBeenCalled();
+    expect(toastErrorMock).toHaveBeenCalledTimes(2);
   });
 
   test("an attached pull request rides along on a run start (OS-2383)", async () => {

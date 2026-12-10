@@ -101,7 +101,7 @@ export function PullRequestFixButton({ threads, prompt, onDraft }: { threads: Pu
 }
 
 /** The Threads label's "+": opens Activity's thread composer. */
-export function PullRequestThreadsComposeButton({ onClick }: { onClick: () => void }) {
+export function AttachedThreadsComposeButton({ onClick }: { onClick: () => void }) {
   return (
     <Button variant="ghost" size="icon-sm" onClick={onClick} aria-label="Start a thread" title="Start a thread" className="-my-1.5 size-7">
       <Plus className="size-3.5" />
@@ -110,7 +110,7 @@ export function PullRequestThreadsComposeButton({ onClick }: { onClick: () => vo
 }
 
 /** The Overview's Threads property, as on the task sidebar. */
-export function PullRequestThreadsProperty({
+export function AttachedThreadsProperty({
   threads,
   organizationSlug,
   projectAlias,

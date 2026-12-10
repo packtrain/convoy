@@ -20,7 +20,7 @@ import {
   type CliThreadContextWindow,
 } from "../../lib/contracts/validators";
 import { resolvePathInfo } from "./paths";
-import { attachedPullRequestValidator } from "../../lib/contracts/github";
+import { attachedIssueValidator, attachedPullRequestValidator } from "../../lib/contracts/github";
 import { isThreadDone } from "./watchStatus";
 
 /**
@@ -114,6 +114,7 @@ export const cliThreadSummaryValidator = v.object({
   // Service pages resolve the reference; other summary readers omit it.
   associatedTaskRef: v.optional(v.string()),
   attachedPullRequest: v.optional(attachedPullRequestValidator),
+  attachedIssue: v.optional(attachedIssueValidator),
   // The thread whose agent spawned this one, and the container it belongs to.
   // `parentThreadId` lets an agent drill from a child up to its group; the
   // members come from `list_threads(containerId)`, not from here.
@@ -164,6 +165,7 @@ function threadSummaryShared(thread: Doc<"cliThreads">) {
     lastActivityAt: thread.lastActivityAt,
     associatedTaskId: thread.associatedTaskId,
     attachedPullRequest: thread.attachedPullRequest,
+    attachedIssue: thread.attachedIssue,
     spawnedByThreadId: thread.spawnedByThreadId,
   };
 }

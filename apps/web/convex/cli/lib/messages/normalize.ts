@@ -4,7 +4,7 @@ import {
   normalizeCliModelForStorage,
 } from "../runtimes/registry";
 import type { CliEffort, CliMessageSentBy, CliModel, CliScriptRequest, CliType, ImageDimensions } from "../../../lib/contracts/validators";
-import type { AttachedPullRequest } from "../../../lib/contracts/github";
+import type { AttachedIssue, AttachedPullRequest } from "../../../lib/contracts/github";
 import type { CliMessageSelection } from "../lastUsedCli";
 
 type MessageData = Omit<Doc<"cliMessages">, "_id" | "_creationTime">;
@@ -44,6 +44,7 @@ export function createUserMessage(args: {
   cliEffort?: CliEffort;
   taskId?: Id<"tasks">;
   pullRequest?: AttachedPullRequest;
+  issue?: AttachedIssue;
   content: string;
   processedContent?: string;
   runtimeCommand?: boolean;
@@ -76,6 +77,7 @@ export function createUserMessage(args: {
     ...normalizeMessageSelection(args),
     taskId: args.taskId,
     pullRequest: args.pullRequest,
+    issue: args.issue,
     attachments,
     nextChunkOrder: 0,
     content: [],

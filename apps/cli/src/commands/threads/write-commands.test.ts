@@ -41,6 +41,7 @@ import { sendThreadMessageCommand } from "./send.js";
 import { attachToResponseCommand } from "./attach.js";
 import { attachTaskToThreadCommand } from "./attach-task.js";
 import { attachPullRequestToThreadCommand } from "./attach-pr.js";
+import { attachIssueToThreadCommand } from "./attach-issue.js";
 import { watchPullRequestCommand } from "./watch-pr.js";
 import { unwatchPullRequestCommand } from "./unwatch-pr.js";
 import { listScheduledMessagesCommand, unscheduleMessageCommand } from "./scheduled.js";
@@ -785,6 +786,17 @@ describe("threads write commands", () => {
       expect(mutation).toHaveBeenCalledWith(api.cli.threads.core.attachPullRequest, { threadId: "thr_1", pullRequest: "contoso/convoy#482" });
       expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Pull request attached to thread");
       expect(console.log).toHaveBeenCalledWith(`  Link it in messages as [PR title](${url} "state=open")`);
+    });
+  });
+
+  describe("threads attach-issue", () => {
+    it("attaches the issue to the thread and prints its Convoy link", async () => {
+      const url = "https://app.convoy.build/o/acme/OS/issues?repo=contoso%2Fconvoy&issue=412";
+      mutation.mockResolvedValueOnce({ url });
+      await invoke(attachIssueToThreadCommand, ["thr_1", "contoso/convoy#412"]);
+      expect(mutation).toHaveBeenCalledWith(api.cli.threads.core.attachIssue, { threadId: "thr_1", issue: "contoso/convoy#412" });
+      expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Issue attached to thread");
+      expect(console.log).toHaveBeenCalledWith(`  ${url}`);
     });
   });
 

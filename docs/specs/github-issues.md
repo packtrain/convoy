@@ -341,6 +341,36 @@ Threads attach Issues the way they attach Pull requests
 - Start thread on a row, and the reader's composer in thread mode, open
   the composer with the issue pill in place.
 
+How it's built:
+
+- `cliThreads.attachedIssue` and `cliMessages.issue` hold `owner`, `name`,
+  `number` and the lowercased `ref`, the same shape as an Attached pull
+  request. `by_project_attachedIssueRef_deleted_lastActivity` finds a
+  project's threads for one Issue.
+- `cliThreads.create` and `cliMessages.send` take `issueUrl`;
+  `cli.threads.core.attachIssue` takes `issue`. Each accepts a github.com
+  issue URL or `owner/repo#number` and rejects anything else with "Not a
+  GitHub issue URL". An Issue alone is a message and titles a new thread
+  `owner/name#number`. A fork copies the thread's and each message's Issue.
+  Editing the last message keeps its Issue as a locked pill; unlike a PR, it
+  can't be swapped or removed. The `issue(github):` line needs CLI 0.223.0:
+  an older CLI drops the field, so the composer disables Send and says to
+  update while the selected profile runs an older one. A message with an Issue
+  is never sent as a native runtime command: a raw command skips the
+  message envelope, so the agent would not see the `issue(github):` line.
+- Start thread on a row opens `/threads?attachedIssue=owner/name%23412`. The
+  reader's Activity composer starts threads with the pill locked, and its
+  Threads property and Activity list the viewer's own and teammates' shared
+  threads, like the PR reader.
+- The pill reads the stored issue's title and state live
+  (`integrations.github.issues.getAttached`), and opens the reader. Outside
+  the connected repositories it shows `owner/name#number` and opens GitHub.
+- Not yet: workflow runs don't carry an Issue, so an issue composer offers
+  no workflow, and a run started with an Issue attached is refused. The
+  thread shows its Issue only on the message that carried it: no header
+  link and no sidebar tab, so an Issue attached by CLI or MCP shows only in
+  the issue's Threads.
+
 ## CLI and MCP
 
 - `convoy tasks import-issue <owner/repo#n> [--list <ref>]`

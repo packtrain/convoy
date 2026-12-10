@@ -28,6 +28,7 @@ import {
   listPendingThreadsByProfile,
   listPinnedProjectThreads,
   listThreadsByAssociatedTask,
+  listThreadsByAttachedIssue,
   listThreadsByAttachedPullRequest,
   listUserThreadsByProcessingState,
   listUserThreadsByWatchStatus,
@@ -41,7 +42,7 @@ import { getWorkflowById } from "../../workflows/lib/workflowsRepo";
 import { getWorkflowRunById } from "../../workflows/runs/lib/runsRepo";
 import { resolvePathInfo } from "../lib/paths";
 import { isSharedForViewer } from "../lib/permissions";
-import { toAttachedPullRequest } from "../../lib/contracts/github";
+import { toAttachedIssue, toAttachedPullRequest } from "../../lib/contracts/github";
 import { toExecutionWorkspace } from "../lib/validators";
 import { resolveCliThreadAgents } from "./lib/threadAgents";
 import { hasUnreadThreadActivity, isContainerThread, isThreadDone, requiresThreadAttention, threadDisplayTaskId } from "../lib/watchStatus";
@@ -432,39 +433,49 @@ export const listByAssociatedTask = query({
   },
 });
 
-const pullRequestThreadItemValidator = v.object({ ...cliThreadItemValidator.fields, ownerName: v.optional(v.string()) });
+const attachedThreadItemValidator = v.object({ ...cliThreadItemValidator.fields, ownerName: v.optional(v.string()) });
+const attachedThreadsArgs = { projectId: v.id("projects"), owner: v.string(), name: v.string(), number: v.number() };
 
 /**
  * Threads whose Attached pull request is this PR: the caller's own, and teammates' shared ones
  * with `ownerName` (docs/specs/github-integration.md → Pull requests in threads).
  */
 export const listByAttachedPullRequest = query({
-  args: {
-    projectId: v.id("projects"),
-    owner: v.string(),
-    name: v.string(),
-    number: v.number(),
-  },
-  returns: v.array(pullRequestThreadItemValidator),
-  handler: async (ctx, args) => {
-    const user = await getOptionalAuthenticatedUser(ctx);
-    if (!user || !(await hasProjectAccess(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD))) {
-      return [];
-    }
-    const { ref } = toAttachedPullRequest(args);
-    // ponytail: unshared foreign rows count toward the 100-row take; page if a PR ever gathers that many.
-    const threads = await listThreadsByAttachedPullRequest(ctx, { projectId: args.projectId, ref });
-    const readable = await Promise.all(threads.map((thread) => thread.userId === user._id || isSharedForViewer(ctx, thread)));
-    const visible = threads.filter((_, index) => readable[index]);
-    const owners = await getUsersByIds(ctx, [...new Set(visible.filter((thread) => thread.userId !== user._id).map((thread) => thread.userId))]);
-    const ownerName = new Map(owners.flatMap((owner) => (owner ? [[owner._id, owner.name] as const] : [])));
-    const items = await enrichThreadItems(ctx, visible);
-    return items.map((item): Infer<typeof pullRequestThreadItemValidator> =>
-      // Read and done state are the owner's; a teammate has read nothing of it.
-      item.userId === user._id ? item : { ...item, hasUnread: false, isDone: false, ownerName: ownerName.get(item.userId) ?? "Unknown" }
-    );
-  },
+  args: attachedThreadsArgs,
+  returns: v.array(attachedThreadItemValidator),
+  handler: (ctx, args) =>
+    listVisibleAttachedThreads(ctx, args.projectId, () => listThreadsByAttachedPullRequest(ctx, { projectId: args.projectId, ref: toAttachedPullRequest(args).ref })),
 });
+
+/** Threads whose Attached issue is this Issue, visible as above (docs/specs/github-issues.md#attached-issues). */
+export const listByAttachedIssue = query({
+  args: attachedThreadsArgs,
+  returns: v.array(attachedThreadItemValidator),
+  handler: (ctx, args) =>
+    listVisibleAttachedThreads(ctx, args.projectId, () => listThreadsByAttachedIssue(ctx, { projectId: args.projectId, ref: toAttachedIssue(args).ref })),
+});
+
+// ponytail: unshared foreign rows count toward the 100-row take; page if a PR or Issue ever gathers that many.
+async function listVisibleAttachedThreads(
+  ctx: QueryCtx,
+  projectId: Id<"projects">,
+  read: () => Promise<Doc<"cliThreads">[]>
+): Promise<Infer<typeof attachedThreadItemValidator>[]> {
+  const user = await getOptionalAuthenticatedUser(ctx);
+  if (!user || !(await hasProjectAccess(ctx, user._id, projectId, ProjectPermission.CLI_THREAD))) {
+    return [];
+  }
+  const threads = await read();
+  const readable = await Promise.all(threads.map((thread) => thread.userId === user._id || isSharedForViewer(ctx, thread)));
+  const visible = threads.filter((_, index) => readable[index]);
+  const owners = await getUsersByIds(ctx, [...new Set(visible.filter((thread) => thread.userId !== user._id).map((thread) => thread.userId))]);
+  const ownerName = new Map(owners.flatMap((owner) => (owner ? [[owner._id, owner.name] as const] : [])));
+  const items = await enrichThreadItems(ctx, visible);
+  return items.map((item): Infer<typeof attachedThreadItemValidator> =>
+    // Read and done state are the owner's; a teammate has read nothing of it.
+    item.userId === user._id ? item : { ...item, hasUnread: false, isDone: false, ownerName: ownerName.get(item.userId) ?? "Unknown" }
+  );
+}
 
 const cliPendingChatItemValidator = v.object({
   _id: v.id("cliThreads"),

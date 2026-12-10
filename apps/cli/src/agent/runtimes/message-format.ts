@@ -20,6 +20,15 @@ function formatPullRequestLine(pullRequest: RuntimeUserMessageInput["pullRequest
   return `pr(github): ${owner}/${name}#${number} https://github.com/${owner}/${name}/pull/${number}`;
 }
 
+function formatIssueLine(issue: RuntimeUserMessageInput["issue"]): string | null {
+  if (!issue) {
+    return null;
+  }
+
+  const { owner, name, number } = issue;
+  return `issue(github): ${owner}/${name}#${number} https://github.com/${owner}/${name}/issues/${number}`;
+}
+
 function formatAttachmentLines(
   attachments: RuntimeResolvedAttachment[],
 ): string[] {
@@ -52,6 +61,7 @@ export function formatUserMessageBlock(args: {
     message.cliMode ? `mode: ${message.cliMode}` : null,
     formatTaskRefLine(message.taskRef),
     formatPullRequestLine(message.pullRequest),
+    formatIssueLine(message.issue),
     "content:",
     message.contentText || "(empty)",
     ...formatAttachmentLines(args.attachments ?? []),

@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Id } from "../../../_generated/dataModel";
 import type { MutationCtx } from "../../../_generated/server";
 import { ensure } from "../../../lib/shared/ensure";
-import { parseAttachedPullRequest, type AttachedPullRequest } from "../../../lib/contracts/github";
+import { parseAttachedIssue, parseAttachedPullRequest, type AttachedIssue, type AttachedPullRequest } from "../../../lib/contracts/github";
 import { errors } from "../../errors";
 import { getOnlineSessionForProfile } from "../cliSessionsRepo";
 
@@ -21,4 +21,12 @@ export function requireAttachedPullRequest(url: string | undefined): AttachedPul
   const pullRequest = parseAttachedPullRequest(url);
   if (!pullRequest) throw new ConvexError(errors.PULL_REQUEST_URL_INVALID);
   return pullRequest;
+}
+
+/** The Issue a create, send, or attach names, parsed; unset stays unset. */
+export function requireAttachedIssue(url: string | undefined): AttachedIssue | undefined {
+  if (url === undefined) return undefined;
+  const issue = parseAttachedIssue(url);
+  if (!issue) throw new ConvexError(errors.ISSUE_URL_INVALID);
+  return issue;
 }

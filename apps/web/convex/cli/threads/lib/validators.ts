@@ -283,6 +283,8 @@ export const threadSelectionArgs = {
   agentWorkSource: v.optional(agentThreadWorkSourceValidator),
   /** A github.com PR URL: the message's and thread's Attached pull request. */
   pullRequestUrl: v.optional(v.string()),
+  /** A github.com issue URL: the message's and thread's Attached issue. */
+  issueUrl: v.optional(v.string()),
   /** Run the project's Pull request checks on that PR at this head, which must still be its stored one (OS-2400). */
   pullRequestChecks: v.optional(pullRequestChecksRunValidator),
   // Immutable Project agent binding (OS-1138). The agent's prompt is

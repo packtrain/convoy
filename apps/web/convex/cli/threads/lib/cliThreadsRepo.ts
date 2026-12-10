@@ -2,7 +2,7 @@ import { makeFunctionReference, type PaginationOptions, type PaginationResult, t
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import type { AgentThreadWorkSource } from "../../../lib/contracts/agentThreadWork";
-import type { AttachedPullRequest } from "../../../lib/contracts/github";
+import type { AttachedIssue, AttachedPullRequest } from "../../../lib/contracts/github";
 import type { CodexUsageCursor } from "../../../lib/contracts/costUsage";
 import type {
   CliThreadMetadata,
@@ -233,6 +233,20 @@ export async function listThreadsByAttachedPullRequest(
     .query("cliThreads")
     .withIndex("by_project_attachedPullRequestRef_deleted_lastActivity", (q) =>
       q.eq("projectId", args.projectId).eq("attachedPullRequest.ref", args.ref).eq("isDeleted", false)
+    )
+    .order("desc")
+    .take(TASK_THREADS_MAX);
+}
+
+/** A project's threads attached to one Issue (`AttachedIssue.ref`), newest activity first. Every owner's: callers filter by visibility. */
+export async function listThreadsByAttachedIssue(
+  ctx: Ctx,
+  args: { projectId: Id<"projects">; ref: string }
+): Promise<Doc<"cliThreads">[]> {
+  return ctx.db
+    .query("cliThreads")
+    .withIndex("by_project_attachedIssueRef_deleted_lastActivity", (q) =>
+      q.eq("projectId", args.projectId).eq("attachedIssue.ref", args.ref).eq("isDeleted", false)
     )
     .order("desc")
     .take(TASK_THREADS_MAX);
@@ -678,6 +692,7 @@ export type ThreadInsert = {
   title: string;
   associatedTaskId?: Id<"tasks">;
   attachedPullRequest?: AttachedPullRequest;
+  attachedIssue?: AttachedIssue;
   /** A Pull request checks run's head revision at launch (OS-2400). Set only here at creation. */
   pullRequestChecks?: { headSha: string };
   /** A Guide run's head revision at launch (OS-2412). Set only here at creation. */
@@ -751,6 +766,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     workflowRunStepId: thread.workflowRunStepId,
     associatedTaskId: thread.associatedTaskId,
     attachedPullRequest: thread.attachedPullRequest,
+    attachedIssue: thread.attachedIssue,
     pullRequestChecks: thread.pullRequestChecks,
     pullRequestGuide: thread.pullRequestGuide,
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
@@ -1034,6 +1050,8 @@ type MarkThreadPendingIntent = {
   associatedTaskId?: Id<"tasks">;
   /** Set the thread's Attached pull request, only when provided. */
   attachedPullRequest?: AttachedPullRequest;
+  /** Set the thread's Attached issue, only when provided. */
+  attachedIssue?: AttachedIssue;
 };
 
 /**
@@ -1056,6 +1074,7 @@ export async function markThreadPending(ctx: MutationCtx, threadId: Id<"cliThrea
     ...(intent.flipToPending ? { status: "pending" } : {}),
     ...(intent.associatedTaskId !== undefined ? { associatedTaskId: intent.associatedTaskId } : {}),
     ...(intent.attachedPullRequest !== undefined ? { attachedPullRequest: intent.attachedPullRequest } : {}),
+    ...(intent.attachedIssue !== undefined ? { attachedIssue: intent.attachedIssue } : {}),
   });
   if (intent.associatedTaskId !== undefined) {
     await moveThreadCheckResultsToTask(ctx, threadId, intent.associatedTaskId);
@@ -1309,6 +1328,11 @@ export async function setThreadAssociatedTask(ctx: MutationCtx, threadId: Id<"cl
 /** Attach a PR to a thread after creation; attach-once is the caller's check. */
 export async function setThreadAttachedPullRequest(ctx: MutationCtx, threadId: Id<"cliThreads">, pullRequest: AttachedPullRequest): Promise<void> {
   await patchThreadRow(ctx, threadId, { attachedPullRequest: pullRequest });
+}
+
+/** Attach an Issue to a thread after creation; attach-once is the caller's check. */
+export async function setThreadAttachedIssue(ctx: MutationCtx, threadId: Id<"cliThreads">, issue: AttachedIssue): Promise<void> {
+  await patchThreadRow(ctx, threadId, { attachedIssue: issue });
 }
 
 /** Whether the watched PR's checks still run; writes only a flip, since every thread list reads this row. */

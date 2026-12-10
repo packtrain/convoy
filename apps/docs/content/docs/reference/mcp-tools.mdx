@@ -1341,6 +1341,19 @@ or a group or workflow run container, is rejected. Ownership and
 
 ---
 
+### `attach_issue_to_thread`
+
+Attach a GitHub issue to an owned thread that has none, such as the issue the
+thread is working on. Requires `threadId` and `issue`: a github.com issue URL
+or `owner/repo#number`. Returns the thread as `get_thread` would, plus
+`issueReaderUrl`: the issue's Convoy link.
+
+Attach-once, like `attach_pull_request_to_thread`: the same issue again is a
+no-op; a thread attached to another issue, or a group or workflow run
+container, is rejected.
+
+---
+
 ### `submit_pull_request_guide`
 
 Submit the pull request Guide a thread was started to write, the same as

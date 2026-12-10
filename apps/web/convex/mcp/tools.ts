@@ -83,6 +83,7 @@ export type ToolName =
   | "mark_thread_done"
   | "attach_task_to_thread"
   | "attach_pull_request_to_thread"
+  | "attach_issue_to_thread"
   | "submit_pull_request_guide"
   | "read_pull_request_guide";
 
@@ -2183,6 +2184,21 @@ export function getToolDefinitions(
           pullRequest: { type: "string", description: "github.com PR URL, or owner/repo#number." },
         },
         required: ["threadId", "pullRequest"],
+      },
+    },
+    {
+      name: "attach_issue_to_thread",
+      description:
+        "Attach a GitHub issue to an owned thread that has none, e.g. the issue your thread is working on. " +
+        "The thread then shows on the issue. Returns the thread as get_thread would, plus issueReaderUrl, the issue's Convoy link. Re-attaching the same issue is a no-op; " +
+        "a thread already attached to another issue, or a group / workflow run container, is rejected.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string", description: "CLI thread ID. Not a thread group / workflow run container ID." },
+          issue: { type: "string", description: "github.com issue URL, or owner/repo#number." },
+        },
+        required: ["threadId", "issue"],
       },
     },
     {

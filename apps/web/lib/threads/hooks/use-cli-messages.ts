@@ -63,6 +63,8 @@ export interface SendCliMessageArgs {
   taskId?: Id<"tasks">;
   /** A github.com PR URL; the thread keeps the first one. */
   pullRequestUrl?: string;
+  /** A github.com issue URL; the thread keeps the first one. */
+  issueUrl?: string;
   /** Whole message is a runtime slash command — forwarded raw to the agent. */
   runtimeCommand?: boolean;
   /** Deliver the runtime command before every queued message (OS-2339). */
@@ -685,6 +687,7 @@ export function useCliMessages(
         attachments: args.attachments,
         taskId: args.taskId,
         pullRequestUrl: args.pullRequestUrl,
+        issueUrl: args.issueUrl,
         runtimeCommand: args.runtimeCommand,
         queueFirst: args.queueFirst,
       });

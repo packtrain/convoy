@@ -1664,6 +1664,19 @@ describe("listByAttachedPullRequest (docs/specs/github-integration.md → Pull r
     expect(rows.map((row) => [row._id, row.ownerName])).toEqual([[shared._id, "Teammate"], [mine._id, undefined]]);
   });
 
+  // listByAttachedIssue shares the visibility path; this checks it reads the issue index, not the PR one.
+  test("listByAttachedIssue lists threads by their Attached issue", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const onIssue = await ctx.cliThread(user._id, project._id, profile._id, { attachedIssue: { ...ATTACHED, number: 412, ref: "contoso/convoy#412" } });
+    await ctx.cliThread(user._id, project._id, profile._id, { attachedPullRequest: { ...ATTACHED, number: 412, ref: "contoso/convoy#412" } });
+
+    const rows = await asUser.query(api.cli.threads.lists.listByAttachedIssue, { projectId: project._id, owner: "Contoso", name: "convoy", number: 412 });
+
+    expect(rows.map((row) => row._id)).toEqual([onIssue._id]);
+  });
+
   test("returns nothing to a caller without project access", async () => {
     const ctx = createTestContext();
     const { user, project } = await ctx.setupProject();

@@ -86,6 +86,7 @@ import {
 import { appEventValidator, eventSubjectValidator } from "./lib/contracts/appEvents";
 import { integrationProviderValidator, integrationSetupStatusValidator } from "./lib/contracts/integrations";
 import {
+  attachedIssueValidator,
   attachedPullRequestValidator,
   pullRequestChecksRunValidator,
   guideChangesValidator,
@@ -1165,6 +1166,8 @@ export default defineSchema({
     associatedTaskId: v.optional(v.id("tasks")),
     // The first PR sent or attached; never replaced (docs/specs/github-integration.md → Pull requests in threads).
     attachedPullRequest: v.optional(attachedPullRequestValidator),
+    // The first Issue sent or attached; never replaced (docs/specs/github-issues.md#attached-issues).
+    attachedIssue: v.optional(attachedIssueValidator),
     // A Pull request checks run (OS-2400): its results belong to `attachedPullRequest` at this head, set at creation.
     pullRequestChecks: v.optional(pullRequestChecksRunValidator),
     // Marks a Guide run (OS-2412), set at creation; its `integrationPullRequestGuides` row is found by thread. The head is the one requested.
@@ -1277,6 +1280,7 @@ export default defineSchema({
     .index("by_user_pending_deleted_lastActivity", ["userId", "hasPendingUserMessages", "isDeleted", "lastActivityAt"])
     .index("by_user_project_task_deleted_lastActivity", ["userId", "projectId", "associatedTaskId", "isDeleted", "lastActivityAt"])
     .index("by_project_attachedPullRequestRef_deleted_lastActivity", ["projectId", "attachedPullRequest.ref", "isDeleted", "lastActivityAt"])
+    .index("by_project_attachedIssueRef_deleted_lastActivity", ["projectId", "attachedIssue.ref", "isDeleted", "lastActivityAt"])
     .index("by_profile_pending_deleted_lastActivityAt", ["profileId", "hasPendingUserMessages", "isDeleted", "lastActivityAt"])
     .index("by_user_project_deleted_parent_background_createdAt", ["userId", "projectId", "isDeleted", "parentThreadId", "isBackground", "createdAt"])
     // Thread-list sections (OS-1451): the two above × the isDone filter.
@@ -1320,6 +1324,7 @@ export default defineSchema({
     cliContext: v.optional(cliMessageContextValidator),
     taskId: v.optional(v.id("tasks")),
     pullRequest: v.optional(attachedPullRequestValidator),
+    issue: v.optional(attachedIssueValidator),
     attachments: v.optional(v.array(cliMessageAttachmentValidator)),
     nextChunkOrder: v.optional(v.number()),
     content: v.array(

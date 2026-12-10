@@ -97,6 +97,9 @@ function EditLastMessageForm({ message, initialText, context, onCancel, onSubmit
         initialComposerContent={initialContent}
         initialAttachedTask={message.task}
         initialAttachedPullRequest={message.pullRequest}
+        // Kept, never swapped: the edit keeps the message's Issue (docs/specs/github-issues.md#attached-issues).
+        initialAttachedIssue={message.issue}
+        isAttachedIssueRemovable={false}
         textareaPlaceholder="Edit message..."
         textareaDisabled={saving}
         isSubmitting={saving}

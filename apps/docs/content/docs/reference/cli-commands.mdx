@@ -1092,6 +1092,19 @@ is rejected. It prints the PR's Convoy link to use in messages, which renders
 as a PR preview that opens Convoy's PR reader. JSON output is
 `{ "threadId": "...", "pullRequest": "...", "url": "..." }`.
 
+### `convoy threads attach-issue <threadId> <issue>`
+
+```bash
+convoy threads attach-issue <threadId> 'contoso/convoy#412'
+convoy threads attach-issue <threadId> https://github.com/contoso/convoy/issues/412 --json
+```
+
+Attaches a GitHub issue to your thread when it has none, so the thread shows
+on the issue. `<issue>` is a github.com issue URL or `owner/repo#number`.
+Re-attaching the same issue does nothing; a thread already attached to
+another issue is rejected. It prints the issue's Convoy link. JSON output is
+`{ "threadId": "...", "issue": "...", "url": "..." }`.
+
 ### `convoy threads watch-pr <threadId> [pullRequest]`
 
 ```bash

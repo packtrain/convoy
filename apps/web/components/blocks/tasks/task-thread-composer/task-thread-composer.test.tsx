@@ -260,6 +260,11 @@ describe("TaskThreadComposer", () => {
     expect(screen.getByTestId("thread-composer-has-workflow-selector").textContent).toBe("false");
   });
 
+  test("an issue composer offers no workflows: runs don't carry an issue yet", () => {
+    renderFooter({ task: undefined, issue: { owner: "Contoso", name: "Convoy", number: 412, ref: "contoso/convoy#412" } });
+    expect(screen.getByTestId("thread-composer-has-workflow-selector").textContent).toBe("false");
+  });
+
   test("a PR checks run keeps its own draft, replaces its text with the seed, and starts a checks thread (OS-2400)", async () => {
     const pullRequest = { owner: "Contoso", name: "Convoy", number: 482, ref: "contoso/convoy#482" };
     const onSeeded = vi.fn();
