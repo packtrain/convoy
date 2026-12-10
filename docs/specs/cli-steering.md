@@ -20,10 +20,10 @@ runs (CLI 0.155.0 and newer).
   dividers between them, not separate cards (OS-2153). Scheduled messages share the list, and past three rows it collapses (see `scheduled-thread-messages.md#ui`). Docking keeps the button stationary while
   the stream scrolls. A held queue (Stop) uses the same strip, with
   **Send now** in place of the first row's Steer (OS-2171, see
-  `cli-thread-edit-last-message.md`). So does a queue waiting for an
-  offline CLI (OS-2311): Edit and Delete only, no Steer or Send now, and the
-  "Queued until the CLI reconnects" row stays in the list. Otherwise
-  queued messages render as normal bubbles in the list (between runs). A files-only
+  `cli-thread-edit-last-message.md`). Otherwise queued messages render as
+  normal bubbles in the list (between runs). That includes a queue waiting
+  for an offline CLI: the messages show in the thread with the
+  "Queued until the CLI reconnects" row below them. A files-only
   message shows its attachment file name (or "N attachments") as a muted
   label instead of an empty row; text plus files adds a paperclip + count
   badge before the text, next to the queue icon, so it doesn't read as an

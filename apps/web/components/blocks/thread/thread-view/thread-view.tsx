@@ -668,11 +668,11 @@ export function ThreadView({
     [removeQueuedMessage]
   );
 
-  // Messages queued behind the streaming run, held by Stop (OS-2171), or waiting for an offline
-  // CLI (OS-2311), shown in the composer strip (hidden from the list) so Steer/Edit/Delete stay stationary.
+  // Messages queued behind the streaming run or held by Stop (OS-2171), shown in the composer
+  // strip (hidden from the list) so Steer/Edit/Delete stay stationary.
   const isCliOffline = activeProfile?.isOnline === false;
   const queuedStripMessages = useMemo<QueuedStripMessage[]>(() => {
-    if (!isThreadStreaming && !isQueueHeld && !isCliOffline) {
+    if (!isThreadStreaming && !isQueueHeld) {
       return [];
     }
     return envelopes
@@ -688,7 +688,7 @@ export function ThreadView({
         attachments: message.attachments,
         automatedSender: automatedSenderKind(message.sentBy),
       }));
-  }, [envelopes, isCliOffline, isQueueHeld, isThreadStreaming, userTextById]);
+  }, [envelopes, isQueueHeld, isThreadStreaming, userTextById]);
 
   const chatProfileId = chat.profileId;
   const chatProfileName = chat.profileName;

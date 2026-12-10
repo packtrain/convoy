@@ -203,13 +203,15 @@ describe("ThreadMessageList queued messages", () => {
     expect(screen.queryByText("fix the bug")).toBeNull();
   });
 
-  test("hides unprocessed user messages while the CLI is offline (OS-2311)", () => {
+  test("shows unprocessed user messages in the list while the CLI is offline", () => {
     renderList({
       visibleMessages: [createUserMessage({ processedAt: undefined })],
       isThreadProcessing: true,
       isCliOffline: true,
+      hasPendingAssistantPlaceholder: true,
     });
-    expect(screen.queryByText("fix the bug")).toBeNull();
+    expect(screen.getByText("fix the bug")).toBeDefined();
+    expect(screen.getAllByText("Queued until the CLI reconnects").length).toBeGreaterThan(0);
   });
 });
 

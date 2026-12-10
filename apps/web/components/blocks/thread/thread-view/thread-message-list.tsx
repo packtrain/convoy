@@ -462,12 +462,12 @@ export const ThreadMessageList = memo(function ThreadMessageList({
         ))}
       {visibleMessages.map((message, index) => {
         // Steered messages render inline in the assistant stream at their injection position.
-        // Queued (streaming or CLI offline) and held (Stop) messages live in the composer strip instead.
+        // Queued (streaming) and held (Stop) messages live in the composer strip instead.
         if (
           isInlineSteeredMessage(message) ||
           (message.role === "user" &&
             message.processedAt === undefined &&
-            (isThreadStreaming || isQueueHeld || isCliOffline))
+            (isThreadStreaming || isQueueHeld))
         ) {
           return null;
         }
