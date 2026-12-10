@@ -20,6 +20,7 @@ import type { DiffState } from "./github-patch";
 import { PullRequestChanges, PullRequestChangesSkeleton } from "./pull-request-changes";
 import { CommitsSkeleton, PullRequestCommitsTab, usePullRequestCommits } from "./pull-request-commits";
 import { GuideMenu, GuideSkeleton, PullRequestGuideTab, usePullRequestGuides } from "./pull-request-guide";
+import { GithubReferencesContext } from "./github-markdown";
 import { useGithubCommenting } from "./pull-request-comments";
 import { ReviewButton, usePullRequestReview } from "./pull-request-review";
 import { MergeStatus } from "./pull-request-merge-status";
@@ -264,169 +265,171 @@ export function PullRequestReader({
   const layerHref = (layer: number) => hrefFor(repositoryId, layer);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="@container/pr-header flex h-14 shrink-0 items-center gap-3 border-b px-4">
-        {backHref ? <MobileBackButton href={backHref} /> : null}
-        <PullRequestStateIcon pr={pr} />
-        <h1 className="min-w-0 flex-1 truncate text-sm font-medium" title={pr.title}>
-          {titleHref ? (
-            <AppLink href={titleHref} className="hover:underline">
-              {pr.title}
-            </AppLink>
-          ) : (
-            pr.title
-          )}
-        </h1>
-        {pr.archived ? <Badge variant="secondary">Archived</Badge> : null}
-        <StackBadge header pr={pr} projectId={projectId} hrefFor={layerHref} />
-        {pr.state === "open" ? (
-          <MergeStatus
-            overview={overviewState.kind === "loaded" ? overviewState.overview : null}
-            layers={layers}
-            current={pr}
-            hrefFor={layerHref}
-            projectId={projectId}
-            repositoryId={repositoryId}
-            commenting={commenting}
-            // GitHub rewrites the head; until Refresh, the held Overview stops claiming it is behind or mergeable.
-            onResolveLocally={
-              attached
-                ? () => {
-                    setSeed(resolveConflictsPrompt(pr, layers));
-                    showTab("overview");
-                  }
-                : undefined
-            }
-            onBranchUpdated={() => updateOverview((overview) => ({ ...overview, behindBy: 0, mergeBlock: null, mergeable: "unknown" }))}
-          />
-        ) : null}
-        <ReviewButton
-          review={review}
-          onJump={({ path, id }) => {
-            showTab("diff");
-            setReveal({ path, id });
-          }}
-        />
-        <PullRequestStateActions projectId={projectId} repositoryId={repositoryId} pr={pr} commenting={commenting} />
-        {headerAction}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Refresh from GitHub"
-          title="Refresh from GitHub"
-          disabled={diffState.kind === "loading"}
-          onClick={load}
-        >
-          <RefreshCw className={cn(diffState.kind === "loading" && "animate-spin")} />
-        </Button>
-        {githubUrl ? (
-          <Button variant="ghost" size="icon-sm" aria-label="Open on GitHub" title="Open on GitHub" asChild>
-            <a href={githubUrl} target="_blank" rel="noreferrer">
-              <ArrowUpRight />
-            </a>
-          </Button>
-        ) : null}
-      </header>
-      {commenting.connect.dialog}
-      <Tabs
-        value={tab}
-        onValueChange={(value) => {
-          const next = PULL_REQUEST_TABS.find((name) => name === value);
-          if (next) showTab(next);
-        }}
-        className="min-h-0 flex-1 gap-0"
-      >
-        <div className="flex h-[41px] shrink-0 items-center justify-between gap-2 border-b px-4">
-          <TabsList variant="underline" className="w-auto border-b-0" aria-label="Pull request content">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="guide">Guide</TabsTrigger>
-            <TabsTrigger value="commits">Commits</TabsTrigger>
-            <TabsTrigger value="diff">Diff</TabsTrigger>
-          </TabsList>
-          {tab === "guide" && guides.shown ? (
-            <GuideMenu state={guides} launch={launch} />
-          ) : loadedDiff ? (
-            <span className="truncate font-mono text-xs text-muted-foreground" aria-label="Displayed revision">
-              {pr.baseRef} → {loadedDiff.headSha.slice(0, 7)}
-            </span>
+    <GithubReferencesContext.Provider value={{ organizationSlug, projectAlias, repositoryId }}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="@container/pr-header flex h-14 shrink-0 items-center gap-3 border-b px-4">
+          {backHref ? <MobileBackButton href={backHref} /> : null}
+          <PullRequestStateIcon pr={pr} />
+          <h1 className="min-w-0 flex-1 truncate text-sm font-medium" title={pr.title}>
+            {titleHref ? (
+              <AppLink href={titleHref} className="hover:underline">
+                {pr.title}
+              </AppLink>
+            ) : (
+              pr.title
+            )}
+          </h1>
+          {pr.archived ? <Badge variant="secondary">Archived</Badge> : null}
+          <StackBadge header pr={pr} projectId={projectId} hrefFor={layerHref} />
+          {pr.state === "open" ? (
+            <MergeStatus
+              overview={overviewState.kind === "loaded" ? overviewState.overview : null}
+              layers={layers}
+              current={pr}
+              hrefFor={layerHref}
+              projectId={projectId}
+              repositoryId={repositoryId}
+              commenting={commenting}
+              // GitHub rewrites the head; until Refresh, the held Overview stops claiming it is behind or mergeable.
+              onResolveLocally={
+                attached
+                  ? () => {
+                      setSeed(resolveConflictsPrompt(pr, layers));
+                      showTab("overview");
+                    }
+                  : undefined
+              }
+              onBranchUpdated={() => updateOverview((overview) => ({ ...overview, behindBy: 0, mergeBlock: null, mergeable: "unknown" }))}
+            />
           ) : null}
-        </div>
-        {hasNewChanges ? (
-          <div role="status" className="flex flex-wrap items-center justify-between gap-3 border-b bg-accent/50 px-5 py-3 text-sm md:px-8">
-            <div>
-              <span className="font-medium">New changes available</span>
-              <p className="text-xs text-muted-foreground">What you&apos;re reading stays in place until you refresh.</p>
-            </div>
-            <Button variant="outline" size="sm" onClick={load}>
-              <RotateCcw />
-              Refresh
+          <ReviewButton
+            review={review}
+            onJump={({ path, id }) => {
+              showTab("diff");
+              setReveal({ path, id });
+            }}
+          />
+          <PullRequestStateActions projectId={projectId} repositoryId={repositoryId} pr={pr} commenting={commenting} />
+          {headerAction}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Refresh from GitHub"
+            title="Refresh from GitHub"
+            disabled={diffState.kind === "loading"}
+            onClick={load}
+          >
+            <RefreshCw className={cn(diffState.kind === "loading" && "animate-spin")} />
+          </Button>
+          {githubUrl ? (
+            <Button variant="ghost" size="icon-sm" aria-label="Open on GitHub" title="Open on GitHub" asChild>
+              <a href={githubUrl} target="_blank" rel="noreferrer">
+                <ArrowUpRight />
+              </a>
             </Button>
+          ) : null}
+        </header>
+        {commenting.connect.dialog}
+        <Tabs
+          value={tab}
+          onValueChange={(value) => {
+            const next = PULL_REQUEST_TABS.find((name) => name === value);
+            if (next) showTab(next);
+          }}
+          className="min-h-0 flex-1 gap-0"
+        >
+          <div className="flex h-[41px] shrink-0 items-center justify-between gap-2 border-b px-4">
+            <TabsList variant="underline" className="w-auto border-b-0" aria-label="Pull request content">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="guide">Guide</TabsTrigger>
+              <TabsTrigger value="commits">Commits</TabsTrigger>
+              <TabsTrigger value="diff">Diff</TabsTrigger>
+            </TabsList>
+            {tab === "guide" && guides.shown ? (
+              <GuideMenu state={guides} launch={launch} />
+            ) : loadedDiff ? (
+              <span className="truncate font-mono text-xs text-muted-foreground" aria-label="Displayed revision">
+                {pr.baseRef} → {loadedDiff.headSha.slice(0, 7)}
+              </span>
+            ) : null}
           </div>
-        ) : null}
-        {/* A container, so the Overview stacks in the narrow thread sidebar too. */}
-        <TabsContent value="overview" className="@container overflow-auto">
-          <PullRequestOverviewTab
-            pr={pr}
-            summary={pr}
-            state={overviewState}
-            onRetry={load}
-            tasks={tasks}
-            layers={layers}
-            hrefFor={layerHref}
-            organizationSlug={organizationSlug}
-            projectId={projectId}
-            projectAlias={projectAlias}
-            pullRequest={attached}
-            repositoryId={repositoryId}
-            commenting={commenting}
-            seed={seed}
-            onSeed={setSeed}
-            onAssigneesChange={(assignees) => updateOverview((overview) => ({ ...overview, assignees }))}
-            onRequestedReviewersChange={(requestedReviewers) => updateOverview((overview) => ({ ...overview, requestedReviewers }))}
-          />
-        </TabsContent>
-        <TabsContent value="guide" className="overflow-auto">
-          <PullRequestGuideTab
-            state={guides}
-            launch={launch}
-            pullRequest={stored}
-            diffState={diffState}
-            onRetryDiff={load}
-            marks={marks}
-            organizationSlug={organizationSlug}
-            projectAlias={projectAlias}
-          />
-        </TabsContent>
-        <TabsContent value="commits" className="flex min-h-0 flex-1 flex-col gap-0">
-          <PullRequestCommitsTab state={overviewState} commits={commits} onRetry={load} pullRequestUrl={githubUrl} />
-        </TabsContent>
-        <TabsContent value="diff" className="flex min-h-0 flex-1 flex-col gap-0">
-          {diffState.kind === "loading" ? <PullRequestChangesSkeleton /> : null}
-          {diffState.kind === "error" ? (
-            <div className="m-4 flex items-center gap-3 rounded-md border px-3 py-2 text-sm text-destructive">
-              <span className="flex-1">{diffState.message}</span>
+          {hasNewChanges ? (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-3 border-b bg-accent/50 px-5 py-3 text-sm md:px-8">
+              <div>
+                <span className="font-medium">New changes available</span>
+                <p className="text-xs text-muted-foreground">What you&apos;re reading stays in place until you refresh.</p>
+              </div>
               <Button variant="outline" size="sm" onClick={load}>
                 <RotateCcw />
-                Retry
+                Refresh
               </Button>
             </div>
           ) : null}
-          {loadedDiff ? (
-            <PullRequestChanges
-              diff={loadedDiff}
+          {/* A container, so the Overview stacks in the narrow thread sidebar too. */}
+          <TabsContent value="overview" className="@container overflow-auto">
+            <PullRequestOverviewTab
+              pr={pr}
+              summary={pr}
+              state={overviewState}
+              onRetry={load}
+              tasks={tasks}
+              layers={layers}
+              hrefFor={layerHref}
+              organizationSlug={organizationSlug}
               projectId={projectId}
+              projectAlias={projectAlias}
+              pullRequest={attached}
               repositoryId={repositoryId}
-              number={number}
-              marks={marks}
-              review={review}
-              reviewComments={overviewState.kind === "loaded" ? overviewState.overview.reviewComments : []}
-              reveal={reveal}
+              commenting={commenting}
+              seed={seed}
+              onSeed={setSeed}
+              onAssigneesChange={(assignees) => updateOverview((overview) => ({ ...overview, assignees }))}
+              onRequestedReviewersChange={(requestedReviewers) => updateOverview((overview) => ({ ...overview, requestedReviewers }))}
             />
-          ) : null}
-        </TabsContent>
-      </Tabs>
-      {launch.dialog}
-    </div>
+          </TabsContent>
+          <TabsContent value="guide" className="overflow-auto">
+            <PullRequestGuideTab
+              state={guides}
+              launch={launch}
+              pullRequest={stored}
+              diffState={diffState}
+              onRetryDiff={load}
+              marks={marks}
+              organizationSlug={organizationSlug}
+              projectAlias={projectAlias}
+            />
+          </TabsContent>
+          <TabsContent value="commits" className="flex min-h-0 flex-1 flex-col gap-0">
+            <PullRequestCommitsTab state={overviewState} commits={commits} onRetry={load} pullRequestUrl={githubUrl} />
+          </TabsContent>
+          <TabsContent value="diff" className="flex min-h-0 flex-1 flex-col gap-0">
+            {diffState.kind === "loading" ? <PullRequestChangesSkeleton /> : null}
+            {diffState.kind === "error" ? (
+              <div className="m-4 flex items-center gap-3 rounded-md border px-3 py-2 text-sm text-destructive">
+                <span className="flex-1">{diffState.message}</span>
+                <Button variant="outline" size="sm" onClick={load}>
+                  <RotateCcw />
+                  Retry
+                </Button>
+              </div>
+            ) : null}
+            {loadedDiff ? (
+              <PullRequestChanges
+                diff={loadedDiff}
+                projectId={projectId}
+                repositoryId={repositoryId}
+                number={number}
+                marks={marks}
+                review={review}
+                reviewComments={overviewState.kind === "loaded" ? overviewState.overview.reviewComments : []}
+                reveal={reveal}
+              />
+            ) : null}
+          </TabsContent>
+        </Tabs>
+        {launch.dialog}
+      </div>
+    </GithubReferencesContext.Provider>
   );
 }
 

@@ -591,11 +591,11 @@ describe("reading an issue", () => {
     expect(await ctx.asUser(outsider).query(api.integrations.github.issues.get, target)).toBeNull();
   });
 
-  test("a number GitHub has no issue for, or one that is a PR, reads as not found", async () => {
+  test("a number GitHub has no issue for reads as not found, and one that is a PR says so", async () => {
     const { project, asUser, repositoryId } = await connectedProject([fakePullRequest(1)], {}, [fakeIssue(7)]);
     const target = { projectId: project._id, repositoryId, number: 404 };
     await expect(asUser.action(api.integrations.github.issues.readOverview, target)).rejects.toThrow(errors.ISSUE_NOT_FOUND);
-    await expect(asUser.action(api.integrations.github.issues.readOverview, { ...target, number: 1 })).rejects.toThrow(errors.ISSUE_NOT_FOUND);
+    await expect(asUser.action(api.integrations.github.issues.readOverview, { ...target, number: 1 })).rejects.toThrow(errors.ISSUE_IS_PULL_REQUEST);
   });
 
   test("an imported issue's labels: the first matching a task type's name or key sets the type, ignoring case, and all become tags", () => {

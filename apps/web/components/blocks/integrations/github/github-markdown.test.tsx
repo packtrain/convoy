@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, test } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { GithubMarkdown } from "./github-markdown";
+import { GithubMarkdown, GithubReferencesContext } from "./github-markdown";
 
 afterEach(cleanup);
 
@@ -38,5 +38,31 @@ describe("GithubMarkdown (OS-2403)", () => {
     const { container } = render(<GithubMarkdown>{"cc @octo-cat, (@sam) me@example.com `@code` [@link](https://x.dev)"}</GithubMarkdown>);
 
     expect([...container.querySelectorAll('[data-streamdown="strong"]')].map((strong) => strong.textContent)).toEqual(["@octo-cat", "@sam"]);
+  });
+
+  test("#n opens the issue reader and the project's task refs open the Task; code, links and lookalikes stay text (OS-2820)", () => {
+    const body = [
+      "see #12 and OS-123. Not `#3` or `OS-4`, a#7, #8x, AB-1, UTF-8, [#9 OS-9](https://x.dev), @OS-5, acme/web#6,",
+      '<code>#13 OS-13</code> <a href="https://x.dev">#14 OS-14</a>',
+      "\n```\n#10 OS-11\n```",
+    ].join("\n");
+    const { container } = render(
+      <GithubReferencesContext.Provider value={{ organizationSlug: "acme", projectAlias: "OS", repositoryId: "repo_1" }}>
+        <GithubMarkdown>{body}</GithubMarkdown>
+      </GithubReferencesContext.Provider>
+    );
+
+    expect([...container.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["#12", "/o/acme/OS/issues?repo=repo_1&issue=12"],
+      ["OS-123", "/o/acme/OS?task=OS-123"],
+    ]);
+    // The task ref is the app's task chip, as in thread messages.
+    expect(screen.getByTestId("task-link-chip").textContent).toBe("OS-123");
+  });
+
+  test("without a reader around it, #n stays text", () => {
+    const { container } = render(<GithubMarkdown>{"see #12"}</GithubMarkdown>);
+
+    expect(container.querySelector("a")).toBeNull();
   });
 });
