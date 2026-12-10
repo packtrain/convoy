@@ -842,6 +842,7 @@ export function createMessageHandler(
               // a name but no snapshot — runners then deliver nothing.
               agentPrompt: chat.agentPromptSnapshot,
               agentName: chat.agentName,
+              agentFiles: chat.agentFiles,
               workspaceNotice: deliversWorkspaceNotice && workspaceNotice
                 ? formatWorkspaceNotice(workspaceNotice) : undefined,
               resolvedCliModel: started.resolvedCliModel,

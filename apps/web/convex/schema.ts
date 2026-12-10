@@ -61,6 +61,7 @@ import {
   cliRunFailureReasonValidator,
 } from "./lib/contracts/validators";
 import { attributionValidator } from "./lib/contracts/attribution";
+import { threadAgentFilesValidator } from "./lib/contracts/agentFiles";
 import { taskExternalLinkValidator } from "./lib/contracts/taskExternalLinks";
 import { occurrenceOfValidator, recurrenceLastRunValidator, recurrenceRuleValidator, recurrenceThreadValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
 import { agentThreadWorkEntryValidator } from "./lib/contracts/agentThreadWork";
@@ -354,6 +355,17 @@ export default defineSchema({
     deletedBy: v.optional(v.id("users")),
   })
     .index("by_project_and_isDeleted_and_normalizedName", ["projectId", "isDeleted", "normalizedName"]),
+
+  // Agent files (docs/specs/agent-files.md#storage). Own table so agent lists never load them.
+  agentFiles: defineTable({
+    projectAgentId: v.id("projectAgents"),
+    path: v.string(),
+    content: v.string(),
+    updatedAt: v.number(),
+    updatedBy: v.id("users"),
+    updatedAttribution: v.optional(attributionValidator),
+  })
+    .index("by_projectAgentId_and_path", ["projectAgentId", "path"]),
 
   // Workflow definitions (docs/specs/workflow-data-schema.md). Holds the one
   // freely editable draft; runs pin immutable workflowVersions rows.
@@ -1079,6 +1091,13 @@ export default defineSchema({
     pullRequestChecks: v.optional(pullRequestChecksRunValidator),
     checklistId: v.optional(v.id("checklists")),
   }).index("by_threadId", ["threadId"]),
+
+  // A thread's Agent files at creation, never changed (docs/specs/agent-files.md#snapshot). Own table so thread lists never load it.
+  cliThreadAgentFiles: defineTable({
+    threadId: v.id("cliThreads"),
+    ...threadAgentFilesValidator.fields,
+  })
+    .index("by_threadId", ["threadId"]),
 
   // CLI Chats (conversations with CLIs)
   cliThreads: defineTable({

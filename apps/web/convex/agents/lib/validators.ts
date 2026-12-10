@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values";
+import { attributionValidator } from "../../lib/contracts/attribution";
 import { projectAgentAutomationValidator } from "../../lib/contracts/projectAgentAutomation";
 
 export { projectAgentAutomationValidator };
@@ -49,6 +50,47 @@ export const projectAgentValidator = v.object({
   deletedBy: v.optional(v.id("users")),
 });
 
+/** One Agent file with its last change (docs/specs/agent-files.md). A missing row reads as empty, with no change. */
+export const agentFileValidator = v.object({
+  path: v.string(),
+  content: v.string(),
+  bytes: v.number(),
+  updatedAt: v.optional(v.number()),
+  updatedByName: v.optional(v.string()),
+  updatedAttribution: v.optional(attributionValidator),
+});
+
+export const agentFileSummaryValidator = agentFileValidator.omit("content", "updatedByName", "updatedAttribution");
+
+/** One edit in an ordered batch, applied in one transaction (docs/specs/agent-files.md#editing). */
+export const agentFileEditValidator = v.union(
+  v.object({ op: v.literal("write"), path: v.string(), content: v.string() }),
+  v.object({ op: v.literal("append"), path: v.string(), content: v.string() }),
+  v.object({
+    op: v.literal("replace"),
+    path: v.string(),
+    oldString: v.string(),
+    newString: v.string(),
+    replaceAll: v.optional(v.boolean()),
+  })
+);
+
+/** A `replace` that cannot be placed reports instead of throwing, as `update_skill` does. Nothing in the batch was saved. */
+export const agentFileEditResultValidator = v.union(
+  v.object({ ok: v.literal(true) }),
+  v.object({
+    ok: v.literal(false),
+    index: v.number(),
+    code: v.union(v.literal("old_string_not_found"), v.literal("multiple_matches")),
+    message: v.string(),
+    occurrences: v.number(),
+  })
+);
+
+export type AgentFile = Infer<typeof agentFileValidator>;
+export type AgentFileSummary = Infer<typeof agentFileSummaryValidator>;
+export type AgentFileEdit = Infer<typeof agentFileEditValidator>;
+export type AgentFileEditResult = Infer<typeof agentFileEditResultValidator>;
 export type AgentAppearance = Infer<typeof agentAppearanceValidator>;
 export type Agent = Infer<typeof agentValidator>;
 export type ProjectAgent = Infer<typeof projectAgentValidator>;

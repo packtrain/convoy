@@ -15,7 +15,7 @@ import {
 } from "../lib/access/permissions";
 import { ensure } from "../lib/shared/ensure";
 import { buildPatch, changedFields, mapClearable, mapDefined } from "../lib/shared/patch";
-import { countStringOccurrences } from "../lib/shared/strings";
+import { replaceExactString, type ExactReplaceFailure } from "../lib/shared/strings";
 import { errors } from "./errors";
 import {
   SKILL_MAIN_FILE_PATH,
@@ -107,11 +107,7 @@ function additionalFiles(files: Doc<"skillFiles">[]): SkillFile[] {
 }
 
 /** A reported failure, minus the batch position its caller knows. */
-type SkillEditFailure = {
-  code: "old_string_not_found" | "multiple_matches";
-  message: string;
-  occurrences: number;
-};
+type SkillEditFailure = ExactReplaceFailure;
 
 type SkillFilesSave = { changed: boolean; failure?: never } | { changed?: never; failure: SkillEditFailure & { index: number } };
 
@@ -122,20 +118,13 @@ type SkillFilesSave = { changed: boolean; failure?: never } | { changed?: never;
 function replaceInSkillFile(file: SkillFile, edit: Extract<SkillEdit, { op: "replace" }>): SkillEditFailure | null {
   ensure(edit.oldString).notEq("", errors.SKILL_OLD_STRING_REQUIRED);
 
-  const occurrences = countStringOccurrences(file.content, edit.oldString);
-  if (occurrences === 0) {
-    return { code: "old_string_not_found", message: `oldString was not found in ${file.path}`, occurrences };
+  const result = replaceExactString(file.content, { ...edit, path: file.path }, (occurrences) =>
+    ensureSkillReplacementFits(file.content, edit.oldString, edit.newString, occurrences)
+  );
+  if (!("content" in result)) {
+    return result;
   }
-  if (occurrences > 1 && edit.replaceAll !== true) {
-    return {
-      code: "multiple_matches",
-      message: `oldString matches ${occurrences} locations in ${file.path}; pass replaceAll to replace every occurrence`,
-      occurrences,
-    };
-  }
-
-  ensureSkillReplacementFits(file.content, edit.oldString, edit.newString, occurrences);
-  file.content = file.content.split(edit.oldString).join(edit.newString);
+  file.content = result.content;
 
   return null;
 }

@@ -1,4 +1,6 @@
 import { makeFunctionReference, type PaginationOptions, type PaginationResult, type WithoutSystemFields } from "convex/server";
+import { insertThreadAgentFiles } from "./cliThreadAgentFilesRepo";
+import type { ThreadAgentFiles } from "../../../lib/contracts/agentFiles";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import type { AgentThreadWorkSource } from "../../../lib/contracts/agentThreadWork";
@@ -705,6 +707,8 @@ export type ThreadInsert = {
    */
   projectAgentId?: Id<"projectAgents">;
   agentPromptSnapshot?: string;
+  /** The agent's files at creation, stored beside the thread (docs/specs/agent-files.md#snapshot). */
+  agentFilesSnapshot?: ThreadAgentFiles;
   worktree?: ThreadGit["worktree"];
   executionBranch?: string;
   /**
@@ -782,6 +786,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     lastActivityAt: now,
     isDeleted: false,
   });
+  if (thread.agentFilesSnapshot) await insertThreadAgentFiles(ctx, threadId, thread.agentFilesSnapshot);
   await syncThreadAccess(ctx, threadId);
   await syncAgentThreadWorkById(ctx, threadId, { source: thread.agentWorkSource });
   await foldInsertedChildIntoContainer(ctx, thread.parentThreadId, threadId);

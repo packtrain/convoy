@@ -23,6 +23,7 @@ import {
   handleListProjectAgents,
   handleUpdateProjectAgent,
 } from "./projectAgents";
+import { handleEditAgentFiles, handleListAgentFiles, handleReadAgentFile } from "./agentFiles";
 import { handleCreatePrompt, handleListPrompts, handleUpdatePrompt } from "./prompts";
 import {
   handleCreateSkill,
@@ -124,6 +125,9 @@ const HANDLERS: Record<ToolName, ToolHandler> = {
   install_skill: handleInstallSkill,
   load_skill: handleLoadSkill,
   read_skill_file: handleReadSkillFile,
+  list_agent_files: handleListAgentFiles,
+  read_agent_file: handleReadAgentFile,
+  edit_agent_files: handleEditAgentFiles,
   search_tasks: handleSearchTasks,
   list_closed_tasks: handleListClosedTasks,
   get_task: handleGetTask,

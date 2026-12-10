@@ -8,8 +8,10 @@
  * @module
  */
 
+import type * as agents_agentFiles from "../agents/agentFiles.js";
 import type * as agents_core from "../agents/core.js";
 import type * as agents_errors from "../agents/errors.js";
+import type * as agents_lib_agentFilesRepo from "../agents/lib/agentFilesRepo.js";
 import type * as agents_lib_agentsRepo from "../agents/lib/agentsRepo.js";
 import type * as agents_lib_normalize from "../agents/lib/normalize.js";
 import type * as agents_lib_projectAgentsRepo from "../agents/lib/projectAgentsRepo.js";
@@ -141,6 +143,7 @@ import type * as cli_threads_batch from "../cli/threads/batch.js";
 import type * as cli_threads_core from "../cli/threads/core.js";
 import type * as cli_threads_groups from "../cli/threads/groups.js";
 import type * as cli_threads_lib_agentThreadWork from "../cli/threads/lib/agentThreadWork.js";
+import type * as cli_threads_lib_cliThreadAgentFilesRepo from "../cli/threads/lib/cliThreadAgentFilesRepo.js";
 import type * as cli_threads_lib_cliThreadsRepo from "../cli/threads/lib/cliThreadsRepo.js";
 import type * as cli_threads_lib_lifecycle from "../cli/threads/lib/lifecycle.js";
 import type * as cli_threads_lib_naming from "../cli/threads/lib/naming.js";
@@ -427,8 +430,10 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  "agents/agentFiles": typeof agents_agentFiles;
   "agents/core": typeof agents_core;
   "agents/errors": typeof agents_errors;
+  "agents/lib/agentFilesRepo": typeof agents_lib_agentFilesRepo;
   "agents/lib/agentsRepo": typeof agents_lib_agentsRepo;
   "agents/lib/normalize": typeof agents_lib_normalize;
   "agents/lib/projectAgentsRepo": typeof agents_lib_projectAgentsRepo;
@@ -560,6 +565,7 @@ declare const fullApi: ApiFromModules<{
   "cli/threads/core": typeof cli_threads_core;
   "cli/threads/groups": typeof cli_threads_groups;
   "cli/threads/lib/agentThreadWork": typeof cli_threads_lib_agentThreadWork;
+  "cli/threads/lib/cliThreadAgentFilesRepo": typeof cli_threads_lib_cliThreadAgentFilesRepo;
   "cli/threads/lib/cliThreadsRepo": typeof cli_threads_lib_cliThreadsRepo;
   "cli/threads/lib/lifecycle": typeof cli_threads_lib_lifecycle;
   "cli/threads/lib/naming": typeof cli_threads_lib_naming;

@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { runOneShotCommandMock } = vi.hoisted(() => ({
   runOneShotCommandMock: vi.fn(),
@@ -21,6 +21,7 @@ vi.mock("../../cli.js", () => ({
 import { api } from "../../convex/_generated/api.js";
 import { resetCommandOptions } from "../test-helpers.js";
 import { createProjectAgentCommand } from "./create.js";
+import { AGENT_FILES_NEED_AGENT_THREAD, buildAgentFilesCommand } from "./files.js";
 import { listProjectAgentsCommand } from "./list.js";
 import { updateProjectAgentCommand } from "./update.js";
 
@@ -180,5 +181,92 @@ describe("project-agents commands", () => {
       invoke(updateProjectAgentCommand, ["agent_1"])
     ).rejects.toThrow("No updates provided");
     expect(mutation).not.toHaveBeenCalled();
+  });
+
+  describe("files (docs/specs/agent-files.md#cli)", () => {
+    const subcommand = (withAgentId: boolean, name: string) =>
+      buildAgentFilesCommand(withAgentId).commands.find((command) => command.name() === name)!;
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    /** Real argv parsing: a bullet must reach the backend as text, not as an unknown option. */
+    const run = (withAgentId: boolean, argv: string[]) =>
+      buildAgentFilesCommand(withAgentId).exitOverride().parseAsync(argv, { from: "user" });
+
+    it("the agent appends a bullet to its own memory through the thread context, with no agent id", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+      mutation.mockResolvedValueOnce({ ok: true });
+
+      await run(false, ["append", "MEMORY.md", "--text", "- Ana owns billing"]);
+
+      expect(mutation).toHaveBeenCalledWith(api.agents.agentFiles.editOwn, {
+        attributionToken: "signed.context",
+        edits: [{ op: "append", path: "MEMORY.md", content: "- Ana owns billing" }],
+      });
+    });
+
+    it("write clears the file only on an explicit empty --text", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+      mutation.mockResolvedValueOnce({ ok: true });
+
+      await run(false, ["write", "MEMORY.md", "--text", ""]);
+
+      expect(mutation).toHaveBeenCalledWith(api.agents.agentFiles.editOwn, {
+        attributionToken: "signed.context",
+        edits: [{ op: "write", path: "MEMORY.md", content: "" }],
+      });
+    });
+
+    it("never reads content from a terminal, and refuses empty stdin", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+      const { Readable } = await import("node:stream");
+      const tty = Object.assign(Readable.from([]), { isTTY: true });
+      vi.spyOn(process, "stdin", "get").mockReturnValueOnce(tty as never);
+      await expect(run(false, ["write", "MEMORY.md"])).rejects.toThrow("pass --text or --file");
+
+      vi.spyOn(process, "stdin", "get").mockReturnValueOnce(Readable.from([]) as never);
+      await expect(run(false, ["append", "MEMORY.md"])).rejects.toThrow("No content on stdin; pass --text or --file");
+      expect(mutation).not.toHaveBeenCalled();
+    });
+
+    it("list fails for a Project agent that is missing or not accessible", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "");
+      query.mockResolvedValueOnce(null);
+
+      await expect(run(true, ["list", "agent_1"])).rejects.toThrow("Project agent not found or not accessible.");
+    });
+
+    it("fails outside a thread bound to an agent", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "");
+
+      await expect(invoke(subcommand(false, "list"))).rejects.toThrow(AGENT_FILES_NEED_AGENT_THREAD);
+      expect(query).not.toHaveBeenCalled();
+    });
+
+    it("a replace that cannot be placed fails with the backend's message", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+      mutation.mockResolvedValueOnce({ ok: false, index: 0, code: "old_string_not_found", message: "oldString was not found in MEMORY.md", occurrences: 0 });
+      const replace = subcommand(false, "replace");
+      replace.setOptionValue("old", "Ana");
+      replace.setOptionValue("new", "Bo");
+
+      await expect(invoke(replace, ["MEMORY.md"])).rejects.toThrow("oldString was not found in MEMORY.md");
+      expect(mutation).toHaveBeenCalledWith(api.agents.agentFiles.editOwn, {
+        attributionToken: "signed.context",
+        edits: [{ op: "replace", path: "MEMORY.md", oldString: "Ana", newString: "Bo", replaceAll: false }],
+      });
+    });
+
+    it("a person reads a named Project agent's memory", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "");
+      query.mockResolvedValueOnce({ path: "MEMORY.md", content: "- Ana owns billing", bytes: 18 });
+
+      await invoke(subcommand(true, "show"), ["agent_1", "MEMORY.md"]);
+
+      expect(query).toHaveBeenCalledWith(api.agents.agentFiles.readForProjectAgent, { projectAgentId: "agent_1", path: "MEMORY.md" });
+      expect(console.log).toHaveBeenCalledWith("- Ana owns billing");
+    });
   });
 });

@@ -1454,7 +1454,7 @@ describe("message-handler", () => {
     });
   });
 
-  it("passes the thread's agent prompt snapshot and agent name to runner execution", async () => {
+  it("passes the thread's agent prompt and files snapshots and agent name to runner execution", async () => {
     setQueryResponses({
       pendingRuns: [[makeUserMessage()], []],
       continuationIds: [null],
@@ -1465,6 +1465,7 @@ describe("message-handler", () => {
       makePendingChat({
         agentName: "Reviewer",
         agentPromptSnapshot: "You are a meticulous reviewer.",
+        agentFiles: { agentName: "Reviewer", memory: "- Ana owns billing" },
       })
     );
 
@@ -1475,6 +1476,7 @@ describe("message-handler", () => {
         expect.objectContaining({
           agentPrompt: "You are a meticulous reviewer.",
           agentName: "Reviewer",
+          agentFiles: { agentName: "Reviewer", memory: "- Ana owns billing" },
         })
       );
     });

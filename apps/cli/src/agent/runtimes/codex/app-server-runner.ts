@@ -24,7 +24,7 @@ import {
   type RunnerSandboxOptions,
 } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
-import { threadIdentityInstruction } from "../agent-instructions.js";
+import { agentInstructionsBlock, threadIdentityInstruction } from "../agent-instructions.js";
 import { createJsonRpc, type JsonRpc, type JsonRpcOptions } from "../json-rpc.js";
 import { createCodexInteractions } from "./interactions.js";
 import { createCodexChildDrain, createCodexChildRouter, createCodexJobTracker } from "./lifecycle.js";
@@ -779,7 +779,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
         // Thread identity (OS-1223) rides developerInstructions alongside the
         // agent prompt — re-passed on every thread/start and thread/resume.
         const developerInstructions = [
-          options.agentPrompt,
+          agentInstructionsBlock(options, "raw"),
           threadIdentityInstruction(options.threadId),
           options.workspaceNotice,
         ]

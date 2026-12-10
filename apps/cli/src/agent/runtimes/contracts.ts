@@ -87,6 +87,8 @@ export interface RunnerExecutionOptions {
   agentPrompt?: string;
   /** Display name of the bound Project agent (for the delimited block). */
   agentName?: string;
+  /** The thread's Agent files snapshot; absent on threads created before agent files (docs/specs/agent-files.md#snapshot). */
+  agentFiles?: { agentName: string; memory?: string };
   /** Current checkout after automatic worktree recovery; delivered on resumed runs too. */
   workspaceNotice?: string;
   /** Directories besides the cwd the agent may edit: a repo thread's project folder (cli-multi-repo-projects.md#folder-access). */

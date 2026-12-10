@@ -10,7 +10,7 @@ import {
   type RunnerExecutionResult,
 } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
-import { threadIdentityInstruction } from "../agent-instructions.js";
+import { agentInstructionsBlock, threadIdentityInstruction } from "../agent-instructions.js";
 import {
   ACP_AUTH_REQUIRED_CODE,
   createAcpClient,
@@ -66,7 +66,7 @@ function addUsage(total: Record<string, number>, usage: unknown): void {
 }
 
 function systemAppend(options: RunnerExecutionOptions): string {
-  return [options.agentPrompt, threadIdentityInstruction(options.threadId), options.workspaceNotice]
+  return [agentInstructionsBlock(options, "raw"), threadIdentityInstruction(options.threadId), options.workspaceNotice]
     .filter((part): part is string => typeof part === "string" && part.length > 0)
     .join("\n\n");
 }

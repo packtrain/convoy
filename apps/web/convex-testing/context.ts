@@ -355,13 +355,18 @@ export function createTestContext(options: { transactionLimits?: Partial<Transac
 
     /**
      * A signed CLI thread context for a Claude Code run of `userId`, and the attribution it proves
-     * (docs/specs/agent-attribution.md). Pass `threadId` for that thread's next run. Stub `THREAD_CONTEXT_SECRET` first.
+     * (docs/specs/agent-attribution.md). Pass `threadId` for that thread's next run, `agent` for a bound one. Stub `THREAD_CONTEXT_SECRET` first.
      */
-    async threadContext(userId: Id<"users">, projectId: Id<"projects">, threadId?: Id<"cliThreads">) {
+    async threadContext(
+      userId: Id<"users">,
+      projectId: Id<"projects">,
+      threadId?: Id<"cliThreads">,
+      agent?: { projectAgentId: Id<"projectAgents">; name: string; color: string }
+    ) {
       const existing = threadId ? await t.run((runCtx) => runCtx.db.get("cliThreads", threadId)) : null;
       const thread = existing ?? await ctx.cliThread(userId, projectId, (await ctx.cliProfile(userId, projectId))._id);
       const message = await ctx.cliMessage(thread._id, thread.profileId, { role: "assistant" });
-      const attribution = { kind: "thread" as const, projectId, threadId: thread._id, messageId: message._id, cliType: thread.cliType };
+      const attribution = { kind: "thread" as const, projectId, threadId: thread._id, messageId: message._id, cliType: thread.cliType, ...(agent && { agent }) };
       const token = await signThreadContext({ ...attribution, userId, issuedAt: Date.now() });
       if (!token) throw new Error("Stub THREAD_CONTEXT_SECRET before ctx.threadContext");
       return { token, attribution };

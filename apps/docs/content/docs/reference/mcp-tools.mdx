@@ -492,6 +492,48 @@ a malformed path included.
 
 ---
 
+## Agent files
+
+A thread that runs as a Project agent can keep that agent's memory, `MEMORY.md`.
+Every later thread of the agent starts with it. No tool takes an agent ID: the
+agent is the one the thread runs as, so these tools work only in a thread bound
+to an agent, and only on that agent's files. `MEMORY.md` is capped at 16 KB, and
+everyone in the project can read it, so it must never hold secrets.
+
+### `list_agent_files`
+
+No arguments. Returns `[{ path, bytes, updatedAt }]`.
+
+### `read_agent_file`
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `path` | `string` | Yes | `MEMORY.md` |
+
+Returns `{ path, content, bytes, updatedAt, updatedByName, updatedAttribution }`.
+A file nobody wrote yet reads as empty.
+
+### `edit_agent_files`
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `edits` | `array` | Yes | Applied in order and saved together, or not at all. |
+
+Each edit has `op` and `path`:
+
+- `write`: `content` replaces the file.
+- `append`: `content` goes on a new line at the end.
+- `replace`: `oldString` becomes `newString`. `replaceAll` defaults to false,
+  which needs exactly one match.
+
+Returns `{ ok: true }`. A `replace` that cannot be placed returns an error
+result with `ok: false`, `index`, `code` (`old_string_not_found` or
+`multiple_matches`) and `occurrences`, and nothing in the batch is saved. Another
+thread of the same agent may have changed the file, so re-read it and retry.
+Prefer `append` and `replace` over `write` for that reason.
+
+---
+
 ## Tasks — write
 
 ### `create_task`

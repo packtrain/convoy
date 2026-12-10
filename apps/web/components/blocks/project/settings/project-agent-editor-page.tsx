@@ -17,6 +17,7 @@ import {
   type AgentAutomationDraft,
 } from "@/components/blocks/agents/agent-automation-fields";
 import { useAgentFormSubmission } from "@/components/blocks/agents/agent-form-submission";
+import { AgentMemorySection } from "@/components/blocks/agents/agent-memory-section";
 import { AgentReadonlyDetail } from "@/components/blocks/organization/settings/agents/agent-readonly-detail";
 import {
   SettingsPageContainer,
@@ -203,6 +204,11 @@ export function ProjectAgentEditorPage({
         data-agent-id={props.projectAgentId}
       >
         <AgentReadonlyDetail agent={agent} onBack={goBack} />
+        {projectAgentId ? (
+          <div className="mx-auto mt-6 w-full max-w-4xl">
+            <AgentMemorySection projectAgentId={projectAgentId} canManage={false} />
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -231,24 +237,27 @@ export function ProjectAgentEditorPage({
           }
           extraSettingsPageSection={
             organizationId && projectId ? (
-              <SettingsTwoColumnSection
-                title="Automation"
-                description="Optionally start a thread when a task is assigned to this agent."
-              >
-                <AgentAutomationFields
-                  key={projectAgentId ?? "new"}
-                  organizationId={organizationId}
-                  projectId={projectId}
-                  value={resolvedAutomationDraft}
-                  onChange={(patch) =>
-                    setAutomationDraft((previous) => ({
-                      ...(previous ?? automationToDraft(agent?.automation)),
-                      ...patch,
-                    }))
-                  }
-                  disabled={!canManage || isSubmitting}
-                />
-              </SettingsTwoColumnSection>
+              <>
+                <SettingsTwoColumnSection
+                  title="Automation"
+                  description="Optionally start a thread when a task is assigned to this agent."
+                >
+                  <AgentAutomationFields
+                    key={projectAgentId ?? "new"}
+                    organizationId={organizationId}
+                    projectId={projectId}
+                    value={resolvedAutomationDraft}
+                    onChange={(patch) =>
+                      setAutomationDraft((previous) => ({
+                        ...(previous ?? automationToDraft(agent?.automation)),
+                        ...patch,
+                      }))
+                    }
+                    disabled={!canManage || isSubmitting}
+                  />
+                </SettingsTwoColumnSection>
+                {projectAgentId ? <AgentMemorySection projectAgentId={projectAgentId} canManage={canManage} /> : null}
+              </>
             ) : null
           }
         />

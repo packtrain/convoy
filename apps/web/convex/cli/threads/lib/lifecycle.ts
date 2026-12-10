@@ -11,6 +11,7 @@ import { ProjectPermission } from "../../../../lib/authz/permissions";
 import { isValidWorktreeBranchName } from "../../../../lib/threads/worktree-branches";
 import { errors as agentErrors } from "../../../agents/errors";
 import { getProjectAgentById } from "../../../agents/lib/projectAgentsRepo";
+import { getProjectAgentMemory } from "../../../agents/lib/agentFilesRepo";
 import { getActiveProjectById } from "../../../projects/lib/projectsRepo";
 import { findLinkedPullRequest } from "../../../integrations/github/lib/integrationPullRequestsRepo";
 import { listActiveRepositoryLinksForProject } from "../../../integrations/github/lib/integrationRepositoryLinksRepo";
@@ -45,6 +46,8 @@ import {
   unshareThread,
   type ThreadInsert,
 } from "./cliThreadsRepo";
+import { getThreadAgentFiles } from "./cliThreadAgentFilesRepo";
+import type { ThreadAgentFiles } from "../../../lib/contracts/agentFiles";
 import { deriveForkTabTitle, deriveTitleFromSeed, normalizeChatTitle, normalizeExecutionBranch } from "./naming";
 import type { createThreadArgs, threadSelectionArgs } from "./validators";
 
@@ -90,12 +93,15 @@ async function resolveThreadSelection(
   // Bind the Project agent (OS-1138) and snapshot its prompt; an agent without a
   // prompt is still bindable (attribution only).
   let agentPromptSnapshot: string | undefined;
+  let agentFilesSnapshot: ThreadAgentFiles | undefined;
   if (args.projectAgentId) {
     const projectAgent = await ensure(getProjectAgentById(ctx, args.projectAgentId)).notDeleted(agentErrors.PROJECT_AGENT_NOT_FOUND);
     ensure(projectAgent.projectId).eq(profile.projectId, agentErrors.PROJECT_AGENT_DIFFERENT_PROJECT);
     // Stored prompts are already normalized by the agents domain; trim
     // defensively and keep the snapshot unset when the prompt is empty.
     agentPromptSnapshot = projectAgent.prompt?.trim() || undefined;
+    const memory = await getProjectAgentMemory(ctx, projectAgent._id);
+    agentFilesSnapshot = { agentName: projectAgent.name, memory: memory?.content.trim() ? memory.content : undefined };
   }
 
   const task = args.taskId ? await requireAccessibleCliTask(ctx, principal, args.taskId, profile.projectId) : null;
@@ -129,6 +135,7 @@ async function resolveThreadSelection(
       agentWorkSource: args.agentWorkSource,
       projectAgentId: args.projectAgentId,
       agentPromptSnapshot,
+      agentFilesSnapshot,
       executionBranch: !args.worktree && pathEntry.kind !== "worktree" ? normalizeExecutionBranch(args.initialBranch) : undefined,
       worktree: worktree ? { ...worktree, parentPath: parent?.path, parentGitRemoteUrl: parent?.gitRemoteUrl } : undefined,
       // The creating selection, denormalized as the thread's last-used one (OS-1454).
@@ -539,6 +546,7 @@ export async function forkThreadCore(
       // The parent's binding and snapshot as they are, not the agent's current state.
       projectAgentId: source.projectAgentId,
       agentPromptSnapshot: source.agentPromptSnapshot,
+      agentFilesSnapshot: (await getThreadAgentFiles(ctx, source._id)) ?? undefined,
       // Two tabs with one label would be indistinguishable (OS-1559).
       title: groupWith ? deriveForkTabTitle(source.title) : source.title,
       awaitsFirstMessage: true,

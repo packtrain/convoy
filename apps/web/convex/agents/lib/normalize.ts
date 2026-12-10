@@ -73,3 +73,28 @@ export function normalizeProjectAgentAutomation(
     workspace: automation.workspace,
   };
 }
+
+/** Slice 1 of docs/specs/agent-files.md: memory is the only Agent file. */
+export const AGENT_MEMORY_PATH = "MEMORY.md";
+export const MAX_AGENT_MEMORY_BYTES = 16 * 1024;
+
+export function normalizeAgentFilePath(input: string): string {
+  const path = input.trim();
+  ensure(path).eq(AGENT_MEMORY_PATH, errors.AGENT_FILE_PATH_UNSUPPORTED);
+  return path;
+}
+
+export function agentFileByteLength(content: string): number {
+  return new TextEncoder().encode(content).length;
+}
+
+/** The saved content, which is delivered inside `<agent-memory>` and so may not close it (docs/specs/agent-files.md#who-can-read-and-write). */
+export function ensureAgentFileContent(content: string): void {
+  ensureAgentFileFits(agentFileByteLength(content));
+  ensure(/<\/agent-memory/i.test(content)).eq(false, errors.AGENT_FILE_CLOSING_TAG);
+}
+
+/** Checked before a `replace` builds its result, so a huge `newString` fails on the cap, not on memory. */
+export function ensureAgentFileFits(bytes: number): void {
+  ensure(bytes).lte(MAX_AGENT_MEMORY_BYTES, errors.AGENT_MEMORY_BYTES);
+}

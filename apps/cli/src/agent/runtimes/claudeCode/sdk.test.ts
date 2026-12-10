@@ -948,6 +948,30 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     });
   });
 
+  it("appends the tagged agent block with memory when the thread has a files snapshot", async () => {
+    const { createQuery, calls } = createQueryMock({
+      messages: [SESSION_MESSAGE, SUCCESS_RESULT],
+    });
+
+    const runner = createClaudeCodeRunner({ createQuery });
+    await drain(
+      runner.execute("/repo", "prompt", {
+        threadId: "thread_test",
+        cliType: "claude-code",
+        cliMode: "agent",
+        agentPrompt: "You are a meticulous reviewer.",
+        agentName: "Reviewer",
+        agentFiles: { agentName: "Reviewer", memory: "- Ana owns billing" },
+        threadContext: "signed.context",
+      })
+    );
+
+    const append = (calls[0]?.options?.systemPrompt as { append: string }).append;
+    expect(append.startsWith('<agent-instructions agent="Reviewer">\nYou are a meticulous reviewer.\n</agent-instructions>\n\n<agent-memory agent="Reviewer">\n- Ana owns billing\n</agent-memory>\n\n')).toBe(true);
+    expect(append).toContain("convoy agent files");
+    expect(append.endsWith(IDENTITY_LINE)).toBe(true);
+  });
+
   it("composes agent prompt first, then plan instructions, for plan runs", async () => {
     const { createQuery, calls } = createQueryMock({
       messages: [SESSION_MESSAGE, SUCCESS_RESULT],
