@@ -752,7 +752,24 @@ export function createFakeGithub() {
       const q = url.searchParams.get("q") ?? "";
       state.searches.push(q);
       const repos = [...q.matchAll(/(?:^| )repo:(\S+)\/(\S+)/g)].map(([, owner, name]) => findRepo(owner, name)).filter((repo) => repo !== undefined);
-      const terms = [...q.matchAll(/"([^"]*)"/g)].map(([, term]) => term.toLowerCase());
+      const terms = [...q.matchAll(/(?:^| )"([^"]*)"/g)].map(([, term]) => term.toLowerCase());
+      if (q.startsWith("is:issue ")) {
+        const labels = [...q.matchAll(/label:"([^"]*)"/g)].map(([, name]) => name.toLowerCase());
+        const author = /(?:^| )author:(\S+)/.exec(q)?.[1];
+        const assignee = /(?:^| )assignee:(\S+)/.exec(q)?.[1];
+        const hits = repos
+          .flatMap((repo) => [
+            ...(state.issues.get(repo.id) ?? []).map((issue) => ({ repo, json: issueJson(issue) as Record<string, unknown> })),
+            // A PR the search wrongly returns is dropped by the parser.
+            ...(state.pulls.get(repo.id) ?? []).map((pr) => ({ repo, json: searchItemJson(pr) as Record<string, unknown> })),
+          ])
+          .filter(({ json }) => terms.every((term) => String(json.title).toLowerCase().includes(term)))
+          .filter(({ json }) => labels.every((name) => ((json.labels as { name: string }[]) ?? []).some((label) => label.name.toLowerCase() === name)))
+          .filter(({ json }) => !author || (json.user as { login: string }).login === author)
+          .filter(({ json }) => !assignee || ((json.assignees as { login: string }[]) ?? []).some((person) => person.login === assignee))
+          .map(({ repo, json }) => ({ ...json, repository_url: `https://api.github.com/repos/${repo.owner}/${repo.name}` }));
+        return json(200, { total_count: hits.length, incomplete_results: false, items: hits });
+      }
       const items = repos
         .flatMap((repo) => (state.pulls.get(repo.id) ?? []).map((pr) => ({ repo, pr })))
         .filter(({ pr }) => terms.every((term) => pr.title.toLowerCase().includes(term)))
@@ -904,8 +921,22 @@ export async function listTitles(
 }
 
 /** The Issues page's issues in one tab, newest updated first. */
-export async function listIssueTitles(asUser: ReturnType<T["withIdentity"]>, projectId: Id<"projects">, repositoryId?: string, tab: "open" | "closed" = "open") {
-  const result = await asUser.query(api.integrations.github.issues.list, { projectId, repositoryId, tab, paginationOpts: { numItems: 200, cursor: null } });
+export async function listIssueTitles(
+  asUser: ReturnType<T["withIdentity"]>,
+  projectId: Id<"projects">,
+  repositoryId?: string,
+  tab: "open" | "closed" = "open",
+  filters: Partial<Pick<FunctionArgs<typeof api.integrations.github.issues.list>, "sort" | "order" | "involves" | "labels">> = {}
+) {
+  const result = await asUser.query(api.integrations.github.issues.list, {
+    projectId,
+    repositoryId,
+    tab,
+    sort: "updated",
+    order: "desc",
+    ...filters,
+    paginationOpts: { numItems: 200, cursor: null },
+  });
   return result.page.map((issue) => issue.title);
 }
 

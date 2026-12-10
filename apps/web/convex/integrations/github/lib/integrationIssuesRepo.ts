@@ -4,6 +4,7 @@ import type { PaginationOptions, PaginationResult } from "convex/server";
 import { mergedStream, stream } from "convex-helpers/server/stream";
 import schema from "../../../schema";
 import type { IssueState, NormalizedIssue } from "../../../lib/contracts/github";
+import type { ListOrder, ListSort } from "./validators";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -18,28 +19,65 @@ export async function getIssueByNumber(
     .unique();
 }
 
-/** One tab of several repositories' issues, newest updated first, merged in index order (one stream per repository and state). */
+export type IssueListOptions = {
+  tab: "open" | "closed";
+  sort: ListSort;
+  order: ListOrder;
+  /** Only rows updated at or after this (closed history's coverage). */
+  updatedSince?: number;
+  /** Involves: only rows this GitHub user ID opened, or is assigned to. */
+  involves?: { kind: "author" | "assignee"; userId: number };
+  /** Only rows carrying every one of these labels, by name, ignoring case. */
+  labels?: string[];
+};
+
+/** Filtered pages stop after this many rows read, ending short with Load more (as PR lists do). */
+const FILTERED_MAX_ROWS_READ = 500;
+
+/** A list that reads rows it drops (Involves, labels, or Closed by created time under a floor), so its pages stop at the row cap. */
+function isFilteredList({ involves, labels, sort, updatedSince }: IssueListOptions): boolean {
+  return Boolean(involves || labels?.length) || (sort === "created" && updatedSince !== undefined);
+}
+
+function matchesFilters(row: Doc<"integrationIssues">, { involves, labels = [] }: IssueListOptions): boolean {
+  const involved = !involves || (involves.kind === "author" ? row.authorId === involves.userId : row.assigneeIds.includes(involves.userId));
+  const names = new Set(row.labels.map((label) => label.name.toLowerCase()));
+  return involved && labels.every((label) => names.has(label.toLowerCase()));
+}
+
+/** One tab of several repositories' issues, merged in index order (one stream per repository and state). */
 export async function paginateIssues(
   ctx: Ctx,
   repositoryIds: Id<"integrationRepositories">[],
-  /** `updatedSince`: only rows updated at or after this (closed history's coverage). */
-  { tab, updatedSince }: { tab: "open" | "closed"; updatedSince?: number },
+  options: IssueListOptions,
   paginationOpts: PaginationOptions
 ): Promise<PaginationResult<Doc<"integrationIssues">>> {
   if (repositoryIds.length === 0) return { page: [], isDone: true, continueCursor: "" };
-  const states: IssueState[] = tab === "open" ? ["open"] : ["completed", "not_planned"];
+  const states: IssueState[] = options.tab === "open" ? ["open"] : ["completed", "not_planned"];
+  const since = options.updatedSince;
   const streams = repositoryIds.flatMap((repositoryId) =>
-    states.map((state) =>
-      stream(ctx.db, schema)
+    states.map((state) => {
+      if (options.sort === "updated") {
+        return stream(ctx.db, schema)
+          .query("integrationIssues")
+          .withIndex("by_repositoryId_and_state_and_providerUpdatedAt", (q) => {
+            const scoped = q.eq("repositoryId", repositoryId).eq("state", state);
+            return since === undefined ? scoped : scoped.gte("providerUpdatedAt", since);
+          })
+          .order(options.order);
+      }
+      const created = stream(ctx.db, schema)
         .query("integrationIssues")
-        .withIndex("by_repositoryId_and_state_and_providerUpdatedAt", (q) => {
-          const scoped = q.eq("repositoryId", repositoryId).eq("state", state);
-          return updatedSince === undefined ? scoped : scoped.gte("providerUpdatedAt", updatedSince);
-        })
-        .order("desc")
-    )
+        .withIndex("by_repositoryId_and_state_and_providerCreatedAt", (q) => q.eq("repositoryId", repositoryId).eq("state", state))
+        .order(options.order);
+      // ponytail: skips rows past the coverage by reading them, under the row cap; add a created-time cursor if that scan grows.
+      return since === undefined ? created : created.filterWith(async (row) => row.providerUpdatedAt >= since);
+    })
   );
-  return mergedStream(streams, ["providerUpdatedAt"]).paginate(paginationOpts);
+  const field = options.sort === "created" ? "providerCreatedAt" : "providerUpdatedAt";
+  if (!isFilteredList(options)) return mergedStream(streams, [field]).paginate(paginationOpts);
+  const filtered = options.involves || options.labels?.length ? streams.map((rows) => rows.filterWith(async (row) => matchesFilters(row, options))) : streams;
+  return mergedStream(filtered, [field]).paginate({ ...paginationOpts, maximumRowsRead: FILTERED_MAX_ROWS_READ });
 }
 
 export async function listIssuesAfterNumber(

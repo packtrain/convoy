@@ -39,6 +39,7 @@ import { StartThreadButton } from "./start-thread-button";
 import { PullRequestStateIcon } from "./pull-request-state-icon";
 import { resolveRepository, syncErrorText, useIntegrationStatus, type IntegrationStatus } from "./use-integration-status";
 import { coverageNotice, usePullRequestList } from "./use-pull-request-list";
+import { searchNotices } from "./use-github-search";
 import { usePullRequestSearch, type PullRequestSearchHit } from "./use-pull-request-search";
 
 type Summary = FunctionReturnType<typeof api.integrations.github.pullRequests.list>["page"][number];
@@ -445,11 +446,7 @@ function SearchResults({
   organizationSlug: string;
   projectAlias: string;
 }) {
-  const notices = [
-    ...search.failures.map((failure) => `${failure.repositories.join(", ")}: ${failure.message}`),
-    ...(search.omittedRepositories ? [`${search.omittedRepositories} more repositories weren't searched. Filter by repository to search them.`] : []),
-    ...(search.incomplete ? ["GitHub returned partial results. Filter by repository or add words to narrow the search."] : []),
-  ];
+  const notices = searchNotices(search);
   return (
     <>
       {notices.length ? (

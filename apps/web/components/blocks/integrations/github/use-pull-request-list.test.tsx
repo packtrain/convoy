@@ -51,6 +51,22 @@ describe("usePullRequestList", () => {
     paginated = { ...paginated, status: "CanLoadMore" };
     rerender();
     expect(pageIn).toHaveBeenCalledTimes(1);
+
+    // On Closed, the click imports history first; the page that lands is read once, matches or not.
+    pageIn.mockClear();
+    paginated = { results: [{ _id: "pr_1" }], status: "Exhausted" };
+    const closed = renderHook(() => usePullRequestList(projectId, { ...options, author: "me" }, [connection(1)]));
+    act(() => closed.result.current.loadMore());
+    expect(loadHistory).toHaveBeenLastCalledWith({ projectId, repositoryId: undefined, more: true });
+    expect(pageIn).toHaveBeenCalledTimes(0);
+    paginated = { ...paginated, status: "CanLoadMore" };
+    closed.rerender();
+    expect(pageIn).toHaveBeenCalledTimes(1);
+    paginated = { ...paginated, status: "LoadingMore" };
+    closed.rerender();
+    paginated = { ...paginated, status: "CanLoadMore" };
+    closed.rerender();
+    expect(pageIn).toHaveBeenCalledTimes(1);
   });
 
   test("names how far back Closed reaches until every repository has all of its history", () => {

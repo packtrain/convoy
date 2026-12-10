@@ -1,6 +1,6 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { action, internalQuery, mutation, query, type ActionCtx, type QueryCtx } from "../../_generated/server";
+import { action, internalQuery, mutation, query, type ActionCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { ProjectPermission } from "../../../lib/authz/permissions";
@@ -12,6 +12,7 @@ import { findTaskByRefNumber } from "../../tasks/lib/tasksRepo";
 import { errors } from "./errors";
 import { fetchHeadChecks, GithubError, githubFetch, githubGraphql, isAccessLoss, mintRepositoryToken, repoPath, requireConfig, toUserError } from "./lib/github";
 import { PAGE_SIZE } from "./lib/constants";
+import { UNSEARCHABLE_LABEL } from "../../lib/contracts/github";
 import {
   DIFF_MAX_FILES,
   list as asList,
@@ -21,13 +22,13 @@ import {
   normalizePullRequest,
   normalizeSearchHit,
   num,
+  searchHitRepository,
   record,
   str,
 } from "./lib/parsers";
 import { findLinkedPullRequest, getPullRequestByNumber, listStackPullRequests, paginatePullRequests } from "./lib/integrationPullRequestsRepo";
 import { getRepositoryById, listHistoryFloor } from "./lib/integrationRepositoriesRepo";
-import { findLinkedAccount } from "./lib/integrationLinkedAccountsRepo";
-import { authorizeIntegrationProject, getReadableRepositories, getReadableRepositoryLink, getReadableRepositoryLinks } from "./lib/permissions";
+import { getReadableRepositories, getViewerGithubAccount, getReadableRepositoryLink, getReadableRepositoryLinks } from "./lib/permissions";
 import { requestHistory } from "./lib/lifecycle";
 import {
   livePullRequestValidator,
@@ -38,10 +39,15 @@ import {
   pullRequestOverviewValidator,
   pullRequestSearchHitValidator,
   pullRequestSummaryValidator,
+  listOrderValidator,
+  listSortValidator,
+  searchPageValidator,
   syncContextValidator,
+  type ListOrder,
+  type ListSort,
+  type SearchPage,
   type Mergeability,
   type PullRequestOverview,
-  type PullRequestSearchHit,
   type SyncContext,
   toLivePullRequest,
   toPullRequestDetail,
@@ -54,13 +60,6 @@ import {
 /** A You filter: only the caller's own PRs, matched by their Linked GitHub account. */
 const youFilterValidator = v.optional(v.literal("me"));
 
-/** The caller's Linked GitHub account in the project's organization, or null. */
-async function viewerGithubAccount(ctx: QueryCtx, projectId: Id<"projects">) {
-  const access = await authorizeIntegrationProject(ctx, projectId, ProjectPermission.PROJECT_VIEW);
-  const account = access ? await findLinkedAccount(ctx, access.project.organizationId, access.userId) : null;
-  return account ? { userId: account.github.userId, login: account.github.login } : null;
-}
-
 /**
  * The project's stored PRs across its connected repositories, or one of them
  * when `repositoryId` is set. Closed rows stop at the least-covered
@@ -72,8 +71,8 @@ export const list = query({
     tab: v.union(v.literal("open"), v.literal("closed")),
     /** From a URL, so any string; only the project's own connected repositories match. */
     repositoryId: v.optional(v.string()),
-    sort: v.union(v.literal("updated"), v.literal("created")),
-    order: v.union(v.literal("asc"), v.literal("desc")),
+    sort: listSortValidator,
+    order: listOrderValidator,
     author: youFilterValidator,
     assignee: youFilterValidator,
     paginationOpts: paginationOptsValidator,
@@ -82,7 +81,7 @@ export const list = query({
   handler: async (ctx, { projectId, repositoryId, paginationOpts, author, assignee, ...options }) => {
     const scoped = await getReadableRepositories(ctx, projectId, repositoryId);
     const floor = options.tab === "closed" ? listHistoryFloor(scoped.map(({ repository }) => repository), "history") : -Infinity;
-    const you = author || assignee ? await viewerGithubAccount(ctx, projectId) : undefined;
+    const you = author || assignee ? await getViewerGithubAccount(ctx, projectId) : undefined;
     if (floor === Infinity || you === null) {
       return { page: [], isDone: true, continueCursor: "" };
     }
@@ -546,7 +545,7 @@ export const getSearchScope = internalQuery({
 export const getViewerGithubLogin = internalQuery({
   args: { projectId: v.id("projects") },
   returns: v.union(v.string(), v.null()),
-  handler: async (ctx, { projectId }) => (await viewerGithubAccount(ctx, projectId))?.login ?? null,
+  handler: async (ctx, { projectId }) => (await getViewerGithubAccount(ctx, projectId))?.login ?? null,
 });
 
 /** Repositories per search request; their `repo:` qualifiers OR together. */
@@ -568,92 +567,124 @@ function searchTerms(query: string): string {
     .join(" ");
 }
 
-const searchResultValidator = v.object({
-  pullRequests: v.array(pullRequestSearchHitValidator),
-  hasMore: v.boolean(),
-  /** GitHub timed out or has more hits than it returns, so narrow by repository or date. */
-  incomplete: v.boolean(),
-  /** Repositories past the fan-out bound, left out of this search. */
-  omittedRepositories: v.number(),
-  failures: v.array(v.object({ repositories: v.array(v.string()), message: v.string() })),
-});
+const searchResultValidator = v.object({ pullRequests: v.array(pullRequestSearchHitValidator), ...searchPageValidator.fields });
 type SearchResult = Infer<typeof searchResultValidator>;
 
-type SearchAnswer =
-  | { repositories: SearchScope[]; hits: ReturnType<typeof normalizeSearchHit>[]; total: number; incomplete: boolean }
+type SearchAnswer<T> =
+  /** `size` counts GitHub's items, kept or not, for paging. */
+  | { repositories: SearchScope[]; hits: { fullName: string; hit: T }[]; size: number; total: number; incomplete: boolean }
   | { repositories: SearchScope[]; failure: string };
 
+/** Each label quoted as one `label:` qualifier; several must all match, as on GitHub. A quote or backslash can't be quoted, so that label is left out. */
+function labelQualifiers(labels: string[]): string[] {
+  return labels.filter((label) => !UNSEARCHABLE_LABEL.test(label)).map((label) => `label:"${label}"`);
+}
+
 /**
- * Live GitHub search across the project's connected repositories (all states),
+ * Live GitHub search for PRs or issues across the project's connected repositories (all states),
  * one request per installation and up to 10 repositories. Writes nothing;
  * every hit is checked against the repositories still connected after GitHub answers.
  */
+export async function searchGithub<T>(
+  ctx: ActionCtx,
+  {
+    projectId,
+    repositoryId,
+    query,
+    sort,
+    order,
+    author,
+    assignee,
+    labels = [],
+    page: requested,
+  }: {
+    projectId: Id<"projects">;
+    repositoryId?: string;
+    query: string;
+    sort: ListSort;
+    order: ListOrder;
+    author?: "me";
+    assignee?: "me";
+    labels?: string[];
+    page: number;
+  },
+  kind: "pr" | "issue",
+  /** Null drops the item (a PR in an issue search, say). */
+  normalize: (raw: unknown) => T | null
+): Promise<SearchPage & { hits: (T & { repositoryId: Id<"integrationRepositories"> })[] }> {
+  const terms = searchTerms(query);
+  const you = terms && (author || assignee) ? await ctx.runQuery(internal.integrations.github.pullRequests.getViewerGithubLogin, { projectId }) : undefined;
+  const scope = terms && you !== null ? await ctx.runQuery(internal.integrations.github.pullRequests.getSearchScope, { projectId, repositoryId }) : [];
+  if (!scope.length) {
+    return { hits: [], hasMore: false, incomplete: false, omittedRepositories: 0, failures: [] };
+  }
+  const config = requireConfig();
+  const page = Math.max(1, Math.floor(requested));
+  const byInstallation = Map.groupBy(scope, (repository) => repository.installationId);
+  const sources = [...byInstallation.values()].flatMap((repositories) =>
+    Array.from({ length: Math.ceil(repositories.length / SEARCH_REPOSITORIES_PER_REQUEST) }, (_, index) =>
+      repositories.slice(index * SEARCH_REPOSITORIES_PER_REQUEST, (index + 1) * SEARCH_REPOSITORIES_PER_REQUEST)
+    )
+  );
+  const qualifiers = [author ? `author:${you}` : null, assignee ? `assignee:${you}` : null, ...labelQualifiers(labels)].filter(Boolean);
+  const answers = await Promise.all(
+    sources.slice(0, SEARCH_MAX_REQUESTS).map(async (repositories): Promise<SearchAnswer<T>> => {
+      try {
+        const token = await mintRepositoryToken(config, repositories[0].installationId, ...repositories.map((r) => r.providerRepositoryId));
+        const q = [`is:${kind}`, ...repositories.map((r) => `repo:${r.fullName}`), ...qualifiers, terms].join(" ");
+        const params = new URLSearchParams({ q, sort, order, per_page: String(PAGE_SIZE), page: String(page) });
+        const body = record(await githubFetch(`/search/issues?${params}`, { token }));
+        const items = asList(body.items);
+        const hits = items.flatMap((item) => {
+          const hit = normalize(item);
+          return hit === null ? [] : [{ fullName: searchHitRepository(item), hit }];
+        });
+        return { repositories, hits, size: items.length, total: num(body.total_count), incomplete: body.incomplete_results === true };
+      } catch (error) {
+        const userError = toUserError(error);
+        return { repositories, failure: userError instanceof ConvexError ? String(userError.data) : errors.GITHUB_UNAVAILABLE };
+      }
+    })
+  );
+  // Access may have changed while GitHub answered; a hit counts only for a repository its own request covered.
+  const still = new Map(
+    (await ctx.runQuery(internal.integrations.github.pullRequests.getSearchScope, { projectId, repositoryId })).map((r) => [r.fullName.toLowerCase(), r])
+  );
+  const hits: (T & { repositoryId: Id<"integrationRepositories"> })[] = [];
+  for (const answer of answers) {
+    if ("failure" in answer) continue;
+    for (const { fullName, hit } of answer.hits) {
+      const repository = still.get(fullName);
+      const asked = repository && answer.repositories.some((r) => r.repositoryId === repository.repositoryId && r.generation === repository.generation);
+      if (repository && asked) hits.push({ ...hit, repositoryId: repository.repositoryId });
+    }
+  }
+  // Page N of every request; the client sorts what it has loaded, so a later page can add newer hits above.
+  const succeeded = answers.flatMap((answer) => ("failure" in answer ? [] : [answer]));
+  return {
+    hits,
+    hasMore: succeeded.some((a) => a.size === PAGE_SIZE && page * PAGE_SIZE < Math.min(a.total, SEARCH_RESULT_CAP)),
+    incomplete: succeeded.some((a) => a.incomplete || a.total > SEARCH_RESULT_CAP),
+    omittedRepositories: sources.slice(SEARCH_MAX_REQUESTS).flat().length,
+    failures: answers.flatMap((a) => ("failure" in a ? [{ repositories: a.repositories.map((r) => r.fullName), message: a.failure }] : [])),
+  };
+}
+
+/** Live PR search (`searchGithub`). */
 export const search = action({
   args: {
     projectId: v.id("projects"),
     query: v.string(),
     repositoryId: v.optional(v.string()),
-    sort: v.union(v.literal("updated"), v.literal("created")),
-    order: v.union(v.literal("asc"), v.literal("desc")),
+    sort: listSortValidator,
+    order: listOrderValidator,
     author: youFilterValidator,
     assignee: youFilterValidator,
     page: v.number(),
   },
   returns: searchResultValidator,
-  handler: async (ctx, { projectId, repositoryId, query, sort, order, author, assignee, ...args }): Promise<SearchResult> => {
-    const terms = searchTerms(query);
-    const you = terms && (author || assignee) ? await ctx.runQuery(internal.integrations.github.pullRequests.getViewerGithubLogin, { projectId }) : undefined;
-    const scope = terms && you !== null ? await ctx.runQuery(internal.integrations.github.pullRequests.getSearchScope, { projectId, repositoryId }) : [];
-    if (!scope.length) {
-      return { pullRequests: [], hasMore: false, incomplete: false, omittedRepositories: 0, failures: [] };
-    }
-    const config = requireConfig();
-    const page = Math.max(1, Math.floor(args.page));
-    const byInstallation = Map.groupBy(scope, (repository) => repository.installationId);
-    const sources = [...byInstallation.values()].flatMap((repositories) =>
-      Array.from({ length: Math.ceil(repositories.length / SEARCH_REPOSITORIES_PER_REQUEST) }, (_, index) =>
-        repositories.slice(index * SEARCH_REPOSITORIES_PER_REQUEST, (index + 1) * SEARCH_REPOSITORIES_PER_REQUEST)
-      )
-    );
-    const answers = await Promise.all(
-      sources.slice(0, SEARCH_MAX_REQUESTS).map(async (repositories): Promise<SearchAnswer> => {
-        try {
-          const token = await mintRepositoryToken(config, repositories[0].installationId, ...repositories.map((r) => r.providerRepositoryId));
-          const people = [author ? `author:${you}` : null, assignee ? `assignee:${you}` : null].filter(Boolean);
-          const q = ["is:pr", ...repositories.map((r) => `repo:${r.fullName}`), ...people, terms].join(" ");
-          const params = new URLSearchParams({ q, sort, order, per_page: String(PAGE_SIZE), page: String(page) });
-          const body = record(await githubFetch(`/search/issues?${params}`, { token }));
-          return { repositories, hits: asList(body.items).map(normalizeSearchHit), total: num(body.total_count), incomplete: body.incomplete_results === true };
-        } catch (error) {
-          const userError = toUserError(error);
-          return { repositories, failure: userError instanceof ConvexError ? String(userError.data) : errors.GITHUB_UNAVAILABLE };
-        }
-      })
-    );
-    // Access may have changed while GitHub answered; a hit counts only for a repository its own request covered.
-    const still = new Map(
-      (await ctx.runQuery(internal.integrations.github.pullRequests.getSearchScope, { projectId, repositoryId })).map((r) => [
-        r.fullName.toLowerCase(),
-        r,
-      ])
-    );
-    const pullRequests: PullRequestSearchHit[] = [];
-    for (const answer of answers) {
-      if ("failure" in answer) continue;
-      for (const { fullName, ...hit } of answer.hits) {
-        const repository = still.get(fullName);
-        const asked = repository && answer.repositories.some((r) => r.repositoryId === repository.repositoryId && r.generation === repository.generation);
-        if (repository && asked) pullRequests.push({ ...hit, repositoryId: repository.repositoryId });
-      }
-    }
-    // Page N of every request; the client sorts what it has loaded, so a later page can add newer hits above.
-    const succeeded = answers.flatMap((answer) => ("failure" in answer ? [] : [answer]));
-    return {
-      pullRequests,
-      hasMore: succeeded.some((a) => a.hits.length === PAGE_SIZE && page * PAGE_SIZE < Math.min(a.total, SEARCH_RESULT_CAP)),
-      incomplete: succeeded.some((a) => a.incomplete || a.total > SEARCH_RESULT_CAP),
-      omittedRepositories: sources.slice(SEARCH_MAX_REQUESTS).flat().length,
-      failures: answers.flatMap((a) => ("failure" in a ? [{ repositories: a.repositories.map((r) => r.fullName), message: a.failure }] : [])),
-    };
+  handler: async (ctx, args): Promise<SearchResult> => {
+    const { hits, ...page } = await searchGithub(ctx, args, "pr", normalizeSearchHit);
+    return { pullRequests: hits, ...page };
   },
 });

@@ -29,6 +29,7 @@ import { PullRequestStateIcon } from "./pull-request-state-icon";
 import type { PullRequestSummary } from "./types";
 import type { IntegrationStatus } from "./use-integration-status";
 import { coverageNotice, usePullRequestList } from "./use-pull-request-list";
+import { searchNotices } from "./use-github-search";
 import { usePullRequestSearch, type PullRequestSearchHit } from "./use-pull-request-search";
 
 type Connection = IntegrationStatus["connections"][number];
@@ -339,11 +340,7 @@ function ClosedPullRequests({ projectId, options, scope, renderRow }: ListScope 
 }
 
 function SearchResults({ search, renderRow }: { search: ReturnType<typeof usePullRequestSearch>; renderRow: RenderRow }) {
-  const notices = [
-    ...search.failures.map((failure) => `${failure.repositories.join(", ")}: ${failure.message}`),
-    ...(search.omittedRepositories ? [`${search.omittedRepositories} more repositories weren't searched. Filter by repository to search them.`] : []),
-    ...(search.incomplete ? ["GitHub returned partial results. Filter by repository or add words to narrow the search."] : []),
-  ];
+  const notices = searchNotices(search);
   return (
     <>
       {notices.map((notice) => (

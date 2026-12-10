@@ -89,11 +89,14 @@ export function normalizeIssue(raw: unknown): NormalizedIssue | null {
   };
 }
 
-/** A search hit with the repository it names (`repository_url` ends in `/repos/<owner>/<name>`). */
-export function normalizeSearchHit(raw: unknown): Omit<PullRequestSearchHit, "repositoryId"> & { fullName: string } {
+/** The lowercased `owner/name` a search hit names (`repository_url` ends in `/repos/<owner>/<name>`). */
+export function searchHitRepository(raw: unknown): string {
+  return str(record(raw).repository_url).split("/repos/").pop()?.toLowerCase() ?? "";
+}
+
+export function normalizeSearchHit(raw: unknown): Omit<PullRequestSearchHit, "repositoryId"> {
   const item = record(raw);
   return {
-    fullName: str(item.repository_url).split("/repos/").pop()?.toLowerCase() ?? "",
     number: num(item.number),
     title: str(item.title),
     author: item.user ? str(record(item.user).login) : "ghost",

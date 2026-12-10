@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { usePaginatedQuery, useQuery } from "convex/react";
-import { ChevronDown, CircleDot, Github } from "lucide-react";
+import { useQuery } from "convex/react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, CircleDot, Github } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
@@ -10,34 +10,56 @@ import { NoAccess } from "@/components/blocks/no-access";
 import { EmptyState } from "@/components/custom/empty-state";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { SearchInput } from "@/components/custom/search-input";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppConvexAuth } from "@/lib/auth/hooks";
 import { AppLink, appRoute, useNavigation, useRouteParams, type RouteTarget } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { repositoryName } from "../pull-request-browser";
 import { resolveRepository, syncErrorText, useIntegrationStatus, type IntegrationStatus } from "../use-integration-status";
-import { PAGE_SIZE, useClosedHistory } from "../use-pull-request-list";
+import { ISSUE_FILTER_MAX_LABELS } from "@/convex/lib/contracts/github";
+import { useLinkedGithubAccounts } from "../linked-github-account";
+import { coverageNotice } from "../use-pull-request-list";
 import { IssueBrowser, IssueBrowserSkeleton } from "./issue-browser";
 import { IssueReader } from "./issue-reader";
 import { IssueReaderSkeleton } from "./issue-reader-skeleton";
 import { IssueRow, type IssueSummary } from "./issue-row";
 import { CloseSelectedIssues, useIssueBatch } from "./issue-state-actions";
+import { DEFAULT_ISSUE_FILTERS, useIssueResults, type IssueFilters } from "./use-issue-list";
+import type { useIssueSearch } from "./use-issue-search";
 
 type Connection = IntegrationStatus["connections"][number];
 
 const TABS = ["open", "closed"] as const;
 type Tab = (typeof TABS)[number];
 
-/** The project's GitHub issues, or the reader when `?repo=&issue=` name one (docs/specs/github-issues.md). The tab and filter survive opening one. */
+/** The project's GitHub issues, or the reader when `?repo=&issue=` name one (docs/specs/github-issues.md). The tab, filters and search survive opening one. */
 export function IssuesPage() {
   const { organizationSlug, projectAlias } = useRouteParams<{ organizationSlug: string; projectAlias: string }>();
   const { organizationId } = useCurrentOrgProject();
   const { isAuthenticated } = useAppConvexAuth();
   const project = useQuery(api.projects.core.getByAlias, isAuthenticated ? { organizationId, alias: projectAlias } : "skip");
   const status = useIntegrationStatus(project?._id);
-  const [repositoryId, setRepositoryId] = useState<string | undefined>(undefined);
-  const [tab, setTab] = useState<Tab>("open");
+  const [filters, setFilters] = useState<IssueFilters>(DEFAULT_ISSUE_FILTERS);
+  const onFiltersChange = (change: Partial<IssueFilters>) => setFilters((current) => ({ ...current, ...change }));
+  // Live GitHub search, shared by the list and the reader pane.
+  const [query, setQuery] = useState("");
+  const accounts = useLinkedGithubAccounts();
+  const you = accounts?.organizations.find((organization) => organization.organizationId === organizationId)?.account?.githubUserId;
+  // Disconnecting clears an active Involves filter.
+  if (accounts !== undefined && you === undefined && filters.involves) {
+    setFilters((current) => ({ ...current, involves: undefined }));
+  }
   const params = new URLSearchParams(useNavigation().location.search);
   const readerRepositoryId = resolveRepository(params.get("repo"), status);
   const number = Number(params.get("issue"));
@@ -64,8 +86,10 @@ export function IssuesPage() {
               <IssueBrowser
                 projectId={project._id}
                 active={active}
-                repositoryId={repositoryId}
-                tab={tab}
+                you={you}
+                filters={filters}
+                query={query}
+                onQueryChange={setQuery}
                 current={{ repositoryId: readerRepositoryId, number }}
                 hrefFor={issueHref}
                 backHref={listHref}
@@ -105,10 +129,11 @@ export function IssuesPage() {
               projectId={project._id}
               organizationSlug={organizationSlug}
               active={active}
-              repositoryId={repositoryId}
-              onRepositoryChange={setRepositoryId}
-              tab={tab}
-              onTabChange={setTab}
+              you={you}
+              filters={filters}
+              onFiltersChange={onFiltersChange}
+              query={query}
+              onQueryChange={setQuery}
               hrefFor={issueHref}
             />
           ) : (
@@ -136,56 +161,61 @@ export function IssuesPage() {
   );
 }
 
+const INVOLVES = { all: "Everyone", author: "Opened by you", assignee: "Assigned to you" } as const;
+
 function IssueList({
   projectId,
   organizationSlug,
   active,
-  repositoryId,
-  onRepositoryChange,
-  tab,
-  onTabChange,
+  you,
+  filters,
+  onFiltersChange,
+  query,
+  onQueryChange,
   hrefFor,
 }: {
   projectId: Id<"projects">;
   organizationSlug: string;
   active: Connection[];
-  repositoryId: string | undefined;
-  onRepositoryChange: (repositoryId: string | undefined) => void;
-  tab: Tab;
-  onTabChange: (tab: Tab) => void;
+  /** The Linked GitHub user ID; the Involves filter shows only with one. */
+  you: number | undefined;
+  filters: IssueFilters;
+  onFiltersChange: (change: Partial<IssueFilters>) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
   hrefFor: (repositoryId: string, number: number) => RouteTarget;
 }) {
-  // A filter naming a repository that was disconnected meanwhile falls back to all.
-  const filtered = active.find((connection) => connection.repositoryId === repositoryId);
-  const scope = filtered ? [filtered] : active;
-  const listKey = `${tab}:${filtered?.repositoryId ?? ""}`;
-  const list = usePaginatedQuery(api.integrations.github.issues.list, { projectId, tab, repositoryId: filtered?.repositoryId }, { initialNumItems: PAGE_SIZE });
+  const { repository: filtered, scope, resolved, tab, narrowed, list, search, searchNotices: notices } = useIssueResults(projectId, active, filters, query, you);
+  const listKey = JSON.stringify(resolved);
   const { results, status } = list;
-  const history = useClosedHistory(list, {
-    projectId,
-    repositoryId: filtered?.repositoryId,
-    closed: tab === "closed",
-    histories: scope.map((connection) => ({
-      repositoryId: connection.repositoryId,
-      history: connection.repository.issues.history,
-      failed: connection.repository.syncStatus === "error",
-    })),
-    loadHistory: api.integrations.github.issues.loadHistory,
-    key: listKey,
-  });
   const names = new Map(active.map((connection) => [connection.repositoryId as string, repositoryName(connection)]));
   const failed = scope.filter((connection) => connection.repository.syncStatus === "error");
   // With nothing stored and every repository failing, the empty state carries the error instead.
   const allFailed = failed.length > 0 && failed.length === scope.length && results.length === 0 && status !== "LoadingFirstPage";
-  // Partial counts mislead, so a backfilling repository hides them; stored closed issues are GitHub's total only once every history page is in.
-  const counting = scope.some((connection) => connection.repository.issues.counting);
+  const selectedLabels = filters.labels ?? [];
+  // Partial counts mislead, so a backfilling repository hides them, and the counts ignore Involves and labels.
+  // Stored closed issues are GitHub's total only once every history page is in.
+  const counting = scope.some((connection) => connection.repository.issues.counting) || Boolean(filters.involves || selectedLabels.length);
   const counts: Record<Tab, number | null> = {
     open: scope.reduce((sum, connection) => sum + connection.repository.issues.openCount, 0),
     closed: scope.every((connection) => connection.repository.issues.history.complete)
       ? scope.reduce((sum, connection) => sum + connection.repository.issues.closedCount, 0)
       : null,
   };
-  // Changing the tab or the repository filter clears the selection, and an issue that leaves the list leaves it.
+  const notice = search.active ? null : coverageNotice(list.coveredSince, filters, "issues");
+  // ponytail: the label menu offers the shown rows' labels (and the picked ones); list the repositories' labels from GitHub if that falls short.
+  const labelOptions = [
+    ...new Map([
+      ...selectedLabels.map((name) => [name.toLowerCase(), { name, color: "" }] as const),
+      ...(search.active ? search.results : results).flatMap((issue) => issue.labels.map((label) => [label.name.toLowerCase(), label] as const)),
+    ]).values(),
+  ].sort((a, b) => a.name.localeCompare(b.name));
+  const hasLabel = (name: string) => selectedLabels.some((picked) => picked.toLowerCase() === name.toLowerCase());
+  const labelsFull = selectedLabels.length >= ISSUE_FILTER_MAX_LABELS;
+  // A pick reloads the list the options come from, so the open menu keeps the items it opened with.
+  const [frozenLabels, setFrozenLabels] = useState<typeof labelOptions | null>(null);
+  const SortIcon = filters.order === "desc" ? ArrowDownWideNarrow : ArrowUpNarrowWide;
+  // Changing the tab or a filter clears the selection, and an issue that leaves the list leaves it.
   const [selection, setSelection] = useState<{ key: string; ids: Id<"integrationIssues">[] }>({ key: listKey, ids: [] });
   const selectedIds = selection.key === listKey ? selection.ids.filter((id) => results.some((issue) => issue._id === id)) : [];
   const select = (ids: Id<"integrationIssues">[]) => setSelection({ key: listKey, ids });
@@ -204,34 +234,142 @@ function IssueList({
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
+        {/* Searching spans every state, so it deselects the tabs; picking one clears the search. */}
         <div className="flex gap-1" role="group" aria-label="Issue state">
           {TABS.map((name) => (
-            <Button key={name} size="sm" variant={tab === name ? "secondary" : "ghost"} aria-pressed={tab === name} onClick={() => onTabChange(name)}>
+            <Button
+              key={name}
+              size="sm"
+              variant={tab === name && !search.active ? "secondary" : "ghost"}
+              aria-pressed={tab === name && !search.active}
+              onClick={() => {
+                onQueryChange("");
+                onFiltersChange({ tab: name });
+              }}
+            >
               {name === "open" ? "Open" : "Closed"}
               {counting || counts[name] === null ? null : <span className="text-xs tabular-nums text-muted-foreground">{counts[name]}</span>}
             </Button>
           ))}
         </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="settings" className="ml-auto" aria-label="Filter by repository">
-              {filtered ? repositoryName(filtered) : "All repositories"}
-              <ChevronDown />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-max">
-            <DropdownMenuRadioGroup value={filtered?.repositoryId ?? "all"} onValueChange={(value) => onRepositoryChange(value === "all" ? undefined : value)}>
-              <DropdownMenuRadioItem value="all">All repositories</DropdownMenuRadioItem>
-              {active.map((connection) => (
-                <DropdownMenuRadioItem key={connection.repositoryId} value={connection.repositoryId}>
-                  {repositoryName(connection)}
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <SearchInput
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            placeholder="Search issues"
+            aria-label="Search issues"
+            showClearButton={query !== ""}
+            onClear={() => onQueryChange("")}
+            className="min-w-56 flex-1"
+          />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="settings" aria-label="Filter by repository">
+                {filtered ? repositoryName(filtered) : "All repositories"}
+                <ChevronDown />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-max">
+              <DropdownMenuRadioGroup value={filtered?.repositoryId ?? "all"} onValueChange={(value) => onFiltersChange({ repositoryId: value === "all" ? undefined : value })}>
+                <DropdownMenuRadioItem value="all">All repositories</DropdownMenuRadioItem>
+                {active.map((connection) => (
+                  <DropdownMenuRadioItem key={connection.repositoryId} value={connection.repositoryId}>
+                    {repositoryName(connection)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {you !== undefined ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="settings" aria-label="Filter by involvement">
+                  Involves: {INVOLVES[filters.involves ?? "all"]}
+                  <ChevronDown />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-max">
+                <DropdownMenuRadioGroup
+                  value={filters.involves ?? "all"}
+                  onValueChange={(value) => onFiltersChange({ involves: value === "author" || value === "assignee" ? value : undefined })}
+                >
+                  {(Object.keys(INVOLVES) as (keyof typeof INVOLVES)[]).map((key) => (
+                    <DropdownMenuRadioItem key={key} value={key}>
+                      {INVOLVES[key]}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          <DropdownMenu onOpenChange={(open) => setFrozenLabels(open ? labelOptions : null)}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="settings" aria-label="Filter by label">
+                {selectedLabels.length ? `Labels: ${selectedLabels.length}` : "All labels"}
+                <ChevronDown />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-80 w-max max-w-64">
+              {labelsFull ? <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Up to {ISSUE_FILTER_MAX_LABELS} labels</DropdownMenuLabel> : null}
+              {(frozenLabels ?? labelOptions).length ? (
+                (frozenLabels ?? labelOptions).map((label) => (
+                  <DropdownMenuCheckboxItem
+                    key={label.name.toLowerCase()}
+                    checked={hasLabel(label.name)}
+                    disabled={labelsFull && !hasLabel(label.name)}
+                    // Picking several stays in the menu, as they narrow together.
+                    onSelect={(event) => event.preventDefault()}
+                    onCheckedChange={(checked) => {
+                      const next = checked ? [...selectedLabels, label.name] : selectedLabels.filter((name) => name.toLowerCase() !== label.name.toLowerCase());
+                      onFiltersChange({ labels: next.length ? next : undefined });
+                    }}
+                  >
+                    <span className="size-2.5 shrink-0 rounded-full bg-muted-foreground" style={label.color ? { backgroundColor: `#${label.color}` } : undefined} />
+                    <span className="truncate">{label.name}</span>
+                  </DropdownMenuCheckboxItem>
+                ))
+              ) : (
+                <p className="px-2 py-1.5 text-sm text-muted-foreground">No labels on these issues</p>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="settings" aria-label="Sort issues" title={`Sort by ${filters.sort === "created" ? "created on" : "last updated"}`}>
+                <SortIcon />
+                {filters.order === "desc" ? "Newest" : "Oldest"}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={filters.sort} onValueChange={(value) => onFiltersChange({ sort: value === "created" ? "created" : "updated" })}>
+                <DropdownMenuRadioItem value="created">Created on</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="updated">Last updated</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Order</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={filters.order} onValueChange={(value) => onFiltersChange({ order: value === "asc" ? "asc" : "desc" })}>
+                <DropdownMenuRadioItem value="asc">
+                  <ArrowUpNarrowWide />
+                  Oldest
                 </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+                <DropdownMenuRadioItem value="desc">
+                  <ArrowDownWideNarrow />
+                  Newest
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
-      {status === "LoadingFirstPage" ? (
+      {search.active ? (
+        <SearchResults
+          search={search}
+          names={names}
+          hrefFor={hrefFor}
+          notices={notices}
+        />
+      ) : status === "LoadingFirstPage" ? (
         <ListSkeleton />
       ) : results.length ? (
         <SettingsCatalogListFrame>
@@ -250,6 +388,7 @@ function IssueList({
               />
             ) : null}
           </ListHeader>
+          {notice ? <p className="p-4 text-sm text-muted-foreground">{notice}</p> : null}
           {results.map((issue) => (
             <IssueRow
               key={issue._id}
@@ -267,7 +406,10 @@ function IssueList({
         <EmptyState icon={CircleDot} title="Couldn't import issues" description={`${syncErrorText(failed[0].repository)}. A project admin can retry it in Integrations settings.`} />
       ) : tab === "open" && scope.some((connection) => !connection.repository.issuesImported) ? (
         <EmptyState icon={CircleDot} title="Importing issues…" description="They appear here as they arrive." />
-      ) : history.importing || history.isLoadingMore ? (
+      ) : status === "CanLoadMore" || status === "LoadingMore" ? (
+        // A filtered page stops at its row cap, so an empty one only means no match in the rows read so far.
+        <EmptyState icon={CircleDot} title="No matches in the newest issues" description="Load more to look further back." />
+      ) : tab === "closed" && (list.importing || list.isLoadingMore) ? (
         <EmptyState icon={CircleDot} title="Importing closed issues…" description="They appear here as they arrive." />
       ) : (
         <EmptyState
@@ -275,17 +417,71 @@ function IssueList({
           title={tab === "open" ? "No open issues" : "No closed issues"}
           description={tab === "open" ? "Open issues from the connected repositories show up here." : "Closed issues from the connected repositories show up here."}
           action={
-            filtered ? (
-              <Button variant="secondary" onClick={() => onRepositoryChange(undefined)}>
+            narrowed ? (
+              <Button variant="secondary" onClick={() => onFiltersChange({ repositoryId: undefined, involves: undefined, labels: undefined })}>
                 Clear filters
               </Button>
             ) : null
           }
         />
       )}
-      {history.hasMore ? (
-        <Button variant="outline" size="sm" className="self-start" disabled={history.isLoadingMore} onClick={history.loadMore}>
-          {history.isLoadingMore ? "Loading…" : "Load more"}
+      {list.hasMore && !search.active ? (
+        <Button variant="outline" size="sm" className="self-start" disabled={list.isLoadingMore} onClick={list.loadMore}>
+          {list.isLoadingMore ? "Loading…" : "Load more"}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+/** Live results: temporary rows in every state, with GitHub's partial and failed answers named. */
+function SearchResults({
+  search,
+  names,
+  hrefFor,
+  notices,
+}: {
+  search: ReturnType<typeof useIssueSearch>;
+  names: Map<string, string>;
+  hrefFor: (repositoryId: string, number: number) => RouteTarget;
+  notices: string[];
+}) {
+  return (
+    <>
+      {notices.length ? (
+        <div role="status" className="rounded-lg bg-muted px-4 py-3 text-sm">
+          {notices.map((notice) => (
+            <p key={notice}>{notice}</p>
+          ))}
+        </div>
+      ) : null}
+      {search.loading && !search.results.length ? (
+        <ListSkeleton />
+      ) : search.results.length ? (
+        <SettingsCatalogListFrame>
+          {search.results.map((issue) => (
+            <IssueRow
+              key={`${issue.repositoryId}#${issue.number}`}
+              issue={issue}
+              repository={names.get(issue.repositoryId) ?? ""}
+              href={hrefFor(issue.repositoryId, issue.number)}
+              showState
+            />
+          ))}
+        </SettingsCatalogListFrame>
+      ) : search.retryable ? null : (
+        <EmptyState icon={CircleDot} title="No matching issues" description="GitHub found nothing for this search in the connected repositories." />
+      )}
+      {search.retryable ? (
+        <div className="flex items-center gap-3 text-sm text-destructive">
+          <span>{search.error ?? "Some repositories weren't searched."}</span>
+          <Button variant="outline" size="sm" disabled={search.loading} onClick={search.loadMore}>
+            Retry
+          </Button>
+        </div>
+      ) : search.hasMore ? (
+        <Button variant="outline" size="sm" className="self-start" disabled={search.loading} onClick={search.loadMore}>
+          {search.loading ? "Loading…" : "Load more"}
         </Button>
       ) : null}
     </>
@@ -332,15 +528,23 @@ function ListHeader({
   );
 }
 
-/** The list's shape: the tabs and filter (until they render), then the framed header and two-line rows. */
+/** The list's shape: the tabs, search and filters (until they render), then the framed header and two-line rows. */
 function ListSkeleton({ toolbar = false }: { toolbar?: boolean }) {
   return (
     <div className="flex flex-col gap-5" aria-label="Loading issues">
       {toolbar ? (
-        <div className="flex items-center gap-1">
-          <Skeleton className="h-8 w-20" />
-          <Skeleton className="h-8 w-20" />
-          <Skeleton className="ml-auto h-8 w-36" />
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex gap-1">
+            <Skeleton className="h-8 w-20" />
+            <Skeleton className="h-8 w-20" />
+          </div>
+          <div className="flex w-full items-center gap-2">
+            <Skeleton className="h-8 min-w-56 flex-1" />
+            <Skeleton className="h-8 w-32" />
+            <Skeleton className="h-8 w-36" />
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-8 w-24" />
+          </div>
         </div>
       ) : null}
       <SettingsCatalogListFrame>

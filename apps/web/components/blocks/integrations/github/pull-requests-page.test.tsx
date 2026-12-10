@@ -386,6 +386,8 @@ describe("PullRequestsPage", () => {
     render(<PullRequestsPage />);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search pull requests" }), { target: { value: "old" } });
     expect(await screen.findByRole("link", { name: "Old fix" })).toBeTruthy();
+    // Only the search's own arguments: the list's tab is not one.
+    expect(search).toHaveBeenLastCalledWith({ projectId: "project_1", query: "old", sort: "updated", order: "desc", page: 1 });
     expect(screen.queryByText("Fix the login flow")).toBeNull();
     expect(screen.getByText("acme/api: GitHub is limiting requests from Convoy. Try again in a few minutes.")).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Open/ }).getAttribute("aria-pressed")).toBe("false");

@@ -7,6 +7,7 @@ import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { IssueStateIcon } from "./issue-overview";
+import type { IssueSearchHit } from "./use-issue-search";
 
 export type IssueSummary = FunctionReturnType<typeof api.integrations.github.issues.list>["page"][number];
 
@@ -20,26 +21,30 @@ export function IssueRow({
   selected,
   onSelectedChange,
 }: {
-  issue: IssueSummary;
+  /** A search hit may be an issue Convoy never stored. */
+  issue: IssueSummary | IssueSearchHit;
   /** `owner/name`. */
   repository: string;
   href: RouteTarget;
-  /** The state glyph, where states mix (the Closed tab). */
+  /** The state glyph, where states mix (the Closed tab, search). */
   showState?: boolean;
   selectionDisabled?: boolean;
-  selected: boolean;
-  onSelectedChange: (selected: boolean) => void;
+  /** Stored rows only: search hits take no bulk actions. */
+  selected?: boolean;
+  onSelectedChange?: (selected: boolean) => void;
 }) {
   return (
     // The title link covers the row, leaving the checkbox clickable on top.
     <div className={cn("relative flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
-      <Checkbox
-        className="relative z-10 mt-0.5 self-start"
-        aria-label={`Select issue #${issue.number}`}
-        disabled={selectionDisabled}
-        checked={selected}
-        onCheckedChange={(checked) => onSelectedChange(checked === true)}
-      />
+      {onSelectedChange ? (
+        <Checkbox
+          className="relative z-10 mt-0.5 self-start"
+          aria-label={`Select issue #${issue.number}`}
+          disabled={selectionDisabled}
+          checked={selected}
+          onCheckedChange={(checked) => onSelectedChange(checked === true)}
+        />
+      ) : null}
       <span className="min-w-0 flex-1 space-y-1">
         <span className="flex min-w-0 items-center gap-1.5">
           {showState ? <IssueStateIcon state={issue.state} /> : null}

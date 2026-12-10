@@ -1,12 +1,16 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { FunctionArgs } from "convex/server";
 import { api } from "../../_generated/api";
+import type { Doc } from "../../_generated/dataModel";
 import {
   connectedProject,
   drain,
+  fakeIssue,
   fakePullRequest,
   fakeUserId,
   linkGithubAccount,
+  listIssueTitles,
   listTitles,
   signedWebhook,
   stubGithubAppEnv,
@@ -135,6 +139,89 @@ describe("You filters", () => {
     await drain(t, 5000);
     const synced = await t.run((run) => run.db.query("integrationPullRequests").collect());
     expect(synced.find((row) => row.number === 2)).toMatchObject({ authorId: fakeUserId("octocat"), assigneeIds: [maya.id, fakeUserId("sam")] });
+  });
+});
+
+// docs/specs/github-issues.md#page. Closest: "You filters" above, which reads the PR table and list.
+describe("issue list filters and sort", () => {
+  const bug = { name: "Bug", color: "d73a4a" };
+  const ui = { name: "ui", color: "000000" };
+  const issues = () => [
+    fakeIssue(1, { author: "maya", labels: [bug], createdAt: Date.parse("2026-10-03T00:00:00Z") }),
+    fakeIssue(2, { assignees: ["maya", "sam"], labels: [bug, ui], createdAt: Date.parse("2026-10-01T00:00:00Z") }),
+    fakeIssue(3, { assignees: ["sam"], labels: [ui], createdAt: Date.parse("2026-10-02T00:00:00Z") }),
+  ];
+
+  test("Involves matches the Linked GitHub account by user ID, and matches nothing without one", async () => {
+    const { org, project, asUser, github } = await connectedProject([], {}, issues());
+    const titles = (involves: "author" | "assignee") => listIssueTitles(asUser, project._id, undefined, "open", { involves });
+    expect(await titles("author")).toEqual([]);
+
+    await linkGithubAccount(asUser, github, org._id, { id: fakeUserId("maya"), login: "maya-renamed" });
+    expect(await titles("author")).toEqual(["Issue 1"]);
+    expect(await titles("assignee")).toEqual(["Issue 2"]);
+  });
+
+  test("labels must all match, ignoring case; the sort reads created or updated time in either order", async () => {
+    const { project, asUser } = await connectedProject([], {}, issues());
+    const titles = (filters: Parameters<typeof listIssueTitles>[4]) => listIssueTitles(asUser, project._id, undefined, "open", filters);
+    expect(await titles({ labels: ["bug"] })).toEqual(["Issue 2", "Issue 1"]);
+    expect(await titles({ labels: ["bug", "UI"] })).toEqual(["Issue 2"]);
+    expect(await titles({ sort: "created", order: "desc" })).toEqual(["Issue 1", "Issue 3", "Issue 2"]);
+    expect(await titles({ sort: "created", order: "asc" })).toEqual(["Issue 2", "Issue 3", "Issue 1"]);
+    expect(await titles({ sort: "updated", order: "asc" })).toEqual(["Issue 1", "Issue 2", "Issue 3"]);
+    // More than ten labels is refused rather than half applied.
+    const eleven = Array.from({ length: 11 }, (_, index) => `label-${index}`);
+    await expect(titles({ labels: eleven })).rejects.toThrow(errors.TOO_MANY_LABELS);
+    await expect(
+      asUser.action(api.integrations.github.issues.search, { projectId: project._id, query: "x", sort: "updated", order: "desc", labels: eleven, page: 1 })
+    ).rejects.toThrow(errors.TOO_MANY_LABELS);
+  });
+});
+
+// A filtered page stops after 500 rows read, so a long run of misses ends it short rather than reading the table.
+describe("issue list row cap", () => {
+  const row = (number: number, overrides: Partial<Doc<"integrationIssues">> = {}) => ({
+    number,
+    title: `Issue ${number}`,
+    state: "open" as const,
+    author: "octocat",
+    assigneeIds: [],
+    labels: [],
+    assignees: [],
+    commentCount: 0,
+    providerCreatedAt: number,
+    providerUpdatedAt: number,
+    syncedAt: 0,
+    ...overrides,
+  });
+  const page = (asUser: Awaited<ReturnType<typeof connectedProject>>["asUser"], args: Omit<FunctionArgs<typeof api.integrations.github.issues.list>, "paginationOpts">, cursor: string | null = null) =>
+    asUser.query(api.integrations.github.issues.list, { ...args, paginationOpts: { numItems: 30, cursor } });
+
+  test("a label filter ends the page short past 500 misses; Load more reaches the matches", async () => {
+    const { project, asUser, t, repositoryId } = await connectedProject([], {}, []);
+    await t.run(async (run) => {
+      for (let n = 1; n <= 5; n++) await run.db.insert("integrationIssues", { repositoryId, ...row(n, { labels: [{ name: "rare", color: "" }] }) });
+      for (let n = 6; n <= 525; n++) await run.db.insert("integrationIssues", { repositoryId, ...row(n) });
+    });
+    const first = await page(asUser, { projectId: project._id, tab: "open", sort: "updated", order: "desc", labels: ["rare"] });
+    expect(first).toMatchObject({ page: [], isDone: false });
+    const second = await page(asUser, { projectId: project._id, tab: "open", sort: "updated", order: "desc", labels: ["rare"] }, first.continueCursor);
+    expect(second.page.map((issue) => issue.number)).toEqual([5, 4, 3, 2, 1]);
+  });
+
+  test("Closed by created time skips rows below the history floor 500 at a time", async () => {
+    const { project, asUser, t, repositoryId } = await connectedProject([], {}, []);
+    await t.run(async (run) => {
+      await run.db.patch("integrationRepositories", repositoryId, { issueHistory: { nextPage: 2, coveredThrough: 10_000, complete: false } });
+      // Oldest created, but updated within the covered window.
+      await run.db.insert("integrationIssues", { repositoryId, ...row(1, { state: "completed", providerCreatedAt: 1, providerUpdatedAt: 20_000 }) });
+      for (let n = 2; n <= 521; n++) await run.db.insert("integrationIssues", { repositoryId, ...row(n, { state: "completed" }) });
+    });
+    const args = { projectId: project._id, tab: "closed", sort: "created", order: "desc" } as const;
+    const first = await page(asUser, args);
+    expect(first).toMatchObject({ page: [], isDone: false });
+    expect((await page(asUser, args, first.continueCursor)).page.map((issue) => issue.number)).toEqual([1]);
   });
 });
 

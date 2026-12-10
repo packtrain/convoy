@@ -3,21 +3,48 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { action, internalQuery, mutation, query } from "../../_generated/server";
+import { ISSUE_FILTER_MAX_LABELS } from "../../lib/contracts/github";
 import { errors } from "./errors";
 import { fetchIssue } from "./lib/github";
 import { getIssueByNumber, paginateIssues } from "./lib/integrationIssuesRepo";
 import { listHistoryFloor } from "./lib/integrationRepositoriesRepo";
 import { requestHistory } from "./lib/lifecycle";
-import { normalizeIssueOverview } from "./lib/parsers";
-import { getReadableRepositories, getReadableRepositoryLink, getReadableRepositoryLinks } from "./lib/permissions";
-import { issueOverviewValidator, issueSummaryValidator, toIssueSummary, type IssueOverview } from "./lib/validators";
-import { readLive } from "./pullRequests";
+import { normalizeIssue, normalizeIssueOverview } from "./lib/parsers";
+import { getReadableRepositories, getReadableRepositoryLink, getReadableRepositoryLinks, getViewerGithubAccount } from "./lib/permissions";
+import {
+  issueOverviewValidator,
+  issueSearchHitValidator,
+  issueSummaryValidator,
+  listOrderValidator,
+  listSortValidator,
+  searchPageValidator,
+  toIssueSummary,
+  type IssueOverview,
+  type IssueSearchHit,
+  type SearchPage,
+} from "./lib/validators";
+import { readLive, searchGithub } from "./pullRequests";
 
 // Issue reads, stored and live (docs/specs/github-issues.md). Every read needs project membership and the project's own active link.
 
+/** More labels than a filter takes is refused, never half applied. */
+function checkLabels(labels: string[] | undefined) {
+  if ((labels?.length ?? 0) > ISSUE_FILTER_MAX_LABELS) throw new ConvexError(errors.TOO_MANY_LABELS);
+}
+
+/** The stored list's and live search's shared filters (docs/specs/github-issues.md#page). */
+const listFilters = {
+  sort: listSortValidator,
+  order: listOrderValidator,
+  /** Involves: issues the caller's Linked GitHub account opened, or is assigned to; none matches without one. */
+  involves: v.optional(v.union(v.literal("author"), v.literal("assignee"))),
+  /** Issues carrying every one of these labels. */
+  labels: v.optional(v.array(v.string())),
+};
+
 /**
  * One tab of the project's issues across its connected repositories, or one of them when `repositoryId`
- * is set; newest updated first. Closed stops at the least-covered repository's history, as PRs do.
+ * is set, in the chosen sort. Closed stops at the least-covered repository's history, as PRs do.
  */
 export const list = query({
   args: {
@@ -25,10 +52,14 @@ export const list = query({
     tab: v.union(v.literal("open"), v.literal("closed")),
     /** From a URL, so any string; only the project's own connected repositories match. */
     repositoryId: v.optional(v.string()),
+    ...listFilters,
     paginationOpts: paginationOptsValidator,
   },
   returns: paginationResultValidator(issueSummaryValidator),
-  handler: async (ctx, { projectId, tab, repositoryId, paginationOpts }) => {
+  handler: async (ctx, { projectId, tab, repositoryId, sort, order, involves, labels, paginationOpts }) => {
+    checkLabels(labels);
+    const you = involves ? await getViewerGithubAccount(ctx, projectId) : undefined;
+    if (you === null) return { page: [], isDone: true, continueCursor: "" };
     // Only Closed reads the repository docs, for their history floor: sync patches them often, and Open needn't re-run each time.
     let repositoryIds: Id<"integrationRepositories">[];
     let floor = -Infinity;
@@ -41,7 +72,19 @@ export const list = query({
       const links = (await getReadableRepositoryLinks(ctx, projectId)) ?? [];
       repositoryIds = links.map((link) => link.repositoryId).filter((id) => repositoryId === undefined || id === repositoryId);
     }
-    const result = await paginateIssues(ctx, repositoryIds, { tab, updatedSince: floor === -Infinity ? undefined : floor }, paginationOpts);
+    const result = await paginateIssues(
+      ctx,
+      repositoryIds,
+      {
+        tab,
+        sort,
+        order,
+        updatedSince: floor === -Infinity ? undefined : floor,
+        involves: involves && you ? { kind: involves, userId: you.userId } : undefined,
+        labels,
+      },
+      paginationOpts
+    );
     return { ...result, page: result.page.map(toIssueSummary) };
   },
 });
@@ -105,5 +148,24 @@ export const readOverview = action({
       });
     }
     return result;
+  },
+});
+
+/** Live GitHub search for issues (`is:issue`), in every state; stores nothing (docs/specs/github-issues.md#storage). */
+export const search = action({
+  args: {
+    projectId: v.id("projects"),
+    query: v.string(),
+    repositoryId: v.optional(v.string()),
+    ...listFilters,
+    page: v.number(),
+  },
+  returns: v.object({ issues: v.array(issueSearchHitValidator), ...searchPageValidator.fields }),
+  handler: async (ctx, { involves, labels, ...args }): Promise<SearchPage & { issues: IssueSearchHit[] }> => {
+    checkLabels(labels);
+    // The Involves values are the search's people qualifiers.
+    const people = involves ? { [involves]: "me" as const } : {};
+    const { hits, ...page } = await searchGithub(ctx, { ...args, ...people, labels }, "issue", normalizeIssue);
+    return { issues: hits, ...page };
   },
 });
