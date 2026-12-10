@@ -167,6 +167,13 @@ anything else is the objective, at most 4,000 characters.
 - **Branches** do no goal handling. `thread/fork` never copies the goal and
   starts no turn (F1–F3). On a new thread or branch, `/goal`, `/goal pause`,
   `/goal resume` and `/goal clear` answer "No goal set" without a thread.
+- **Key switch (OS-2845).** A run that moves the thread to another AWS
+  provider forks it, and the fork has no goal. The pause before the open runs
+  on the parent as usual. Right after the fork the runner sets the parent's
+  goal on the fork with `thread/goal/set` (objective, `paused`, the token
+  budget, `origin: automatic`) and sends a `sync` snapshot for the fork. A
+  `/goal resume` on that run then resumes it there. A `complete` goal stays
+  behind, and a failed set clears the goal instead of failing the run.
 - **Continuation.** After a successful root `turn/completed` with the goal
   still active, the run stays open for the next root `turn/started` (observed
   ~14 ms later, C2) and adopts its turn ID, so steer, interrupt and usage

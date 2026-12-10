@@ -447,8 +447,8 @@ describe("AssistantCliMessage", () => {
     expect(screen.getByText("Reasoning").parentElement?.textContent).toBe("ReasoningDefault");
   });
 
-  // Closest test above is a Codex table; a key exists only on Claude values (`slot@key`, OS-2802).
-  test("names the key a Claude run used, next to the provider model ID", () => {
+  // Closest test above is a Codex table; keys ride Claude (OS-2802) and Codex (OS-2845) values as `slot@key`.
+  test("names the key a Claude or Codex run used, next to the provider model ID", () => {
     const { rerender } = render(<AssistantCliMessage
       messageId="keyed" cliType="claude-code" cliModel="haiku-5-5@work-bedrock" cliEffort="default"
       resolvedCliModel="us.anthropic.claude-haiku-5-5"
@@ -463,6 +463,13 @@ describe("AssistantCliMessage", () => {
       renderState={createRenderState({ metadata: { model: "claude-haiku-5-5" } })}
     />);
     expect(screen.queryByText("Key")).toBeNull();
+
+    rerender(<AssistantCliMessage
+      messageId="keyed" cliType="codex" cliModel="gpt-6-sol@work-mantle" cliEffort="default"
+      resolvedCliModel="openai.gpt-6-sol"
+      renderState={createRenderState({ metadata: { model: "openai.gpt-6-sol" } })}
+    />);
+    expect(screen.getByText("Key").parentElement?.textContent).toBe("Keywork-mantle");
   });
 
   test.each([

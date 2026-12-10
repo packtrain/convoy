@@ -133,6 +133,35 @@ When the profile's Codex runtime reports `provider: "mantle"` or `"bedrock"`
 - The model mapping lives in `convex/cli/lib/runtimes/codex/models.ts`; no
   catalog table, discovery or extra query is involved.
 
+## Codex on another key of the connection (OS-2845)
+
+A Codex message can run on another Mantle or Bedrock key of the connected
+machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-message-os-2845)).
+
+- The value is `slot@key`, as for Claude Code: `gpt-6-sol@work-mantle`. Only
+  known Codex slots and key names matching `[A-Za-z0-9_-]{1,64}` parse.
+- The Codex entry of `availableClis` lists the keys as
+  `keys: [{ name, provider, region? }]`. The backend degrades an unknown
+  provider to `unknown` and drops a malformed name or Region. A key whose
+  provider is not Mantle or Bedrock offers no models.
+- Each key offers the AWS slots of its provider (no `Default`, no native-only
+  slot), resolved to that provider's IDs: `gpt-6-sol@work-mantle` runs
+  `openai.gpt-6-sol`. A key the connection no longer advertises resolves to
+  the native name, and the CLI then fails the run.
+- The picker reuses the Key section of Claude Code. Default is the
+  connection's own provider: the OpenAI icon and **This machine's Codex
+  sign-in** natively, the AWS icon and provider otherwise. Since a key lists
+  only AWS slots, its row is disabled while `Default` or a native-only model is
+  selected, and picking one of those runs it on the connection. A disabled
+  key row's title says "This key doesn't offer the selected model", for
+  Claude Code too. In the submenu of a runtime that isn't selected, a key row
+  applies the runtime's default model (`gpt-6-sol` on AWS).
+- The AWS rules of the section above apply per key: reasoning stops at `max`,
+  and the provider notice and the trigger tooltip name the selected key's
+  provider and Region.
+- The user message's details and the reply's run details show the key in a
+  **Key** row, as for Claude Code.
+
 ## Selector Structure (all runtimes)
 
 - Section order follows the side the menu opened on, so the likeliest picks

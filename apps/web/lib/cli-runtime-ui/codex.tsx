@@ -1,7 +1,16 @@
 import { ListChecks, MessageCircleQuestion, MousePointerClick, Shield } from "lucide-react";
+import AwsColorIcon from "@/components/icons/aws-color";
 import OpenAIIcon from "@/components/icons/openai";
-import { getCodexAvailableCli } from "@/convex/cli/lib/runtimes/codex/models";
-import type { CliRuntimeUiDefinition } from "./contracts";
+import { getCodexAvailableCli, parseCodexModelValue } from "@/convex/cli/lib/runtimes/codex/models";
+import type { CliKeyType, CliRuntimeUiDefinition } from "./contracts";
+
+const AWS_LABELS = { mantle: "AWS Bedrock (Mantle)", bedrock: "AWS Bedrock" } as const;
+
+/** The connection's own Codex entry, or one of its other keys (OS-2845). */
+function codexKeyEntry(availableClis: Parameters<typeof getCodexAvailableCli>[0], key: string | undefined) {
+  const cli = getCodexAvailableCli(availableClis);
+  return key === undefined ? cli : cli?.keys?.find((entry) => entry.name === key);
+}
 
 export const DEFAULT_CODEX_MODEL = "default" as const;
 
@@ -42,11 +51,11 @@ export const codexRuntimeUi: CliRuntimeUiDefinition = {
       icon: ListChecks,
     },
   ],
-  // AWS-hosted Codex (OS-2105). Limits per docs/specs/cli-provider-keys.md → Codex.
-  getProviderNotice: (availableClis) => {
-    const cli = getCodexAvailableCli(availableClis);
+  // AWS-hosted Codex (OS-2105), per selected key (OS-2845). Limits per docs/specs/cli-provider-keys.md → Codex.
+  getProviderNotice: (availableClis, key) => {
+    const cli = codexKeyEntry(availableClis, key);
     if (cli?.provider !== "mantle" && cli?.provider !== "bedrock") return undefined;
-    const label = cli.provider === "mantle" ? "AWS Bedrock (Mantle)" : "AWS Bedrock";
+    const label = AWS_LABELS[cli.provider];
     return {
       label: cli.region ? `${label} · ${cli.region}` : label,
       limits: cli.provider === "mantle"
@@ -58,4 +67,21 @@ export const codexRuntimeUi: CliRuntimeUiDefinition = {
     model === DEFAULT_CODEX_MODEL
       ? "This is the default model configured in the Codex CLI on the connected machine."
       : undefined,
+  // `slot@key` runs the slot on another AWS key of the connection (OS-2845). No `joinModelKey` yet:
+  // "Continue now on <key>" waits for hops to and from the ChatGPT sign-in (OS-2846).
+  splitModelKey: (model) => {
+    const parsed = parseCodexModelValue(model);
+    return parsed?.key ? { model: parsed.slot, key: parsed.key } : { model };
+  },
+  getKeyType: (availableClis, key) => {
+    const entry = codexKeyEntry(availableClis, key);
+    if (!entry) return undefined;
+    const types: Record<NonNullable<typeof entry.provider> | "native", CliKeyType | undefined> = {
+      mantle: { icon: AwsColorIcon, title: AWS_LABELS.mantle },
+      bedrock: { icon: AwsColorIcon, title: AWS_LABELS.bedrock },
+      native: { icon: OpenAIIcon, title: "This machine's Codex sign-in" },
+      unknown: undefined,
+    };
+    return types[entry.provider ?? "native"];
+  },
 };

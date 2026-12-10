@@ -4,10 +4,10 @@ import type { CodexAuth } from "../../../lib/config/credentials/validators.js";
 import type { CodexProviderKey } from "../../../lib/config/types.js";
 import { convoyMcpHeaders, type ConvoyMcpServer } from "../../../lib/constants.js";
 import {
-  CODEX_AWS_PROVIDER_IDS, assertCodexProvider, checkNativeCodexAuth, authenticateCodex, codexProviderArgs,
+  CODEX_AWS_PROVIDER_IDS, assertCodexProvider, checkNativeCodexAuth, authenticateCodex, codexProviderArgs, compareThreadProvider,
   codexProviderEnv, codexProviderLabel, codexSecret, managedAuthArgs, managedAuthEnv, redactAuthParams,
 } from "./auth.js";
-import { isCodexProviderModel } from "./models.js";
+import { codexModelKey, isCodexProviderModel } from "./models.js";
 import { collectCodexDiagnostics, formatCodexFailure, isTransientCodexError, sanitizeCodexDiagnostic } from "./errors.js";
 import { getCliVersion } from "../../../lib/version.js";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
@@ -33,7 +33,7 @@ import { latestExhaustedResetMs } from "./usage/parsers.js";
 import { createCodexGoals } from "./goals/index.js";
 import { parseGoalCommand } from "./goals/parsers.js";
 import { discoverCodexCommands, isCodexAppServerCommand } from "./commands.js";
-import { detectCodex } from "./detect.js";
+import { detectCodex, MIN_CODEX_FORK_VERSION } from "./detect.js";
 import { satisfiesVersionRange } from "../../sdk/versioning/provider-version.js";
 import {
   buildCodexSubprocessEnv,
@@ -60,14 +60,13 @@ const GOAL_CONTINUATION_MS = 30_000;
 /** Stop waits this long for Codex to confirm the goal pause before killing it. */
 const STOP_GOAL_PAUSE_MS = 2_000;
 
-/** Branching needs `thread/fork` with `lastTurnId`, verified on this codex-cli (OS-2073). */
-export const MIN_CODEX_FORK_VERSION = "0.156.1";
+export { MIN_CODEX_FORK_VERSION };
 
-async function assertCodexCanFork(): Promise<void> {
+async function assertCodexCanFork(action: string): Promise<void> {
   const codex = await detectCodex();
   if (!codex || !satisfiesVersionRange(codex.version, `>=${MIN_CODEX_FORK_VERSION}`)) {
     throw new RunnerExecutionError(
-      `Branching a Codex thread needs codex-cli ${MIN_CODEX_FORK_VERSION} or newer (found ${codex?.version ?? "none"}).`
+      `${action} needs codex-cli ${MIN_CODEX_FORK_VERSION} or newer (found ${codex?.version ?? "none"}).`
     );
   }
 }
@@ -226,6 +225,8 @@ async function openThread(
     modelProvider?: { id: string; mismatch: string };
     continuationId?: string;
     forkTurnId?: string;
+    /** Fork the whole thread onto `modelProvider` (OS-2845). */
+    forkProvider?: boolean;
     developerInstructions?: string;
     /** The run's `mcp_servers.convoy` entry (docs/specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run). */
     convoyMcpEntry?: Record<string, unknown>;
@@ -247,8 +248,8 @@ async function openThread(
     ...(options.convoyMcpEntry ? { config: { "mcp_servers.convoy": options.convoyMcpEntry } } : {}),
   };
   // A branched thread's session belongs to its parent: fork it through the copied turn (OS-2073).
-  const opened = options.forkTurnId
-    ? await rpc.request("thread/fork", { threadId: options.continuationId, lastTurnId: options.forkTurnId, ...params })
+  const opened = options.forkTurnId || options.forkProvider
+    ? await rpc.request("thread/fork", { threadId: options.continuationId, ...(options.forkTurnId ? { lastTurnId: options.forkTurnId } : {}), ...params })
     : options.continuationId
       ? await rpc.request("thread/resume", { threadId: options.continuationId, ...params })
       : await rpc.request("thread/start", params);
@@ -295,20 +296,25 @@ async function startCodexRuntimeCommand(
   }
 }
 
+/** The thread's own session: a branch only borrows its parent's until the fork answers (OS-2073). */
+function ownContinuationId(options: RunnerExecutionOptions): string | undefined {
+  return options.forkTurnId ? undefined : options.continuationId;
+}
+
 /** AWS runs need an explicit model ID of that provider, never a native or default one. */
 function assertCodexProviderRun(provider: CodexProviderKey, options: RunnerExecutionOptions): void {
   const label = codexProviderLabel(provider);
   if (options.runtimeCommand?.command === "usage") {
     throw new RunnerExecutionError(
       `Account usage is not available for Codex on ${label}. Check usage and quotas in the AWS console.`,
-      { continuationId: options.continuationId }
+      { continuationId: ownContinuationId(options) }
     );
   }
   const model = options.resolvedCliModel;
   if (!options.runtimeCommand && (!model || !isCodexProviderModel(provider.provider, model))) {
     throw new RunnerExecutionError(
       `Select a GPT-6 or GPT-5.6 model to run Codex on ${label}${model ? ` ("${model}" is not a ${label} model)` : ""}.`,
-      { continuationId: options.continuationId }
+      { continuationId: ownContinuationId(options) }
     );
   }
 }
@@ -316,6 +322,8 @@ function assertCodexProviderRun(provider: CodexProviderKey, options: RunnerExecu
 export function createCodexAppServerRunner(factoryOptions?: {
   codexAuth?: CodexAuth;
   codexProvider?: CodexProviderKey;
+  /** The other AWS keys a `model@key` run may pick, by name (OS-2845). */
+  codexKeyProviders?: Record<string, CodexProviderKey>;
   partialStreaming?: boolean;
   sandbox?: RunnerSandboxOptions;
   /** Passed per thread in `config`; the key reaches neither argv nor disk. */
@@ -324,8 +332,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
   goalContinuationMs?: number;
 }): CliRuntimeRunner {
   const codexAuth = factoryOptions?.codexAuth;
-  const codexProvider = factoryOptions?.codexProvider;
-  const secret = codexSecret(codexAuth, codexProvider);
+  const connectionProvider = factoryOptions?.codexProvider;
   const partialStreaming = factoryOptions?.partialStreaming ?? false;
   const sandbox = factoryOptions?.sandbox;
   const goalContinuationMs = factoryOptions?.goalContinuationMs ?? GOAL_CONTINUATION_MS;
@@ -343,6 +350,22 @@ export function createCodexAppServerRunner(factoryOptions?: {
   // own finally would otherwise handle.
   let cleanupActiveRun: (() => void) | null = null;
   let stopReport: { goalPaused: boolean } | undefined;
+
+  /** The provider of the key a `model@key` value names, else the connection's (OS-2845). */
+  const runKeyProvider = (options: RunnerExecutionOptions): CodexProviderKey | undefined => {
+    const name = codexModelKey(options.cliModel);
+    if (name === undefined) return connectionProvider;
+    // A managed credential pins the project to its key; detection advertises none.
+    const keys = codexAuth ? undefined : factoryOptions?.codexKeyProviders;
+    const key = keys && Object.hasOwn(keys, name) ? keys[name] : undefined;
+    if (!key) {
+      throw new RunnerExecutionError(
+        `Key "${name}" is not available on this connection. Pick another model, or add the key with 'convoy keys add' and reconnect.`,
+        { continuationId: ownContinuationId(options) }
+      );
+    }
+    return key;
+  };
 
   const abort = (): void => {
     aborted = true;
@@ -365,10 +388,12 @@ export function createCodexAppServerRunner(factoryOptions?: {
       options: RunnerExecutionOptions
     ): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
       if (codexAuth?.mode === "disabled") throw new RunnerExecutionError("Codex is disabled for this project. Assign a key or explicitly restore native login.");
+      const codexProvider = runKeyProvider(options);
+      const secret = codexSecret(codexAuth, codexProvider);
       aborted = false;
       stopReport = undefined;
       if (codexProvider) assertCodexProviderRun(codexProvider, options);
-      if (options.forkTurnId) await assertCodexCanFork();
+      if (options.forkTurnId) await assertCodexCanFork("Branching a Codex thread");
       const executable = await resolveCodexExecutablePath();
       debugLog("spawn", `${executable.command} app-server`);
 
@@ -759,22 +784,32 @@ export function createCodexAppServerRunner(factoryOptions?: {
         ]
           .filter((part): part is string => typeof part === "string" && part.length > 0)
           .join("\n\n");
+        const modelProvider = codexAuth?.mode === "managed"
+          ? { id: "openai", mismatch: "Managed Codex thread did not confirm the OpenAI provider." }
+          : codexProvider
+            ? { id: CODEX_AWS_PROVIDER_IDS[codexProvider.provider], mismatch: `Codex did not confirm ${codexProviderLabel(codexProvider)} for this thread.` }
+            : undefined;
+        // A resume and a branch both carry the stored history; only a resume needs its own fork.
+        const providerChange = options.continuationId === undefined
+          ? "same"
+          : await compareThreadProvider(rpc, options.continuationId, modelProvider?.id);
+        if (typeof providerChange === "object") {
+          throw new RunnerExecutionError(providerChange.refusal, { continuationId: ownContinuationId(options) });
+        }
+        const forkProvider = reopens && providerChange === "fork";
+        if (forkProvider) {
+          await assertCodexCanFork("Switching a Codex thread to another key");
+          // Like a branch, the new thread is ours only once the fork answers.
+          threadId = undefined;
+        }
         const openOptions = {
           workingDirectory,
           permissions,
           runModel: options.resolvedCliModel,
-          modelProvider: codexAuth?.mode === "managed"
-            ? { id: "openai", mismatch: "Managed Codex thread did not confirm the OpenAI provider." }
-            : codexProvider
-              ? {
-                  id: CODEX_AWS_PROVIDER_IDS[codexProvider.provider],
-                  mismatch: options.continuationId
-                    ? `This Codex thread cannot continue on ${codexProviderLabel(codexProvider)}. Start a new thread to use it.`
-                    : `Codex did not confirm ${codexProviderLabel(codexProvider)} for this thread.`,
-                }
-              : undefined,
+          modelProvider,
           continuationId: options.continuationId,
           forkTurnId: options.forkTurnId,
+          forkProvider,
           developerInstructions,
         };
         const convoyMcpEntry = factoryOptions?.convoyMcp && {
@@ -794,6 +829,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
           opened = await openThread(rpc, openOptions);
         }
         threadId = opened.threadId;
+        if (forkProvider) await goals.carryTo(threadId);
         for (const notification of pendingNotifications.splice(0)) {
           onNotification(notification.method, notification.params);
         }

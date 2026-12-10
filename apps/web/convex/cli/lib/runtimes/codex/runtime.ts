@@ -10,8 +10,8 @@ import {
   getCodexAwsProvider,
   getCodexModelOption,
   getCodexModelOptions,
-  isCodexModelSlot,
   normalizeCodexModel,
+  parseCodexModelValue,
   resolveCodexRunModel,
 } from "./models";
 import {
@@ -29,7 +29,7 @@ export const codexRuntime: CliRuntimeDefinition = {
   parseAvailableCli: parseCodexAvailableCli,
   normalizeStoredModel: normalizeCodexModel,
   isSupportedModel: (value: unknown): value is CliRuntimeModel =>
-    isCodexModelSlot(value),
+    parseCodexModelValue(value) !== undefined,
   // AWS hides `default`; see cli-thread-model-selection spec.
   getDefaultModel: (availableClis) => (getCodexAwsProvider(availableClis) ? "gpt-6-sol" : "default"),
   getModelOptions: getCodexModelOptions,

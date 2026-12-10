@@ -104,6 +104,20 @@ export function createCodexGoals(rpc: JsonRpc, emit: (chunk: ContentChunk) => vo
       return goal?.status === "active";
     },
 
+    /** A provider fork starts with no goal (OS-2845): set the parent's on it, paused. A complete goal stays behind. */
+    async carryTo(threadId: string): Promise<void> {
+      const carried = goal?.status === "complete" ? null : goal;
+      if (!goal) return;
+      accept(null);
+      if (carried) {
+        await set(threadId, {
+          objective: carried.objective, status: "paused", origin: "automatic",
+          ...(carried.tokenBudget !== null ? { tokenBudget: carried.tokenBudget } : {}),
+        }).catch(() => accept(null));
+      }
+      snapshot(threadId, "sync");
+    },
+
     /** Set or resume once the thread is open and its mode and effort are set. */
     async afterOpen(threadId: string, command: GoalCommand): Promise<void> {
       await runCommand(threadId, command);

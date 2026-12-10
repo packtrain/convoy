@@ -432,6 +432,19 @@ if (process.argv.includes("--version")) {
       type: "codex",
       version: "9.9.9",
     });
+    // Other keys are names, providers and Regions only, and need a Codex that can fork (OS-2845).
+    const codexKeyProviders = { "work-mantle": { provider: "mantle" as const, token: "secret-1", region: "us-east-1" } };
+    const detected = await detectCodex({ codexKeyProviders });
+    expect(detected?.keys).toEqual([{ name: "work-mantle", provider: "mantle", region: "us-east-1" }]);
+    expect(JSON.stringify(detected)).not.toContain("secret-");
+    writeFakeCodex(`console.log("codex-cli 0.150.0");`);
+    await expect(detectCodex({ codexKeyProviders })).resolves.not.toHaveProperty("keys");
+  });
+
+  it("refuses a model@key run over the exec transport instead of running on the machine's config (OS-2845)", async () => {
+    writeFakeCodex(`console.log(JSON.stringify({ type: "turn.completed" }));`);
+    await expect(collectChunks(createCodexRunner().execute(tmpDir, "hi", { threadId: "thread_test", cliType: "codex", cliModel: "gpt-6-sol@work-mantle" })))
+      .rejects.toThrow('Key "work-mantle" needs the codex app-server transport');
   });
 });
 

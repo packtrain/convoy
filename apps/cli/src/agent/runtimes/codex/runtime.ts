@@ -56,6 +56,7 @@ export const codexRuntime: CliRuntimeDefinition = {
       ? createCodexAppServerRunner({
           codexAuth: options.codexAuth,
           codexProvider: options.codexProvider,
+          codexKeyProviders: options.codexKeyProviders,
           partialStreaming: options.partialStreaming,
           sandbox: options.sandbox,
           convoyMcp: options.convoyMcp,

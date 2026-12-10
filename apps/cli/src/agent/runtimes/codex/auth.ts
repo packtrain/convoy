@@ -61,6 +61,41 @@ export async function assertCodexProvider(rpc: JsonRpc, provider: CodexProviderK
   }
 }
 
+const AWS_PROVIDER_IDS: readonly string[] = Object.values(CODEX_AWS_PROVIDER_IDS);
+const PROVIDER_ID_LABELS: Record<string, string> = {
+  openai: "OpenAI",
+  [CODEX_AWS_PROVIDER_IDS.mantle]: PROVIDER_LABELS.mantle,
+  [CODEX_AWS_PROVIDER_IDS.bedrock]: PROVIDER_LABELS.bedrock,
+};
+const providerIdLabel = (id: string) => PROVIDER_ID_LABELS[id] ?? `"${id}"`;
+
+/** `config/read`'s `model_provider`, or undefined when it can't be read. */
+async function configuredModelProvider(rpc: JsonRpc): Promise<string | undefined> {
+  const read = await withTimeout(rpc.request("config/read", { includeLayers: false }), "timed out").catch(() => undefined);
+  return isRecord(read) && isRecord(read.config) && typeof read.config.model_provider === "string" ? read.config.model_provider : undefined;
+}
+
+/**
+ * Codex keeps a thread on the provider in its rollout. AWS ↔ AWS forks; any other change is
+ * refused (OS-2842, OS-2845). A native run uses the machine's config. See docs/specs/cli-provider-keys.md.
+ */
+export async function compareThreadProvider(
+  rpc: JsonRpc,
+  threadId: string,
+  runProvider: string | undefined,
+): Promise<"same" | "fork" | { refusal: string }> {
+  const read = await withTimeout(rpc.request("thread/read", { threadId }), "timed out").catch(() => undefined);
+  const stored = isRecord(read) && isRecord(read.thread) && typeof read.thread.modelProvider === "string" ? read.thread.modelProvider : undefined;
+  // A Codex that can't say resumes as before.
+  if (!stored) return "same";
+  const target = runProvider ?? (await configuredModelProvider(rpc)) ?? "openai";
+  if (stored === target) return "same";
+  if (AWS_PROVIDER_IDS.includes(stored) && AWS_PROVIDER_IDS.includes(target)) return "fork";
+  return {
+    refusal: `This Codex thread ran on ${providerIdLabel(stored)}, so it cannot continue on ${providerIdLabel(target)} yet. Pick a model on ${providerIdLabel(stored)}, or start a new thread.`,
+  };
+}
+
 export function managedAuthArgs(auth?: CodexAuth): string[] {
   if (auth?.mode !== "managed") return [];
   return ["-c", 'cli_auth_credentials_store="ephemeral"', "-c", 'forced_login_method="api"', "-c", 'model_provider="openai"'];

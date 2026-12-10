@@ -54,6 +54,8 @@ export interface AgentRunnerOptions {
   claudeKeyEnvs?: Record<string, Record<string, string>>;
   /** AWS provider assigned to Codex (OS-2105); requires app-server. */
   codexProvider?: CodexProviderKey;
+  /** The other AWS keys a Codex run may pick, by name (OS-2845); requires app-server. */
+  codexKeyProviders?: Record<string, CodexProviderKey>;
   codexAppServer?: boolean;
   /** Runtimes the shared service found logged out, registered as `login: "signed-out"`. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
   signedOutClis?: LoginRuntime[];
@@ -202,7 +204,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
    */
   async function registerAgent(takeOver = force): Promise<void> {
     httpBaseUrl = await resolveConvexSiteUrl(convexUrl);
-    const availableClis: DetectedCli[] = await detectAvailableClis({ codexProvider: options.codexProvider, claudeAuth: options.claudeAuth, claudeProviderEnv: options.claudeProviderEnv,
+    const availableClis: DetectedCli[] = await detectAvailableClis({ codexProvider: options.codexProvider, codexKeyProviders: options.codexKeyProviders, claudeAuth: options.claudeAuth, claudeProviderEnv: options.claudeProviderEnv,
       claudeKeyEnvs: options.claudeKeyEnvs, antigravityAuth: options.antigravityAuth, opencodeAuth: options.opencodeAuth });
 
     if (!streamFile && availableClis.length === 0) {
@@ -491,6 +493,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           codexAppServer: effectiveCodexAppServer,
           codexAuth: options.codexAuth,
           codexProvider: options.codexProvider,
+          codexKeyProviders: options.codexKeyProviders,
           claudeAuth: options.claudeAuth,
           claudeProviderEnv: options.claudeProviderEnv,
           claudeKeyEnvs: options.claudeKeyEnvs,
@@ -541,6 +544,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           options.claudeProviderToken ?? (options.claudeAuth && "secret" in options.claudeAuth ? options.claudeAuth.secret : undefined),
           ...Object.values(options.claudeKeyEnvs ?? {}).flatMap((env) => [env.AWS_BEARER_TOKEN_BEDROCK, env.ANTHROPIC_API_KEY]),
           codexSecret(options.codexAuth, options.codexProvider),
+          ...Object.values(options.codexKeyProviders ?? {}).map((key) => key.token),
           options.cursorAuth?.mode === "managed" ? options.cursorAuth.secret : undefined,
           options.antigravityAuth?.mode === "managed" ? options.antigravityAuth.secret : undefined,
           ...(options.opencodeAuth?.mode === "managed" ? Object.values(options.opencodeAuth.keys).map((key) => typeof key === "string" ? key : key.secret) : []),

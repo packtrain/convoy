@@ -220,6 +220,8 @@ export interface CliRuntimeRunnerFactoryOptions {
   codexAuth?: CodexAuth;
   /** AWS provider assigned to Codex on an ordinary profile; only Codex children see it (OS-2105). */
   codexProvider?: CodexProviderKey;
+  /** The other Codex-capable `[keys.*]` entries, by name; a run's `model@key` picks one (OS-2845). */
+  codexKeyProviders?: Record<string, CodexProviderKey>;
   /** Managed Claude Code credential; only the Claude child sees it (OS-2108). */
   claudeAuth?: ClaudeAuth;
   /** Profile provider key env; only the Claude child sees it (OS-2705). */
@@ -327,12 +329,13 @@ export interface DetectedCli {
   defaultModel?: string;
   /** `api-key` when Claude Code runs on an Anthropic API key, not the sign-in (OS-2807). */
   auth?: "api-key";
-  /** Other Claude keys a run can pick, names and providers only (OS-2802). */
-  keys?: Array<{ name: string; provider: string; auth?: "api-key" }>;
+  /** Other keys a run can pick, names and providers only (Claude OS-2802; Codex adds `region`, OS-2845). */
+  keys?: Array<{ name: string; provider: string; auth?: "api-key"; region?: string }>;
 }
 
 export interface CliRuntimeDetectOptions {
   codexProvider?: CodexProviderKey;
+  codexKeyProviders?: Record<string, CodexProviderKey>;
   claudeAuth?: ClaudeAuth;
   claudeProviderEnv?: Record<string, string>;
   claudeKeyEnvs?: Record<string, Record<string, string>>;

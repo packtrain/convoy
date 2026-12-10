@@ -166,6 +166,67 @@ describe("cli runtime registry", () => {
       .toBe("max");
   });
 
+  describe("Codex keys of the connection (OS-2845)", () => {
+    const native = [{
+      type: "codex" as const,
+      version: "0.169.0",
+      keys: [{ name: "work-mantle", provider: "mantle" as const, region: "us-east-1" }],
+    }];
+
+    test("parses advertised keys, degrading unknown providers and dropping malformed entries", () => {
+      expect(parseAvailableCli({
+        type: "codex",
+        version: "0.169.0",
+        provider: "bedrock",
+        region: "us-east-1",
+        keys: [
+          { name: "work-mantle", provider: "mantle", region: "us-east-1" },
+          { name: "next", provider: "vertex", region: "us-east-1" },
+          { name: "bad region", provider: "mantle", region: "us-east-1" },
+          { name: "no-region", provider: "mantle" },
+          "junk",
+        ],
+      })).toEqual({
+        success: true,
+        value: {
+          type: "codex",
+          version: "0.169.0",
+          provider: "bedrock",
+          region: "us-east-1",
+          keys: [
+            { name: "work-mantle", provider: "mantle", region: "us-east-1" },
+            { name: "next", provider: "unknown" },
+            { name: "no-region", provider: "mantle" },
+          ],
+        },
+      });
+    });
+
+    test("offers each key's AWS slots after the connection's and resolves them with the key's provider", () => {
+      const values = getCliModelOptions({ cliType: "codex", availableClis: native }).map((option) => option.value);
+      expect(values).toContain("default");
+      expect(values).toContain("gpt-6-sol@work-mantle");
+      // A key hides Default and native-only slots, like a connection on that provider.
+      expect(values).not.toContain("default@work-mantle");
+      expect(values).not.toContain("gpt-6.1-sol@work-mantle");
+      expect(resolveCliRunModel({ cliType: "codex", cliModel: "gpt-6-sol@work-mantle", availableClis: native })).toBe("openai.gpt-6-sol");
+      expect(resolveCliRunModel({ cliType: "codex", cliModel: "gpt-6-sol", availableClis: native })).toBe("gpt-6-sol");
+      // A key the connection no longer offers resolves to the native name; the CLI then refuses the run.
+      expect(resolveCliRunModel({ cliType: "codex", cliModel: "gpt-6-sol@gone", availableClis: native })).toBe("gpt-6-sol");
+      expect(getCliModelOption({ cliType: "codex", value: "gpt-6-sol@work-mantle", availableClis: native }))
+        .toMatchObject({ label: "GPT-6 Sol · work-mantle", runModel: "openai.gpt-6-sol" });
+      expect(isSupportedCliModel("codex", "gpt-6-sol@work-mantle")).toBe(true);
+      expect(isSupportedCliModel("codex", "gpt-6-sol@a@b")).toBe(false);
+      expect(isSupportedCliModel("codex", "gpt-6-sol@bad name")).toBe(false);
+    });
+
+    test("caps a keyed AWS slot's effort at max, like the connection's own AWS provider", () => {
+      expect(getCliEffortOptions("codex", { cliModel: "gpt-6-sol@work-mantle", availableClis: native }).map((option) => option.value))
+        .toEqual(["default", "low", "medium", "high", "xhigh", "max"]);
+      expect(getCliEffortOptions("codex", { cliModel: "gpt-6-sol", availableClis: native }).map((option) => option.value)).toContain("ultra");
+    });
+  });
+
   test("parses OpenCode available CLI payloads through the registry", () => {
     expect(
       parseAvailableCli({

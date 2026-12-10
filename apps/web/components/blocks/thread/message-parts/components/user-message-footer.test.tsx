@@ -8,7 +8,7 @@ import { UserMessageFooter } from "./user-message-footer";
 describe("UserMessageFooter", () => {
   afterEach(cleanup);
 
-  test("names a keyed model's key in its own row (OS-2802)", () => {
+  test("names a keyed model's key in its own row (OS-2802, OS-2845)", () => {
     const { rerender } = render(<UserMessageFooter cliType="claude-code" cliModel="sonnet@work-bedrock" createdAt={0} />);
     fireEvent.click(screen.getByRole("button"));
     expect(screen.getByText("Model").parentElement?.textContent).toBe("ModelSonnet");
@@ -16,5 +16,10 @@ describe("UserMessageFooter", () => {
 
     rerender(<UserMessageFooter cliType="claude-code" cliModel="sonnet" createdAt={0} />);
     expect(screen.queryByText("Key")).toBeNull();
+
+    // Codex values carry a key the same way (OS-2845).
+    rerender(<UserMessageFooter cliType="codex" cliModel="gpt-6-sol@work-mantle" createdAt={0} />);
+    expect(screen.getByText("Model").parentElement?.textContent).toBe("ModelGPT-6 Sol");
+    expect(screen.getByText("Key").parentElement?.textContent).toBe("Keywork-mantle");
   });
 });
