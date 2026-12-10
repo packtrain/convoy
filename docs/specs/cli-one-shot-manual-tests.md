@@ -158,6 +158,10 @@ pnpm --filter @useconvoy/cli run dev -- tasks get <taskId> --json
 pnpm --filter @useconvoy/cli run dev -- tasks get <taskId> --output json
 # Runs section: use a task with threads from more than one user
 pnpm --filter @useconvoy/cli run dev -- tasks get <taskId>   # expect "Runs: <n>" + one row per thread
+# Description: a task with a heading, a checklist, a table and a code block
+pnpm --filter @useconvoy/cli run dev -- tasks get <taskId>   # expect "Description:" with that Markdown, indented
+pnpm --filter @useconvoy/cli run dev -- tasks update <taskId> --description "$(pnpm --filter @useconvoy/cli run dev -- tasks get <taskId> --json | jq -r .description)"
+# expect the description to look unchanged in the web editor
 ```
 
 ---

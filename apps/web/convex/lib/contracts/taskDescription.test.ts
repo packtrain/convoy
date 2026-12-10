@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { normalizeTaskDescription } from "./taskDescription";
+import { normalizeTaskDescription, taskDescriptionToMarkdown } from "./taskDescription";
 
 type DocNode = {
   type?: string;
@@ -88,11 +88,22 @@ describe("taskDescription", () => {
     expect(doc.type).toBe("doc");
   });
 
-  test("normalizes unsupported markdown syntax as safe doc content", () => {
-    const result = normalizeTaskDescription("| a | b |\n|---|---|\n| 1 | 2 |");
-    const doc = parseDoc(result);
-    expect(doc.type).toBe("doc");
-    expect(doc.content?.[0]?.type).toBe("paragraph");
+  test("normalizes a markdown table into a table node", () => {
+    const doc = parseDoc(normalizeTaskDescription("| a | b |\n|---|---|\n| 1 | 2 |"));
+    expect(doc.content?.[0]?.type).toBe("table");
+  });
+
+  test("normalizes markdown task lists into task items (OS-2848)", () => {
+    const doc = parseDoc(normalizeTaskDescription("- [ ] todo\n- [x] done"));
+    expect(doc.content).toEqual([
+      {
+        type: "taskList",
+        content: [
+          { type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "todo" }] }] },
+          { type: "taskItem", attrs: { checked: true }, content: [{ type: "paragraph", content: [{ type: "text", text: "done" }] }] },
+        ],
+      },
+    ]);
   });
 
   test("covers all supported markdown node and mark types", () => {
@@ -100,7 +111,15 @@ describe("taskDescription", () => {
     const markdown = [
       "# Heading 1",
       "",
-      "Paragraph with *italic*, **bold**, [link](https://example.com), and `inline code`.",
+      "Paragraph with *italic*, **bold**, ~~strike~~, ==highlight==, <u>underline</u>, [link](https://example.com), and `inline code`.",
+      "",
+      "- [ ] Task item",
+      "",
+      "---",
+      "",
+      "| a |",
+      "|---|",
+      "| 1 |",
       "",
       "> Blockquote line",
       "",
@@ -135,9 +154,14 @@ describe("taskDescription", () => {
       "listItem",
       "hardBreak",
       "codeBlock",
+      "taskList",
+      "taskItem",
+      "horizontalRule",
+      "table",
+      "image",
       "text",
     ];
-    const expectedMarkTypes = ["italic", "bold", "link", "code"];
+    const expectedMarkTypes = ["italic", "bold", "strike", "highlight", "underline", "link", "code"];
 
     const missingNodeTypes = expectedNodeTypes.filter((nodeType) => !nodeTypes.has(nodeType));
     const missingMarkTypes = expectedMarkTypes.filter((markType) => !markTypes.has(markType));
@@ -186,34 +210,33 @@ describe("taskDescription", () => {
       },
     ]);
 
+    // A mixed list splits at the first plain item and survives a write and read (OS-2850).
     const mixed = parseDoc(normalizeTaskDescription("- [ ] todo\n- plain"));
-    expect(mixed.content?.[0]?.type).toBe("bulletList");
-    expect(mixed.content?.[0]?.content?.[0]?.content?.[0]?.content?.[0]?.text).toBe("[ ] todo");
+    expect(mixed.content?.map((node) => node.type)).toEqual(["taskList", "bulletList"]);
+    expect(parseDoc(normalizeTaskDescription(taskDescriptionToMarkdown(JSON.stringify(mixed))))).toEqual(mixed);
   });
 
-  test("treats horizontal-rule markdown as unsupported and safely falls back", () => {
+  test("normalizes a horizontal rule and an image without falling back", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const markdown = "Before\n\n---\n\nAfter";
-
-    const doc = parseDoc(normalizeTaskDescription(markdown));
-    expect(doc.type).toBe("doc");
-    expect(doc.content?.[0]?.type).toBe("paragraph");
-    expect(doc.content?.[0]?.content?.[0]?.text).toContain("---");
-    expect(warnSpy).toHaveBeenCalled();
-
-    warnSpy.mockRestore();
-  });
-
-  test("currently drops image markdown into an empty paragraph", () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const markdown = "![Alt text](https://example.com/image.png)";
-
-    const doc = parseDoc(normalizeTaskDescription(markdown));
-    expect(doc.type).toBe("doc");
-    expect(doc.content?.[0]?.type).toBe("paragraph");
-    expect(doc.content?.[0]?.content).toBeUndefined();
+    const doc = parseDoc(normalizeTaskDescription("Before\n\n---\n\n![Alt text](https://example.com/image.png)"));
+    expect(doc.content?.map((node) => node.type)).toEqual(["paragraph", "horizontalRule", "image"]);
     expect(warnSpy).not.toHaveBeenCalled();
-
     warnSpy.mockRestore();
+  });
+});
+
+describe("taskDescriptionToMarkdown", () => {
+  test("serializes stored doc JSON as Markdown that normalizes back to the same doc", () => {
+    const stored = normalizeTaskDescription("## Plan\n\n- [x] Ship\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nconst x = 1;\n```");
+    const markdown = taskDescriptionToMarkdown(stored);
+    expect(markdown).toContain("## Plan");
+    expect(markdown).toContain("- [x] Ship");
+    expect(markdown).toContain("```ts\nconst x = 1;\n```");
+    expect(normalizeTaskDescription(markdown)).toBe(stored);
+  });
+
+  test("passes legacy plain text and non-doc JSON through", () => {
+    expect(taskDescriptionToMarkdown("legacy *plain* text")).toBe("legacy *plain* text");
+    expect(taskDescriptionToMarkdown("[1,2,3]")).toBe("[1,2,3]");
   });
 });

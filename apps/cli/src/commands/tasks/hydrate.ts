@@ -58,12 +58,20 @@ export async function fetchTaskResources(
   };
 }
 
+/** Asks for the description as Markdown; a backend older than CLI 0.221.0 rejects the arg, so ask again without it. */
+export async function withMarkdownDescription<T>(query: (format: { descriptionFormat?: "markdown" }) => Promise<T>): Promise<T> {
+  return query({ descriptionFormat: "markdown" }).catch((error: unknown) => {
+    if (!String(error instanceof Error ? error.message : error).includes("ArgumentValidationError")) throw error;
+    return query({});
+  });
+}
+
 export async function fetchRichTask(
   client: ConvoyClient,
   taskId: Id<"tasks">,
   options: FetchTaskResourcesOptions = {}
 ): Promise<RichTask | null> {
-  const task = await client.query(api.tasks.core.getById, { id: taskId });
+  const task = await withMarkdownDescription((format) => client.query(api.tasks.core.getById, { id: taskId, ...format }));
   if (!task) {
     return null;
   }

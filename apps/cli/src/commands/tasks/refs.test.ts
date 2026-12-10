@@ -131,6 +131,29 @@ describe("tasks refs command", () => {
     expect(output).not.toContain("\"comments\"");
     expect(output).not.toContain("\"commentsHasMore\"");
     expect(output).not.toContain("\"content\"");
+    // Agents read the description as Markdown (OS-2850).
+    expect(query.mock.calls.find(([, args]) => Reflect.has(args as object, "refs"))?.[1]).toMatchObject({
+      refs: ["WEB-1"],
+      descriptionFormat: "markdown",
+    });
+  });
+
+  // The test above with a backend that predates `descriptionFormat`: the lookup is retried without it (OS-2850).
+  it("asks an older backend again without the Markdown description format", async () => {
+    query.mockReset();
+    query
+      .mockResolvedValueOnce(accessibleProjects)
+      .mockRejectedValueOnce(new Error("ArgumentValidationError: Object contains extra field `descriptionFormat`"))
+      .mockResolvedValueOnce({ results: [{ ref: "WEB-1", error: null, task: { _id: "task_1", refId: "WEB-1", name: "Billing bug", status: "In Progress", priority: "High" } }] })
+      .mockResolvedValue([]);
+
+    await Reflect.get(refsTasksCommand, "_actionHandler").call(refsTasksCommand, [["WEB-1"]]);
+
+    expect(query.mock.calls.slice(1, 3).map(([, args]) => args)).toEqual([
+      expect.objectContaining({ descriptionFormat: "markdown" }),
+      { refs: ["WEB-1"], projectId: "proj_web_1" },
+    ]);
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Billing bug (task_1)");
   });
 
   it("includes latest comments for matched refs when requested", async () => {

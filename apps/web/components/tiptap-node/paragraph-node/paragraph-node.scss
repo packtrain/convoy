@@ -47,6 +47,11 @@
       background-color: var(--tt-selection-color);
     }
 
+    // The 20% tint barely shows over a highlight, most of all in dark mode. Same hue, so a drag across the edge stays one color.
+    mark::selection {
+      background-color: var(--tt-selection-color-strong);
+    }
+
     .selection::selection {
       background: transparent;
     }
@@ -89,6 +94,13 @@
 
   u span {
     text-decoration: underline;
+  }
+
+  // One highlight color (OS-2850); the token has a dark-mode value.
+  mark {
+    background-color: var(--tt-color-highlight-yellow);
+    color: inherit;
+    border-radius: 0.125rem;
   }
 
   .tiptap-ai-insertion {

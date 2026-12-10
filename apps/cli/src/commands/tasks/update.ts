@@ -75,7 +75,7 @@ export const updateTaskCommand = addGlobalOptions(
       .argument("<taskId>", "Task ID")
       .option("--name <name>", "Task name")
       .option("--task-type-key <key>", "Task type key")
-      .option("--description <description>", "Task description")
+      .option("--description <description>", "Task description as Markdown")
       .option("--clear-description", "Clear task description")
       .option("--priority <priority>", "Priority: None|Low|Medium|High|Critical")
       .option("--status <status>", "Task status")

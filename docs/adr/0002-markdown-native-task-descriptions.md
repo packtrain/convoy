@@ -1,5 +1,7 @@
 # Adopt markdown-native storage for task descriptions
 
+Superseded by [ADR 0019](0019-task-descriptions-stay-on-tiptap-with-a-markdown-projection.md).
+
 Task descriptions will migrate from Tiptap + ProseMirror JSON storage to a markdown-native editor (MDXEditor, matching task Artifacts), so descriptions and artifacts share one editor surface and one canonical text representation. We chose this over keeping Tiptap and adding a server-side PM-JSON → markdown projection because the projection creates a permanent round-trip surface that has to be tested for every node and mark we ever add, and would leave two divergent editors (Tiptap for descriptions, MDXEditor for artifacts) in the product indefinitely. The migration is paid once; the projection would be paid forever.
 
 The migration itself is not in flight yet — a backlog task tracks it. Until that task ships, partial-edit (`replace_in_task_description`) is deferred and `docs/specs/mcp-server.md` carries an explicit "Partial Updates" note saying so.

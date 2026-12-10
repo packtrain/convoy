@@ -18,6 +18,9 @@ import { PromptInputTiptapTextarea } from "./prompt-input-tiptap-textarea";
 
 const fileSearch = vi.hoisted(() => ({ files: [] as string[] }));
 vi.mock("@/lib/threads/hooks/use-file-mention-search", () => ({ useFileMentionSearch: () => ({ files: fileSearch.files, isLoading: false }) }));
+// Tiptap 3.35 mounts React node views a microtask after the transaction.
+const renderNodeViews = () => act(async () => {});
+
 afterEach(() => {
   cleanup();
   fileSearch.files = [];
@@ -82,6 +85,7 @@ test("paste inserts accepted file references at the selection with pending state
     new File(["c"], "rejected.txt"),
   ]);
   expect(onChange).toHaveBeenLastCalledWith("before #image.png #notes.pdf after");
+  await renderNodeViews();
   expect(textbox.querySelectorAll('[data-attachment-state="uploading"]')).toHaveLength(2);
   expect(screen.queryByText("Remove rejected.txt")).toBeNull();
   fireEvent.click(screen.getByText("Remove image.png"));
@@ -125,6 +129,7 @@ test("a rich draft reserves unavailable filenames before another paste", async (
   });
   paste(textbox, [new File(["a"], "image.png", { type: "image/png" })]);
   expect(screen.getByText("Remove image-2.png")).toBeTruthy();
+  await renderNodeViews();
   expect(textbox.querySelector('[data-attachment-state="unavailable"]')).toBeTruthy();
 });
 
@@ -136,6 +141,7 @@ test("status changes update every reference without changing text, selection, or
     editor.commands.insertContent("@");
   });
   fireEvent.keyDown(textbox, { key: "Tab" });
+  await renderNodeViews();
   expect(textbox.querySelectorAll('[data-attachment-state="uploading"]')).toHaveLength(2);
   const json = editor.getJSON();
   const selection = editor.state.selection.toJSON();
@@ -369,6 +375,7 @@ test("image suggestion rows show hover previews and still insert on click", asyn
   fireEvent.mouseDown(row);
   fireEvent.click(row);
   expect(onChange).toHaveBeenLastCalledWith("#image.png ");
+  await renderNodeViews();
   expect(textbox.querySelector("[data-attachment-reference]")).toBeTruthy();
   expect(screen.queryByRole("dialog", { name: "Image preview" })).toBeNull();
 });
@@ -376,6 +383,7 @@ test("image suggestion rows show hover previews and still insert on click", asyn
 test("image references preview on hover and open the lightbox without editing the draft", async () => {
   const { textbox, editor } = await setup();
   paste(textbox, [new File(["a"], "image.png", { type: "image/png" })]);
+  await renderNodeViews();
   const reference = screen.getByText("image.png");
   const json = editor.getJSON();
   const selection = editor.state.selection.toJSON();
@@ -400,6 +408,7 @@ test("document references have no image-preview action", async () => {
   const { textbox } = await setup();
   paste(textbox, [new File(["a"], "notes.pdf", { type: "application/pdf" })]);
   expect(textbox.querySelector("[data-attachment-reference] button")).toBeNull();
+  await renderNodeViews();
   fireEvent.click(screen.getByText("notes.pdf"));
   expect(screen.queryByRole("dialog", { name: "Image preview" })).toBeNull();
 });
@@ -432,6 +441,7 @@ test("queued edit restores quoted references with attachment identity and previe
   expect(nodes).toEqual(["restored-image", "restored-image"]);
   expect(controllerApi.textInput.value).toBe(text);
   expect(textbox.textContent).toContain("#unknown");
+  await renderNodeViews();
   fireEvent.click(screen.getAllByText("before shot.png")[0]);
   expect(screen.getByRole("dialog", { name: "Image preview" }).getAttribute("data-src")).toBe("https://example.test/restored.png");
   expect(URL.createObjectURL).not.toHaveBeenCalled();
@@ -469,6 +479,7 @@ test("external restoration leaves ambiguous references plain and file additions 
     attachmentApi.remove("b");
     controllerApi.textInput.setInput("Inspect #same.png");
   });
+  await renderNodeViews();
   expect(textbox.querySelectorAll("[data-attachment-reference]")).toHaveLength(1);
   act(() => {
     editor.commands.selectAll();

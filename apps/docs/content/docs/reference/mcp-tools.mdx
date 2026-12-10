@@ -168,7 +168,7 @@ Get a single task by document ID or ref.
 | `taskId` | `string` | Yes | Task document ID or ref. |
 | `projectId` | `string` | When resolving bare refs without URL-configured project | |
 
-Returns the task plus its `externalLinks` (commits, branches, PRs, URLs —
+Returns the task with its `description` as Markdown, plus its `externalLinks` (commits, branches, PRs, URLs —
 see `update_task_link`), artifact summaries, attached file metadata (with
 download URLs), the latest up to 50 comments, and direct subtask
 summaries (each with `subtaskCount`). Task and subtask payloads include
@@ -502,7 +502,7 @@ Create a task (or subtask) in a project.
 |---|---|---|---|
 | `projectId` | `string` | When not URL-configured | |
 | `name` | `string` | Yes | |
-| `description` | `string` | No | Markdown, plain text, or serialized ProseMirror JSON. Markdown/plain is normalized to ProseMirror. |
+| `description` | `string` | No | Markdown. Task lists, tables, `==highlight==` and `<u>underline</u>` are kept. A serialized ProseMirror JSON doc is also accepted. |
 | `taskTypeKey` | `string` | No | Built-in key (default `"task"`). |
 | `parentId` | `string` | No | Parent task ID to create as subtask. |
 | `listId` | `string` | No | Raw List ID or bare project-scoped List ref. |
@@ -571,7 +571,7 @@ Patch an existing task. Pass `null` to clear optional fields.
 |---|---|---|---|
 | `taskId` | `string` | Yes | |
 | `name` | `string` | No | |
-| `description` | `string` \| `null` | No | Markdown / plain / ProseMirror. `null` clears. |
+| `description` | `string` \| `null` | No | Markdown, the same form `get_task` returns. `null` clears. |
 | `taskTypeKey` | `string` \| `null` | No | `null` resets to `"task"`. |
 | `priority` | enum | No | Same enum as `create_task`. |
 | `status` | enum | No | |

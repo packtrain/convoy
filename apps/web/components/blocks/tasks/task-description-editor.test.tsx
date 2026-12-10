@@ -13,6 +13,7 @@ const toastMocks = vi.hoisted(() => ({
 }));
 
 const markdownMocks = vi.hoisted(() => ({
+  TASK_DESCRIPTION_SCHEMA_EXTENSIONS: [],
   serializeTaskDescriptionDocAsMarkdown: vi.fn(() => "# Copied description"),
 }));
 
@@ -117,10 +118,6 @@ vi.mock("@/components/tiptap-ui/code-block-button", () => ({
   CodeBlockButton: () => <button type="button">Code block</button>,
 }));
 
-vi.mock("@/components/tiptap-ui/color-highlight-popover", () => ({
-  ColorHighlightPopover: () => <button type="button">Highlight</button>,
-}));
-
 vi.mock("@/components/tiptap-ui/link-popover", () => ({
   LinkPopover: () => <button type="button">Link</button>,
 }));
@@ -128,19 +125,6 @@ vi.mock("@/components/tiptap-ui/link-popover", () => ({
 vi.mock("@/components/tiptap-ui/mark-button", () => ({
   MarkButton: ({ type }: { type: string }) => <button type="button">{type}</button>,
 }));
-
-vi.mock("@/components/tiptap-ui/text-align-button", () => {
-  const Icon = () => <svg />;
-  return {
-    TextAlignButton: ({ text }: { text: string }) => <button type="button">{text}</button>,
-    textAlignIcons: {
-      left: Icon,
-      center: Icon,
-      right: Icon,
-      justify: Icon,
-    },
-  };
-});
 
 afterEach(() => {
   cleanup();
@@ -187,7 +171,7 @@ describe("TaskDescriptionEditor", () => {
       expect(writeText).toHaveBeenCalledWith("# Copied description");
     });
     expect(markdownMocks.serializeTaskDescriptionDocAsMarkdown).toHaveBeenCalledWith(
-      editorMocks.doc
+      editorMocks.editor.getJSON()
     );
     expect(toastMocks.success).toHaveBeenCalledWith("Description copied as markdown");
   });
