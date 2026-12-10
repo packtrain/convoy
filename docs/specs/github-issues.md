@@ -251,7 +251,7 @@ with no priority, created by the member who imported it.
   shows "Tracked as OS-123" instead of Import.
 - Each Issue's Task and link commit in their own transaction, so a long
   body never pushes a batch past Convex's write limits. One call takes up
-  to 100 issues; the bulk bar sends more in batches of 100.
+  to 10 issues ([Back-link on GitHub](#back-link-on-github)).
 - A search hit, or an issue Convoy never stored, imports the same way. The
   reader's Task row reads its link, since there is no row to carry it. A
   search hit carries no task, so its menu offers Import even when the
@@ -292,18 +292,39 @@ link shows.
 Import and Link existing task both mark the Issue on GitHub
 ([ADR 0018](../adr/0018-issue-back-links-post-as-the-app.md)):
 
-- They add the shared `convoy` label, creating it in the repository on
-  first use with a fixed color and the description "Tracked in Convoy". A
-  deleted label is created again by the next import.
+- They add the shared `convoy` label, color `6e56cf`, creating it in the
+  repository first with the description "Tracked in Convoy" when it is
+  missing. A deleted label is created again by the next back-link.
 - They post one comment: "Tracked in Convoy as [OS-123](task URL)".
 
 Both are written with the project's installation token, so they show as
-`convoy[bot]`. Both are best-effort: if GitHub refuses, the Task and the
-link still exist, and the toast says the back-link was skipped. Convoy
-writes them once and never reads them back. Unlinking or deleting the Task
-leaves them on GitHub. Every other write on this page acts as the member's
-own Linked GitHub account
+the App's bot account (`convoy[bot]` on Convoy's own App). Both are
+best-effort: if GitHub refuses, the Task and the link still exist, and
+Convoy logs the refusal. Convoy never reads them back. Unlinking or
+deleting the Task leaves them on GitHub. Every other write on this page
+acts as the member's own Linked GitHub account
 ([ADR 0012](../adr/0012-pr-writes-act-as-the-users-own-github-account.md)).
+
+- The back-link runs in the background. The mutation that commits a
+  Tracked issue schedules its back-link in the same transaction, so a
+  Task that exists always gets one, even when a later issue in the
+  import fails. Import and Link answer without waiting for GitHub, and
+  the toast and CLI say nothing about it.
+- An import's back-links start a second apart, as GitHub asks for writes,
+  so one call takes at most 10 issues and the bulk bar disables Import as
+  tasks past 10 selected.
+- A rate-limited back-link tries again after GitHub's Retry-After, or a
+  minute, up to 3 times. Any other refusal skips it. An App without Issues
+  write can't mint the token, so every back-link is skipped. If GitHub
+  refuses the comment after the label went up, the Issue keeps the label.
+- Each back-link mints its own token, with Issues write and Metadata read
+  only, and checks for the label before creating it. A create GitHub
+  answers with 422 counts only if the label is there on a second check,
+  as when another back-link created it in between.
+- A back-link is written once per Import or Link. Linking an Issue again
+  after Unlink posts a new comment, naming the new Task. An Issue the
+  project already tracks gets none.
+- A back-link for a repository the project no longer connects is dropped.
 
 ## Attached issues
 

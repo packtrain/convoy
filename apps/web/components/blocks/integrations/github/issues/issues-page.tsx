@@ -28,7 +28,7 @@ import { AppLink, appRoute, useNavigation, useRouteParams, type RouteTarget } fr
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { repositoryName } from "../pull-request-browser";
 import { resolveRepository, syncErrorText, useIntegrationStatus, type IntegrationStatus } from "../use-integration-status";
-import { ISSUE_FILTER_MAX_LABELS } from "@/convex/lib/contracts/github";
+import { IMPORT_MAX_ISSUES, ISSUE_FILTER_MAX_LABELS } from "@/convex/lib/contracts/github";
 import { useLinkedGithubAccounts } from "../linked-github-account";
 import { coverageNotice } from "../use-pull-request-list";
 import { IssueBrowser, IssueBrowserSkeleton } from "./issue-browser";
@@ -392,7 +392,9 @@ function IssueList({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={busy}
+                // One import posts its back-links a second apart, so it stays small.
+                disabled={busy || selectedIds.length > IMPORT_MAX_ISSUES}
+                title={selectedIds.length > IMPORT_MAX_ISSUES ? `Import up to ${IMPORT_MAX_ISSUES} issues at a time` : undefined}
                 onClick={() =>
                   setImporting({ issues: results.flatMap((issue) => (selectedIds.includes(issue._id) ? [{ repositoryId: issue.repositoryId, number: issue.number }] : [])), bulk: true })
                 }

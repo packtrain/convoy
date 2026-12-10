@@ -66,7 +66,7 @@ export type IssueState = Infer<typeof issueStateValidator>;
 /** Labels an issue filter may name: GitHub ANDs them, so more rarely match anything. */
 export const ISSUE_FILTER_MAX_LABELS = 10;
 /** Issues one Import as task call takes; the bulk bar sends more in batches. */
-export const IMPORT_MAX_ISSUES = 100;
+export const IMPORT_MAX_ISSUES = 10;
 /** A label name search can't quote; the search leaves it out and says so. */
 export const UNSEARCHABLE_LABEL = /["\\]/;
 

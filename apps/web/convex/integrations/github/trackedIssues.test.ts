@@ -38,15 +38,27 @@ async function project() {
     setup.asUser.action(api.integrations.github.trackedIssues.link, { taskId, issue: { repositoryId: setup.repositoryId, number } });
   const unlinkIssue = (taskId: Id<"tasks">, number: number) =>
     setup.asUser.mutation(api.integrations.github.trackedIssues.unlink, { projectId: setup.project._id, repositoryId: setup.repositoryId, number, taskId });
-  return { ...setup, importIssues, row, task, linkIssue, unlinkIssue };
+  const issueOnGithub = (number: number) => setup.github.state.issues.get(1)!.find((issue) => issue.number === number)!;
+  const backLinks = (number: number) => (issueOnGithub(number).conversation ?? []).filter((comment) => comment.login === "convoy[bot]").map((comment) => comment.body);
+  const taskUrl = (refId: string) => `https://app.convoy.localhost/o/${setup.org.slug}/${setup.project.alias}?task=${refId}`;
+  return { ...setup, importIssues, row, task, linkIssue, unlinkIssue, issueOnGithub, backLinks, taskUrl };
 }
+
+/** The `convoy` label as Convoy creates it (docs/specs/github-issues.md#back-link-on-github). */
+const CONVOY_LABEL = { name: "convoy", color: "6e56cf", description: "Tracked in Convoy" };
 
 describe("integrations.github.trackedIssues", () => {
   test("imports an issue into the default List: title, body under a link back, type from a label, every label as a tag", async () => {
-    const { importIssues, task, row, asUser, project: p } = await project();
+    const { importIssues, task, row, asUser, t, project: p, github, issueOnGithub, backLinks, taskUrl } = await project();
     const { imported, tracked } = await importIssues([10]);
     expect(tracked).toEqual([]);
     expect(imported).toEqual([expect.objectContaining({ number: 10, refId: `${p.alias}-1` })]);
+    // The back-link goes up in the background, as convoy[bot]: the shared label, created first, and one comment linking the task.
+    expect(backLinks(10)).toEqual([]);
+    await drain(t, 2000);
+    expect(github.state.repositoryLabels).toContainEqual(CONVOY_LABEL);
+    expect(issueOnGithub(10).labels.map((label) => label.name)).toEqual(["ui", "Bug", "convoy"]);
+    expect(backLinks(10)).toEqual([`Tracked in Convoy as [${p.alias}-1](${taskUrl(`${p.alias}-1`)})`]);
 
     const created = (await task(imported[0].taskId))!;
     expect(created).toMatchObject({ name: "Crash on save", taskTypeKey: "bug", tags: ["ui", "Bug"], status: "To Do", listKey: `list:${p.defaultListId}` });
@@ -74,6 +86,91 @@ describe("integrations.github.trackedIssues", () => {
     expect(again.tracked).toEqual([expect.objectContaining({ number: 10, taskId: first.imported[0].taskId, refId: first.imported[0].refId })]);
     expect(again.imported.map((issue) => issue.number)).toEqual([11]);
     expect(await t.run((run) => run.db.query("integrationTrackedIssues").collect())).toHaveLength(2);
+  });
+
+  test("the convoy label is created on first use, reused while it exists, and created again after someone deletes it", async () => {
+    const { importIssues, github, issueOnGithub, backLinks, t } = await project();
+    const creates = () => github.state.requests.filter((request) => request === "POST /repositories/1/labels").length;
+    await importIssues([11]);
+    await drain(t, 2000);
+    expect(creates()).toBe(1);
+    await importIssues([12]);
+    await drain(t, 2000);
+    expect(creates()).toBe(1);
+    expect(issueOnGithub(12).labels.map((label) => label.name)).toEqual(["convoy"]);
+    expect(backLinks(12)).toHaveLength(1);
+
+    // Another back-link created it between this one's check and its create: GitHub's 422 then means it's there.
+    github.state.failures.push({ match: /^GET \/repositories\/1\/labels\/convoy$/, status: 404 });
+    await importIssues([13]);
+    await drain(t, 2000);
+    expect(backLinks(13)).toHaveLength(1);
+
+    github.state.repositoryLabels = github.state.repositoryLabels.filter((label) => label.name !== "convoy");
+    await importIssues([10]);
+    await drain(t, 2000);
+    expect(github.state.repositoryLabels).toContainEqual(CONVOY_LABEL);
+  });
+
+  test("back-links go one a second, each scheduled with its task, so a later failure strands none", async () => {
+    const { importIssues, backLinks, t, asUser, project: p, repositoryId } = await project();
+    await importIssues([10, 11]);
+    vi.advanceTimersByTime(500);
+    await t.finishInProgressScheduledFunctions();
+    expect([10, 11].map((number) => backLinks(number).length)).toEqual([1, 0]);
+    await drain(t, 2000);
+    expect([10, 11].map((number) => backLinks(number).length)).toEqual([1, 1]);
+
+    // The job commits with the task and its link, so a task committed on its own, as before a later issue fails, still gets one.
+    await asUser.mutation(internal.integrations.github.trackedIssues.createTrackedTask, {
+      projectId: p._id,
+      repositoryId,
+      number: 12,
+      title: "Issue 12",
+      url: "https://github.com/acme/issues/12",
+      description: "",
+      tags: [],
+      backLinkAfterMs: 0,
+    });
+    await drain(t, 2000);
+    expect(backLinks(12)).toHaveLength(1);
+  });
+
+  test("a back-link GitHub refuses is skipped: the task and the link stay, and the other issues still get theirs", async () => {
+    const { importIssues, row, task, github, backLinks, issueOnGithub, t } = await project();
+    github.state.failures.push({ match: /^POST \/repositories\/1\/issues\/10\/comments$/, status: 403 });
+    const { imported } = await importIssues([10, 11]);
+    await drain(t, 3000);
+    expect(await task(imported[0].taskId)).not.toBeNull();
+    expect((await row(10)).trackedTask?.taskId).toBe(imported[0].taskId);
+    // The label went up before GitHub refused the comment.
+    expect(issueOnGithub(10).labels.map((label) => label.name)).toContain("convoy");
+    expect(backLinks(10)).toEqual([]);
+    expect(backLinks(11)).toHaveLength(1);
+
+    // An App granted Issues read only can't mint a write token; a label create GitHub rejects skips too.
+    github.state.issuesReadOnly = true;
+    const readOnly = await importIssues([12]);
+    await drain(t, 2000);
+    expect(backLinks(12)).toEqual([]);
+    expect((await row(12)).trackedTask?.taskId).toBe(readOnly.imported[0].taskId);
+    github.state.issuesReadOnly = false;
+    github.state.repositoryLabels = github.state.repositoryLabels.filter((label) => label.name !== "convoy");
+    github.state.failures.push({ match: /^POST \/repositories\/1\/labels$/, status: 422, message: "Validation Failed" });
+    await importIssues([13]);
+    await drain(t, 2000);
+    expect(backLinks(13)).toEqual([]);
+    expect(github.state.repositoryLabels.map((label) => label.name)).not.toContain("convoy");
+  });
+
+  test("a rate-limited back-link waits GitHub's Retry-After, then posts", async () => {
+    const { importIssues, github, backLinks, t } = await project();
+    github.state.failures.push({ match: /^POST \/repositories\/1\/issues\/10\/labels$/, status: 429, headers: { "retry-after": "30" } });
+    await importIssues([10]);
+    await drain(t, 20_000);
+    expect(backLinks(10)).toEqual([]);
+    await drain(t, 15_000);
+    expect(backLinks(10)).toHaveLength(1);
   });
 
   test("bulk import puts every issue in the picked List, in order", async () => {
@@ -163,12 +260,12 @@ describe("integrations.github.trackedIssues", () => {
     expect(otherRow?.issue?.trackedTask?.taskId).toBe(second.imported[0].taskId);
   });
 
-  test("a missing issue or a PR's number creates no task, and an import takes 1 to 100 issues", async () => {
+  test("a missing issue or a PR's number creates no task, and an import takes 1 to 10 issues", async () => {
     const { importIssues, t } = await project();
     await expect(importIssues([10, 404])).rejects.toThrow(errors.ISSUE_NOT_FOUND);
     await expect(importIssues([10, 1])).rejects.toThrow(errors.ISSUE_NOT_FOUND);
     await expect(importIssues([])).rejects.toThrow(errors.IMPORT_COUNT);
-    await expect(importIssues(Array.from({ length: 101 }, (_, at) => at + 10))).rejects.toThrow(errors.IMPORT_COUNT);
+    await expect(importIssues(Array.from({ length: 11 }, (_, at) => at + 10))).rejects.toThrow(errors.IMPORT_COUNT);
     expect(await t.run((run) => run.db.query("tasks").take(1))).toEqual([]);
   });
 
@@ -215,9 +312,12 @@ describe("integrations.github.trackedIssues", () => {
   });
 
   test("links two issues to an existing task without touching its tags, unlinks one, and a permanent delete removes the rest", async () => {
-    const { ctx, linkIssue, unlinkIssue, row, task, asUser, t, project: p, user } = await project();
+    const { ctx, linkIssue, unlinkIssue, row, task, asUser, t, project: p, user, issueOnGithub, backLinks, taskUrl } = await project();
     const existing = await ctx.task(p._id, user._id, { tags: ["kept"] });
-    expect(await linkIssue(existing._id, 10)).toEqual(expect.objectContaining({ status: "linked", number: 10, taskId: existing._id, refId: `${p.alias}-${existing.refNumber}` }));
+    const ref = `${p.alias}-${existing.refNumber}`;
+    expect(await linkIssue(existing._id, 10)).toEqual(expect.objectContaining({ status: "linked", number: 10, taskId: existing._id, refId: ref }));
+    await drain(t, 2000);
+    expect(backLinks(10)).toEqual([`Tracked in Convoy as [${ref}](${taskUrl(ref)})`]);
     expect((await linkIssue(existing._id, 13)).status).toBe("linked");
     expect((await task(existing._id))?.tags).toEqual(["kept"]);
     expect((await row(10)).issue?.trackedTask).toEqual({ taskId: existing._id, refNumber: existing.refNumber });
@@ -228,6 +328,9 @@ describe("integrations.github.trackedIssues", () => {
     ]);
 
     await unlinkIssue(existing._id, 10);
+    // Unlinking leaves the back-link on GitHub.
+    expect(backLinks(10)).toHaveLength(1);
+    expect(issueOnGithub(10).labels.map((label) => label.name)).toContain("convoy");
     expect((await row(10)).trackedTask).toBeNull();
     expect((await row(10)).issue?.trackedTask).toBeUndefined();
     expect((await asUser.query(api.integrations.github.trackedIssues.listForTask, { taskId: existing._id })).map((issue) => issue.number)).toEqual([13]);
@@ -269,10 +372,13 @@ describe("integrations.github.trackedIssues", () => {
   });
 
   test("an issue the project tracks isn't linked again: the answer names its task", async () => {
-    const { ctx, importIssues, linkIssue, row, project: p, user } = await project();
+    const { ctx, importIssues, linkIssue, row, project: p, user, backLinks, t } = await project();
     const { imported } = await importIssues([10]);
     const other = await ctx.task(p._id, user._id);
     expect(await linkIssue(other._id, 10)).toEqual(expect.objectContaining({ status: "tracked", taskId: imported[0].taskId, refId: imported[0].refId }));
+    // The back-link is written by the import alone.
+    await drain(t, 2000);
+    expect(backLinks(10)).toHaveLength(1);
     expect((await row(10)).trackedTask?.taskId).toBe(imported[0].taskId);
   });
 

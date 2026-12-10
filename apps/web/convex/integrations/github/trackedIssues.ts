@@ -1,28 +1,39 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { api, internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { action, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../../_generated/server";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { ProjectPermission } from "../../../lib/authz/permissions";
+import { appRoute } from "../../../lib/navigation/routes";
+import { href } from "../../../lib/navigation/target";
 import { BUILT_IN_TASK_TYPES } from "../../../lib/tasks/task-types";
 import { attributionTokenArgs } from "../../lib/access/threadContext";
 import { IMPORT_MAX_ISSUES } from "../../lib/contracts/github";
 import { normalizeTaskDescription } from "../../lib/contracts/taskDescription";
+import { getAppUrlBase } from "../../lib/shared/appUrl";
+import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
+import { getProjectById } from "../../projects/lib/projectsRepo";
 import { getActiveTaskById, getTaskById } from "../../tasks/lib/tasksRepo";
 import type { createTaskResultValidator } from "../../tasks/lib/validators";
 import { errors } from "./errors";
-import { githubFetch, repoPath } from "./lib/github";
+import { ensureBackLinkLabel, GithubError, githubFetch, mintIssueWriteToken, postBackLink, repoPath, requireConfig } from "./lib/github";
 import { findLinkedRepository, getRepositoryById } from "./lib/integrationRepositoriesRepo";
 import { findRepositoryLinkForProjectAndRepository, listActiveRepositoryLinksForProject } from "./lib/integrationRepositoryLinksRepo";
 import { getTrackedIssue, listTrackedIssuesForTask, MAX_TRACKED_PER_TASK } from "./lib/integrationTrackedIssuesRepo";
 import { trackIssue, untrackIssue, untrackTask } from "./lib/lifecycle";
 import { issueTaskFields, normalizeIssue, record, str, stripHiddenComments } from "./lib/parsers";
 import { authorizeIntegrationProject } from "./lib/permissions";
+import { syncContextValidator, toSyncContext } from "./lib/validators";
 import { readLive } from "./pullRequests";
 
 // Tracked issues: Import as task, Link existing task and Unlink, and the Issues row on task detail (docs/specs/github-issues.md#tracked-issues).
 
 /** Issue reads in flight at once, well under GitHub's limit on concurrent requests. */
 const READ_CONCURRENCY = 8;
+/** An import's back-links start this far apart: GitHub asks for a second between writes. */
+const BACK_LINK_SPACING_MS = 1000;
+/** A rate-limited back-link tries again this many times, after GitHub's Retry-After or a minute. */
+const BACK_LINK_RETRIES = 3;
+const BACK_LINK_RETRY_MS = 60_000;
 
 /** The list passes a repository id; the CLI names `owner/name`. */
 const issueRefValidator = v.union(
@@ -145,6 +156,7 @@ export const importAsTasks = action({
     for (const { repositoryId, issue, url, body, repository } of reads) {
       const { status, ...result } = await ctx.runMutation(internal.integrations.github.trackedIssues.createTrackedTask, {
         projectId,
+        backLinkAfterMs: imported.length * BACK_LINK_SPACING_MS,
         listId,
         attributionToken,
         apiKey,
@@ -181,11 +193,13 @@ export const createTrackedTask = internalMutation({
     taskTypeKey: v.optional(v.string()),
     tags: v.array(v.string()),
     listId: v.optional(v.string()),
+    /** When this issue's back-link starts, so an import's go up a second apart. */
+    backLinkAfterMs: v.number(),
     ...attributionTokenArgs,
     ...apiKeyArg,
   },
   returns: v.object({ status: v.union(v.literal("imported"), v.literal("tracked")), ...resultValidator.fields }),
-  handler: async (ctx, { projectId, repositoryId, number, title, url, apiKey, ...task }) => {
+  handler: async (ctx, { projectId, repositoryId, number, title, url, apiKey, backLinkAfterMs, ...task }) => {
     const access = await authorizeIntegrationProject(ctx, projectId, ProjectPermission.TASK_CREATE, apiKey);
     if (!access) throw new ConvexError(errors.IMPORT_NOT_ALLOWED);
     const repository = await connectedForWrite(ctx, projectId, repositoryId);
@@ -203,6 +217,7 @@ export const createTrackedTask = internalMutation({
       ...task,
     });
     await trackIssue(ctx, repository, { projectId, number, title, url }, created);
+    await ctx.scheduler.runAfter(backLinkAfterMs, internal.integrations.github.trackedIssues.backLink, { projectId, repositoryId, number, refId: created.refId });
     return { status: "imported" as const, repositoryId, number, taskId: created.taskId, refId: created.refId };
   },
 });
@@ -239,7 +254,50 @@ export const linkTrackedTask = internalMutation({
     if (existing) return { status: "tracked" as const, ...existing };
     if ((await listTrackedIssuesForTask(ctx, taskId)).length >= MAX_TRACKED_PER_TASK) throw new ConvexError(errors.LINK_TASK_FULL);
     await trackIssue(ctx, repository, { projectId: task.projectId, number, title, url }, { taskId, refNumber: task.refNumber });
-    return { status: "linked" as const, repositoryId, number, taskId, refId: `${access.project.alias}-${task.refNumber}` };
+    const refId = `${access.project.alias}-${task.refNumber}`;
+    await ctx.scheduler.runAfter(0, internal.integrations.github.trackedIssues.backLink, { projectId: task.projectId, repositoryId, number, refId });
+    return { status: "linked" as const, repositoryId, number, taskId, refId };
+  },
+});
+
+const backLinkArgs = { projectId: v.id("projects"), repositoryId: v.id("integrationRepositories"), number: v.number(), refId: v.string() };
+
+/** Where a back-link goes: the repository while the project still connects it, and the org for the task URL. */
+export const getBackLinkTarget = internalQuery({
+  args: { projectId: v.id("projects"), repositoryId: v.id("integrationRepositories") },
+  returns: v.union(v.null(), v.object({ context: syncContextValidator, organizationSlug: v.string() })),
+  handler: async (ctx, { projectId, repositoryId }) => {
+    const link = await findRepositoryLinkForProjectAndRepository(ctx, projectId, repositoryId);
+    const repository = link?.status === "active" ? await getRepositoryById(ctx, repositoryId) : null;
+    const project = repository ? await getProjectById(ctx, projectId) : null;
+    const organization = project ? await getOrganizationById(ctx, project.organizationId) : null;
+    return link && repository && organization ? { context: toSyncContext(link, repository), organizationSlug: organization.slug } : null;
+  },
+});
+
+/**
+ * Back-link on GitHub as the App (ADR 0018), scheduled with the Tracked issue it marks.
+ * Best-effort: a refusal is logged, and a rate limit tries again later.
+ */
+export const backLink = internalAction({
+  args: { ...backLinkArgs, retries: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, { retries = 0, ...args }) => {
+    const target = await ctx.runQuery(internal.integrations.github.trackedIssues.getBackLinkTarget, { projectId: args.projectId, repositoryId: args.repositoryId });
+    if (!target) return null;
+    const { context, organizationSlug } = target;
+    try {
+      const token = await mintIssueWriteToken(requireConfig(), context.installationId, context.providerRepositoryId);
+      await ensureBackLinkLabel(token, context);
+      await postBackLink(token, context, args.number, { refId: args.refId, url: `${getAppUrlBase()}${href(appRoute.task(organizationSlug, args.refId))}` });
+    } catch (error) {
+      if (error instanceof GithubError && error.rateLimited && retries < BACK_LINK_RETRIES) {
+        await ctx.scheduler.runAfter(error.retryAfterMs ?? BACK_LINK_RETRY_MS, internal.integrations.github.trackedIssues.backLink, { ...args, retries: retries + 1 });
+      } else {
+        console.error("Back-link on GitHub skipped", error);
+      }
+    }
+    return null;
   },
 });
 

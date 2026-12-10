@@ -226,7 +226,9 @@ export function createFakeGithub() {
     repositoryLabels: [
       { name: "bug", color: "d73a4a" },
       { name: "docs", color: "0075ca" },
-    ],
+    ] as { name: string; color: string; description?: string }[],
+    /** The App was granted Issues read only: GitHub refuses a token asking to write them. */
+    issuesReadOnly: false,
     /** GitHub answers assignee writes with 200 but drops them, as it does without push access. */
     dropAssigneeWrites: false,
     /** The repository settings GraphQL reports for every repository. */
@@ -441,6 +443,34 @@ export function createFakeGithub() {
     if (path === "/user") {
       return person ? json(200, { id: person.id, login: person.login, avatar_url: `https://avatars.githubusercontent.com/u/${person.id}` }) : json(401, {});
     }
+    // The App's own issue writes, the back-link (ADR 0018); a token without Issues write is refused.
+    const appGrant = tokens.get(bearer);
+    const appWrite = appGrant && method === "POST" ? /^\/repositories\/(\d+)\/(?:labels|issues\/(\d+)\/(labels|comments))$/.exec(path) : null;
+    if (appGrant && appWrite) {
+      if (appGrant.issues !== "write") return json(403, { message: "Resource not accessible by integration" });
+      const body = JSON.parse(String(init?.body)) as { name?: string; color?: string; description?: string; labels?: string[]; body?: string };
+      const [, repositoryId, number, part] = appWrite;
+      const labelNamed = (name: string) => state.repositoryLabels.find((label) => label.name.toLowerCase() === name.toLowerCase());
+      if (!number) {
+        if (labelNamed(body.name!)) return json(422, { message: "Validation Failed", errors: [{ resource: "Label", code: "already_exists", field: "name" }] });
+        state.repositoryLabels.push({ name: body.name!, color: body.color!, description: body.description });
+        return json(201, state.repositoryLabels.at(-1));
+      }
+      const issue = state.issues.get(Number(repositoryId))?.find((candidate) => candidate.number === Number(number));
+      if (!issue) return json(404, {});
+      if (part === "labels") {
+        for (const name of body.labels ?? []) {
+          // GitHub creates a label the repository lacks, in its default grey.
+          if (!labelNamed(name)) state.repositoryLabels.push({ name, color: "ededed" });
+          if (!issue.labels.some((held) => held.name === name)) issue.labels.push({ name, color: labelNamed(name)!.color });
+        }
+        return json(200, issue.labels);
+      }
+      const comments = (issue.conversation ??= []);
+      const comment = { id: 7000 + comments.length, login: "convoy[bot]", userId: 1, body: body.body!, created_at: new Date().toISOString() };
+      comments.push(comment);
+      return json(201, { ...comment, user: githubUser(comment.login) });
+    }
     let match = /^\/repositories\/(\d+)\/issues\/(?:(\d+)\/comments|comments\/(\d+))$/.exec(path);
     if (match && (method !== "GET" || match[3])) {
       if (!person) return json(401, {});
@@ -601,6 +631,11 @@ export function createFakeGithub() {
       return json(method === "POST" ? 201 : 200, pullDetailJson(pr, Number(match[1])));
     }
     if (/^\/repositories\/\d+\/labels$/.test(path) && method === "GET") return json(200, listPage(state.repositoryLabels, url));
+    match = /^\/repositories\/\d+\/labels\/([^/]+)$/.exec(path);
+    if (match && method === "GET") {
+      const label = state.repositoryLabels.find((candidate) => candidate.name.toLowerCase() === decodeURIComponent(match![1]).toLowerCase());
+      return label ? json(200, label) : json(404, { message: "Not Found" });
+    }
     match = /^\/repositories\/(\d+)\/issues\/(\d+)(\/assignees|\/labels(?:\/([^/]+))?)?$/.exec(path);
     const issue = match && method !== "GET" ? state.issues.get(Number(match[1]))?.find((candidate) => candidate.number === Number(match![2])) : undefined;
     if (issue) {
@@ -697,6 +732,7 @@ export function createFakeGithub() {
       if (installation.suspended) return json(403, {});
       const { repository_ids, permissions } = JSON.parse(String(init?.body)) as { repository_ids: number[]; permissions?: Record<string, string> };
       if (!repository_ids.every((id) => installation.repositoryIds.has(id))) return json(422, {});
+      if (state.issuesReadOnly && permissions?.issues === "write") return json(422, { message: "The permissions requested are not granted to this installation." });
       const token = `installation-${match[1]}-${tokens.size}`;
       tokens.set(token, permissions ?? {});
       return json(201, { token });
