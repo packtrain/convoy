@@ -4,16 +4,17 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internal } from "../../_generated/api";
 import { getProjectById } from "../../lib/accessRepo";
-import { normalizedIssueValidator, normalizedPullRequestValidator } from "../../lib/contracts/github";
+import { normalizedIssueValidator, normalizedPullRequestValidator, type IssueState, type PullRequestState } from "../../lib/contracts/github";
 import { GITHUB_HOST, MAX_SYNC_ATTEMPTS, PAGE_SIZE, readGithubAppConfig, syncRetryDelayMs } from "./lib/constants";
 import { GithubError, githubFetch, isAccessLoss, mintRepositoryToken, repoPath, requireConfig } from "./lib/github";
-import { list, normalizeIssue, normalizePullRequest } from "./lib/parsers";
+import { list, normalizeIssue, normalizePullRequest, record, str } from "./lib/parsers";
 import {
   getActiveRepositoryLinkForRepository,
   getRepositoryLinkById,
   paginateGithubRepositoryLinksByInstallation,
 } from "./lib/integrationRepositoryLinksRepo";
 import {
+  HISTORIES,
   getRepositoryById,
   paginateRepositories,
   paginateRepositoriesByProviderIdentity,
@@ -22,7 +23,7 @@ import {
 import { markWatchesPushed, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
 import { listWatchesForHead, listWatchesForPullRequest } from "./lib/integrationPullRequestWatchesRepo";
 import { listPullRequestsAfterNumber, upsertPullRequest } from "./lib/integrationPullRequestsRepo";
-import { deleteIssue, upsertIssue } from "./lib/integrationIssuesRepo";
+import { deleteIssue, listIssuesAfterNumber, upsertIssue } from "./lib/integrationIssuesRepo";
 import {
   syncContextValidator,
   syncJobValidator,
@@ -65,17 +66,28 @@ async function getLiveLink(
 function isCurrentTarget(repository: Doc<"integrationRepositories">, target: SyncTarget): boolean {
   if (target.kind === "import") return repository.importPage === target.page;
   if (target.kind === "reconcile") return repository.reconcileStartedAt === target.startedAt;
-  if (target.kind === "history") return repository.historyRequest?.requestedAt === target.requestedAt;
+  if (target.kind === "history" || target.kind === "issueHistory") return HISTORIES[target.kind].request(repository)?.requestedAt === target.requestedAt;
   return true;
 }
 
 /** A history job that gives up frees the repository for the next Load more. */
 async function releaseHistoryRequest(ctx: MutationCtx, repositoryId: Id<"integrationRepositories">, target: SyncTarget) {
-  if (target.kind !== "history") return;
+  if (target.kind !== "history" && target.kind !== "issueHistory") return;
   const repository = await getRepositoryById(ctx, repositoryId);
-  if (repository?.historyRequest?.requestedAt === target.requestedAt) {
-    await updateRepositorySync(ctx, repositoryId, { historyRequest: undefined });
+  if (repository && HISTORIES[target.kind].request(repository)?.requestedAt === target.requestedAt) {
+    await updateRepositorySync(ctx, repositoryId, HISTORIES[target.kind].setRequest(undefined));
   }
+}
+
+/** Open and closed row deltas for a counter pair; any state but open counts as closed, and null is no row. */
+function tally<State extends string>() {
+  const delta = { open: 0, closed: 0 };
+  const shift = (state: State | null, by: 1 | -1) => {
+    if (state === null) return;
+    if (state === "open") delta.open += by;
+    else delta.closed += by;
+  };
+  return { delta, move: (from: State | null, to: State | null) => (shift(from, -1), shift(to, 1)) };
 }
 
 export const getSyncContext = internalQuery({
@@ -157,6 +169,8 @@ export const commitSync = internalMutation({
     issues: v.optional(v.array(normalizedIssueValidator)),
     /** Issues GitHub no longer has in this repository: deleted or transferred away. */
     removedIssues: v.optional(v.array(v.number())),
+    /** A history page's window (it and the page before), all items included: its newest and oldest update times. */
+    historyWindow: v.optional(v.object({ newest: v.number(), oldest: v.number() })),
     hasMore: v.boolean(),
     failure: v.optional(
       v.object({
@@ -168,7 +182,7 @@ export const commitSync = internalMutation({
     ),
   },
   returns: v.boolean(),
-  handler: async (ctx, { leaseToken, pullRequests, issues, removedIssues, hasMore, failure, ...job }) => {
+  handler: async (ctx, { leaseToken, pullRequests, issues, removedIssues, historyWindow, hasMore, failure, ...job }) => {
     const repository = await getRepositoryById(ctx, job.repositoryId);
     if (!repository || repository.leaseToken !== leaseToken) {
       return false;
@@ -197,30 +211,40 @@ export const commitSync = internalMutation({
     // until then only rows the backfill already passed take deltas here.
     const backfillStarts = repository.openCount === undefined || repository.closedCount === undefined;
     const countedThrough = backfillStarts ? 0 : (repository.countedThroughNumber ?? Infinity);
-    let openDelta = 0;
-    let closedDelta = 0;
+    const pullRequestCounts = tally<PullRequestState>();
     // Closed history is imported only on request, so reconciliation adds closed PRs only once history
     // started; then it keeps every closed PR updated since the covered time stored.
     const insertClosed = target.kind !== "reconcile" || repository.history !== undefined;
     for (const pullRequest of pullRequests) {
       const result = await upsertPullRequest(ctx, job.repositoryId, pullRequest, { insertClosed });
-      if (result.written && result.previousState !== pullRequest.state && pullRequest.number <= countedThrough) {
-        const [from, to] = [result.previousState, pullRequest.state];
-        if (from === "open") openDelta--;
-        else if (from !== null) closedDelta--;
-        if (to === "open") openDelta++;
-        else closedDelta++;
-      }
+      if (result.written && pullRequest.number <= countedThrough) pullRequestCounts.move(result.previousState, pullRequest.state);
     }
-    for (const issue of issues ?? []) await upsertIssue(ctx, job.repositoryId, issue);
-    for (const number of removedIssues ?? []) await deleteIssue(ctx, job.repositoryId, number);
+    // Issues count the same way, and add closed rows only once their history started.
+    const issueBackfillStarts = repository.issueOpenCount === undefined || repository.issueClosedCount === undefined;
+    const issuesCountedThrough = issueBackfillStarts ? 0 : (repository.issueCountedThroughNumber ?? Infinity);
+    const issueCounts = tally<IssueState>();
+    const insertClosedIssues = target.kind === "issueHistory" || repository.issueHistory !== undefined;
+    for (const issue of issues ?? []) {
+      const result = await upsertIssue(ctx, job.repositoryId, issue, { insertClosed: insertClosedIssues });
+      if (result.written && issue.number <= issuesCountedThrough) issueCounts.move(result.previousState, issue.state);
+    }
+    for (const number of removedIssues ?? []) {
+      const previous = await deleteIssue(ctx, job.repositoryId, number);
+      if (number <= issuesCountedThrough) issueCounts.move(previous, null);
+    }
     const counts = {
-      openCount: (repository.openCount ?? 0) + openDelta,
-      closedCount: (repository.closedCount ?? 0) + closedDelta,
+      openCount: (repository.openCount ?? 0) + pullRequestCounts.delta.open,
+      closedCount: (repository.closedCount ?? 0) + pullRequestCounts.delta.closed,
       ...(backfillStarts ? { countedThroughNumber: 0 } : {}),
+      issueOpenCount: (repository.issueOpenCount ?? 0) + issueCounts.delta.open,
+      issueClosedCount: (repository.issueClosedCount ?? 0) + issueCounts.delta.closed,
+      ...(issueBackfillStarts ? { issueCountedThroughNumber: 0 } : {}),
     };
     if (backfillStarts) {
       await ctx.scheduler.runAfter(0, internal.integrations.github.sync.countPullRequests, { repositoryId: job.repositoryId });
+    }
+    if (issueBackfillStarts) {
+      await ctx.scheduler.runAfter(0, internal.integrations.github.sync.countIssues, { repositoryId: job.repositoryId });
     }
     const now = Date.now();
     const next = (nextTarget: SyncTarget) =>
@@ -236,27 +260,41 @@ export const commitSync = internalMutation({
       await updateRepositorySync(ctx, job.repositoryId, { ...counts, lastSuccessAt: now, ...recovered });
       return true;
     }
-    if (target.kind === "history") {
-      const covered = repository.history?.coveredThrough;
+    if (target.kind === "history" || target.kind === "issueHistory") {
+      const history = HISTORIES[target.kind];
+      const covered = history.progress(repository)?.coveredThrough;
       // The window (this page and the one before) is newest updated first. Starting older than the
       // covered time, reopens shifted rows past it: step back a page and read again.
-      const gap = target.page > 1 && covered !== undefined && (pullRequests[0]?.providerUpdatedAt ?? -Infinity) < covered;
+      const gap = target.page > 1 && covered !== undefined && (historyWindow?.newest ?? -Infinity) < covered;
       if (gap) {
         const page = target.page - 1;
         await updateRepositorySync(ctx, job.repositoryId, {
           ...counts,
-          history: { nextPage: page, coveredThrough: covered, complete: false },
-          historyRequest: { page, requestedAt: now },
+          ...history.setProgress({ nextPage: page, coveredThrough: covered, complete: false }),
+          ...history.setRequest({ page, requestedAt: now }),
         });
-        await next({ kind: "history", page, requestedAt: now });
+        await next({ kind: target.kind, page, requestedAt: now });
         return true;
       }
-      // Contiguous with the covered rows, so the window's oldest row extends the coverage.
-      const coveredThrough = Math.min(covered ?? Infinity, ...pullRequests.map((pr) => pr.providerUpdatedAt));
+      // Contiguous with the covered rows, so the window's oldest item extends the coverage.
+      const coveredThrough = Math.min(covered ?? Infinity, historyWindow?.oldest ?? Infinity);
+      // A window of only PRs shows nothing new, so read on by itself, a few pages at most.
+      // ponytail: a window whose re-read previous page held the only issues also shows nothing new; the next Load more reads on.
+      const skipped = target.kind === "issueHistory" ? (target.skipped ?? 0) : MAX_SKIPPED_PAGES;
+      if (hasMore && (issues ?? []).length === 0 && skipped < MAX_SKIPPED_PAGES) {
+        const page = target.page + 1;
+        await updateRepositorySync(ctx, job.repositoryId, {
+          ...counts,
+          ...history.setProgress({ nextPage: page, coveredThrough: Number.isFinite(coveredThrough) ? coveredThrough : 0, complete: false }),
+          ...history.setRequest({ page, requestedAt: now }),
+        });
+        await next({ kind: "issueHistory", page, requestedAt: now, skipped: skipped + 1 });
+        return true;
+      }
       await updateRepositorySync(ctx, job.repositoryId, {
         ...counts,
-        history: { nextPage: target.page + 1, coveredThrough: Number.isFinite(coveredThrough) ? coveredThrough : 0, complete: !hasMore },
-        historyRequest: undefined,
+        ...history.setProgress({ nextPage: target.page + 1, coveredThrough: Number.isFinite(coveredThrough) ? coveredThrough : 0, complete: !hasMore }),
+        ...history.setRequest(undefined),
         lastSuccessAt: now,
         ...recovered,
       });
@@ -338,8 +376,16 @@ function classifyFailure(error: unknown, message: string) {
   return { message, retryable: true, checkAccess: false };
 }
 
+/** Closed-issue history pages of only PRs one request reads past before it stops for the next Load more. */
+const MAX_SKIPPED_PAGES = 5;
+
 /** Issue pages are cheap rows, so they take GitHub's largest page. */
 const ISSUE_PAGE_SIZE = 100;
+
+/** A history window's update times, newest updated first; none for an empty one. */
+function windowOf(items: { providerUpdatedAt: number }[]) {
+  return items.length ? { newest: items[0].providerUpdatedAt, oldest: Math.min(...items.map((item) => item.providerUpdatedAt)) } : undefined;
+}
 
 async function fetchTarget(token: string, context: SyncContext, target: SyncTarget) {
   if (target.kind === "issue") {
@@ -369,7 +415,21 @@ async function fetchTarget(token: string, context: SyncContext, target: SyncTarg
     // A closed PR reopened since the last page shifts the list up, moving rows onto the page before;
     // re-reading it catches up to 30 such moves, and the commit steps back past more.
     const [previous, raw] = await Promise.all([target.page > 1 ? page(target.page - 1) : [], page(target.page)]);
-    return { pullRequests: [...previous, ...raw].map(normalizePullRequest), hasMore: raw.length === PAGE_SIZE };
+    const pullRequests = [...previous, ...raw].map(normalizePullRequest);
+    return { pullRequests, historyWindow: windowOf(pullRequests), hasMore: raw.length === PAGE_SIZE };
+  }
+  if (target.kind === "issueHistory") {
+    const page = async (number: number) =>
+      list(await githubFetch(`${repoPath(context)}/issues?state=closed&sort=updated&direction=desc&per_page=${ISSUE_PAGE_SIZE}&page=${number}`, { token }));
+    // As for PRs. The window's PRs still count toward its time range, so a page of only PRs extends the coverage too.
+    const [previous, raw] = await Promise.all([target.page > 1 ? page(target.page - 1) : [], page(target.page)]);
+    const window = [...previous, ...raw];
+    return {
+      pullRequests: [],
+      issues: window.flatMap((item) => normalizeIssue(item) ?? []),
+      historyWindow: windowOf(window.map((item) => ({ providerUpdatedAt: Date.parse(str(record(item).updated_at)) }))),
+      hasMore: raw.length === ISSUE_PAGE_SIZE,
+    };
   }
   if (target.kind === "reconcile" && (target.phase === "issuesChanged" || target.phase === "issuesOpen")) {
     const query =
@@ -555,6 +615,26 @@ export const countPullRequests = internalMutation({
     if (!done) {
       await ctx.scheduler.runAfter(0, internal.integrations.github.sync.countPullRequests, args);
     }
+    return null;
+  },
+});
+
+/** The issue counterpart of `countPullRequests`. */
+export const countIssues = internalMutation({
+  args: { repositoryId: v.id("integrationRepositories") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const repository = await getRepositoryById(ctx, args.repositoryId);
+    if (repository?.issueCountedThroughNumber === undefined) return null;
+    const rows = await listIssuesAfterNumber(ctx, repository._id, repository.issueCountedThroughNumber, ISSUE_PAGE_SIZE);
+    const open = rows.filter((row) => row.state === "open").length;
+    const done = rows.length < ISSUE_PAGE_SIZE;
+    await updateRepositorySync(ctx, repository._id, {
+      issueOpenCount: (repository.issueOpenCount ?? 0) + open,
+      issueClosedCount: (repository.issueClosedCount ?? 0) + rows.length - open,
+      issueCountedThroughNumber: done ? undefined : rows[rows.length - 1].number,
+    });
+    if (!done) await ctx.scheduler.runAfter(0, internal.integrations.github.sync.countIssues, args);
     return null;
   },
 });

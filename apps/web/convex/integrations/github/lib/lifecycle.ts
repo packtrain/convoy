@@ -3,7 +3,7 @@ import type { MutationCtx } from "../../../_generated/server";
 import { internal } from "../../../_generated/api";
 import { WATCH_EVALUATION_DELAY_MS, WATCH_EVALUATION_STALE_MS } from "./constants";
 import { getStalestOpenPullRequest } from "./integrationPullRequestsRepo";
-import { getRepositoryById, updateRepositorySync } from "./integrationRepositoriesRepo";
+import { HISTORIES, getRepositoryById, historyFloor, listHistoryFloor, updateRepositorySync, type HistoryKind } from "./integrationRepositoriesRepo";
 import { deactivateRepositoryLink, getActiveRepositoryLinkForRepository } from "./integrationRepositoryLinksRepo";
 import { getThreadById, setThreadPullRequestChecksRunning } from "../../../cli/threads/lib/cliThreadsRepo";
 import { deleteWatch, listWatchesForProjectRepository, patchWatch } from "./integrationPullRequestWatchesRepo";
@@ -32,6 +32,39 @@ export async function startReconcile(
     generation: link.generation,
     target: { kind: "reconcile", phase: "changed", page: 1, since, startedAt },
   });
+}
+
+/** A history request older than this died without releasing itself; the next one replaces it. */
+const HISTORY_REQUEST_STALE_MS = 15 * 60 * 1000;
+
+/**
+ * Import closed history: the newest page of every repository in scope that
+ * has none, and with `more`, the next page of those holding the list back.
+ * One page per repository per call; a page already on its way is not asked for again.
+ */
+export async function requestHistory(
+  ctx: MutationCtx,
+  scoped: { link: Doc<"integrationRepositoryLinks">; repository: Doc<"integrationRepositories"> }[],
+  kind: HistoryKind,
+  more: boolean
+): Promise<void> {
+  const floor = listHistoryFloor(scoped.map(({ repository }) => repository), kind);
+  const now = Date.now();
+  for (const { link, repository } of scoped) {
+    const own = historyFloor(repository, kind);
+    const wanted = own === Infinity || (more && own === floor && own !== -Infinity);
+    const request = HISTORIES[kind].request(repository);
+    const pending = request !== undefined && now - request.requestedAt < HISTORY_REQUEST_STALE_MS;
+    if (!wanted || pending) continue;
+    const page = HISTORIES[kind].progress(repository)?.nextPage ?? 1;
+    await updateRepositorySync(ctx, repository._id, HISTORIES[kind].setRequest({ page, requestedAt: now }));
+    await ctx.scheduler.runAfter(0, internal.integrations.github.sync.syncRepository, {
+      repositoryId: repository._id,
+      repositoryLinkId: link._id,
+      generation: link.generation,
+      target: { kind, page, requestedAt: now },
+    });
+  }
 }
 
 /** Hide the link's content, obsolete its jobs, and schedule the retention purge. */

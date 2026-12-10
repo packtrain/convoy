@@ -241,6 +241,11 @@ export const purge = internalMutation({
           history: undefined,
           historyRequest: undefined,
           issuesImportedAt: undefined,
+          issueOpenCount: undefined,
+          issueClosedCount: undefined,
+          issueCountedThroughNumber: undefined,
+          issueHistory: undefined,
+          issueHistoryRequest: undefined,
         });
         await ctx.scheduler.runAfter(0, internal.integrations.github.core.purge, args);
         return null;

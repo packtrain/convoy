@@ -14,6 +14,7 @@ import { useGithubCommenting, type CommentsChange } from "../pull-request-commen
 import type { IntegrationStatus } from "../use-integration-status";
 import { IssueOverviewPane, IssueStateIcon, type IssueOverview, type IssueOverviewState, type IssueView } from "./issue-overview";
 import { IssueReaderSkeleton } from "./issue-reader-skeleton";
+import { IssueStateActions } from "./issue-state-actions";
 
 type Held = { request: number; state: IssueOverviewState; /** The last loaded copy, kept through a failed Refresh. */ issue: IssueView | null };
 type CommentsUpdate = Parameters<CommentsChange>[0];
@@ -136,6 +137,7 @@ export function IssueReader({
             <IssueStateIcon state={issue.state} className="size-3.5" />#{number}
           </span>
         </nav>
+        <IssueStateActions target={{ projectId, repositoryId, number }} issue={issue} commenting={commenting} />
         <Button variant="ghost" size="icon-sm" aria-label="Refresh from GitHub" title="Refresh from GitHub" disabled={state.kind === "loading"} onClick={load}>
           <RefreshCw className={cn(state.kind === "loading" && "animate-spin")} />
         </Button>

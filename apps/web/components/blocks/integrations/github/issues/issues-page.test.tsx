@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import { IssuesPage } from "./issues-page";
@@ -11,16 +11,30 @@ import { IssuesPage } from "./issues-page";
 let status: unknown;
 let results: unknown[] = [];
 const paginatedArgs = vi.fn();
+const loadHistory = vi.fn();
+const updateIssue = vi.fn();
+const readPermission = vi.fn();
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
+let pageStatus = "Exhausted";
+const linkedAccounts = {
+  configured: true,
+  organizations: [{ organizationId: "org_1", organizationSlug: "org", organizationName: "Org", account: { avatarUrl: null, login: "maya", githubUserId: 3, status: "active" } }],
+};
 
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (getFunctionName(fn) === getFunctionName(api.projects.core.getByAlias)) return { _id: "project_1" };
+    if (getFunctionName(fn) === getFunctionName(api.integrations.github.accounts.listMine)) return linkedAccounts;
     return args === "skip" ? undefined : status;
   },
   usePaginatedQuery: (_fn: unknown, args: unknown) => {
     paginatedArgs(args);
-    return { results, status: "Exhausted", loadMore: vi.fn() };
+    return { results, status: pageStatus, loadMore: vi.fn() };
   },
+  useMutation: () => loadHistory,
+  useAction: (fn: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(fn) === getFunctionName(api.integrations.github.states.updateIssue) ? updateIssue : readPermission,
 }));
 vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }), useAppSignOut: () => vi.fn() }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
@@ -34,11 +48,17 @@ vi.mock("./issue-reader", () => ({
   IssueReader: ({ repositoryId, number }: { repositoryId: string; number: number }) => <div aria-label="Issue reader">{`${repositoryId}#${number}`}</div>,
 }));
 
+beforeEach(() => {
+  readPermission.mockResolvedValue(null);
+  loadHistory.mockResolvedValue(null);
+});
+
 afterEach(() => {
   cleanup();
   search = "";
   results = [];
-  paginatedArgs.mockClear();
+  pageStatus = "Exhausted";
+  vi.clearAllMocks();
 });
 
 function link(id: number, name: string, repository: Record<string, unknown> = {}) {
@@ -48,7 +68,7 @@ function link(id: number, name: string, repository: Record<string, unknown> = {}
     status: "active",
     accountLogin: "acme",
     connectedAt: 1,
-    repository: { providerRepositoryId: id, owner: "acme", name, isPrivate: true, htmlUrl: "", syncStatus: "synced", openCount: 0, closedCount: 0, history: { started: true, complete: true, loading: false }, issuesImported: true, ...repository },
+    repository: { providerRepositoryId: id, owner: "acme", name, isPrivate: true, htmlUrl: "", syncStatus: "synced", openCount: 0, closedCount: 0, history: { started: true, complete: true, loading: false }, issuesImported: true, issues: { openCount: 2, closedCount: 0, counting: false, history: { started: true, complete: true, loading: false } }, ...repository },
   };
 }
 
@@ -117,11 +137,97 @@ describe("IssuesPage", () => {
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(1, "web"), link(2, "api")] };
     render(<IssuesPage />);
     expect(screen.getByText("No open issues")).toBeTruthy();
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: undefined });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "open", repositoryId: undefined });
     fireEvent.pointerDown(screen.getByRole("button", { name: "Filter by repository" }), { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitemradio", { name: "acme/api" }));
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: "repo_2" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "open", repositoryId: "repo_2" });
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+
+  test("the tabs count each state; Closed lists closed issues with their glyphs and imports history, and its count waits for the whole history", () => {
+    const issues = { openCount: 3, closedCount: 5, counting: false, history: { started: true, complete: false, loading: false, coveredThrough: 1 } };
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api", { issues })] };
+    results = [issue(1)];
+    const view = render(<IssuesPage />);
+    expect(screen.getByRole("button", { name: "Open3" }).getAttribute("aria-pressed")).toBe("true");
+    // Open issues share one state, so their rows show no glyph.
+    expect(screen.queryByRole("img", { name: "Open" })).toBeNull();
+    expect(loadHistory).not.toHaveBeenCalled();
+
+    results = [issue(1, { state: "completed" }), issue(2, { state: "not_planned" })];
+    fireEvent.click(screen.getByRole("button", { name: /^Closed/ }));
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "closed", repositoryId: undefined });
+    expect(loadHistory).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: undefined, more: false });
+    expect(screen.getByRole("img", { name: "Closed as completed" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Closed as not planned" })).toBeTruthy();
+    // Closed history isn't complete, so there's a Load more past the stored rows.
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(loadHistory).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: undefined, more: true });
+
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api", { issues: { ...issues, history: { started: true, complete: true, loading: false } } })] };
+    view.rerender(<IssuesPage />);
+    expect(screen.getByRole("button", { name: "Closed5" })).toBeTruthy();
+  });
+
+  test("Close on the selection asks first, closes each issue as the member, keeps the failed ones selected, and offers Reopen for the rest", async () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    results = [issue(1), issue(2), issue(3)];
+    readPermission.mockResolvedValue("triage");
+    let finish: () => void = () => undefined;
+    updateIssue.mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(null)))).mockRejectedValueOnce(new Error("Locked"));
+    render(<IssuesPage />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select issue #1" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select issue #3" }));
+    expect(screen.getByText("2 of 3 selected")).toBeTruthy();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Close" }), { button: 0, pointerType: "mouse" });
+    fireEvent.click(screen.getByRole("menuitem", { name: /not planned/ }));
+    expect(screen.getByRole("alertdialog", { name: "Close 2 issues as not planned?" })).toBeTruthy();
+    expect(updateIssue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close issues" }));
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledTimes(1));
+    // While the batch runs, the selection can't change under it.
+    expect(screen.getByRole("button", { name: "Clear" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("checkbox", { name: "Select issue #2" }).hasAttribute("disabled")).toBe(true);
+    finish();
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledTimes(2));
+    expect(updateIssue.mock.calls.map(([args]) => args)).toEqual([
+      { projectId: "project_1", repositoryId: "repo_2", number: 1, state: "not_planned" },
+      { projectId: "project_1", repositoryId: "repo_2", number: 3, state: "not_planned" },
+    ]);
+    await waitFor(() => expect(screen.getByText("1 of 3 selected")).toBeTruthy());
+    expect(toast.error).toHaveBeenCalledWith("1 of 2 issues failed", { description: "#3: Locked" });
+    const [message, options] = toast.mock.calls[0] as [string, { action: { label: string; onClick: () => void } }];
+    expect(message).toBe("Closed as not planned: 1 issue");
+
+    // A second batch on the failed issue, then the first toast's Reopen: it waits, and the selection stays locked until both finish.
+    let finishRetry: () => void = () => undefined;
+    updateIssue.mockReturnValueOnce(new Promise((resolve) => (finishRetry = () => resolve(null)))).mockResolvedValue(null);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Close" }), { button: 0, pointerType: "mouse" });
+    fireEvent.click(screen.getByRole("menuitem", { name: /completed/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Close issue" }));
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledTimes(3));
+    options.action.onClick();
+    await Promise.resolve();
+    expect(updateIssue).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("button", { name: "Clear" }).hasAttribute("disabled")).toBe(true);
+    finishRetry();
+    await waitFor(() => expect(updateIssue).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: "repo_2", number: 1, state: "open" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Select issue #2" }).hasAttribute("disabled")).toBe(false));
+  });
+
+  test("the reader's browser pane pages Closed history too", () => {
+    const issues = { openCount: 3, closedCount: 0, counting: false, history: { started: true, complete: false, loading: false, coveredThrough: 1 } };
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api", { issues })] };
+    const view = render(<IssuesPage />);
+    fireEvent.click(screen.getByRole("button", { name: /^Closed/ }));
+    loadHistory.mockClear();
+    results = Array.from({ length: 30 }, (_, index) => issue(index + 1, { state: "completed" }));
+    search = "?repo=repo_2&issue=1";
+    view.rerender(<IssuesPage />);
+    const browser = screen.getByRole("complementary", { name: "Issue browser" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "closed", repositoryId: undefined });
+    fireEvent.click(within(browser).getByRole("button", { name: "Load more" }));
+    expect(loadHistory).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: undefined, more: true });
   });
 
   test("?repo=&issue= opens the reader beside the browser pane, by repository id or owner/name", () => {

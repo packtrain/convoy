@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { IssueStateIcon } from "./issue-overview";
 
 export type IssueSummary = FunctionReturnType<typeof api.integrations.github.issues.list>["page"][number];
 
@@ -14,6 +15,8 @@ export function IssueRow({
   issue,
   repository,
   href,
+  showState = false,
+  selectionDisabled = false,
   selected,
   onSelectedChange,
 }: {
@@ -21,6 +24,9 @@ export function IssueRow({
   /** `owner/name`. */
   repository: string;
   href: RouteTarget;
+  /** The state glyph, where states mix (the Closed tab). */
+  showState?: boolean;
+  selectionDisabled?: boolean;
   selected: boolean;
   onSelectedChange: (selected: boolean) => void;
 }) {
@@ -30,17 +36,21 @@ export function IssueRow({
       <Checkbox
         className="relative z-10 mt-0.5 self-start"
         aria-label={`Select issue #${issue.number}`}
+        disabled={selectionDisabled}
         checked={selected}
         onCheckedChange={(checked) => onSelectedChange(checked === true)}
       />
       <span className="min-w-0 flex-1 space-y-1">
-        <AppLink
-          href={href}
-          title={issue.title}
-          className="block truncate text-sm font-medium after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-        >
-          {issue.title}
-        </AppLink>
+        <span className="flex min-w-0 items-center gap-1.5">
+          {showState ? <IssueStateIcon state={issue.state} /> : null}
+          <AppLink
+            href={href}
+            title={issue.title}
+            className="block min-w-0 truncate text-sm font-medium after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+          >
+            {issue.title}
+          </AppLink>
+        </span>
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">
             {repository} #{issue.number} · {issue.author} · {formatCompactRelativeTime(issue.providerUpdatedAt)}

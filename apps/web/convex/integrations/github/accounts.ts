@@ -30,6 +30,7 @@ import {
   upsertLinkedAccount,
 } from "./lib/integrationLinkedAccountsRepo";
 import { num, record, str } from "./lib/parsers";
+import type { NumberKind } from "./lib/validators";
 
 // Linked GitHub accounts and user-to-server tokens (docs/specs/github-integration.md → GitHub accounts and permissions).
 
@@ -421,9 +422,18 @@ export async function writeAs<T>(
   ctx: ActionCtx,
   args: { projectId: Id<"projects">; repositoryId: string; number: number },
   write: (token: string, repository: string, githubUserId: number, live: { owner: string; name: string; context: { providerRepositoryId: number } }) => Promise<T>,
-  { refused, refresh = false }: { refused: string; refresh?: boolean | ((result: T) => number[]) }
+  {
+    refused,
+    refresh = false,
+    kind = "pullRequest",
+  }: {
+    refused: string;
+    refresh?: boolean | ((result: T) => number[]);
+    /** What `number` names, and so what the refresh syncs. */
+    kind?: NumberKind;
+  }
 ): Promise<T> {
-  const live = await ctx.runQuery(internal.integrations.github.pullRequests.getReadableContext, args);
+  const live = await ctx.runQuery(internal.integrations.github.pullRequests.getReadableContext, { ...args, kind });
   if (!live) throw new ConvexError(errors.NOT_CONNECTED);
   const repository = `/repositories/${live.context.providerRepositoryId}`;
   const result = await withUserToken(ctx, live.organizationId, (token, githubUserId) => write(token, repository, githubUserId, live)).catch(
@@ -440,7 +450,7 @@ export async function writeAs<T>(
       repositoryId: live.repositoryId,
       repositoryLinkId: live.repositoryLinkId,
       generation: live.generation,
-      target: { kind: "pullRequest", number },
+      target: { kind, number },
     });
   }
   return result;
