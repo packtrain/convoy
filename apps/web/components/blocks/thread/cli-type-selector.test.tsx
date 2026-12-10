@@ -52,18 +52,25 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
     onClick,
     title,
     "aria-label": ariaLabel,
+    ...aria
   }: {
     children: ReactNode;
     disabled?: boolean;
     onClick?: () => void;
     title?: string;
     "aria-label"?: string;
+    role?: string;
+    "aria-checked"?: boolean;
+    "aria-describedby"?: string;
   }) => (
     <button
       type="button"
       disabled={disabled}
       title={title}
       aria-label={ariaLabel}
+      role={aria.role}
+      aria-checked={aria["aria-checked"]}
+      aria-describedby={aria["aria-describedby"]}
       data-testid={`item-${typeof children === "string" ? children : "custom"}`}
       onClick={onClick}
     >
@@ -151,11 +158,32 @@ describe("CliTypeSelector", () => {
     );
 
     expect(screen.getByText("AWS Bedrock (Mantle) · us-east-1")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Default key" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Default key" }));
     expect(onCliModelChange).toHaveBeenLastCalledWith("gpt-6-sol");
     // The Mantle key has no machine-default model, so a pick of it runs on the connection.
     fireEvent.click(screen.getByRole("button", { name: /^Default.*model info/ }));
     expect(onCliModelChange).toHaveBeenLastCalledWith("default");
+  });
+
+  test("a key without the selected model picks its default model instead of staying disabled (OS-2845)", () => {
+    const onCliModelChange = vi.fn();
+    render(
+      <CliTypeSelector
+        value="codex"
+        cliModel="default"
+        onChange={vi.fn()}
+        onCliModelChange={onCliModelChange}
+        allowedCliTypes={["codex"]}
+        availableClis={[{ type: "codex", version: "0.169.0", keys: [{ name: "work-mantle", provider: "mantle", region: "us-east-1" }] }]}
+      />
+    );
+
+    const row = screen.getByRole("menuitemradio", { name: "work-mantle key" }) as HTMLButtonElement;
+    expect(row.disabled).toBe(false);
+    expect(row.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("menuitemradio", { name: "Default key", description: "This machine's Codex sign-in" })).toBeDefined();
+    fireEvent.click(row);
+    expect(onCliModelChange).toHaveBeenLastCalledWith("gpt-6-sol@work-mantle");
   });
 
   test("a key row in another runtime's submenu switches to that runtime's default model (OS-2845)", () => {
@@ -174,7 +202,9 @@ describe("CliTypeSelector", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "aws-k key" }));
+    // Nothing is selected in a submenu the composer isn't on, so no key reads as checked.
+    expect(screen.getByRole("menuitemradio", { name: "Default key" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "aws-k key" }));
     expect(onChange).toHaveBeenLastCalledWith("codex");
     expect(onCliModelChange).toHaveBeenLastCalledWith("gpt-6-sol@aws-k");
   });
@@ -524,16 +554,18 @@ describe("CliTypeSelector", () => {
     // Each model shows once in the menu; keys are rows of their own, not submenus.
     expect(within(screen.getByTestId("dropdown-menu-content")).getAllByRole("button", { name: /^Opus 5\.5$/ })).toHaveLength(1);
     expect(screen.getByText("Key")).toBeDefined();
-    // Each row's icon names the key's type on hover.
-    expect(within(screen.getByRole("button", { name: "work key" })).getByTitle("AWS Bedrock")).toBeDefined();
-    expect(within(screen.getByRole("button", { name: "Default key" })).getByTitle("This machine's Claude sign-in")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "work key" }));
+    // Each row's icon names the key's type on hover, and the row says it to screen readers.
+    expect(within(screen.getByRole("menuitemradio", { name: "work key" })).getByTitle("AWS Bedrock")).toBeDefined();
+    expect(within(screen.getByRole("menuitemradio", { name: "Default key" })).getByTitle("This machine's Claude sign-in")).toBeDefined();
+    expect(screen.getByRole("menuitemradio", { name: "work key", description: "AWS Bedrock" })).toBeDefined();
+    expect(screen.getByRole("menuitemradio", { name: "Default key" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "work key" }));
     expect(onCliModelChange).toHaveBeenLastCalledWith("opus-5-5@work");
 
     rerender(<CliTypeSelector {...props} cliModel="opus-5-5@work" />);
     fireEvent.click(screen.getByRole("button", { name: /^Sonnet 5\.5$/ }));
     expect(onCliModelChange).toHaveBeenLastCalledWith("sonnet-5-5@work");
-    fireEvent.click(screen.getByRole("button", { name: "Default key" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Default key" }));
     expect(onCliModelChange).toHaveBeenLastCalledWith("opus-5-5");
 
     // A Last used row keeps the selected key, like a model pick.
@@ -542,7 +574,9 @@ describe("CliTypeSelector", () => {
 
     // A retired slot the key has no option for leaves the key disabled.
     rerender(<CliTypeSelector {...props} cliModel="opus" />);
-    expect((screen.getByRole("button", { name: "work key" }) as HTMLButtonElement).disabled).toBe(true);
+    // The reason is text, not only a hover title, so keyboard and screen-reader users get it.
+    const disabledRow = screen.getByRole("menuitemradio", { name: "work key", description: "AWS Bedrock. This key doesn't offer the selected model" }) as HTMLButtonElement;
+    expect(disabledRow.disabled).toBe(true);
   });
 
   test("model search sits flush with the menu rows below it", () => {

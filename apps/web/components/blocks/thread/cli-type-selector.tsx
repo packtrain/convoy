@@ -18,6 +18,7 @@ import {
   getCliModelGroups,
   splitCliModelKey,
   getCliKeyType,
+  joinCliModelKey,
   getCliProviderNotice,
   getCliTriggerLabel,
   getDefaultCliModel,
@@ -366,14 +367,23 @@ export function CliTypeSelector({
         </DropdownMenuLabel>
         {[undefined, ...keyNames].map((key) => {
           // Off this runtime there is no selected model; the key applies to the runtime's default (OS-2845).
-          const target = keyedValue(selectedModel?.model ?? getDefaultCliModel(slug, availableClis), key);
+          const model = selectedModel?.model ?? getDefaultCliModel(slug, availableClis);
+          // A key without that model falls back to the one Continue now would use (OS-2846).
+          const fallback = model === undefined ? undefined : joinCliModelKey(slug, model, key);
+          const target = keyedValue(model, key) ?? (fallback === undefined ? undefined : keyedValue(keyOf(fallback).model, key));
           const keyType = getCliKeyType(slug, availableClis, key);
+          const unavailable = target === undefined ? "This key doesn't offer the selected model" : undefined;
+          const description = [keyType?.title, unavailable].filter(Boolean).join(". ");
+          const descriptionId = `${noticeIdBase}-${slug}-key-${key ?? ""}`;
           return (
             <DropdownMenuItem
               key={key ?? ""}
+              role="menuitemradio"
+              aria-checked={selectedModel !== undefined && selectedModel.key === key}
               aria-label={`${key ?? "Default"} key`}
+              aria-describedby={description ? descriptionId : undefined}
               disabled={itemsDisabled || target === undefined}
-              title={target === undefined ? "This key doesn't offer the selected model" : undefined}
+              title={unavailable}
               onSelect={(event) => event.preventDefault()}
               onClick={() => {
                 if (itemsDisabled || target === undefined) {
@@ -386,11 +396,12 @@ export function CliTypeSelector({
               }}
             >
               {keyType && (
-                <span title={keyType.title} aria-description={keyType.title} className="flex shrink-0">
+                <span title={keyType.title} className="flex shrink-0">
                   <keyType.icon className="size-4" />
                 </span>
               )}
               <span className="truncate">{key ?? "Default"}</span>
+              {description && <span id={descriptionId} className="sr-only">{description}</span>}
               {selectedModel && selectedModel.key === key && (
                 <CheckIcon className="ml-auto size-4" />
               )}

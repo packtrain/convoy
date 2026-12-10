@@ -401,7 +401,7 @@ codex_provider_key = "work-mantle"   # Codex; absent = this machine's Codex conf
     ([Seeding a thread across OpenAI and AWS](#seeding-a-thread-across-openai-and-aws-os-2846)).
   - Any other change, such as an OpenAI thread on a custom `model_provider`,
     fails before a thread opens or a turn starts, on a branch too: "This Codex
-    thread ran on <stored>, so it cannot continue on <run>. Pick a model on
+    thread ran on <stored>, so it cannot continue on <run>. Pick a key on
     <stored>, or start a new thread."
   - A Codex that cannot answer `thread/read` resumes as before. Both reads
     time out after 15 s like the other `config/read` check.
@@ -497,10 +497,12 @@ the runner starts a new thread instead:
 5. The run shows a notice (a `convoy_notice` chunk, so no backend change):
    "Continued in a new Codex thread. Moved from <stored> to <run>. Messages
    and tool output came along; the model's earlier hidden reasoning did not."
+   The web shows it as one wrapping line with a two-way arrow icon and nothing
+   to expand.
 
 A thread with a `contextCompaction` item is refused before a thread opens:
 "This Codex thread was compacted on <stored>, so it cannot move to <run>.
-Pick a model on <stored>, or start a new thread." The compaction item is
+Pick a key on <stored>, or start a new thread." The compaction item is
 encrypted, and the seed would be the full pre-compaction history. Rebuilding
 the seed from Convoy's own transcript is a follow-up. The picker does not
 disable those rows: telling a compacted thread apart would need a scan of the

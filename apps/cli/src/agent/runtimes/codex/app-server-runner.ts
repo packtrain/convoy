@@ -808,7 +808,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
         const seedItems = seed && await readSeed(rpc, options.continuationId!, options.forkTurnId);
         if (seed && seedItems === "compacted") {
           throw new RunnerExecutionError(
-            `This Codex thread was compacted on ${seed.from}, so it cannot move to ${seed.to}. Pick a model on ${seed.from}, or start a new thread.`,
+            `This Codex thread was compacted on ${seed.from}, so it cannot move to ${seed.to}. Pick a key on ${seed.from}, or start a new thread.`,
             { continuationId: ownContinuationId(options) }
           );
         }

@@ -67,7 +67,7 @@ import { isInlineSteeredMessage } from "@/lib/threads/message-rows";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
 import { CLI_TYPE_MAP } from "@/lib/threads/types";
 import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/contracts";
-import { getOtherKeyModels, splitCliModelKey } from "@/lib/cli-runtime-ui/registry";
+import { getCliKeyType, getOtherKeyModels, splitCliModelKey } from "@/lib/cli-runtime-ui/registry";
 import type { ContinueOnKey } from "./use-thread-detail-message-actions";
 
 type ThreadDetailMessage = UseCliMessagesResult["envelopes"][number];
@@ -540,21 +540,28 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           showFailedActions && message.failureReason && onContinueFailedSession
             ? getOtherKeyModels(message.cliType, message.cliModel, availableClis)
             : [];
+        const failedKey = (message.cliModel && splitCliModelKey(message.cliType, message.cliModel).key) || undefined;
+        // Default names what it is, as the picker's Key section does.
+        const failedKeyLabel = failedKey ?? ["Default", getCliKeyType(message.cliType, availableClis)?.title].filter(Boolean).join(" · ");
         // The key buttons sit under the text, so a long key name doesn't squeeze the title.
         const failureDetail = otherKeys.length > 0 ? (
           <>
-            {[failure.detail, `Key: ${(message.cliModel && splitCliModelKey(message.cliType, message.cliModel).key) || "Default"}`].filter(Boolean).join("\n")}
+            {[failure.detail, `Key: ${failedKeyLabel}`].filter(Boolean).join("\n")}
             <span className="mt-2 flex flex-wrap gap-2 whitespace-normal">
               {otherKeys.map(({ key, cliModel }) => (
                 <Button
                   key={key ?? ""}
                   variant="outline"
                   size="sm"
+                  className="h-auto min-h-8 max-w-full py-1 whitespace-normal"
+                  aria-label={`Continue now on ${key ?? "Default"}`}
                   onClick={() => void onContinueFailedSession?.(message._id, { cliModel, cliEffort: message.cliEffort })}
                   disabled={isSubmitting}
                 >
                   <ArrowRight className="mr-1.5 size-3" />
-                  Continue now on {key ?? "Default"}
+                  {/* Narrow card: the prefix gives way (gone under 14rem), then the key name wraps. */}
+                  <span className="min-w-0 shrink-[1000] truncate @max-[14rem]:hidden">Continue now on</span>
+                  <span className="min-w-0 text-left [overflow-wrap:anywhere]">{key ?? "Default"}</span>
                 </Button>
               ))}
             </span>

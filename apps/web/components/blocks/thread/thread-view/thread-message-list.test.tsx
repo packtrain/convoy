@@ -278,10 +278,11 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
         visibleMessages: [createUserMessage(), createAssistantMessage({ status: "failed", errorMessage: "You've hit your limit", cliModel, cliEffort: "high", failureReason })],
       });
     };
-    const continueOnButtons = () => screen.queryAllByRole("button", { name: /^Continue now on/ }).map((button) => button.textContent);
+    const continueOnButtons = () => screen.queryAllByRole("button", { name: /^Continue now on/ }).map((button) => button.getAttribute("aria-label"));
 
     const { props } = failedOn("opus-5-5", "usageLimit");
-    expect(screen.getByText("Key: Default")).toBeDefined();
+    // Default says what it is, as the picker's Key section does.
+    expect(screen.getByText("Key: Default · This machine's Claude sign-in")).toBeDefined();
     expect(continueOnButtons()).toEqual(["Continue now on mantle", "Continue now on bedrock"]);
     fireEvent.click(screen.getByRole("button", { name: "Continue now on mantle" }));
     expect(props.onContinueFailedSession).toHaveBeenCalledWith(ASSISTANT_MESSAGE_ID, { cliModel: "opus-5-5@mantle", cliEffort: "high" });
@@ -293,7 +294,7 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     // Any other failure keeps the plain Continue only.
     failedOn("opus-5-5");
     expect(continueOnButtons()).toEqual([]);
-    expect(screen.queryByText("Key: Default")).toBeNull();
+    expect(screen.queryByText(/^Key:/)).toBeNull();
   });
 
   test("a usage limit offers no key buttons when the connection has no other key (OS-2837)", () => {

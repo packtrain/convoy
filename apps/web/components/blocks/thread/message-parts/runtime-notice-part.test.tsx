@@ -178,3 +178,25 @@ describe("worktree change notices (OS-2609)", () => {
     expect(screen.getByText(/previously ran in/)).toBeDefined();
   });
 });
+
+// Closest: the unapproved-setup tests above, a different notice code with its own renderer.
+describe("Codex provider hop notice (OS-2846)", () => {
+  const seeded = {
+    type: "runtime-notice" as const,
+    code: "codex-seeded",
+    title: "Continued in a new Codex thread",
+    message: "Moved from OpenAI to AWS Bedrock (Mantle). Messages and tool output came along; the model's earlier hidden reasoning did not.",
+    debugJson: JSON.stringify({ code: "codex-seeded", kind: "runtime-notice" }),
+  };
+
+  test("wraps the whole sentence, with no JSON body and no warning icon", () => {
+    const { container } = render(<RuntimeNoticePart part={seeded} />);
+
+    const text = screen.getByText(/hidden reasoning did not/);
+    expect(text.closest(".truncate")).toBeNull();
+    // Nothing to expand: the row is not a disclosure button.
+    expect(text.closest("button")).toBeNull();
+    expect(container.querySelector(".lucide-triangle-alert")).toBeNull();
+    expect(container.querySelector(".lucide-arrow-left-right")).not.toBeNull();
+  });
+});

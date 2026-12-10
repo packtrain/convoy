@@ -95,7 +95,7 @@ export async function compareThreadProvider(
   if (aws === 2) return "fork";
   if (aws === 1 && (stored === "openai" || target === "openai")) return { seed: { from: providerIdLabel(stored), to: providerIdLabel(target) } };
   return {
-    refusal: `This Codex thread ran on ${providerIdLabel(stored)}, so it cannot continue on ${providerIdLabel(target)}. Pick a model on ${providerIdLabel(stored)}, or start a new thread.`,
+    refusal: `This Codex thread ran on ${providerIdLabel(stored)}, so it cannot continue on ${providerIdLabel(target)}. Pick a key on ${providerIdLabel(stored)}, or start a new thread.`,
   };
 }
 
