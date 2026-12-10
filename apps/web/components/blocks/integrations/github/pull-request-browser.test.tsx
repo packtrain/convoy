@@ -86,7 +86,7 @@ describe("PullRequestBrowser", () => {
       { _id: "pr_1", repositoryId: "repo_1", number: 1, title: "Open one", author: "sam", state: "open", draft: false, labels: [], headRef: "feat/search", baseRef: "main", providerUpdatedAt: Date.now() - 4 * 86_400_000, archived: false, conflicts: false },
     ];
     render(<Browser />);
-    const row = screen.getByRole("link", { name: /Open one/ }).closest("[data-pr-row]") as HTMLElement;
+    const row = screen.getByRole("link", { name: /Open one/ }).closest("[data-browser-row]") as HTMLElement;
     expect(row.textContent).toBe("#1Open one4d");
   });
 
@@ -97,9 +97,9 @@ describe("PullRequestBrowser", () => {
     compact = layout;
     status = "LoadingFirstPage";
     render(<Browser />);
-    const rows = [...screen.getByLabelText("Loading pull requests").querySelectorAll("[data-pr-row-skeleton]")];
+    const rows = [...screen.getByLabelText("Loading pull requests").querySelectorAll("[data-browser-row-skeleton]")];
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((row) => row.getAttribute("data-pr-row-skeleton") === shape)).toBe(true);
+    expect(rows.every((row) => row.getAttribute("data-browser-row-skeleton") === shape)).toBe(true);
   });
 
   test("Closed's skeleton rows are compact, like its rows, whatever the layout", () => {
@@ -107,9 +107,9 @@ describe("PullRequestBrowser", () => {
     render(<Browser />);
     fireEvent.click(screen.getByRole("button", { name: "Closed" }));
     const skeletons = screen.getAllByLabelText("Loading pull requests");
-    const closed = [...skeletons.at(-1)!.querySelectorAll("[data-pr-row-skeleton]")];
+    const closed = [...skeletons.at(-1)!.querySelectorAll("[data-browser-row-skeleton]")];
     expect(closed.length).toBeGreaterThan(0);
-    expect(closed.every((row) => row.getAttribute("data-pr-row-skeleton") === "compact")).toBe(true);
+    expect(closed.every((row) => row.getAttribute("data-browser-row-skeleton") === "compact")).toBe(true);
   });
 
   test("rows drop the state icon, since the Open and Drafts sections already say it", () => {
@@ -138,7 +138,7 @@ describe("PullRequestBrowser", () => {
     ];
     render(<Browser />);
     const link = screen.getByRole("link", { name: /Open one/ });
-    const row = link.closest("[data-pr-row]") as HTMLElement;
+    const row = link.closest("[data-browser-row]") as HTMLElement;
     const [top, bottom] = [...row.querySelectorAll(":scope > div > div")].map((line) => line.textContent);
     expect(top).toBe("#1Open one4d ago");
     expect(bottom).toBe("feat/search");
@@ -244,7 +244,7 @@ describe("PullRequestBrowser", () => {
     ];
     render(<Browser />);
     fireEvent.click(screen.getByRole("button", { name: "Closed" }));
-    const row = screen.getAllByRole("link", { name: "Shipped" }).at(-1)!.closest("[data-pr-row]") as HTMLElement;
+    const row = screen.getAllByRole("link", { name: "Shipped" }).at(-1)!.closest("[data-browser-row]") as HTMLElement;
     expect(row.querySelector('[aria-label="Merged"]')).toBeTruthy();
     expect(row.textContent).toBe("#3Shipped1d");
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();

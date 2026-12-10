@@ -166,7 +166,6 @@ export function ImportIssuesDialog({
       onClose={() => !busy && close()}
       size="sm"
       title={count === 1 && issues ? `Import #${issues[0].number} as a task` : `Import ${count} issues as tasks`}
-      description={`The title, body and labels come along; a label that names a task type sets the type. Convoy then posts a “Tracked in Convoy” comment on GitHub${count === 1 ? "" : " on each issue"}.`}
       // Lists still loading: nothing to import into yet.
       busy={busy || !listId}
       // Cancel waits for the import.

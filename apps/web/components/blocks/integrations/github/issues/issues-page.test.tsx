@@ -92,6 +92,7 @@ vi.mock("./issue-reader", () => ({
 }));
 
 beforeEach(() => {
+  localStorage.clear();
   readPermission.mockResolvedValue(null);
   loadHistory.mockResolvedValue(null);
 });
@@ -422,9 +423,9 @@ describe("IssuesPage", () => {
     const trigger = screen.getAllByRole("button", { name: "Tasks" })[1];
     fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitem", { name: /Import as task/ }));
-    // It names the issue and what it posts on GitHub.
+    // It names the issue, with no description under the title.
     const dialog = await screen.findByRole("dialog", { name: "Import #2 as a task" });
-    expect(within(dialog).getByText(/posts a “Tracked in Convoy” comment on GitHub/)).toBeTruthy();
+    expect(within(dialog).queryByText(/Tracked in Convoy/)).toBeNull();
     // Closing hands focus back to the menu's button.
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(document.activeElement).toBe(trigger));
@@ -494,19 +495,25 @@ describe("IssuesPage", () => {
     expect(button.title).toBe("Import up to 10 issues at a time");
   });
 
-  test("the reader's browser pane pages Closed history too", () => {
+  test("the reader's browser pane lists Open, and a collapsed Closed that pages history when opened", () => {
     const issues = { openCount: 3, closedCount: 0, counting: false, history: { started: true, complete: false, loading: false, coveredThrough: 1 } };
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api", { issues })] };
-    const view = render(<IssuesPage />);
-    fireEvent.click(screen.getByRole("button", { name: /^Closed/ }));
-    loadHistory.mockClear();
     results = Array.from({ length: 30 }, (_, index) => issue(index + 1, { state: "completed" }));
     search = "?repo=repo_2&issue=1";
-    view.rerender(<IssuesPage />);
+    render(<IssuesPage />);
     const browser = screen.getByRole("complementary", { name: "Issue browser" });
+    // Closed stays unread until it's opened.
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "open", sort: "updated", order: "desc", repositoryId: undefined });
+    loadHistory.mockClear();
+    fireEvent.click(within(browser).getByRole("button", { name: "Closed" }));
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "closed", sort: "updated", order: "desc", repositoryId: undefined });
-    fireEvent.click(within(browser).getByRole("button", { name: "Load more" }));
+    fireEvent.click(within(browser).getAllByRole("button", { name: "Load more" }).at(-1)!);
     expect(loadHistory).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: undefined, more: true });
+    // Its filter button carries the page's filters.
+    fireEvent.keyDown(within(browser).getByRole("button", { name: "Filter issues" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Created on" }));
+    expect(paginatedArgs).toHaveBeenLastCalledWith(expect.objectContaining({ tab: "closed", sort: "created" }));
+    expect(within(browser).getByRole("button", { name: /Filter issues/ }).textContent).toContain("Filters active");
   });
 
   test("?repo=&issue= opens the reader beside the browser pane, by repository id or owner/name", () => {

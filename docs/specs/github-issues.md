@@ -54,9 +54,13 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
   the filters) in every state and stores nothing. It deselects the tabs,
   rows show the state glyph and take no selection, and picking a tab clears
   it. A hit Convoy never stored opens in the reader from GitHub's live
-  copy. The reader's browser pane lists the same filters and search, with
-  a search box of its own but no filter controls; its empty line names
-  the page's filters when they narrow the list.
+  copy. The reader's browser pane is built from the PR browser's parts
+  (`browser-pane.tsx`): a filter button carrying the page's filters (sort,
+  order, repository, Involves, labels), a search box, an Open section and
+  a collapsed Closed section that reads and pages history only while open.
+  Rows are flat: the state glyph (Closed and search only, as on the PR
+  browser), `#n`, the title and a short age. The filters and search are
+  the page's, so a change in the pane carries back to the list.
 - An always-shown list header, the PR list's `BulkActionsBar`: a select-all
   checkbox and the row count, then "N of M selected" with Import as tasks,
   Close (completed or not planned, behind a confirm dialog) and Clear.
@@ -289,10 +293,10 @@ with no priority, created by the member who imported it.
 - An Issue the project already tracks is skipped, and the answer names its
   Task; bulk import skips those and imports the rest. The row's Tasks menu
   shows "Open OS-123", a link to the Task, instead of Import.
-- The dialog names the issue ("Import #12 as a task") and says Convoy posts
-  a "Tracked in Convoy" comment on GitHub; so does a line under the Link
-  picker's list. Every dialog opened without a trigger returns focus to
-  what opened it.
+- The dialog names the issue ("Import #12 as a task") and asks only for
+  the List, with no description. The Link picker keeps a line under its
+  list saying Convoy posts a "Tracked in Convoy" comment on GitHub. Every
+  dialog opened without a trigger returns focus to what opened it.
 - Each Issue's Task and link commit in their own transaction, so a long
   body never pushes a batch past Convex's write limits. One call takes up
   to 10 issues ([Back-link on GitHub](#back-link-on-github)).
