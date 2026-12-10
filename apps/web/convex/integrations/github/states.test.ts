@@ -172,3 +172,83 @@ describe("integrations.github.assignees", () => {
     );
   });
 });
+
+describe("issue edits", () => {
+  // Closest: "closes as not planned or completed..." above, which waits for the sync; these check the row follows before it runs.
+  const storedIssue = async (setup: Awaited<ReturnType<typeof linkedProject>>, number: number) =>
+    (await setup.asUser.query(api.integrations.github.issues.get, setup.target(number)))?.issue;
+
+  test("edits the title and body as the member; the stored row and the list follow before any sync", async () => {
+    const setup = await linkedProject();
+    const answer = await setup.asUser.action(api.integrations.github.issues.update, { ...setup.target(10), title: "Renamed", body: "New body" });
+    expect(answer).toEqual({ title: "Renamed", body: "New body" });
+    expect(setup.github.state.issues.get(1)![0]).toMatchObject({ title: "Renamed", body: "New body" });
+    expect(await storedIssue(setup, 10)).toMatchObject({ title: "Renamed" });
+    expect(await listIssueTitles(setup.asUser, setup.project._id)).toContain("Renamed");
+  });
+
+  test("a write GitHub accepted succeeds and still refreshes the row when its answer can't be stored", async () => {
+    const setup = await linkedProject();
+    setup.github.state.issueAnswerOverrides = { number: null };
+    expect(await setup.asUser.action(api.integrations.github.issues.update, { ...setup.target(10), title: "Renamed" })).toMatchObject({ title: "Renamed" });
+    setup.github.state.issueAnswerOverrides = undefined;
+    await drain(setup.t, 15_000);
+    expect(await storedIssue(setup, 10)).toMatchObject({ title: "Renamed" });
+  });
+
+  test("an answer older than the stored row leaves it alone", async () => {
+    const setup = await linkedProject();
+    const future = Date.parse("2030-01-01T00:00:00Z");
+    await setup.t.run(async (ctx) => {
+      const row = (await ctx.db.query("integrationIssues").collect()).find((candidate) => candidate.number === 10)!;
+      await ctx.db.patch("integrationIssues", row._id, { title: "Newer", providerUpdatedAt: future });
+    });
+    await setup.asUser.action(api.integrations.github.issues.update, { ...setup.target(10), title: "Renamed" });
+    expect(await storedIssue(setup, 10)).toMatchObject({ title: "Newer" });
+  });
+
+  test("an edit naming neither the title nor the body is refused before GitHub", async () => {
+    const setup = await linkedProject();
+    const before = setup.github.state.requests.length;
+    await expect(setup.asUser.action(api.integrations.github.issues.update, setup.target(10))).rejects.toThrow(errors.ISSUE_EDIT_EMPTY);
+    expect(setup.github.state.requests.slice(before).some((request) => request.startsWith("PATCH"))).toBe(false);
+  });
+
+  test("a non-author without write access can't edit the title", async () => {
+    const setup = await linkedProject({ pull: true, triage: true });
+    await expect(setup.asUser.action(api.integrations.github.issues.update, { ...setup.target(10), title: "Renamed" })).rejects.toThrow(
+      errors.PULL_REQUEST_WRITE_REFUSED
+    );
+    expect(await storedIssue(setup, 10)).toMatchObject({ title: "Issue 10" });
+  });
+
+  test("assigns and unassigns on an issue; the stored row follows before any sync", async () => {
+    const setup = await linkedProject();
+    const issue = { ...setup.target(10), kind: "issue" as const };
+    const after = await setup.asUser.action(api.integrations.github.assignees.update, { ...issue, login: "maya", assigned: true });
+    expect(after.map((person) => person.login)).toEqual(["maya"]);
+    expect(await storedIssue(setup, 10)).toMatchObject({ assignees: [expect.objectContaining({ login: "maya" })], assigneeIds: [expect.any(Number)] });
+    await setup.asUser.action(api.integrations.github.assignees.clear, issue);
+    expect(await storedIssue(setup, 10)).toMatchObject({ assignees: [], assigneeIds: [] });
+  });
+
+  test("lists the repository's labels, adds and removes one; the stored row follows before any sync", async () => {
+    const setup = await linkedProject({ pull: true, triage: true });
+    expect(await setup.asUser.action(api.integrations.github.labels.list, setup.target(10))).toEqual([
+      { name: "bug", color: "d73a4a" },
+      { name: "docs", color: "0075ca" },
+    ]);
+    const added = await setup.asUser.action(api.integrations.github.labels.update, { ...setup.target(10), name: "bug", applied: true });
+    expect(added).toEqual([{ name: "bug", color: "d73a4a" }]);
+    expect(await storedIssue(setup, 10)).toMatchObject({ labels: [{ name: "bug", color: "d73a4a" }] });
+    expect(await setup.asUser.action(api.integrations.github.labels.update, { ...setup.target(10), name: "bug", applied: false })).toEqual([]);
+    expect(await storedIssue(setup, 10)).toMatchObject({ labels: [] });
+  });
+
+  test("a read-only account can't change labels", async () => {
+    const setup = await linkedProject({ pull: true });
+    await expect(setup.asUser.action(api.integrations.github.labels.update, { ...setup.target(10), name: "bug", applied: true })).rejects.toThrow(
+      errors.PULL_REQUEST_WRITE_REFUSED
+    );
+  });
+});

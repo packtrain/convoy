@@ -364,6 +364,72 @@ function CommentQuote({ quote }: { quote: Quote }) {
   );
 }
 
+/**
+ * A comment's or a description's markdown in a textarea, with Cancel and Save (or ⌘/Ctrl+Enter).
+ * Saving nothing new closes it; a failed save keeps the text. `allowEmpty` lets a description be cleared.
+ */
+export function MarkdownEditor({
+  label,
+  initial,
+  allowEmpty = false,
+  onSave,
+  onDone,
+}: {
+  label: string;
+  initial: string;
+  allowEmpty?: boolean;
+  /** Rejects when the write failed; it reports the failure itself. */
+  onSave: (body: string) => Promise<void>;
+  onDone: () => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const empty = !draft.trim();
+  const save = async () => {
+    if (busy) return;
+    // Exact compare: leading spaces are markdown (an indented code block).
+    if ((empty && !allowEmpty) || draft === initial) return onDone();
+    setBusy(true);
+    try {
+      await onSave(draft);
+      onDone();
+    } catch {
+      // The write reported its failure; keep what the member typed.
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <InputGroup>
+      <InputGroupTextarea
+        aria-label={label}
+        value={draft}
+        // Text typed during a save would be lost when it lands.
+        readOnly={busy}
+        autoFocus
+        rows={3}
+        className="min-h-0 text-sm"
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            void save();
+          } else if (event.key === "Escape" && !busy) onDone();
+        }}
+      />
+      <InputGroupAddon align="block-end">
+        <InputGroupButton className="ml-auto" disabled={busy} onClick={onDone}>
+          Cancel
+        </InputGroupButton>
+        <InputGroupButton variant="default" disabled={busy || (empty && !allowEmpty)} onClick={() => void save()}>
+          {busy ? <Spinner className="size-3.5" /> : null}
+          Save
+        </InputGroupButton>
+      </InputGroupAddon>
+    </InputGroup>
+  );
+}
+
 /** One comment in Activity; `own` adds Edit and Delete for the viewer's conversation comments. */
 export function ActivityComment({
   comment,
@@ -372,7 +438,7 @@ export function ActivityComment({
   comment: { author: string; authorAvatarUrl: string | null; body: string; url: string; at: number; action?: string; quote?: Quote };
   own?: { onSave: (body: string) => Promise<void>; onDelete: () => Promise<void> };
 }) {
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const run = async (write: () => Promise<void>) => {
@@ -386,11 +452,6 @@ export function ActivityComment({
     } finally {
       setBusy(false);
     }
-  };
-  const save = async () => {
-    if (editing === null) return;
-    if (!editing.trim() || editing.trim() === comment.body) return setEditing(null);
-    if (await run(() => own!.onSave(editing))) setEditing(null);
   };
   return (
     // As the task timeline's CommentItem: a small avatar on the rail column beside the name, the body full width under it.
@@ -407,7 +468,7 @@ export function ActivityComment({
         <a href={comment.url} target="_blank" rel="noreferrer" className="shrink-0 hover:underline">
           {ago(comment.at)}
         </a>
-        {own && editing === null ? (
+        {own && !editing ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -420,7 +481,7 @@ export function ActivityComment({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setEditing(comment.body)}>
+              <DropdownMenuItem onClick={() => setEditing(true)}>
                 <Pencil className="mr-2 size-4" />
                 Edit
               </DropdownMenuItem>
@@ -434,34 +495,10 @@ export function ActivityComment({
       </div>
       <div className="min-w-0">
         {comment.quote ? <CommentQuote quote={comment.quote} /> : null}
-        {editing === null ? (
-          <GithubMarkdown>{comment.body}</GithubMarkdown>
+        {editing ? (
+          <MarkdownEditor label="Edit comment" initial={comment.body} onSave={own!.onSave} onDone={() => setEditing(false)} />
         ) : (
-          <InputGroup>
-            <InputGroupTextarea
-              aria-label="Edit comment"
-              value={editing}
-              autoFocus
-              rows={3}
-              className="min-h-0 text-sm"
-              onChange={(event) => setEditing(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                  event.preventDefault();
-                  void save();
-                } else if (event.key === "Escape") setEditing(null);
-              }}
-            />
-            <InputGroupAddon align="block-end">
-              <InputGroupButton className="ml-auto" disabled={busy} onClick={() => setEditing(null)}>
-                Cancel
-              </InputGroupButton>
-              <InputGroupButton variant="default" disabled={busy || !editing.trim()} onClick={() => void save()}>
-                {busy ? <Spinner className="size-3.5" /> : null}
-                Save
-              </InputGroupButton>
-            </InputGroupAddon>
-          </InputGroup>
+          <GithubMarkdown>{comment.body}</GithubMarkdown>
         )}
       </div>
       {own ? (

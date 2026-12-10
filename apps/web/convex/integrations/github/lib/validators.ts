@@ -139,6 +139,18 @@ export function toPullRequestSummary(row: Doc<"integrationPullRequests">): PullR
 }
 
 /** An Issues page row. */
+const issueFields = normalizedIssueValidator.fields;
+
+/** What a write as the member changes on the stored row, from GitHub's answer; `providerUpdatedAt` when the answer carries it. */
+export const issueWriteFieldsValidator = v.object({
+  title: v.optional(issueFields.title),
+  labels: v.optional(issueFields.labels),
+  assignees: v.optional(issueFields.assignees),
+  assigneeIds: v.optional(issueFields.assigneeIds),
+  providerUpdatedAt: v.optional(issueFields.providerUpdatedAt),
+});
+export type IssueWriteFields = Infer<typeof issueWriteFieldsValidator>;
+
 export const issueSummaryValidator = v.object({
   _id: v.id("integrationIssues"),
   repositoryId: v.id("integrationRepositories"),

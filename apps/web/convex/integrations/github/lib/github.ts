@@ -276,6 +276,11 @@ export async function fetchIssue(token: string, context: SyncContext, number: nu
   return { issue, timeline };
 }
 
+/** The repository's labels, up to CHECKS_PAGES_MAX pages. */
+export async function fetchLabels(token: string, context: SyncContext): Promise<unknown[]> {
+  return readPages(token, `${repoPath(context)}/labels`, list);
+}
+
 /** The checks `baseRef` requires before a merge: branch protection (Contents read) and rulesets (Metadata read). */
 export async function fetchRequiredChecks(token: string, context: SyncContext, baseRef: string): Promise<string[]> {
   const branch = encodeURIComponent(baseRef);

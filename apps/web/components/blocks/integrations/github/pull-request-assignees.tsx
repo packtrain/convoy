@@ -15,8 +15,8 @@ import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import type { PullRequestOverview } from "./types";
 
 type Person = PullRequestOverview["assignees"][number];
-/** One PR per repository, naming where to read assignable people. */
-type Source = { repositoryId: string; number: number };
+/** One PR or issue per repository, naming where to read assignable people. */
+type Source = { repositoryId: string; number: number; kind?: "issue" };
 
 export function PersonAvatar({ person }: { person: Person }) {
   return (
@@ -138,7 +138,8 @@ export type MarkState = "all" | "some" | "none";
 const STATE_LABELS: Record<MarkState, string> = { all: "assigned", some: "assigned to some selected", none: "not assigned" };
 const MARK_ICONS: Record<MarkState, ReactNode> = { all: <Check className="size-3" />, some: <Minus className="size-3" />, none: null };
 
-function Mark({ state }: { state: MarkState }) {
+/** A picker row's checkbox: checked, mixed, or empty. */
+export function Mark({ state }: { state: MarkState }) {
   return (
     <span aria-hidden className="flex size-4 shrink-0 items-center justify-center rounded border">
       {MARK_ICONS[state]}
@@ -146,11 +147,12 @@ function Mark({ state }: { state: MarkState }) {
   );
 }
 
-/** The Overview's Assignees edit button for one PR; GitHub's answer replaces the held assignees. */
+/** The Overview's Assignees edit button for one PR or issue; GitHub's answer replaces the held assignees. */
 export function AssigneesButton({
   projectId,
   repositoryId,
   number,
+  kind,
   assignees,
   blocker,
   onChange,
@@ -158,6 +160,8 @@ export function AssigneesButton({
   projectId: Id<"projects">;
   repositoryId: string;
   number: number;
+  /** An issue's write refreshes and patches its stored row. */
+  kind?: "issue";
   assignees: Person[];
   /** Why the member can't assign, or null. */
   blocker: string | null;
@@ -167,7 +171,7 @@ export function AssigneesButton({
   const clear = useAction(api.integrations.github.assignees.clear);
   // One write at a time: each answer replaces the whole list, so an older one must not land after a newer one.
   const [pending, setPending] = useState(false);
-  const target = { projectId, repositoryId, number };
+  const target = { projectId, repositoryId, number, kind };
   const write = (request: Promise<Person[]>) => {
     setPending(true);
     request
@@ -179,18 +183,19 @@ export function AssigneesButton({
       variant="ghost"
       size="icon-sm"
       aria-label="Edit assignees"
-      title={blocker ?? "Edit assignees"}
+      title={blocker ? undefined : "Edit assignees"}
       disabled={blocker !== null || pending}
       className="-my-1.5 size-7"
     >
       {pending ? <Spinner /> : <Pencil className="size-3.5" />}
     </Button>
   );
-  if (blocker) return button;
+  // The span holds the reason: a disabled button takes no pointer events.
+  if (blocker) return <span title={blocker}>{button}</span>;
   return (
     <AssignPicker
       projectId={projectId}
-      sources={[{ repositoryId, number }]}
+      sources={[{ repositoryId, number, kind }]}
       assignments={[assignees.map((person) => person.login)]}
       onToggle={(login, assigned) => write(update({ ...target, login, assigned }))}
       onClear={() => write(clear(target))}

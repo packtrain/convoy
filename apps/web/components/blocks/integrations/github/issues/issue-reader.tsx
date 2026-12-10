@@ -10,14 +10,14 @@ import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import { AppLink, appRoute } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { useGithubCommenting, type CommentsChange } from "../pull-request-comments";
+import { useGithubCommenting } from "../pull-request-comments";
 import type { IntegrationStatus } from "../use-integration-status";
-import { IssueOverviewPane, IssueStateIcon, type IssueOverview, type IssueOverviewState, type IssueView } from "./issue-overview";
+import { IssueOverviewPane, IssueStateIcon, type IssueOverview, type IssueOverviewState, type IssueView, type OverviewChange } from "./issue-overview";
 import { IssueReaderSkeleton } from "./issue-reader-skeleton";
 import { IssueStateActions } from "./issue-state-actions";
 
-type Held = { request: number; state: IssueOverviewState; /** The last loaded copy, kept through a failed Refresh. */ issue: IssueView | null };
-type CommentsUpdate = Parameters<CommentsChange>[0];
+type Held = { request: number; state: IssueOverviewState; /** The last loaded copy, kept through a failed Refresh. */ last: IssueOverview | null };
+type OverviewUpdate = Parameters<OverviewChange>[0];
 
 /**
  * One issue: the live stored row, plus GitHub's body, comments, and events read
@@ -50,9 +50,19 @@ export function IssueReader({
   }
   const state: IssueOverviewState = readable && held?.request === request ? held.state : { kind: "loading" };
   // The held copy stays put through a Refresh, and through one that fails.
-  const issue = result?.issue ?? (readable ? (held?.issue ?? null) : null);
-  // Every comment write GitHub answered, replayed over a read that may have started before it landed.
-  const writes = useRef<CommentsUpdate[]>([]);
+  const issue: IssueView | null = result?.issue ?? (readable ? (held?.last?.issue ?? null) : null);
+  // Every write GitHub answered, replayed over a read that may have started before it landed.
+  const writes = useRef<OverviewUpdate[]>([]);
+  // GitHub's answer to a write patches the held Overview, so it updates without another read.
+  const onOverviewChange: OverviewChange = (update) => {
+    writes.current.push(update);
+    // A failed Refresh keeps the last copy on screen, so it takes the answer too.
+    setHeld((previous) => {
+      if (!previous?.last) return previous;
+      const last = update(previous.last);
+      return { ...previous, last, state: previous.state.kind === "loaded" ? { kind: "loaded", overview: last } : previous.state };
+    });
+  };
   const load = () => setRequest((value) => value + 1);
   const selfHref = appRoute.projectIssue(organizationSlug, projectAlias, repositoryId, number);
   const listHref = appRoute.projectIssues(organizationSlug, projectAlias);
@@ -63,15 +73,7 @@ export function IssueReader({
     organizationSlug,
     archived: false,
     returnTo: selfHref,
-    // GitHub's answer to a write patches the held Overview, so it updates without another read.
-    onCommentsChange: (change) => {
-      writes.current.push(change);
-      setHeld((previous) =>
-        previous?.state.kind === "loaded"
-          ? { ...previous, state: { kind: "loaded", overview: { ...previous.state.overview, comments: change(previous.state.overview.comments) } } }
-          : previous
-      );
-    },
+    onCommentsChange: (change) => onOverviewChange((overview) => ({ ...overview, comments: change(overview.comments) })),
   });
 
   useEffect(() => {
@@ -81,12 +83,12 @@ export function IssueReader({
     readOverview({ projectId, repositoryId, number }).then(
       (answer: IssueOverview) => {
         if (!live) return;
-        const overview = { ...answer, comments: writes.current.slice(from).reduce((comments, write) => write(comments), answer.comments) };
-        setHeld({ request, state: { kind: "loaded", overview }, issue: overview.issue });
+        const overview = writes.current.slice(from).reduce((held, write) => write(held), answer);
+        setHeld({ request, state: { kind: "loaded", overview }, last: overview });
       },
       (error: unknown) =>
         live &&
-        setHeld((previous) => ({ request, state: { kind: "error", message: getErrorMessage(error, "Could not load the issue") }, issue: previous?.issue ?? null }))
+        setHeld((previous) => ({ request, state: { kind: "error", message: getErrorMessage(error, "Could not load the issue") }, last: previous?.last ?? null }))
     );
     return () => {
       live = false;
@@ -155,6 +157,7 @@ export function IssueReader({
           issue={issue}
           state={state}
           onRetry={load}
+          onOverviewChange={onOverviewChange}
           commenting={commenting}
           repositoryId={repositoryId}
           organizationSlug={organizationSlug}
