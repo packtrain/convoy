@@ -357,14 +357,17 @@ export default defineSchema({
     .index("by_project_and_isDeleted_and_normalizedName", ["projectId", "isDeleted", "normalizedName"]),
 
   // Agent files (docs/specs/agent-files.md#storage). Own table so agent lists never load them.
+  // Exactly one of agentId (a template) and projectAgentId (a copy) is set.
   agentFiles: defineTable({
-    projectAgentId: v.id("projectAgents"),
+    agentId: v.optional(v.id("agents")),
+    projectAgentId: v.optional(v.id("projectAgents")),
     path: v.string(),
     content: v.string(),
     updatedAt: v.number(),
     updatedBy: v.id("users"),
     updatedAttribution: v.optional(attributionValidator),
   })
+    .index("by_agentId_and_path", ["agentId", "path"])
     .index("by_projectAgentId_and_path", ["projectAgentId", "path"]),
 
   // Workflow definitions (docs/specs/workflow-data-schema.md). Holds the one

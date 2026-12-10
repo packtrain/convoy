@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
@@ -10,6 +10,7 @@ import {
   type AgentFormValues,
 } from "@/components/blocks/agents/agent-form";
 import { useAgentFormSubmission } from "@/components/blocks/agents/agent-form-submission";
+import { AgentFileSection, AgentOtherFilesSection } from "@/components/blocks/agents/agent-file-section";
 import { AgentReadonlyDetail } from "./agent-readonly-detail";
 import {
   SettingsPageContainer,
@@ -24,6 +25,7 @@ import { OrgPermission, hasOrgPermission } from "@/lib/authz/permissions";
 import {
   agentFormValuesToCreateFields,
   agentFormValuesToUpdateFields,
+  useAgentFormInitialValues,
 } from "@/components/blocks/agents/agent-form-values";
 import { showConvexErrorToast } from "@/lib/errors";
 import { appRoute, useNavigation } from "@/lib/navigation";
@@ -54,19 +56,7 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
   const canManage = hasOrgPermission(myRole, OrgPermission.AGENTS_MANAGE);
   const backTarget = appRoute.organizationAgents(organizationSlug);
   const pageTitle = props.mode === "create" ? "New agent" : "Edit agent";
-  const initialValues = useMemo<AgentFormValues>(() => {
-    if (props.mode === "create" || !agent) {
-      return EMPTY_AGENT_FORM_VALUES;
-    }
-
-    return {
-      name: agent.name,
-      description: agent.description ?? "",
-      category: agent.category ?? "",
-      prompt: agent.prompt ?? "",
-      appearance: agent.appearance,
-    };
-  }, [agent, props.mode]);
+  const initialValues = useAgentFormInitialValues(props.mode === "create" ? null : agent, EMPTY_AGENT_FORM_VALUES);
 
   function goBack() {
     navigation.push(backTarget);
@@ -163,6 +153,13 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
         data-agent-id={props.agentId}
       >
         <AgentReadonlyDetail agent={agent} onBack={goBack} />
+        {agentId ? (
+          <div className="mx-auto mt-6 flex w-full max-w-4xl flex-col gap-8">
+            <AgentFileSection path="SOUL.md" owner={{ agentId }} canManage={false} />
+            <AgentFileSection path="MEMORY.md" owner={{ agentId }} canManage={false} />
+            <AgentOtherFilesSection owner={{ agentId }} canManage={false} />
+          </div>
+        ) : null}
       </main>
     );
   }
@@ -191,6 +188,14 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
             props.mode === "detail" ? () => setDeleteOpen(true) : undefined
           }
         />
+        {/* Saved on their own, outside the form: its Save navigates away (docs/specs/agent-files.md#settings-ui). */}
+        {agentId ? (
+          <>
+            <AgentFileSection path="SOUL.md" owner={{ agentId }} canManage={canManage} />
+            <AgentFileSection path="MEMORY.md" owner={{ agentId }} canManage={canManage} />
+            <AgentOtherFilesSection owner={{ agentId }} canManage={canManage} />
+          </>
+        ) : null}
       </SettingsPageContainer>
       {props.mode === "detail" && agent ? (
         <SettingsCatalogDeleteDialog

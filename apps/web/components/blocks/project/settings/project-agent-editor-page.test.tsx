@@ -2,16 +2,17 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ProjectAgentEditorPage } from "./project-agent-editor-page";
 
 // New file: no test renders this page; agent-form.test.tsx renders the form alone and cannot see the page's sections.
 vi.mock("convex/react", () => ({
+  // A fresh object per call, as when a live result changes (a file save sets `locallyEdited`).
   useQuery: (ref: string) =>
     ({
       org: { _id: "org_1" },
       project: { _id: "project_1" },
-      agent: { _id: "agent_1", name: "Reviewer", appearance: { color: "#22c55e" } },
+      agent: { _id: "agent_1", name: "Reviewer", appearance: { color: "#22c55e" }, locallyEdited: true },
     })[ref],
   useMutation: () => vi.fn(),
 }));
@@ -56,5 +57,15 @@ describe("ProjectAgentEditorPage", () => {
     for (const path of ["SOUL.md", "MEMORY.md", "agent-other-files"]) {
       expect(screen.getByTestId(path).closest("form")).toBeNull();
     }
+  });
+
+  test("a live update that changes no form field, such as a file save, keeps the form's unsaved draft", () => {
+    const page = () => <ProjectAgentEditorPage mode="detail" projectAgentId="agent_1" organizationSlug="acme" projectAlias="OS" />;
+    const { rerender } = render(page());
+    fireEvent.change(screen.getByDisplayValue("Reviewer"), { target: { value: "Reviewer draft" } });
+
+    rerender(page());
+
+    expect(screen.getByDisplayValue("Reviewer draft")).toBeTruthy();
   });
 });

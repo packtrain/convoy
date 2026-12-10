@@ -5,10 +5,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { OrgPermission } from "../../lib/authz/permissions";
 import { getAuthenticatedUser, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { requireOrgPermission } from "../lib/access/permissions";
-import { getOrgMembership } from "../lib/accessRepo";
 import { buildPatch, mapClearable, mapDefined } from "../lib/shared/patch";
 import { ensure } from "../lib/shared/ensure";
-import { getActiveOrganizationById } from "../organizations/lib/organizationsRepo";
 import { duplicateAgentName, errors } from "./errors";
 import {
   normalizeAgentAppearance,
@@ -27,23 +25,10 @@ import {
   softDeleteAgent,
   type AgentUpdatePatch,
 } from "./lib/agentsRepo";
+import { canReadOrganizationAgents, getReadableAgent, requireActiveOrganization } from "./lib/permissions";
 import { agentAppearanceValidator, agentValidator, type Agent } from "./lib/validators";
 
 type Ctx = QueryCtx | MutationCtx;
-
-async function requireActiveOrganization(ctx: Ctx, organizationId: Id<"organizations">) {
-  return ensure(getActiveOrganizationById(ctx, organizationId)).notNull(errors.ORGANIZATION_NOT_FOUND);
-}
-
-async function canReadOrganizationAgents(ctx: Ctx, userId: Id<"users">, organizationId: Id<"organizations">): Promise<boolean> {
-  const organization = await getActiveOrganizationById(ctx, organizationId);
-  if (!organization) {
-    return false;
-  }
-
-  const membership = await getOrgMembership(ctx, userId, organizationId);
-  return membership !== null;
-}
 
 async function assertUniqueAgentName(ctx: Ctx, organizationId: Id<"organizations">, normalizedName: string, currentAgentId?: Id<"agents">) {
   const duplicate = await getActiveAgentByNormalizedName(ctx, organizationId, normalizedName);
@@ -97,22 +82,8 @@ export const get = query({
   args: { agentId: v.id("agents") },
   returns: v.union(agentValidator, v.null()),
   handler: async (ctx, args) => {
-    const user = await getOptionalAuthenticatedUser(ctx);
-    if (!user) {
-      return null;
-    }
-
-    const agent = await getAgentById(ctx, args.agentId);
-    if (!agent || agent.isDeleted) {
-      return null;
-    }
-
-    const canRead = await canReadOrganizationAgents(ctx, user._id, agent.organizationId);
-    if (!canRead) {
-      return null;
-    }
-
-    return serializeAgent(agent);
+    const agent = await getReadableAgent(ctx, args.agentId);
+    return agent ? serializeAgent(agent) : null;
   },
 });
 

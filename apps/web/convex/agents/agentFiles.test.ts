@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
 import { errors } from "./errors";
 import { MAX_AGENT_FILE_BYTES, MAX_AGENT_FILES, MAX_AGENT_OTHER_FILE_BYTES } from "./lib/normalize";
@@ -309,5 +310,217 @@ describe("agent file MCP tools", () => {
       updatedAt: expect.any(Number),
     });
     await expect(ctx.mcpCall(apiKey, "edit_agent_files", { edits: [{ op: "move", path: "runbooks/deploy.md" }] }, token)).rejects.toThrow(/newPath/);
+  });
+});
+
+// New block: the suites above cover a Project agent's own files; none sets up a template with files (OS-2855).
+describe("agent template files (docs/specs/agent-files.md#install-and-refresh)", () => {
+  beforeEach(() => vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function setupTemplate() {
+    const ctx = createTestContext();
+    const setup = await ctx.setupProject();
+    const { org, asUser, t } = setup;
+    const agentId = await asUser.mutation(api.agents.core.create, { organizationId: org._id, name: "Reviewer", appearance: { color: "#22c55e" } });
+    const editTemplate = (edits: { op: "write" | "delete"; path: string; content?: string }[]) =>
+      asUser.mutation(api.agents.agentFiles.editForAgent, {
+        agentId,
+        edits: edits.map((edit) => (edit.op === "write" ? { op: "write" as const, path: edit.path, content: edit.content ?? "" } : { op: "delete" as const, path: edit.path })),
+      });
+    const version = () => t.run(async (runCtx) => (await runCtx.db.get("agents", agentId))?.version);
+    const projectAgent = (projectAgentId: Id<"projectAgents">) => t.run((runCtx) => runCtx.db.get("projectAgents", projectAgentId));
+    return { ctx, ...setup, agentId, editTemplate, version, projectAgent };
+  }
+
+  async function filesOf(asUser: ReturnType<ReturnType<typeof createTestContext>["asUser"]>, projectAgentId: Id<"projectAgents">) {
+    const summaries = await asUser.query(api.agents.agentFiles.listForProjectAgent, { projectAgentId });
+    const entries = await Promise.all(
+      (summaries ?? []).map(async (file) => [file.path, (await asUser.query(api.agents.agentFiles.readForProjectAgent, { projectAgentId, path: file.path }))?.content] as const)
+    );
+    return Object.fromEntries(entries);
+  }
+
+  test("a template's soul and docs bump its version; its starting memory does not", async () => {
+    const { asUser, agentId, editTemplate, version } = await setupTemplate();
+
+    expect(await editTemplate([{ op: "write", path: "MEMORY.md", content: "- Deploys go through #releases" }])).toEqual({ ok: true });
+    expect(await version()).toBe(1);
+    await editTemplate([{ op: "write", path: "SOUL.md", content: "Speak plainly." }]);
+    expect(await version()).toBe(2);
+    await editTemplate([{ op: "write", path: "runbooks/release.md", content: "# Release\n" }]);
+    expect(await version()).toBe(3);
+    // A save that changes nothing advertises no update.
+    await editTemplate([{ op: "write", path: "SOUL.md", content: "Speak plainly." }]);
+    expect(await version()).toBe(3);
+
+    expect(await asUser.query(api.agents.agentFiles.listForAgent, { agentId })).toEqual([
+      { path: "SOUL.md", bytes: 14, updatedAt: expect.any(Number) },
+      { path: "MEMORY.md", bytes: 30, updatedAt: expect.any(Number) },
+      { path: "runbooks/release.md", bytes: 10, heading: "Release", updatedAt: expect.any(Number) },
+    ]);
+    expect(await asUser.query(api.agents.agentFiles.readForAgent, { agentId, path: "SOUL.md" })).toMatchObject({ content: "Speak plainly." });
+  });
+
+  test("org members read template files; only owners and admins write them; outsiders see nothing", async () => {
+    const { ctx, org, agentId, editTemplate } = await setupTemplate();
+    await editTemplate([{ op: "write", path: "SOUL.md", content: "Speak plainly." }]);
+    const member = await ctx.user();
+    const admin = await ctx.user();
+    const outsider = await ctx.user();
+    await ctx.orgMember(org._id, member._id, "member");
+    await ctx.orgMember(org._id, admin._id, "admin");
+    const write = { agentId, edits: [{ op: "write" as const, path: "SOUL.md", content: "x" }] };
+
+    expect(await ctx.asUser(member).query(api.agents.agentFiles.readForAgent, { agentId, path: "SOUL.md" })).toMatchObject({ content: "Speak plainly." });
+    await expect(ctx.asUser(member).mutation(api.agents.agentFiles.editForAgent, write)).rejects.toThrow(PERMISSION_ERROR);
+    expect(await ctx.asUser(admin).mutation(api.agents.agentFiles.editForAgent, write)).toEqual({ ok: true });
+    expect(await ctx.asUser(outsider).query(api.agents.agentFiles.listForAgent, { agentId })).toBeNull();
+    expect(await ctx.asUser(outsider).query(api.agents.agentFiles.readForAgent, { agentId, path: "SOUL.md" })).toBeNull();
+    await expect(ctx.asUser(outsider).mutation(api.agents.agentFiles.editForAgent, write)).rejects.toThrow(/not a member/i);
+  });
+
+  test("install copies every file; refresh overwrites the soul and shipped docs, keeps memory and copy-only docs", async () => {
+    const { ctx, project, user, asUser, t, agentId, editTemplate, projectAgent, version } = await setupTemplate();
+    await editTemplate([
+      { op: "write", path: "SOUL.md", content: "Speak plainly." },
+      { op: "write", path: "MEMORY.md", content: "- Deploys go through #releases" },
+      { op: "write", path: "runbooks/release.md", content: "# Release\n1. Tag" },
+    ]);
+    const projectAgentId = await asUser.mutation(api.agents.projectAgents.copyFromAgent, { projectId: project._id, agentId });
+    expect(await filesOf(asUser, projectAgentId)).toEqual({
+      "SOUL.md": "Speak plainly.",
+      "MEMORY.md": "- Deploys go through #releases",
+      "runbooks/release.md": "# Release\n1. Tag",
+    });
+
+    // The agent learns something and keeps a file of its own; neither is template-owned.
+    const { key: apiKey } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 60_000 });
+    const { token } = await ctx.threadContext(user._id, project._id, undefined, { projectAgentId, name: "Reviewer", color: "#22c55e" });
+    await t.mutation(api.agents.agentFiles.editOwn, {
+      apiKey,
+      attributionToken: token,
+      edits: [
+        { op: "append", path: "MEMORY.md", content: "- Ana owns billing" },
+        { op: "write", path: "notes/local.md", content: "mine" },
+      ],
+    });
+    expect((await projectAgent(projectAgentId))?.locallyEdited).toBeUndefined();
+
+    await editTemplate([
+      { op: "write", path: "SOUL.md", content: "Speak like a pirate." },
+      { op: "write", path: "MEMORY.md", content: "- New starting memory" },
+      { op: "write", path: "runbooks/release.md", content: "# Release\n1. Tag\n2. Ship" },
+      { op: "write", path: "checklists/review.md", content: "# Review" },
+    ]);
+    await asUser.mutation(api.agents.projectAgents.replaceFromAgent, { projectAgentId, agentId });
+
+    expect(await filesOf(asUser, projectAgentId)).toEqual({
+      "SOUL.md": "Speak like a pirate.",
+      "MEMORY.md": "- Deploys go through #releases\n- Ana owns billing",
+      "checklists/review.md": "# Review",
+      "notes/local.md": "mine",
+      "runbooks/release.md": "# Release\n1. Tag\n2. Ship",
+    });
+    expect((await projectAgent(projectAgentId))?.installedVersion).toBe(3);
+
+    // The template drops its soul and a doc: refresh clears the soul, and the doc stays on the copy.
+    await editTemplate([
+      { op: "write", path: "SOUL.md", content: "" },
+      { op: "delete", path: "runbooks/release.md" },
+    ]);
+    expect(await version()).toBe(4);
+    expect(await asUser.query(api.agents.agentFiles.previewRefresh, { projectAgentId })).toEqual({ replaced: ["SOUL.md"], added: [], local: [] });
+    await asUser.mutation(api.agents.projectAgents.replaceFromAgent, { projectAgentId, agentId });
+    expect(await filesOf(asUser, projectAgentId)).toMatchObject({ "SOUL.md": "", "runbooks/release.md": "# Release\n1. Tag\n2. Ship" });
+  });
+
+  test("a doc the project wrote before the template shipped that path counts as a local edit on refresh", async () => {
+    const { project, asUser, agentId, editTemplate } = await setupTemplate();
+    const projectAgentId = await asUser.mutation(api.agents.projectAgents.copyFromAgent, { projectId: project._id, agentId });
+    await asUser.mutation(api.agents.agentFiles.editForProjectAgent, { projectAgentId, edits: [{ op: "write", path: "runbooks/release.md", content: "ours" }] });
+    await editTemplate([
+      { op: "write", path: "runbooks/release.md", content: "theirs" },
+      { op: "write", path: "checklists/review.md", content: "# Review" },
+    ]);
+
+    expect(await asUser.query(api.agents.agentFiles.previewRefresh, { projectAgentId })).toEqual({
+      replaced: ["runbooks/release.md"],
+      added: ["checklists/review.md"],
+      local: ["runbooks/release.md"],
+    });
+    await expect(asUser.mutation(api.agents.projectAgents.replaceFromAgent, { projectAgentId, agentId })).rejects.toThrow("has local changes");
+    await asUser.mutation(api.agents.projectAgents.replaceFromAgent, { projectAgentId, agentId, overwriteLocalEdits: true });
+    expect((await filesOf(asUser, projectAgentId))["runbooks/release.md"]).toBe("theirs");
+
+    // Once overwritten, the doc is the template's: its next update is no local edit.
+    await editTemplate([{ op: "write", path: "runbooks/release.md", content: "theirs, v2" }]);
+    expect(await asUser.query(api.agents.agentFiles.previewRefresh, { projectAgentId })).toEqual({ replaced: ["runbooks/release.md"], added: [], local: [] });
+    await asUser.mutation(api.agents.projectAgents.replaceFromAgent, { projectAgentId, agentId });
+  });
+
+  test("a soul a copy wrote before templates shipped files counts as a local edit on refresh", async () => {
+    const { project, user, asUser, t, agentId, editTemplate } = await setupTemplate();
+    const projectAgentId = await asUser.mutation(api.agents.projectAgents.copyFromAgent, { projectId: project._id, agentId });
+    // Before OS-2855 a copy's soul was its own, so writing it set no `locallyEdited`.
+    await t.run((runCtx) => runCtx.db.insert("agentFiles", { projectAgentId, path: "SOUL.md", content: "Ours", updatedAt: Date.now(), updatedBy: user._id }));
+
+    expect(await asUser.query(api.agents.agentFiles.previewRefresh, { projectAgentId })).toEqual({ replaced: ["SOUL.md"], added: [], local: ["SOUL.md"] });
+    await expect(asUser.mutation(api.agents.projectAgents.replaceFromAgent, { projectAgentId, agentId })).rejects.toThrow("has local changes");
+    await asUser.mutation(api.agents.projectAgents.replaceFromAgent, { projectAgentId, agentId, overwriteLocalEdits: true });
+
+    // The cleared soul is the template's now, so a soul the template adds later is no local edit.
+    await editTemplate([{ op: "write", path: "SOUL.md", content: "Speak plainly." }]);
+    expect(await asUser.query(api.agents.agentFiles.previewRefresh, { projectAgentId })).toEqual({ replaced: ["SOUL.md"], added: [], local: [] });
+  });
+
+  test("editing the soul or a shipped doc on a copy marks it locally edited, by a person or by the agent", async () => {
+    const { ctx, project, user, asUser, t, agentId, editTemplate, projectAgent } = await setupTemplate();
+    await editTemplate([{ op: "write", path: "runbooks/release.md", content: "# Release" }]);
+    const install = () => asUser.mutation(api.agents.projectAgents.copyFromAgent, { projectId: project._id, agentId });
+
+    const bySoul = await install();
+    await asUser.mutation(api.agents.agentFiles.editForProjectAgent, { projectAgentId: bySoul, edits: [{ op: "write", path: "SOUL.md", content: "Local soul" }] });
+    expect((await projectAgent(bySoul))?.locallyEdited).toBe(true);
+    await asUser.mutation(api.agents.projectAgents.deleteProjectAgent, { projectAgentId: bySoul });
+
+    const byAgent = await install();
+    const { key: apiKey } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 60_000 });
+    const { token } = await ctx.threadContext(user._id, project._id, undefined, { projectAgentId: byAgent, name: "Reviewer", color: "#22c55e" });
+    await t.mutation(api.agents.agentFiles.editOwn, { apiKey, attributionToken: token, edits: [{ op: "move", path: "runbooks/release.md", newPath: "runbooks/deploy.md" }] });
+    expect((await projectAgent(byAgent))?.locallyEdited).toBe(true);
+    await expect(asUser.mutation(api.agents.projectAgents.replaceFromAgent, { projectAgentId: byAgent, agentId })).rejects.toThrow("has local changes");
+    await asUser.mutation(api.agents.projectAgents.deleteProjectAgent, { projectAgentId: byAgent });
+
+    // A Project agent made in the project has no template, so its soul is its own.
+    const local = await asUser.mutation(api.agents.projectAgents.create, { projectId: project._id, name: "Local", appearance: { color: "#22c55e" } });
+    await asUser.mutation(api.agents.agentFiles.editForProjectAgent, { projectAgentId: local, edits: [{ op: "write", path: "SOUL.md", content: "Mine" }] });
+    expect((await projectAgent(local))?.locallyEdited).toBeUndefined();
+  });
+
+  test("importing from another project copies the soul and docs, not memory", async () => {
+    const { ctx, org, user, asUser, project, agentId, editTemplate } = await setupTemplate();
+    await editTemplate([
+      { op: "write", path: "SOUL.md", content: "Speak plainly." },
+      { op: "write", path: "MEMORY.md", content: "- Learned here" },
+      { op: "write", path: "runbooks/release.md", content: "# Release" },
+    ]);
+    const sourceId = await asUser.mutation(api.agents.projectAgents.copyFromAgent, { projectId: project._id, agentId });
+    const other = await ctx.project(org._id, user._id);
+
+    const importedId = await asUser.mutation(api.agents.projectAgents.copyFromProjectAgent, { projectId: other._id, sourceProjectAgentId: sourceId });
+
+    expect(await filesOf(asUser, importedId)).toEqual({ "SOUL.md": "Speak plainly.", "MEMORY.md": "", "runbooks/release.md": "# Release" });
+  });
+
+  test("refresh goes through the set caps", async () => {
+    const { project, asUser, agentId, editTemplate } = await setupTemplate();
+    const full = "x".repeat(MAX_AGENT_OTHER_FILE_BYTES);
+    await editTemplate([1, 2, 3].map((n) => ({ op: "write" as const, path: `t-${n}.md`, content: full })));
+    const projectAgentId = await asUser.mutation(api.agents.projectAgents.copyFromAgent, { projectId: project._id, agentId });
+    await asUser.mutation(api.agents.agentFiles.editForProjectAgent, { projectAgentId, edits: [{ op: "write", path: "local.md", content: full }] });
+    await editTemplate([{ op: "write", path: "t-4.md", content: "x" }]);
+
+    await expect(asUser.mutation(api.agents.projectAgents.replaceFromAgent, { projectAgentId, agentId })).rejects.toThrow(errors.AGENT_FILES_TOTAL_BYTES);
   });
 });

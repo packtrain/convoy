@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { useAppConvexAuth } from "@/lib/auth/hooks";
 
@@ -30,6 +30,7 @@ import { SettingsCatalogEditorSkeleton } from "@/components/blocks/settings-cata
 import {
   agentFormValuesToCreateFields,
   agentFormValuesToUpdateFields,
+  useAgentFormInitialValues,
 } from "@/components/blocks/agents/agent-form-values";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -92,19 +93,7 @@ export function ProjectAgentEditorPage({
     "agents"
   );
   const pageTitle = props.mode === "create" ? "New agent" : "Edit agent";
-  const initialValues = useMemo<AgentFormValues>(() => {
-    if (props.mode === "create" || !agent) {
-      return EMPTY_AGENT_FORM_VALUES;
-    }
-
-    return {
-      name: agent.name,
-      description: agent.description ?? "",
-      category: agent.category ?? "",
-      prompt: agent.prompt ?? "",
-      appearance: agent.appearance,
-    };
-  }, [agent, props.mode]);
+  const initialValues = useAgentFormInitialValues(props.mode === "create" ? null : agent, EMPTY_AGENT_FORM_VALUES);
   const resolvedAutomationDraft =
     automationDraft ?? automationToDraft(agent?.automation);
 
@@ -206,9 +195,9 @@ export function ProjectAgentEditorPage({
         <AgentReadonlyDetail agent={agent} onBack={goBack} />
         {projectAgentId ? (
           <div className="mx-auto mt-6 flex w-full max-w-4xl flex-col gap-8">
-            <AgentFileSection path="SOUL.md" projectAgentId={projectAgentId} canManage={false} />
-            <AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage={false} />
-            <AgentOtherFilesSection projectAgentId={projectAgentId} canManage={false} />
+            <AgentFileSection path="SOUL.md" owner={{ projectAgentId }} canManage={false} />
+            <AgentFileSection path="MEMORY.md" owner={{ projectAgentId }} canManage={false} />
+            <AgentOtherFilesSection owner={{ projectAgentId }} canManage={false} />
           </div>
         ) : null}
       </div>
@@ -263,9 +252,9 @@ export function ProjectAgentEditorPage({
         {/* Saved on their own, outside the form: its Save navigates away (docs/specs/agent-files.md#settings-ui). */}
         {projectAgentId ? (
           <>
-            <AgentFileSection path="SOUL.md" projectAgentId={projectAgentId} canManage={canManage} />
-            <AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage={canManage} />
-            <AgentOtherFilesSection projectAgentId={projectAgentId} canManage={canManage} />
+            <AgentFileSection path="SOUL.md" owner={{ projectAgentId }} canManage={canManage} />
+            <AgentFileSection path="MEMORY.md" owner={{ projectAgentId }} canManage={canManage} />
+            <AgentOtherFilesSection owner={{ projectAgentId }} canManage={canManage} />
           </>
         ) : null}
       </SettingsPageContainer>

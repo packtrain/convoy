@@ -12,6 +12,9 @@ import { expectEmptyState, expectVerticallyCentered } from "@/test-utils/empty-s
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const useMutationMock = vi.hoisted(() => vi.fn());
+const oneShotQueryMock = vi.hoisted(() => vi.fn());
+// Stable, like the real client, so the dialog reads once per opening.
+const convexClient = vi.hoisted(() => ({ query: oneShotQueryMock }));
 const createProjectAgentMock = vi.hoisted(() => vi.fn());
 const updateProjectAgentMock = vi.hoisted(() => vi.fn());
 const deleteProjectAgentMock = vi.hoisted(() => vi.fn());
@@ -24,6 +27,7 @@ const navigationPushMock = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", () => ({
   useQuery: useQueryMock,
   useMutation: useMutationMock,
+  useConvex: () => convexClient,
 }));
 
 vi.mock("@/lib/navigation", () => ({
@@ -63,6 +67,9 @@ vi.mock("@/convex/_generated/api", () => ({
     agents: {
       core: {
         listByOrganization: "agents.core.listByOrganization",
+      },
+      agentFiles: {
+        previewRefresh: "agents.agentFiles.previewRefresh",
       },
       projectAgents: {
         listByProject: "agents.projectAgents.listByProject",
@@ -131,7 +138,12 @@ function orgAgent(overrides: Partial<OrganizationAgentListItem> = {}): Organizat
   };
 }
 
-function mockQueries(args: { projectAgents: ProjectAgentListItem[] | undefined; orgAgents: OrganizationAgentListItem[] | undefined }) {
+function mockQueries(args: {
+  projectAgents: ProjectAgentListItem[] | undefined;
+  orgAgents: OrganizationAgentListItem[] | undefined;
+  refreshPlan?: { replaced: string[]; added: string[]; local: string[] };
+}) {
+  oneShotQueryMock.mockResolvedValue(args.refreshPlan ?? { replaced: [], added: [], local: [] });
   useQueryMock.mockImplementation((query) => {
     if (query === "agents.projectAgents.listByProject") {
       return args.projectAgents;
@@ -594,7 +606,7 @@ describe("ProjectAgentsSection", () => {
     expect(screen.getByRole("radio", { name: /Create with new name/ })).toBeDefined();
     expect(screen.getByText("Import only templates without conflicts.")).toBeDefined();
     expect(screen.getByText("Copy conflicts with a timestamp suffix.")).toBeDefined();
-    expect(screen.getByText("Update matching project agents.")).toBeDefined();
+    expect(screen.getByText("Overwrite their fields, soul and files with the template's. Memory and files only the project has are kept.")).toBeDefined();
 
     fireEvent.click(screen.getByRole("radio", { name: /Create with new name/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -718,12 +730,24 @@ describe("ProjectAgentsSection", () => {
       ],
       orgAgents: [orgAgent({ _id: "agent_1" as Id<"agents">, version: 2 })],
     });
+    let resolvePlan!: (plan: unknown) => void;
+    oneShotQueryMock.mockReturnValueOnce(new Promise((resolve) => (resolvePlan = resolve)));
 
     renderSection(true);
     fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Update" }));
 
+    // Until the files load, the person has not seen what is overwritten, so the action waits.
+    expect(screen.getByRole("button", { name: "Update" })).toHaveProperty("disabled", true);
+    expect(oneShotQueryMock).toHaveBeenCalledWith("agents.agentFiles.previewRefresh", { projectAgentId: "project_agent_1" });
+    resolvePlan({ replaced: ["SOUL.md"], added: ["checklists/review.md"], local: [] });
+
+    expect(await screen.findByRole("list", { name: "Files this overwrites" })).toBeDefined();
+    const items = (name: string) => [...screen.getByRole("list", { name }).querySelectorAll("li")].map((item) => item.textContent);
+    expect(items("Files this overwrites")).toEqual(["SOUL.md"]);
+    expect(items("Files this adds")).toEqual(["checklists/review.md"]);
     expect(screen.getByRole("heading", { name: "Update to v2?" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Update" })).toHaveProperty("disabled", false);
     expect(replaceFromAgentMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
@@ -736,6 +760,21 @@ describe("ProjectAgentsSection", () => {
       });
       expect(toastSuccessMock).toHaveBeenCalledWith("Code Reviewer updated to v2");
     });
+  });
+
+  test("a file the project wrote at a path the template now ships turns the update into an overwrite of local changes", async () => {
+    mockQueries({
+      projectAgents: [projectAgent({ sourceAgentId: "agent_1" as Id<"agents">, installedVersion: 1 })],
+      orgAgents: [orgAgent({ _id: "agent_1" as Id<"agents">, version: 2 })],
+      refreshPlan: { replaced: ["runbooks/release.md"], added: [], local: ["runbooks/release.md"] },
+    });
+
+    renderSection(true);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Update" }));
+
+    expect(await screen.findByRole("heading", { name: "Overwrite local changes?" })).toBeDefined();
+    expect(screen.getByRole("list", { name: "Files this overwrites" }).textContent).toBe("runbooks/release.md (changed in this project)");
   });
 
   test("a locally edited copy whose template is current can be reset to it", async () => {
@@ -756,6 +795,7 @@ describe("ProjectAgentsSection", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Reset" }));
 
     expect(screen.getByRole("heading", { name: "Reset to the organization version?" })).toBeDefined();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reset" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
 
     await waitFor(() => {
@@ -788,6 +828,7 @@ describe("ProjectAgentsSection", () => {
     expect(screen.getByRole("heading", { name: "Overwrite local changes?" })).toBeDefined();
     expect(replaceFromAgentMock).not.toHaveBeenCalled();
 
+    await waitFor(() => expect(screen.getByRole("button", { name: "Update" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
 
     await waitFor(() => {
@@ -818,6 +859,7 @@ describe("ProjectAgentsSection", () => {
     expect(screen.getByRole("heading", { name: "Overwrite local changes?" })).toBeDefined();
     expect(replaceFromAgentMock).not.toHaveBeenCalled();
 
+    await waitFor(() => expect(screen.getByRole("button", { name: "Update" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
 
     await waitFor(() => {

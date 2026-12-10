@@ -1,36 +1,38 @@
-import { ConvexError, v } from "convex/values";
+import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { ProjectPermission } from "../../lib/authz/permissions";
-import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
-import { authorizeProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
+import { OrgPermission, ProjectPermission } from "../../lib/authz/permissions";
+import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { authorizeProjectAccess, requireAuthorizedProject, requireOrgPermission } from "../lib/access/permissions";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
-import type { Attribution } from "../lib/contracts/attribution";
 import { ensure } from "../lib/shared/ensure";
-import { replaceExactString } from "../lib/shared/strings";
 import { getUserById } from "../users/lib/usersRepo";
 import { errors } from "./errors";
-import { deleteProjectAgentFile, getProjectAgentFileByPath, listProjectAgentFiles, upsertProjectAgentFile } from "./lib/agentFilesRepo";
+import { getAgentFileByPath, listAgentFiles } from "./lib/agentFilesRepo";
+import { bumpAgentVersion, getAgentById } from "./lib/agentsRepo";
+import { planAgentFileRefresh, saveAgentFileEdits, type Author } from "./lib/lifecycle";
 import {
   AGENT_FILE_PATHS,
+  AGENT_MEMORY_PATH,
+  AGENT_SOUL_PATH,
   agentFileByteLength,
-  ensureAgentFileContent,
-  ensureAgentFileFits,
-  ensureAgentFileSetFits,
   isReservedAgentFilePath,
   normalizeAgentFilePath,
   withHeading,
 } from "./lib/normalize";
-import { getProjectAgentById } from "./lib/projectAgentsRepo";
+import { getReadableAgent, requireActiveOrganization } from "./lib/permissions";
+import { getProjectAgentById, patchProjectAgent } from "./lib/projectAgentsRepo";
 import {
   agentFileEditResultValidator,
+  agentRefreshPlanValidator,
   agentFileEditValidator,
   agentFileSummaryValidator,
   agentFileValidator,
   type AgentFile,
   type AgentFileEdit,
   type AgentFileEditResult,
+  type AgentFileOwner,
   type AgentFileSummary,
 } from "./lib/validators";
 
@@ -57,8 +59,8 @@ async function requireViewableProjectAgent(ctx: Ctx, args: { projectAgentId: Id<
 }
 
 /** Soul and memory always list first; a missing row reads as empty. */
-async function listFiles(ctx: Ctx, projectAgent: Doc<"projectAgents">): Promise<AgentFileSummary[]> {
-  const rows = await listProjectAgentFiles(ctx, projectAgent._id);
+async function listFiles(ctx: Ctx, owner: AgentFileOwner): Promise<AgentFileSummary[]> {
+  const rows = await listAgentFiles(ctx, owner);
   const summary = (path: string, row: Doc<"agentFiles"> | undefined) => ({
     ...withHeading(path, row?.content ?? ""),
     bytes: agentFileByteLength(row?.content ?? ""),
@@ -70,9 +72,9 @@ async function listFiles(ctx: Ctx, projectAgent: Doc<"projectAgents">): Promise<
   ];
 }
 
-async function readFile(ctx: Ctx, projectAgent: Doc<"projectAgents">, input: string): Promise<AgentFile> {
+async function readFile(ctx: Ctx, owner: AgentFileOwner, input: string): Promise<AgentFile> {
   const path = normalizeAgentFilePath(input);
-  const row = await getProjectAgentFileByPath(ctx, projectAgent._id, path);
+  const row = await getAgentFileByPath(ctx, owner, path);
   if (!row) {
     ensure(isReservedAgentFilePath(path)).isTrue(errors.AGENT_FILE_NOT_FOUND);
     return { path, content: "", bytes: 0 };
@@ -88,97 +90,80 @@ async function readFile(ctx: Ctx, projectAgent: Doc<"projectAgents">, input: str
   };
 }
 
-type EditFailure = Extract<AgentFileEditResult, { ok: false }>;
-/** `content: null` is a file that does not exist; soul and memory never do, they read as empty. */
-type FileState = { row: Doc<"agentFiles"> | null; content: string | null };
-
-/** Applies one edit to the in-memory set, so a later edit sees an earlier one's result. */
-function applyEdit(files: Map<string, FileState>, edit: AgentFileEdit, index: number): EditFailure | null {
-  const path = normalizeAgentFilePath(edit.path);
-  const file = files.get(path) ?? { row: null, content: isReservedAgentFilePath(path) ? "" : null };
-  files.set(path, file);
-
-  if (edit.op === "write") {
-    file.content = edit.content;
-    return null;
+/**
+ * Edits a Project agent's files. Changing a template-owned one (the soul, or a doc the template
+ * ships) marks the copy edited, as editing `prompt` does (docs/specs/agent-files.md#install-and-refresh).
+ */
+async function editProjectAgentFiles(
+  ctx: MutationCtx,
+  projectAgent: Doc<"projectAgents">,
+  edits: AgentFileEdit[],
+  author: Author
+): Promise<AgentFileEditResult> {
+  const { result, changedPaths } = await saveAgentFileEdits(ctx, { projectAgentId: projectAgent._id }, edits, author);
+  const sourceAgentId = projectAgent.sourceAgentId;
+  if (sourceAgentId && !projectAgent.locallyEdited && (await anyTemplateOwned(ctx, sourceAgentId, changedPaths))) {
+    await patchProjectAgent(ctx, projectAgent._id, { locallyEdited: true }, author.userId);
   }
-  if (edit.op === "append") {
-    const content = file.content ?? "";
-    file.content = content === "" || content.endsWith("\n") ? content + edit.content : `${content}\n${edit.content}`;
-    return null;
-  }
-
-  const content = file.content;
-  if (content === null) throw new ConvexError(errors.AGENT_FILE_NOT_FOUND);
-  if (edit.op === "replace") {
-    ensure(edit.oldString).notEq("", errors.AGENT_FILE_OLD_STRING_REQUIRED);
-    const growth = agentFileByteLength(edit.newString) - agentFileByteLength(edit.oldString);
-    const result = replaceExactString(content, edit, (occurrences) => ensureAgentFileFits(path, agentFileByteLength(content) + occurrences * growth));
-    if (!("content" in result)) return { ok: false, index, ...result };
-    file.content = result.content;
-    return null;
-  }
-
-  ensure(isReservedAgentFilePath(path)).eq(false, errors.AGENT_FILE_RESERVED);
-  if (edit.op === "move") {
-    const newPath = normalizeAgentFilePath(edit.newPath);
-    if (newPath === path) return null;
-    ensure(isReservedAgentFilePath(newPath)).eq(false, errors.AGENT_FILE_RESERVED);
-    // Every stored row is in the set, so an absent path is free; one deleted earlier in the batch keeps its row.
-    const target = files.get(newPath);
-    ensure(target?.content == null).isTrue(errors.AGENT_FILE_PATH_TAKEN);
-    files.set(newPath, { row: target?.row ?? null, content });
-  }
-  file.content = null;
-  return null;
+  return result;
 }
 
-/** One ordered batch against the whole stored set, saved whole or not at all (docs/specs/agent-files.md#editing). */
-async function saveEdits(
-  ctx: MutationCtx,
-  projectAgentId: Id<"projectAgents">,
-  edits: AgentFileEdit[],
-  author: { userId: Id<"users">; attribution: Attribution | undefined }
-): Promise<AgentFileEditResult> {
-  const rows = await listProjectAgentFiles(ctx, projectAgentId);
-  const files = new Map<string, FileState>(rows.map((row) => [row.path, { row, content: row.content }]));
-  for (const [index, edit] of edits.entries()) {
-    const failure = applyEdit(files, edit, index);
-    if (failure) return failure;
+// ponytail: one indexed read per changed path, full rows; a per-file summary table would make it a key lookup.
+async function anyTemplateOwned(ctx: MutationCtx, agentId: Id<"agents">, paths: string[]): Promise<boolean> {
+  for (const path of paths) {
+    if (path === AGENT_SOUL_PATH) return true;
+    if (path !== AGENT_MEMORY_PATH && (await getAgentFileByPath(ctx, { agentId }, path))) return true;
   }
-
-  const kept = [...files].flatMap(([path, file]) => (file.content === null ? [] : [{ path, content: file.content }]));
-  for (const file of kept) ensureAgentFileContent(file.path, file.content);
-  ensureAgentFileSetFits(kept);
-
-  for (const [path, file] of files) {
-    if (file.content === null) {
-      if (file.row) await deleteProjectAgentFile(ctx, file.row);
-      continue;
-    }
-    if (file.content === (file.row?.content ?? (isReservedAgentFilePath(path) ? "" : null))) continue;
-    await upsertProjectAgentFile(ctx, file.row, {
-      projectAgentId,
-      path,
-      content: file.content,
-      updatedBy: author.userId,
-      updatedAttribution: author.attribution,
-    });
-  }
-  return { ok: true };
+  return false;
 }
 
 const projectAgentArgs = { projectAgentId: v.id("projectAgents"), apiKey: v.optional(v.string()) };
 const contextArgs = { apiKey: v.optional(v.string()), ...attributionTokenArgs };
 
-// People: anyone who can view the Project agent reads; AGENTS_MANAGE edits.
+// Agent templates: org members read; owners and admins edit. Only people edit them, in settings.
+
+export const listForAgent = query({
+  args: { agentId: v.id("agents") },
+  returns: v.union(v.array(agentFileSummaryValidator), v.null()),
+  handler: async (ctx, args) => {
+    const agent = await getReadableAgent(ctx, args.agentId);
+    return agent ? listFiles(ctx, { agentId: agent._id }) : null;
+  },
+});
+
+export const readForAgent = query({
+  args: { agentId: v.id("agents"), path: v.string() },
+  returns: v.union(agentFileValidator, v.null()),
+  handler: async (ctx, args) => {
+    const agent = await getReadableAgent(ctx, args.agentId);
+    return agent ? readFile(ctx, { agentId: agent._id }, args.path) : null;
+  },
+});
+
+/** Saving the soul or a doc bumps `version`; starting memory never reaches a copy on refresh, so it does not. */
+export const editForAgent = mutation({
+  args: { agentId: v.id("agents"), edits: v.array(agentFileEditValidator) },
+  returns: agentFileEditResultValidator,
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const agent = await ensure(getAgentById(ctx, args.agentId)).notDeleted(errors.AGENT_NOT_FOUND);
+    await requireActiveOrganization(ctx, agent.organizationId);
+    await requireOrgPermission(ctx, user._id, agent.organizationId, OrgPermission.AGENTS_MANAGE);
+    const author = { userId: user._id, attribution: undefined };
+    const { result, changedPaths } = await saveAgentFileEdits(ctx, { agentId: agent._id }, args.edits, author);
+    if (changedPaths.some((path) => path !== AGENT_MEMORY_PATH)) await bumpAgentVersion(ctx, agent, user._id);
+    return result;
+  },
+});
+
+// Project agents. People: anyone who can view the Project agent reads; AGENTS_MANAGE edits.
 
 export const listForProjectAgent = query({
   args: projectAgentArgs,
   returns: v.union(v.array(agentFileSummaryValidator), v.null()),
   handler: async (ctx, args) => {
     const projectAgent = await requireViewableProjectAgent(ctx, args);
-    return projectAgent ? listFiles(ctx, projectAgent) : null;
+    return projectAgent ? listFiles(ctx, { projectAgentId: projectAgent._id }) : null;
   },
 });
 
@@ -187,7 +172,18 @@ export const readForProjectAgent = query({
   returns: v.union(agentFileValidator, v.null()),
   handler: async (ctx, args) => {
     const projectAgent = await requireViewableProjectAgent(ctx, args);
-    return projectAgent ? readFile(ctx, projectAgent, args.path) : null;
+    return projectAgent ? readFile(ctx, { projectAgentId: projectAgent._id }, args.path) : null;
+  },
+});
+
+/** One-shot read for the refresh confirmation; null when the copy has no readable template. */
+export const previewRefresh = query({
+  args: projectAgentArgs,
+  returns: v.union(agentRefreshPlanValidator, v.null()),
+  handler: async (ctx, args) => {
+    const projectAgent = await requireViewableProjectAgent(ctx, args);
+    const agent = projectAgent?.sourceAgentId ? await getReadableAgent(ctx, projectAgent.sourceAgentId) : null;
+    return projectAgent && agent ? planAgentFileRefresh(ctx, agent._id, projectAgent._id) : null;
   },
 });
 
@@ -199,7 +195,7 @@ export const editForProjectAgent = mutation({
     const projectAgent = await ensure(getProjectAgentById(ctx, args.projectAgentId)).notDeleted(errors.PROJECT_AGENT_NOT_FOUND);
     await requireAuthorizedProject(ctx, principal, projectAgent.projectId, ProjectPermission.AGENTS_MANAGE);
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    return saveEdits(ctx, projectAgent._id, args.edits, { userId: user._id, attribution });
+    return editProjectAgentFiles(ctx, projectAgent, args.edits, { userId: user._id, attribution });
   },
 });
 
@@ -210,7 +206,7 @@ export const listOwn = query({
   returns: v.array(agentFileSummaryValidator),
   handler: async (ctx, args) => {
     const { projectAgent } = await requireContextAgent(ctx, args);
-    return listFiles(ctx, projectAgent);
+    return listFiles(ctx, { projectAgentId: projectAgent._id });
   },
 });
 
@@ -219,7 +215,7 @@ export const readOwn = query({
   returns: agentFileValidator,
   handler: async (ctx, args) => {
     const { projectAgent } = await requireContextAgent(ctx, args);
-    return readFile(ctx, projectAgent, args.path);
+    return readFile(ctx, { projectAgentId: projectAgent._id }, args.path);
   },
 });
 
@@ -228,6 +224,6 @@ export const editOwn = mutation({
   returns: agentFileEditResultValidator,
   handler: async (ctx, args) => {
     const { user, projectAgent, attribution } = await requireContextAgent(ctx, args);
-    return saveEdits(ctx, projectAgent._id, args.edits, { userId: user._id, attribution });
+    return editProjectAgentFiles(ctx, projectAgent, args.edits, { userId: user._id, attribution });
   },
 });

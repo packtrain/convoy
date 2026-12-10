@@ -45,8 +45,8 @@ Both are delivered.
 
 One table, `agentFiles`, holds the files of both templates and copies:
 
-- `agentId?: Id<"agents">` or `projectAgentId?: Id<"projectAgents">`, exactly
-  one set
+- `agentId?: Id<"agents">` (a template) or `projectAgentId?: Id<"projectAgents">`
+  (a copy), exactly one set
 - `path`, `content`
 - `updatedAt`, `updatedBy`, `updatedAttribution?` (the shared attribution
   validator, so settings can say "Claude for Ana")
@@ -107,15 +107,40 @@ Ownership on refresh (`replaceFromAgent`):
 - A template's `MEMORY.md` is starting memory. The copy takes it at install
   and owns it from then on. What an agent learns in one project never reaches
   another.
+- Install copies through the same set check as every write, and so do
+  refresh and import: a refresh that would push the copy over a cap fails
+  and changes nothing. Copied files are credited to the person who installed.
 - Editing a template-owned file on a copy sets `locallyEdited`, the same as
-  editing `prompt`. That includes edits the agent makes. Editing `MEMORY.md`
-  or a copy-only doc does not. Until templates ship files (OS-2855), a copy's
-  `SOUL.md` is not template-owned, so editing it does not set `locallyEdited`.
+  editing `prompt`. That includes edits the agent makes, and a `move` or
+  `delete` of a shipped doc. Editing `MEMORY.md` or a copy-only doc does not.
+  A doc is template-owned when its path exists on the template now, checked
+  with one indexed read per changed path, and only while the copy is not yet
+  `locallyEdited`. A Project agent made in the project has no template, so
+  none of its files are template-owned.
+- Refresh writes the template's `SOUL.md`, empty when the template has none,
+  so a soul the template dropped is cleared on the copy too. A doc the
+  template deleted or renamed stays on the copy under its old path, now
+  copy-only. Copies keep no record of where a file came from, so the
+  leftover is not removed.
+- A file the project wrote itself can sit at a path the template ships: the
+  agent wrote `runbooks/release.md`, then the template added one. No edit
+  flagged it, so refresh finds it instead: a copy row created before the
+  template's row at that path, or a soul with no template soul behind it,
+  whose content differs, is local work. `replaceFromAgent` then refuses
+  without `overwriteLocalEdits`, as for `locallyEdited`, and the confirmation
+  marks those files "changed in this project". Refresh recreates the copy
+  rows it adopts this way, so the template's next update of them reads as
+  its own. A template doc deleted and written again counts as new, so a copy
+  of the old one reads as local; that over-asks and never overwrites
+  silently.
 - Saving `SOUL.md` or a doc on a template bumps the template `version`.
   Saving its `MEMORY.md` does not: refresh never delivers it, so a bump would
   advertise an update that changes nothing.
-- The refresh confirmation lists the files it overwrites.
-- Cross-project import (`copyFromProjectAgent`) copies `SOUL.md` and the other files,
+- The refresh confirmation lists the files whose content it overwrites and
+  the docs it adds, from `previewRefresh`, read once each time the dialog
+  opens (both file sets, at most 2 MB). The action stays disabled until the
+  list loads.
+- Cross-project import (`copyFromProjectAgent`) copies `SOUL.md` and the docs,
   not `MEMORY.md`. Memory is about the project it was learned in.
 
 ## Who can read and write
@@ -124,7 +149,10 @@ People:
 
 - Anyone who can view a Project agent can read its files.
 - Editing a Project agent's files needs `ProjectPermission.AGENTS_MANAGE`.
-- Template files follow template rules: organization owners and admins.
+- Template files follow template rules: any organization member reads them;
+  organization owners and admins (`OrgPermission.AGENTS_MANAGE`) edit them.
+  Only people edit template files, from settings; no thread context reaches
+  them.
 
 The agent, from a thread:
 
@@ -323,6 +351,10 @@ For people, with `AGENTS_MANAGE`: the same subcommands under
 `convoy project-agents files`, with the Project agent ID as the first argument
 (`convoy project-agents files show <projectAgentId> <path>`).
 
+Template files have no command. Agent templates have no CLI at all today, and
+an agent never writes a template's files; they are edited in organization
+settings. A template CLI would carry them.
+
 ## MCP
 
 For the agent, inside a thread. The target comes from the thread context
@@ -351,6 +383,8 @@ The Project agent edit page and the Agent template edit page gain:
   result never lands on another dialog. A failed save keeps the dialog open
   with the draft. Members without
   `AGENTS_MANAGE` open docs read-only.
+- on the template page, memory is titled **Starting memory**, and the soul and
+  memory descriptions say what install and refresh do with them
 - under the soul and memory, who last changed them and when, with the
   attribution label ("Claude for Ana · 2h ago"). The Files list shows no
   author; `convoy agent files show --json` does.

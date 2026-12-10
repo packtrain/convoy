@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values";
+import type { Id } from "../../_generated/dataModel";
 import { attributionValidator } from "../../lib/contracts/attribution";
 import { projectAgentAutomationValidator } from "../../lib/contracts/projectAgentAutomation";
 
@@ -99,3 +100,14 @@ export type AgentAppearance = Infer<typeof agentAppearanceValidator>;
 export type Agent = Infer<typeof agentValidator>;
 export type ProjectAgent = Infer<typeof projectAgentValidator>;
 export type ProjectAgentAutomation = Infer<typeof projectAgentAutomationValidator>;
+
+/** What refreshing a copy from its template does to its files (docs/specs/agent-files.md#install-and-refresh). */
+export const agentRefreshPlanValidator = v.object({
+  replaced: v.array(v.string()),
+  added: v.array(v.string()),
+  local: v.array(v.string()),
+});
+export type AgentRefreshPlan = Infer<typeof agentRefreshPlanValidator>;
+
+/** Whose files: an Agent template's or a Project agent's (docs/specs/agent-files.md#storage). */
+export type AgentFileOwner = { agentId: Id<"agents"> } | { projectAgentId: Id<"projectAgents"> };

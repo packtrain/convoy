@@ -10,32 +10,74 @@ import { SettingsTwoColumnSection } from "@/components/custom/settings-layout";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
-import type { Id } from "@/convex/_generated/dataModel";
 import type { SkillFile } from "@/convex/lib/contracts/skills";
 import { AGENT_FILE_PATHS, MAX_AGENT_FILE_BYTES, agentFileByteLength, isReservedAgentFilePath, type AgentFilePath } from "@/convex/agents/lib/normalize";
-import type { AgentFileEdit } from "@/convex/agents/lib/validators";
+import type { AgentFileEdit, AgentFileOwner } from "@/convex/agents/lib/validators";
 import { showConvexErrorToast } from "@/lib/errors";
 import { formatRelativeTime } from "@/lib/format-relative-time";
 import { formatFileSize } from "@/lib/tasks/files";
 import { cn } from "@/lib/utils";
 
-const sections: Record<AgentFilePath, { title: string; description: string }> = {
-  "SOUL.md": {
-    title: "Soul",
-    description: "Who the agent is: its voice and how it behaves. Every new thread starts with it. The agent changes it only when someone asks. Saved on its own, not with the form.",
+const sections: Record<"template" | "copy", Record<AgentFilePath, { title: string; description: string }>> = {
+  copy: {
+    "SOUL.md": {
+      title: "Soul",
+      description: "Who the agent is: its voice and how it behaves. Every new thread starts with it. The agent changes it only when someone asks. Saved on its own, not with the form.",
+    },
+    "MEMORY.md": {
+      title: "Memory",
+      description: "Facts the agent keeps between threads. It edits this itself, and every new thread starts with it. Saved on its own, not with the form.",
+    },
   },
-  "MEMORY.md": {
-    title: "Memory",
-    description: "Facts the agent keeps between threads. It edits this itself, and every new thread starts with it. Saved on its own, not with the form.",
+  template: {
+    "SOUL.md": {
+      title: "Soul",
+      description: "Who the agent is: its voice and how it behaves. Projects get it on install, and updating a copy overwrites its soul. Saved on its own, not with the form.",
+    },
+    "MEMORY.md": {
+      title: "Starting memory",
+      description: "Facts a copy starts with. Each project then keeps its own memory, and updating a copy never touches it. Saved on its own, not with the form.",
+    },
   },
 };
 
-/** One of the Project agent's files, saved on its own (docs/specs/agent-files.md#settings-ui). */
-export function AgentFileSection({ path, projectAgentId, canManage }: { path: AgentFilePath; projectAgentId: Id<"projectAgents">; canManage: boolean }) {
-  const { title, description } = sections[path];
+function ownerKind(owner: AgentFileOwner) {
+  return "agentId" in owner ? "template" : "copy";
+}
+
+/** The live file, from the template's query or the copy's; the other is skipped. */
+function useAgentFile(owner: AgentFileOwner, path: string) {
+  const template = useQuery(api.agents.agentFiles.readForAgent, "agentId" in owner ? { agentId: owner.agentId, path } : "skip");
+  const copy = useQuery(api.agents.agentFiles.readForProjectAgent, "projectAgentId" in owner ? { projectAgentId: owner.projectAgentId, path } : "skip");
+  return "agentId" in owner ? template : copy;
+}
+
+function useAgentFileSummaries(owner: AgentFileOwner) {
+  const template = useQuery(api.agents.agentFiles.listForAgent, "agentId" in owner ? { agentId: owner.agentId } : "skip");
+  const copy = useQuery(api.agents.agentFiles.listForProjectAgent, "projectAgentId" in owner ? { projectAgentId: owner.projectAgentId } : "skip");
+  return "agentId" in owner ? template : copy;
+}
+
+function useAgentFileActions(owner: AgentFileOwner) {
+  const convex = useConvex();
+  const editTemplate = useMutation(api.agents.agentFiles.editForAgent);
+  const editCopy = useMutation(api.agents.agentFiles.editForProjectAgent);
+  return {
+    edit: (edits: AgentFileEdit[]) =>
+      "agentId" in owner ? editTemplate({ agentId: owner.agentId, edits }) : editCopy({ projectAgentId: owner.projectAgentId, edits }),
+    read: (path: string) =>
+      "agentId" in owner
+        ? convex.query(api.agents.agentFiles.readForAgent, { agentId: owner.agentId, path })
+        : convex.query(api.agents.agentFiles.readForProjectAgent, { projectAgentId: owner.projectAgentId, path }),
+  };
+}
+
+/** One of an agent's files, saved on its own (docs/specs/agent-files.md#settings-ui). */
+export function AgentFileSection({ path, owner, canManage }: { path: AgentFilePath; owner: AgentFileOwner; canManage: boolean }) {
+  const { title, description } = sections[ownerKind(owner)][path];
   const noun = title.toLowerCase();
-  const file = useQuery(api.agents.agentFiles.readForProjectAgent, { projectAgentId, path });
-  const editFiles = useMutation(api.agents.agentFiles.editForProjectAgent);
+  const file = useAgentFile(owner, path);
+  const { edit: editFiles } = useAgentFileActions(owner);
   // `base` is the saved content the edit started from; an edit equal to it is no edit, so live writes show.
   const [draft, setDraft] = useState<{ base: string; value: string } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -58,7 +100,7 @@ export function AgentFileSection({ path, projectAgentId, canManage }: { path: Ag
   async function save() {
     setIsSaving(true);
     try {
-      await editFiles({ projectAgentId, edits: [{ op: "write", path, content: value }] });
+      await editFiles([{ op: "write", path, content: value }]);
       setDraft(null);
     } catch (error) {
       showConvexErrorToast(error, `Could not save ${noun}`);
@@ -123,10 +165,9 @@ export function AgentFileSection({ path, projectAgentId, canManage }: { path: Ag
 }
 
 /** Every file but soul and memory, in the Skill editor's file list; each save is one batch (docs/specs/agent-files.md#settings-ui). */
-export function AgentOtherFilesSection({ projectAgentId, canManage }: { projectAgentId: Id<"projectAgents">; canManage: boolean }) {
-  const summaries = useQuery(api.agents.agentFiles.listForProjectAgent, { projectAgentId });
-  const convex = useConvex();
-  const editFiles = useMutation(api.agents.agentFiles.editForProjectAgent);
+export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileOwner; canManage: boolean }) {
+  const summaries = useAgentFileSummaries(owner);
+  const { edit: editFiles, read: readFile } = useAgentFileActions(owner);
   // Content each file opened with, so a rename with no edit is a move alone.
   const openedContent = useRef(new Map<string, string>()).current;
 
@@ -151,7 +192,7 @@ export function AgentOtherFilesSection({ projectAgentId, canManage }: { projectA
 
   async function run(edits: AgentFileEdit[]) {
     try {
-      await editFiles({ projectAgentId, edits });
+      await editFiles(edits);
     } catch (error) {
       showConvexErrorToast(error, "Could not save the file");
       throw error;
@@ -161,7 +202,7 @@ export function AgentOtherFilesSection({ projectAgentId, canManage }: { projectA
   // A one-shot read when the dialog opens: the list stays small, and the dialog starts from current content.
   async function loadFile(path: string): Promise<SkillFile> {
     try {
-      const file = await convex.query(api.agents.agentFiles.readForProjectAgent, { projectAgentId, path });
+      const file = await readFile(path);
       if (!file) throw new Error("File not found");
       return { path: file.path, content: file.content };
     } catch (error) {
