@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sharedRuntimeStates, sharedShell, spawnSharedWorker, watchSharedLogins } from "./launcher.js";
+import { claudeSubscriptionSignedIn, sharedRuntimeStates, sharedShell, spawnSharedWorker, watchSharedLogins } from "./launcher.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -42,6 +42,18 @@ describe("shared runtime states (OS-2247)", () => {
     fake({ codex: `echo "Not logged in" >&2; exit 1`, claude: `echo '{"loggedIn":true,"email":"a@example.com"}'`, opencode: "exit 0" });
     expect(await sharedRuntimeStates()).toEqual({ codex: { installed: true, login: "signed-out" }, "claude-code": { installed: true, login: "signed-in" },
       cursor: { installed: false, login: "unknown" }, opencode: { installed: true, login: "unknown" }, antigravity: { installed: false, login: "unknown" } });
+  });
+  it("counts a Claude.ai login only, not Bedrock or an API key, as the subscription (OS-2835)", async () => {
+    fake({ claude: `echo '{"loggedIn":true,"authMethod":"claude.ai","storedClaudeAiLogin":true}'` });
+    expect(await claudeSubscriptionSignedIn()).toBe(true);
+    fake({ claude: `echo '{"loggedIn":true,"authMethod":"third_party"}'` });
+    expect(await claudeSubscriptionSignedIn()).toBe(false);
+    // Bedrock settings mask a stored login unless the probe turns the cloud flags off, as the key's run does.
+    fake({ claude: `case "$2" in *'"CLAUDE_CODE_USE_BEDROCK":"0"'*) [ "$CLAUDE_CODE_USE_MANTLE" = 0 ] && echo '{"loggedIn":true,"authMethod":"claude.ai","storedClaudeAiLogin":true}' && exit;; esac
+      echo '{"loggedIn":true,"authMethod":"third_party"}'` });
+    expect(await claudeSubscriptionSignedIn()).toBe(true);
+    fake({});
+    expect(await claudeSubscriptionSignedIn()).toBe(false);
   });
   it("reads agy's version only and flags one below the floor (OS-2474)", async () => {
     fake({ antigravity: "echo 1.5.11" });

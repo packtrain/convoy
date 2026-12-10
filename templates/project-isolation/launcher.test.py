@@ -76,6 +76,19 @@ class LauncherPolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 launcher.validate_credentials({"config": {"claudeAuth": auth}})
 
+    def test_extra_claude_keys_are_named_bounded_and_never_disabled(self):
+        self.assertIn("credentials-claude-keys-v1", launcher.CAPABILITIES)
+        launcher.validate_credentials({"config": {"claudeKeys": {
+            "team": {"mode": "mantle", "secret": "sentinel", "region": "us-east-1"},
+            "api": {"mode": "anthropic", "secret": "sentinel"},
+            "role": {"mode": "bedrock", "region": "us-west-2", "auth": "iam"}}}})
+        for keys in [[], {"team": {"mode": "disabled"}}, {"team": {"mode": "managed", "secret": "sentinel"}},
+                     {"bad name": {"mode": "anthropic", "secret": "sentinel"}}, {"-team": {"mode": "anthropic", "secret": "sentinel"}},
+                     {"team": {"mode": "anthropic", "secret": "sentinel", "env": {}}},
+                     {f"k{i}": {"mode": "anthropic", "secret": "sentinel"} for i in range(17)}]:
+            with self.assertRaises(ValueError):
+                launcher.validate_credentials({"config": {"claudeKeys": keys}})
+
     def test_managed_anthropic_keys_reach_claude_code_only(self):
         self.assertIn("credentials-anthropic-v1", launcher.CAPABILITIES)
         launcher.validate_credentials({"config": {"claudeAuth": {"mode": "anthropic", "secret": "sentinel"}}})

@@ -226,6 +226,14 @@ policy for nested bubblewrap, and a host-only root lifecycle helper. See
 for setup, runtime login, updates, recovery and acceptance commands.
 The manual Dev Containers workflow above remains available.
 
+## Upgrading to CLI 0.225.0
+
+The launcher delivers extra Claude Code keys a message can pick
+(`credentials-claude-keys-v1`, `keys use <name> --extra`). On a VM, install the
+new CLI, restart the service, and rerun `install.py` with the same arguments.
+In a managed Docker environment, update its CLI. Until then, adding an extra
+key is refused; the project's own binding keeps working.
+
 ## Upgrading to CLI 0.206.0
 
 Codex takes keyless Mantle and Bedrock entries too. No launcher change: a VM

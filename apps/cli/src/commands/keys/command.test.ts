@@ -218,6 +218,19 @@ it("binds and unassigns Claude Code on an isolated profile through managed crede
   expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", runtime: "claude-code", binding: { mode: "native" } });
   expect(mocks.assign).not.toHaveBeenCalled();
 });
+it("offers and withdraws an extra Claude Code key on an isolated profile (OS-2835)", async () => {
+  await run("use", "team", "--extra", "--profile", "iso");
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "extra", profile: "iso", name: "team" });
+  await run("unassign", "team", "--extra", "--runtime", "claude-code", "--profile", "iso");
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "extra", profile: "iso", name: "team", remove: true });
+  await expect(run("use", "team", "--extra", "--runtime", "codex", "--profile", "iso")).rejects.toThrow("Only Claude Code takes extra keys");
+  await expect(run("unassign", "--extra", "--profile", "iso")).rejects.toThrow("Name the extra key");
+  // Without --extra a name would otherwise be dropped and the Default disabled.
+  await expect(run("unassign", "team", "--runtime", "claude-code", "--profile", "iso")).rejects.toThrow("unassign takes a name only with --extra");
+  await expect(run("use", "aws", "--extra", "--profile", "a")).rejects.toThrow("already offers every [keys.*] entry");
+  expect(mocks.mutate).toHaveBeenCalledTimes(2);
+  expect(mocks.assign).not.toHaveBeenCalled();
+});
 it("binds Claude Code and Codex on a shared registration through managed credentials (OS-2248)", async () => {
   await run("use", "bedrock-a", "--runtime", "claude-code", "--profile", "sh");
   expect(mocks.mutate).toHaveBeenCalledWith({ action: "bind", profile: "sh", runtime: "claude-code", binding: { mode: "managed", name: "bedrock-a" } });

@@ -361,10 +361,14 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       await expect(drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", cliModel: `opus-5-5@${inherited}` })))
         .rejects.toThrow(`Key "${inherited}" is not available`);
     }
-    const managed = createClaudeCodeRunner({ createQuery, claudeAuth: { mode: "mantle", secret: "m", region: "us-east-1" }, claudeKeyEnvs: { "work-bedrock": keyEnv } });
-    await expect(drain(managed.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", cliModel: "opus-5-5@work-bedrock" })))
-      .rejects.toThrow('Key "work-bedrock" is not available');
     expect(calls).toHaveLength(1);
+    // An isolated project's managed binding takes extra keys the same way (OS-2835).
+    const managed = createClaudeCodeRunner({ createQuery, claudeAuth: { mode: "mantle", secret: "m", region: "us-east-1" }, claudeKeyEnvs: { "work-bedrock": keyEnv } });
+    await drain(managed.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", cliModel: "opus-5-5@work-bedrock" }));
+    expect(calls[1]?.options).toMatchObject({ env: keyEnv });
+    await expect(drain(managed.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", cliModel: "opus-5-5@gone" })))
+      .rejects.toThrow('Key "gone" is not available');
+    expect(calls).toHaveLength(2);
   });
 
   // docs/specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run

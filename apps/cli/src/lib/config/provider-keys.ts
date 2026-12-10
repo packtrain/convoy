@@ -106,6 +106,9 @@ export function isKeyName(name: string): boolean {
   return /^[A-Za-z0-9_-]{1,64}$/.test(name);
 }
 
+/** The key name a managed Claude Code project's own sign-in is offered under (OS-2835). */
+export const NATIVE_CLAUDE_KEY = "claude-subscription";
+
 /** Env of every `[keys.*]` entry but the connected one, by name; a run's `model@key` picks one (OS-2802). */
 export function claudeKeyEnvs(connectedName?: string): Record<string, Record<string, string>> {
   return Object.fromEntries(

@@ -333,3 +333,49 @@ describe("keyless AWS entries on the instance role (OS-2732)", () => {
     expect(authDescriptor(store.read(), identity)).toMatchObject({ claude: { mode: "managed", name: "role" } });
   });
 });
+
+describe("extra Claude Code keys a message can pick (OS-2835)", () => {
+  const aws = { provider: "bedrock" as const, region: "us-west-2" };
+  const keysEnvironment = { ...environment, capabilities: ["credentials-v1", "credentials-aws-v1", "credentials-claude-v1", "credentials-claude-keys-v1"] };
+  const extra = (name: string, remove?: true, env = keysEnvironment) =>
+    mutateCredentials({ action: "extra", profile: "a", name, ...(remove ? { remove } : {}) }, env, store);
+  it("adds each key once beside the binding, guards removal, and takes it back", () => {
+    mutateCredentials({ action: "add", name: "work", secret: "first", aws }, keysEnvironment, store);
+    mutateCredentials({ action: "add", name: "team", secret: "second", aws: { provider: "mantle", region: "us-east-1" } }, keysEnvironment, store);
+    mutateCredentials({ action: "bind", profile: "a", runtime: "claude-code", binding: { mode: "managed", name: "work" } }, keysEnvironment, store);
+    extra("team");
+    extra("team");
+    expect(store.read().claudeKeys).toEqual({ [identity]: ["team"] });
+    expect(store.read().claudeBindings).toEqual({ [identity]: { mode: "managed", name: "work" } });
+    expect(() => mutateCredentials({ action: "remove", name: "team" }, keysEnvironment, store)).toThrow("team is assigned to a project");
+    extra("team", true);
+    expect(store.read().claudeKeys).toEqual({});
+    expect(() => extra("team", true)).toThrow("team is not an extra Claude Code key of this project");
+    mutateCredentials({ action: "remove", name: "team" }, keysEnvironment, store);
+  });
+  it("refuses keys Claude Code cannot take, disabled entries and a launcher without credentials-claude-keys-v1", () => {
+    mutateCredentials({ action: "add", name: "openai", secret: "first" }, keysEnvironment, store);
+    expect(() => extra("openai")).toThrow("Claude Code needs");
+    mutateCredentials({ action: "add", name: "work", secret: "first", aws }, keysEnvironment, store);
+    expect(() => extra("work", undefined, { ...keysEnvironment, capabilities: ["credentials-v1", "credentials-aws-v1", "credentials-claude-v1"] }))
+      .toThrow("updated launcher");
+    mutateCredentials({ action: "disable", name: "work" }, keysEnvironment, store);
+    expect(() => extra("work")).toThrow("missing or disabled");
+    expect(store.read().claudeKeys).toBeUndefined();
+  });
+  it("refuses a name a model value cannot carry or the sign-in key's, and caps a project at 16 without refusing a repeat", () => {
+    for (const name of ["k".repeat(64), "k".repeat(65), "claude-subscription"])
+      mutateCredentials({ action: "add", name, secret: "first", aws }, keysEnvironment, store);
+    extra("k".repeat(64));
+    expect(() => extra("k".repeat(65))).toThrow("at most 64 characters");
+    expect(() => extra("claude-subscription")).toThrow("claude-subscription is reserved");
+    for (let i = 1; i < 16; i++) {
+      mutateCredentials({ action: "add", name: `k${i}`, secret: "first", aws }, keysEnvironment, store);
+      extra(`k${i}`);
+    }
+    extra("k1");
+    mutateCredentials({ action: "add", name: "k16", secret: "first", aws }, keysEnvironment, store);
+    expect(() => extra("k16")).toThrow("at most 16");
+    expect(store.read().claudeKeys?.[identity]).toHaveLength(16);
+  });
+});

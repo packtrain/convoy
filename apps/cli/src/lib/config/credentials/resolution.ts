@@ -3,6 +3,7 @@ import { readConfig, withConfigLock } from "../toml.js";
 import { projectIdentity, registrationIdentity, type ProjectEnvironment } from "../../../commands/project/validators.js";
 import type { Profile } from "../types.js";
 import { CredentialStore } from "./store.js";
+import { NATIVE_CLAUDE_KEY, claudeAuthEnv, isKeyName } from "../provider-keys.js";
 import {
   credentialMutationSchema,
   type CredentialData,
@@ -10,6 +11,7 @@ import {
   type AuthDescriptor,
   type CodexAuth,
   type ClaudeAuth,
+  type ClaudeKeys,
   type CursorAuth,
   type AntigravityAuth,
   type OpencodeAuth,
@@ -66,10 +68,19 @@ function bindingDescriptor(data: CredentialData, binding: Binding): AuthDescript
   return { mode: entry.enabled ? "managed" : "disabled", name: binding.name, entryId: entry.id, revision: entry.current };
 }
 
+/** Claude Code's binding, native when unbound, plus its extra keys but the bound one (OS-2835). */
+function claudeDescriptor(data: CredentialData, identity: string): AuthDescriptor["claude"] {
+  const binding = data.claudeBindings?.[identity];
+  const names = (data.claudeKeys?.[identity] ?? []).filter((name) => binding?.mode !== "managed" || name !== binding.name);
+  if (!binding && !names.length) return undefined;
+  const keys = names.map((name) => bindingDescriptor(data, { mode: "managed", name }));
+  return { ...bindingDescriptor(data, binding ?? { mode: "native" }), ...(keys.length ? { keys } : {}) };
+}
+
 /** An unbound Codex reads as native when only another runtime is bound; both deliver nothing. */
 export function authDescriptor(data: CredentialData, identity: string): AuthDescriptor | undefined {
   const codex = data.bindings[identity] && bindingDescriptor(data, data.bindings[identity]);
-  const claude = data.claudeBindings?.[identity] && bindingDescriptor(data, data.claudeBindings[identity]);
+  const claude = claudeDescriptor(data, identity);
   const cursor = data.cursorBindings?.[identity] && bindingDescriptor(data, data.cursorBindings[identity]);
   const antigravity = data.antigravityBindings?.[identity] && bindingDescriptor(data, data.antigravityBindings[identity]);
   const slots = data.opencodeBindings?.[identity];
@@ -103,7 +114,7 @@ function managedPayload<T>(data: CredentialData, current: { name?: string; revis
   return aws ? { mode: aws.provider, secret, region: aws.region } : keyed(secret);
 }
 
-type LaunchPayload = { codexAuth?: CodexAuth; claudeAuth?: ClaudeAuth; cursorAuth?: CursorAuth; antigravityAuth?: AntigravityAuth; opencodeAuth?: OpencodeAuth };
+type LaunchPayload = { codexAuth?: CodexAuth; claudeAuth?: ClaudeAuth; claudeKeys?: ClaudeKeys; cursorAuth?: CursorAuth; antigravityAuth?: AntigravityAuth; opencodeAuth?: OpencodeAuth };
 
 /** What a launch delivers for `current`; pure, so the service snapshot can check capabilities. */
 export function launchPayload(data: CredentialData, current: AuthDescriptor | undefined): LaunchPayload {
@@ -118,6 +129,12 @@ export function launchPayload(data: CredentialData, current: AuthDescriptor | un
   if (claude?.mode === "disabled") result.claudeAuth = { mode: "disabled" };
   else if (claude?.mode === "managed") {
     result.claudeAuth = managedPayload(data, claude, RUNTIME_BINDINGS["claude-code"], (secret) => ({ mode: "anthropic", secret }));
+  }
+  // A disabled binding forbids every run, so its extras stay home; a disabled extra is not offered.
+  const extras = claude?.mode === "disabled" ? [] : (claude?.keys ?? []).filter((key) => key.mode === "managed");
+  if (extras.length) {
+    result.claudeKeys = Object.fromEntries(extras.map((key) =>
+      [key.name!, managedPayload(data, key, RUNTIME_BINDINGS["claude-code"], (secret) => ({ mode: "anthropic" as const, secret }))]));
   }
   const cursor = current?.cursor;
   if (cursor?.mode === "disabled") result.cursorAuth = { mode: "disabled" };
@@ -138,12 +155,14 @@ export function launchPayload(data: CredentialData, current: AuthDescriptor | un
 }
 
 /** Launcher capabilities a payload needs; direct and service launches share it. */
-export function launchCapabilities({ codexAuth, claudeAuth, cursorAuth, antigravityAuth, opencodeAuth }: LaunchPayload): string[] {
+export function launchCapabilities({ codexAuth, claudeAuth, claudeKeys, cursorAuth, antigravityAuth, opencodeAuth }: LaunchPayload): string[] {
+  const claude = [...(claudeAuth ? [claudeAuth] : []), ...Object.values(claudeKeys ?? {})];
   return [
     ...(codexAuth ? [codexAuth.mode === "mantle" || codexAuth.mode === "bedrock" ? "credentials-aws-v1" : "credentials-v1"] : []),
-    ...(claudeAuth ? ["credentials-claude-v1"] : []),
-    ...(claudeAuth?.mode === "anthropic" ? ["credentials-anthropic-v1"] : []),
-    ...((codexAuth && "auth" in codexAuth) || (claudeAuth && "auth" in claudeAuth) ? ["credentials-iam-v1"] : []),
+    ...(claude.length ? ["credentials-claude-v1"] : []),
+    ...(claudeKeys ? ["credentials-claude-keys-v1"] : []),
+    ...(claude.some((auth) => auth.mode === "anthropic") ? ["credentials-anthropic-v1"] : []),
+    ...((codexAuth && "auth" in codexAuth) || claude.some((auth) => "auth" in auth) ? ["credentials-iam-v1"] : []),
     ...(cursorAuth ? ["credentials-cursor-v1"] : []),
     ...(antigravityAuth ? ["credentials-antigravity-v1"] : []),
     ...(opencodeAuth ? ["credentials-opencode-v1"] : []),
@@ -159,15 +178,31 @@ export function launchAuth(identity: string, expected?: AuthDescriptor, store = 
   return launchPayload(data, current);
 }
 
-/** AWS credentials reach Codex through the OS-2105 provider path, not managed OpenAI login. */
-export function connectAuth<T extends { codexAuth?: CodexAuth }>({ codexAuth, ...rest }: T) {
+/**
+ * AWS credentials reach Codex through the OS-2105 provider path, not managed OpenAI login.
+ * A managed Claude Code project offers its extra keys only, never the machine's `[keys.*]` (OS-2835).
+ */
+export function connectAuth<T extends { codexAuth?: CodexAuth; claudeAuth?: ClaudeAuth; claudeKeys?: ClaudeKeys }>({ codexAuth, claudeKeys, ...rest }: T) {
   const aws = codexAuth?.mode === "mantle" || codexAuth?.mode === "bedrock" ? codexAuth : undefined;
-  return { ...rest, ...(aws ? { codexProvider: { provider: aws.mode, ...("secret" in aws ? { token: aws.secret } : {}), region: aws.region } } : { codexAuth }) };
+  const claudeKeyEnvs = rest.claudeAuth || claudeKeys
+    ? { claudeKeyEnvs: Object.fromEntries(Object.entries(claudeKeys ?? {}).map(([name, auth]) => [name, claudeAuthEnv(auth)!])) } : {};
+  return { ...rest, ...claudeKeyEnvs, ...(aws ? { codexProvider: { provider: aws.mode, ...("secret" in aws ? { token: aws.secret } : {}), region: aws.region } } : { codexAuth }) };
 }
 
 export function assertCredentialNames(data: CredentialData, legacy = readConfig().keys) {
   if (Object.keys(data.entries).some((name) => Object.hasOwn(legacy ?? {}, name)))
     throw new Error("Managed credential name conflicts with a legacy key. Rename the legacy entry before continuing.");
+}
+
+/** Refuses an entry `runtime` cannot take, or one the launcher lacks a capability for. */
+function assertBindable(runtime: ManagedRuntime, bound: Entry | undefined, supports: (capability: string) => boolean) {
+  const { capability, accepts, refusal } = RUNTIME_BINDINGS[runtime];
+  if (capability && !supports(capability))
+    throw new Error(launcherRequired(MANAGED_RUNTIME_LABELS[runtime]));
+  if (bound && !accepts(bound)) throw new Error(refusal);
+  if (bound?.provider === "anthropic" && !supports("credentials-anthropic-v1"))
+    throw new Error("Managed Anthropic keys require an updated launcher. Follow the VM upgrade instructions.");
+  if (bound?.aws?.auth && !supports("credentials-iam-v1")) throw new Error(IAM_LAUNCHER);
 }
 
 /** The bound registration's identity; a shared one needs no launcher registry. */
@@ -228,14 +263,29 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
         }
         // Older services expect Codex binds without `runtime`.
         const runtime = request.runtime ?? "codex";
-        const { field, capability, accepts, refusal } = RUNTIME_BINDINGS[runtime];
-        if (capability && !supports(capability))
-          throw new Error(launcherRequired(MANAGED_RUNTIME_LABELS[runtime]));
-        if (bound && !accepts(bound)) throw new Error(refusal);
-        if (bound?.provider === "anthropic" && !supports("credentials-anthropic-v1"))
-          throw new Error("Managed Anthropic keys require an updated launcher. Follow the VM upgrade instructions.");
-        if (bound?.aws?.auth && !supports("credentials-iam-v1")) throw new Error(IAM_LAUNCHER);
+        assertBindable(runtime, bound, supports);
+        const { field } = RUNTIME_BINDINGS[runtime];
         data[field] = { ...data[field], [identity]: request.binding };
+        return;
+      }
+      if (request.action === "extra") {
+        const identity = bindIdentity(config.profiles[request.profile], environment);
+        const { [identity]: names = [], ...others } = data.claudeKeys ?? {};
+        if (request.remove) {
+          if (!names.includes(request.name)) throw new Error(`${request.name} is not an extra Claude Code key of this project.`);
+          const rest = names.filter((name) => name !== request.name);
+          data.claudeKeys = rest.length ? { ...others, [identity]: rest } : others;
+          return;
+        }
+        const bound = Object.hasOwn(data.entries, request.name) ? data.entries[request.name] : undefined;
+        if (!bound?.enabled) throw new Error("Managed credential is missing or disabled. Rotate it to enable a replacement.");
+        if (!supports("credentials-claude-keys-v1")) throw new Error("Extra Claude Code keys require an updated launcher. Follow the VM upgrade instructions.");
+        assertBindable("claude-code", bound, supports);
+        if (!isKeyName(request.name)) throw new Error("An extra key's name has at most 64 characters, so a message can name it. Add the key under a shorter name.");
+        if (request.name === NATIVE_CLAUDE_KEY) throw new Error(`${NATIVE_CLAUDE_KEY} is reserved for the project's own Claude sign-in. Add the key under another name.`);
+        if (names.includes(request.name)) return;
+        if (names.length >= 16) throw new Error("A project takes at most 16 extra Claude Code keys.");
+        data.claudeKeys = { ...others, [identity]: [...names, request.name] };
         return;
       }
       const name = request.name;
@@ -270,6 +320,7 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
       if (request.action === "remove") {
         const bindings = Object.values(RUNTIME_BINDINGS).flatMap(({ field }) => Object.values(data[field] ?? {}));
         if (bindings.some((b) => b.mode === "managed" && b.name === name) ||
+          Object.values(data.claudeKeys ?? {}).some((names) => names.includes(name)) ||
           Object.values(data.opencodeBindings ?? {}).some((slots) => Object.values(slots).includes(name)))
           throw new Error(`${name} is assigned to a project. Unassign it before deleting.`);
         const running = environment === "shared" ? undefined : environment.registrations.find((r) => r.active && !accounted.includes(r.identity));

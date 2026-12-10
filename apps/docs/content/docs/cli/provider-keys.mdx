@@ -87,8 +87,22 @@ and an AWS key: Convoy continues it in a new Codex thread with every message
 and tool output, but not the model's earlier hidden reasoning. A thread that
 was compacted can't move that way; start a new thread for it.
 
-Keys added after `convoy connect` appear once you reconnect. Isolated projects
-don't offer extra keys.
+Keys added after `convoy connect` appear once you reconnect.
+
+On an isolated or shared project, **Default** is the key assigned to the
+project, and the picker offers the managed keys you add with `--extra`:
+
+```bash
+convoy keys use team-mantle --profile a --extra
+convoy keys unassign team-mantle --profile a --extra
+```
+
+When the project's default is a managed key and you have signed in to Claude
+in the project (`convoy project shell a --login claude-code`), that sign-in is
+offered too, as **claude-subscription**. A failed run never moves to another
+key on its own. Reload the project after a change. On a VM, rerun
+`install.py` after upgrading the CLI; in a managed Docker environment, update
+its CLI. An older launcher refuses extra keys.
 
 ## List stored keys
 

@@ -951,12 +951,11 @@ export interface ClaudeCodeRunnerOptions {
 function runKeyEnv(runnerOptions: ClaudeCodeRunnerOptions | undefined, cliModel: string | undefined, continuationId: string | undefined): Record<string, string> | undefined {
   const name = claudeModelKey(cliModel);
   if (!name) return claudeAuthEnv(runnerOptions?.claudeAuth) ?? runnerOptions?.claudeProviderEnv;
-  // A managed credential pins the project to its key, like detection advertises none.
-  const envs = runnerOptions?.claudeAuth ? undefined : runnerOptions?.claudeKeyEnvs;
+  const envs = runnerOptions?.claudeKeyEnvs;
   const env = envs && Object.hasOwn(envs, name) ? envs[name] : undefined;
   if (!env) {
     throw new RunnerExecutionError(
-      `Key "${name}" is not available on this connection. Pick another model, or add the key with 'convoy keys add' and reconnect.`,
+      `Key "${name}" is not available on this connection. Pick another model, or offer the key to this connection and reconnect.`,
       { continuationId },
     );
   }

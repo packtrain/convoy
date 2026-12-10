@@ -529,8 +529,10 @@ def clone_into(config, entry, clone, target, token):
 
 # clone-v2: a failed clone leaves nothing, and a web setup's clone token reaches the clone (OS-2675).
 CAPABILITIES = ["clone-v2", "credentials-v1", "credentials-aws-v1", "credentials-claude-v1", "credentials-anthropic-v1", "credentials-cursor-v1",
-                "credentials-opencode-v1", "credentials-opencode-v2", "credentials-antigravity-v1", "credentials-iam-v1"]
+                "credentials-opencode-v1", "credentials-opencode-v2", "credentials-antigravity-v1", "credentials-iam-v1",
+                "credentials-claude-keys-v1"]
 AWS_REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-[0-9]{1,2}")
+KEY_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}")
 
 
 def validate_credentials(request):
@@ -541,6 +543,13 @@ def validate_credentials(request):
                          ("antigravityAuth", {"managed", "disabled"})]:
         if config.get(field) is not None:
             validate_auth(config[field], modes)
+    # credentials-claude-keys-v1: up to 16 more Claude Code keys a message can pick, by entry name (OS-2835).
+    keys = config.get("claudeKeys")
+    if keys is not None:
+        require(isinstance(keys, dict) and len(keys) <= 16, "Invalid managed credential payload")
+        for name, auth in keys.items():
+            require(KEY_NAME.fullmatch(name), "Invalid managed credential name")
+            validate_auth(auth, {"mantle", "bedrock", "anthropic"})
     opencode = config.get("opencodeAuth")
     if opencode is not None:
         # Disabled, or one key per known provider slot (OS-2018); Bedrock's carries its region (OS-2205).

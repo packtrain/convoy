@@ -155,10 +155,68 @@ reconnect. The model value carries the choice (`opus-5-5@work-bedrock`); see
   the key it ran on and offers **Continue now on <key>** for each other key
   (OS-2837, [cli-thread-failed-message-actions.md](cli-thread-failed-message-actions.md#continue-now-on-another-key-os-2837)).
   Nothing switches keys on its own.
-- Isolated and managed-credential profiles (`claudeAuth`) offer no keys, and
-  a keyed run there fails with the same error.
+- Isolated and shared projects with managed credentials offer the keys bound
+  to them instead: [Managed projects](#managed-projects-os-2835).
 - Codex gets the same choice for AWS keys:
   [Choosing the Codex key per message](#choosing-the-codex-key-per-message-os-2845).
+
+### Managed projects (OS-2835)
+
+An isolated or shared project offers the managed entries bound to it for Claude
+Code, not the machine's `[keys.*]`. **Default** stays the project's own
+binding.
+
+```bash
+convoy keys use team-bedrock --profile a --runtime claude-code   # Default
+convoy keys use team-mantle --profile a --extra                  # one more key
+convoy keys unassign team-mantle --profile a --extra             # withdraw it
+```
+
+- `--extra` implies `--runtime claude-code` and refuses any other runtime. On
+  an ordinary profile it is refused: every `[keys.*]` entry is offered already.
+  `keys use --extra` takes the same entries and launcher capabilities as a
+  Claude Code binding, and only an enabled entry whose name a model value can
+  carry (`isKeyName`, at most 64 characters) and that is not
+  `claude-subscription`. Adding one twice is a no-op, even at the cap;
+  withdrawing one the project lacks fails. `keys unassign <name>` without
+  `--extra` is refused, so a forgotten flag cannot disable the Default.
+- The store keeps the names in `claudeKeys` (identity → up to 16 names), beside
+  `claudeBindings`. `keys remove` refuses an entry either one references. An
+  older CLI fails closed on a store with the field.
+- The service descriptor nests them under `claude.keys`, one descriptor per
+  name, so a change marks the worker pending reload. The bound entry is not
+  listed twice. `keys remove` vouches for no running worker whose descriptor
+  names the entry anywhere (`descriptorEntryNames`), extras included. `keys status` appends them to the Claude Code part:
+  `; Claude Code managed, desired 1, applied 1, also team-mantle`.
+- Launch delivers `claudeKeys: { <name>: <payload> }` beside `claudeAuth`, each
+  payload shaped like a managed `claudeAuth` (keyed AWS, instance role or
+  Anthropic key), never `disabled`. A disabled entry is left out; a disabled
+  binding delivers no keys, because it fails every run. The launcher advertises
+  `credentials-claude-keys-v1` and checks the names and each payload before
+  spawn. `keys use --extra` and launch refuse a launcher without it, so a VM
+  reruns `install.py` and a managed Docker environment needs Update CLI.
+- The worker turns each payload into its provider env, the one
+  `claudeAuthEnv` builds for a binding, and the runner treats them as the
+  ordinary path's `claudeKeyEnvs`: detection advertises names and providers,
+  the run's `model@key` picks one, and a name the worker lacks fails with the
+  error above. Their tokens join the redaction list.
+- With a managed binding, the project's own Claude sign-in is one more key,
+  `claude-subscription`, when the project has one. An isolated worker takes the
+  launcher's login-file check. A shared connect, foreground or service, runs
+  `claude --settings <the anthropic entry's env> auth status --json`, with the
+  same env, and needs `loggedIn` with `storedClaudeAiLogin` (or
+  `authMethod: "claude.ai"`). A machine "logged in" only through Bedrock or an
+  API key offers nothing, and Bedrock settings cannot hide a stored login,
+  which reports `third_party` without the flags off (Claude Code 2.1.325). Its env is the
+  `anthropic` entry's `0` flags, so `--settings` beats the private home's
+  provider settings. With native login as Default it is not offered again.
+- A shared project never offers the machine's `[keys.*]`, bound keys or not.
+- `project check` keeps the Claude Code login row when Default is native,
+  extras or not.
+- Launcher and worker frames stay capped at 64 KiB. Sixteen extras with
+  4096-character secrets would exceed it; real keys are far shorter.
+- A failed run never falls back to another key or to the native login.
+- No TUI controls yet; `keys use --extra` is the only way to add one.
 
 ### No subscription tokens
 

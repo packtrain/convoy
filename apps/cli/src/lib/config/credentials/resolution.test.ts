@@ -229,3 +229,45 @@ it("delivers a keyless entry to Claude Code and Codex as the instance role, with
   store.mutate((d) => { d.bindings = {}; d.entries.role.aws = { provider: "bedrock", region: "us-east-1", auth: "iam" }; d.opencodeBindings = { [identity]: { "amazon-bedrock": "role" } }; });
   expect(() => launchAuth(identity, authDescriptor(store.read(), identity), store)).toThrow("OpenCode needs");
 });
+
+it("delivers every extra Claude Code key beside the binding, and hands the worker their envs only (OS-2835)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "keys-extra-"));
+  dirs.push(dir);
+  const store = new CredentialStore(dir);
+  const identity = "a".repeat(64);
+  store.mutate((d) => {
+    d.entries.work = { id: "w", enabled: true, current: 1, aws: { provider: "bedrock", region: "us-west-2" }, revisions: [{ revision: 1, secret: "bedrock-token", createdAt: 1 }] };
+    d.entries.api = { id: "a", enabled: true, current: 1, provider: "anthropic", revisions: [{ revision: 1, secret: "sk-ant", createdAt: 1 }] };
+    d.entries.role = { id: "r", enabled: true, current: 1, aws: { provider: "mantle", region: "us-east-1", auth: "iam" }, revisions: [{ revision: 1, createdAt: 1 }] };
+    d.entries.off = { id: "o", enabled: false, current: 1, aws: { provider: "mantle", region: "us-east-1" }, revisions: [{ revision: 1, secret: "off-token", createdAt: 1 }] };
+    d.claudeBindings = { [identity]: { mode: "managed", name: "work" } };
+    // The binding's own name and a disabled entry are not offered again.
+    d.claudeKeys = { [identity]: ["api", "role", "work", "off"] };
+  });
+  const descriptor = authDescriptor(store.read(), identity);
+  expect(descriptor?.claude).toEqual({ mode: "managed", name: "work", entryId: "w", revision: 1, keys: [
+    { mode: "managed", name: "api", entryId: "a", revision: 1 },
+    { mode: "managed", name: "role", entryId: "r", revision: 1 },
+    { mode: "disabled", name: "off", entryId: "o", revision: 1 },
+  ] });
+  const payload = launchAuth(identity, descriptor, store);
+  expect(payload).toEqual({
+    claudeAuth: { mode: "bedrock", secret: "bedrock-token", region: "us-west-2" },
+    claudeKeys: { api: { mode: "anthropic", secret: "sk-ant" }, role: { mode: "mantle", region: "us-east-1", auth: "iam" } },
+  });
+  expect(launchCapabilities(payload)).toEqual(["credentials-claude-v1", "credentials-claude-keys-v1", "credentials-anthropic-v1", "credentials-iam-v1"]);
+  const worker = connectAuth(payload);
+  expect(worker).not.toHaveProperty("claudeKeys");
+  expect(Object.keys(worker.claudeKeyEnvs ?? {})).toEqual(["api", "role"]);
+  expect(worker.claudeKeyEnvs?.api).toMatchObject({ ANTHROPIC_API_KEY: "sk-ant", CLAUDE_CODE_USE_BEDROCK: "0" });
+  expect(worker.claudeKeyEnvs?.role).toMatchObject({ CLAUDE_CODE_USE_MANTLE: "1", AWS_REGION: "us-east-1", AWS_BEARER_TOKEN_BEDROCK: "" });
+  // A managed binding with no extras offers none, so the machine's own [keys.*] stay hidden.
+  expect(connectAuth({ claudeAuth: payload.claudeAuth })).toMatchObject({ claudeKeyEnvs: {} });
+
+  // Native login stays the default; a disabled binding delivers no extras.
+  store.mutate((d) => { d.claudeBindings = {}; });
+  expect(launchAuth(identity, authDescriptor(store.read(), identity), store)).toEqual({ claudeKeys: { ...payload.claudeKeys,
+    work: { mode: "bedrock", secret: "bedrock-token", region: "us-west-2" } } });
+  store.mutate((d) => { d.claudeBindings = { [identity]: { mode: "disabled" } }; });
+  expect(launchAuth(identity, authDescriptor(store.read(), identity), store)).toEqual({ claudeAuth: { mode: "disabled" } });
+});

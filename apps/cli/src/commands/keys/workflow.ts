@@ -124,7 +124,7 @@ export async function localManagedStatus(): Promise<ManagedCredentialStatus> {
       revision: e.current,
       retainedRevisions: e.revisions.map((r) => r.revision),
     })),
-    projects: [...new Set([data.bindings, data.claudeBindings ?? {}, data.cursorBindings ?? {}, data.antigravityBindings ?? {}, data.opencodeBindings ?? {}].flatMap((record) => Object.keys(record)))].map((identity) => {
+    projects: [...new Set([data.bindings, data.claudeBindings ?? {}, data.claudeKeys ?? {}, data.cursorBindings ?? {}, data.antigravityBindings ?? {}, data.opencodeBindings ?? {}].flatMap((record) => Object.keys(record)))].map((identity) => {
       const worker = service?.profiles?.find((w) => w.identity === identity);
       const active = environment?.registrations.find((r) => r.identity === identity)?.active;
       const desired = authDescriptor(data, identity);
@@ -150,7 +150,9 @@ function runtimeStatus({ desired, applied, pending }: ManagedCredentialStatus["p
     `; ${label} ${bound.mode}, desired ${bound.revision ?? "none"}, applied ${pending === undefined ? "unknown" : (revision ?? "none")}`;
   const single = managedRuntimeSchema.options.filter((runtime) => runtime !== "codex").map((runtime) => {
     const bound = runtimeDescriptor(runtime, desired);
-    return bound ? part(MANAGED_RUNTIME_LABELS[runtime], bound, runtimeDescriptor(runtime, applied)?.revision) : "";
+    // Extra Claude Code keys follow their runtime: `, also team, api` (OS-2835).
+    const extras = runtime === "claude-code" && desired?.claude?.keys?.length ? `, also ${desired.claude.keys.map((key) => key.name).join(", ")}` : "";
+    return bound ? part(MANAGED_RUNTIME_LABELS[runtime], bound, runtimeDescriptor(runtime, applied)?.revision) + extras : "";
   }).join("");
   const slots = desired?.opencode;
   if (!slots) return single;

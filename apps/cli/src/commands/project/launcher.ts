@@ -12,6 +12,7 @@ import { USER_INSTALLS } from "./formatters.js";
 import { compareVersions } from "../../agent/sdk/versioning/provider-version.js";
 import { launchCapabilities } from "../../lib/config/credentials/resolution.js";
 import { cliPackageRoot } from "../../lib/version.js";
+import { buildProviderKeyEnv } from "../../lib/config/provider-keys.js";
 import type { LauncherFacts } from "../environment/validators.js";
 
 export const PROJECT_LAUNCHER = "/usr/local/libexec/convoy-project-launcher";
@@ -258,6 +259,21 @@ export async function sharedRuntimeStates(): Promise<SharedRuntimeStates> {
 }
 
 /**
+ * Whether this account's Claude Code holds a Claude.ai login, not only Bedrock or an API key (OS-2835).
+ * Asked with the cloud flags off, in env and `--settings` as the key's run sends them, so Bedrock settings cannot mask it.
+ */
+export async function claudeSubscriptionSignedIn(): Promise<boolean> {
+  const binary = await findOnPath(RUNTIME_BINARIES["claude-code"]);
+  if (!binary) return false;
+  const env = buildProviderKeyEnv({ provider: "anthropic" });
+  const { code, stdout } = await statusOutput(binary, ["--settings", JSON.stringify({ env }), ...STATUS_COMMANDS["claude-code"]!], { ...process.env, ...env });
+  try {
+    const status = JSON.parse(stdout) as { loggedIn?: unknown; authMethod?: unknown; storedClaudeAiLogin?: unknown };
+    return code === 0 && status.loggedIn === true && (status.storedClaudeAiLogin === true || status.authMethod === "claude.ai");
+  } catch { return false; }
+}
+
+/**
  * Rechecks logins when a credentials file changes, every 30 s while one of `runtimes` is logged out, and every 5 min.
  * Calls `report` with the logged-out list on change. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins
  */
@@ -324,9 +340,9 @@ function claudeLogin(code: number | null, stdout: string) {
 }
 
 /** Runs one status command; its process group is killed after 8 s or 16 KiB, like the launcher's. */
-function statusOutput(command: string, args: string[]): Promise<{ code: number | null; stdout: string; output: string }> {
+function statusOutput(command: string, args: string[], env?: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; output: string }> {
   return new Promise(resolve => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], detached: true, env });
     let stdout = "", output = "", done = false;
     const finish = (code: number | null) => {
       if (done) return;

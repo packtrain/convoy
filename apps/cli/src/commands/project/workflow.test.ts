@@ -565,6 +565,15 @@ describe("project check", () => {
       entries: { g: { id: "id", enabled: true, current: 1, provider: "gemini", revisions: [{ revision: 1, secret: "s", createdAt: 1 }] } } });
     expect((await checkProject("a")).checks.find(check => check.id === "antigravity-login")).toMatchObject({ status: "skip", label: "Antigravity uses managed credentials" });
   });
+  it("keeps the Claude Code login row for a native default with extra keys (OS-2835)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 400 })));
+    const facts = { state: "ready", home: true, loggedIn: false };
+    mocks.check.mockResolvedValue({ sandbox: null, holder: null, runtimes: { codex: facts, "claude-code": facts } });
+    vi.spyOn(CredentialStore.prototype, "read").mockReturnValueOnce({ version: 1, generation: 1, bindings: {},
+      claudeKeys: { [identity]: ["team"] },
+      entries: { team: { id: "id", enabled: true, current: 1, aws: { provider: "mantle", region: "us-east-1" }, revisions: [{ revision: 1, secret: "s", createdAt: 1 }] } } });
+    expect((await checkProject("a")).checks.find(check => check.id === "claude-code-login")).toMatchObject({ status: "fail" });
+  });
   it("reports an unreachable backend", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
     expect((await checkProject("a")).checks.find(check => check.id === "backend")?.fix).toMatch(/^Cannot reach the Convoy backend/);

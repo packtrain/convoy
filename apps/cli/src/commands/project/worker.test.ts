@@ -86,6 +86,18 @@ it("hands a Claude Code credential to the runner only, never to the worker env (
   expect(JSON.stringify(process.env)).not.toContain("aws-token");
 });
 
+it("hands extra Claude Code keys to the runner as envs, never to the worker env (OS-2835)", async () => {
+  const input = new PassThrough();
+  mocks.connect.mockResolvedValue(undefined);
+  const running = runProjectWorker(input);
+  const claudeKeys = { team: { mode: "mantle", secret: "extra-token", region: "us-east-1" } };
+  input.write(JSON.stringify({ ...config, claudeKeys }) + "\n");
+  await running;
+  expect(mocks.connect.mock.calls[0][0].claudeKeyEnvs).toEqual({ team: expect.objectContaining({ AWS_BEARER_TOKEN_BEDROCK: "extra-token", CLAUDE_CODE_USE_MANTLE: "1" }) });
+  expect(mocks.connect.mock.calls[0][0]).not.toHaveProperty("claudeKeys");
+  expect(JSON.stringify(process.env)).not.toContain("extra-token");
+});
+
 it("hands a Cursor key to the runner only, never to the worker env (OS-2017)", async () => {
   const input = new PassThrough();
   mocks.connect.mockResolvedValue(undefined);
