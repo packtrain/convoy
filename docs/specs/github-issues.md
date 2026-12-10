@@ -123,9 +123,15 @@ is read-only.
 - Activity shows comments and these timeline events: labeled, unlabeled,
   assigned, unassigned, milestoned, demilestoned, renamed, closed, reopened,
   cross-referenced and referenced. Other kinds are dropped.
-- A number with no issue, or one that is a PR, shows "This issue isn't
-  available" with Retry. A failed Refresh keeps the copy on screen with an
-  inline Retry.
+- `#n` in the description and comments links to issue n's reader, and the
+  project's task refs (`OS-123`) to the Task, as in the PR reader
+  (docs/specs/github-integration.md, References). Refs inside code and link
+  text stay text. Event lines are not scanned: a cross-reference already
+  links to its source.
+- A number with no issue shows "This issue isn't available" with Retry. A
+  number that is a PR opens the PR reader in its place: GitHub's issue read
+  says it is a PR, so this costs no Convoy read. A failed Refresh keeps the
+  copy on screen with an inline Retry.
 - A live read newer than the stored row, or an open issue never stored,
   means a webhook was missed: it schedules a refresh of that issue.
 

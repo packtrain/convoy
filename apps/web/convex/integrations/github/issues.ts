@@ -204,7 +204,8 @@ export const readOverview = action({
       { ...args, kind: "issue" },
       async (token, context) => {
         const overview = normalizeIssueOverview(await fetchIssue(token, context, args.number));
-        if (!overview) throw new ConvexError(errors.ISSUE_NOT_FOUND);
+        // The reader opens the PR reader instead (docs/specs/github-issues.md#reader).
+        if (!overview) throw new ConvexError(errors.ISSUE_IS_PULL_REQUEST);
         return overview;
       },
       errors.ISSUE_NOT_FOUND

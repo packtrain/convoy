@@ -21,6 +21,7 @@ export const errors = {
   PULL_REQUEST_NOT_FOUND: "GitHub has no pull request with this number in the connected repository",
   TOO_MANY_LABELS: "Filter by up to 10 labels",
   ISSUE_NOT_FOUND: "GitHub has no issue with this number in the connected repository",
+  ISSUE_IS_PULL_REQUEST: "This number is a pull request",
   ISSUE_EDIT_EMPTY: "Change the title or the description",
   ISSUE_REPOSITORY_NOT_CONNECTED: "This repository isn't connected to the project",
   IMPORT_NOT_ALLOWED: "You can't create tasks in this project",

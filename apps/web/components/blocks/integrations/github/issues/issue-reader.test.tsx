@@ -4,6 +4,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
+import { errors } from "@/convex/integrations/github/errors";
+import { href } from "@/lib/navigation";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { IssueReader } from "./issue-reader";
@@ -21,6 +24,7 @@ const updateLabels = vi.fn();
 const listAssignable = vi.fn();
 const updateAssignees = vi.fn();
 const linkIssue = vi.fn();
+const replace = vi.fn();
 const unlinkIssue = vi.fn();
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), loading: vi.fn(() => "toast_1") }));
 vi.mock("sonner", () => ({ toast }));
@@ -54,7 +58,7 @@ vi.mock("convex/react", () => ({
 }));
 vi.mock("@/lib/navigation", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/navigation")>()),
-  useNavigation: () => ({ location: { pathname: "/", search: "", hash: "" }, push: vi.fn() }),
+  useNavigation: () => ({ location: { pathname: "/", search: "", hash: "" }, push: vi.fn(), replace }),
 }));
 vi.mock("@/components/blocks/thread/thread-task-selector-dialog", () => ({
   ThreadTaskSelectorDialog: ({ open, title, onSelectTask }: { open: boolean; title: string; onSelectTask: (task: { _id: string; refId: string }) => void }) =>
@@ -510,6 +514,14 @@ describe("IssueReader", () => {
     readOverview.mockResolvedValue(overview);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Steps to reproduce")).toBeTruthy();
+  });
+
+  test("a number that is a PR opens the PR reader in its place", async () => {
+    stored = { issue: null };
+    readOverview.mockRejectedValue(new ConvexError(errors.ISSUE_IS_PULL_REQUEST));
+    renderReader(12);
+    await waitFor(() => expect(replace).toHaveBeenCalledOnce());
+    expect(href(replace.mock.calls[0][0])).toBe("/o/org/WEB/pull-requests?repo=repo_1&pr=12");
   });
 
   test("a stored issue whose GitHub read fails keeps its header and offers Retry inline", async () => {

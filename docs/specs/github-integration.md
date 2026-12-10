@@ -1792,6 +1792,12 @@ Slice 6 (OS-2183).
   its text, so its text goes transparent over a copy that draws each `@login`
   with a text stroke, which keeps letter widths, and with them the caret, in
   place.
+- **References** (OS-2820). In description and comment bodies, `#n` links to
+  the issue reader for that number in the PR's repository, and the project's
+  task refs (`OS-123`) become the task chip. Refs inside code, link text
+  (markdown or HTML) and an `@login` stay text. GitHub numbers issues and PRs together, so the issue reader
+  opens the PR reader in its place when the number is a PR
+  (docs/specs/github-issues.md#reader).
 
 ### Comment attachments
 

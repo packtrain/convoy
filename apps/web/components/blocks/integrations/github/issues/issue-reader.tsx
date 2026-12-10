@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useAction, useQuery } from "convex/react";
 import { ArrowUpRight, ChevronRight, CircleDot, RefreshCw, RotateCcw } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { errors } from "@/convex/integrations/github/errors";
 import { toAttachedIssue } from "@/convex/lib/contracts/github";
 import type { Id } from "@/convex/_generated/dataModel";
 import { EmptyState } from "@/components/custom/empty-state";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
-import { AppLink, appRoute } from "@/lib/navigation";
+import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { GithubReferencesContext } from "../github-markdown";
 import { useGithubCommenting } from "../pull-request-comments";
 import type { IntegrationStatus } from "../use-integration-status";
 import { IssueOverviewPane, IssueStateIcon, type IssueOverview, type IssueOverviewState, type IssueView, type OverviewChange } from "./issue-overview";
@@ -41,6 +43,9 @@ export function IssueReader({
 }) {
   const result = useQuery(api.integrations.github.issues.get, { projectId, repositoryId, number });
   const readOverview = useAction(api.integrations.github.issues.readOverview);
+  const navigation = useNavigation();
+  // GitHub numbers issues and PRs together, so a `#n` link may land on a PR.
+  const openPullRequest = useEffectEvent(() => navigation.replace(appRoute.projectPullRequest(organizationSlug, projectAlias, repositoryId, number)));
   const readable = Boolean(result);
   // Bumped by Refresh/Retry; a held result for an older request reads as loading.
   const [request, setRequest] = useState(0);
@@ -87,9 +92,12 @@ export function IssueReader({
         const overview = writes.current.slice(from).reduce((held, write) => write(held), answer);
         setHeld({ request, state: { kind: "loaded", overview }, last: overview });
       },
-      (error: unknown) =>
-        live &&
-        setHeld((previous) => ({ request, state: { kind: "error", message: getErrorMessage(error, "Could not load the issue") }, last: previous?.last ?? null }))
+      (error: unknown) => {
+        if (!live) return;
+        const message = getErrorMessage(error, "Could not load the issue");
+        if (message === errors.ISSUE_IS_PULL_REQUEST) return openPullRequest();
+        setHeld((previous) => ({ request, state: { kind: "error", message }, last: previous?.last ?? null }));
+      }
     );
     return () => {
       live = false;
@@ -122,55 +130,57 @@ export function IssueReader({
   const githubUrl = repository ? `${repository.htmlUrl}/issues/${number}` : null;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {/* A breadcrumb, as in Linear: the title shows once, in the page. */}
-      <header className="@container/issue-header flex h-14 shrink-0 items-center gap-3 border-b px-4">
-        <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
-          <AppLink href={listHref} className="shrink-0 text-muted-foreground hover:text-foreground">
-            Issues
-          </AppLink>
-          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-          {repository ? (
-            <>
-              <span className="hidden min-w-0 truncate text-muted-foreground @md/issue-header:inline">
-                {repository.owner}/{repository.name}
-              </span>
-              <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground @md/issue-header:block" />
-            </>
-          ) : null}
-          <span aria-current="page" className="flex shrink-0 items-center gap-1.5 font-medium">
-            <IssueStateIcon state={issue.state} className="size-3.5" />#{number}
-          </span>
-        </nav>
-        <IssueStateActions target={{ projectId, repositoryId, number }} issue={issue} commenting={commenting} />
-        <Button variant="ghost" size="icon-sm" aria-label="Refresh from GitHub" title="Refresh from GitHub" disabled={state.kind === "loading"} onClick={load}>
-          <RefreshCw className={cn(state.kind === "loading" && "animate-spin")} />
-        </Button>
-        {githubUrl ? (
-          <Button variant="ghost" size="icon-sm" aria-label="Open on GitHub" title="Open on GitHub" asChild>
-            <a href={githubUrl} target="_blank" rel="noreferrer">
-              <ArrowUpRight />
-            </a>
+    <GithubReferencesContext.Provider value={{ organizationSlug, projectAlias, repositoryId }}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {/* A breadcrumb, as in Linear: the title shows once, in the page. */}
+        <header className="@container/issue-header flex h-14 shrink-0 items-center gap-3 border-b px-4">
+          <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+            <AppLink href={listHref} className="shrink-0 text-muted-foreground hover:text-foreground">
+              Issues
+            </AppLink>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+            {repository ? (
+              <>
+                <span className="hidden min-w-0 truncate text-muted-foreground @md/issue-header:inline">
+                  {repository.owner}/{repository.name}
+                </span>
+                <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground @md/issue-header:block" />
+              </>
+            ) : null}
+            <span aria-current="page" className="flex shrink-0 items-center gap-1.5 font-medium">
+              <IssueStateIcon state={issue.state} className="size-3.5" />#{number}
+            </span>
+          </nav>
+          <IssueStateActions target={{ projectId, repositoryId, number }} issue={issue} commenting={commenting} />
+          <Button variant="ghost" size="icon-sm" aria-label="Refresh from GitHub" title="Refresh from GitHub" disabled={state.kind === "loading"} onClick={load}>
+            <RefreshCw className={cn(state.kind === "loading" && "animate-spin")} />
           </Button>
-        ) : null}
-      </header>
-      {commenting.connect.dialog}
-      <div className="@container min-h-0 flex-1 overflow-auto">
-        <IssueOverviewPane
-          issue={issue}
-          state={state}
-          onRetry={load}
-          onOverviewChange={onOverviewChange}
-          commenting={commenting}
-          repositoryId={repositoryId}
-          organizationSlug={organizationSlug}
-          projectAlias={projectAlias}
-          returnTo={selfHref}
-          task={trackedRef}
-          attachedIssue={repository ? toAttachedIssue({ owner: repository.owner, name: repository.name, number }) : null}
-          linkedPullRequests={result?.issue?.linkedPullRequests}
-        />
+          {githubUrl ? (
+            <Button variant="ghost" size="icon-sm" aria-label="Open on GitHub" title="Open on GitHub" asChild>
+              <a href={githubUrl} target="_blank" rel="noreferrer">
+                <ArrowUpRight />
+              </a>
+            </Button>
+          ) : null}
+        </header>
+        {commenting.connect.dialog}
+        <div className="@container min-h-0 flex-1 overflow-auto">
+          <IssueOverviewPane
+            issue={issue}
+            state={state}
+            onRetry={load}
+            onOverviewChange={onOverviewChange}
+            commenting={commenting}
+            repositoryId={repositoryId}
+            organizationSlug={organizationSlug}
+            projectAlias={projectAlias}
+            returnTo={selfHref}
+            task={trackedRef}
+            attachedIssue={repository ? toAttachedIssue({ owner: repository.owner, name: repository.name, number }) : null}
+            linkedPullRequests={result?.issue?.linkedPullRequests}
+          />
+        </div>
       </div>
-    </div>
+    </GithubReferencesContext.Provider>
   );
 }
