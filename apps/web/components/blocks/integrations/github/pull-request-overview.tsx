@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AttachedPullRequest } from "@/convex/lib/contracts/github";
 import type { TimelineSources } from "@/convex/tasks/lib/timeline/validators";
+import type { TaskSummary } from "@/convex/lib/contracts/taskSummaries";
 import { AppLink, appRoute, type RouteTarget } from "@/lib/navigation";
 import type { TimelineSortDirection, TimelineThreadRow } from "@/lib/tasks/timeline/rows";
 import { cn } from "@/lib/utils";
@@ -485,6 +486,22 @@ export function Property({ label, action, children }: { label: string; action?: 
   );
 }
 
+/** A Tasks property value: each task's type icon, ref and name, a skeleton while undefined, else the empty value. */
+export function TaskSummaryLinks({ tasks, organizationSlug }: { tasks: TaskSummary[] | undefined; organizationSlug: string }) {
+  if (!tasks?.length) return <span className="flex h-7 items-center">{tasks ? <EmptyValue /> : <PropertySkeleton />}</span>;
+  return tasks.map((task) => (
+    <AppLink
+      key={task._id}
+      href={appRoute.task(organizationSlug, task.refId)}
+      title={`${task.refId} ${task.name}`}
+      className="-mx-1.5 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-muted/50"
+    >
+      <TaskRefWithType refId={task.refId} taskType={task.taskType} refInteractive={false} className="gap-1" refClassName="text-xs text-muted-foreground" />
+      <span className="min-w-0 truncate font-medium">{task.name}</span>
+    </AppLink>
+  ));
+}
+
 /** One labelled value in the narrow-pane summary row. */
 export function SummaryItem({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -850,27 +867,7 @@ export function PullRequestOverviewTab({
           </Property>
         ) : null}
         <Property label="Tasks">
-          {tasks?.length ? (
-            tasks.map((task) => (
-              <AppLink
-                key={task._id}
-                href={appRoute.task(organizationSlug, task.refId)}
-                title={`${task.refId} ${task.name}`}
-                className="-mx-1.5 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-muted/50"
-              >
-                <TaskRefWithType
-                  refId={task.refId}
-                  taskType={task.taskType}
-                  refInteractive={false}
-                  className="gap-1"
-                  refClassName="text-xs text-muted-foreground"
-                />
-                <span className="min-w-0 truncate font-medium">{task.name}</span>
-              </AppLink>
-            ))
-          ) : (
-            <span className="flex h-7 items-center">{tasks ? <EmptyValue /> : <PropertySkeleton />}</span>
-          )}
+          <TaskSummaryLinks tasks={tasks} organizationSlug={organizationSlug} />
         </Property>
         {summary.stack && layers.length ? (
           <Property label="Stack">

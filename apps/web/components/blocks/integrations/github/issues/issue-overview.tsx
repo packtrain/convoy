@@ -18,12 +18,12 @@ import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
-import { AppLink, type RouteTarget } from "@/lib/navigation";
+import type { RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { GithubMarkdown } from "../github-markdown";
 import { AssigneesButton } from "../pull-request-assignees";
 import { MarkdownEditor, mentionCandidates, PullRequestActivityComposer, type GithubCommenting } from "../pull-request-comments";
-import { ActivityRowsSkeleton, ActivitySection, commentEntries, Property, type ActivityEntry } from "../pull-request-overview";
+import { ActivityRowsSkeleton, ActivitySection, commentEntries, Property, TaskSummaryLinks, type ActivityEntry } from "../pull-request-overview";
 import { writeBlocker } from "../pull-request-state-actions";
 import { AttachedThreadsComposeButton, AttachedThreadsProperty, toTimelineThreadRow } from "../pull-request-threads";
 import { IssueLabelsButton } from "./issue-labels";
@@ -195,6 +195,8 @@ export function IssueOverviewPane({
   const { canCreateTask } = useProjectPermissions(commenting.projectId);
   // Without TASK_CREATE there is nothing to add.
   const tasksMenu = (trigger: ReactNode) => (canCreateTask ? <IssueTasksMenu task={task} onPick={setPicked} trigger={trigger} /> : <EmptyValue />);
+  // The PR row's summary; a trashed or hidden task drops out (docs/specs/github-issues.md#reader).
+  const trackedTask = useQuery(api.tasks.core.getSummariesByIds, task ? { taskIds: [task.taskId] } : "skip");
   const unlinkIssue = useMutation(api.integrations.github.trackedIssues.unlink);
   const [unlinking, setUnlinking] = useState(false);
   // Names the task shown, so a stale click can't drop a newer link.
@@ -299,7 +301,7 @@ export function IssueOverviewPane({
         <IssueTitle issue={issue} blocker={editBlocker} onSave={(title) => edit({ title })} />
         <StatusChip state={issue.state} />
       </div>
-      <aside aria-label="Issue properties" className="space-y-1 text-sm @max-3xl:border-b @max-3xl:pb-4 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1 @3xl:space-y-6">
+      <aside aria-label="Issue properties" className="min-w-0 space-y-1 text-sm @max-3xl:border-b @max-3xl:pb-4 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1 @3xl:space-y-6">
         <Property
           label="Assignees"
           action={
@@ -371,15 +373,7 @@ export function IssueOverviewPane({
                 )
           }
         >
-          {task ? (
-            <AppLink href={task.href} title={`Tracked as ${task.refId}`} className="flex h-5 items-center font-mono text-xs hover:underline">
-              {task.refId}
-            </AppLink>
-          ) : (
-            <span className="flex h-5 items-center">
-              <EmptyValue />
-            </span>
-          )}
+          <TaskSummaryLinks tasks={task ? trackedTask : []} organizationSlug={organizationSlug} />
         </Property>
         {attachedIssue ? (
           <Property label="Threads" action={<AttachedThreadsComposeButton onClick={compose} />}>
