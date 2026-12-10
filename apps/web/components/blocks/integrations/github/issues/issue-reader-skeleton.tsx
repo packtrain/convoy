@@ -13,7 +13,7 @@ export function DescriptionSkeleton() {
   );
 }
 
-/** The reader's breadcrumb header, then the Overview's title, description, Activity, and properties, until the issue loads. */
+/** The reader's breadcrumb header, then the Overview's title, properties, description, and Activity, until the issue loads. */
 export function IssueReaderSkeleton() {
   return (
     <div aria-label="Loading issue" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -29,23 +29,21 @@ export function IssueReaderSkeleton() {
         <Skeleton className="size-7" />
       </header>
       <div className="@container min-h-0 flex-1 overflow-auto">
-        <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 pt-4 pb-6 @xl:px-8 @xl:pt-12 @4xl:grid-cols-[minmax(0,1fr)_16rem]">
-          <div className="min-w-0">
-            <div className="flex h-7 items-center justify-between gap-3">
-              <Skeleton className="h-5 w-2/3" />
-              <Skeleton className="h-7 w-20 rounded-md @4xl:hidden" />
-            </div>
-            <div className="mt-6">
-              <DescriptionSkeleton />
-            </div>
-            <ActivitySkeleton />
+        <div className="mx-auto grid w-full max-w-6xl gap-x-8 gap-y-6 px-4 pt-4 pb-6 @xl:px-8 @xl:pt-12 @3xl:grid-cols-[minmax(0,1fr)_16rem] @3xl:grid-rows-[auto_1fr] @4xl:gap-x-12">
+          <div className="flex h-7 items-center justify-between gap-3">
+            <Skeleton className="h-5 w-2/3" />
+            <Skeleton className="h-7 w-20 rounded-md" />
           </div>
-          <div className="hidden space-y-6 @4xl:block">
-            {["Status", "Task", "Pull requests", "Assignees", "Labels"].map((label) => (
+          <div className="space-y-1 @max-3xl:border-b @max-3xl:pb-4 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1 @3xl:space-y-6">
+            {["Assignees", "Labels", "Task", "Threads", "Pull requests"].map((label) => (
               <Property key={label} label={label}>
                 <PropertySkeleton />
               </Property>
             ))}
+          </div>
+          <div className="min-w-0">
+            <DescriptionSkeleton />
+            <ActivitySkeleton />
           </div>
         </div>
       </div>

@@ -3,7 +3,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ChevronDown, CircleCheck, CircleDot, CircleSlash, GitCommitHorizontal, Link2, Milestone, Pencil, Plus, RotateCcw, Tag, Unlink, UserMinus, UserPlus, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleDot, CircleSlash, GitCommitHorizontal, Link2, Milestone, Pencil, Plus, RotateCcw, Tag, Unlink, UserMinus, UserPlus, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { TimelineSources } from "@/convex/tasks/lib/timeline/validators";
@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { GithubMarkdown } from "../github-markdown";
 import { AssigneesButton } from "../pull-request-assignees";
 import { MarkdownEditor, mentionCandidates, PullRequestActivityComposer, type GithubCommenting } from "../pull-request-comments";
-import { ActivityRowsSkeleton, ActivitySection, commentEntries, Property, SummaryItem, type ActivityEntry } from "../pull-request-overview";
+import { ActivityRowsSkeleton, ActivitySection, commentEntries, Property, type ActivityEntry } from "../pull-request-overview";
 import { writeBlocker } from "../pull-request-state-actions";
 import { AttachedThreadsComposeButton, AttachedThreadsProperty, toTimelineThreadRow } from "../pull-request-threads";
 import { IssueLabelsButton } from "./issue-labels";
@@ -117,15 +117,10 @@ const LoadingRows = () => (
 const QUIET_HEADINGS =
   "[&_:is(h1,h2,h3,h4,h5,h6)]:mt-5! [&_:is(h1,h2,h3,h4,h5,h6)]:mb-1.5! [&_:is(h1,h2,h3,h4,h5,h6)]:text-sm! [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold!";
 
-function StatusValue({ state, chip = false }: { state: IssueView["state"]; chip?: boolean }) {
+function StatusChip({ state }: { state: IssueView["state"] }) {
   return (
-    <span
-      className={cn(
-        "flex items-center gap-2",
-        chip && cn(badgeVariants({ variant: "outline" }), "h-7 shrink-0 gap-1.5 px-2.5 text-sm @4xl:hidden")
-      )}
-    >
-      <IssueStateIcon state={state} className={chip ? "size-3.5" : undefined} />
+    <span className={cn(badgeVariants({ variant: "outline" }), "flex h-7 shrink-0 items-center gap-1.5 px-2.5 text-sm")}>
+      <IssueStateIcon state={state} className="size-3.5" />
       {ISSUE_STATES[state].label}
     </span>
   );
@@ -162,7 +157,7 @@ const byTeammates = (count: number) => (count === 1 ? "1 thread by a teammate" :
 const labelChips = (issue: IssueView) =>
   issue.labels.map((label) => <TaskLabelChip key={label.name} label={{ name: label.name, color: label.color ? `#${label.color}` : undefined }} />);
 
-/** Description and Activity in the main column, properties beside it (docs/specs/github-issues.md#reader). */
+/** Description and Activity in the main column, properties beside it or, when narrow, under the title (docs/specs/github-issues.md#reader). */
 export function IssueOverviewPane({
   issue,
   state,
@@ -244,9 +239,6 @@ export function IssueOverviewPane({
     attachedIssue ? { projectId: commenting.projectId, owner: attachedIssue.owner, name: attachedIssue.name, number: attachedIssue.number } : "skip"
   );
   const teammates = threads && everyone ? everyone.filter((row) => !threads.some((thread) => thread._id === row.threadId)).length : 0;
-  // The summary counts by owner: a teammate's shared thread is listed above but isn't yours.
-  const yours = threads?.filter((thread) => thread.ownerName === undefined).length ?? 0;
-  const byOthers = Math.max(everyone?.length ?? 0, threads?.length ?? 0) - yours;
   const composerRef = useRef<HTMLDivElement>(null);
   // Threads first, as on a PR; "Add comment..." swaps in the GitHub comment.
   const [mode, setMode] = useState<TimelineComposerMode>("thread");
@@ -301,49 +293,124 @@ export function IssueOverviewPane({
       : [];
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 pt-4 pb-6 @xl:px-8 @xl:pt-12 @4xl:grid-cols-[minmax(0,1fr)_16rem]">
-      <div className="min-w-0">
-        {/* Too narrow for the properties column: Status moves beside the title and the rest into the summary row. */}
-        <div className="flex flex-col items-start gap-2 @md:flex-row @md:justify-between @md:gap-3">
-          <IssueTitle issue={issue} blocker={editBlocker} onSave={(title) => edit({ title })} />
-          <StatusValue state={issue.state} chip />
-        </div>
-        <section aria-label="Issue summary" className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs empty:hidden @4xl:hidden">
-          <SummaryItem label="Task">
-            {task ? (
-              <AppLink href={task.href} className="font-mono text-foreground hover:underline">
-                {task.refId}
-              </AppLink>
+    // Narrow: title, properties, body in one column. From 48rem the properties take the right column beside both.
+    <div className="mx-auto grid w-full max-w-6xl gap-x-8 gap-y-6 px-4 pt-4 pb-6 @xl:px-8 @xl:pt-12 @3xl:grid-cols-[minmax(0,1fr)_16rem] @3xl:grid-rows-[auto_1fr] @4xl:gap-x-12">
+      <div className="flex min-w-0 flex-col items-start gap-2 @md:flex-row @md:justify-between @md:gap-3">
+        <IssueTitle issue={issue} blocker={editBlocker} onSave={(title) => edit({ title })} />
+        <StatusChip state={issue.state} />
+      </div>
+      <aside aria-label="Issue properties" className="space-y-1 text-sm @max-3xl:border-b @max-3xl:pb-4 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1 @3xl:space-y-6">
+        <Property
+          label="Assignees"
+          action={
+            <AssigneesButton
+              projectId={commenting.projectId}
+              repositoryId={repositoryId}
+              number={issue.number}
+              kind="issue"
+              assignees={issue.assignees}
+              blocker={connectFirst ? null : triageBlocker}
+              onConnect={connectFirst}
+              onChange={(assignees) => patchIssue({ assignees })}
+            />
+          }
+        >
+          {issue.assignees.length ? (
+            issue.assignees.map((assignee) => (
+              <span key={assignee.login} className="flex items-center gap-2">
+                <Avatar className="size-5">
+                  <AvatarImage src={assignee.avatarUrl ?? undefined} />
+                  <AvatarFallback className="text-[10px]">{assignee.login.slice(0, 2).toUpperCase()}</AvatarFallback>
+                </Avatar>
+                {assignee.login}
+              </span>
+            ))
+          ) : (
+            <span className="flex h-5 items-center">
+              <EmptyValue />
+            </span>
+          )}
+        </Property>
+        <Property label="Labels" action={<IssueLabelsButton target={target} labels={issue.labels} blocker={connectFirst ? null : triageBlocker} onConnect={connectFirst} onChange={(labels) => patchIssue({ labels })} />}>
+          {issue.labels.length ? (
+            <div className="flex flex-wrap gap-1">{labelChips(issue)}</div>
+          ) : (
+            <span className="flex h-5 items-center">
+              <EmptyValue />
+            </span>
+          )}
+        </Property>
+        {overview?.milestone ? (
+          <Property label="Milestone">
+            <a href={overview.milestone.url} target="_blank" rel="noreferrer" className="hover:underline">
+              {overview.milestone.title}
+            </a>
+          </Property>
+        ) : null}
+        <Property
+          label="Task"
+          action={
+            task
+              ? canCreateTask && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Unlink ${task.refId}`}
+                    title={`Unlink ${task.refId}`}
+                    disabled={unlinking}
+                    onClick={() => unlink(task)}
+                    className="-my-1.5 size-7 text-muted-foreground [&_svg]:size-3.5"
+                  >
+                    <Unlink />
+                  </Button>
+                )
+              : tasksMenu(
+                  <Button variant="ghost" size="icon-sm" aria-label="Add task" title="Add task" className="-my-1.5 size-7 text-muted-foreground [&_svg]:size-3.5">
+                    <Plus />
+                  </Button>
+                )
+          }
+        >
+          {task ? (
+            <AppLink href={task.href} title={`Tracked as ${task.refId}`} className="flex h-5 items-center font-mono text-xs hover:underline">
+              {task.refId}
+            </AppLink>
+          ) : (
+            <span className="flex h-5 items-center">
+              <EmptyValue />
+            </span>
+          )}
+        </Property>
+        {attachedIssue ? (
+          <Property label="Threads" action={<AttachedThreadsComposeButton onClick={compose} />}>
+            {teammates && !threads?.length ? (
+              <span className="flex h-7 items-center text-muted-foreground">{byTeammates(teammates)}</span>
             ) : (
-              tasksMenu(
-                <button type="button" className="flex cursor-pointer items-center gap-0.5 hover:text-foreground">
-                  Add
-                  <ChevronDown className="size-3" />
-                </button>
-              )
+              <>
+                <AttachedThreadsProperty threads={threads} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+                {teammates ? <p className="mt-1 text-xs text-muted-foreground">+{byTeammates(teammates)}</p> : null}
+              </>
             )}
-          </SummaryItem>
-          {yours || byOthers ? (
-            <SummaryItem label="Threads">{[yours ? `${yours} yours` : null, byOthers ? byTeammates(byOthers) : null].filter(Boolean).join(", ")}</SummaryItem>
-          ) : null}
+          </Property>
+        ) : null}
+        <Property label="Pull requests">
           {pullRequests.length ? (
-            <SummaryItem label="Pull requests">
+            <ul className="space-y-1.5">
               {pullRequests.map((pr) => (
-                <LinkedPullRequestLink key={pr.number} {...linkTo} pullRequest={pr} className="inline-flex text-foreground hover:underline" />
+                <li key={pr.number}>
+                  <LinkedPullRequestLink {...linkTo} pullRequest={pr} withTitle className="gap-1.5 hover:underline" />
+                </li>
               ))}
-            </SummaryItem>
-          ) : null}
-          {issue.assignees.length ? <SummaryItem label="Assignees">{issue.assignees.map(({ login }) => login).join(", ")}</SummaryItem> : null}
-          {issue.labels.length ? <SummaryItem label="Labels">{labelChips(issue)}</SummaryItem> : null}
-          {overview?.milestone ? (
-            <SummaryItem label="Milestone">
-              <a href={overview.milestone.url} target="_blank" rel="noreferrer" className="text-foreground hover:underline">
-                {overview.milestone.title}
-              </a>
-            </SummaryItem>
-          ) : null}
-        </section>
-        <section aria-label="Description" className={cn("group/description relative mt-6", QUIET_HEADINGS)}>
+            </ul>
+          ) : (
+            <span className="flex h-5 items-center">
+              <EmptyValue />
+            </span>
+          )}
+        </Property>
+      </aside>
+      <div className="min-w-0">
+        <section aria-label="Description" className={cn("group/description relative", QUIET_HEADINGS)}>
           {state.kind === "loading" && editingBody === null ? <DescriptionSkeleton /> : null}
           {state.kind === "error" ? (
             <div className="flex items-center gap-3 rounded-lg border bg-card edge-quiet px-3 py-2 text-sm text-destructive">
@@ -394,119 +461,6 @@ export function IssueOverviewPane({
           placeholder={overview ? undefined : state.kind === "loading" ? <LoadingRows /> : null}
         />
       </div>
-      <aside aria-label="Issue properties" className="hidden space-y-6 text-sm @4xl:block">
-        <Property label="Status">
-          <StatusValue state={issue.state} />
-        </Property>
-        {attachedIssue ? (
-          <Property label="Threads" action={<AttachedThreadsComposeButton onClick={compose} />}>
-            {teammates && !threads?.length ? (
-              <span className="flex h-7 items-center text-muted-foreground">{byTeammates(teammates)}</span>
-            ) : (
-              <>
-                <AttachedThreadsProperty threads={threads} organizationSlug={organizationSlug} projectAlias={projectAlias} />
-                {teammates ? <p className="mt-1 text-xs text-muted-foreground">+{byTeammates(teammates)}</p> : null}
-              </>
-            )}
-          </Property>
-        ) : null}
-        <Property
-          label="Task"
-          action={
-            task
-              ? canCreateTask && (
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Unlink ${task.refId}`}
-                    title={`Unlink ${task.refId}`}
-                    disabled={unlinking}
-                    onClick={() => unlink(task)}
-                    className="-my-1.5 size-7 text-muted-foreground [&_svg]:size-3.5"
-                  >
-                    <Unlink />
-                  </Button>
-                )
-              : tasksMenu(
-                  <Button variant="ghost" size="icon-sm" aria-label="Add task" title="Add task" className="-my-1.5 size-7 text-muted-foreground [&_svg]:size-3.5">
-                    <Plus />
-                  </Button>
-                )
-          }
-        >
-          {task ? (
-            <AppLink href={task.href} title={`Tracked as ${task.refId}`} className="flex h-5 items-center font-mono text-xs hover:underline">
-              {task.refId}
-            </AppLink>
-          ) : (
-            <span className="flex h-5 items-center">
-              <EmptyValue />
-            </span>
-          )}
-        </Property>
-        <Property label="Pull requests">
-          {pullRequests.length ? (
-            <ul className="space-y-1.5">
-              {pullRequests.map((pr) => (
-                <li key={pr.number}>
-                  <LinkedPullRequestLink {...linkTo} pullRequest={pr} withTitle className="gap-1.5 hover:underline" />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <span className="flex h-5 items-center">
-              <EmptyValue />
-            </span>
-          )}
-        </Property>
-        <Property
-          label="Assignees"
-          action={
-            <AssigneesButton
-              projectId={commenting.projectId}
-              repositoryId={repositoryId}
-              number={issue.number}
-              kind="issue"
-              assignees={issue.assignees}
-              blocker={connectFirst ? null : triageBlocker}
-              onConnect={connectFirst}
-              onChange={(assignees) => patchIssue({ assignees })}
-            />
-          }
-        >
-          {issue.assignees.length ? (
-            issue.assignees.map((assignee) => (
-              <span key={assignee.login} className="flex items-center gap-2">
-                <Avatar className="size-5">
-                  <AvatarImage src={assignee.avatarUrl ?? undefined} />
-                  <AvatarFallback className="text-[10px]">{assignee.login.slice(0, 2).toUpperCase()}</AvatarFallback>
-                </Avatar>
-                {assignee.login}
-              </span>
-            ))
-          ) : (
-            <span className="flex h-5 items-center">
-              <EmptyValue />
-            </span>
-          )}
-        </Property>
-        <Property label="Labels" action={<IssueLabelsButton target={target} labels={issue.labels} blocker={connectFirst ? null : triageBlocker} onConnect={connectFirst} onChange={(labels) => patchIssue({ labels })} />}>
-          {issue.labels.length ? (
-            <div className="flex flex-wrap gap-1">{labelChips(issue)}</div>
-          ) : (
-            <span className="flex h-5 items-center">
-              <EmptyValue />
-            </span>
-          )}
-        </Property>
-        {overview?.milestone ? (
-          <Property label="Milestone">
-            <a href={overview.milestone.url} target="_blank" rel="noreferrer" className="hover:underline">
-              {overview.milestone.title}
-            </a>
-          </Property>
-        ) : null}
-      </aside>
       <ImportIssuesDialog projectId={commenting.projectId} issues={picked === "import" ? [{ repositoryId, number: issue.number }] : null} onClose={() => setPicked(null)} />
       <LinkTaskDialog
         projectId={commenting.projectId}
