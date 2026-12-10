@@ -11,11 +11,7 @@ import { cn } from "@/lib/utils";
 /** The dark ring on the sides and top of whatever sits on the input box: the tray, or the classic top bar. */
 export const TOP_RIM_CLASS = "dark:shadow-[-1px_0_0_0_rgb(0_0_0/0.35),1px_0_0_0_rgb(0_0_0/0.35),0_-1px_0_0_rgb(0_0_0/0.35)]";
 
-/** The open box keeps the ring on its sides and bottom; its top joins the tray. */
-export const OPEN_BOX_RIM_CLASS = "rounded-t-none border-t-transparent dark:shadow-[-1px_0_0_0_rgb(0_0_0/0.35),1px_0_0_0_rgb(0_0_0/0.35),0_1px_0_0_rgb(0_0_0/0.35)]";
-
-/** One duration for every moving part, so the tray and the box's rim land together. */
-export const COMPOSER_MOTION_CLASS = "duration-200 ease-out";
+const COMPOSER_MOTION_CLASS = "duration-200 ease-out";
 
 /**
  * Open while focus is anywhere inside, or while there is a draft. React focus events bubble
@@ -56,19 +52,21 @@ export function useCollapsibleComposer({
 }
 
 /**
- * Context above the input, clipped to the space above it: at rest it sits out of sight behind the
- * input's top edge, open it rises over whatever is above. The host makes the input's wrapper `relative`.
+ * Context above the input: at rest out of sight, open it rises over whatever is above. Its window
+ * reaches 12px into the input, so the host ends the tray with `pb-3` and the tray's square bottom
+ * covers the input's rounded top; the input itself never changes. The host makes the input's wrapper `relative`.
  */
 export function ComposerTray({ open, className, children }: { open: boolean; className?: string; children: ReactNode }) {
   return (
-    <div className="pointer-events-none absolute -inset-x-px bottom-full z-10 overflow-hidden px-px pt-px">
+    <div className="pointer-events-none absolute -inset-x-px bottom-[calc(100%-0.75rem)] z-10 overflow-hidden px-px pt-px">
       <div
         inert={!open}
         className={cn(
           "transition-transform",
           TOP_RIM_CLASS,
           COMPOSER_MOTION_CLASS,
-          open ? "pointer-events-auto translate-y-0" : "translate-y-full",
+          // The extra pixel hides the top ring too, which would otherwise draw a line inside the input.
+          open ? "pointer-events-auto translate-y-0" : "translate-y-[calc(100%+1px)]",
           className
         )}
       >

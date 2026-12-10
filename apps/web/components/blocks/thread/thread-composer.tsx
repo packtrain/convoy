@@ -1373,8 +1373,8 @@ function ThreadComposerContent({
             {collapsible ? (
               <ComposerTray open={open} className="rounded-t-xl">
                 {topBar ? <div className={cn(TOP_BAR_CLASS, "rounded-t-xl border border-b-0 border-border/50 bg-muted px-2 pt-1 pb-4")}>{topBar}</div> : null}
-                {/* The input box's rounded top, overlapping the bar by its full radius so the side borders meet. The pills ride here, so focusing never pushes the typed text down. */}
-                <div className="relative -mt-3 min-h-3 rounded-t-xl border-x border-t border-border/50 bg-thread-composer-input first:mt-0">{attachments}</div>
+                {/* A rounded top over the bar's bottom, the pills, and the 12px that covers the input's corners (ComposerTray). Focusing never pushes the typed text down. */}
+                <div className="relative -mt-3 min-h-3 rounded-t-xl border-x border-t border-border/50 bg-thread-composer-input pb-3 first:mt-0">{attachments}</div>
               </ComposerTray>
             ) : topBar ? (
               // Overlapped by the box's full radius, so the side borders meet.
@@ -1396,14 +1396,9 @@ function ThreadComposerContent({
                 as={hideSubmit ? "div" : "form"}
                 className={cn(
                   "[&>[data-slot=input-group]]:bg-thread-composer-input",
-                  !collapsible && "[&>[data-slot=input-group]]:edge-quiet",
-                  collapsible &&
-                    cn(
-                      "[&>[data-slot=input-group]]:border-border/50 [&>[data-slot=input-group]]:transition-[border-radius,box-shadow,border-color]",
-                      open
-                        ? "[&>[data-slot=input-group]]:rounded-t-none [&>[data-slot=input-group]]:border-t-transparent [&>[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:border-t-transparent dark:[&>[data-slot=input-group]]:shadow-[-1px_0_0_0_rgb(0_0_0/0.35),1px_0_0_0_rgb(0_0_0/0.35),0_1px_0_0_rgb(0_0_0/0.35)]"
-                        : "[&>[data-slot=input-group]]:edge-quiet"
-                    )
+                  "[&>[data-slot=input-group]]:edge-quiet",
+                  // Focus keeps the tray's border color, so the side borders meet without a seam.
+                  collapsible && "[&>[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:border-border/50"
                 )}
                 onSubmit={handleSubmit}
                 multiple

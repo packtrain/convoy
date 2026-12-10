@@ -25,7 +25,7 @@ import { getFileIcon, formatFileSize } from "@/lib/tasks/files";
 import { getClipboardImageFiles } from "@/lib/browser/clipboard";
 import { useEnterToSubmitTextarea } from "@/hooks/ui/use-enter-to-submit-textarea";
 import { cn } from "@/lib/utils";
-import { COMPOSER_MOTION_CLASS, ComposerTray, OPEN_BOX_RIM_CLASS, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
+import { ComposerTray, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
 const EMPTY_ATTACHMENTS: CommentPendingAttachment[] = [];
 
@@ -266,7 +266,7 @@ export function CommentInput({
     <div {...focusHandlers} className={cn(collapsible && "relative")}>
       {collapsible && tray ? (
         <ComposerTray open={open} className="rounded-t-lg">
-          <div className="flex items-center gap-1.5 rounded-t-lg border border-b-0 border-border/50 bg-thread-composer-input px-3 pt-3 pb-0.5 text-xs text-muted-foreground">
+          <div className="flex items-center gap-1.5 rounded-t-lg border border-b-0 border-border/50 bg-thread-composer-input px-3 pt-3 pb-3.5 text-xs text-muted-foreground">
             {tray}
           </div>
         </ComposerTray>
@@ -277,7 +277,7 @@ export function CommentInput({
           className={cn(
             "flex rounded-lg border bg-thread-composer-input",
             collapsible
-              ? cn("transition-[border-radius,box-shadow]", COMPOSER_MOTION_CLASS, open && tray ? cn("border-border/50", OPEN_BOX_RIM_CLASS) : "edge-quiet")
+              ? "edge-quiet"
               : "gap-2 border-input p-2.5 transition-colors focus-within:border-ring"
           )}
         >
