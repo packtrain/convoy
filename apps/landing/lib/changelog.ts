@@ -14,8 +14,43 @@ export type ChangelogEntry = {
 };
 
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
-// - Fixes (2026-12-09): Fixed prompt and Skill pills turning into raw links when you edited a queued message.
 export const changelog: ChangelogEntry[] = [
+  {
+    date: "2026-12-10",
+    title: "Markdown task descriptions for agents",
+    summary:
+      "Agents now read and write task descriptions as Markdown. Task lists, tables and highlights no longer get lost when an agent edits a description.",
+    image: {
+      src: "/images/changelog/2026-12-10-markdown-descriptions.png",
+      alt: "A task's description in the editor with a heading, a highlighted sentence, a task list with two of four items checked and a three-column table",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "`convoy tasks get`, `convoy tasks refs` and the MCP task reads return the description as Markdown. Write it back with `convoy tasks update --description`.",
+          "The description editor shows the tables, task lists, rules and `==highlight==` an agent writes.",
+          "`convoy keys add <name> --provider anthropic-api` stores an Anthropic API key. Pick it in the model picker's Key section.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "A CLI profile with no concurrency setting runs up to 10 chats at once, up from 5.",
+          "A message sent while the machine is offline shows as a bubble in the thread, not only in the composer.",
+          "The description toolbar drops text alignment and highlight colors, which Markdown can't hold.",
+          "Cmd+K quick-open has the same search input as the status and type pickers.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed prompt and Skill pills turning into raw links when you edited a queued message.",
+          "Fixed a thin gap between the thread composer and the context that slides over it.",
+        ],
+      },
+    ],
+  },
   {
     date: "2026-12-08",
     title: "Recurring tasks",
