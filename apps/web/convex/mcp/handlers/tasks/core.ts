@@ -1,6 +1,5 @@
 import { api, internal } from "../../../_generated/api";
 import { should, throwInvalidParams } from "../../lib/should";
-import { normalizeTaskDescription } from "../../../lib/contracts/taskDescription";
 import { Priority as PriorityValues } from "@/lib/tasks/priority";
 import {
   BUILT_IN_TASK_TYPES,
@@ -210,7 +209,7 @@ export const handleCreateTask: ToolHandler = async ({
   const taskName = should.beString(args, "name");
   const taskTypeKey = resolveTaskTypeKey(should.beOptionalString(args, "taskTypeKey"));
   ensureValidTaskTypeKey(taskTypeKey);
-  const description = normalizeTaskDescription(should.beOptionalString(args, "description"));
+  const description = should.beOptionalString(args, "description");
   const parentIdentifier = should.beOptionalString(args, "parentId");
   const parentId = parentIdentifier
     ? await resolveTaskIdOrRef(
@@ -312,9 +311,7 @@ export const handleUpdateTask: ToolHandler = async ({
   const taskTypeKey =
     rawNullableKey === undefined ? undefined : resolveTaskTypeKey(rawNullableKey);
   if (taskTypeKey !== undefined) ensureValidTaskTypeKey(taskTypeKey);
-  const description = normalizeTaskDescription(
-    should.beNullableString(args, "description")
-  );
+  const description = should.beNullableString(args, "description");
   const priority = should.beOptionalEnum(args, "priority", VALID_PRIORITIES);
   const status = should.beOptionalEnum(args, "status", ALL_TASK_STATUSES);
   const dueDate = should.beNullableNumber(args, "dueDate");

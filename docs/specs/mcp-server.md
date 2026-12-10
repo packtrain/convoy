@@ -937,6 +937,7 @@ statuses and out-of-range limits return `-32602 Invalid params`. Full rules:
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
 Returns the task plus:
+- `description`: the description as Markdown, serialized from the stored doc ([Markdown contract](task-description-editor.md#markdown)). Legacy plain-text descriptions come back as stored.
 - `externalLinks`: the task's external links (see `update_task_link`); defaults to `[]`
 - `artifacts`: artifact summaries (no content; include `contentType`)
 - `files`: attachment summaries with `url` download links
@@ -1000,7 +1001,7 @@ The task detail shape matches `get_task`, except `isArchived` is retained so cal
 |-------|------|----------|---------|-------------|
 | `projectId` | string | No* | — | Project ID |
 | `name` | string | Yes | — | Task title |
-| `description` | string | No | — | Markdown/plain text or serialized ProseMirror JSON doc |
+| `description` | string | No | — | Markdown, or a serialized ProseMirror JSON doc |
 | `taskTypeKey` | string | No | `"task"` | Stable task type key |
 | `parentId` | string | No | — | Parent task document ID or ref (for subtasks) |
 | `listId` | string | No | — | Raw List ID or bare project-scoped List ref |
@@ -1052,10 +1053,9 @@ unless the same call explicitly passes `assigneeId` (including
 Auto-assigns `refNumber` (next sequential for the project) and LexoRank.
 For project-scoped MCP connections, the advertised `status` enum is narrowed to the project's allowed statuses, and disabled statuses must be rejected server-side.
 For project-scoped MCP connections, the advertised `taskTypeKey` enum is narrowed to the project's active task type keys.
-`description` normalization rules:
+`description` normalization happens in the `tasks.core.create` mutation, so the CLI gets it too:
 - If the string is a serialized ProseMirror doc JSON (`{"type":"doc", ...}`), it is stored unchanged.
-- Otherwise, it is treated as markdown/plain text and normalized to ProseMirror JSON before persistence.
-- Server implementation note: backend normalization uses `prosemirror-markdown` token mapping rather than Tiptap markdown beta APIs. A bullet list whose every item starts with `[ ]` or `[x]` becomes a `taskList` of `taskItem` nodes (`checked` from the marker), the same nodes the description editor creates.
+- Otherwise it is parsed as Markdown with the editor's schema ([Markdown contract](task-description-editor.md#markdown)) and stored as doc JSON. If parsing fails, it is stored as one plain-text paragraph.
 
 Returns a structured object:
 
@@ -1097,7 +1097,7 @@ Creates a task comment and returns the new comment ID.
 | `taskId` | string | Yes | Task ID or ref (e.g. `ABC-5`) |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 | `name` | string | No | New title |
-| `description` | string \| null | No | Markdown/plain text or serialized ProseMirror JSON doc; null clears |
+| `description` | string \| null | No | Markdown (the form `get_task` returns), or a serialized ProseMirror JSON doc; null clears |
 | `taskTypeKey` | string \| null | No | New task type key; `null` resets to the default `task` type |
 | `priority` | string | No | New priority |
 | `status` | string | No | New status |
@@ -1117,11 +1117,10 @@ auto-sets the caller as owner unless `assigneeId` is explicitly passed
 (`assigneeId: null` keeps it ownerless).
 For project-scoped MCP connections, the advertised `status` enum is narrowed to the project's allowed statuses, and disabled statuses must be rejected server-side.
 For project-scoped MCP connections, the advertised `taskTypeKey` enum is narrowed to the project's active task type keys.
-`description` normalization rules:
+`description` normalization rules (applied in `tasks.core.update`):
 - `null` clears description.
 - A serialized ProseMirror doc JSON string is stored unchanged.
-- Any other string is treated as markdown/plain text and normalized to ProseMirror JSON before persistence.
-- Server implementation note: backend normalization uses `prosemirror-markdown` token mapping rather than Tiptap markdown beta APIs. A bullet list whose every item starts with `[ ]` or `[x]` becomes a `taskList` of `taskItem` nodes (`checked` from the marker), the same nodes the description editor creates.
+- Any other string is parsed as Markdown, as in `create_task`.
 
 #### update_task_link
 
@@ -2179,7 +2178,7 @@ member reads; the requester's private `threadId` stays out for everyone else.
 Partial-edit support is scoped per resource:
 
 - **Artifacts** — supported through `replace_in_task_artifact` for exact string replacements. Full rewrites and metadata updates continue to use `update_task_artifact`.
-- **Task descriptions** — **deferred.** Task descriptions are stored as ProseMirror JSON and the MCP layer currently has no PM-JSON → markdown projection, so there is no stable anchor against which an agent could compose an `oldString`. Targeted-edit support for descriptions is gated on migrating task descriptions to a markdown-native editor (see `docs/adr/0002-markdown-native-task-descriptions.md`). Once that migration ships, this section should be updated to document a `replace_in_task_description` tool with exact-match partial-edit semantics, and this deferred note should be removed.
+- **Task descriptions** — **deferred.** `get_task` now returns the description as Markdown, which gives an agent a stable `oldString` anchor. A targeted-edit tool that applies the change as ProseMirror steps comes with live collaborative editing (OS-2851, [ADR 0019](../adr/0019-task-descriptions-stay-on-tiptap-with-a-markdown-projection.md)).
 
 Until then, agents update task descriptions via the existing full-rewrite path on `update_task`.
 

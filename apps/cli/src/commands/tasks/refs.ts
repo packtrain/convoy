@@ -11,7 +11,7 @@ import {
 } from "../../lib/output.js";
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
 import { parseOptionalCommentsLimit } from "./parsers.js";
-import { fetchTaskResources } from "./hydrate.js";
+import { fetchTaskResources, withMarkdownDescription } from "./hydrate.js";
 import { formatArtifactSummaryLine, formatCommentSummaryLine, formatTaskSummaryLine } from "./formatters.js";
 import type { FunctionReturnType } from "convex/server";
 
@@ -45,10 +45,9 @@ export const refsTasksCommand = addGlobalOptions(
         options.org
       );
 
-      const refsResult = await client.query(api.tasks.core.getByRefs, {
-        refs,
-        projectId,
-      });
+      const refsResult = await withMarkdownDescription((format) =>
+        client.query(api.tasks.core.getByRefs, { refs, projectId, ...format })
+      );
 
       const enrichedResults = await Promise.all(
         refsResult.results.map(async (item: RefLookupItem) => {

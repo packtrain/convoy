@@ -45,12 +45,125 @@ Defines rich-text editing behavior for the task description editor in the task d
 - While the editor is focused, app-level shortcuts must not steal editor-owned formatting chords such as `Cmd/Ctrl + B`.
 - This applies in particular to controls that open secondary UI such as the link popover, heading/list menus, and image insertion actions.
 
+## Markdown
+
+Descriptions are stored as ProseMirror doc JSON. Agents read and write them
+as Markdown (OS-2850, [ADR 0019](../adr/0019-task-descriptions-stay-on-tiptap-with-a-markdown-projection.md)).
+
+### One schema
+
+- `TASK_DESCRIPTION_SCHEMA_EXTENSIONS` in `lib/tasks/task-description-markdown.ts`
+  lists every extension that shapes the schema. The editor spreads it into its
+  own extensions, and the server parses with it. Editor-only extensions
+  (Typography, Dropcursor, FileHandler, Placeholder, Selection) add behavior,
+  not nodes or marks.
+- Every node and mark in that list must survive serialize → parse unchanged.
+  `task-description-markdown.test.ts` has one case per node and mark and fails
+  when the schema gains one without a case.
+- Nothing without a Markdown form goes in the schema. Text alignment and
+  multicolor highlight were removed for that reason: alignment has no Markdown
+  form, and a highlight's color was lost on serialize. Stored docs that still
+  carry `textAlign` or a highlight `color` load fine. The attribute is ignored
+  and dropped at the next save.
+
+### Encoding
+
+| Node or mark | Markdown |
+|---|---|
+| Heading, blockquote, lists, code block, image, link, bold, italic, inline code | CommonMark |
+| Hard break | `\` at the line end; `<br>` in a table cell |
+| Task list | `- [ ]` / `- [x]`, nested by indent. A list mixing `- [ ]` and plain `-` items splits into a task list and a bullet list. |
+| Table | GFM pipe table; the first row is the header |
+| Horizontal rule | `---` |
+| Strike | `~~text~~` |
+| Highlight | `==text==` (one color) |
+| Underline | `<u>text</u>` |
+| Empty paragraph | an extra blank line, or `&nbsp;` after another empty one |
+| Empty list or task item | `&#160;` as its text |
+| Overlapping bold and italic | `<strong>` / `<em>` where the delimiters would cross |
+
+- Literal text is escaped so it reads back as text: `*[]~`, backticks, `==`,
+  `_` unless it sits between two letters or digits, `<`/`>`/`&` (as entities),
+  a line that starts with `#`, `-`, `+`, `|`, `1.` or `1)` followed by a space,
+  or leading spaces, a line of only `=`, and a heading's trailing ` #`.
+  A bare URL is left as written, `&` included, so it reads back as the same
+  link.
+- A link or image destination holding a space, `(`, `)`, `<`, `>` or `\` is
+  wrapped in `<…>`. Brackets in image alt text are escaped.
+- A code block's fence is one backtick longer than the longest run inside it.
+
+### Parsing
+
+- `@tiptap/markdown`'s `MarkdownManager` parses, on its own `marked` instance.
+  It runs in the Convex default runtime (checked on a preview deployment with
+  `tasks/core:update` then `getById`). There is no DOM, so raw HTML stays
+  literal text, except the tags the serializer writes: `<u>`, `<em>`,
+  `<strong>` and `<br>`.
+- The schema and the manager are built on first use. Every function in
+  `tasks/core.ts` still imports Tiptap and marked; loading that bundle takes
+  about 20 ms on a cold isolate, and building them about 7 ms more.
+- One pass over the parsed doc fixes what marked produces and the schema
+  rejects:
+  - An image written inline (in a paragraph, heading, or list item) is lifted
+    out into its own block, because the schema's images are blocks. Whitespace
+    next to it is trimmed.
+  - Conflicting marks resolve to the innermost one: ``**`x`**`` is code, and
+    `*a *b* c*` is one italic. Code and a link can share text.
+  - A soft line break becomes a space, outside code.
+  - A link whose href Tiptap's `isAllowedUri` rejects (`javascript:`) becomes
+    plain text.
+  - An image with an empty alt gets `alt: null`, as the editor stores it.
+- If the result still does not fit the schema, the description is stored as one
+  plain-text paragraph and the server logs a warning.
+
+### Limits
+
+These do not round-trip. Typing can reach the first few; the rest need a doc
+built outside the editor.
+
+- A table cell with more than one paragraph reads back as one paragraph with
+  hard breaks. A block inside a cell (a list, a code block) is lost.
+- Spaces at the start or end of a mark move outside it, and spaces at the end
+  of a paragraph are dropped.
+- A hard break at the end of a paragraph or heading is dropped. A hard break
+  inside a heading splits it into a heading and a paragraph.
+- A mark that starts or ends with punctuation right next to a letter
+  (`a**(b)**c`) reads back as literal text, by CommonMark's flanking rules.
+- Two adjacent lists of the same type merge, and an empty paragraph between
+  two lists moves into the first one's last item.
+- An empty heading becomes a paragraph. A horizontal rule inside a list item
+  is lost.
+- A table without a header row gains an empty one.
+- Image `width` and `height`, and image alt text that ends in a backslash.
+- Text that is a bare URL reads back as a link. Its escaping is skipped only
+  in prose; in a link's text it is escaped as usual. A URL that itself holds
+  link syntax (`?q=[a](b)`) still reads back as a nested link.
+
+### Where it applies
+
+- Writes: `tasks.core.create` and `tasks.core.update` normalize any
+  non-JSON string, so MCP `create_task` / `update_task` and
+  `convoy tasks update --description` all store doc JSON.
+- Reads: MCP `get_task` / `get_tasks` return Markdown. `tasks.core.getById`
+  and `tasks.core.getByRefs` take `descriptionFormat: "markdown"`, which
+  `convoy tasks get` and `convoy tasks refs` pass. Without it they return the
+  stored JSON, which is what the web app reads. No raw-JSON flag exists for
+  agents: the Markdown carries everything the schema holds.
+
 ## Markdown Copy
 
 - The toolbar exposes an icon-only `Copy as markdown` action.
 - Clicking the action copies the current editor document to the clipboard as markdown without mutating editor content or stealing editor focus on pointer down.
-- The copied markdown should preserve the task-description editor's supported block structure where markdown has a stable representation: headings, paragraphs, blockquotes, code blocks, ordered lists, bullet lists, task lists, links, images, bold, italic, inline code, and strikethrough.
+- The copied Markdown is the same text agents read (see [Markdown](#markdown)).
 - If the Clipboard API is unavailable or copying fails, the editor fails soft and reports the failure without changing the description.
+
+## Toolbar
+
+- Marks: bold, italic, strike, underline, highlight (one color, `Mod-Shift-H`), link, image.
+- No text alignment control (see [One schema](#one-schema)).
+- Tables and horizontal rules render and can be edited, but the toolbar has no
+  insert button for them yet. They come from agents and paste. Column resizing
+  is off, because widths have no Markdown form.
 
 ## Heading Menu
 

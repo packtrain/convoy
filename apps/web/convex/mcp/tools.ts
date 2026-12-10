@@ -1150,7 +1150,7 @@ export function getToolDefinitions(
     {
       name: "get_task",
       description:
-        "Get a specific task by ID or ref, including external links (commits, branches, PRs, URLs), artifact summaries, attached file metadata (with download URLs), latest comments (up to 50), and direct subtask summaries (each with subtaskCount for deeper nesting), and, when the project has Checklists, the Checklist in effect (`checklist`, null for no checks) with its `checks` and each Check's current `status` (passed, warning, failed, not_performed, or pending). " +
+        "Get a specific task by ID or ref, with its description as Markdown, including external links (commits, branches, PRs, URLs), artifact summaries, attached file metadata (with download URLs), latest comments (up to 50), and direct subtask summaries (each with subtaskCount for deeper nesting), and, when the project has Checklists, the Checklist in effect (`checklist`, null for no checks) with its `checks` and each Check's current `status` (passed, warning, failed, not_performed, or pending). " +
         "On a Recurring task, `recurrence` holds the rule, the next slot (nextSlotAt), the last run, and the kept Occurrences, newest first; " +
         "on an Occurrence, `occurrenceOf` names the Recurring task and `previousOccurrence` the one before it. " +
         recurringTaskNote,
@@ -1177,7 +1177,7 @@ export function getToolDefinitions(
         "Look up one or more tasks by task IDs or refs (e.g. 'k123...', 'ABC-5'). " +
         "Returns results in the same order as the input identifiers. " +
         "Checks active tasks first, then falls back to archived. " +
-        "Each matched task includes external links (commits, branches, PRs, URLs), artifact summaries, attached file metadata (with download URLs), latest comments (up to 50), and direct subtask summaries (each with subtaskCount for deeper nesting).",
+        "Each matched task includes its description as Markdown, external links (commits, branches, PRs, URLs), artifact summaries, attached file metadata (with download URLs), latest comments (up to 50), and direct subtask summaries (each with subtaskCount for deeper nesting).",
       inputSchema: {
         type: "object",
         properties: {
@@ -1214,8 +1214,8 @@ export function getToolDefinitions(
           description: {
             type: "string",
             description:
-              "Task description as markdown/plain text or serialized ProseMirror JSON doc (optional). " +
-              "Markdown/plain text is normalized to ProseMirror JSON.",
+              "Task description as Markdown (optional). Task lists, tables, ==highlight== and <u>underline</u> are kept; " +
+              "a serialized ProseMirror JSON doc is also accepted.",
           },
           taskTypeKey: taskTypeKeySchema,
           parentId: {
@@ -1310,8 +1310,8 @@ export function getToolDefinitions(
           description: {
             type: ["string", "null"],
             description:
-              "New description as markdown/plain text or serialized ProseMirror JSON doc (null to clear). " +
-              "Markdown/plain text is normalized to ProseMirror JSON.",
+              "New description as Markdown, the same form get_task returns (null to clear). " +
+              "Task lists, tables, ==highlight== and <u>underline</u> are kept; a serialized ProseMirror JSON doc is also accepted.",
           },
           taskTypeKey: {
             type: ["string", "null"],

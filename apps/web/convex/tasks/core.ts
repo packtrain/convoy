@@ -6,6 +6,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v, ConvexError } from "convex/values";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
 import { statusValidator, priorityValidator } from "../lib/contracts/validators";
+import { normalizeTaskDescription, taskDescriptionToMarkdown } from "../lib/contracts/taskDescription";
 import {
   getAuthenticatedAccess,
   getAuthenticatedUser,
@@ -312,9 +313,18 @@ export const countChildrenBatch = internalQuery({
   },
 });
 
+/** `markdown` returns the description as agents read it; omitted, the stored doc JSON. */
+const descriptionFormatValidator = v.optional(v.literal("markdown"));
+
+function withDescriptionFormat<T extends { description?: string | null }>(task: T, format: "markdown" | undefined): T {
+  if (format !== "markdown" || typeof task.description !== "string") return task;
+  return { ...task, description: taskDescriptionToMarkdown(task.description) };
+}
+
 export const getById = query({
   args: {
     id: v.id("tasks"),
+    descriptionFormat: descriptionFormatValidator,
     apiKey: v.optional(v.string()),
   },
   returns: v.union(taskReturnValidator, v.null()),
@@ -333,7 +343,7 @@ export const getById = query({
     const project = access.project;
 
     const [enriched] = await withAgentThreadWork(ctx, await enrichTasksWithUserDetails(ctx, [task], project));
-    return enriched ?? null;
+    return enriched ? withDescriptionFormat(enriched, args.descriptionFormat) : null;
   },
 });
 
@@ -398,6 +408,7 @@ export const getByRefs = query({
   args: {
     refs: v.array(v.string()),
     projectId: v.id("projects"),
+    descriptionFormat: descriptionFormatValidator,
     apiKey: v.optional(v.string()),
   },
   returns: getByRefsResultValidator,
@@ -469,8 +480,8 @@ export const getByRefs = query({
           return { ref: result.ref, task: null };
         }
 
-        const enrichedTask = enrichedTaskMap.get(result.taskDoc._id) ?? null;
-        return { ref: result.ref, task: enrichedTask };
+        const enrichedTask = enrichedTaskMap.get(result.taskDoc._id);
+        return { ref: result.ref, task: enrichedTask ? withDescriptionFormat(enrichedTask, args.descriptionFormat) : null };
       }
     );
 
@@ -559,10 +570,11 @@ export const create = mutation({
     // Reserve a single ref number from the project's dedicated counter (OS-934).
     const refNumber = await reserveTaskRefNumbers(ctx, project._id, 1);
 
+    const description = normalizeTaskDescription(args.description);
     const searchText = buildTaskSearchText(project.alias, {
       refNumber,
       name: args.name,
-      description: args.description,
+      description,
       tags: args.tags,
     });
     const taskId = await insertTask(ctx, {
@@ -572,7 +584,7 @@ export const create = mutation({
       clientId: args.clientId,
       refNumber: refNumber,
       name: args.name,
-      description: args.description,
+      description,
       searchText,
       priority: args.priority,
       dueDate: args.dueDate,
@@ -857,7 +869,11 @@ export const update = mutation({
 
     const { project } = await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
 
-    const updateArgs = { ...args, assigneeId: resolveMeAssignee(args.assigneeId, user._id) };
+    const updateArgs = {
+      ...args,
+      description: normalizeTaskDescription(args.description),
+      assigneeId: resolveMeAssignee(args.assigneeId, user._id),
+    };
     const currentSplit = getTaskAssigneeSplit(task);
     const splitArgs = applyAutoSetOwner({
       splitArgs: { assigneeId: updateArgs.assigneeId, delegatedToAgentId: args.delegatedToAgentId },

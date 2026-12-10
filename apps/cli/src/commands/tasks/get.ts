@@ -32,7 +32,7 @@ interface GetTaskOptions extends OutputOptions {
 export const getTaskCommand = addGlobalOptions(
   addOutputOptions(
     new Command("get")
-      .description("Get a task with artifacts, files, subtasks, and optional comments")
+      .description("Get a task with its Markdown description, artifacts, files, subtasks, and optional comments")
       .argument("<taskId>", "Task ID or ref")
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
       .option("--comments <n>", "Include latest comments (1-50)")
@@ -86,6 +86,11 @@ export const getTaskCommand = addGlobalOptions(
         console.log(`  Comments: ${value.comments.length}${commentsCountSuffix}`);
       }
       console.log(`  Subtasks: ${value.subtasks.length}`);
+
+      if (value.description) {
+        console.log("\nDescription:");
+        console.log(value.description.replace(/^(?=.)/gm, "  "));
+      }
 
       console.log("\nSubtasks:");
       if (value.subtasks.length === 0) {

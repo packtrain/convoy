@@ -2300,7 +2300,15 @@ describe("handleMcpRequest get_task", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ _id: "task_1", refId: "ABC-5", name: "Fix login" });
+      .mockResolvedValueOnce({
+        _id: "task_1",
+        refId: "ABC-5",
+        name: "Fix login",
+        description: JSON.stringify({
+          type: "doc",
+          content: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Plan" }] }],
+        }),
+      });
     const ctx = { runQuery, runMutation: vi.fn() } as unknown as ActionCtx;
 
     const response = await handleMcpRequest(
@@ -2330,6 +2338,8 @@ describe("handleMcpRequest get_task", () => {
       _id: "task_1",
       refId: "ABC-5",
       name: "Fix login",
+      // Agents read Markdown, not the stored doc JSON (OS-2850).
+      description: "## Plan",
     });
   });
 
@@ -3770,7 +3780,7 @@ describe("handleMcpRequest URL-based default projectId", () => {
     }
   });
 
-  test("normalizes markdown description for create_task", async () => {
+  test("passes a markdown description to create_task's mutation, which normalizes it", async () => {
     const mockResult = { _id: "task_new" };
     const { ctx, runMutation } = createActionCtx(mockResult);
     const markdown = "# Summary\n\n- first\n- second";
@@ -3796,15 +3806,8 @@ describe("handleMcpRequest URL-based default projectId", () => {
       projectId: "project_123",
       name: "New task",
       apiKey: "sk_user_test",
+      description: markdown,
     });
-    expect(typeof createArgs.description).toBe("string");
-
-    const parsed = JSON.parse(String(createArgs.description)) as {
-      type?: string;
-      content?: Array<{ type?: string }>;
-    };
-    expect(parsed.type).toBe("doc");
-    expect(parsed.content?.[0]?.type).toBe("heading");
   });
 
   test("passes through proseMirror JSON description for create_task", async () => {
@@ -3953,7 +3956,7 @@ describe("handleMcpRequest URL-based default projectId", () => {
     expect(runMutation).not.toHaveBeenCalled();
   });
 
-  test("normalizes markdown description for update_task", async () => {
+  test("passes a markdown description to update_task's mutation, which normalizes it", async () => {
     const { ctx, runQuery, runMutation } = createActionCtx(null);
     runQuery.mockResolvedValueOnce(DEFAULT_TASK);
     const markdown = "## Notes\n\n**bold** text";
@@ -3977,15 +3980,8 @@ describe("handleMcpRequest URL-based default projectId", () => {
     expect(updateArgs).toMatchObject({
       id: "task_123",
       apiKey: "sk_user_test",
+      description: markdown,
     });
-    expect(typeof updateArgs.description).toBe("string");
-
-    const parsed = JSON.parse(String(updateArgs.description)) as {
-      type?: string;
-      content?: Array<{ type?: string }>;
-    };
-    expect(parsed.type).toBe("doc");
-    expect(parsed.content?.[0]?.type).toBe("heading");
   });
 
   test("passes through proseMirror JSON description for update_task", async () => {

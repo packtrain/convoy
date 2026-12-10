@@ -488,6 +488,8 @@ describe("PromptInputTiptapTextarea", () => {
       ])
     );
     // OS-2769: the pill's hover card shows the stored PR.
+    // Tiptap mounts React node views a microtask after the transaction.
+    await act(async () => {});
     fireEvent.pointerEnter(document.querySelector("[data-pull-request-mention]")!);
     expect(await screen.findByText("Draft")).toBeDefined();
     expect(screen.getByText("octocat")).toBeDefined();

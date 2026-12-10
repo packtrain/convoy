@@ -11,18 +11,16 @@ import { api } from "@/convex/_generated/api";
 // --- Tiptap Core Extensions ---
 import { NodeSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { StarterKit } from "@tiptap/starter-kit";
-import { TaskItem, TaskList } from "@tiptap/extension-list";
-import { TextAlign } from "@tiptap/extension-text-align";
 import { Typography } from "@tiptap/extension-typography";
-import { Highlight } from "@tiptap/extension-highlight";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { Selection } from "@tiptap/extensions";
 import { Dropcursor } from "@tiptap/extensions";
-import { Image } from "@tiptap/extension-image";
 import { FileHandler } from "@tiptap/extension-file-handler";
 import { getContentType } from "@/lib/tasks/files";
-import { serializeTaskDescriptionDocAsMarkdown } from "@/lib/tasks/task-description-markdown";
+import {
+  TASK_DESCRIPTION_SCHEMA_EXTENSIONS,
+  serializeTaskDescriptionDocAsMarkdown,
+} from "@/lib/tasks/task-description-markdown";
 
 // --- UI Primitives ---
 import { Spacer } from "@/components/tiptap-ui-primitive/spacer";
@@ -40,33 +38,20 @@ import "@/components/tiptap-node/list-node/list-node.scss";
 import "@/components/tiptap-node/image-node/image-node.scss";
 import "@/components/tiptap-node/heading-node/heading-node.scss";
 import "@/components/tiptap-node/paragraph-node/paragraph-node.scss";
+import "@/components/tiptap-node/table-node/table-node.scss";
 
 // --- Tiptap UI ---
 import { HeadingDropdownMenu } from "@/components/tiptap-ui/heading-dropdown-menu";
 import { ListDropdownMenu } from "@/components/tiptap-ui/list-dropdown-menu";
 import { BlockquoteButton } from "@/components/tiptap-ui/blockquote-button";
 import { CodeBlockButton } from "@/components/tiptap-ui/code-block-button";
-import { ColorHighlightPopover } from "@/components/tiptap-ui/color-highlight-popover";
 import { LinkPopover } from "@/components/tiptap-ui/link-popover";
 import { MarkButton } from "@/components/tiptap-ui/mark-button";
 import { UndoRedoButton } from "@/components/tiptap-ui/undo-redo-button";
 
-import { Button, ButtonGroup } from "@/components/tiptap-ui-primitive/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/tiptap-ui-primitive/dropdown-menu";
-import { Card, CardBody } from "@/components/tiptap-ui-primitive/card";
-import { ChevronDownIcon } from "@/components/tiptap-icons/chevron-down-icon";
+import { Button } from "@/components/tiptap-ui-primitive/button";
 import { ImagePlusIcon } from "@/components/tiptap-icons/image-plus-icon";
 
-import {
-  TextAlignButton,
-  type TextAlign as TextAlignType,
-  textAlignIcons,
-} from "@/components/tiptap-ui/text-align-button";
 
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/errors";
@@ -208,7 +193,6 @@ export function TaskDescriptionEditor(props: {
 
   // Only used for editor initialization. External changes are handled via the sync effect below.
   const [initialContent] = useState<JSONContent>(() => parseDescriptionToDoc(value));
-  const [isAlignOpen, setIsAlignOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(!collapsible);
   const [isOverflowing, setIsOverflowing] = useState(false);
@@ -361,21 +345,8 @@ export function TaskDescriptionEditor(props: {
       },
     },
     extensions: [
-      // Keep StarterKit baseline aligned with server-side markdown normalization:
-      // apps/web/convex/lib/mcp/taskDescription.ts
-      StarterKit.configure({
-        horizontalRule: false,
-        dropcursor: false,
-        link: {
-          openOnClick: false,
-          enableClickSelection: true,
-        },
-      }),
-      TextAlign.configure({ types: ["heading", "paragraph"] }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      Highlight.configure({ multicolor: true }),
-      Image,
+      // Schema-affecting extensions are shared with the server; the rest only add behavior.
+      ...TASK_DESCRIPTION_SCHEMA_EXTENSIONS,
       Typography,
       Dropcursor.configure({
         color: "var(--tt-brand-color-500)",
@@ -461,7 +432,7 @@ export function TaskDescriptionEditor(props: {
     }
 
     try {
-      const markdown = serializeTaskDescriptionDocAsMarkdown(editor.state.doc);
+      const markdown = serializeTaskDescriptionDocAsMarkdown(editor.getJSON());
       await navigator.clipboard.writeText(markdown);
       toast.success("Description copied as markdown");
     } catch (err) {
@@ -512,17 +483,6 @@ export function TaskDescriptionEditor(props: {
 
   const isCollapsed = !isExpanded && isOverflowing;
 
-  const alignOptions: TextAlignType[] = ["left", "center", "right", "justify"];
-  const currentAlign: TextAlignType =
-    alignOptions.find((a) => editor.isActive({ textAlign: a })) ?? "left";
-  const CurrentAlignIcon = textAlignIcons[currentAlign];
-  const alignText: Record<TextAlignType, string> = {
-    left: "Left",
-    center: "Center",
-    right: "Right",
-    justify: "Justify",
-  };
-
   return (
     <div
       className={cn(
@@ -562,7 +522,8 @@ export function TaskDescriptionEditor(props: {
         {showToolbar ? (
           <Toolbar
             variant="fixed"
-            className="!sticky !top-0 !h-auto !border-t-0 !border-b !border-border rounded-t-lg"
+            // Wraps instead of scrolling, so no button hides past the edge of a narrow panel.
+            className="!sticky !top-0 !h-auto !flex-wrap !border-t-0 !border-b !border-border rounded-t-lg"
           >
             <ToolbarGroup>
               <UndoRedoButton action="undo" />
@@ -585,7 +546,7 @@ export function TaskDescriptionEditor(props: {
               <MarkButton type="italic" />
               <MarkButton type="strike" />
               <MarkButton type="underline" />
-              <ColorHighlightPopover />
+              <MarkButton type="highlight" />
               <LinkPopover />
               <Button
                 type="button"
@@ -608,54 +569,6 @@ export function TaskDescriptionEditor(props: {
               >
                 <ImagePlusIcon className="tiptap-button-icon" />
               </Button>
-            </ToolbarGroup>
-
-            <ToolbarSeparator />
-
-            <ToolbarGroup>
-              <DropdownMenu open={isAlignOpen} onOpenChange={setIsAlignOpen}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    data-style="ghost"
-                    role="button"
-                    tabIndex={-1}
-                    aria-label="Text alignment"
-                    tooltip="Alignment"
-                    // Same fix as Heading/List: avoid pointer-up auto-select.
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                    }}
-                    onClick={(e) => {
-                      // Let callers prevent open if they need.
-                      if (e.defaultPrevented) return;
-                      setIsAlignOpen((prev) => !prev);
-                    }}
-                  >
-                    <CurrentAlignIcon className="tiptap-button-icon" />
-                    <ChevronDownIcon className="tiptap-button-dropdown-small" />
-                  </Button>
-                </DropdownMenuTrigger>
-
-                <DropdownMenuContent align="start" portal={false}>
-                  <Card>
-                    <CardBody>
-                      <ButtonGroup orientation="vertical">
-                        {alignOptions.map((align) => (
-                          <DropdownMenuItem key={align} asChild>
-                            <TextAlignButton
-                              editor={editor}
-                              align={align}
-                              text={alignText[align]}
-                              showTooltip={false}
-                            />
-                          </DropdownMenuItem>
-                        ))}
-                      </ButtonGroup>
-                    </CardBody>
-                  </Card>
-                </DropdownMenuContent>
-              </DropdownMenu>
             </ToolbarGroup>
 
             <ToolbarSeparator />

@@ -4,6 +4,7 @@ import { projectTaskTypeSummary } from "./types/formatters";
 import { projectTaskListSummary } from "./lists/formatters";
 import { UNIT_SUFFIX, WEEKDAY_ABBREVIATIONS, type RecurrenceRule } from "@/lib/tasks/recurrence/rule";
 import type { OccurrenceOf, TaskRecurrenceSummary } from "../../../lib/contracts/recurrences";
+import { taskDescriptionToMarkdown } from "../../../lib/contracts/taskDescription";
 import type { RecurrenceReturn } from "../../../tasks/recurrences/lib/validators";
 
 export type McpSubtaskSummary = {
@@ -239,6 +240,11 @@ export function projectDetailedTask(
 
     if (key === "assignee" || key === "delegatedToAgent") {
       projected[key] = projectTaskAssignee(value);
+      continue;
+    }
+
+    if (key === "description" && typeof value === "string") {
+      projected.description = taskDescriptionToMarkdown(value);
       continue;
     }
 

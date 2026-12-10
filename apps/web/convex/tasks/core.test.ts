@@ -873,7 +873,10 @@ describe("tasks", () => {
 
     await t.run(async (runCtx) => {
       const created = await runCtx.db.get("tasks", taskId);
-      expect(created?.description).toBe(description);
+      expect(JSON.parse(created?.description ?? "")).toEqual({
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text: description }] }],
+      });
     });
 
     const searchByDescription = await asUser.query(api.tasks.core.search.byProject, {
@@ -2046,14 +2049,29 @@ describe("update", () => {
 
     const task = await ctx.task(project._id, user._id);
 
+    // The CLI sends Markdown as is; the mutation stores it as a doc (OS-2850).
     await asUser.mutation(api.tasks.core.update, {
       id: task._id,
-      description: "New description",
+      description: "- [x] New description",
     });
 
     await t.run(async (runCtx) => {
       const updated = await runCtx.db.get("tasks", task._id);
-      expect(updated?.description).toBe("New description");
+      expect(JSON.parse(updated?.description ?? "")).toEqual({
+        type: "doc",
+        content: [
+          {
+            type: "taskList",
+            content: [
+              {
+                type: "taskItem",
+                attrs: { checked: true },
+                content: [{ type: "paragraph", content: [{ type: "text", text: "New description" }] }],
+              },
+            ],
+          },
+        ],
+      });
     });
   });
 
@@ -3649,6 +3667,20 @@ describe("getByRefs", () => {
     expect(result.results[0].task?.dueDate).toBeNull();
     expect(result.results[0].task?.createdByName).toBe(user.name);
   });
+
+  // Own test: the creator-name case above reads the default JSON description.
+  test("returns the description as Markdown when asked (OS-2850)", async () => {
+    const ctx = createTestContext();
+    const { project, user, asUser } = await ctx.setupProject({ project: { alias: "MD" } });
+    const task = await ctx.task(project._id, user._id, { description: JSON.stringify({ type: "doc", content: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Plan" }] }] }) });
+    const ref = `${project.alias}-${task.refNumber}`;
+
+    const markdown = await asUser.query(api.tasks.core.getByRefs, { refs: [ref], projectId: project._id, descriptionFormat: "markdown" });
+    const json = await asUser.query(api.tasks.core.getByRefs, { refs: [ref], projectId: project._id });
+
+    expect(markdown.results[0].task?.description).toBe("## Plan");
+    expect(json.results[0].task?.description).toBe(task.description);
+  });
 });
 
 describe("getById", () => {
@@ -3666,6 +3698,16 @@ describe("getById", () => {
 
     expect(result?._id).toBe(task._id);
     expect(result?.createdByName).toBe(user.name);
+  });
+
+  test("returns the description as Markdown when asked (OS-2850)", async () => {
+    const ctx = createTestContext();
+    const { project, user, asUser } = await ctx.setupProject();
+    const task = await ctx.task(project._id, user._id, { description: JSON.stringify({ type: "doc", content: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Plan" }] }] }) });
+
+    const result = await asUser.query(api.tasks.core.getById, { id: task._id, descriptionFormat: "markdown" });
+
+    expect(result?.description).toBe("## Plan");
   });
 });
 

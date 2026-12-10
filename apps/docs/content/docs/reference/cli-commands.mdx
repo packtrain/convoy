@@ -386,7 +386,9 @@ tasks included.
 Get a task with external links, artifacts, files, subtasks, and optional
 comments (`--comments <n>`, 1–50). Text output prints `Assignee:` (the human
 owner) and, when the task is delegated, `Delegated to:` (the executing
-agent).
+agent). The description prints as Markdown under `Description:`, and
+`--json` returns it as Markdown too. Write it back with
+`convoy tasks update <taskId> --description "<markdown>"`.
 
 A `Runs:` section lists the CLI threads that have worked the task — status,
 title, thread ID, runtime, and who ran it — newest first. This includes your
@@ -405,7 +407,7 @@ copy is still open. `Last run:` prints `none`, `created <ref>`, or `skipped,
 ### `convoy tasks refs <refs...>`
 
 Get tasks by refs (e.g. `convoy tasks refs ABC-1 ABC-2`). Supports
-`--comments <n>`.
+`--comments <n>`. Descriptions in `--json` output are Markdown.
 
 ### `convoy tasks create`
 

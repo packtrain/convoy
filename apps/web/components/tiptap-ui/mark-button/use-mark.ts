@@ -12,6 +12,7 @@ import { isMarkInSchema, isNodeTypeSelected } from "@/lib/editor/tiptap-utils"
 // --- Icons ---
 import { BoldIcon } from "@/components/tiptap-icons/bold-icon"
 import { Code2Icon } from "@/components/tiptap-icons/code2-icon"
+import { HighlighterIcon } from "@/components/tiptap-icons/highlighter-icon"
 import { ItalicIcon } from "@/components/tiptap-icons/italic-icon"
 import { StrikeIcon } from "@/components/tiptap-icons/strike-icon"
 import { SubscriptIcon } from "@/components/tiptap-icons/subscript-icon"
@@ -24,6 +25,7 @@ export type Mark =
   | "strike"
   | "code"
   | "underline"
+  | "highlight"
   | "superscript"
   | "subscript"
 
@@ -54,6 +56,7 @@ export const markIcons = {
   bold: BoldIcon,
   italic: ItalicIcon,
   underline: UnderlineIcon,
+  highlight: HighlighterIcon,
   strike: StrikeIcon,
   code: Code2Icon,
   superscript: SuperscriptIcon,
@@ -64,6 +67,7 @@ export const MARK_SHORTCUT_KEYS: Record<Mark, string> = {
   bold: "mod+b",
   italic: "mod+i",
   underline: "mod+u",
+  highlight: "mod+shift+h",
   strike: "mod+shift+s",
   code: "mod+e",
   superscript: "mod+.",

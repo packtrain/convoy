@@ -35,6 +35,7 @@ describe("tasks get command", () => {
         name: "Billing bug",
         status: "In Progress",
         priority: "High",
+        description: "## Plan\n\n- [x] Ship",
         assignee: { type: "user", userId: "user_9", name: "Alex", avatarUrl: null },
         delegatedToAgent: null,
         dueDate: null,
@@ -131,7 +132,18 @@ describe("tasks get command", () => {
     await Reflect.get(getTaskCommand, "_actionHandler").call(getTaskCommand, ["WEB-1"]).catch(() => {});
     expect(query.mock.calls[0]?.[1]).toEqual({});
     expect(query.mock.calls[1]?.[1]).toEqual({ refs: ["WEB-1"], projectId: "proj_default" });
-    expect(query.mock.calls[2]?.[1]).toEqual({ id: "task_1" });
+    expect(query.mock.calls[2]?.[1]).toEqual({ id: "task_1", descriptionFormat: "markdown" });
+  });
+
+  // Same setup as the test above; it differs only in a backend that predates `descriptionFormat` (OS-2850).
+  it("asks an older backend again without the Markdown description format", async () => {
+    query.mockReset();
+    query.mockResolvedValueOnce([])
+      .mockResolvedValueOnce({ results: [{ task: { _id: "task_1" } }] })
+      .mockRejectedValueOnce(new Error("[Request ID: 1] Server Error\nArgumentValidationError: Object contains extra field `descriptionFormat`"))
+      .mockResolvedValueOnce(null);
+    await Reflect.get(getTaskCommand, "_actionHandler").call(getTaskCommand, ["WEB-1"]).catch(() => {});
+    expect(query.mock.calls[3]?.[1]).toEqual({ id: "task_1" });
   });
 
   it("prints agent thread work with a count and one row per run", async () => {
@@ -201,6 +213,9 @@ describe("tasks get command", () => {
     expect(output).toContain("Plan (artifact_1) [plan.md] runId=run_1");
     expect(output).not.toContain("Comments:");
     expect(output.indexOf("Subtasks:")).toBeLessThan(output.lastIndexOf("\nArtifacts:"));
+    // The Markdown description, indented under its heading, before the sections (OS-2850).
+    expect(output).toContain("\nDescription:\n  ## Plan\n\n  - [x] Ship");
+    expect(output.indexOf("Description:")).toBeLessThan(output.indexOf("\nSubtasks:"));
     expect(
       query.mock.calls.some(
         ([, args]) =>

@@ -1,0 +1,56 @@
+.tiptap.ProseMirror {
+  --table-border-color: var(--tt-gray-light-a-200);
+  --table-header-bg: var(--tt-gray-light-a-50);
+  --table-selected-bg: var(--tt-brand-color-50);
+
+  .dark & {
+    --table-border-color: var(--tt-gray-dark-a-200);
+    --table-header-bg: var(--tt-gray-dark-a-50);
+    --table-selected-bg: var(--tt-brand-color-950);
+  }
+}
+
+/* =====================
+     TABLE
+     ===================== */
+.tiptap.ProseMirror {
+  .tableWrapper {
+    margin: 1.25em 0;
+    overflow-x: auto;
+  }
+
+  table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    width: 100%;
+    margin: 0;
+  }
+
+  th,
+  td {
+    position: relative;
+    min-width: 4em;
+    padding: 0.375em 0.625em;
+    border: 1px solid var(--table-border-color);
+    vertical-align: top;
+    text-align: left;
+
+    > p {
+      margin: 0;
+    }
+  }
+
+  th {
+    font-weight: 600;
+    background-color: var(--table-header-bg);
+  }
+
+  .selectedCell::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-color: var(--table-selected-bg);
+    opacity: 0.5;
+  }
+}

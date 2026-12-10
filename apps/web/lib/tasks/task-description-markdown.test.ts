@@ -1,133 +1,303 @@
-import { getSchema } from "@tiptap/core";
-import { Highlight } from "@tiptap/extension-highlight";
-import { Image } from "@tiptap/extension-image";
-import { TaskItem, TaskList } from "@tiptap/extension-list";
-import { TextAlign } from "@tiptap/extension-text-align";
-import { Typography } from "@tiptap/extension-typography";
-import { StarterKit } from "@tiptap/starter-kit";
+import type { JSONContent } from "@tiptap/core";
 import { describe, expect, test } from "vitest";
 
-import { serializeTaskDescriptionDocAsMarkdown } from "./task-description-markdown";
+import {
+  getTaskDescriptionSchema,
+  parseTaskDescriptionMarkdown,
+  serializeTaskDescriptionDocAsMarkdown,
+} from "./task-description-markdown";
 
-const schema = getSchema([
-  StarterKit.configure({
-    horizontalRule: false,
-    dropcursor: false,
-    link: {
-      openOnClick: false,
-      enableClickSelection: true,
-    },
-  }),
-  TextAlign.configure({ types: ["heading", "paragraph"] }),
-  TaskList,
-  TaskItem.configure({ nested: true }),
-  Highlight.configure({ multicolor: true }),
-  Image,
-  Typography,
-]);
+const TASK_DESCRIPTION_SCHEMA = getTaskDescriptionSchema();
+const text = (value: string, marks?: JSONContent["marks"]): JSONContent => ({
+  type: "text",
+  text: value,
+  ...(marks && { marks }),
+});
+const paragraph = (...content: JSONContent[]): JSONContent => ({ type: "paragraph", content });
+const doc = (...content: JSONContent[]): JSONContent => ({ type: "doc", content });
+const cell = (type: "tableCell" | "tableHeader", value: string): JSONContent => ({
+  type,
+  content: [paragraph(text(value))],
+});
+const hardBreak: JSONContent = { type: "hardBreak" };
+const listItem = (...content: JSONContent[]): JSONContent => ({ type: "listItem", content });
+const taskItem = (checked: boolean, ...content: JSONContent[]): JSONContent => ({ type: "taskItem", attrs: { checked }, content });
+type Mark = NonNullable<JSONContent["marks"]>[number];
 
-function serialize(json: Parameters<typeof schema.nodeFromJSON>[0]) {
-  return serializeTaskDescriptionDocAsMarkdown(schema.nodeFromJSON(json));
+/** One mark at a line start, mid-line, at the end, as a whole paragraph, and after a hard break. */
+const markCase = (mark: Mark, value: string, ...extra: JSONContent[]): JSONContent =>
+  doc(
+    paragraph(text(value, [mark]), text(" start")),
+    paragraph(text("a "), text(value, [mark]), text(" b")),
+    paragraph(text("end "), text(value, [mark])),
+    paragraph(text(value, [mark])),
+    paragraph(text("Line"), hardBreak, text(value, [mark]), text(" after break")),
+    ...extra
+  );
+
+function roundTrip(input: JSONContent) {
+  const normalized = TASK_DESCRIPTION_SCHEMA.nodeFromJSON(input).toJSON();
+  const markdown = serializeTaskDescriptionDocAsMarkdown(normalized);
+  return { normalized, markdown, parsed: parseTaskDescriptionMarkdown(markdown) };
 }
 
-describe("serializeTaskDescriptionDocAsMarkdown", () => {
-  test("serializes common task description blocks and marks", () => {
-    const markdown = serialize({
-      type: "doc",
+// One case per node and mark in the schema; the guard below fails when a new one lands untested.
+const NODE_CASES: Record<string, JSONContent> = {
+  paragraph: doc(
+    { type: "paragraph" },
+    paragraph(text("One")),
+    { type: "paragraph" },
+    { type: "paragraph" },
+    paragraph(text("Two")),
+    { type: "paragraph" },
+    paragraph(text("Three"))
+  ),
+  text: doc(paragraph(text("Plain"))),
+  heading: doc(
+    ...[1, 2, 3, 4, 5, 6].map((level) => ({ type: "heading", attrs: { level }, content: [text(`H${level}`)] })),
+    ...["hash #", "two ##", "#", "C# and #tag"].map((value) => ({ type: "heading", attrs: { level: 2 }, content: [text(value)] }))
+  ),
+  blockquote: doc({
+    type: "blockquote",
+    content: [paragraph(text("Quote")), { type: "bulletList", content: [{ type: "listItem", content: [paragraph(text("In quote"))] }] }],
+  }),
+  bulletList: doc({
+    type: "bulletList",
+    content: [
+      { type: "listItem", content: [paragraph(text("First")), paragraph(text("Second paragraph"))] },
+      {
+        type: "listItem",
+        content: [paragraph(text("Parent")), { type: "bulletList", content: [{ type: "listItem", content: [paragraph(text("Child"))] }] }],
+      },
+    ],
+  }),
+  orderedList: doc({
+    type: "orderedList",
+    attrs: { start: 3 },
+    content: [{ type: "listItem", content: [paragraph(text("Three"))] }, { type: "listItem", content: [paragraph(text("Four"))] }],
+  }),
+  listItem: doc(
+    { type: "bulletList", content: [listItem(paragraph(text("Item")))] },
+    { type: "horizontalRule" },
+    { type: "bulletList", content: [listItem({ type: "paragraph" }), listItem(paragraph(text("b"))), listItem({ type: "paragraph" })] }
+  ),
+  taskList: doc({
+    type: "taskList",
+    content: [
+      {
+        type: "taskItem",
+        attrs: { checked: true },
+        content: [
+          paragraph(text("Done")),
+          { type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [paragraph(text("Nested todo"))] }] },
+        ],
+      },
+      { type: "taskItem", attrs: { checked: false }, content: [paragraph(text("Todo"))] },
+    ],
+  }),
+  taskItem: doc(
+    { type: "taskList", content: [taskItem(false, paragraph(text("Item")))] },
+    { type: "horizontalRule" },
+    { type: "taskList", content: [taskItem(false, { type: "paragraph" }), taskItem(true, paragraph(text("b"))), taskItem(false, { type: "paragraph" })] }
+  ),
+  codeBlock: doc(
+    { type: "codeBlock", attrs: { language: "ts" }, content: [text("const a = 1;\n\nconst b = `x`;")] },
+    { type: "codeBlock", attrs: { language: null }, content: [text("```\nnested *fence*\n```")] }
+  ),
+  hardBreak: doc(
+    paragraph(text("Line one"), hardBreak, text("Line two")),
+    paragraph(text("Blank line"), hardBreak, hardBreak, text("between")),
+    paragraph(hardBreak, text("Break first")),
+    {
+      type: "table",
       content: [
-        {
-          type: "heading",
-          attrs: { level: 2 },
-          content: [{ type: "text", text: "Summary" }],
-        },
-        {
-          type: "paragraph",
-          content: [
-            { type: "text", text: "Use " },
-            { type: "text", text: "bold", marks: [{ type: "bold" }] },
-            { type: "text", text: ", " },
-            { type: "text", text: "italic", marks: [{ type: "italic" }] },
-            { type: "text", text: ", " },
-            { type: "text", text: "code", marks: [{ type: "code" }] },
-            { type: "text", text: ", " },
-            { type: "text", text: "strike", marks: [{ type: "strike" }] },
-            { type: "text", text: ", and " },
-            {
-              type: "text",
-              text: "links",
-              marks: [{ type: "link", attrs: { href: "https://example.com", target: "_blank" } }],
-            },
-            { type: "text", text: "." },
-          ],
-        },
-        {
-          type: "blockquote",
-          content: [
-            {
-              type: "paragraph",
-              content: [{ type: "text", text: "Quoted note" }],
-            },
-          ],
-        },
-        {
-          type: "codeBlock",
-          attrs: { language: "ts" },
-          content: [{ type: "text", text: "const value = 1;" }],
-        },
-        {
-          type: "image",
-          attrs: {
-            src: "https://example.com/image.png",
-            alt: "Example image",
-            title: null,
-          },
-        },
+        { type: "tableRow", content: [cell("tableHeader", "H")] },
+        { type: "tableRow", content: [{ type: "tableCell", content: [paragraph(text("a"), hardBreak, text("b"))] }] },
       ],
-    });
+    }
+  ),
+  horizontalRule: doc(paragraph(text("Above")), { type: "horizontalRule" }, paragraph(text("Below"))),
+  image: doc(
+    { type: "image", attrs: { src: "https://example.com/a.png", alt: "Alt text", title: "Title" } },
+    { type: "image", attrs: { src: "https://example.com/b.png" } },
+    { type: "image", attrs: { src: "https://example.com/a)b c.png", alt: "x [y] *z*", title: 'say "hi"' } },
+    { type: "bulletList", content: [listItem(paragraph(text("a")), { type: "image", attrs: { src: "https://example.com/c.png" } })] }
+  ),
+  table: doc({
+    type: "table",
+    content: [
+      { type: "tableRow", content: [cell("tableHeader", "Name"), cell("tableHeader", "Value")] },
+      { type: "tableRow", content: [cell("tableCell", "a | b"), cell("tableCell", "2")] },
+    ],
+  }),
+  tableRow: doc({
+    type: "table",
+    content: [{ type: "tableRow", content: [cell("tableHeader", "H")] }, { type: "tableRow", content: [cell("tableCell", "C")] }],
+  }),
+  tableHeader: doc({
+    type: "table",
+    content: [{ type: "tableRow", content: [cell("tableHeader", "Only header")] }, { type: "tableRow", content: [cell("tableCell", "x")] }],
+  }),
+  tableCell: doc({
+    type: "table",
+    content: [{ type: "tableRow", content: [cell("tableHeader", "H")] }, { type: "tableRow", content: [cell("tableCell", "Cell")] }],
+  }),
+};
 
+const link: Mark = { type: "link", attrs: { href: "https://example.com/my_repo/a_(b) c?x=1", title: 'say "hi" \\ there' } };
+const MARK_CASES: Record<string, JSONContent> = {
+  bold: markCase(
+    { type: "bold" },
+    "bold",
+    // Overlapping marks: MarkdownManager reopens italic as `<em>` here.
+    paragraph(text("b", [{ type: "bold" }]), text("bi", [{ type: "bold" }, { type: "italic" }]), text("i", [{ type: "italic" }]))
+  ),
+  italic: markCase({ type: "italic" }, "italic"),
+  strike: markCase({ type: "strike" }, "strike"),
+  code: markCase({ type: "code" }, "x * y", paragraph(text("see "), text("foo.ts", [{ type: "code" }, link]))),
+  underline: markCase({ type: "underline" }, "under"),
+  highlight: markCase({ type: "highlight" }, "marked"),
+  link: markCase(link, "docs"),
+};
+
+describe("task description Markdown round trip", () => {
+  test("covers every node and mark in the schema", () => {
+    const nodeNames = Object.keys(TASK_DESCRIPTION_SCHEMA.nodes).filter((name) => name !== "doc");
+    expect(nodeNames.sort()).toEqual(Object.keys(NODE_CASES).sort());
+    expect(Object.keys(TASK_DESCRIPTION_SCHEMA.marks).sort()).toEqual(Object.keys(MARK_CASES).sort());
+  });
+
+  test.each(Object.entries({ ...NODE_CASES, ...MARK_CASES }))("%s survives serialize → parse", (_name, input) => {
+    const { normalized, parsed } = roundTrip(input);
+    expect(parsed).toEqual(normalized);
+  });
+
+  test("text that looks like Markdown stays literal", () => {
+    const { normalized, parsed } = roundTrip(
+      doc(
+        paragraph(text("*not italic* _nor_ ~~this~~ [a](b) `c` \\ back <b>tag</b> a<b & c")),
+        paragraph(text("# not a heading")),
+        paragraph(text("1. not a list")),
+        paragraph(text("- [ ] not a task")),
+        paragraph(text("+ plus")),
+        paragraph(text("> not a quote")),
+        paragraph(text("---")),
+        paragraph(text("a==b== and C++ or x == y")),
+        paragraph(text("|pipe| and ==mark==")),
+        paragraph(text("Line"), hardBreak, text("# after break")),
+        paragraph(text("    four leading spaces")),
+        paragraph(text("\ttab first")),
+        paragraph(text("3.14 is pi"), hardBreak, text("2) two"), hardBreak, text("1.")),
+        paragraph(text("Title"), hardBreak, text("===")),
+        paragraph(text("| a | b |"), hardBreak, text("| - | - |")),
+        paragraph(text("snake_case in convex/_generated, end_ and _lead"))
+      )
+    );
+    expect(parsed).toEqual(normalized);
+  });
+
+  test("a description agents read is plain Markdown", () => {
+    const { markdown } = roundTrip(
+      doc(
+        { type: "heading", attrs: { level: 2 }, content: [text("Plan")] },
+        { type: "taskList", content: [{ type: "taskItem", attrs: { checked: true }, content: [paragraph(text("Ship"))] }] },
+        {
+          type: "table",
+          content: [
+            { type: "tableRow", content: [cell("tableHeader", "Step"), cell("tableHeader", "Owner")] },
+            { type: "tableRow", content: [cell("tableCell", "Build"), cell("tableCell", "Ana")] },
+          ],
+        },
+        { type: "codeBlock", attrs: { language: "sh" }, content: [text("pnpm test")] },
+        paragraph(text("Rename snake_case_name, 3.14"))
+      )
+    );
     expect(markdown).toBe(
-      [
-        "## Summary",
-        "Use **bold**, *italic*, `code`, ~~strike~~, and [links](https://example.com).",
-        "> Quoted note",
-        "```ts\nconst value = 1;\n```",
-        "![Example image](https://example.com/image.png)",
-      ].join("\n\n")
+      "## Plan\n\n- [x] Ship\n\n\n| Step  | Owner |\n| ----- | ----- |\n| Build | Ana   |\n\n\n```sh\npnpm test\n```\n\nRename snake_case_name, 3.14"
+    );
+  });
+});
+
+describe("parseTaskDescriptionMarkdown", () => {
+  test("parses Markdown task lists into task items (OS-2848)", () => {
+    expect(parseTaskDescriptionMarkdown("- [ ] todo\n- [x] done")).toEqual(
+      doc({
+        type: "taskList",
+        content: [
+          { type: "taskItem", attrs: { checked: false }, content: [paragraph(text("todo"))] },
+          { type: "taskItem", attrs: { checked: true }, content: [paragraph(text("done"))] },
+        ],
+      })
     );
   });
 
-  test("serializes task lists as markdown checkboxes", () => {
-    const markdown = serialize({
-      type: "doc",
-      content: [
-        {
-          type: "taskList",
-          content: [
-            {
-              type: "taskItem",
-              attrs: { checked: true },
-              content: [
-                {
-                  type: "paragraph",
-                  content: [{ type: "text", text: "Done" }],
-                },
-              ],
-            },
-            {
-              type: "taskItem",
-              attrs: { checked: false },
-              content: [
-                {
-                  type: "paragraph",
-                  content: [{ type: "text", text: "Todo" }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    });
+  test("lifts an inline image out of its paragraph", () => {
+    const image = { type: "image", attrs: { src: "https://x/a.png", alt: "a", title: null, width: null, height: null } };
+    expect(parseTaskDescriptionMarkdown("See ![a](https://x/a.png) here\n\n- item ![a](https://x/a.png)")).toEqual(
+      doc(
+        paragraph(text("See")),
+        image,
+        paragraph(text("here")),
+        { type: "bulletList", content: [{ type: "listItem", content: [paragraph(text("item")), image] }] }
+      )
+    );
+  });
 
-    expect(markdown).toBe("- [x] Done\n- [ ] Todo");
+  test.each([
+    ["code in a link keeps both", "[`foo.ts`](https://x)", [text("foo.ts", [{ type: "code" }, { type: "link", attrs: { href: "https://x" } }])]],
+    ["code in bold stays code", "**`x`**", [text("x", [{ type: "code" }])]],
+    ["nested italic is one italic", "*a *b* c*", [text("a b c", [{ type: "italic" }])]],
+    ["a link in a link is one link", "[[a](https://u)](https://v)", [text("a", [{ type: "link", attrs: { href: "https://u" } }])]],
+    ["a soft line break is a space", "line one\nline two", [text("line one line two")]],
+    ["a javascript: link is plain text", "[x](javascript:alert(1)) [y](https://ok)", [text("x "), text("y", [{ type: "link", attrs: { href: "https://ok" } }])]],
+    ["<br> is a hard break", "one<br>two<br/>three", [text("one"), hardBreak, text("two"), hardBreak, text("three")]],
+    ["<em> and <strong> are marks", "<em>i</em> <strong>b</strong>", [text("i", [{ type: "italic" }]), text(" "), text("b", [{ type: "bold" }])]],
+  ])("%s", (_name, markdown, content) => {
+    const expected = TASK_DESCRIPTION_SCHEMA.nodeFromJSON(doc(paragraph(...content))).toJSON();
+    expect(parseTaskDescriptionMarkdown(markdown)).toEqual(expected);
+  });
+
+  test.each(["https://github.com/acme/my_repo", "https://example.com/search?a=1&b=2&c=3", "https://example.com/search?q=*test*x", "https://example.com/?filter[status]=open"])("a bare URL keeps its href on every read and write: %s", (href) => {
+    const linked = TASK_DESCRIPTION_SCHEMA.nodeFromJSON(doc(paragraph(text("Repo: "), text(href, [{ type: "link", attrs: { href } }])))).toJSON();
+    expect(parseTaskDescriptionMarkdown(`Repo: ${href}`)).toEqual(linked);
+    expect(serializeTaskDescriptionDocAsMarkdown(doc(paragraph(text(`Repo: ${href}`))))).toBe(`Repo: ${href}`);
+    expect(parseTaskDescriptionMarkdown(serializeTaskDescriptionDocAsMarkdown(linked))).toEqual(linked);
+    const plain = parseTaskDescriptionMarkdown(serializeTaskDescriptionDocAsMarkdown(doc(paragraph(text(`Repo: ${href}`)))));
+    expect(plain).toEqual(linked);
+    expect(parseTaskDescriptionMarkdown(serializeTaskDescriptionDocAsMarkdown(plain))).toEqual(linked);
+  });
+
+  // Escaping that is skipped for a bare URL still applies inside a link's text (OS-2850 round 3).
+  test.each(["https://example.com/search?q=*test*", "https://example.com/?filter[status]=open", "https://x/?a=1&amp;b=2"])("a link whose text is a URL survives: %s", (href) => {
+    const { normalized, parsed } = roundTrip(doc(paragraph(text(href, [{ type: "link", attrs: { href } }]))));
+    expect(parsed).toEqual(normalized);
+  });
+
+  test("a hard break that ends a paragraph is dropped, not written as a backslash", () => {
+    const parsed = parseTaskDescriptionMarkdown(
+      serializeTaskDescriptionDocAsMarkdown(doc(paragraph(text("a"), hardBreak), paragraph(hardBreak, hardBreak), paragraph(text("b"), hardBreak)))
+    );
+    expect(JSON.stringify(parsed)).not.toContain("\\\\");
+    expect(parsed.content?.[0]).toEqual(paragraph(text("a")));
+    expect(parsed.content?.at(-1)).toEqual(paragraph(text("b")));
+  });
+
+  test("keeps soft line breaks inside code", () => {
+    expect(parseTaskDescriptionMarkdown("```\na\nb\n```")).toEqual(doc({ type: "codeBlock", attrs: { language: null }, content: [text("a\nb")] }));
+  });
+
+  test("a table cell with two paragraphs comes back as one with a hard break", () => {
+    const table = (...content: JSONContent[]) =>
+      doc({ type: "table", content: [{ type: "tableRow", content: [cell("tableHeader", "H")] }, { type: "tableRow", content: [{ type: "tableCell", content }] }] });
+    const markdown = serializeTaskDescriptionDocAsMarkdown(table(paragraph(text("one")), paragraph(text("two"))));
+    expect(parseTaskDescriptionMarkdown(markdown)).toEqual(
+      TASK_DESCRIPTION_SCHEMA.nodeFromJSON(table(paragraph(text("one"), hardBreak, text("two")))).toJSON()
+    );
+  });
+
+  test("keeps other raw HTML as literal text, with no DOM", () => {
+    expect(parseTaskDescriptionMarkdown("<div>raw</div>\n\nan <span>inline</span> tag")).toEqual(
+      doc(paragraph(text("<div>raw</div>")), paragraph(text("an <span>inline</span> tag")))
+    );
   });
 });
