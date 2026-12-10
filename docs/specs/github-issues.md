@@ -84,9 +84,14 @@ As drawn in the playground: a browser pane on the left (only while the
 page is at least 48rem wide, so the reader keeps a column to read in), a breadcrumb
 header with Close issue (split, completed or not planned; a Close issue button
 alone closes as completed) or Reopen,
-Refresh and Open on GitHub, the description, Activity with the composer
-(Start a thread or Add comment), and a sidebar of properties: Status,
-Threads, Task, Pull requests, Assignees, Labels, Milestone. A state change
+Refresh and Open on GitHub, the title with `#n` and the state chip, the
+description, Activity with the composer (Start a thread or Add comment),
+and a right sidebar of properties: Assignees, Labels, Milestone in
+GitHub's order, then Convoy's Task, Threads and Pull requests. The sidebar
+shows once the reader column is 48rem wide, so it fits at 1440 beside the
+browser pane. Below that the same properties stack under the title as
+task detail's rows, label column on the left, with every editor; there is
+no second summary layout. A state change
 goes to GitHub at once; the toast's action is a second write named for
 what it does ("Reopen"), not "Undo". After a reopen it is "Close as
 completed" or "Close as not planned", the reason the issue had. The write
@@ -115,9 +120,8 @@ is read-only.
   installation token, up to 1,000). A pick adds or removes that one label
   (`POST /issues/{n}/labels`, `DELETE /issues/{n}/labels/{name}`), so a
   label someone else applied meanwhile stays. Edit assignees is the PR
-  Overview's picker. Both need triage access. Like the PR reader, they sit
-  in the properties column only: a pane too narrow for it shows labels and
-  assignees read-only in the summary row.
+  Overview's picker. Both need triage access, and both stay in the
+  properties list at every width.
 - Every edit is written as the member's Linked GitHub account. GitHub's
   answer patches the stored row at once, so the list row and the reader
   follow without waiting for a sync, and the write still schedules a
@@ -231,8 +235,7 @@ What each row costs to read:
   rewrites the issue row. Every member's threads
   show, shared or not, as on a task's Runs cell. The reader's Threads
   list shows only the viewer's own and shared threads, and counts the rest
-  ("+1 thread by a teammate") from the same query; a pane too narrow for
-  the properties column shows both counts in the summary row. The badges' accessible name gives the count ("100+" at the cap)
+  ("+1 thread by a teammate") from the same query. The badges' accessible name gives the count ("100+" at the cap)
   and the distinct statuses, e.g. "2 threads: Working, Done".
 - The badges open the task table's Runs popover (a bottom drawer on
   mobile): the viewer's latest own thread in a mini preview, the list, and

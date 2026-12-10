@@ -13,7 +13,6 @@ import { IssueReader } from "./issue-reader";
 
 // Closest: pull-request-reader.test.tsx, which renders PullRequestReader; the issue reader is its own component.
 let stored: unknown;
-let sharedThread = false;
 let linkedAccounts: unknown;
 const readOverview = vi.fn();
 const readPermission = vi.fn();
@@ -39,7 +38,7 @@ vi.mock("convex/react", () => ({
       [name(api.integrations.github.accounts.listMine)]: linkedAccounts,
       [name(api.projects.members.getMyRole)]: "member",
       [name(api.cli.threads.lists.listByAttachedIssue)]:
-        (args as { number?: number } | undefined)?.number === 7 ? [sharedThread ? { ...issueThread, ownerName: "Sam" } : issueThread] : [],
+        (args as { number?: number } | undefined)?.number === 7 ? [issueThread] : [],
       // Every member's threads: the viewer's own, plus a teammate's the reader can't open.
       [name(api.integrations.github.issues.threads)]: (args as { number?: number } | undefined)?.number === 7 ? [{ threadId: "thread_1" }, { threadId: "thread_9" }] : [],
     }[name(fn)];
@@ -150,7 +149,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  sharedThread = false;
   cleanup();
   vi.clearAllMocks();
 });
@@ -182,7 +180,10 @@ describe("IssueReader", () => {
     expect(screen.getByText("sam reopened this")).toBeTruthy();
 
     const sidebar = screen.getByRole("complementary", { name: "Issue properties" });
-    expect(within(sidebar).getByText("Open")).toBeTruthy();
+    // GitHub's order, then Convoy's own rows; the state shows beside the title, not here.
+    expect(within(sidebar).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["Assignees", "Labels", "Milestone", "Task", "Threads", "Pull requests"]);
+    expect(within(sidebar).queryByText("Open")).toBeNull();
+    expect(screen.getByText("Open")).toBeTruthy();
     expect(within(sidebar).getByText("maya")).toBeTruthy();
     expect(within(sidebar).getByText("bug")).toBeTruthy();
     expect(within(sidebar).getByRole("link", { name: "v2" })).toBeTruthy();
@@ -200,8 +201,8 @@ describe("IssueReader", () => {
     expect(within(sidebar).getByRole("button", { name: "Start a thread" }).closest("h3")?.textContent).toBe("Threads");
     // A teammate's thread the row's runs badge counts is named, not missing.
     expect(within(sidebar).getByText("+1 thread by a teammate")).toBeTruthy();
-    // The narrow summary counts the same threads.
-    expect(within(screen.getByRole("region", { name: "Issue summary" })).getByText("1 yours, 1 thread by a teammate")).toBeTruthy();
+    // One properties list at every width: no second summary row.
+    expect(screen.queryByRole("region", { name: "Issue summary" })).toBeNull();
   });
 
   test("Refresh and the Activity sort keep the composer and its draft mounted", async () => {
@@ -447,14 +448,6 @@ describe("IssueReader", () => {
     expect(screen.queryByRole("button", { name: "Close as" })).toBeNull();
   });
 
-  // Closest: the first test, whose one thread is the viewer's own; this one is a teammate's shared thread.
-  test("a teammate's shared thread counts as a teammate's, not yours", async () => {
-    sharedThread = true;
-    renderReader();
-    await screen.findByText("Steps to reproduce");
-    expect(within(screen.getByRole("region", { name: "Issue summary" })).getByText("2 threads by teammates")).toBeTruthy();
-  });
-
   test("without a Linked GitHub account the composer offers Connect, and so does every edit", async () => {
     linkedAccounts = { configured: true, organizations: [{ organizationId: "org_1", organizationSlug: "org", organizationName: "Org", account: null }] };
     renderReader();
@@ -521,7 +514,8 @@ describe("IssueReader", () => {
     renderReader();
     expect(screen.getByLabelText("Loading issue")).toBeTruthy();
     expect(await screen.findByRole("heading", { name: /Closed long ago/ })).toBeTruthy();
-    expect(within(screen.getByRole("complementary", { name: "Issue properties" })).getByText("Closed as completed")).toBeTruthy();
+    expect(screen.getByText("Closed as completed")).toBeTruthy();
+    expect(within(screen.getByRole("complementary", { name: "Issue properties" })).queryByText("Closed as completed")).toBeNull();
   });
 
   test("a failed Refresh of an issue Convoy never stored keeps its copy and offers Retry inline", async () => {

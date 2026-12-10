@@ -472,14 +472,15 @@ function bulletList(heading: string, rows: [string, string | undefined][]) {
   return [heading, ...rows.map(([name, note]) => (note ? `- ${name}: ${note}` : `- ${name}`))].join("\n");
 }
 
+/** A sidebar value under its label; below a 48rem container it is a row with task detail's label column. */
 export function Property({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="space-y-2">
-      <h3 className="flex h-5 items-center justify-between text-sm text-muted-foreground">
+    <div className="flex items-start gap-4 @3xl:block @3xl:space-y-2">
+      <h3 className="flex h-7 w-28 shrink-0 items-center justify-between text-sm text-muted-foreground @3xl:h-5 @3xl:w-auto">
         {label}
         {action}
       </h3>
-      {children}
+      <div className="flex min-h-7 min-w-0 flex-1 flex-col justify-center @3xl:block @3xl:min-h-0">{children}</div>
     </div>
   );
 }
