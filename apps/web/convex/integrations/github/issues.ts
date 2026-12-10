@@ -3,17 +3,26 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query } from "../../_generated/server";
-import { ISSUE_FILTER_MAX_LABELS, issueStateValidator } from "../../lib/contracts/github";
+import { ISSUE_FILTER_MAX_LABELS, issueStateValidator, toAttachedIssue } from "../../lib/contracts/github";
+import { cliThreadStatusValidator, cliTypeValidator } from "../../lib/contracts/validators";
+import { ProjectPermission } from "../../../lib/authz/permissions";
 import { writeAs } from "./accounts";
 import { errors } from "./errors";
 import { fetchIssue, githubFetch } from "./lib/github";
 import { getIssueByNumber, paginateIssues, patchWrittenIssue } from "./lib/integrationIssuesRepo";
+import { listIssueThreads } from "./lib/integrationIssueThreadsRepo";
 import { findLinkedRepository, getRepositoryById, listHistoryFloor } from "./lib/integrationRepositoriesRepo";
 import { getTrackedIssue } from "./lib/integrationTrackedIssuesRepo";
 import { getTaskById } from "../../tasks/lib/tasksRepo";
 import { requestHistory } from "./lib/lifecycle";
 import { normalizeIssue, normalizeIssueOverview, record, str } from "./lib/parsers";
-import { getReadableRepositories, getReadableRepositoryLink, getReadableRepositoryLinks, getViewerGithubAccount } from "./lib/permissions";
+import {
+  authorizeIntegrationProject,
+  getReadableRepositories,
+  getReadableRepositoryLink,
+  getReadableRepositoryLinks,
+  getViewerGithubAccount,
+} from "./lib/permissions";
 import {
   issueOverviewValidator,
   issueSearchHitValidator,
@@ -138,6 +147,29 @@ export const getAttached = query({
     const linked = links ? await findLinkedRepository(ctx, links, args) : null;
     const row = linked ? await getIssueByNumber(ctx, linked.repository._id, args.number) : null;
     return row ? { repositoryId: row.repositoryId, title: row.title, state: row.state } : null;
+  },
+});
+
+/**
+ * The runs badges of one issue row: every member's threads whose Attached issue it is, newest status change first.
+ * One indexed range, never the repository link: the row is only on screen when the list already read it.
+ */
+export const threads = query({
+  args: { projectId: v.id("projects"), owner: v.string(), name: v.string(), number: v.number() },
+  returns: v.array(
+    v.object({
+      threadId: v.id("cliThreads"),
+      threadTitle: v.string(),
+      userName: v.string(),
+      cliType: cliTypeValidator,
+      status: cliThreadStatusValidator,
+      updatedAt: v.number(),
+    })
+  ),
+  handler: async (ctx, args) => {
+    if (!(await authorizeIntegrationProject(ctx, args.projectId, ProjectPermission.PROJECT_VIEW))) return [];
+    const rows = await listIssueThreads(ctx, args.projectId, toAttachedIssue(args).ref);
+    return rows.map(({ threadId, threadTitle, userName, cliType, status, updatedAt }) => ({ threadId, threadTitle, userName, cliType, status, updatedAt }));
   },
 });
 

@@ -9,15 +9,63 @@ import {
   replaceAgentThreadWork,
 } from "../../../tasks/lib/agentThreadWorkRepo";
 import { getUserById } from "../../../users/lib/usersRepo";
+import { deleteIssueThread, getIssueThreadByThread, putIssueThread } from "../../../integrations/github/lib/integrationIssueThreadsRepo";
 // Circular with cliThreadsRepo (it calls sync after each write); safe because
 // both modules only reference each other's functions at call time.
 import { getThreadById } from "./cliThreadsRepo";
 import { resolveCliThreadAgent } from "./threadAgents";
 
+/** The thread-list display status a work row shows, not the stored one. */
+function threadWorkStatus(thread: Doc<"cliThreads">): AgentThreadWorkEntry["status"] {
+  // A run parked on a pending approval/question — or a queue held after a
+  // Stop (OS-1374) — is the user's turn, not "running" — mirrors
+  // deriveThreadWatchStatus (cli/lib/watchStatus.ts) and the thread-list
+  // display status.
+  const isParkedOnInteraction =
+    (thread.status === "streaming" || thread.status === "pending") &&
+    (thread.hasPendingInteraction === true || thread.queueHeldAt !== undefined);
+  if (isParkedOnInteraction) return "waiting_input";
+  // A follow-up queued mid-stream doesn't pause the run — keep "streaming"
+  // so the badge matches the thread list, which ignores queued input while
+  // the thread is actively streaming.
+  return thread.status !== "streaming" && thread.hasPendingUserMessages ? "pending" : thread.status;
+}
+
+/** Mirror an issue thread into its `integrationIssueThreads` row, the issue row's runs badge (OS-2818). */
+async function syncIssueThread(ctx: MutationCtx, thread: Doc<"cliThreads">): Promise<void> {
+  if (!thread.attachedIssue) {
+    return;
+  }
+  const existing = await getIssueThreadByThread(ctx, thread._id);
+  if (thread.isDeleted) {
+    if (existing) await deleteIssueThread(ctx, existing._id);
+    return;
+  }
+  const status = threadWorkStatus(thread);
+  if (
+    existing?.status === status &&
+    existing.cliType === thread.cliType &&
+    existing.ref === thread.attachedIssue.ref &&
+    existing.threadTitle === thread.title
+  ) {
+    return;
+  }
+  await putIssueThread(ctx, existing?._id, {
+    projectId: thread.projectId,
+    ref: thread.attachedIssue.ref,
+    threadId: thread._id,
+    threadTitle: thread.title,
+    userName: existing?.userName ?? (await getUserById(ctx, thread.userId))?.name ?? "Unknown",
+    cliType: thread.cliType,
+    status,
+    updatedAt: Date.now(),
+  });
+}
+
 /**
- * Mirror a thread's lifecycle into its `agentThreadWork` row (OS-1094, OS-2579):
- * one row per thread, following `associatedTaskId`, deleted on soft delete. The
- * row status matches the thread-list display status, not the stored one.
+ * Mirror a thread's lifecycle into its `agentThreadWork` row (OS-1094, OS-2579)
+ * and its issue badge row: one row per thread, following `associatedTaskId`
+ * (or `attachedIssue`), deleted on soft delete.
  *
  * Every `cliThreads` write that can change association, status, title or delete
  * state must call this after patching (the repo helpers do). No-op writes are
@@ -28,6 +76,7 @@ export async function syncAgentThreadWork(
   thread: Doc<"cliThreads">,
   opts?: { source?: AgentThreadWorkSource }
 ): Promise<void> {
+  await syncIssueThread(ctx, thread);
   if (!thread.associatedTaskId) {
     return;
   }
@@ -61,27 +110,13 @@ export async function syncAgentThreadWork(
         agentName: kept?.agentName ?? (await resolveCliThreadAgent(ctx, thread.projectAgentId)).name,
       }
     : {};
-  // A run parked on a pending approval/question — or a queue held after a
-  // Stop (OS-1374) — is the user's turn, not "running" — mirrors
-  // deriveThreadWatchStatus (cli/lib/watchStatus.ts) and the thread-list
-  // display status.
-  const isParkedOnInteraction =
-    (thread.status === "streaming" || thread.status === "pending") &&
-    (thread.hasPendingInteraction === true || thread.queueHeldAt !== undefined);
   const next: AgentThreadWorkEntry = {
     threadId: thread._id,
     threadTitle: thread.title,
     userId: thread.userId,
     userName,
     cliType: thread.cliType,
-    // A follow-up queued mid-stream doesn't pause the run — keep "streaming"
-    // so the badge matches the thread list, which ignores queued input while
-    // the thread is actively streaming.
-    status: isParkedOnInteraction
-      ? "waiting_input"
-      : thread.status !== "streaming" && thread.hasPendingUserMessages
-        ? "pending"
-        : thread.status,
+    status: threadWorkStatus(thread),
     source: kept?.source ?? opts?.source ?? "manual_attachment",
     ...agentIdentity,
     // Snapshotted on first sync (like `userName`), so the timeline orders a

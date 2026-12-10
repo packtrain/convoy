@@ -30,11 +30,25 @@ const linkedAccounts = {
   organizations: [{ organizationId: "org_1", organizationSlug: "org", organizationName: "Org", account: { avatarUrl: null, login: "maya", githubUserId: 3, status: "active" } }],
 };
 
+/** Runs badges: two threads on acme/api#412, none elsewhere; `issueThreadRows` overrides them. */
+type IssueThreadRow = { threadId: string; threadTitle: string; userName: string; cliType: string; status: string; updatedAt: number };
+let issueThreadRows: IssueThreadRow[] | undefined;
+const run = (threadId: string, status: string, overrides: Partial<IssueThreadRow> = {}): IssueThreadRow =>
+  ({ threadId, threadTitle: `Run ${threadId}`, userName: "Maya", cliType: "codex", status, updatedAt: 1, ...overrides });
+const issueThreads = vi.hoisted(() =>
+  vi.fn((args: { projectId: string; owner: string; name: string; number: number }) =>
+    args.projectId === "project_1" && args.owner === "acme" && args.name === "api" && args.number === 412
+      ? (issueThreadRows ?? [run("thread_1", "streaming"), run("thread_2", "completed", { cliType: "claude-code" })])
+      : []
+  )
+);
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (getFunctionName(fn) === getFunctionName(api.projects.core.getByAlias)) return { _id: "project_1" };
     if (getFunctionName(fn) === getFunctionName(api.integrations.github.accounts.listMine)) return linkedAccounts;
     if (getFunctionName(fn) === getFunctionName(api.projects.members.getMyRole)) return projectRole;
+    if (getFunctionName(fn) === getFunctionName(api.cli.threads.lists.listByAttachedIssue)) return [];
+    if (getFunctionName(fn) === getFunctionName(api.integrations.github.issues.threads)) return issueThreads(args as Parameters<typeof issueThreads>[0]);
     return args === "skip" ? undefined : status;
   },
   usePaginatedQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
@@ -70,6 +84,9 @@ vi.mock("@/components/blocks/thread/thread-task-selector-dialog", () => ({
       </div>
     ) : null,
 }));
+vi.mock("@/components/blocks/tasks/task-thread-composer", () => ({
+  TaskThreadComposer: ({ issue }: { issue?: { ref: string } }) => <div>{`Composer for ${issue?.ref}`}</div>,
+}));
 vi.mock("./issue-reader", () => ({
   IssueReader: ({ repositoryId, number }: { repositoryId: string; number: number }) => <div aria-label="Issue reader">{`${repositoryId}#${number}`}</div>,
 }));
@@ -85,6 +102,7 @@ afterEach(() => {
   results = [];
   pageStatus = "Exhausted";
   projectRole = "member";
+  issueThreadRows = undefined;
   vi.clearAllMocks();
 });
 
@@ -130,6 +148,9 @@ describe("IssuesPage", () => {
     expect(screen.getByText("p1")).toBeTruthy();
     expect(screen.queryByText("extra")).toBeNull();
     expect(screen.getByTitle("maya")).toBeTruthy();
+    // The runs badges of the threads on each issue.
+    expect(screen.getByRole("button", { name: "2 threads: Working, Done" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /threads?:/ })).toHaveLength(1);
     // The title opens the reader.
     expect(screen.getByRole("link", { name: "Issue 412" }).getAttribute("href")).toBe("/o/org/WEB/issues?repo=repo_2&issue=412");
     // Start thread opens the new-thread composer with the issue attached.
@@ -139,6 +160,33 @@ describe("IssuesPage", () => {
     expect(screen.getByText("2 of 2 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.getByText("2 issues")).toBeTruthy();
+  });
+
+  // Closest: the test above, whose fixture has two threads; this one needs the 100-row cap.
+  test("runs badges at the read cap say there may be more", () => {
+    status = { configured: true, installUrl: null, canManage: true, setup: null, connections: [link(2, "api")] };
+    results = [issue(412)];
+    issueThreadRows = Array.from({ length: 100 }, (_, index) => run(`thread_${index}`, "failed"));
+    render(<IssuesPage />);
+    expect(screen.getByRole("button", { name: "100+ threads: Failed" })).toBeTruthy();
+  });
+
+  // Closest: the first test, which only checks the badges are there; this one opens them.
+  test("runs badges open the Runs popover, a teammate's thread info-only; a viewer's only show", () => {
+    status = { configured: true, installUrl: null, canManage: true, setup: null, connections: [link(2, "api")] };
+    results = [issue(412)];
+    issueThreadRows = [run("thread_1", "streaming", { threadTitle: "Fix the crash", userName: "Teammate" })];
+    render(<IssuesPage />);
+    fireEvent.click(screen.getByRole("button", { name: "1 thread: Working" }));
+    // No own thread: the composer for this issue, under the teammate's info row.
+    expect(screen.getByText("Fix the crash")).toBeTruthy();
+    expect(screen.getByText("Composer for acme/api#412")).toBeTruthy();
+    cleanup();
+
+    projectRole = "viewer";
+    render(<IssuesPage />);
+    expect(screen.queryByRole("button", { name: "1 thread: Working" })).toBeNull();
+    expect(screen.getByRole("img", { name: "1 thread: Working" })).toBeTruthy();
   });
 
   test("the selection drops an issue that leaves the list", () => {

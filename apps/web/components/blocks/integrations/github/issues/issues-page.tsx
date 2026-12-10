@@ -234,7 +234,7 @@ function IssueList({
   const busy = batch.running !== null;
   // The Import popup's issues; a bulk import clears the selection once it lands.
   const [importing, setImporting] = useState<{ issues: ImportTarget[]; bulk: boolean } | null>(null);
-  const { canCreateTask } = useProjectPermissions(projectId);
+  const { canCreateTask, canUseThreads } = useProjectPermissions(projectId);
   const [linking, setLinking] = useState<ImportTarget | null>(null);
   const taskAction = (issue: ImportTarget) => {
     const target = { repositoryId: issue.repositoryId, number: issue.number };
@@ -388,7 +388,7 @@ function IssueList({
         </div>
       </div>
       {search.active ? (
-        <SearchResults search={search} names={names} hrefFor={hrefFor} threadHrefFor={threadHrefFor} notices={notices} onTaskAction={taskAction} />
+        <SearchResults projectId={projectId} canUseThreads={canUseThreads} search={search} names={names} hrefFor={hrefFor} threadHrefFor={threadHrefFor} notices={notices} onTaskAction={taskAction} />
       ) : status === "LoadingFirstPage" ? (
         <ListSkeleton />
       ) : results.length ? (
@@ -427,6 +427,8 @@ function IssueList({
           {results.map((issue) => (
             <IssueRow
               key={issue._id}
+              projectId={projectId}
+              canUseThreads={canUseThreads}
               issue={issue}
               repository={names.get(issue.repositoryId) ?? ""}
               href={hrefFor(issue.repositoryId, issue.number)}
@@ -481,6 +483,8 @@ function IssueList({
 
 /** Live results: temporary rows in every state, with GitHub's partial and failed answers named. */
 function SearchResults({
+  projectId,
+  canUseThreads,
   search,
   names,
   hrefFor,
@@ -488,6 +492,8 @@ function SearchResults({
   notices,
   onTaskAction,
 }: {
+  projectId: Id<"projects">;
+  canUseThreads: boolean;
   search: ReturnType<typeof useIssueSearch>;
   names: Map<string, string>;
   hrefFor: (repositoryId: string, number: number) => RouteTarget;
@@ -512,6 +518,8 @@ function SearchResults({
           {search.results.map((issue) => (
             <IssueRow
               key={`${issue.repositoryId}#${issue.number}`}
+              projectId={projectId}
+              canUseThreads={canUseThreads}
               issue={issue}
               repository={names.get(issue.repositoryId) ?? ""}
               href={hrefFor(issue.repositoryId, issue.number)}

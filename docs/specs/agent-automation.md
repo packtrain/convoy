@@ -235,6 +235,10 @@ delegated and vice versa:
 }
 ```
 
+The same sync writes `integrationIssueThreads`, the runs badges on GitHub
+issue rows, for threads with an Attached issue
+([github-issues.md](github-issues.md#storage)).
+
 ### Storage and readers (OS-2579)
 
 Until OS-2579 this was an array on the task document. Every status change

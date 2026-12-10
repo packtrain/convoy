@@ -1,12 +1,22 @@
 import type { FunctionReturnType } from "convex/server";
-import type { api } from "@/convex/_generated/api";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { ListChecks } from "lucide-react";
+import {
+  AgentThreadWorkBadges,
+  AgentThreadWorkOverlay,
+  AgentThreadWorkPopover,
+  type AgentThreadWorkRun,
+} from "@/components/blocks/tasks/agent-thread-work/agent-thread-work-cell";
+import { ISSUE_THREADS_MAX, toAttachedIssue, type AttachedIssue } from "@/convex/lib/contracts/github";
+import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
 import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
-import { AppLink, type RouteTarget } from "@/lib/navigation";
+import { AppLink, useRouteParams, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { StartThreadButton } from "../start-thread-button";
 import { IssueTasksMenu, TrackedRef, type TaskAction, type TrackedTaskRef } from "./import-dialog";
@@ -16,6 +26,8 @@ import type { IssueSearchHit } from "./use-issue-search";
 export type IssueSummary = FunctionReturnType<typeof api.integrations.github.issues.list>["page"][number];
 /** Two lines of GitHub's data, assignees on the right; the title link opens the reader (docs/specs/github-issues.md#page). */
 export function IssueRow({
+  projectId,
+  canUseThreads,
   issue,
   repository,
   href,
@@ -27,6 +39,9 @@ export function IssueRow({
   onTaskAction,
   threadHref,
 }: {
+  projectId: Id<"projects">;
+  /** Runs badges open the Runs popover; without it they only show. */
+  canUseThreads: boolean;
   /** A search hit may be an issue Convoy never stored. */
   issue: IssueSummary | IssueSearchHit;
   /** `owner/name`. */
@@ -88,6 +103,7 @@ export function IssueRow({
           ) : null}
         </span>
       </span>
+      <IssueRunsBadges projectId={projectId} repository={repository} number={issue.number} threadHref={threadHref} canUseThreads={canUseThreads} />
       {issue.assignees.length ? (
         <span className="hidden shrink-0 -space-x-1 sm:flex" title={issue.assignees.map((person) => person.login).join(", ")}>
           {issue.assignees.slice(0, 3).map((person) => (
@@ -111,5 +127,79 @@ export function IssueRow({
         />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The task table's Runs badges for the threads attached to this issue; each row subscribes for its own
+ * (docs/specs/github-issues.md#storage). With threads access they open the Runs popover.
+ */
+function IssueRunsBadges({
+  projectId,
+  repository,
+  number,
+  threadHref,
+  canUseThreads,
+}: {
+  projectId: Id<"projects">;
+  repository: string;
+  number: number;
+  threadHref?: RouteTarget;
+  canUseThreads: boolean;
+}) {
+  const [owner, name] = repository.split("/");
+  const threads = useQuery(api.integrations.github.issues.threads, owner && name ? { projectId, owner, name, number } : "skip");
+  if (!threads?.length) return null;
+  const count = `${threads.length}${threads.length >= ISSUE_THREADS_MAX ? "+" : ""} ${threads.length === 1 ? "thread" : "threads"}`;
+  const statuses = [...new Set(threads.map((thread) => THREAD_STATUS_META[thread.status].label))].join(", ");
+  const label = `${count}: ${statuses}`;
+  const badges = <AgentThreadWorkBadges entries={threads} />;
+  if (!canUseThreads || !threadHref) {
+    // Clicks fall through to the row link, which opens the reader.
+    return (
+      <span role="img" aria-label={label} className="pointer-events-none shrink-0">
+        {badges}
+      </span>
+    );
+  }
+  const issue = toAttachedIssue({ owner, name, number });
+  return (
+    <AgentThreadWorkPopover
+      label={label}
+      description="View this issue's threads or start a new one."
+      triggerClassName="relative z-10 flex shrink-0 cursor-pointer items-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      trigger={badges}
+      overlay={(className) => <IssueRunsOverlay projectId={projectId} issue={issue} entries={threads} newThreadHref={threadHref} className={className} />}
+    />
+  );
+}
+
+/** The Runs popover for an issue: the viewer's own threads to open; teammates' are info rows. */
+function IssueRunsOverlay({
+  projectId,
+  issue,
+  entries,
+  newThreadHref,
+  className,
+}: {
+  projectId: Id<"projects">;
+  issue: AttachedIssue;
+  entries: AgentThreadWorkRun[];
+  newThreadHref: RouteTarget;
+  className?: string;
+}) {
+  const { organizationSlug, projectAlias } = useRouteParams<{ organizationSlug: string; projectAlias: string }>();
+  const threads = useQuery(api.cli.threads.lists.listByAttachedIssue, { projectId, owner: issue.owner, name: issue.name, number: issue.number });
+  return (
+    <AgentThreadWorkOverlay
+      projectId={projectId}
+      organizationSlug={organizationSlug}
+      projectAlias={projectAlias}
+      threads={threads?.filter((thread) => thread.ownerName === undefined)}
+      entries={entries}
+      composerSubject={{ issue }}
+      newThreadHref={newThreadHref}
+      className={className}
+    />
   );
 }
