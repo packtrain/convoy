@@ -1,7 +1,9 @@
 import { ListChecks, MessageCircleQuestion, MousePointerClick, Shield } from "lucide-react";
 import AwsColorIcon from "@/components/icons/aws-color";
 import OpenAIIcon from "@/components/icons/openai";
-import { getCodexAvailableCli, parseCodexModelValue } from "@/convex/cli/lib/runtimes/codex/models";
+import {
+  DEFAULT_AWS_CODEX_MODEL_SLOT, getCodexAvailableCli, isAwsCodexModelSlot, parseCodexModelValue,
+} from "@/convex/cli/lib/runtimes/codex/models";
 import type { CliKeyType, CliRuntimeUiDefinition } from "./contracts";
 
 const AWS_LABELS = { mantle: "AWS Bedrock (Mantle)", bedrock: "AWS Bedrock" } as const;
@@ -67,12 +69,14 @@ export const codexRuntimeUi: CliRuntimeUiDefinition = {
     model === DEFAULT_CODEX_MODEL
       ? "This is the default model configured in the Codex CLI on the connected machine."
       : undefined,
-  // `slot@key` runs the slot on another AWS key of the connection (OS-2845). No `joinModelKey` yet:
-  // "Continue now on <key>" waits for hops to and from the ChatGPT sign-in (OS-2846).
+  // `slot@key` runs the slot on another AWS key of the connection (OS-2845).
   splitModelKey: (model) => {
     const parsed = parseCodexModelValue(model);
     return parsed?.key ? { model: parsed.slot, key: parsed.key } : { model };
   },
+  // Keys are AWS, which lacks Default and some slots: those continue on the AWS default, as the picker does (OS-2846).
+  joinModelKey: (model, key) =>
+    key === undefined ? model : `${isAwsCodexModelSlot(model) ? model : DEFAULT_AWS_CODEX_MODEL_SLOT}@${key}`,
   getKeyType: (availableClis, key) => {
     const entry = codexKeyEntry(availableClis, key);
     if (!entry) return undefined;

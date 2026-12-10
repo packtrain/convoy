@@ -31,6 +31,7 @@ import { createCodexChildDrain, createCodexChildRouter, createCodexJobTracker } 
 import { createCodexUsage } from "./usage/index.js";
 import { latestExhaustedResetMs } from "./usage/parsers.js";
 import { createCodexGoals } from "./goals/index.js";
+import { readSeed, saveSeed } from "./history/index.js";
 import { parseGoalCommand } from "./goals/parsers.js";
 import { discoverCodexCommands, isCodexAppServerCommand } from "./commands.js";
 import { detectCodex, MIN_CODEX_FORK_VERSION } from "./detect.js";
@@ -793,7 +794,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
         const providerChange = options.continuationId === undefined
           ? "same"
           : await compareThreadProvider(rpc, options.continuationId, modelProvider?.id);
-        if (typeof providerChange === "object") {
+        if (typeof providerChange === "object" && "refusal" in providerChange) {
           throw new RunnerExecutionError(providerChange.refusal, { continuationId: ownContinuationId(options) });
         }
         const forkProvider = reopens && providerChange === "fork";
@@ -802,13 +803,23 @@ export function createCodexAppServerRunner(factoryOptions?: {
           // Like a branch, the new thread is ours only once the fork answers.
           threadId = undefined;
         }
+        // OpenAI ↔ AWS: a new thread seeded with the history, minus reasoning (OS-2846).
+        const seed = typeof providerChange === "object" ? providerChange.seed : undefined;
+        const seedItems = seed && await readSeed(rpc, options.continuationId!, options.forkTurnId);
+        if (seed && seedItems === "compacted") {
+          throw new RunnerExecutionError(
+            `This Codex thread was compacted on ${seed.from}, so it cannot move to ${seed.to}. Pick a model on ${seed.from}, or start a new thread.`,
+            { continuationId: ownContinuationId(options) }
+          );
+        }
+        if (seed) threadId = undefined;
         const openOptions = {
           workingDirectory,
           permissions,
           runModel: options.resolvedCliModel,
           modelProvider,
-          continuationId: options.continuationId,
-          forkTurnId: options.forkTurnId,
+          continuationId: seed ? undefined : options.continuationId,
+          forkTurnId: seed ? undefined : options.forkTurnId,
           forkProvider,
           developerInstructions,
         };
@@ -828,8 +839,20 @@ export function createCodexAppServerRunner(factoryOptions?: {
           console.warn(`[Codex] thread open failed with Convoy's MCP entry (${reason}); retrying with mcp_servers.convoy from your config.toml, so MCP writes show as "MCP client"`);
           opened = await openThread(rpc, openOptions);
         }
+        if (seed && seedItems && seedItems !== "compacted") {
+          // Until the history lands, the thread to retry is still the source one.
+          try {
+            saveSeed(opened.threadId, seedItems);
+            await rpc.request("thread/inject_items", { threadId: opened.threadId, items: seedItems });
+          } catch (error) {
+            throw new RunnerExecutionError(
+              `Could not carry this thread's history to ${seed.to}: ${error instanceof Error ? error.message : String(error)}`,
+              { continuationId: ownContinuationId(options) }
+            );
+          }
+        }
         threadId = opened.threadId;
-        if (forkProvider) await goals.carryTo(threadId);
+        if (forkProvider || seed) await goals.carryTo(threadId);
         for (const notification of pendingNotifications.splice(0)) {
           onNotification(notification.method, notification.params);
         }
@@ -862,6 +885,15 @@ export function createCodexAppServerRunner(factoryOptions?: {
             model,
           }),
         };
+        if (seed) {
+          yield {
+            type: "convoy_notice",
+            data: JSON.stringify({
+              code: "codex-seeded", title: "Continued in a new Codex thread",
+              message: `Moved from ${seed.from} to ${seed.to}. Messages and tool output came along; the model's earlier hidden reasoning did not.`,
+            }),
+          };
+        }
 
         // Advertise the commands this transport can execute so the web
         // composer can autocomplete them (OS-1582). Captured server-side

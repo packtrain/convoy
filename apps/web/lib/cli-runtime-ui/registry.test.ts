@@ -146,8 +146,13 @@ describe("cli runtime ui registry", () => {
     // The key is gone: Default is still a way out.
     expect(others("opus-5-5@gone", [{ type: "claude-code", version: "2.1.325", provider: "bedrock" }])).toEqual([{ cliModel: "opus-5-5" }]);
     expect(others("opus-5-5", [{ type: "claude-code", version: "2.1.325", provider: "bedrock" }])).toEqual([]);
-    // Codex offers none until hops to and from the ChatGPT sign-in work (OS-2846).
-    expect(getOtherKeyModels("codex", "gpt-6-sol", [{ type: "codex", version: "0.169.0", keys: [{ name: "m", provider: "mantle" }] }])).toEqual([]);
+    // Codex: the ChatGPT sign-in is Default; a model a key lacks falls back to the AWS default (OS-2846).
+    const codex = (cliModel?: string) =>
+      getOtherKeyModels("codex", cliModel, [{ type: "codex", version: "0.169.0", keys: [{ name: "m", provider: "mantle" }] }]);
+    expect(codex("gpt-6-sol")).toEqual([{ key: "m", cliModel: "gpt-6-sol@m" }]);
+    expect(codex("gpt-6-sol@m")).toEqual([{ cliModel: "gpt-6-sol" }]);
+    expect(codex("default")).toEqual([{ key: "m", cliModel: "gpt-6-sol@m" }]);
+    expect(codex("gpt-6.1-sol")).toEqual([{ key: "m", cliModel: "gpt-6-sol@m" }]);
   });
 
   test("falls back to generic model labels when runtime metadata is absent", () => {

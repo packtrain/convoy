@@ -61,7 +61,9 @@ instead of waiting for the reset. Nothing switches keys on its own (decided
   ([scheduled-thread-messages.md](scheduled-thread-messages.md#usage-limit-continuation)).
 - Any model value gets the buttons, retired slots included: the targets are
   the connection's key names, not the picker's model list. A failed message
-  with no stored model uses the picker's first model.
+  with no stored model uses the picker's first model. Codex keys are AWS, so a
+  slot they lack continues on GPT-6 Sol, the AWS default
+  ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-message-os-2845)).
 - Shown on usage limits and API errors both (decided 2026-12-10, epic
   OS-2802).
 - The buttons hide with the other actions once one is clicked, as for

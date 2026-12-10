@@ -173,7 +173,9 @@ anything else is the objective, at most 4,000 characters.
   goal on the fork with `thread/goal/set` (objective, `paused`, the token
   budget, `origin: automatic`) and sends a `sync` snapshot for the fork. A
   `/goal resume` on that run then resumes it there. A `complete` goal stays
-  behind, and a failed set clears the goal instead of failing the run.
+  behind, and a failed set clears the goal instead of failing the run. A hop
+  between OpenAI and AWS seeds a new thread instead of forking (OS-2846); its
+  goal is carried the same way.
 - **Continuation.** After a successful root `turn/completed` with the goal
   still active, the run stays open for the next root `turn/started` (observed
   ~14 ms later, C2) and adopts its turn ID, so steer, interrupt and usage

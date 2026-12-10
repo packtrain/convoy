@@ -82,8 +82,10 @@ Anthropic API key.
 
 Codex threads get the same section for stored Mantle and Bedrock keys that
 have a region. A Codex thread can move between two AWS keys and keeps its full
-history. Moving to or from the machine's own OpenAI login isn't supported yet;
-start a new thread for that.
+history. It can also move between the machine's own OpenAI login (**Default**)
+and an AWS key: Convoy continues it in a new Codex thread with every message
+and tool output, but not the model's earlier hidden reasoning. A thread that
+was compacted can't move that way; start a new thread for it.
 
 Keys added after `convoy connect` appear once you reconnect. Isolated projects
 don't offer extra keys.
@@ -171,9 +173,9 @@ What differs from Codex with an OpenAI login:
   run instead of being ignored.
 - `/usage` is unavailable; check usage in the AWS console.
 - The `--codex-exec` transport cannot be combined with an AWS key.
-- A thread started on your OpenAI login cannot continue on AWS, and the
-  reverse. Start a new thread. A thread can move between Mantle and Bedrock
-  Runtime.
+- A thread can move between Mantle and Bedrock Runtime with its full history.
+  Between your OpenAI login and AWS it continues in a new Codex thread without
+  the earlier hidden reasoning, and a compacted thread can't move.
 - A failed AWS run stays failed. Convoy never falls back to your OpenAI login.
 
 Switch Codex back to the machine's own Codex config and login with:

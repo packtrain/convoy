@@ -337,11 +337,14 @@ codex_provider_key = "work-mantle"   # Codex; absent = this machine's Codex conf
     again on the fork, paused
     ([cli-thread-goal.md](cli-thread-goal.md#run-lifecycle)). A branch
     across AWS providers forks through its copied turn with the new provider.
-  - Any other change, such as a thread from the ChatGPT sign-in run on an AWS
-    key or an AWS thread run natively after the key was unassigned (OS-2842),
-    fails before a fork or a turn starts, on a branch too: "This Codex thread ran on <stored>, so it
-    cannot continue on <run> yet. Pick a model on <stored>, or start a new
-    thread." Hops to and from OpenAI come in OS-2846.
+  - OpenAI ↔ AWS, such as a thread from the ChatGPT sign-in run on an AWS key
+    or an AWS thread run natively after the key was unassigned (OS-2842): a
+    new thread seeded with the history
+    ([Seeding a thread across OpenAI and AWS](#seeding-a-thread-across-openai-and-aws-os-2846)).
+  - Any other change, such as an OpenAI thread on a custom `model_provider`,
+    fails before a thread opens or a turn starts, on a branch too: "This Codex
+    thread ran on <stored>, so it cannot continue on <run>. Pick a model on
+    <stored>, or start a new thread."
   - A Codex that cannot answer `thread/read` resumes as before. Both reads
     time out after 15 s like the other `config/read` check.
 - Runs need an explicit model ID of the provider (`openai.*` for Mantle,
@@ -395,9 +398,60 @@ connection. The value is `gpt-6-sol@work-mantle`; see
 - A value naming a key the connection lacks fails before Codex starts:
   `Key "<name>" is not available on this connection.`
 - Moving the thread between providers follows the resume rules above.
-- The failure card offers no **Continue now on <key>** for Codex yet. On a
-  native connection most of those hops would cross OpenAI and fail; it comes
-  with OS-2846.
+- The failure card offers **Continue now on <key>** for Codex as for Claude
+  Code (OS-2846). On a native connection Default is the ChatGPT sign-in. A
+  slot the AWS key lacks (`default`, GPT-6.1 Sol) continues on GPT-6 Sol, the
+  AWS default the picker uses too.
+
+### Seeding a thread across OpenAI and AWS (OS-2846)
+
+`thread/fork` fails both ways between OpenAI and AWS (live probe,
+2026-12-10, codex-cli 0.169.0): Mantle rejects OpenAI-issued encrypted
+reasoning (`400 invalid encrypted reasoning`), and the ChatGPT backend rejects
+the item IDs an AWS history carries (`400 user-supplied input item IDs`). So
+the runner starts a new thread instead:
+
+1. `thread/items/list` pages through the source thread, up to and including
+   the branch turn for a branch. A cursor that repeats or runs past 1,000
+   pages fails the run rather than seed part of the history.
+2. Each item becomes Responses items without IDs: user and agent messages and
+   plans as messages (text and image URLs), commands as `exec_command` calls
+   with their exit code and output, file changes, MCP and dynamic tool calls
+   as function calls with their output, and a bare `functionCallOutput` as a
+   call with no arguments. Every call gets a `convoy_<source thread>_<n>` call
+   ID, so seeds carried over several hops never collide. An output over
+   20,000 characters is cut from the middle; encrypted output parts are
+   dropped. Reasoning, compaction and UI-only items (web search, review mode,
+   sub-agent activity) are dropped.
+3. Codex never lists injected items, so a seeded thread's own listing lacks
+   the history it was seeded with. The runner keeps each seed it injects in
+   `~/.config/convoy/codex-seeds/<Codex thread ID>.json` (mode 0600, same
+   machine as the rollouts) and puts it in front of the listed items on the
+   next hop. A thread forked from a seeded one (Mantle ↔ Bedrock Runtime, or
+   a branch) finds it through `thread/read`'s `forkedFromId`; a chain that
+   loops or passes 100 forks fails the run. Without the file the seed holds
+   only the listed items.
+4. `thread/start` on the run's provider, the seed file, `thread/inject_items`
+   with the seed, then the turn as usual. The new Codex thread ID becomes the
+   continuation ID. If the file or the inject fails, the run fails and the
+   source thread stays the continuation, so a retry seeds again. The goal is
+   set again on the new thread, paused, as for a fork.
+5. The run shows a notice (a `convoy_notice` chunk, so no backend change):
+   "Continued in a new Codex thread. Moved from <stored> to <run>. Messages
+   and tool output came along; the model's earlier hidden reasoning did not."
+
+A thread with a `contextCompaction` item is refused before a thread opens:
+"This Codex thread was compacted on <stored>, so it cannot move to <run>.
+Pick a model on <stored>, or start a new thread." The compaction item is
+encrypted, and the seed would be the full pre-compaction history. Rebuilding
+the seed from Convoy's own transcript is a follow-up. The picker does not
+disable those rows: telling a compacted thread apart would need a scan of the
+thread's chunks.
+
+Verified live in a temp `CODEX_HOME`: a ChatGPT thread seeded onto Mantle
+and a Mantle thread seeded onto ChatGPT each recalled the earlier command
+output, and Mantle → ChatGPT → Mantle recalled the first thread's output on
+the third.
 
 ## Managed OpenAI keys for isolated Codex (OS-2015)
 
