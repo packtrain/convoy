@@ -239,6 +239,22 @@ _Avoid_: Agent prompt, instructions
 A Slash command behavior where selecting or typing the command key inserts the Slash command content into the composer instead of leaving a compact command reference.
 _Avoid_: Auto-run, execute
 
+**Agent file**:
+A file an Agent or Project agent carries besides its Agent prompt: its Soul, its Memory, or an Agent doc. The agent edits its own files from a thread.
+_Avoid_: Agent attachment, agent artifact
+
+**Soul**:
+The `SOUL.md` Agent file: who the agent is, its voice and how it behaves. Separate from the Agent prompt, which says how it works.
+_Avoid_: Persona, identity file
+
+**Memory**:
+The `MEMORY.md` Agent file: facts and preferences a Project agent picks up while working. It belongs to the Project agent; a template's memory is only its starting memory.
+_Avoid_: Knowledge base, notes
+
+**Agent doc**:
+An Agent file under `docs/`, such as a runbook or checklist, read by the agent when its work needs it.
+_Avoid_: Reference file, skill file
+
 **Agent appearance**:
 The visual identity of an Agent or Project agent. In v1 it is a selected color; UI derives avatar initials from the Agent name.
 _Avoid_: Visual settings

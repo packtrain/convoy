@@ -276,8 +276,9 @@ context. Spec: [task-checks.md](task-checks.md#reporting-agent-side).
   task work they do with `convoy` commands is credited to the agent for that
   user ([agent-attribution.md](agent-attribution.md)).
 - `@agent` mentions in message content.
-- Delivering `description` or other agent fields to the runtime; only
-  `prompt` is delivered.
+- Delivering `description`, `category` or `appearance` to the runtime. Besides
+  `prompt`, only the Agent files are delivered, specified in
+  [agent-files.md](agent-files.md#delivery-to-the-runtime).
 
 ## Environment guidance, OS-2262
 
