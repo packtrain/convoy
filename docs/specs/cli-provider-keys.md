@@ -151,6 +151,10 @@ reconnect. The model value carries the choice (`opus-5-5@work-bedrock`); see
   token and the Anthropic API key.
 - When a run fails because the machine's Claude login is missing, the error
   lists the connection's other keys as the first way out.
+- When a run stops at a usage limit or an API error, its failure card names
+  the key it ran on and offers **Continue now on <key>** for each other key
+  (OS-2837, [cli-thread-failed-message-actions.md](cli-thread-failed-message-actions.md#continue-now-on-another-key-os-2837)).
+  Nothing switches keys on its own.
 - Isolated and managed-credential profiles (`claudeAuth`) offer no keys, and
   a keyed run there fails with the same error. Codex is unchanged.
 

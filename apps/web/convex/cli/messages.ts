@@ -5,6 +5,7 @@ import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } fr
 import { internal } from "../_generated/api";
 import { listStoredRunChunksAfter, listStoredRunChunksBefore } from "./lib/cliMessageChunksRepo";
 import { paginateAssistantMessages } from "./lib/cliMessagesRepo";
+import { deletePendingContinuationsForThread } from "./lib/cliScheduledMessagesRepo";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
 import { findWorktreeSetupApproval, findWorktreeSetupForWorkspace } from "./lib/projectWorktreeSetupsRepo";
@@ -52,6 +53,7 @@ import {
   cliMessageAttachmentSummaryValidator,
   cliMessageSentByValidator,
   cliMessageThreadSenderValidator,
+  cliRunFailureReasonValidator,
   cliRunFailureValidator,
   cliScheduledMessageSenderValidator,
   cliRunDiffSummaryPreviewValidator,
@@ -246,6 +248,7 @@ const cliMessageEnvelopeFields = {
   scriptResult: v.optional(cliScriptResultValidator),
   sentBy: v.optional(cliMessageSentByValidator),
   errorMessage: v.optional(v.string()),
+  failureReason: v.optional(cliRunFailureReasonValidator),
   // Compact preview — the full file list loads on demand (OS-1600).
   diffSummary: v.optional(cliRunDiffSummaryPreviewValidator),
   chunkCount: v.number(),
@@ -416,6 +419,7 @@ function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
     scriptResult: msg.scriptResult,
     sentBy: msg.sentBy,
     errorMessage: msg.errorMessage,
+    failureReason: msg.failureReason,
     diffSummary: msg.diffSummary ? toDiffSummaryPreview(msg.diffSummary) : undefined,
     chunkCount: msg.nextChunkOrder ?? 0,
     hasLegacyContent: msg.content.length > 0,
@@ -679,6 +683,11 @@ export const send = mutation({
       cliEffort: userMessage.cliEffort,
       cliMode: userMessage.cliMode,
     });
+
+    // Continuing a failed thread supersedes its automatic continuations (OS-2837).
+    if (thread.status === "failed") {
+      await deletePendingContinuationsForThread(ctx, thread._id);
+    }
 
     // User interference with a live workflow holds the lane (docs/specs/
     // workflows.md → Lane hold) — except an answer stamped onto the active
@@ -2599,6 +2608,7 @@ export const fail = mutation({
       {
         status: "failed",
         errorMessage: args.errorMessage,
+        failureReason: args.failure?.reason,
         cliContext: args.cliContext ?? message.cliContext,
       },
       now

@@ -266,6 +266,47 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
   });
 
+  test("a usage limit or API error offers Continue now on each other key, naming the failed key (OS-2837)", () => {
+    const availableClis = [{ type: "claude-code" as const, version: "2.1.325", provider: "anthropic" as const, keys: [
+      { name: "mantle", provider: "mantle" as const },
+      { name: "bedrock", provider: "bedrock" as const },
+    ] }];
+    const failedOn = (cliModel: string, failureReason?: "usageLimit" | "apiError") => {
+      cleanup();
+      return renderList({
+        availableClis,
+        visibleMessages: [createUserMessage(), createAssistantMessage({ status: "failed", errorMessage: "You've hit your limit", cliModel, cliEffort: "high", failureReason })],
+      });
+    };
+    const continueOnButtons = () => screen.queryAllByRole("button", { name: /^Continue now on/ }).map((button) => button.textContent);
+
+    const { props } = failedOn("opus-5-5", "usageLimit");
+    expect(screen.getByText("Key: Default")).toBeDefined();
+    expect(continueOnButtons()).toEqual(["Continue now on mantle", "Continue now on bedrock"]);
+    fireEvent.click(screen.getByRole("button", { name: "Continue now on mantle" }));
+    expect(props.onContinueFailedSession).toHaveBeenCalledWith(ASSISTANT_MESSAGE_ID, { cliModel: "opus-5-5@mantle", cliEffort: "high" });
+
+    failedOn("opus-5-5@mantle", "apiError");
+    expect(screen.getByText("Key: mantle")).toBeDefined();
+    expect(continueOnButtons()).toEqual(["Continue now on Default", "Continue now on bedrock"]);
+
+    // Any other failure keeps the plain Continue only.
+    failedOn("opus-5-5");
+    expect(continueOnButtons()).toEqual([]);
+    expect(screen.queryByText("Key: Default")).toBeNull();
+  });
+
+  test("a usage limit offers no key buttons when the connection has no other key (OS-2837)", () => {
+    renderList({
+      availableClis: [{ type: "claude-code", version: "2.1.325", provider: "anthropic" }],
+      visibleMessages: [createUserMessage(), createAssistantMessage({ status: "failed", errorMessage: "You've hit your limit", cliModel: "opus-5-5", failureReason: "usageLimit" })],
+    });
+
+    expect(screen.queryByRole("button", { name: /^Continue now on/ })).toBeNull();
+    expect(screen.queryByText(/^Key:/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Continue/ })).toBeDefined();
+  });
+
   test("splits multi-line failure copy into headline and detail", () => {
     renderList({
       visibleMessages: [

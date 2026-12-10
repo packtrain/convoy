@@ -190,6 +190,21 @@ describe("useThreadDetailMessageActions", () => {
     expect(onMessageSent).toHaveBeenCalledWith();
   });
 
+  test("Continue now on a key sends the continuation on that key's model and the failed run's effort, and the composer follows (OS-2837)", async () => {
+    const setDraft = vi.fn();
+    const { result, sendMessage } = renderActions({ setDraft });
+
+    await act(async () => {
+      await result.current.handleContinueFailedSession(SENT_MESSAGE_ID, { cliModel: "opus-5-5@mantle", cliEffort: "high" });
+    });
+
+    expect(sendMessage).toHaveBeenCalledWith(THREAD_ID, {
+      content: "Continue where you stopped.", cliMode: "agent", cliModel: "opus-5-5@mantle", cliEffort: "high",
+    });
+    // A saved draft selection outranks the last-used one, so it moves too.
+    expect(setDraft).toHaveBeenCalledWith({ cliModel: "opus-5-5@mantle", cliEffort: "high" });
+  });
+
   test("successful question response reports that scrolling can start (OS-1339)", async () => {
     const onMessageSent = vi.fn();
     const { result } = renderActions({ onMessageSent });

@@ -2953,7 +2953,7 @@ describe("fork", () => {
   test("branches a stopped reply that recorded a session, keeping its failure", async () => {
     const { asUser, t, reply2 } = await seedTwoRunThread();
     await t.run(async (runCtx) => {
-      await runCtx.db.patch("cliMessages", reply2._id, { status: "failed", errorMessage: "Stopped by user" });
+      await runCtx.db.patch("cliMessages", reply2._id, { status: "failed", errorMessage: "Stopped by user", failureReason: "apiError" });
     });
 
     const { threadId: forkId } = await asUser.mutation(api.cli.threads.core.fork, { messageId: reply2._id });
@@ -2962,6 +2962,7 @@ describe("fork", () => {
     const copiedReply = messages.find((message) => message.role === "assistant")!;
     expect(copiedReply.status).toBe("failed");
     expect(copiedReply.errorMessage).toBe("Stopped by user");
+    expect(copiedReply.failureReason).toBe("apiError");
     expect(copiedReply.cliContext?.continuationId).toBe("session-2");
   });
 

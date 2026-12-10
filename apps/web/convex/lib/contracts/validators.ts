@@ -608,9 +608,11 @@ export const cliScheduledMessageSenderValidator = v.union(
   cliMessageUsageLimitSenderValidator,
   cliMessageApiErrorSenderValidator
 );
+/** Stored on the failed message as `failureReason` (OS-2837). */
+export const cliRunFailureReasonValidator = v.union(v.literal("usageLimit"), v.literal("apiError"));
 /** Why a run failed, when the CLI can tell (OS-2662, OS-2798). `resetsAt` is Unix ms, for a usage limit only. */
 export const cliRunFailureValidator = v.object({
-  reason: v.union(v.literal("usageLimit"), v.literal("apiError")),
+  reason: cliRunFailureReasonValidator,
   resetsAt: v.optional(v.number()),
 });
 export type CliRunFailure = Infer<typeof cliRunFailureValidator>;

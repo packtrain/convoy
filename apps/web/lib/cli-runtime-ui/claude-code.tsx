@@ -52,6 +52,7 @@ export const claudeCodeRuntimeUi: CliRuntimeUiDefinition = {
     const [slot, key] = model.split("@");
     return key ? { model: slot, key } : { model };
   },
+  joinModelKey: (model, key) => (key ? `${model}@${key}` : model),
   getKeyType: (availableClis, key) => {
     const cli = getClaudeAvailableCli(availableClis);
     const entry = key === undefined ? cli : cli?.keys?.find((candidate) => candidate.name === key);
