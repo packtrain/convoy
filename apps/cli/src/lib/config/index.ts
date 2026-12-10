@@ -43,6 +43,7 @@ export {
   resolveProfileProviderKey,
   resolveProviderKeyByName,
   buildProviderKeyEnv,
+  claudeKeyEnvs,
   providerRequiresToken,
   PROVIDER_LABELS,
   type ResolvedProviderKey,

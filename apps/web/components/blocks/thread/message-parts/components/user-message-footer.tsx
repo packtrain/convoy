@@ -12,6 +12,7 @@ import {
   getCliModeDefinition,
   getCliModelOption,
   renderCliIcon,
+  splitCliModelKey,
 } from "@/lib/cli-runtime-ui/registry";
 import { CLI_TYPE_MAP, type CliModel, type CliTypeSlug } from "@/lib/threads/types";
 
@@ -38,8 +39,10 @@ export function UserMessageFooter({
 }: UserMessageFooterProps) {
   const modeDef = cliMode ? getCliModeDefinition(cliType, cliMode) : undefined;
   const ModeIcon = modeDef?.icon;
-  const modelLabel = cliModel
-    ? (getCliModelOption(cliType, cliModel)?.label ?? cliModel)
+  // The key gets its own row, like the reply's run details (OS-2802).
+  const { model, key } = cliModel ? splitCliModelKey(cliType, cliModel) : { model: undefined, key: undefined };
+  const modelLabel = model
+    ? (getCliModelOption(cliType, model)?.label ?? model)
     : undefined;
   const effortLabel = cliEffort
     ? (getCliEffortOptions(cliType, { cliModel }).find((option) => option.value === cliEffort)
@@ -75,6 +78,7 @@ export function UserMessageFooter({
         />
       )}
       {modelLabel && <MessageFooterRow label="Model" value={modelLabel} />}
+      {key && <MessageFooterRow label="Key" value={key} />}
       {effortLabel && <MessageFooterRow label="Reasoning" value={effortLabel} />}
       {profileName && (
         <MessageFooterRow

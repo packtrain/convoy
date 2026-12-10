@@ -62,6 +62,41 @@ This document specifies Claude Code model selection behavior for CLI thread comp
   provider metadata; none has a separate 1M option because the 1M context
   window is the model's default and maximum.
 
+## Claude Code on another key of the connection (OS-2802)
+
+A Claude Code message can run on any `[keys.*]` entry of the connected
+machine, not only the profile's assigned key
+([cli-provider-keys.md](cli-provider-keys.md#choosing-the-key-per-message-os-2802)).
+
+- The key rides in the model value: `opus-5-5@work-bedrock` is the Opus 5.5
+  slot on key `work-bedrock`. A bare slot runs on the connection's own key or
+  machine config, as before. Key names match `[A-Za-z0-9_-]{1,64}`; other
+  names are not offered. Drafts, messages, favorites, workflows, MCP and
+  `convoy threads create --model` store and pass the value unchanged.
+- The Claude entry of `availableClis` lists the other keys as
+  `keys: [{ name, provider }]`. The backend drops malformed entries and
+  degrades an unknown provider to `unknown`, like the runtime's own provider.
+- The model picker lists each model once. Below the models, a **Key**
+  section has **Default** (the connection's own key) and one row per key
+  name (announced as `Default key` and `<name> key`). The selected key has
+  a check. Picking a key keeps the selected model and runs it on that key;
+  a key row is disabled when that key has no such model. Picking a model or
+  a Last used row keeps the selected key when the key has the model, else it
+  falls back to Default. Last used rows name the model only, so a model run
+  on two keys shows once. Search covers the model list only. The trigger names
+  the model only. The user message's details and the reply's run details
+  show the key in a **Key** row under the model. Without keys the section is hidden.
+- Each Key row starts with an icon for the key's type; hovering it shows
+  the title. Bedrock: AWS icon, **AWS Bedrock**. Mantle: AWS icon, **AWS Bedrock
+  (Mantle)**. Anthropic: Claude icon, **This machine's Claude sign-in**.
+  The Default row uses the connection's own provider. An `unknown` provider gets no icon.
+- The exact model ID comes from the key's provider catalog. A value whose key
+  the connection no longer advertises resolves to the portable name, and the
+  CLI then fails the run (see the key spec).
+- Each run picks its key, so one thread can move between the subscription
+  and Bedrock. Resuming a session on another provider is not verified yet
+  (thinking-block signatures, cold prompt cache).
+
 ## Codex on AWS (OS-2105)
 
 When the profile's Codex runtime reports `provider: "mantle"` or `"bedrock"`
@@ -137,7 +172,7 @@ When the profile's Codex runtime reports `provider: "mantle"` or `"bedrock"`
   when that runtime has remembered model+effort combinations (OS-1200): up to the
   3 most recent unique combos, newest first, labeled with the model label
   plus a muted effort suffix for non-default efforts (e.g. "GPT-5.5 Medium").
-  Selecting a combo applies both model and effort and closes the menu. For
+  Selecting a combo applies both model and effort and leaves the menu open. For
   grouped runtimes (OpenCode, Cursor) the section stays at the runtime
   submenu's first level, never inside provider groups. Combos are recorded on
   every successful send — new-thread creation and existing-thread follow-ups
@@ -153,8 +188,10 @@ When the profile's Codex runtime reports `provider: "mantle"` or `"bedrock"`
   inside the provider submenu (Cursor); when groups carry no reasoning of
   their own, the selected-model Reasoning section stays at the top of the
   runtime submenu (OpenCode).
-- Selecting a Reasoning option does not close the menu, so effort and model
-  can be picked in one visit. Selecting a model closes it.
+- Picks inside a runtime's submenu (Last used, Reasoning, model, Key) leave
+  the menu open, so effort, model and key can be picked in one visit. The
+  menu closes on an outside click, Escape, or focus leaving it. Picking a
+  favorite or a runtime without a submenu still closes it.
 - Model lists longer than 10 options render a "Search models…" filter
   input; a non-empty query flattens the list to matching rows. Known issue
   (OS-1139): Radix menus own focus, so the input only receives keystrokes

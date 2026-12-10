@@ -1,3 +1,5 @@
+import { isClaudeKeyName } from "../../../lib/config/provider-keys.js";
+
 export type ClaudeCodeModelSlot =
   | "default"
   | "sonnet"
@@ -43,4 +45,16 @@ export function isClaudeCodeModelSlot(
   value: unknown
 ): value is ClaudeCodeModelSlot {
   return MODEL_SLOT_ORDER.includes(value as ClaudeCodeModelSlot);
+}
+
+/** `opus-5-5` or `opus-5-5@work-bedrock`: a slot, optionally run on another key (OS-2802). */
+export function isClaudeCodeModel(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const [slot, key, ...rest] = value.split("@");
+  return isClaudeCodeModelSlot(slot) && rest.length === 0 && (key === undefined || isClaudeKeyName(key));
+}
+
+/** The key a model value names, if any. */
+export function claudeModelKey(value: string | undefined): string | undefined {
+  return isClaudeCodeModel(value) ? value.split("@")[1] : undefined;
 }

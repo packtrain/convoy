@@ -136,10 +136,14 @@ export async function detectClaudeCode(options?: CliRuntimeDetectOptions): Promi
       warnOnUnsupportedVersion(version);
     }
 
+    // A managed credential (isolated project) pins one key, so no others are offered.
+    const keys = options?.claudeAuth ? [] : Object.entries(options?.claudeKeyEnvs ?? {})
+      .map(([name, env]) => ({ name, provider: detectProvider(settings, env) }));
     return {
       type: "claude-code",
       version,
       provider: detectProvider(settings, claudeAuthEnv(options?.claudeAuth) ?? options?.claudeProviderEnv),
+      ...(keys.length > 0 ? { keys } : {}),
     };
   } catch {
     return null;

@@ -41,6 +41,7 @@ import { getDebugLevel } from "../debug.js";
 import { threadIdentityInstruction } from "../agent-instructions.js";
 import { convoyMcpHeaders, ENV_THREAD_CONTEXT, ENV_THREAD_ID, type ConvoyMcpServer } from "../../../lib/constants.js";
 import { readClaudeUsage } from "./usage/index.js";
+import { claudeModelKey } from "./models.js";
 import { killProcessGroup } from "../../sdk/runtime/process-group.js";
 
 function sleep(ms: number): Promise<void> {
@@ -942,9 +943,35 @@ export interface ClaudeCodeRunnerOptions {
   convoyMcp?: ConvoyMcpServer;
   /** Profile provider key env from connect, used when there is no `claudeAuth` (OS-2705). */
   claudeProviderEnv?: Record<string, string>;
+  /** Env of the other keys, by name; a `model@key` run uses one instead (OS-2802). */
+  claudeKeyEnvs?: Record<string, Record<string, string>>;
+}
+
+/** Env of the key a `model@key` value names, else the connection's own (OS-2802). */
+function runKeyEnv(runnerOptions: ClaudeCodeRunnerOptions | undefined, cliModel: string | undefined, continuationId: string | undefined): Record<string, string> | undefined {
+  const name = claudeModelKey(cliModel);
+  if (!name) return claudeAuthEnv(runnerOptions?.claudeAuth) ?? runnerOptions?.claudeProviderEnv;
+  // A managed credential pins the project to its key, like detection advertises none.
+  const envs = runnerOptions?.claudeAuth ? undefined : runnerOptions?.claudeKeyEnvs;
+  const env = envs && Object.hasOwn(envs, name) ? envs[name] : undefined;
+  if (!env) {
+    throw new RunnerExecutionError(
+      `Key "${name}" is not available on this connection. Pick another model, or add the key with 'convoy keys add' and reconnect.`,
+      { continuationId },
+    );
+  }
+  return env;
 }
 
 const SETTINGS_DIR_PATTERN = /^convoy-claude-settings-(\d+)-/;
+
+/** The login hint, plus the connection's other keys as a way out (OS-2802). */
+function loginHint(keyEnvs: Record<string, Record<string, string>> | undefined): string {
+  const names = Object.keys(keyEnvs ?? {});
+  if (names.length === 0) return CLAUDE_LOGIN_HINT;
+  return `Claude Code is not logged in on this machine. Pick another key of this connection in the model menu (${names.join(", ")}), ` +
+    "or run claude auth login in a terminal there, not in this chat, then retry.";
+}
 
 /** Removes settings folders whose CLI process died mid-run; they hold provider keys (OS-2016). */
 function sweepStaleSettingsDirs(): void {
@@ -1127,6 +1154,7 @@ export function createClaudeCodeRunner(
           ? createClaudeOnElicitation({ bridge: trackedBridge })
           : undefined;
 
+        const providerEnv = runKeyEnv(runnerOptions, options.cliModel, options.continuationId);
         const queryOptions = buildQueryOptions({
           workingDirectory,
           executablePath: executable.command,
@@ -1137,7 +1165,7 @@ export function createClaudeCodeRunner(
           canUseTool,
           onElicitation,
           sandbox: runnerOptions?.sandbox,
-          providerEnv: claudeAuthEnv(runnerOptions?.claudeAuth) ?? runnerOptions?.claudeProviderEnv,
+          providerEnv,
         });
         // Provider settings and the Convoy MCP server carry keys, so they go in private files, never in argv.
         const settings = queryOptions.extraArgs?.settings;
@@ -1428,7 +1456,7 @@ export function createClaudeCodeRunner(
           throw new RunnerExecutionError(
             formatRunFailure({
               reason: `result_${resultSummary.subtype}`,
-              detail: authenticationFailed ? CLAUDE_LOGIN_HINT : resultSummary.errorText ?? syntheticAssistantText,
+              detail: authenticationFailed ? loginHint(runnerOptions?.claudeKeyEnvs) : resultSummary.errorText ?? syntheticAssistantText,
               stderrTail,
             }),
             { continuationId, failure: runFailure(latestRateLimitInfo, lastAssistantError, resultSummary) }

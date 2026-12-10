@@ -50,6 +50,8 @@ export interface AgentRunnerOptions {
   claudeProviderToken?: string;
   /** Env of the profile's Claude provider key; only the Claude child sees it (OS-2705). */
   claudeProviderEnv?: Record<string, string>;
+  /** Env of the other Claude keys a run may pick, by name (OS-2802). */
+  claudeKeyEnvs?: Record<string, Record<string, string>>;
   /** AWS provider assigned to Codex (OS-2105); requires app-server. */
   codexProvider?: CodexProviderKey;
   codexAppServer?: boolean;
@@ -201,7 +203,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   async function registerAgent(takeOver = force): Promise<void> {
     httpBaseUrl = await resolveConvexSiteUrl(convexUrl);
     const availableClis: DetectedCli[] = await detectAvailableClis({ codexProvider: options.codexProvider, claudeAuth: options.claudeAuth, claudeProviderEnv: options.claudeProviderEnv,
-      antigravityAuth: options.antigravityAuth, opencodeAuth: options.opencodeAuth });
+      claudeKeyEnvs: options.claudeKeyEnvs, antigravityAuth: options.antigravityAuth, opencodeAuth: options.opencodeAuth });
 
     if (!streamFile && availableClis.length === 0) {
       throw new ConnectDiagnosticError(process.env.CONVOY_PROJECT_IDENTITY
@@ -491,6 +493,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           codexProvider: options.codexProvider,
           claudeAuth: options.claudeAuth,
           claudeProviderEnv: options.claudeProviderEnv,
+          claudeKeyEnvs: options.claudeKeyEnvs,
           cursorAuth: options.cursorAuth,
           antigravityAuth: options.antigravityAuth,
           opencodeAuth: options.opencodeAuth,
@@ -536,6 +539,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         secrets: [
           // Isolated profiles take no provider_key, so at most one Claude token exists.
           options.claudeProviderToken ?? (options.claudeAuth && "secret" in options.claudeAuth ? options.claudeAuth.secret : undefined),
+          ...Object.values(options.claudeKeyEnvs ?? {}).map((env) => env.AWS_BEARER_TOKEN_BEDROCK),
           codexSecret(options.codexAuth, options.codexProvider),
           options.cursorAuth?.mode === "managed" ? options.cursorAuth.secret : undefined,
           options.antigravityAuth?.mode === "managed" ? options.antigravityAuth.secret : undefined,

@@ -21,6 +21,15 @@ import type { ThreadDraftPatch } from "@/lib/threads/draft-storage";
 
 type CreateThreadArgs = FunctionArgs<typeof api.cli.threads.core.create>;
 
+/** What blocks a send without a working directory, and the fix (cli-thread-context-selectors.md). */
+function missingWorkingDirectoryMessage(profile: CreateThreadProfile | undefined): string {
+  if (!profile) return "Pick a connection to send this message.";
+  if (!profile.paths.some((path) => path.kind !== "worktree")) {
+    return "This connection has no folder to work in. On its machine, run `convoy connect --repo <folder>`, then send again.";
+  }
+  return "Pick a folder in the connection menu, then send again.";
+}
+
 interface CreateThreadProfile {
   _id: Id<"cliProfiles">;
   paths: BaseRefPathEntry[];
@@ -109,11 +118,15 @@ export function useCreateThreadSubmit({
   const handleSubmit = useCallback(
     async (message: ThreadComposerSubmitMessage) => {
       const text = message.text.trim();
-      const selectedProfile = profiles.find(
-        (profile) => profile._id === draftState.profileId && profile.paths.some((path) => path.id === draftState.pathId)
-      );
-      if (!selectedProfile || submitInFlightRef.current) {
+      if (submitInFlightRef.current) {
         return;
+      }
+      const selectedProfile = profiles.find((profile) => profile._id === draftState.profileId);
+      if (!selectedProfile?.paths.some((path) => path.id === draftState.pathId)) {
+        // Rethrown like a failed create, so the composer keeps the message.
+        const message = missingWorkingDirectoryMessage(selectedProfile);
+        toast.error(message);
+        throw new Error(message);
       }
 
       submitInFlightRef.current = true;

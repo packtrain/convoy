@@ -6,7 +6,7 @@ import { isRecord } from "@/lib/type-guards";
 import { failure, success } from "../shared/parsing";
 import { toRuntimeLogin } from "../shared/validators";
 import type { ClaudeCodeAvailableModel } from "./contracts";
-import { isClaudeCodeModelSlot, isClaudeCodeProvider } from "./models";
+import { isClaudeCodeModelSlot, isClaudeCodeProvider, isClaudeKeyName } from "./models";
 
 function parseClaudeAvailableModel(
   value: unknown,
@@ -66,11 +66,22 @@ export function parseClaudeAvailableCli(
     }
   }
 
+  // Keys are names and providers only; a malformed entry is dropped, not fatal.
+  const keys = (Array.isArray(cli.keys) ? cli.keys : []).flatMap((key: unknown) =>
+    isRecord(key) && typeof key.name === "string" && isClaudeKeyName(key.name)
+      ? [{
+          name: key.name,
+          provider: isClaudeCodeProvider(key.provider) ? key.provider : ("unknown" as const),
+        }]
+      : [],
+  );
+
   return success({
     type: "claude-code",
     version,
     provider,
     models,
     ...toRuntimeLogin(cli),
+    ...(keys.length > 0 ? { keys } : {}),
   });
 }

@@ -16,6 +16,8 @@ import {
   getCliModelOptions,
   getCliModelTooltip,
   getCliModelGroups,
+  splitCliModelKey,
+  getCliKeyType,
   getCliProviderNotice,
   getCliTriggerLabel,
   isCliSelectable,
@@ -80,9 +82,9 @@ interface CliTypeSelectorProps {
   /** Menu items rendered below the runtime list (the Workflow lane menu's mode/agent/delete). */
   trailingItems?: React.ReactNode;
   /**
-   * Keep the menu open when a runtime, model, or effort is picked — for hosts
-   * whose menu is a settings surface that closes only on outside click or an
-   * explicit action (the Workflow lane menu).
+   * Keep the menu open when a runtime or favorite is picked — for hosts whose
+   * menu is a settings surface (the Workflow lane menu). Picks inside a
+   * runtime submenu always leave the menu open.
    */
   keepOpenOnSelect?: boolean;
   /** Replaces the trigger's icon + label; button behavior and chevron kept. */
@@ -223,7 +225,17 @@ export function CliTypeSelector({
   ].filter(Boolean).join(" ") || undefined;
 
   const renderRuntimeOptions = (slug: CliTypeSlug, itemsDisabled: boolean) => {
-    const modelOptions = getCliModelOptions(slug, availableClis);
+    const allModelOptions = getCliModelOptions(slug, availableClis);
+    // Keyed values (OS-2802) are picked in the Key section, so each model is listed once.
+    const keyOf = (model: CliModel) => splitCliModelKey(slug, model);
+    const keyNames = [...new Set(allModelOptions.flatMap((option) => keyOf(option.value).key ?? []))];
+    const modelOptions = allModelOptions.filter((option) => keyOf(option.value).key === undefined);
+    const selectedModel = value === slug && cliModel !== undefined ? keyOf(cliModel) : undefined;
+    const keyedValue = (model: CliModel | undefined, key: string | undefined) =>
+      allModelOptions.find((option) => {
+        const split = keyOf(option.value);
+        return split.model === model && split.key === key;
+      })?.value;
     // Per-model efforts (OpenCode variants) only apply to the active
     // runtime's selected model; other runtimes see their static catalog.
     const effortOptions = getCliEffortOptions(slug, {
@@ -256,7 +268,7 @@ export function CliTypeSelector({
         <DropdownMenuLabel id={runtimeNoticeIds(slug).provider} className="text-xs">
           <span className="block">{providerNotice.label}</span>
           <span className="block font-normal text-muted-foreground">{providerNotice.limits}</span>
-          {value === slug && cliModel !== undefined && !modelOptions.some((option) => option.value === cliModel) ? (
+          {value === slug && cliModel !== undefined && !allModelOptions.some((option) => option.value === cliModel) ? (
             <span className="block font-normal text-destructive">Select a supported model to run.</span>
           ) : null}
         </DropdownMenuLabel>
@@ -296,7 +308,8 @@ export function CliTypeSelector({
       return (
         <DropdownMenuItem
           key={model}
-          onSelect={preventCloseOnSelect}
+          // Picks inside a runtime's submenu leave the menu open; it closes on outside click or Escape.
+          onSelect={(event) => event.preventDefault()}
           onClick={() => {
             if (itemsDisabled) {
               return;
@@ -306,8 +319,8 @@ export function CliTypeSelector({
             if (value !== slug) {
               onChange(slug);
             }
-            onCliModelChange?.(model);
-            closeOnSelect();
+            // The selected key stays when it has this model, else the connection runs it.
+            onCliModelChange?.(keyedValue(model, selectedModel?.key) ?? model);
           }}
         >
           <div className="flex items-center gap-1.5">
@@ -335,18 +348,67 @@ export function CliTypeSelector({
               </TooltipExt>
             ) : null}
           </div>
-          {value === slug && cliModel === model && (
+          {selectedModel?.model === model && (
             <CheckIcon className="ml-auto size-4" />
           )}
         </DropdownMenuItem>
       );
     };
 
+    // Like Reasoning, a key pick keeps the menu open; a key without the selected model is disabled.
+    const keySection = keyNames.length > 0 ? (
+      <>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs text-muted-foreground">
+          Key
+        </DropdownMenuLabel>
+        {[undefined, ...keyNames].map((key) => {
+          // Off this runtime there is no selected model; the key applies to the first (Claude's Default).
+          const target = keyedValue(selectedModel?.model ?? modelOptions[0]?.value, key);
+          const keyType = getCliKeyType(slug, availableClis, key);
+          return (
+            <DropdownMenuItem
+              key={key ?? ""}
+              aria-label={`${key ?? "Default"} key`}
+              disabled={itemsDisabled || target === undefined}
+              onSelect={(event) => event.preventDefault()}
+              onClick={() => {
+                if (itemsDisabled || target === undefined) {
+                  return;
+                }
+                if (value !== slug) {
+                  onChange(slug);
+                }
+                onCliModelChange?.(target);
+              }}
+            >
+              {keyType && (
+                <span title={keyType.title} aria-description={keyType.title} className="flex shrink-0">
+                  <keyType.icon className="size-4" />
+                </span>
+              )}
+              <span className="truncate">{key ?? "Default"}</span>
+              {selectedModel && selectedModel.key === key && (
+                <CheckIcon className="ml-auto size-4" />
+              )}
+            </DropdownMenuItem>
+          );
+        })}
+      </>
+    ) : null;
+
     // Last-used model+effort combos (OS-1200): rendered at the top level of
     // the runtime submenu (never inside provider groups), newest first, on the
     // edge nearest the trigger (OS-1899).
-    // Selecting a combo applies both values and closes the menu.
-    const combos = rememberedCombos[slug] ?? [];
+    // A combo shows its model without the key and runs on the selected key, like a model pick (OS-2802).
+    const combos = [
+      ...new Map(
+        (rememberedCombos[slug] ?? []).map((combo) => {
+          const cliModel = keyOf(combo.cliModel).model;
+          return [`${cliModel}::${combo.cliEffort ?? "default"}`, { ...combo, cliModel }];
+        }),
+      ).values(),
+    ];
     const lastUsedSection =
       combos.length > 0 ? (
         <>
@@ -367,13 +429,12 @@ export function CliTypeSelector({
                   }).find((option) => option.value === comboEffort)?.label
                 : undefined;
             const comboSelected =
-              value === slug &&
-              cliModel === combo.cliModel &&
+              selectedModel?.model === combo.cliModel &&
               (cliEffort ?? "default") === comboEffort;
             return (
               <DropdownMenuItem
                 key={`${combo.cliModel}::${comboEffort}`}
-                onSelect={preventCloseOnSelect}
+                onSelect={(event) => event.preventDefault()}
                 onClick={() => {
                   if (itemsDisabled) {
                     return;
@@ -381,15 +442,14 @@ export function CliTypeSelector({
                   if (value !== slug) {
                     onChange(slug);
                   }
-                  onCliModelChange?.(combo.cliModel);
+                  onCliModelChange?.(keyedValue(combo.cliModel, selectedModel?.key) ?? combo.cliModel);
                   onCliEffortChange?.(comboEffort);
-                  closeOnSelect();
                 }}
               >
-                <span>
-                  {modelLabel}
+                <span className="flex min-w-0" title={effortLabel ? `${modelLabel} ${effortLabel}` : modelLabel}>
+                  <span className="truncate">{modelLabel}</span>
                   {effortLabel ? (
-                    <span className="ml-1 text-muted-foreground">
+                    <span className="ml-1 shrink-0 text-muted-foreground">
                       {effortLabel}
                     </span>
                   ) : null}
@@ -424,6 +484,8 @@ export function CliTypeSelector({
     // retry them. The proper fix is the cmdk Command pattern for the searchable surface.
     const searchInput = searchable ? (
       <DropdownSearchInput
+        // Keyed: the field moves when the list flattens to matches, and a remount drops focus.
+        key="model-search"
         value={modelSearch}
         placeholder="Search models…"
         // Match DropdownMenuItem rows: menu already pads p-1, rows are h-7 with px-1.5; pb-1 spaces the first row.
@@ -556,6 +618,7 @@ export function CliTypeSelector({
         ) : null}
         {searchInput}
         {modelOptions.map(renderModelItem)}
+        {keySection}
         {lastUsedBelow}
       </>
     );
@@ -641,10 +704,10 @@ export function CliTypeSelector({
             >
               <div className="flex w-full items-center gap-2">
                 {renderCliIcon(combo.cliType, "size-4")}
-                <span>
-                  {modelLabel}
+                <span className="flex min-w-0" title={effortLabel ? `${modelLabel} ${effortLabel}` : modelLabel}>
+                  <span className="truncate">{modelLabel}</span>
                   {effortLabel ? (
-                    <span className="ml-1 text-muted-foreground">
+                    <span className="ml-1 shrink-0 text-muted-foreground">
                       {effortLabel}
                     </span>
                   ) : null}

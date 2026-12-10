@@ -38,4 +38,9 @@ export const availableClaudeCliValidator = v.object({
   provider: v.optional(claudeCodeProviderValidator),
   models: v.optional(v.array(claudeCodeAvailableModelValidator)),
   login: v.optional(runtimeLoginValidator),
+  /** Other keys a run can pick as `slot@name`; never their tokens (OS-2802). */
+  keys: v.optional(v.array(v.object({
+    name: v.string(),
+    provider: claudeCodeProviderValidator,
+  }))),
 });

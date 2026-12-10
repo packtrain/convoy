@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import { isRecord } from "@/lib/type-guards";
+import { parseClaudeModelValue } from "@/convex/cli/lib/runtimes/claudeCode/models";
 import {
   getCliEffortOptions,
   getCliIcon,
@@ -158,6 +159,8 @@ export function RunStats({
   const modelLabel = model
     ? (cliType ? getCliModelOption(cliType, model)?.label : undefined) ?? model
     : "Not reported";
+  // The other key of the connection a Claude message picked (OS-2802).
+  const runKey = cliType === "claude-code" ? parseClaudeModelValue(cliModel)?.key : undefined;
   const effortModel = cliModel && cliModel !== "default" ? cliModel : model;
   const effortLabel =
     cliType && cliEffort
@@ -188,6 +191,7 @@ export function RunStats({
         />
       )}
       <MessageFooterRow label="Model" value={modelLabel} truncate />
+      {runKey && <MessageFooterRow label="Key" value={runKey} truncate />}
       <MessageFooterRow label="Reasoning" value={effortLabel} truncate />
       {durationMs !== undefined && (
         <MessageFooterRow label="Duration" value={formatDurationMs(durationMs)} />

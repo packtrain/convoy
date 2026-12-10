@@ -72,6 +72,18 @@ This document defines behavior for thread composer context selectors:
   `docs/specs/cli-worktrees.md`). The trigger label still resolves worktree
   entries for existing threads that point at one.
 
+### Sending Without a Working Directory
+
+A new thread needs a connection and one of its folders. When either is
+missing, Send keeps the message in the composer and shows an error toast
+that says how to fix it:
+
+- No connection selected: "Pick a connection to send this message."
+- The connection has no folders: "This connection has no folder to work in.
+  On its machine, run `convoy connect --repo <folder>`, then send again."
+- The connection has folders but the selected one is gone: "Pick a folder
+  in the connection menu, then send again."
+
 ### Profile Rename Rules
 
 - Rename is available from the group options menu only when selector is enabled.

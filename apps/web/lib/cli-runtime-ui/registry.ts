@@ -24,6 +24,7 @@ import {
 import type {
   AvailableCliInfo,
   CliIconComponent,
+  CliKeyType,
   CliProviderNotice,
   CliModel,
   CliModelGroup,
@@ -196,9 +197,10 @@ export function getCliTriggerLabel(
   value: CliModel | undefined,
   availableClis?: readonly AvailableCliInfo[],
 ): string {
+  // The key is checked in the menu's Key section, so the button names the model only (OS-2802).
   return getCliTriggerLabelFromBackend({
     cliType,
-    value,
+    value: value === undefined ? undefined : splitCliModelKey(cliType, value).model,
     availableClis,
   });
 }
@@ -221,4 +223,17 @@ export function getCliModelGroups(
   options: CliRuntimeModelOption[],
 ): CliModelGroup[] | null {
   return getCliRuntimeUi(cliType)?.groupModelOptions?.(options) ?? null;
+}
+
+/** The model and connection key a model value names; runtimes without keys return the value as the model. */
+export function getCliKeyType(
+  cliType: CliTypeSlug,
+  availableClis: readonly AvailableCliInfo[] | undefined,
+  key?: string,
+): CliKeyType | undefined {
+  return getCliRuntimeUi(cliType)?.getKeyType?.(availableClis, key);
+}
+
+export function splitCliModelKey(cliType: CliTypeSlug, model: CliModel): { model: CliModel; key?: string } {
+  return getCliRuntimeUi(cliType)?.splitModelKey?.(model) ?? { model };
 }

@@ -233,62 +233,88 @@ export function resolveClaudeRunModelFromProvider(
   return getProviderAwareClaudeModel(slot, provider).runModel;
 }
 
+/** A `[keys.<name>]` name a model value can carry; the CLI applies the same rule. */
+export function isClaudeKeyName(name: string): boolean {
+  return /^[A-Za-z0-9_-]{1,64}$/.test(name);
+}
+
+/** `opus-5-5`, or `opus-5-5@work-bedrock` to run on another key of the connection (OS-2802). */
+export function parseClaudeModelValue(
+  value: unknown,
+): { slot: ClaudeCodeModelSlot; key?: string } | undefined {
+  if (typeof value !== "string") return undefined;
+  const [slot, key, ...rest] = value.split("@");
+  if (!isClaudeCodeModelSlot(slot) || rest.length > 0) return undefined;
+  if (key === undefined) return { slot };
+  return isClaudeKeyName(key) ? { slot, key } : undefined;
+}
+
+/** The key's provider for a keyed value, else the connection's. */
+function providerOf(
+  key: string | undefined,
+  availableClis: readonly CliRuntimeAvailableCli[] | undefined,
+): ClaudeCodeProvider | undefined {
+  const cli = getClaudeAvailableCli(availableClis);
+  return key === undefined ? cli?.provider : cli?.keys?.find((entry) => entry.name === key)?.provider;
+}
+
 export function normalizeClaudeCodeModel(
   cliModel: CliRuntimeModel | undefined,
-): ClaudeCodeModelSlot | undefined {
-  return isClaudeCodeModelSlot(cliModel) ? cliModel : undefined;
+): CliRuntimeModel | undefined {
+  return parseClaudeModelValue(cliModel) ? cliModel : undefined;
 }
 
 export function resolveClaudeRunModel(
   cliModel: CliRuntimeModel | undefined,
   availableClis: readonly CliRuntimeAvailableCli[] | undefined,
 ): string | undefined {
-  const slot = normalizeClaudeCodeModel(cliModel);
-  if (!slot) {
+  const parsed = parseClaudeModelValue(cliModel);
+  if (!parsed) {
     return undefined;
   }
 
-  return resolveClaudeRunModelFromProvider(
-    slot,
-    getClaudeAvailableCli(availableClis)?.provider,
-  );
+  return resolveClaudeRunModelFromProvider(parsed.slot, providerOf(parsed.key, availableClis));
 }
 
+/** A keyed option's label names its key, so flattened search results stay distinct. */
+function toClaudeModelOption(
+  slot: ClaudeCodeModelSlot,
+  key: string | undefined,
+  provider: ClaudeCodeProvider | undefined,
+): CliRuntimeModelOption {
+  const providerModel = getProviderAwareClaudeModel(slot, provider);
+  return {
+    value: key === undefined ? slot : `${slot}@${key}`,
+    label: key === undefined ? providerModel.label : `${providerModel.label} · ${key}`,
+    description: CLAUDE_CODE_MODEL_DESCRIPTIONS[slot],
+    runModel: providerModel.runModel,
+  };
+}
+
+/** The connection's slots, then each other advertised key's slots as `slot@key`. */
 export function getClaudeModelOptions(
   availableClis?: readonly CliRuntimeAvailableCli[],
 ): Array<CliRuntimeModelOption> {
-  const provider = getClaudeAvailableCli(availableClis)?.provider;
-
-  return CLAUDE_CODE_SELECTABLE_MODEL_SLOTS.map((slot) => {
-    const providerModel = getProviderAwareClaudeModel(slot, provider);
-    return {
-      value: slot,
-      label: providerModel.label,
-      description: CLAUDE_CODE_MODEL_DESCRIPTIONS[slot],
-      runModel: providerModel.runModel,
-    };
-  });
+  const cli = getClaudeAvailableCli(availableClis);
+  const sources = [{ key: undefined, provider: cli?.provider }, ...(cli?.keys ?? []).map((entry) => ({ key: entry.name, provider: entry.provider }))];
+  return sources.flatMap(({ key, provider }) =>
+    CLAUDE_CODE_SELECTABLE_MODEL_SLOTS.map((slot) => toClaudeModelOption(slot, key, provider)),
+  );
 }
 
 /**
- * Resolve a single slot to its option, covering retired slots that are no
+ * Resolve a single value to its option, covering retired slots that are no
  * longer selectable so stored drafts/messages keep rendering their labels.
  */
 export function getClaudeModelOption(
   value: CliRuntimeModel | undefined,
   availableClis?: readonly CliRuntimeAvailableCli[],
 ): CliRuntimeModelOption | undefined {
-  const slot = normalizeClaudeCodeModel(value);
-  if (!slot) {
+  const parsed = parseClaudeModelValue(value);
+  if (!parsed) {
     return undefined;
   }
 
-  const provider = getClaudeAvailableCli(availableClis)?.provider;
-  const providerModel = getProviderAwareClaudeModel(slot, provider);
-  return {
-    value: slot,
-    label: providerModel.label,
-    description: CLAUDE_CODE_MODEL_DESCRIPTIONS[slot],
-    runModel: providerModel.runModel,
-  };
+  const { slot, key } = parsed;
+  return toClaudeModelOption(slot, key, providerOf(key, availableClis));
 }

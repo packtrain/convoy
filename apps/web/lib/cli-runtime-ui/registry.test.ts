@@ -8,6 +8,8 @@ import {
   getCliModelOption,
   getCliModelOptions,
   getCliModes,
+  splitCliModelKey,
+  getCliKeyType,
   getCliTriggerLabel,
   getDefaultCliEffort,
   getDefaultCliModel,
@@ -83,6 +85,33 @@ describe("cli runtime ui registry", () => {
     ).toBe(
       "Sonnet 5 (1M)"
     );
+  });
+
+  test("splits a Claude model value into its slot and key, and names each key's type (OS-2802)", () => {
+    expect(splitCliModelKey("claude-code", "opus-5-5@work")).toEqual({ model: "opus-5-5", key: "work" });
+    expect(splitCliModelKey("claude-code", "opus-5-5")).toEqual({ model: "opus-5-5" });
+    expect(splitCliModelKey("codex", "gpt-6@work")).toEqual({ model: "gpt-6@work" });
+    expect(getCliTriggerLabel("claude-code", "opus-5-5@work", [{ type: "claude-code", version: "2.1.325", keys: [{ name: "work", provider: "bedrock" }] }])).toBe("Opus 5.5");
+
+    const availableClis = [{
+      type: "claude-code" as const,
+      version: "2.1.325",
+      provider: "bedrock" as const,
+      keys: [
+        { name: "work", provider: "bedrock" as const },
+        { name: "proxy", provider: "mantle" as const },
+        { name: "sub", provider: "anthropic" as const },
+        { name: "next", provider: "unknown" as const },
+      ],
+    }];
+    const title = (key?: string) => getCliKeyType("claude-code", availableClis, key)?.title;
+    expect(title()).toBe("AWS Bedrock");
+    expect(title("work")).toBe("AWS Bedrock");
+    expect(title("proxy")).toBe("AWS Bedrock (Mantle)");
+    expect(title("sub")).toBe("This machine's Claude sign-in");
+    expect(title("next")).toBeUndefined();
+    expect(title("gone")).toBeUndefined();
+    expect(getCliKeyType("codex", availableClis)).toBeUndefined();
   });
 
   test("falls back to generic model labels when runtime metadata is absent", () => {
