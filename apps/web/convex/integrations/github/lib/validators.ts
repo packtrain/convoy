@@ -8,6 +8,7 @@ import {
   guideStepValidator,
   normalizedIssueValidator,
   trackedTaskValidator,
+  linkedPullRequestValidator,
   type NormalizedPullRequest,
   pullRequestStackValidator,
   pullRequestStateValidator,
@@ -161,6 +162,7 @@ export const issueSummaryValidator = v.object({
   repositoryId: v.id("integrationRepositories"),
   ...normalizedIssueValidator.fields,
   trackedTask: v.optional(issueTrackedTaskValidator),
+  linkedPullRequests: v.optional(v.array(linkedPullRequestValidator)),
 });
 export type IssueSummary = Infer<typeof issueSummaryValidator>;
 
@@ -173,6 +175,7 @@ export function toIssueTrackedTask(row: Pick<Doc<"integrationIssues">, "trackedT
 export function toIssueSummary(row: Doc<"integrationIssues">, projectId: Id<"projects">): IssueSummary {
   return {
     trackedTask: toIssueTrackedTask(row, projectId),
+    linkedPullRequests: row.linkedPullRequests,
     _id: row._id,
     repositoryId: row.repositoryId,
     number: row.number,

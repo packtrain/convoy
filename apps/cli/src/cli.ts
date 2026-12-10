@@ -16,6 +16,7 @@ import { initCommand } from "./commands/init.js";
 import { devcontainerCommand } from "./commands/devcontainer/command.js";
 import { orgsCommand } from "./commands/orgs/index.js";
 import { tasksCommand } from "./commands/tasks/index.js";
+import { issuesCommand } from "./commands/issues/index.js";
 import { listsCommand } from "./commands/lists/index.js";
 import { labelsCommand } from "./commands/labels/index.js";
 import { taskTypesCommand } from "./commands/task-types/index.js";
@@ -77,6 +78,7 @@ export function registerCommands(program: Command): void {
   program.addCommand(profilesCommand);
 
   program.addCommand(tasksCommand);
+  program.addCommand(issuesCommand);
   // Remote first: its preAction rejects --remote with --environment before Docker is touched.
   registerRemoteCommands(program);
   registerEnvironmentCommands(program);

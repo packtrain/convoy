@@ -95,6 +95,7 @@ import {
   normalizedPullRequestValidator,
   normalizedIssueValidator,
   trackedTaskValidator,
+  linkedPullRequestValidator,
   repositoryLinkStatusValidator,
   linkedAccountStatusValidator,
   repositorySyncStatusValidator,
@@ -1772,10 +1773,22 @@ export default defineSchema({
     syncedAt: v.number(),
     // Each project's Tracked issue task, mirrored from integrationTrackedIssues (docs/specs/github-issues.md#storage).
     trackedTasks: v.optional(v.array(trackedTaskValidator)),
+    // PRs an agent linked, mirrored from integrationIssuePullRequests (docs/specs/github-issues.md#linked-pull-requests).
+    linkedPullRequests: v.optional(v.array(linkedPullRequestValidator)),
   })
     .index("by_repositoryId_and_number", ["repositoryId", "number"])
     .index("by_repositoryId_and_state_and_providerUpdatedAt", ["repositoryId", "state", "providerUpdatedAt"])
     .index("by_repositoryId_and_state_and_providerCreatedAt", ["repositoryId", "state", "providerCreatedAt"]),
+
+  // A PR linked to an issue: the source of truth for the row's linkedPullRequests, deleted with the issue row.
+  // Indexed by PR so a PR sync finds the issue rows to update (docs/specs/github-issues.md#linked-pull-requests).
+  integrationIssuePullRequests: defineTable({
+    repositoryId: v.id("integrationRepositories"),
+    pullRequestNumber: v.number(),
+    issueNumber: v.number(),
+  })
+    .index("by_repositoryId_and_pullRequestNumber", ["repositoryId", "pullRequestNumber"])
+    .index("by_repositoryId_and_issueNumber", ["repositoryId", "issueNumber"]),
 
   // A Tracked issue: an Issue linked to a Task, one per project (docs/specs/github-issues.md#tracked-issues).
   // Keyed by the provider's repository identity, not the repository row a purge deletes, so it outlives both.

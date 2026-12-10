@@ -41,7 +41,7 @@ export function IssueReaderSkeleton() {
             <ActivitySkeleton />
           </div>
           <div className="hidden space-y-6 @4xl:block">
-            {["Status", "Assignees", "Labels"].map((label) => (
+            {["Status", "Task", "Pull requests", "Assignees", "Labels"].map((label) => (
               <Property key={label} label={label}>
                 <PropertySkeleton />
               </Property>

@@ -94,6 +94,21 @@ export type NormalizedIssue = Infer<typeof normalizedIssueValidator>;
 export const trackedTaskValidator = v.object({ projectId: v.id("projects"), taskId: v.id("tasks"), refNumber: v.number() });
 export type TrackedTask = Infer<typeof trackedTaskValidator>;
 
+/** A PR an agent linked to an issue (`convoy issues link-pr`), snapshotted on the issue row and kept by PR sync. */
+export const linkedPullRequestValidator = v.object({ number: v.number(), title: v.string(), state: pullRequestStateValidator, draft: v.boolean() });
+export type LinkedPullRequest = Infer<typeof linkedPullRequestValidator>;
+/** PRs one issue lists, and issues one PR may be linked to. */
+export const LINKED_PULL_REQUESTS_MAX = 10;
+export const LINKED_ISSUES_MAX = 50;
+
+export function toLinkedPullRequest({ number, title, state, draft }: LinkedPullRequest): LinkedPullRequest {
+  return { number, title, state, draft };
+}
+
+export function isSameLinkedPullRequest(a: LinkedPullRequest, b: LinkedPullRequest): boolean {
+  return a.number === b.number && a.title === b.title && a.state === b.state && a.draft === b.draft;
+}
+
 /** A PR attached to a CLI thread or message, by name; title and state resolve live. */
 export const attachedPullRequestValidator = v.object({
   owner: v.string(),

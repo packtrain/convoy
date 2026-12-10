@@ -148,6 +148,15 @@ afterEach(() => {
 
 describe("IssueReader", () => {
   test("shows the breadcrumb, the description, Activity's comments and events, and the sidebar", async () => {
+    stored = {
+      issue: {
+        ...issue,
+        linkedPullRequests: [
+          { number: 45, title: "Patch the Safari check", state: "merged", draft: false },
+          { number: 52, title: "Retry the cookie", state: "open", draft: true },
+        ],
+      },
+    };
     renderReader();
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(breadcrumb).getByRole("link", { name: "Issues" }).getAttribute("href")).toBe("/o/org/WEB/issues");
@@ -168,6 +177,14 @@ describe("IssueReader", () => {
     expect(within(sidebar).getByText("maya")).toBeTruthy();
     expect(within(sidebar).getByText("bug")).toBeTruthy();
     expect(within(sidebar).getByRole("link", { name: "v2" })).toBeTruthy();
+    // The Pull requests row lists every linked PR, newest first, with its state; each opens the PR reader.
+    const pullRequests = within(sidebar).getAllByTitle(/^#\d+ /);
+    expect(pullRequests.map((link) => [link.getAttribute("href"), link.textContent])).toEqual([
+      ["/o/org/WEB/pull-requests?repo=repo_1&pr=52", "#52Retry the cookie"],
+      ["/o/org/WEB/pull-requests?repo=repo_1&pr=45", "#45Patch the Safari check"],
+    ]);
+    expect(within(pullRequests[0]).getByRole("img", { name: "Draft" })).toBeTruthy();
+    expect(within(pullRequests[1]).getByRole("img", { name: "Merged" })).toBeTruthy();
     expect(readOverview).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7 });
     // The Threads row lists the issue's threads; Activity lists them too.
     expect(within(sidebar).getByText("Fix Safari login")).toBeTruthy();

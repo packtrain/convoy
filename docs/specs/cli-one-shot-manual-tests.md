@@ -338,6 +338,16 @@ pnpm --filter @useconvoy/cli run dev -- tasks link-issue WEB-12 acme/web#413 --p
 
 ---
 
+## `issues link-pr`
+
+```bash
+pnpm --filter @useconvoy/cli run dev -- issues link-pr acme/web#413 45 --project WEB          # ✓ Linked #45 to acme/web#413
+pnpm --filter @useconvoy/cli run dev -- issues link-pr acme/web#413 '#45' --project WEB       # #45 is already linked to acme/web#413
+pnpm --filter @useconvoy/cli run dev -- issues link-pr acme/web#413 acme/api#9 --project WEB  # error: must be in acme/web
+```
+
+---
+
 ## `tasks recurrence`
 
 ```bash

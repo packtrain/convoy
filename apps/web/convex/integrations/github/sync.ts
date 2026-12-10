@@ -20,7 +20,7 @@ import {
   paginateRepositoriesByProviderIdentity,
   updateRepositorySync,
 } from "./lib/integrationRepositoriesRepo";
-import { markWatchesPushed, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
+import { markWatchesPushed, refreshLinkedIssues, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
 import { listWatchesForHead, listWatchesForPullRequest } from "./lib/integrationPullRequestWatchesRepo";
 import { listPullRequestsAfterNumber, upsertPullRequest } from "./lib/integrationPullRequestsRepo";
 import { deleteIssue, listIssuesAfterNumber, upsertIssue } from "./lib/integrationIssuesRepo";
@@ -217,7 +217,9 @@ export const commitSync = internalMutation({
     const insertClosed = target.kind !== "reconcile" || repository.history !== undefined;
     for (const pullRequest of pullRequests) {
       const result = await upsertPullRequest(ctx, job.repositoryId, pullRequest, { insertClosed });
-      if (result.written && pullRequest.number <= countedThrough) pullRequestCounts.move(result.previousState, pullRequest.state);
+      if (!result.written) continue;
+      if (pullRequest.number <= countedThrough) pullRequestCounts.move(result.previous?.state ?? null, pullRequest.state);
+      await refreshLinkedIssues(ctx, job.repositoryId, result.previous, pullRequest);
     }
     // Issues count the same way, and add closed rows only once their history started.
     const issueBackfillStarts = repository.issueOpenCount === undefined || repository.issueClosedCount === undefined;

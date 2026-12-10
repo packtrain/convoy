@@ -15,6 +15,8 @@ import {
   stubGithubAppEnv,
   type FakeGithub,
 } from "../../../convex-testing/github";
+import { errors } from "./errors";
+import { RETENTION_MS } from "./lib/integrationRepositoryLinksRepo";
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -421,5 +423,115 @@ describe("issues", () => {
     const repository = await t.run((run) => run.db.get("integrationRepositories", repositoryId));
     expect(repository?.reconcileStartedAt).toBeUndefined();
     expect(repository?.syncStatus).toBe("synced");
+  });
+});
+
+// Closest: "reconciliation repairs a missed close, edit, and new issue" syncs issue rows; these link a PR onto one, which it never sets up.
+describe("linked pull requests", () => {
+  async function linkedProject() {
+    const setup = await connectedProject([fakePullRequest(1)], {}, [fakeIssue(10), fakeIssue(11)]);
+    const link = (pullRequestNumber: number, number = 10, as = setup.asUser, apiKey?: string) =>
+      as.action(api.integrations.github.issues.linkPullRequest, { projectId: setup.project._id, issue: { owner: "acme", name: "repo-1", number }, pullRequestNumber, apiKey });
+    const linked = async (number = 10) =>
+      (await setup.asUser.query(api.integrations.github.issues.get, { projectId: setup.project._id, repositoryId: setup.repositoryId, number }))?.issue?.linkedPullRequests;
+    const linkRows = () => setup.t.run((run) => run.db.query("integrationIssuePullRequests").collect());
+    const seedLinks = (pairs: [pullRequestNumber: number, issueNumber: number][]) =>
+      setup.t.run(async (run) => {
+        for (const [pullRequestNumber, issueNumber] of pairs) await run.db.insert("integrationIssuePullRequests", { repositoryId: setup.repositoryId, pullRequestNumber, issueNumber });
+      });
+    return { ...setup, link, linked, linkRows, seedLinks };
+  }
+
+  test("a linked PR shows on its issue row and follows a merge and a rename, but not a push; a PR Convoy hasn't synced links from GitHub's copy", async () => {
+    const { github, t, link, linked } = await linkedProject();
+    // The stored PR wins over GitHub's copy.
+    github.state.pulls.get(1)![0].title = "GitHub's newer title";
+    expect(await link(1)).toEqual({ status: "linked", pullRequest: { number: 1, title: "PR 1", state: "open", draft: false } });
+    expect((await link(1)).status).toBe("alreadyLinked");
+    expect(await linked()).toEqual([{ number: 1, title: "PR 1", state: "open", draft: false }]);
+
+    vi.advanceTimersByTime(60_000);
+    editPull(github, 1, 1, { headSha: "head-pushed", title: "PR 1" });
+    await runReconciliation(t);
+    expect(await linked()).toEqual([{ number: 1, title: "PR 1", state: "open", draft: false }]);
+
+    vi.advanceTimersByTime(60_000);
+    editPull(github, 1, 1, { state: "closed", merged: true, title: "Fix the crash" });
+    await runReconciliation(t);
+    expect(await linked()).toEqual([{ number: 1, title: "Fix the crash", state: "merged", draft: false }]);
+
+    // Opened a moment ago: the link reads GitHub's copy and stores the PR, so a merge with no webhook still shows.
+    github.state.pulls.get(1)!.push(fakePullRequest(2, { draft: true, updatedAt: Date.now() }));
+    expect((await link(2)).pullRequest).toMatchObject({ number: 2, draft: true });
+    await drain(t);
+    vi.advanceTimersByTime(60 * 60_000);
+    editPull(github, 1, 2, { state: "closed", merged: true, draft: false });
+    await runReconciliation(t);
+    expect((await linked())?.map(({ number, state }) => [number, state])).toEqual([[1, "merged"], [2, "merged"]]);
+
+    await expect(link(99)).rejects.toThrow(errors.PULL_REQUEST_NOT_FOUND);
+    await expect(link(1.5)).rejects.toThrow(errors.PULL_REQUEST_NOT_FOUND);
+  });
+
+  test("the link table is the source of truth: it repairs the row, caps both sides, and goes with a deleted issue", async () => {
+    const { t, github, link, linked, linkRows, seedLinks } = await linkedProject();
+    await link(1);
+    // A row that lost its snapshot gets it back, with no second link.
+    await t.run(async (run) => {
+      const row = (await run.db.query("integrationIssues").collect()).find((issue) => issue.number === 10)!;
+      await run.db.patch("integrationIssues", row._id, { linkedPullRequests: undefined });
+    });
+    expect((await link(1)).status).toBe("alreadyLinked");
+    expect(await linked()).toHaveLength(1);
+    expect(await linkRows()).toHaveLength(1);
+    // A link whose PR row is gone (a purge interrupted by a reconnect): linking again stores the PR, so its sync resumes.
+    await t.run(async (run) => {
+      for (const row of await run.db.query("integrationPullRequests").collect()) await run.db.delete("integrationPullRequests", row._id);
+    });
+    editPull(github, 1, 1, { state: "closed", merged: true });
+    expect((await link(1)).status).toBe("alreadyLinked");
+    await drain(t);
+    vi.advanceTimersByTime(60 * 60_000);
+    editPull(github, 1, 1, { title: "Renamed after merge" });
+    await runReconciliation(t);
+    expect(await linked()).toEqual([{ number: 1, title: "Renamed after merge", state: "merged", draft: false }]);
+
+    await seedLinks(Array.from({ length: 9 }, (_, at): [number, number] => [100 + at, 10]));
+    await expect(link(200)).rejects.toThrow(errors.LINK_PULL_REQUEST_ISSUE_FULL);
+    await seedLinks(Array.from({ length: 49 }, (_, at): [number, number] => [1, 1000 + at]));
+    await expect(link(1, 11)).rejects.toThrow(errors.LINK_PULL_REQUEST_PR_FULL);
+    expect(await linked(11)).toBeUndefined();
+
+    // Deleted on GitHub: the row's links go with it.
+    github.state.issues.set(1, github.state.issues.get(1)!.filter((issue) => issue.number !== 10));
+    await signedWebhook(t, "issues", { action: "deleted", installation: { id: 77 }, repository: { id: 1 }, issue: issueJson(fakeIssue(10)) });
+    await drain(t);
+    expect((await linkRows()).filter((row) => row.issueNumber === 10)).toEqual([]);
+  });
+
+  test("links an issue Convoy stores, by a member who can create tasks or the CLI's key; a purge drops the links", async () => {
+    const { ctx, org, project: p, asUser, github, t, link, linked, linkRows, repositoryLinkId } = await linkedProject();
+    // Not stored yet: it's refreshed for the retry.
+    github.state.requests.length = 0;
+    await expect(link(1, 77)).rejects.toThrow(errors.LINK_PULL_REQUEST_ISSUE_NOT_STORED);
+    await drain(t);
+    expect(github.state.requests).toContain("GET /repositories/1/issues/77");
+    await expect(
+      asUser.action(api.integrations.github.issues.linkPullRequest, { projectId: p._id, issue: { owner: "acme", name: "elsewhere", number: 10 }, pullRequestNumber: 1 })
+    ).rejects.toThrow(errors.ISSUE_REPOSITORY_NOT_CONNECTED);
+    const viewer = await ctx.user();
+    await ctx.orgMember(org._id, viewer._id, "member");
+    await ctx.projectMember(p._id, viewer._id, "viewer");
+    await expect(link(1, 10, ctx.asUser(viewer))).rejects.toThrow(errors.LINK_PULL_REQUEST_NOT_ALLOWED);
+
+    const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 60_000 });
+    expect((await link(1, 10, t, key)).status).toBe("linked");
+    expect(await linked()).toHaveLength(1);
+
+    await asUser.mutation(api.integrations.github.core.disconnect, { projectId: p._id, repositoryLinkId });
+    vi.setSystemTime(Date.now() + RETENTION_MS + 1);
+    await t.mutation(internal.integrations.github.core.purge, { repositoryLinkId, generation: 2 });
+    await drain(t, 5000);
+    expect(await linkRows()).toEqual([]);
   });
 });
