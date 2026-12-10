@@ -104,6 +104,13 @@ selected for a retry, and the selection holds still while the batch runs.
 In the reader and in the list, a toast's action waits for any state
 write still running, so writes reach GitHub in click order.
 
+The Task row shows the tracked Task as the PR reader's Tasks row does: its
+type icon, ref and name, truncated, linking to the Task. It reads the Task's
+summary (`tasks.core.getSummariesByIds`, the same shape the PR row gets) once,
+and only when the issue has a tracked Task in this project; the Issues list
+reads none. A Task in the trash, or one the member can't view, drops out as
+on the PR row, and the row keeps Unlink while the link stands.
+
 Editable in the first slice: title, body, labels and assignees. Milestone
 is read-only.
 

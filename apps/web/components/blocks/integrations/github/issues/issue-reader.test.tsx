@@ -13,6 +13,8 @@ import { IssueReader } from "./issue-reader";
 
 // Closest: pull-request-reader.test.tsx, which renders PullRequestReader; the issue reader is its own component.
 let stored: unknown;
+let taskSummaries: unknown;
+const summaryReads: unknown[] = [];
 let linkedAccounts: unknown;
 const readOverview = vi.fn();
 const readPermission = vi.fn();
@@ -32,8 +34,10 @@ const name = (fn: Parameters<typeof getFunctionName>[0]) => getFunctionName(fn);
 
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    if (name(fn) === name(api.tasks.core.getSummariesByIds)) summaryReads.push(args);
     if (args === "skip") return undefined;
     return {
+      [name(api.tasks.core.getSummariesByIds)]: taskSummaries,
       [name(api.integrations.github.issues.get)]: stored,
       [name(api.integrations.github.accounts.listMine)]: linkedAccounts,
       [name(api.projects.members.getMyRole)]: "member",
@@ -471,9 +475,16 @@ describe("IssueReader", () => {
     stored = { issue: { ...issue, trackedTask: { taskId: "task_1", refNumber: 12 } }, trackedTask: { taskId: "task_1", refNumber: 12 } };
     let finish = () => {};
     unlinkIssue.mockReturnValue(new Promise((resolve) => (finish = () => resolve(null))));
+    taskSummaries = [{ _id: "task_1", refId: "WEB-12", name: "Fix the reader", taskType: { key: "bug", name: "Bug", icon: "bug", color: "red", isSystem: true }, isArchived: false }];
+    summaryReads.length = 0;
     renderReader();
     const sidebar = screen.getByRole("complementary", { name: "Issue properties" });
-    expect(within(sidebar).getByRole("link", { name: "WEB-12" }).getAttribute("href")).toBe("/o/org/WEB?task=WEB-12");
+    // One read of the tracked task, as the PR reader's Tasks row: type icon, ref and name.
+    expect(summaryReads.every((args) => JSON.stringify(args) === JSON.stringify({ taskIds: ["task_1"] }))).toBe(true);
+    const taskLink = within(sidebar).getByRole("link", { name: /WEB-12/ });
+    expect(taskLink.getAttribute("href")).toBe("/o/org/WEB?task=WEB-12");
+    expect(taskLink.getAttribute("title")).toBe("WEB-12 Fix the reader");
+    expect(within(taskLink).getByText("Fix the reader")).toBeTruthy();
     expect(within(sidebar).queryByRole("button", { name: "Add task" })).toBeNull();
     const unlink = within(sidebar).getByRole("button", { name: "Unlink WEB-12" });
     fireEvent.click(unlink);
@@ -488,11 +499,23 @@ describe("IssueReader", () => {
 
     stored = { issue: null, trackedTask: { taskId: "task_1", refNumber: 12 } };
     renderReader();
-    expect(await within(await screen.findByRole("complementary", { name: "Issue properties" })).findByRole("link", { name: "WEB-12" })).toBeTruthy();
+    expect(await within(await screen.findByRole("complementary", { name: "Issue properties" })).findByRole("link", { name: /WEB-12/ })).toBeTruthy();
     cleanup();
 
+    // A trashed or hidden task drops out, as on the PR row; the link stays, so Unlink does too.
+    taskSummaries = [];
+    stored = { issue: { ...issue, trackedTask: { taskId: "task_1", refNumber: 12 } }, trackedTask: { taskId: "task_1", refNumber: 12 } };
+    renderReader();
+    const trashed = screen.getByRole("complementary", { name: "Issue properties" });
+    expect(within(trashed).queryByRole("link", { name: /WEB-12/ })).toBeNull();
+    expect(within(trashed).getByRole("button", { name: "Unlink WEB-12" })).toBeTruthy();
+    cleanup();
+
+    summaryReads.length = 0;
     stored = { issue, trackedTask: null };
     renderReader();
+    // No tracked task, no read.
+    expect(summaryReads.every((args) => args === "skip")).toBe(true);
     fireEvent.pointerDown(within(screen.getByRole("complementary", { name: "Issue properties" })).getByRole("button", { name: "Add task" }), { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitem", { name: /Import as task/ }));
     expect(await screen.findByRole("dialog", { name: "Import #7 as a task" })).toBeTruthy();
