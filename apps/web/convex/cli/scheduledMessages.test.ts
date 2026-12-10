@@ -283,14 +283,21 @@ describe("usage-limit continuation (OS-2662)", () => {
         apiKey,
         ...(failure ? { failure } : {}),
       });
+      return message._id;
     };
     return { ...base, fail };
   }
 
-  test("with the setting off (the default), a usage-limit failure schedules nothing", async () => {
-    const { fail, pending } = await setupFailingThread();
-    await fail({ reason: "usageLimit", resetsAt: Date.now() + HOUR });
+  test("with the setting off (the default), a usage-limit failure schedules nothing; the message keeps the reason (OS-2837)", async () => {
+    const { fail, pending, asUser, thread } = await setupFailingThread();
+    const usageLimit = await fail({ reason: "usageLimit", resetsAt: Date.now() + HOUR });
     expect(await pending()).toEqual([]);
+    const apiError = await fail({ reason: "apiError" });
+    const other = await fail();
+
+    const { envelopes } = await asUser.query(api.cli.messages.listEnvelopesByThread, { threadId: thread._id });
+    const reasonOf = (id: Id<"cliMessages">) => envelopes.find((envelope) => envelope._id === id)?.failureReason;
+    expect([reasonOf(usageLimit), reasonOf(apiError), reasonOf(other)]).toEqual(["usageLimit", "apiError", undefined]);
   });
 
   test("with the setting on, it schedules a continuation 5 minutes after the reset, which fires as a usage-limit message", async () => {
@@ -362,6 +369,23 @@ describe("usage-limit continuation (OS-2662)", () => {
     const [second] = await pending();
     await asUser.mutation(api.cli.scheduledMessages.sendNow, { scheduledMessageId: second!._id });
     expect((await userMessages()).map((message) => message.sentBy)).toEqual([{ kind: "usageLimit" }]);
+  });
+
+  // Closest is the fire-time drop above; this is the send-time drop, a different trigger (OS-2837).
+  test("continuing a failed thread by hand drops its pending continuations, so the next failure schedules its own", async () => {
+    const { fail, pending, asUser, thread, schedule } = await setupFailingThread({ continueAfterUsageLimit: true, continueAfterApiError: true });
+    await fail({ reason: "usageLimit", resetsAt: Date.now() + 2 * HOUR });
+    await fail({ reason: "apiError" });
+    await schedule({ content: "check usage" });
+    expect((await pending()).map((row) => row.sentBy?.kind)).toEqual(["apiError", undefined, "usageLimit"]);
+
+    await asUser.mutation(api.cli.messages.send, { threadId: thread._id, content: "Continue where you stopped.", cliModel: "opus-5-5@mantle" });
+    expect((await pending()).map((row) => row.content)).toEqual(["check usage"]);
+
+    // The run on the new key hits its own limit: its reset is the one scheduled.
+    const resetsAt = Date.now() + 3 * HOUR;
+    await fail({ reason: "usageLimit", resetsAt });
+    expect((await pending()).find((row) => row.sentBy?.kind === "usageLimit")?.sendAt).toBe(resetsAt + 5 * 60_000);
   });
 
   test("a failure without the usage-limit reason schedules nothing, even with the setting on", async () => {

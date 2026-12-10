@@ -237,3 +237,23 @@ export function getCliKeyType(
 export function splitCliModelKey(cliType: CliTypeSlug, model: CliModel): { model: CliModel; key?: string } {
   return getCliRuntimeUi(cliType)?.splitModelKey?.(model) ?? { model };
 }
+
+/** The same model on each other key of the connection, as model values; Default is `key: undefined` (OS-2837). */
+export function getOtherKeyModels(
+  cliType: CliTypeSlug,
+  cliModel: CliModel | undefined,
+  availableClis: readonly AvailableCliInfo[] | undefined,
+): Array<{ key?: string; cliModel: CliModel }> {
+  const runtime = getCliRuntimeUi(cliType);
+  if (!runtime?.splitModelKey || !runtime.joinModelKey) return [];
+  const { splitModelKey, joinModelKey } = runtime;
+  const options = getCliModelOptions(cliType, availableClis).map((option) => splitModelKey(option.value));
+  const keyNames = [...new Set(options.flatMap((option) => option.key ?? []))];
+  // No stored model ran the first one, as the picker shows it.
+  const failed = cliModel ? splitModelKey(cliModel) : { model: options[0]?.model, key: undefined };
+  if (failed.model === undefined) return [];
+  const model = failed.model;
+  return [undefined, ...keyNames]
+    .filter((key) => key !== failed.key)
+    .map((key) => (key === undefined ? { cliModel: model } : { key, cliModel: joinModelKey(model, key) }));
+}

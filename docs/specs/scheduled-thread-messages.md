@@ -137,6 +137,17 @@ where you stopped." for after the reset, if the thread's owner turned it on.
   Markdown export names the author "Convoy". Send now and Delete work as on any
   row.
 - Every thread blocked on one account fires at the same reset. Accepted for v1.
+- **Continue now on another key** (OS-2837). The failed message stores the
+  reason as `failureReason`, so its failure card can offer the connection's
+  other keys at once, whatever the setting says. See
+  [cli-thread-failed-message-actions.md](cli-thread-failed-message-actions.md#continue-now-on-another-key-os-2837).
+- **Dropped when the user continues by hand** (OS-2837). `send` to a
+  `failed` thread deletes its pending `usageLimit` and `apiError` rows and
+  cancels their jobs, whoever sends and whichever key the message names. A
+  row timed for the old key's reset would otherwise fire on the new key, and
+  a new usage limit there would find a row pending and schedule nothing. The
+  read happens only on failed threads. Rows a person or an agent scheduled
+  stay.
 - No CLI command or MCP tool: the switch is a user setting, and an agent has
   nothing to act on.
 
@@ -174,6 +185,9 @@ only the signal, the delays, and the cap differ.
 - **Skipped** for the same reasons as the usage-limit continuation, with one
   `apiError` row pending at a time. The two kinds don't block each other.
 - **Dropped at fire time when the thread is no longer `failed`**, as above.
+- **Continue now on another key** shows on an API-error failure too
+  (decided 2026-12-10, epic OS-2802: an overloaded provider is when another
+  key helps most), and a manual send drops the pending row, as above.
 - **Known gap** (accepted 2026-12-08). The count does not reset when a
   continuation succeeds, so a new error inside the 3-hour window picks up the
   ladder where it stopped instead of at 5 minutes. A reset needs a "last

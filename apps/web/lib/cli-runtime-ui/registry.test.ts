@@ -10,6 +10,7 @@ import {
   getCliModelOptions,
   getCliModes,
   splitCliModelKey,
+  getOtherKeyModels,
   getCliKeyType,
   getCliTriggerLabel,
   getDefaultCliEffort,
@@ -117,6 +118,22 @@ describe("cli runtime ui registry", () => {
     expect(title("next")).toBeUndefined();
     expect(title("gone")).toBeUndefined();
     expect(getCliKeyType("codex", availableClis)).toBeUndefined();
+  });
+
+  test("lists the failed run's model on each other key, retired slots included (OS-2837)", () => {
+    const availableClis = [{ type: "claude-code" as const, version: "2.1.325", provider: "bedrock" as const, keys: [
+      { name: "work", provider: "bedrock" as const },
+      { name: "proxy", provider: "mantle" as const },
+    ] }];
+    const others = (cliModel?: string, clis: AvailableCliInfo[] = availableClis) => getOtherKeyModels("claude-code", cliModel, clis);
+    expect(others("opus-5-5")).toEqual([{ key: "work", cliModel: "opus-5-5@work" }, { key: "proxy", cliModel: "opus-5-5@proxy" }]);
+    expect(others("opus-4-7@work")).toEqual([{ cliModel: "opus-4-7" }, { key: "proxy", cliModel: "opus-4-7@proxy" }]);
+    // No stored model: the picker's first, as the picker shows it.
+    expect(others(undefined)).toEqual([{ key: "work", cliModel: "default@work" }, { key: "proxy", cliModel: "default@proxy" }]);
+    // The key is gone: Default is still a way out.
+    expect(others("opus-5-5@gone", [{ type: "claude-code", version: "2.1.325", provider: "bedrock" }])).toEqual([{ cliModel: "opus-5-5" }]);
+    expect(others("opus-5-5", [{ type: "claude-code", version: "2.1.325", provider: "bedrock" }])).toEqual([]);
+    expect(getOtherKeyModels("codex", "gpt-6", availableClis)).toEqual([]);
   });
 
   test("falls back to generic model labels when runtime metadata is absent", () => {

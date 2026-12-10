@@ -69,3 +69,14 @@ export async function deletePendingScheduledMessagesForThread(ctx: MutationCtx, 
     await ctx.db.delete("cliScheduledMessages", row._id);
   }
 }
+
+/** Cancel and delete a thread's pending automatic continuations; a manual send to a failed thread supersedes them (OS-2837). */
+export async function deletePendingContinuationsForThread(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
+  for (const row of await listPendingScheduledMessages(ctx, threadId, MAX_PENDING_SCHEDULED_MESSAGES)) {
+    if (row.sentBy?.kind !== "usageLimit" && row.sentBy?.kind !== "apiError") continue;
+    if (row.scheduledFunctionId) {
+      await ctx.scheduler.cancel(row.scheduledFunctionId);
+    }
+    await ctx.db.delete("cliScheduledMessages", row._id);
+  }
+}

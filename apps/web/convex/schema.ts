@@ -58,6 +58,7 @@ import {
   codexModelStateValidator,
   cliProfilePathKindValidator,
   cliWorktreeLastCommitValidator,
+  cliRunFailureReasonValidator,
 } from "./lib/contracts/validators";
 import { attributionValidator } from "./lib/contracts/attribution";
 import { taskExternalLinkValidator } from "./lib/contracts/taskExternalLinks";
@@ -1369,6 +1370,8 @@ export default defineSchema({
     // How that script run ended; written by `complete` on the assistant message.
     scriptResult: v.optional(cliScriptResultValidator),
     errorMessage: v.optional(v.string()), // Error details if failed
+    // Why `fail` stopped the run, when the CLI could tell; offers "Continue now on <key>" (OS-2837).
+    failureReason: v.optional(cliRunFailureReasonValidator),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

@@ -967,6 +967,7 @@ export function ThreadView({
     <>
       <ThreadMessageList
         threadId={chat._id}
+        availableClis={activeProfileClis}
         checkoutLabel={checkoutLabel}
         taskId={chat.associatedTask?._id}
         projectId={chat.projectId}

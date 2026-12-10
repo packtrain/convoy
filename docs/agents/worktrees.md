@@ -87,3 +87,50 @@ dev Clerk account.
 If `playwright-cli` is missing, the image is stale. Rebuild it, or in the
 meantime run `npx -y @playwright/cli@0.1.21` with a config whose
 `executablePath` points at the Chromium under `/usr/local/share/convoy-browsers`.
+
+## Running the dev CLI against the preview
+
+To check a change end to end through a CLI (a run, a key, a failure card),
+connect `pnpm cli:dev` to the worktree's preview deployment. It works in the
+devcontainer and on the Mac. Do it from the worktree root.
+
+1. Start `pnpm worktree:dev`, log the agent browser in, and create an API key
+   in user settings → API keys. Copy it from the textbox whole: keys can
+   contain `-`.
+2. Find a project the agent user belongs to. `npx convex data projectMembers`
+   with the preview key (`CONVEX_DEPLOY_KEY=$CONVEX_PREVIEW_DEPLOY_KEY`,
+   `--deployment $CONVEX_PREVIEW_DEPLOYMENT`) lists them. Its own workspace's
+   "My First Project" is a safe choice.
+3. Save a new profile. Use a new profile key and leave the existing ones
+   alone; this writes the shared `~/.config/convoy/config.toml`.
+
+   ```bash
+   mkdir -p /tmp/scratch-repo && git -C /tmp/scratch-repo init
+   pnpm cli:dev setup --url https://$CONVEX_PREVIEW_DEPLOYMENT.convex.cloud \
+     --api-key <key> --project <projectId> --profile-key <new-key> \
+     --path /tmp/scratch-repo --non-interactive
+   pnpm cli:dev keys use <key-name> --profile <new-key>   # optional: the connection's own key
+   ```
+
+4. Connect in the background, and stop it before you wait on replies:
+
+   ```bash
+   env -u CONVOY_HOST_WORKSPACE -u CONVOY_CONTAINER_WORKSPACE \
+     -u CONVOY_THREAD_ID -u CONVOY_WORKER_ID -u CONVOY_PROFILE \
+     pnpm cli:dev connect --profile <new-key>
+   ```
+
+   The `env -u` matters inside a Convoy thread. The thread's `CONVOY_*`
+   variables would pick the thread's own profile, and in the devcontainer the
+   workspace variables drop every profile path outside `/workspace`, so the
+   connection registers no folder ("Paths:" stays empty). Put `--profile`
+   after the subcommand; before it, `paths` and `threads` ignore it. Run from
+   the worktree root: from `/tmp`, corepack picks another pnpm version.
+5. `pnpm cli:dev threads create --profile <new-key> --profile-id … --path-id …`
+   starts a thread; `profiles list` prints the profile ID, and the path ID is
+   in the preview's `cliProfiles` row.
+
+A state the CLI can't produce on demand (a usage limit, say) can be seeded
+with a throwaway `internalMutation` file deployed to the preview with
+`pnpm worktree:convex:deploy` and run with `npx convex run`. Delete the file
+and deploy again before you commit.

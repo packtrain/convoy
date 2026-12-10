@@ -66,6 +66,9 @@ import { unapprovedWorktreeSetupRepoKey } from "@/lib/cli-stream-ui/runtime-noti
 import { isInlineSteeredMessage } from "@/lib/threads/message-rows";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
 import { CLI_TYPE_MAP } from "@/lib/threads/types";
+import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/contracts";
+import { getOtherKeyModels, splitCliModelKey } from "@/lib/cli-runtime-ui/registry";
+import type { ContinueOnKey } from "./use-thread-detail-message-actions";
 
 type ThreadDetailMessage = UseCliMessagesResult["envelopes"][number];
 export type ThreadDetailTaskLink = NonNullable<ThreadDetailMessage["task"]>;
@@ -310,9 +313,13 @@ interface ThreadMessageListProps {
   /** The run died parked on a question; the latest reply hands it back (OS-1463). */
   orphanedParkedQuestion?: boolean;
   pendingProposedPlan?: PlanDecision["proposedPlan"];
+  /** With `onKey`, continues on another key of the connection (OS-2837). */
   onContinueFailedSession?: (
-    messageId: Id<"cliMessages">
+    messageId: Id<"cliMessages">,
+    onKey?: ContinueOnKey
   ) => Promise<void> | void;
+  /** The thread's connection; its other keys offer "Continue now on <key>" (OS-2837). */
+  availableClis?: readonly AvailableCliInfo[];
   onRetry?: (messageId: Id<"cliMessages">) => void;
   /** Retries with no confirm, for "Approve and retry" on a run blocked by a setup script (OS-2584). */
   onRetryWithoutConfirm?: (messageId: Id<"cliMessages">) => Promise<void>;
@@ -385,6 +392,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   orphanedParkedQuestion = false,
   pendingProposedPlan,
   onContinueFailedSession,
+  availableClis,
   onRetry,
   onRetryWithoutConfirm,
   onBranchFromHere,
@@ -527,6 +535,31 @@ export const ThreadMessageList = memo(function ThreadMessageList({
             message.attachments.length > 0 ||
             hasCheckResults);
         const failure = splitFailureMessage(message.errorMessage);
+        // A usage limit or API error can carry on at once on another key (OS-2837).
+        const otherKeys =
+          showFailedActions && message.failureReason && onContinueFailedSession
+            ? getOtherKeyModels(message.cliType, message.cliModel, availableClis)
+            : [];
+        // The key buttons sit under the text, so a long key name doesn't squeeze the title.
+        const failureDetail = otherKeys.length > 0 ? (
+          <>
+            {[failure.detail, `Key: ${(message.cliModel && splitCliModelKey(message.cliType, message.cliModel).key) || "Default"}`].filter(Boolean).join("\n")}
+            <span className="mt-2 flex flex-wrap gap-2 whitespace-normal">
+              {otherKeys.map(({ key, cliModel }) => (
+                <Button
+                  key={key ?? ""}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void onContinueFailedSession?.(message._id, { cliModel, cliEffort: message.cliEffort })}
+                  disabled={isSubmitting}
+                >
+                  <ArrowRight className="mr-1.5 size-3" />
+                  Continue now on {key ?? "Default"}
+                </Button>
+              ))}
+            </span>
+          </>
+        ) : failure.detail;
 
         return (
           <Fragment key={message._id}>
@@ -632,7 +665,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                     ) : showFailedActions && (
                       <DangerCallout
                         title={failure.title}
-                        description={failure.detail || undefined}
+                        description={failureDetail || undefined}
                         actions={
                           <>
                             {message.cliType === "claude-code" &&

@@ -23,6 +23,7 @@ import {
   type PlanDecision,
 } from "@/lib/threads/plan-decision";
 import type { CliModel, CliTypeSlug } from "@/lib/threads/types";
+import { CONTINUATION_CONTENT } from "@/convex/cli/lib/constants";
 import { rememberNewThreadCliModel } from "@/lib/threads/remembered-new-thread-cli-models";
 import type { ThreadComposerSubmitMessage } from "@/components/blocks/thread/thread-composer";
 import { getErrorMessage } from "@/lib/errors";
@@ -59,6 +60,9 @@ interface UseThreadDetailMessageActionsArgs {
 }
 
 type SubmitThreadDetailMessageArgs = ThreadComposerSubmitMessage;
+
+/** The failed run's model on another key, from "Continue now on <key>" (OS-2837). */
+export type ContinueOnKey = { cliModel: CliModel; cliEffort?: string };
 
 export function useThreadDetailMessageActions({
   threadId,
@@ -241,15 +245,17 @@ export function useThreadDetailMessageActions({
   );
 
   const handleContinueFailedSession = useCallback(
-    async (messageId: Id<"cliMessages">) => {
+    async (messageId: Id<"cliMessages">, onKey?: ContinueOnKey) => {
       setContinuingFailedMessageId(messageId);
       try {
         await sendMessage(threadId, {
-          content: "continue",
+          content: onKey ? CONTINUATION_CONTENT : "continue",
           cliMode: activeMode,
-          cliModel: activeCliModel,
-          cliEffort: activeCliEffort,
+          cliModel: onKey ? onKey.cliModel : activeCliModel,
+          cliEffort: onKey ? onKey.cliEffort : activeCliEffort,
         });
+        // A saved draft selection outranks the thread's last-used one, so the composer moves too.
+        if (onKey) setDraft({ cliModel: onKey.cliModel, cliEffort: onKey.cliEffort });
         onMessageSent();
       } catch (error) {
         setContinuingFailedMessageId(null);
@@ -264,6 +270,7 @@ export function useThreadDetailMessageActions({
       activeMode,
       onMessageSent,
       sendMessage,
+      setDraft,
       threadId,
     ]
   );

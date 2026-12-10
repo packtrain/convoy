@@ -32,6 +32,43 @@ surface as the app-refresh banner — no thread-local red styling.
   - the new user message is processed normally
   - CLI continuation lookup must prefer the newest assistant continuation, including failed turns
 
+## Continue now on another key (OS-2837)
+
+When a run stops at a usage limit or an API error
+([scheduled-thread-messages.md](scheduled-thread-messages.md#usage-limit-continuation)),
+the user can carry on right away on another key of the connection
+([cli-provider-keys.md](cli-provider-keys.md#choosing-the-key-per-message-os-2802))
+instead of waiting for the reset. Nothing switches keys on its own (decided
+2026-12-09).
+
+- The failed assistant message stores `failureReason` (`usageLimit` or
+  `apiError`) from `fail`'s `failure`; the envelope carries it. Other
+  failures store none and get no key buttons.
+- One **Continue now on <key>** button per other key the thread's connection
+  advertises: Default (the connection's own key) when the run was keyed, and
+  every key but the failed one. The key's name is the label, as in the
+  picker's Key section. No other key, no buttons.
+- With buttons, the card's description ends with `Key: <name>`, or
+  `Key: Default`, naming the key the run failed on. The buttons wrap in a row
+  under that line, so a long key name does not squeeze the title; Continue
+  and Retry stay on the right.
+- Clicking one sends `Continue where you stopped.` with the failed run's model
+  slot on that key (`opus-5-5@work-bedrock`, or the bare slot for Default),
+  the failed run's effort, and the active mode. The composer's draft takes the
+  same model and effort, and so does the thread's last-used selection, so the
+  next message stays on that key. The send drops the thread's pending
+  automatic continuations
+  ([scheduled-thread-messages.md](scheduled-thread-messages.md#usage-limit-continuation)).
+- Any model value gets the buttons, retired slots included: the targets are
+  the connection's key names, not the picker's model list. A failed message
+  with no stored model uses the picker's first model.
+- Shown on usage limits and API errors both (decided 2026-12-10, epic
+  OS-2802).
+- The buttons hide with the other actions once one is clicked, as for
+  Continue. Read-only viewers see none.
+- No CLI command or MCP tool: an agent picks the key with `--model` /
+  `cliModel` on any message.
+
 ## Retry Behavior
 
 - Failed assistant messages render a `Retry` button.
