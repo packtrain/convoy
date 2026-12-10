@@ -6,6 +6,7 @@ import { getTaskCommand } from "./get.js";
 import { refsTasksCommand } from "./refs.js";
 import { createTaskCommand } from "./create.js";
 import { importIssueCommand } from "./import-issue.js";
+import { linkIssueCommand } from "./link-issue.js";
 import { updateTaskCommand } from "./update.js";
 import { replaceDescriptionCommand } from "./replace-description.js";
 import { moveTaskCommand } from "./move.js";
@@ -34,6 +35,7 @@ export const tasksCommand = new Command("tasks")
   .addCommand(taskLinksCommand)
   .addCommand(createTaskCommand)
   .addCommand(importIssueCommand)
+  .addCommand(linkIssueCommand)
   .addCommand(updateTaskCommand)
   .addCommand(replaceDescriptionCommand)
   .addCommand(moveTaskCommand)

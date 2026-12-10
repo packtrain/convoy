@@ -21,6 +21,7 @@ import { api } from "../../convex/_generated/api.js";
 import { resetCommandOptions } from "../test-helpers.js";
 import { createTaskCommand } from "./create.js";
 import { importIssueCommand } from "./import-issue.js";
+import { linkIssueCommand } from "./link-issue.js";
 
 const accessibleProjects = [
   {
@@ -263,6 +264,64 @@ describe("tasks import-issue command", () => {
 
   it("rejects anything that isn't owner/repo#n or an issue URL", async () => {
     await expect(run("acme/web")).rejects.toThrow(/owner\/repo#number/);
+    expect(action).not.toHaveBeenCalled();
+  });
+});
+
+// import-issue's setup; link-issue resolves the task's ref first, then calls one action.
+describe("tasks link-issue command", () => {
+  const query = vi.fn();
+  const action = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    resetCommandOptions(linkIssueCommand);
+    query.mockResolvedValueOnce(accessibleProjects).mockResolvedValueOnce({ results: [{ ref: "WEB-3", task: { _id: "task_3" } }] });
+    runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
+      await run({
+        client: { query, action, mutation: vi.fn(), subscribe: vi.fn(), close: vi.fn(), client: {} as never },
+        config: { convexUrl: "https://example.convex.cloud", apiKey: "sk_user_test", projectId: undefined },
+      });
+    });
+    Reflect.set(linkIssueCommand, "optsWithGlobals", () => ({ project: "WEB" }));
+  });
+
+  const run = (task: string, issue: string) => Reflect.get(linkIssueCommand, "_actionHandler").call(linkIssueCommand, [task, issue]);
+  const result = (status: "linked" | "tracked", refId: string) => ({ status, repositoryId: "repo_1", number: 412, taskId: refId === "WEB-3" ? "task_3" : "task_9", refId });
+
+  it("links owner/repo#n to the task named by its ref", async () => {
+    action.mockResolvedValueOnce(result("linked", "WEB-3"));
+
+    await run("WEB-3", "acme/web#412");
+
+    expect(query).toHaveBeenLastCalledWith(api.tasks.core.getByRefs, { refs: ["WEB-3"], projectId: "proj_web_1" });
+    expect(action).toHaveBeenCalledWith(api.integrations.github.trackedIssues.link, { taskId: "task_3", issue: { owner: "acme", name: "web", number: 412 } });
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("Linked acme/web#412 to WEB-3"));
+  });
+
+  it("says when the project already tracks the issue in another task", async () => {
+    action.mockResolvedValueOnce(result("tracked", "WEB-9"));
+
+    await run("WEB-3", "https://github.com/acme/web/issues/412");
+
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("acme/web#412 is already tracked as WEB-9"));
+    // The link asked for wasn't made.
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
+  });
+
+  it("exits 0 when the issue is already on the task asked for", async () => {
+    action.mockResolvedValueOnce(result("tracked", "WEB-3"));
+
+    await run("WEB-3", "acme/web#412");
+
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("rejects anything that isn't owner/repo#n or an issue URL before resolving the task", async () => {
+    await expect(run("WEB-3", "acme/web")).rejects.toThrow(/owner\/repo#number/);
+    expect(query).not.toHaveBeenCalled();
     expect(action).not.toHaveBeenCalled();
   });
 });

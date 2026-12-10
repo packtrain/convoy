@@ -144,11 +144,13 @@ export async function trackIssue(
   await setTrackedTask(ctx, repository._id, link.number, task.taskId, { projectId: link.projectId, taskId: task.taskId, refNumber: task.refNumber });
 }
 
+/** Unlinks one Tracked issue, on its stored row too when the repository still has one. */
+export async function untrackIssue(ctx: MutationCtx, repository: Doc<"integrationRepositories"> | null, tracked: Doc<"integrationTrackedIssues">): Promise<void> {
+  await deleteTrackedIssue(ctx, tracked._id);
+  if (repository) await setTrackedTask(ctx, repository._id, tracked.number, tracked.taskId, null);
+}
+
 /** Unlinks every issue the task tracks, on their stored rows too. */
 export async function untrackTask(ctx: MutationCtx, taskId: Id<"tasks">): Promise<void> {
-  for (const tracked of await listTrackedIssuesForTask(ctx, taskId)) {
-    await deleteTrackedIssue(ctx, tracked._id);
-    const repository = await findRepositoryByIdentity(ctx, tracked);
-    if (repository) await setTrackedTask(ctx, repository._id, tracked.number, taskId, null);
-  }
+  for (const tracked of await listTrackedIssuesForTask(ctx, taskId)) await untrackIssue(ctx, await findRepositoryByIdentity(ctx, tracked), tracked);
 }

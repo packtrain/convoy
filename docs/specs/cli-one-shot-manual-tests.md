@@ -328,6 +328,16 @@ pnpm --filter @useconvoy/cli run dev -- tasks import-issue acme/web#412 --projec
 
 ---
 
+## `tasks link-issue`
+
+```bash
+pnpm --filter @useconvoy/cli run dev -- tasks link-issue WEB-12 acme/web#413 --project WEB   # ✓ Linked acme/web#413 to WEB-12
+pnpm --filter @useconvoy/cli run dev -- tasks link-issue WEB-14 acme/web#413 --project WEB   # already tracked as WEB-12
+pnpm --filter @useconvoy/cli run dev -- tasks link-issue WEB-12 acme/web#413 --project WEB --json
+```
+
+---
+
 ## `tasks recurrence`
 
 ```bash

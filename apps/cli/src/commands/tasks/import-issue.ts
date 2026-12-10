@@ -6,22 +6,11 @@ import { threadAttributionArgs } from "../../lib/constants.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
-import { LIST_OPTION_DESCRIPTION, parseOptionalListIdentifier } from "./parsers.js";
+import { LIST_OPTION_DESCRIPTION, parseIssue, parseOptionalListIdentifier } from "./parsers.js";
 
 interface ImportIssueOptions extends OutputOptions {
   org?: string;
   list?: string;
-}
-
-const ISSUE_REF = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
-/** A copied link may end in `/`, `?…` or `#issuecomment-…`. */
-const ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)(?:[/?#].*)?$/;
-
-/** `owner/repo#n` or a github.com issue URL. */
-function parseIssue(value: string) {
-  const match = ISSUE_REF.exec(value.trim()) ?? ISSUE_URL.exec(value.trim());
-  if (!match) throw new Error(`Expected owner/repo#number or a GitHub issue URL, got "${value}"`);
-  return { owner: match[1], name: match[2], number: Number(match[3]) };
 }
 
 /** Import as task (docs/specs/github-issues.md#import-as-task). */

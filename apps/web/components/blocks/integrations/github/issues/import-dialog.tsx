@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useAction } from "convex/react";
-import { ChevronRight, ListChecks, SquarePlus } from "lucide-react";
+import { ChevronRight, Link2, ListChecks, SquarePlus } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -11,14 +11,16 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { IMPORT_MAX_ISSUES } from "@/convex/lib/contracts/github";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getErrorMessage } from "@/lib/errors";
-import { AppLink, type RouteTarget } from "@/lib/navigation";
+import { ThreadTaskSelectorDialog } from "@/components/blocks/thread/thread-task-selector-dialog";
+import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
+import { AppLink, appRoute, href, type RouteTarget } from "@/lib/navigation";
+import type { TaskSelectorOption } from "@/lib/tasks/task-selector";
 
 /** An issue to import, as the list and the reader know it. */
 export type ImportTarget = { repositoryId: string; number: number };
 
 /** The Tracked issue's task, as a ref and its page. */
-export type TrackedTaskRef = { refId: string; href: RouteTarget };
+export type TrackedTaskRef = { taskId: Id<"tasks">; refId: string; href: RouteTarget };
 
 /** The task ref after the title, without its type (that can change); callers align it on the title's baseline. */
 export function TrackedRef({ task }: { task: TrackedTaskRef }) {
@@ -32,8 +34,11 @@ export function TrackedRef({ task }: { task: TrackedTaskRef }) {
   );
 }
 
-/** Both ways a task meets an issue; Import only while the project tracks none (Link existing task comes next). */
-export function IssueTasksMenu({ task, onImport, trigger }: { task: TrackedTaskRef | undefined; onImport: () => void; trigger: ReactNode }) {
+/** What the Tasks menu does with an untracked issue. */
+export type TaskAction = "import" | "link";
+
+/** Both ways a task meets an issue, while the project tracks none. */
+export function IssueTasksMenu({ task, onPick, trigger }: { task: TrackedTaskRef | undefined; onPick: (action: TaskAction) => void; trigger: ReactNode }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
@@ -44,13 +49,59 @@ export function IssueTasksMenu({ task, onImport, trigger }: { task: TrackedTaskR
             Tracked as {task.refId}
           </DropdownMenuItem>
         ) : (
-          <DropdownMenuItem onSelect={onImport}>
-            <SquarePlus />
-            Import as task
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuItem onSelect={() => onPick("import")}>
+              <SquarePlus />
+              Import as task
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onPick("link")}>
+              <Link2 />
+              Link existing task
+            </DropdownMenuItem>
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** Link existing task: the composer's task picker, then one link (docs/specs/github-issues.md#link-existing-task). */
+export function LinkTaskDialog({
+  projectId,
+  organizationSlug,
+  issue,
+  onClose,
+}: {
+  projectId: Id<"projects">;
+  organizationSlug: string;
+  /** Open while set. */
+  issue: ImportTarget | null;
+  onClose: () => void;
+}) {
+  const link = useAction(api.integrations.github.trackedIssues.link);
+  const pick = async (target: ImportTarget, task: TaskSelectorOption) => {
+    // The picker closes at once; GitHub's read takes a moment.
+    const id = toast.loading(`Linking #${target.number}…`);
+    try {
+      const result = await link({ taskId: task._id, issue: target });
+      if (result.status === "linked") toast.success(`Linked #${target.number} to ${result.refId}`, { id });
+      else toast(`#${target.number} is already tracked as ${result.refId}`, { id });
+    } catch (error) {
+      toast.dismiss(id);
+      showConvexErrorToast(error, "Could not link the task");
+    }
+  };
+  return (
+    <ThreadTaskSelectorDialog
+      projectId={projectId}
+      open={issue !== null}
+      onOpenChange={(open) => !open && onClose()}
+      onSelectTask={(task) => issue && void pick(issue, task)}
+      getTaskHref={(task) => href(appRoute.task(organizationSlug, task.refId))}
+      title={issue ? `Link #${issue.number} to a task` : "Link to a task"}
+      description="Search the project's tasks and pick the one that tracks this issue."
+      placeholder={issue ? `Link #${issue.number} to…` : undefined}
+    />
   );
 }
 

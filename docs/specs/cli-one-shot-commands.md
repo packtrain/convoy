@@ -52,6 +52,7 @@ Commands covered:
 - `convoy tasks move <taskId> ...`
 - `convoy tasks move-to-list <taskId|ref...> --list <list>`
 - `convoy tasks import-issue <owner/repo#n> [--list <list>]`
+- `convoy tasks link-issue <task> <owner/repo#n>`
 - `convoy tasks recurrence set|pause|resume|run|remove <taskId|ref> ...`
 - `convoy tasks occurrences <taskId|ref> [--limit <n>]`
 - `convoy tasks comments add <taskId|ref> ...`
@@ -690,6 +691,17 @@ does not repeat". `--limit` takes a whole number from 1.
   connected repositories ([GitHub issues](github-issues.md#import-as-task)).
 - Text output names the new task's ref, or the ref of the task that already
   tracks the issue. JSON output is the action result (`{ imported, tracked }`).
+
+### `tasks link-issue`
+
+- Usage: `convoy tasks link-issue <task> <owner/repo#n|issue URL>`.
+- Resolves a task ref as the other task commands do, then makes one
+  `api.integrations.github.trackedIssues.link` action call with the issue as
+  `{ owner, name, number }` ([GitHub issues](github-issues.md#link-existing-task)).
+- Text output names the task it linked, or the task that already tracks the
+  issue. JSON output is the action result (`{ status, repositoryId, number, taskId, refId }`).
+- Exits 1 when another task tracks the issue, since the link asked for wasn't
+  made; 0 when it is already on the task named.
 
 ### `tasks comments add`
 

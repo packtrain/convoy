@@ -16,12 +16,13 @@ const updateIssue = vi.fn();
 const readPermission = vi.fn();
 const searchIssues = vi.fn();
 const importIssues = vi.fn();
+const linkIssue = vi.fn();
 let projectRole = "member";
 const taskLists = [
   { _id: "list_now", name: "Now", ref: "NOW", isDefault: false },
   { _id: "list_inbox", name: "Inbox", ref: "INBOX", isDefault: true },
 ];
-const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), loading: vi.fn(() => "toast_1") }));
 vi.mock("sonner", () => ({ toast }));
 let pageStatus = "Exhausted";
 const linkedAccounts = {
@@ -45,6 +46,8 @@ vi.mock("convex/react", () => ({
   useAction: (fn: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(fn) === getFunctionName(api.integrations.github.trackedIssues.importAsTasks)
       ? importIssues
+      : getFunctionName(fn) === getFunctionName(api.integrations.github.trackedIssues.link)
+      ? linkIssue
       : getFunctionName(fn) === getFunctionName(api.integrations.github.states.updateIssue)
       ? updateIssue
       : getFunctionName(fn) === getFunctionName(api.integrations.github.issues.search)
@@ -58,6 +61,14 @@ vi.mock("@/lib/navigation", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/navigation")>()),
   useRouteParams: () => ({ organizationSlug: "org", projectAlias: "WEB" }),
   useNavigation: () => ({ location: { pathname: "/o/org/WEB/issues", search, hash: "" } }),
+}));
+vi.mock("@/components/blocks/thread/thread-task-selector-dialog", () => ({
+  ThreadTaskSelectorDialog: ({ open, title, onSelectTask }: { open: boolean; title: string; onSelectTask: (task: { _id: string; refId: string }) => void }) =>
+    open ? (
+      <div role="dialog" aria-label={title}>
+        <button onClick={() => onSelectTask({ _id: "task_5", refId: "WEB-5" })}>WEB-5</button>
+      </div>
+    ) : null,
 }));
 vi.mock("./issue-reader", () => ({
   IssueReader: ({ repositoryId, number }: { repositoryId: string; number: number }) => <div aria-label="Issue reader">{`${repositoryId}#${number}`}</div>,
@@ -334,6 +345,25 @@ describe("IssuesPage", () => {
     fireEvent.pointerDown(screen.getAllByRole("button", { name: "Tasks" })[1], { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitem", { name: /Import as task/ }));
     expect(screen.getByRole("dialog", { name: "Import as task" })).toBeTruthy();
+  });
+
+  test("Link existing task on a row links the picked task and says when another task tracks the issue", async () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    results = [issue(1)];
+    linkIssue
+      .mockResolvedValueOnce({ status: "linked", repositoryId: "repo_2", number: 1, taskId: "task_5", refId: "WEB-5" })
+      .mockResolvedValueOnce({ status: "tracked", repositoryId: "repo_2", number: 1, taskId: "task_9", refId: "WEB-9" });
+    render(<IssuesPage />);
+    const pick = () => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Tasks" }), { button: 0, pointerType: "mouse" });
+      fireEvent.click(screen.getByRole("menuitem", { name: /Link existing task/ }));
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Link #1 to a task" })).getByRole("button", { name: "WEB-5" }));
+    };
+    pick();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Linked #1 to WEB-5", { id: "toast_1" }));
+    pick();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("#1 is already tracked as WEB-9", { id: "toast_1" }));
+    expect(linkIssue).toHaveBeenCalledWith({ taskId: "task_5", issue: { repositoryId: "repo_2", number: 1 } });
   });
 
   test("a member who can't create tasks gets no Tasks menu and no Import as tasks", () => {

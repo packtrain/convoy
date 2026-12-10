@@ -34,7 +34,7 @@ import { coverageNotice } from "../use-pull-request-list";
 import { IssueBrowser, IssueBrowserSkeleton } from "./issue-browser";
 import { IssueReader } from "./issue-reader";
 import { IssueReaderSkeleton } from "./issue-reader-skeleton";
-import { ImportIssuesDialog, type ImportTarget, type TrackedTaskRef } from "./import-dialog";
+import { ImportIssuesDialog, LinkTaskDialog, type ImportTarget, type TaskAction, type TrackedTaskRef } from "./import-dialog";
 import { IssueRow, type IssueSummary } from "./issue-row";
 import { CloseSelectedIssues, useIssueBatch } from "./issue-state-actions";
 import { DEFAULT_ISSUE_FILTERS, useIssueResults, type IssueFilters } from "./use-issue-list";
@@ -229,12 +229,16 @@ function IssueList({
   // The Import popup's issues; a bulk import clears the selection once it lands.
   const [importing, setImporting] = useState<{ issues: ImportTarget[]; bulk: boolean } | null>(null);
   const { canCreateTask } = useProjectPermissions(projectId);
-  const importOne = (issue: ImportTarget) =>
-    canCreateTask ? () => setImporting({ issues: [{ repositoryId: issue.repositoryId, number: issue.number }], bulk: false }) : undefined;
+  const [linking, setLinking] = useState<ImportTarget | null>(null);
+  const taskAction = (issue: ImportTarget) => {
+    const target = { repositoryId: issue.repositoryId, number: issue.number };
+    const run: Record<TaskAction, () => void> = { import: () => setImporting({ issues: [target], bulk: false }), link: () => setLinking(target) };
+    return canCreateTask ? (action: TaskAction) => run[action]() : undefined;
+  };
   const taskRef = (issue: { trackedTask?: IssueSummary["trackedTask"] }): TrackedTaskRef | undefined => {
     if (!issue.trackedTask) return undefined;
     const refId = `${projectAlias}-${issue.trackedTask.refNumber}`;
-    return { refId, href: appRoute.task(organizationSlug, refId) };
+    return { taskId: issue.trackedTask.taskId, refId, href: appRoute.task(organizationSlug, refId) };
   };
 
   return (
@@ -378,7 +382,7 @@ function IssueList({
         </div>
       </div>
       {search.active ? (
-        <SearchResults search={search} names={names} hrefFor={hrefFor} notices={notices} onImport={importOne} />
+        <SearchResults search={search} names={names} hrefFor={hrefFor} notices={notices} onTaskAction={taskAction} />
       ) : status === "LoadingFirstPage" ? (
         <ListSkeleton />
       ) : results.length ? (
@@ -423,7 +427,7 @@ function IssueList({
               selected={selectedIds.includes(issue._id)}
               onSelectedChange={(checked) => select(checked ? [...selectedIds, issue._id] : selectedIds.filter((id) => id !== issue._id))}
               task={taskRef(issue)}
-              onImport={importOne(issue)}
+              onTaskAction={taskAction(issue)}
             />
           ))}
         </SettingsCatalogListFrame>
@@ -456,6 +460,7 @@ function IssueList({
         onClose={() => setImporting(null)}
         onImported={() => importing?.bulk && select([])}
       />
+      <LinkTaskDialog projectId={projectId} organizationSlug={organizationSlug} issue={linking} onClose={() => setLinking(null)} />
       {list.hasMore && !search.active ? (
         <Button variant="outline" size="sm" className="self-start" disabled={list.isLoadingMore} onClick={list.loadMore}>
           {list.isLoadingMore ? "Loading…" : "Load more"}
@@ -471,14 +476,14 @@ function SearchResults({
   names,
   hrefFor,
   notices,
-  onImport,
+  onTaskAction,
 }: {
   search: ReturnType<typeof useIssueSearch>;
   names: Map<string, string>;
   hrefFor: (repositoryId: string, number: number) => RouteTarget;
   notices: string[];
-  /** A hit carries no task: the import skips one the project tracks and says so. */
-  onImport: (issue: ImportTarget) => (() => void) | undefined;
+  /** A hit carries no task: an import or link skips one the project tracks and says so. */
+  onTaskAction: (issue: ImportTarget) => ((action: TaskAction) => void) | undefined;
 }) {
   return (
     <>
@@ -500,7 +505,7 @@ function SearchResults({
               repository={names.get(issue.repositoryId) ?? ""}
               href={hrefFor(issue.repositoryId, issue.number)}
               showState
-              onImport={onImport(issue)}
+              onTaskAction={onTaskAction(issue)}
             />
           ))}
         </SettingsCatalogListFrame>
