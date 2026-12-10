@@ -46,7 +46,7 @@ export const featurePages: FeaturePage[] = [
     title: "Environments",
     tagline: "Run agents on a laptop, a dev box, a VM or in Docker, next to your code",
     color: "#34d399",
-    description: "Enroll a laptop, a dev box, a VM or a container once. Your agents run there, next to your code and logins, in every project you work on.",
+    description: "Enroll a laptop, a dev box, a VM or a container once. Agents run there next to your code and logins, and you review their branches from any browser.",
   },
   {
     slug: "watch-tower",

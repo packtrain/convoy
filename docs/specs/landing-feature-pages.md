@@ -427,9 +427,10 @@ Copy follows the product where the outline did not:
 
 ### Environments
 
-Seven sections. The page sells at the top and turns into a guide, with no
-visible part dividers: two overview sections, three steps, the modes, use
-cases, Team environments and the CLI. One story runs through it: Maya Chen's
+Nine sections. The page sells at the top and turns into a guide, with no
+visible part dividers: two overview sections, three steps, the checkouts
+sidebar, the changes view, the modes, use cases, Team environments and the
+CLI. One story runs through it: Maya Chen's
 Northstar project (alias NS) set up on a Linux dev box `dev-box` (profile key
 `ns`) and on the box's managed Docker container `sandbox`, but not yet on her
 MacBook Pro (hostname `maya-mbp`) or the offline `ci-vm`. A profile is one
@@ -481,15 +482,36 @@ seen 2 days ago" (`formatDistanceToNow` says "about" for hours).
    bare `convoy connect`. Then the result of setting up: dev-box's group in
    the menu with its folder, which is what step 2's caption promises. Then the
    Activity composer on dev-box, drawn 560px wide so its bar names New
-   worktree, cropped and faded by the cell. The worktree mention lives here
-   and in use case 4, with no section of its own.
-4. **Modes** (split, copy right): "Keep each project in its own sandbox". The
+   worktree, cropped and faded by the cell.
+4. **Checkouts** (split, copy left): "See what every machine is working on".
+   The page owner works across several remote machines and asked the page to
+   sell browsing them. The mock is the threads sidebar's Connected CLIs
+   section (`worktree-list.tsx`): dev-box expanded to its `ns` checkout and
+   three worktrees in branch order (dedupe-keys, filter-urls, retry-backoff),
+   then sandbox collapsed. retry-backoff is open and hovered, with its trash
+   button and the checkout hover card: repository `northstar/ns`, the path
+   `/home/maya/convoy/ns-worktrees/retry-backoff`, the last commit, and the
+   footer's "Worktree of ns" and date. The sidebar is 320px, so the card fits
+   beside it in a 1024px split. Under 652px of mock the card is
+   hidden, as a phone has no hover.
+5. **Changes** (stage plus one cell): "Review a remote branch from your
+   browser". The stage is retry-backoff's changes view
+   (`worktree-changes-view.tsx`): branch header with Refresh, the Changes |
+   History tabs, path, file count and Revert all, the Uncommitted | vs main
+   switch with Uncommitted pressed, the two files from Pull requests' NS-142
+   diff, and the Files tree. The mock is `data-shrink`; under 700px it hides
+   the path and the file tree, as the product does on a phone. The cell is
+   History in one pane (two-line rows with the graph column, as a 520px pane
+   draws it) on All, so main's lane and the branch's lane meet at the fork,
+   with HEAD's filled node on "fix: cap retries at five attempts". Revert,
+   Open file and Download are in Details, not drawn as actions.
+6. **Modes** (split, copy right): "Keep each project in its own sandbox". The
    body sells isolated mode against shared and is where sandboxing lives.
    The mock is the TUI's "Add environment · managed Docker" form with
    Isolated and Restricted chosen, its mode copy from `MODE_COPY`, the Convex
    slug empty and `staging.northstar.dev` as the extra domain (npm is built
    in). The page never names the legacy `convoy connect --isolated` flag.
-5. **Use cases** (four cells): a long run on dev-box after the laptop's lid
+7. **Use cases** (four cells): a long run on dev-box after the laptop's lid
    shut, its pill reading only `dev-box` in a narrow bar; an isolated
    `convoy run --env review --mode isolated --deployment <slug>` container on
    the laptop, then `enroll --env review`, which prints `maya-mbp/review`. The
@@ -499,7 +521,7 @@ seen 2 days ago" (`formatDistanceToNow` says "about" for hours).
    expanded), and the 320px Start in menu with a worktree per agent, each with
    its remove button. "Checking a headless box from the terminal" is the CLI
    section, so it has no card.
-6. **Team environments** (split, copy left, `soon`): "Share one machine with
+8. **Team environments** (split, copy left, `soon`): "Share one machine with
    the whole team". The page owner chose to show OS-2648 with a "Coming soon"
    tag, overriding the framework's no-soon rule. The claim stays within
    OS-2648's plan: a machine the whole team's agents run on, enrolled once for
@@ -515,7 +537,7 @@ seen 2 days ago" (`formatDistanceToNow` says "about" for hours).
    of diagram the chips stack above the machine, joined by one wire. OS-2765
    removes the tag and checks the diagram against what shipped; the content
    file's comment points at it.
-7. **CLI** (stage plus one cell): the TUI on the laptop with Runs focused on
+9. **CLI** (stage plus one cell): the TUI on the laptop with Runs focused on
    the dev box, reached as a saved SSH remote, and its `Northstar (ns)` Runs.
    The 30-column sidebar lists Local (`○`, as only managed targets get a
    status check), review and dev-box, with blank lines before each later
@@ -1187,15 +1209,18 @@ scroll, Steer in frame, New worktree visible, the picker's runtime and model
 lists in frame, CLI command names without descriptions, and the Done menu
 in frame.
 
-For Environments it checks one `h1`, fourteen decorative mocks (the four
+For Environments it checks one `h1`, seventeen decorative mocks (the five
 split mocks included) with the popup title out of the heading outline, the
-seven section titles in order, no visible "Overview" divider, the four
+nine section titles in order, no visible "Overview" divider, the four
 machines and two Set up rows in the menu stage, at 1440 its copy left of
 the mock with the hover card in frame and First use's copy on the right, at
 1024 and 390 the copy above the mock with every Set up row in frame, the card
 in frame at 1024 and hidden at 390, the keys `ns` and
 `northstar-ns` and the `/workspace` path, the first-use popup, three steps
-with enroll, a blue New worktree in step 3, the TUI's Project separation,
+with enroll, a blue New worktree in step 3, the sidebar's Connected CLIs with
+dev-box's worktrees and the hover card's path and "Worktree of" left of its
+copy at 1440, the changes view's tabs, scope switch, Revert all, file tree and
+a drawn commit graph with HEAD's commit, the TUI's Project separation,
 four use cases with a worktree per agent, `--deployment` and the
 `maya-mbp/review` enroll line, no "Existing folder", one Coming soon tag on
 Team environments with one decorative diagram (the three teammates, their
@@ -1203,8 +1228,9 @@ NS refs, `build-01` as an isolated Team environment and a worktree branch per
 run) reading left to right at 1440 and 1024 and stacked at 390, the TUI on `dev-box / ssh` with `Northstar
 (ns)` and its hints inside the stage, the CLI commands with `remote add
 --host`, the close links, at 1024px no truncated name in steps 1 and 2 and
-New worktree still named, and at 390px no sideways scroll and the Runs list
-in frame.
+New worktree still named, and at 390px no sideways scroll, the Runs list
+in frame, no checkout hover card, and the worktree rows and the diff's file
+name in frame.
 
 For Agents and skills it checks one `h1`, fourteen decorative mocks, the
 seven section titles in order, no Use cases, Best practices or Overview text,

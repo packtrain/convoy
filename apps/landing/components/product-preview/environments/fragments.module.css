@@ -1,8 +1,8 @@
 /* Product dark tokens, as in the other previews. */
-.stage, .fragment, .dialogScene, .help, .team { --background:#131313; --foreground:oklch(.93 0 0); --muted:oklch(.65 0 0); --border:oklch(1 0 0 / 12%); --accent:oklch(.269 0 0); --card:#181818; --popover:#1b1b1b; color:var(--foreground); font:14px/20px var(--font-preview-sans),Inter,Arial,sans-serif; text-align:left; color-scheme:dark; }
-.stage *, .fragment *, .dialogScene *, .help *, .tui *, .team * { box-sizing:border-box; }
-.stage svg, .fragment svg, .dialogScene svg, .team svg { width:14px; height:14px; flex-shrink:0; color:var(--muted); }
-.stage p, .fragment p, .team p { margin:0; }
+.stage, .fragment, .dialogScene, .help, .team, .checkouts, .changes { --info:rgb(81,162,255); --warning:#f5a524; --success:#22c55e; --destructive:#f87171; --background:#131313; --foreground:oklch(.93 0 0); --muted:oklch(.65 0 0); --border:oklch(1 0 0 / 12%); --accent:oklch(.269 0 0); --card:#181818; --popover:#1b1b1b; color:var(--foreground); font:14px/20px var(--font-preview-sans),Inter,Arial,sans-serif; text-align:left; color-scheme:dark; }
+.stage *, .fragment *, .dialogScene *, .help *, .tui *, .team *, .checkouts *, .changes * { box-sizing:border-box; }
+.stage svg, .fragment svg, .dialogScene svg, .team svg, .checkouts svg, .changes svg { width:14px; height:14px; flex-shrink:0; color:var(--muted); }
+.stage p, .fragment p, .team p, .checkouts p, .changes p, .checkouts dl, .checkouts dd { margin:0; }
 .muted { color:var(--muted); }
 .end { margin-left:auto; }
 .spinner { animation:spin 1s linear infinite; }
@@ -220,3 +220,111 @@
   .sender::after { display:none; }
   .trunk { display:block; align-self:center; width:1px; height:20px; margin:4px 0; background:var(--wire); }
 }
+
+/* Threads sidebar (thread-list.tsx, worktree-list.tsx): Connected CLIs with dev-box's checkouts, the checkout card right of the open row. */
+.checkouts { width:100%; max-width:652px; padding:24px 0; container:checkouts / inline-size; }
+.threadSidebar { width:320px; max-width:100%; padding:0 0 12px; border:1px solid oklch(1 0 0 / 10%); border-radius:10px; background:var(--card); box-shadow:0 24px 64px -12px #000c; font-size:13px; line-height:20px; }
+.newThread { display:flex; align-items:center; gap:8px; height:40px; margin-bottom:8px; padding:0 14px; border-bottom:1px solid var(--border); color:var(--muted); }
+.newThread kbd { margin-left:auto; padding:0 6px; border-radius:4px; background:var(--accent); font:11px/18px var(--font-preview-sans),Inter,sans-serif; }
+.sideHeading { padding:8px 14px 4px; color:var(--muted); font-size:12px; font-weight:500; line-height:16px; }
+.cliRow { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; margin:0 8px; padding:6px 8px 6px 0; border-radius:8px; }
+.cliToggle { display:grid; place-items:center; width:24px; height:24px; margin:0 6px 0 12px; }
+.cliToggle svg[data-open] { transform:rotate(90deg); }
+.cliAvatar { display:grid; place-items:center; width:20px; height:20px; border-radius:50%; background:#2f7a6b; color:#fff; font-size:10px; }
+.cliName { min-width:0; }
+.cliName .nameLine > span:first-child { font-weight:500; }
+.cliName small { display:block; overflow:hidden; color:var(--muted); font-size:12px; line-height:16px; text-overflow:ellipsis; white-space:nowrap; }
+.runtimes { display:flex; gap:4px; margin-left:auto; }
+.runtimes svg { width:13px; height:13px; color:var(--foreground); }
+/* Each nesting level indents one icon column further (INDENT.regular). */
+.checkout { position:relative; display:flex; align-items:center; gap:8px; height:32px; margin:2px 8px 0; padding-right:8px; border-radius:8px; white-space:nowrap; }
+.checkout[data-depth="0"] { padding-left:42px; }
+.checkout[data-depth="1"] { padding-left:66px; }
+.checkout[data-open] { background:var(--accent); }
+.checkout svg { width:15px; height:15px; }
+.checkout > span { overflow:hidden; text-overflow:ellipsis; }
+.threadRow { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center; gap:8px; height:32px; padding:0 14px; white-space:nowrap; }
+.threadRow > span:nth-child(2) { overflow:hidden; text-overflow:ellipsis; }
+.threadRow small { color:var(--muted); font-size:12px; }
+/* Hover card: w-80 p-3, opens right of the sidebar, 12px out; name, then repository, path and last commit, then the parent and date. */
+.checkoutCard { position:absolute; top:-4px; left:calc(100% + 12px); width:320px; padding:12px; border-radius:8px; background:var(--popover); box-shadow:0 0 0 1px oklch(.93 0 0 / 10%),0 10px 15px -3px #0000004d; white-space:normal; }
+.checkoutCard > b { display:block; margin:0 -12px 12px; padding:0 12px 12px; border-bottom:1px solid var(--border); font-size:14px; font-weight:500; }
+.checkoutCard .cardLines { gap:8px; font-size:13px; line-height:18px; }
+.checkoutCard .cardLines > span { grid-template-columns:16px minmax(0,1fr); }
+.checkoutCard .cardLines > span > :last-child { text-align:left; }
+.checkoutCard .cardLines svg { width:16px; height:16px; margin-top:1px; }
+.checkoutCard code { overflow-wrap:anywhere; font:12px/18px var(--font-preview-mono),ui-monospace,monospace; }
+.checkoutCard dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 16px; margin:12px -12px 0; padding:12px 12px 0; border-top:1px solid var(--border); font-size:12px; line-height:16px; }
+.checkoutCard dt { color:var(--muted); }
+.checkoutCard dd { justify-self:end; }
+@container checkouts (max-width: 651px) { .checkoutCard { display:none; } .threadSidebar { width:100%; } }
+
+/* Worktree changes view (worktree-changes-view.tsx): header, the 41px toolbar, the patch and the Files pane. */
+.changes { display:flex; flex-direction:column; width:1080px; max-width:100%; height:100%; background:var(--background); container:changes / inline-size; }
+.changesHead { display:flex; align-items:center; gap:12px; height:44px; padding:0 16px; border-bottom:1px solid var(--border); }
+.changesHead b { font-weight:500; }
+.changesHead .end { display:flex; align-items:center; gap:6px; font-size:13px; }
+.changesHead .end svg, .changesHead > svg { color:var(--foreground); }
+.changesBar { display:flex; align-items:center; gap:16px; height:41px; padding:0 16px; border-bottom:1px solid var(--border); font-size:13px; white-space:nowrap; }
+.tab { display:flex; align-items:center; gap:6px; align-self:stretch; padding:0 4px; color:var(--muted); }
+.tab[data-active] { box-shadow:inset 0 -2px 0 var(--foreground); color:var(--foreground); }
+.tab small { color:var(--muted); font-size:12px; }
+.changesPath { min-width:0; overflow:hidden; color:var(--muted); font:12px var(--font-preview-mono),ui-monospace,monospace; text-overflow:ellipsis; }
+.fileCount { display:flex; gap:6px; color:var(--muted); font-size:12px; }
+.counts { display:inline-flex; gap:4px; font-size:12px; font-variant-numeric:tabular-nums; }
+.counts i { font-style:normal; }
+.counts [data-add] { color:var(--success); }
+.counts [data-del] { color:var(--destructive); }
+.revertAll { display:flex; align-items:center; gap:6px; color:var(--destructive); font-size:12px; }
+.revertAll svg { color:var(--destructive); }
+.toggles { display:flex; align-items:center; gap:12px; margin-left:auto; }
+.toggles svg[data-on] { color:var(--foreground); }
+.scope, .layout { display:flex; gap:2px; }
+.scope span { padding:2px 8px; border-radius:6px; color:var(--muted); font-size:12px; }
+.scope [data-pressed] { background:var(--accent); color:var(--foreground); }
+.layout svg { box-sizing:content-box; padding:6px; border-radius:6px; }
+.layout svg[data-on] { background:var(--accent); }
+.changesPanes { display:grid; flex:1; grid-template-columns:minmax(0,1fr) 280px; min-height:0; }
+.patchFile { border-bottom:1px solid var(--border); }
+.patchHead { display:flex; align-items:center; gap:10px; height:36px; padding:0 12px; border-bottom:1px solid var(--border); background:var(--card); font:12px/16px var(--font-preview-mono),ui-monospace,monospace; }
+.patchPath { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.patchPath span { color:var(--muted); }
+.patchPath b { font-weight:400; }
+.patchFile pre { margin:0; padding:4px 0; overflow:hidden; font:13px/20px var(--font-preview-mono),ui-monospace,monospace; }
+.diffLine { display:block; padding-right:16px; white-space:pre; }
+.diffLine i { display:inline-block; width:52px; padding-right:16px; color:#6b6b6b; font-style:normal; text-align:right; }
+.diffLine[data-kind=add] { background:color-mix(in oklab, var(--success) 12%, transparent); box-shadow:inset 3px 0 0 color-mix(in oklab, var(--success) 60%, transparent); }
+.diffLine[data-kind=del] { background:color-mix(in oklab, var(--destructive) 12%, transparent); box-shadow:inset 3px 0 0 color-mix(in oklab, var(--destructive) 60%, transparent); }
+.filesPane { border-left:1px solid var(--border); font-size:13px; }
+.filesHead { display:flex; align-items:center; justify-content:space-between; height:36px; padding:0 12px; }
+.treeRow { display:flex; align-items:center; gap:6px; height:28px; padding:0 12px; white-space:nowrap; }
+.treeRow > span:nth-last-child(2) { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.treeRow[data-file] { padding-left:34px; }
+.tsIcon { flex-shrink:0; width:14px; color:#3b82f6; font-size:8px; font-weight:700; letter-spacing:-.02em; }
+/* A phone: no path in the toolbar and no Files pane, as in the product. */
+@container changes (max-width: 699px) {
+  .changesPath, .changesPanes > aside, .toggles > svg:not(:last-child) { display:none; }
+  .changesPanes { grid-template-columns:minmax(0,1fr); }
+  .changesBar { gap:12px; padding:0 12px; }
+  .revertAll, .toggles { display:none; }
+}
+
+/* History in one pane: the toolbar, then 52px two-line rows with the graph column (worktree-history.tsx CommitRow). */
+.history { overflow:hidden; border:1px solid oklch(1 0 0 / 10%); border-radius:10px; background:var(--background); }
+.history .changesBar { padding:0 12px; }
+.commitRow { display:flex; align-items:center; gap:4px; height:52px; padding:0 12px 0 4px; }
+.commitRow[data-selected] { background:var(--accent); box-shadow:inset 2px 0 0 var(--foreground); }
+.commitRow svg { width:30px; height:52px; }
+.commitRow path[data-lane="0"], .commitRow circle[data-lane="0"] { stroke:var(--info); }
+.commitRow path[data-lane="1"], .commitRow circle[data-lane="1"] { stroke:var(--warning); }
+.commitRow circle { fill:var(--background); }
+.commitRow[data-selected] circle { fill:var(--accent); }
+.commitRow circle[data-head] { fill:var(--warning); }
+.commitText { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.commitText > span { overflow:hidden; font-size:14px; text-overflow:ellipsis; white-space:nowrap; }
+.commitText small { display:flex; align-items:center; gap:6px; overflow:hidden; color:var(--muted); font-size:12px; line-height:16px; white-space:nowrap; }
+.commitText code { font:12px var(--font-preview-mono),ui-monospace,monospace; }
+.ref { padding:0 4px; border:1px solid var(--border); border-radius:2px; color:var(--foreground); font:11px/16px var(--font-preview-mono),ui-monospace,monospace; }
+.ref[data-remote] { color:var(--muted); }
+.ref[data-head] { border-color:color-mix(in oklab, var(--info) 40%, transparent); background:color-mix(in oklab, var(--info) 10%, transparent); color:var(--info); }
+@container (max-width: 459px) { .history .layout { display:none; } }

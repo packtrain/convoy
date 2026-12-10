@@ -250,7 +250,7 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
   } finally { await browser.close(); }
 });
 
-test('Environments page: overview, first use, three steps, modes, use cases, team environments soon and the CLI', async () => {
+test('Environments page: overview, first use, three steps, checkouts, changes, modes, use cases, team environments soon and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -261,12 +261,12 @@ test('Environments page: overview, first use, three steps, modes, use cases, tea
     assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Run agents on any machine you control');
     assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
     for (const mock of await page.locator('main [aria-hidden="true"][inert]').all()) assert.equal(await mock.getByRole('button').count(), 0);
-    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 14, 'the hero crop, the CLI stage, four splits, three steps, four use cases and the CLI cell');
+    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 17, 'the hero crop, the changes and CLI stages, five splits, three steps, the history cell, four use cases and the CLI cell');
     assert.equal(await page.getByRole('heading', { name: 'Set up Northstar on dev-box' }).count(), 0, 'the popup title stays out of the outline');
 
     const sections = page.locator('main section:not(section section):not([aria-labelledby])');
     const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
-    assert.deepEqual(titles, ['Choose where each agent runs', 'Enroll once, use it in every project', 'Put a machine to work', 'Keep each project in its own sandbox', 'Match the machine to the job', 'Share one machine with the whole team', 'Manage every machine from one terminal']);
+    assert.deepEqual(titles, ['Choose where each agent runs', 'Enroll once, use it in every project', 'Put a machine to work', 'See what every machine is working on', 'Review a remote branch from your browser', 'Keep each project in its own sandbox', 'Match the machine to the job', 'Share one machine with the whole team', 'Manage every machine from one terminal']);
     assert.equal(await page.getByText('Overview', { exact: true }).count(), 0, 'no visible part dividers');
 
     const stage = sections.nth(0);
@@ -283,27 +283,40 @@ test('Environments page: overview, first use, three steps, modes, use cases, tea
     assert.equal(await sections.nth(1).getByText('Set up Northstar on dev-box', { exact: true }).count(), 1, 'the first-use popup');
     assert.equal(await sections.nth(2).locator('[data-step]').count(), 3, 'three numbered steps');
     assert.ok(await sections.nth(2).getByText('convoy environment enroll', { exact: true }).count() > 0, 'step 1 enrolls');
-    assert.equal(await sections.nth(3).getByText('Project separation', { exact: true }).count(), 1, 'the modes mock is the TUI choice');
-    assert.equal(await sections.nth(4).locator('h3').count(), 4, 'four use cases');
-    assert.ok(await sections.nth(4).getByText('--deployment', { exact: false }).count() > 0, 'a strict container allows the backend');
-    assert.equal(await sections.nth(4).getByText('Environment maya-mbp/review enrolled. Find it in Settings → Environments.', { exact: true }).count(), 1, 'enroll prints the server name');
-    assert.equal(await sections.nth(4).getByText('Existing folder', { exact: true }).count(), 0);
+    // Checkouts: dev-box expanded to its repo and three worktrees, the hover card on the open one.
+    const checkouts = sections.nth(3);
+    assert.equal(await checkouts.getByText('Connected CLIs', { exact: true }).count(), 1, 'the threads sidebar section');
+    for (const name of ['dev-box', 'sandbox', 'dedupe-keys', 'filter-urls', 'retry-backoff']) assert.ok(await checkouts.getByText(name, { exact: true }).count() > 0, `the sidebar lists ${name}`);
+    assert.equal(await checkouts.getByText('/home/maya/convoy/ns-worktrees/retry-backoff', { exact: true }).count(), 1, 'the hover card shows the worktree path');
+    assert.equal(await checkouts.getByText('Worktree of', { exact: true }).count(), 1, 'the hover card names the parent checkout');
+    const [checkoutsCopy, sidebar] = await Promise.all([box(checkouts.locator('h2')), box(checkouts.locator('[inert]'))]);
+    assert.ok(checkoutsCopy.x + checkoutsCopy.width <= sidebar.x, 'at 1440 the copy sits left of the sidebar');
+    // Changes: the worktree's diff with its scope switch and file tree, then its history as a graph.
+    const changes = sections.nth(4);
+    for (const text of ['Changes', 'History', 'Uncommitted', 'vs main', 'Revert all', 'Files', 'convex/webhooks/retry.ts']) assert.ok(await changes.getByText(text, { exact: true }).count() > 0, `the changes view shows ${text}`);
+    assert.ok(await changes.locator('svg[data-graph]').count() > 0, 'the history cell draws the commit graph');
+    assert.ok(await changes.getByText('fix: cap retries at five attempts', { exact: true }).count() > 0, 'HEAD is the last commit on retry-backoff');
+    assert.equal(await sections.nth(5).getByText('Project separation', { exact: true }).count(), 1, 'the modes mock is the TUI choice');
+    assert.equal(await sections.nth(6).locator('h3').count(), 4, 'four use cases');
+    assert.ok(await sections.nth(6).getByText('--deployment', { exact: false }).count() > 0, 'a strict container allows the backend');
+    assert.equal(await sections.nth(6).getByText('Environment maya-mbp/review enrolled. Find it in Settings → Environments.', { exact: true }).count(), 1, 'enroll prints the server name');
+    assert.equal(await sections.nth(6).getByText('Existing folder', { exact: true }).count(), 0);
     assert.ok(await sections.nth(2).getByText('New worktree', { exact: true }).isVisible(), 'step 3 names the new worktree');
     assert.equal(await sections.nth(2).getByText('New worktree', { exact: true }).evaluate(label => getComputedStyle(label.parentElement).color), 'rgb(81, 162, 255)', 'a selected New worktree is text-info blue');
-    assert.ok(await sections.nth(4).getByText('dedupe-keys', { exact: true }).count() > 0, 'a use case shows one worktree per agent');
+    assert.ok(await sections.nth(6).getByText('dedupe-keys', { exact: true }).count() > 0, 'a use case shows one worktree per agent');
 
     const soon = page.locator('main [data-soon]');
     assert.equal(await soon.count(), 1, 'one Coming soon tag');
-    assert.equal(await sections.nth(5).locator('[data-soon]').count(), 1, 'on Team environments');
+    assert.equal(await sections.nth(7).locator('[data-soon]').count(), 1, 'on Team environments');
     // A diagram, not a screen: three teammates' threads wired to one isolated team machine, each on its own worktree.
-    const team = sections.nth(5), diagram = team.locator('[aria-hidden="true"][inert]');
+    const team = sections.nth(7), diagram = team.locator('[aria-hidden="true"][inert]');
     assert.equal(await diagram.count(), 1, 'Team environments has one decorative diagram');
     for (const text of ['Maya Chen', 'Priya Shah', 'Sam Rivera', 'NS-142', 'NS-136', 'NS-134', 'build-01', 'Team environment', 'retry-backoff', 'url-filters', 'retry-metrics']) assert.ok(await diagram.getByText(text, { exact: true }).count() > 0, `the diagram shows ${text}`);
     assert.equal(await diagram.locator('[data-machine]').getByText(/^isolated$/i).count(), 1, 'the machine is isolated');
     const [sender, machine] = await Promise.all([box(diagram.getByText('Sam Rivera', { exact: true })), box(diagram.locator('[data-machine]'))]);
     assert.ok(sender.x + sender.width < machine.x, 'at 1440 the teammates sit left of the machine');
 
-    const cli = sections.nth(6);
+    const cli = sections.nth(8);
     assert.ok(await cli.getByText('dev-box / ssh', { exact: true }).count() > 0, 'the TUI reaches the dev box over SSH');
     assert.ok(await cli.getByText('Northstar (ns)', { exact: false }).count() > 0, 'a project row reads name (key)');
     for (const command of ['convoy environment enroll', 'convoy run --env <name>', 'convoy remote add <name> --host <destination>', 'convoy tui']) assert.equal(await cli.locator('dl').getByText(command, { exact: true }).count(), 1, `the CLI lists ${command}`);
@@ -327,6 +340,8 @@ test('Environments page: overview, first use, three steps, modes, use cases, tea
     await stacked(1024);
     const card1024 = await box(stage.getByText('Connected 20 minutes ago', { exact: true })), mock1024 = await box(stage.locator('[inert]'));
     assert.ok(card1024.x + card1024.width <= mock1024.x + mock1024.width, 'at 1024 the hover card is in frame');
+    const checkoutCard1024 = await box(checkouts.getByText('Worktree of', { exact: true }).locator('..'));
+    assert.ok(checkoutCard1024.x + checkoutCard1024.width <= 1024, 'at 1024 the checkout card is in frame');
     await stacked(390);
     assert.equal(await stage.getByText('Connected 20 minutes ago', { exact: true }).isVisible(), false, 'a phone has no hover, so no hover card');
 
@@ -344,6 +359,11 @@ test('Environments page: overview, first use, three steps, modes, use cases, tea
     assert.ok(lastSender.y + lastSender.height < phoneMachine.y && phoneMachine.x + phoneMachine.width <= 390, 'at 390 the teammates stack above the machine, in frame');
     const run = await cli.getByText('Implement retries', { exact: false }).boundingBox();
     assert.ok(run && run.x >= 0 && run.x < 390, 'a phone shows the Runs list, not the sidebar');
+    assert.equal(await checkouts.getByText('Worktree of', { exact: true }).isVisible(), false, 'a phone has no hover, so no checkout card');
+    const phoneRow = await checkouts.getByText('retry-backoff', { exact: true }).first().boundingBox();
+    assert.ok(phoneRow.x + phoneRow.width <= 390, 'at 390 the worktree rows are in frame');
+    const phoneFile = await changes.getByText('retry.ts', { exact: true }).first().boundingBox();
+    assert.ok(phoneFile && phoneFile.x + phoneFile.width <= 390, 'at 390 the diff header names the file in frame');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

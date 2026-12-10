@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
-import { Bot, Bug, CalendarDays, Check, ChevronDown, ChevronRight, CircleHelp, FolderGit2, GitBranch, HardDrive, KeyRound, Laptop, Loader2, Monitor, MoreHorizontal, Plus, Search, Server, Sparkles, SquareTerminal, Clock3, Trash2, X } from "lucide-react";
+import { Bot, Bug, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsDownUp, CircleHelp, Columns2, Download, FileText, Folder, FolderGit2, GitBranch, GitCommitHorizontal, GitFork, GitGraph, HardDrive, KeyRound, Laptop, List, Loader2, Monitor, MoreHorizontal, PanelRight, Plus, RefreshCw, RotateCcw, Search, Server, Sparkles, SquareTerminal, Clock3, Trash2, WrapText, X } from "lucide-react";
 import { threads } from "../fixtures";
 import { projectPeople, tasks } from "../project-organization/fixtures";
 import { Terminal, type Shell } from "../project-organization/fragments";
 import { PreviewComposer } from "../preview-composer";
+import { chapters, commits } from "../pull-request/fixtures";
+import { RuntimeIcon } from "../runtime-icons";
 import styles from "./fragments.module.css";
 
 // Crops for the Environments page. Sources are named per crop.
@@ -154,6 +156,125 @@ export const SetUp = () => <div className={styles.fragment}><div className={styl
 
 // The Activity composer on dev-box, about to start NS-142's thread in a new worktree. Drawn wide enough to name the worktree; the cell crops it.
 export const StartThread = () => <div className={styles.cropRight}><div className={styles.wideComposer}><PreviewComposer task={task} worktree model={codex} text={firstMessage} directory={["dev-box", "ns"]} /></div></div>;
+
+// worktree-list.tsx in the threads sidebar: dev-box expanded to its checkout and worktrees (by branch), sandbox collapsed.
+// retry-backoff is open and hovered, so it shows its trash button and the checkout card beside the sidebar.
+const worktreePath = "/home/maya/convoy/ns-worktrees/retry-backoff";
+const head = commits[0];
+type Cli = { name: string; key: string; path: string; open?: boolean };
+const clis: Cli[] = [{ name: "dev-box", key: "ns", path: "/home/maya/convoy/ns", open: true }, { name: "sandbox", key: "northstar-ns", path: "/workspace/northstar-ns" }];
+const CliRow = ({ cli }: { cli: Cli }) => <div className={styles.cliRow}>
+  <span className={styles.cliToggle}>{cli.open ? <ChevronRight data-open /> : <span className={styles.cliAvatar}>M</span>}</span>
+  <span className={styles.cliName}>
+    <span className={styles.nameLine}><span>{cli.name}</span><span className={styles.badge} data-key>{cli.key}</span><span className={styles.runtimes}><RuntimeIcon runtime="codex" /><RuntimeIcon runtime="claude-code" /></span></span>
+    <small>{cli.path} · northstar/ns</small>
+  </span>
+</div>;
+const CheckoutCard = () => <div className={styles.checkoutCard}>
+  <b>retry-backoff</b>
+  <div className={styles.cardLines}>
+    <span><GitFork /><span>northstar/ns</span></span>
+    <span><Folder /><code>{worktreePath}</code></span>
+    <span><GitCommitHorizontal /><span><code className={styles.muted}>{head.sha}</code> {head.message}</span></span>
+  </div>
+  <dl><dt>Worktree of</dt><dd>ns</dd><dt>Last commit</dt><dd>10 Dec 2026, 12:40</dd></dl>
+</div>;
+const activeThreads = [threads[0], threads[1], threads[2]];
+export function Checkouts() {
+  return <div className={styles.checkouts} aria-hidden inert>
+    <div className={styles.threadSidebar}>
+      <div className={styles.newThread}><Plus /><span>New thread</span><kbd>N</kbd></div>
+      <p className={styles.sideHeading}>Connected CLIs</p>
+      <CliRow cli={clis[0]} />
+      <span className={styles.checkout} data-depth="0"><Laptop /><span>ns</span></span>
+      {["dedupe-keys", "filter-urls", "retry-backoff"].map(branch => <span key={branch} className={styles.checkout} data-depth="1" data-open={branch === "retry-backoff" || undefined}>
+        <GitBranch /><span>{branch}</span>{branch === "retry-backoff" && <><Trash2 className={styles.end} /><CheckoutCard /></>}
+      </span>)}
+      <CliRow cli={clis[1]} />
+      <p className={styles.sideHeading}>Active</p>
+      {activeThreads.map(thread => <span key={thread.id} className={styles.threadRow}><span className={styles.muted}>{thread.id}</span><span>{thread.title}</span><small>{thread.age}</small><RuntimeIcon runtime="codex" /></span>)}
+    </div>
+  </div>;
+}
+
+// worktree-changes-view.tsx on retry-backoff: header, the Changes | History toolbar with Uncommitted pressed, the patch's files and the Files tree.
+// Files come in git's patch order, so the test sorts first.
+const [retryFile, retryTestFile] = chapters[0].files;
+const patch = [retryTestFile, retryFile];
+const tally = (lines: string[], sign: string) => lines.filter(line => line[0] === sign).length;
+const added = patch.reduce((sum, file) => sum + tally(file.lines, "+"), 0), removed = patch.reduce((sum, file) => sum + tally(file.lines, "-"), 0);
+const Counts = ({ add, del }: { add: number; del: number }) => <span className={styles.counts}><i data-add>+{add}</i><i data-del>-{del}</i></span>;
+const Ts = () => <span className={styles.tsIcon}>TS</span>;
+function PatchSection({ path, lines }: { path: string; lines: string[] }) {
+  const slash = path.lastIndexOf("/") + 1;
+  let line = 1;
+  return <section className={styles.patchFile}>
+    <div className={styles.patchHead}><ChevronDown /><span className={styles.patchPath}><span>{path.slice(0, slash)}</span><b>{path.slice(slash)}</b></span>
+      <Counts add={tally(lines, "+")} del={tally(lines, "-")} /><FileText /><Download /><RotateCcw /></div>
+    <pre>{lines.map((text, i) => {
+      const number = text[0] === "-" ? "" : line++;
+      return <span key={i} className={styles.diffLine} data-kind={text[0] === "+" ? "add" : text[0] === "-" ? "del" : undefined}><i>{number}</i>{text.slice(1) || " "}</span>;
+    })}</pre>
+  </section>;
+}
+export function ChangesStage() {
+  return <div className={styles.changes} data-shrink>
+    <header className={styles.changesHead}><b>retry-backoff</b><span className={styles.end}><RefreshCw />Refresh</span><MoreHorizontal /></header>
+    <div className={styles.changesBar}>
+      <span className={styles.tab} data-active>Changes<small>{patch.length}</small></span><span className={styles.tab}>History</span>
+      <code className={styles.changesPath}>{worktreePath}</code>
+      <span className={styles.fileCount}>{patch.length} files <Counts add={added} del={removed} /></span>
+      <span className={styles.revertAll}><RotateCcw />Revert all</span>
+      <span className={styles.toggles}><span className={styles.scope}><span data-pressed>Uncommitted</span><span>vs main</span></span><ChevronsDownUp /><Columns2 /><WrapText /><PanelRight data-on /></span>
+    </div>
+    <div className={styles.changesPanes}>
+      <div>{patch.map(file => <PatchSection key={file.path} path={file.path} lines={file.lines} />)}</div>
+      <aside className={styles.filesPane}>
+        <p className={styles.filesHead}>Files<X /></p>
+        <span className={styles.treeRow}><ChevronDown /><Folder /><span>convex/webhooks</span><Counts add={added} del={removed} /></span>
+        {patch.map(file => <span key={file.path} className={styles.treeRow} data-file><Ts /><span>{file.path.split("/").pop()}</span><Counts add={tally(file.lines, "+")} del={tally(file.lines, "-")} /></span>)}
+      </aside>
+    </div>
+  </div>;
+}
+
+// worktree-history.tsx in one pane, Graph on All: main's lane (blue) and retry-backoff's (amber) meet where the branch left main.
+// Five rows fit the 340px cell with the toolbar.
+// Each row is commit-graph.tsx's GraphCell drawn by hand: 52px rows, lanes 14px apart from 8px in.
+type GraphCommit = { subject: string; author: string; age: string; sha: string; refs?: string[]; lane: 0 | 1; from: number[]; down: number[]; pass?: number[]; head?: boolean };
+const history: GraphCommit[] = [
+  { subject: "fix: debounce the delivery search", author: "Priya Shah", age: "25m", sha: "b81e03d", refs: ["main", "origin/main"], lane: 0, from: [], down: [0] },
+  ...commits.map((commit, i): GraphCommit => ({ subject: commit.message, author: "Maya Chen", age: commit.ago.split(" ")[0] + "h", sha: commit.sha, refs: i === 0 ? ["HEAD -> retry-backoff"] : undefined, lane: 1, from: i === 0 ? [] : [1], down: [1], pass: [0], head: i === 0 })),
+  { subject: "feat: keep delivery filters in the URL", author: "Priya Shah", age: "1d", sha: "7e1c0aa", lane: 0, from: [0, 1], down: [0] },
+];
+const laneX = (lane: number) => 8 + lane * 14;
+const edge = (x1: number, y1: number, x2: number, y2: number) => x1 === x2 ? `M ${x1} ${y1} L ${x2} ${y2}` : `M ${x1} ${y1} C ${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}`;
+function GraphCell({ commit }: { commit: GraphCommit }) {
+  const x = laneX(commit.lane), paths = [
+    ...(commit.pass ?? []).map(lane => ({ lane, d: edge(laneX(lane), 0, laneX(lane), 52) })),
+    ...commit.from.map(lane => ({ lane, d: edge(laneX(lane), 0, x, 26) })),
+    ...commit.down.map(lane => ({ lane, d: edge(x, 26, laneX(lane), 52) })),
+  ];
+  return <svg data-graph width={30} height={52} viewBox="0 0 30 52">
+    {paths.map((path, i) => <path key={i} d={path.d} fill="none" strokeWidth={1.5} data-lane={path.lane} />)}
+    <circle cx={x} cy={26} r={4} strokeWidth={1.5} data-lane={commit.lane} data-head={commit.head || undefined} />
+  </svg>;
+}
+export function HistoryGraph() {
+  return <div className={`${styles.fragment} ${styles.history}`}>
+    <div className={styles.changesBar}>
+      <span className={styles.tab}>Changes<small>{patch.length}</small></span><span className={styles.tab} data-active>History</span>
+      <span className={styles.toggles}><span className={styles.scope}><span>This branch</span><span data-pressed>All</span></span><span className={styles.layout}><List /><GitGraph data-on /></span></span>
+    </div>
+    {history.map(commit => <div key={commit.sha} className={styles.commitRow} data-selected={commit.head || undefined}>
+      <GraphCell commit={commit} />
+      <span className={styles.commitText}>
+        <span>{commit.subject}</span>
+        <small><span>{commit.author}</span>·<span>{commit.age}</span><code>{commit.sha}</code>{commit.refs?.map(ref => <span key={ref} className={styles.ref} data-head={ref.startsWith("HEAD -> ") || undefined} data-remote={ref.startsWith("origin/") || undefined}>{ref.replace("HEAD -> ", "")}</span>)}</small>
+      </span>
+    </div>)}
+  </div>;
+}
 
 // tui/environments/app.tsx: Add environment · managed Docker with Isolated chosen and Internet access restricted.
 const tuiCopy = {

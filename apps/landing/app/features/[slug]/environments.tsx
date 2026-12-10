@@ -3,7 +3,7 @@ import { crops } from "@/components/product-preview/environments";
 import { site } from "@/lib/copy";
 
 // Copy is checked against apps/web, apps/cli, docs/cli and the cli-user-environments, cli-shared-environments,
-// cli-project-isolation, cli-environments, cli-remote and cli-tui specs.
+// cli-project-isolation, cli-environments, cli-remote, cli-tui, cli-worktrees and cli-thread-list specs.
 export const environments: FeaturePageContent = {
   h1: "Run agents on any machine you control",
   hero: <crops.SettingsList />,
@@ -35,6 +35,24 @@ export const environments: FeaturePageContent = {
         { title: "Enroll the machine", body: "Run `convoy environment enroll` on the machine, then approve it in your browser.", mock: <crops.Enroll /> },
         { title: "Set it up in a project", body: "The machine joins the project's list, with a folder ready for its threads.", mock: <crops.SetUp /> },
         { title: "Start a thread there", body: "The agent runs on the machine you picked. Give the thread a new worktree, and it gets its own checkout of the repo.", mock: <crops.StartThread /> },
+      ],
+    },
+    {
+      kind: "split",
+      side: "left",
+      label: "Checkouts",
+      title: "See what every machine is working on",
+      body: "The threads sidebar lists each machine with its checkouts and worktrees, so you can tell which branch lives where. Hover a worktree to see its path and last commit.",
+      mock: <crops.Checkouts />,
+    },
+    {
+      kind: "stage",
+      label: "Changes",
+      title: "Review a remote branch from your browser",
+      body: "Open any checkout to read its uncommitted changes, or everything the branch changed since main, the same diff its pull request will show. You don't need to SSH in or open an editor on that machine.",
+      mock: <crops.ChangesStage />,
+      cells: [
+        { title: "Follow the branch's history", body: "History lists the branch's own commits, or every commit as a graph, and opens any commit's diff.", mock: <crops.HistoryGraph /> },
       ],
     },
     {
@@ -82,6 +100,7 @@ export const environments: FeaturePageContent = {
     { label: "Machines", items: ["Laptop", "Dev box", "VM", "Devcontainer", "Docker container"] },
     { label: "Modes", items: ["Shared on macOS and Linux", "Isolated on Linux", "Isolated on a Mac, in Docker"] },
     { label: "Project source", items: ["Empty folder", "Clone from URL"] },
+    { label: "In the browser", items: ["Open a file", "Download a file", "Revert a file", "Revert all", "Remove a worktree"] },
     { label: "In the TUI", items: ["Local", "Managed Docker", "SSH remotes"] },
   ],
   docs: { href: `${site.docsUrl}docs/cli/isolation-options`, label: "Isolation options" },
