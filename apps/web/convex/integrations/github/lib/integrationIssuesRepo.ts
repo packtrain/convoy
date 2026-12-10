@@ -4,7 +4,7 @@ import type { PaginationOptions, PaginationResult } from "convex/server";
 import { mergedStream, stream } from "convex-helpers/server/stream";
 import schema from "../../../schema";
 import type { IssueState, NormalizedIssue } from "../../../lib/contracts/github";
-import type { ListOrder, ListSort } from "./validators";
+import type { IssueWriteFields, ListOrder, ListSort } from "./validators";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -116,6 +116,16 @@ export async function upsertIssue(
   if (incoming.providerUpdatedAt < existing.providerUpdatedAt || isUnchanged(existing, incoming)) return { written: false };
   await ctx.db.patch("integrationIssues", existing._id, { ...incoming, syncedAt: Date.now() });
   return { written: true, previousState: existing.state };
+}
+
+/**
+ * Applies a write GitHub answered to the stored row at once; the refresh the write schedules still follows.
+ * No row, no patch. An answer without a timestamp (labels) always applies.
+ */
+export async function patchWrittenIssue(ctx: MutationCtx, repositoryId: Id<"integrationRepositories">, number: number, fields: IssueWriteFields) {
+  const existing = await getIssueByNumber(ctx, repositoryId, number);
+  if (!existing || (fields.providerUpdatedAt ?? Infinity) < existing.providerUpdatedAt) return;
+  await ctx.db.patch("integrationIssues", existing._id, fields);
 }
 
 /** Returns the deleted row's state, or null when none was stored. */

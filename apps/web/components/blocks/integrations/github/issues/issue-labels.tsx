@@ -1,0 +1,108 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useAction } from "convex/react";
+import { Tag } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
+import { Spinner } from "@/components/custom/spinner";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
+import { Mark } from "../pull-request-assignees";
+import type { IssueView } from "./issue-overview";
+
+type Label = IssueView["labels"][number];
+type Target = { projectId: Id<"projects">; repositoryId: string; number: number };
+type Repository = { kind: "loading" } | { kind: "loaded"; labels: Label[] } | { kind: "error"; message: string };
+
+/** The issue sidebar's Labels edit button: the repository's labels, checked when applied; a pick adds or removes one. */
+export function IssueLabelsButton({
+  target,
+  labels,
+  blocker,
+  onChange,
+}: {
+  target: Target;
+  labels: Label[];
+  /** Why the member can't change labels, or null. */
+  blocker: string | null;
+  /** GitHub's labels after the write. */
+  onChange: (labels: Label[]) => void;
+}) {
+  const listLabels = useAction(api.integrations.github.labels.list);
+  const update = useAction(api.integrations.github.labels.update);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  // Read once per open; the list rarely changes while the picker is up.
+  const [repository, setRepository] = useState<Repository>({ kind: "loading" });
+  // One write at a time: each answer replaces the whole list.
+  const [pending, setPending] = useState(false);
+  const { projectId, repositoryId, number } = target;
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    listLabels({ projectId, repositoryId, number }).then(
+      (all) => live && setRepository({ kind: "loaded", labels: all }),
+      (error: unknown) => live && setRepository({ kind: "error", message: getErrorMessage(error, "Could not load the labels") })
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, projectId, repositoryId, number, listLabels]);
+
+  const applied = new Set(labels.map((label) => label.name));
+  // A label the repository no longer has still shows while applied, so it can be removed.
+  const all = repository.kind === "loaded" ? [...repository.labels, ...labels.filter((label) => !repository.labels.some((known) => known.name === label.name))] : [];
+  const shown = all.filter((label) => label.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const toggle = (label: Label) => {
+    setOpen(false);
+    setQuery("");
+    setPending(true);
+    update({ ...target, name: label.name, applied: !applied.has(label.name) })
+      .then(onChange, (error: unknown) => showConvexErrorToast(error, "Could not change the labels"))
+      .finally(() => setPending(false));
+  };
+  const button = (
+    <Button variant="ghost" size="icon-sm" aria-label="Edit labels" title={blocker ? undefined : "Edit labels"} disabled={blocker !== null || pending} className="-my-1.5 size-7">
+      {pending ? <Spinner /> : <Tag className="size-3.5" />}
+    </Button>
+  );
+  // The span holds the reason: a disabled button takes no pointer events.
+  if (blocker) return <span title={blocker}>{button}</span>;
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+        if (next) setRepository({ kind: "loading" });
+      }}
+    >
+      <PopoverTrigger asChild>{button}</PopoverTrigger>
+      <PopoverContent align="end" className="w-72 p-0">
+        <SearchablePicker query={query} onQueryChange={setQuery} placeholder="Search labels..." clearLabel="Clear label search" listClassName="max-h-64">
+          {shown.map((label) => (
+            <SearchablePickerItem
+              key={label.name}
+              onClick={() => toggle(label)}
+              aria-label={`${label.name}, ${applied.has(label.name) ? "applied" : "not applied"}`}
+            >
+              <Mark state={applied.has(label.name) ? "all" : "none"} />
+              <span className="size-2.5 shrink-0 rounded-full" style={label.color ? { backgroundColor: `#${label.color}` } : undefined} />
+              <span className="truncate">{label.name}</span>
+            </SearchablePickerItem>
+          ))}
+          {repository.kind === "loaded" ? (
+            shown.length ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">No labels found.</div>
+          ) : (
+            <p role="status" className="px-2 py-2.5 text-sm text-muted-foreground">
+              {repository.kind === "loading" ? "Loading labels…" : repository.message}
+            </p>
+          )}
+        </SearchablePicker>
+      </PopoverContent>
+    </Popover>
+  );
+}

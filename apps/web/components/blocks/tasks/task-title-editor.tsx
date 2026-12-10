@@ -15,6 +15,8 @@ export interface TaskTitleEditorProps {
   value: string;
   onCommit: (nextValue: string) => void;
   placeholder?: string;
+  /** Defaults to "Task name". */
+  ariaLabel?: string;
   className?: string;
   disabled?: boolean;
   /** Selectable but not editable, and not greyed out like `disabled`. */
@@ -28,6 +30,7 @@ export function TaskTitleEditor({
   value,
   onCommit,
   placeholder = "Task name",
+  ariaLabel = "Task name",
   className,
   disabled = false,
   readOnly = false,
@@ -75,7 +78,7 @@ export function TaskTitleEditor({
   return (
     <textarea
       ref={textareaRef}
-      aria-label="Task name"
+      aria-label={ariaLabel}
       value={displayValue}
       placeholder={placeholder}
       rows={1}

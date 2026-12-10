@@ -30,7 +30,7 @@ import {
   upsertLinkedAccount,
 } from "./lib/integrationLinkedAccountsRepo";
 import { num, record, str } from "./lib/parsers";
-import type { NumberKind } from "./lib/validators";
+import type { IssueWriteFields, NumberKind } from "./lib/validators";
 
 // Linked GitHub accounts and user-to-server tokens (docs/specs/github-integration.md → GitHub accounts and permissions).
 
@@ -426,11 +426,14 @@ export async function writeAs<T>(
     refused,
     refresh = false,
     kind = "pullRequest",
+    store,
   }: {
     refused: string;
     refresh?: boolean | ((result: T) => number[]);
     /** What `number` names, and so what the refresh syncs. */
     kind?: NumberKind;
+    /** An issue write's fields for its stored row, patched at once; a failure here is logged, never reported as a failed write. */
+    store?: (result: T) => IssueWriteFields | null;
   }
 ): Promise<T> {
   const live = await ctx.runQuery(internal.integrations.github.pullRequests.getReadableContext, { ...args, kind });
@@ -444,6 +447,17 @@ export async function writeAs<T>(
       throw toUserError(error);
     }
   );
+  if (store) {
+    try {
+      const fields = store(result);
+      if (fields) {
+        await ctx.runMutation(internal.integrations.github.issues.storeWrite, { repositoryId: live.repositoryId, number: args.number, fields });
+      }
+    } catch (error) {
+      // GitHub took the write; the refresh below repairs the row.
+      console.error("Could not store an issue write's answer", error);
+    }
+  }
   const numbers = refresh === true ? [args.number] : refresh ? refresh(result) : [];
   for (const number of numbers) {
     await ctx.scheduler.runAfter(0, internal.integrations.github.sync.syncRepository, {

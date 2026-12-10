@@ -2,19 +2,21 @@ import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
-import { action, internalQuery, mutation, query } from "../../_generated/server";
+import { action, internalMutation, internalQuery, mutation, query } from "../../_generated/server";
 import { ISSUE_FILTER_MAX_LABELS } from "../../lib/contracts/github";
+import { writeAs } from "./accounts";
 import { errors } from "./errors";
-import { fetchIssue } from "./lib/github";
-import { getIssueByNumber, paginateIssues } from "./lib/integrationIssuesRepo";
+import { fetchIssue, githubFetch } from "./lib/github";
+import { getIssueByNumber, paginateIssues, patchWrittenIssue } from "./lib/integrationIssuesRepo";
 import { listHistoryFloor } from "./lib/integrationRepositoriesRepo";
 import { requestHistory } from "./lib/lifecycle";
-import { normalizeIssue, normalizeIssueOverview } from "./lib/parsers";
+import { normalizeIssue, normalizeIssueOverview, record, str } from "./lib/parsers";
 import { getReadableRepositories, getReadableRepositoryLink, getReadableRepositoryLinks, getViewerGithubAccount } from "./lib/permissions";
 import {
   issueOverviewValidator,
   issueSearchHitValidator,
   issueSummaryValidator,
+  issueWriteFieldsValidator,
   listOrderValidator,
   listSortValidator,
   searchPageValidator,
@@ -25,7 +27,7 @@ import {
 } from "./lib/validators";
 import { readLive, searchGithub } from "./pullRequests";
 
-// Issue reads, stored and live (docs/specs/github-issues.md). Every read needs project membership and the project's own active link.
+// Issue reads, stored and live, and title and body edits (docs/specs/github-issues.md). Every call needs project membership and the project's own active link.
 
 /** More labels than a filter takes is refused, never half applied. */
 function checkLabels(labels: string[] | undefined) {
@@ -167,5 +169,36 @@ export const search = action({
     const people = involves ? { [involves]: "me" as const } : {};
     const { hits, ...page } = await searchGithub(ctx, { ...args, ...people, labels }, "issue", normalizeIssue);
     return { issues: hits, ...page };
+  },
+});
+
+/** A write's answer patched onto the stored row (`patchWrittenIssue`), for `writeAs`'s `store`. */
+export const storeWrite = internalMutation({
+  args: { repositoryId: v.id("integrationRepositories"), number: v.number(), fields: issueWriteFieldsValidator },
+  returns: v.null(),
+  handler: async (ctx, { repositoryId, number, fields }) => {
+    await patchWrittenIssue(ctx, repositoryId, number, fields);
+    return null;
+  },
+});
+
+/** Edit the title, the body, or both, as the member's Linked GitHub account; returns GitHub's copy of both. */
+export const update = action({
+  args: { ...target, title: v.optional(v.string()), body: v.optional(v.string()) },
+  returns: v.object({ title: v.string(), body: v.string() }),
+  handler: async (ctx, { title, body, ...args }): Promise<{ title: string; body: string }> => {
+    if (title === undefined && body === undefined) throw new ConvexError(errors.ISSUE_EDIT_EMPTY);
+    const answer = record(
+      await writeAs(ctx, args, (token, repository) => githubFetch(`${repository}/issues/${args.number}`, { token }, { method: "PATCH", body: { title, body } }), {
+        refused: errors.PULL_REQUEST_WRITE_REFUSED,
+        refresh: true,
+        kind: "issue",
+        store: (raw) => {
+          const issue = normalizeIssue(raw);
+          return issue && { title: issue.title, providerUpdatedAt: issue.providerUpdatedAt };
+        },
+      })
+    );
+    return { title: str(answer.title), body: typeof answer.body === "string" ? answer.body : "" };
   },
 });

@@ -15,6 +15,11 @@ const readOverview = vi.fn();
 const readPermission = vi.fn();
 const createComment = vi.fn();
 const updateIssue = vi.fn();
+const editIssue = vi.fn();
+const listLabels = vi.fn();
+const updateLabels = vi.fn();
+const listAssignable = vi.fn();
+const updateAssignees = vi.fn();
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 const name = (fn: Parameters<typeof getFunctionName>[0]) => getFunctionName(fn);
@@ -31,6 +36,11 @@ vi.mock("convex/react", () => ({
       [name(api.integrations.github.accounts.readRepositoryPermission)]: readPermission,
       [name(api.integrations.github.comments.create)]: createComment,
       [name(api.integrations.github.states.updateIssue)]: updateIssue,
+      [name(api.integrations.github.issues.update)]: editIssue,
+      [name(api.integrations.github.labels.list)]: listLabels,
+      [name(api.integrations.github.labels.update)]: updateLabels,
+      [name(api.integrations.github.assignees.list)]: listAssignable,
+      [name(api.integrations.github.assignees.update)]: updateAssignees,
     })[name(fn)] ?? vi.fn(),
 }));
 vi.mock("@/lib/navigation", async (importActual) => ({
@@ -49,6 +59,7 @@ const live = {
   title: "Login fails on Safari",
   state: "open",
   author: "octocat",
+  authorId: 1,
   assigneeIds: [1],
   labels: [{ name: "bug", color: "d73a4a" }],
   assignees: [{ login: "maya", avatarUrl: null }],
@@ -108,7 +119,7 @@ afterEach(() => {
 });
 
 describe("IssueReader", () => {
-  test("shows the breadcrumb, the description, Activity's comments and events, and the read-only sidebar", async () => {
+  test("shows the breadcrumb, the description, Activity's comments and events, and the sidebar", async () => {
     renderReader();
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(breadcrumb).getByRole("link", { name: "Issues" }).getAttribute("href")).toBe("/o/org/WEB/issues");
@@ -207,6 +218,161 @@ describe("IssueReader", () => {
     finish();
     await waitFor(() => expect(updateIssue).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, state: "open" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Close as completed" }).hasAttribute("disabled")).toBe(false));
+  });
+
+  // Closest: the comment test above, which writes comments; these write the issue itself.
+  test("the author renames the issue and edits its description as the member", async () => {
+    linkedAccounts = account(1);
+    stored = { issue: null };
+    editIssue.mockImplementation(async ({ title, body }: { title?: string; body?: string }) => ({ title: title ?? "Login fails on Safari", body: body ?? "Steps to reproduce" }));
+    renderReader();
+    await screen.findByText("Steps to reproduce");
+    const title = screen.getByRole("textbox", { name: "Issue title" });
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: "Login fails on Safari 18" } });
+    fireEvent.blur(title);
+    await waitFor(() => expect(editIssue).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, title: "Login fails on Safari 18" }));
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "Issue title" }) as HTMLTextAreaElement).value).toBe("Login fails on Safari 18"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit description" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit description" }), { target: { value: "Open Safari, sign in" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(editIssue).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, body: "Open Safari, sign in" }));
+    expect(await screen.findByText("Open Safari, sign in")).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Edit description" })).toBeNull();
+
+    // Leading spaces are markdown (an indented code block), so they count as a change.
+    fireEvent.click(screen.getByRole("button", { name: "Edit description" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit description" }), { target: { value: "    Open Safari, sign in" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(editIssue).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, body: "    Open Safari, sign in" }));
+  });
+
+  test("an unsaved description survives a Refresh, and one that fails", async () => {
+    linkedAccounts = account(1);
+    renderReader();
+    await screen.findByText("Steps to reproduce");
+    fireEvent.click(screen.getByRole("button", { name: "Edit description" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit description" }), { target: { value: "Half typed" } });
+    readOverview.mockResolvedValueOnce({ ...overview, body: "Changed on GitHub" });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from GitHub" }));
+    await waitFor(() => expect(readOverview).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh from GitHub" }).hasAttribute("disabled")).toBe(false));
+    expect((screen.getByRole("textbox", { name: "Edit description" }) as HTMLTextAreaElement).value).toBe("Half typed");
+    readOverview.mockRejectedValueOnce(new Error("GitHub could not be reached. Try again in a moment."));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from GitHub" }));
+    expect(await screen.findByText("GitHub could not be reached. Try again in a moment.")).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Edit description" }) as HTMLTextAreaElement).value).toBe("Half typed");
+  });
+
+  test("a title answer landing after a body save keeps the new body, and the title is read-only while it saves", async () => {
+    linkedAccounts = account(1);
+    stored = { issue: null };
+    let answerTitle: (value: unknown) => void = () => {};
+    editIssue.mockReturnValueOnce(new Promise((resolve) => (answerTitle = resolve)));
+    editIssue.mockResolvedValueOnce({ title: "Login fails on Safari", body: "New body" });
+    renderReader();
+    await screen.findByText("Steps to reproduce");
+    const title = screen.getByRole("textbox", { name: "Issue title" });
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: "Renamed" } });
+    fireEvent.blur(title);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Issue title" }).hasAttribute("readonly")).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Edit description" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit description" }), { target: { value: "New body" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("New body")).toBeTruthy();
+    // GitHub read the body before the body save landed.
+    answerTitle({ title: "Renamed", body: "Steps to reproduce" });
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "Issue title" }) as HTMLTextAreaElement).value).toBe("Renamed"));
+    expect(screen.getByText("New body")).toBeTruthy();
+    expect(screen.queryByText("Steps to reproduce")).toBeNull();
+  });
+
+  test("⌘Enter while a description save runs sends it once", async () => {
+    linkedAccounts = account(1);
+    editIssue.mockReturnValue(new Promise(() => undefined));
+    renderReader();
+    await screen.findByText("Steps to reproduce");
+    fireEvent.click(screen.getByRole("button", { name: "Edit description" }));
+    const editor = screen.getByRole("textbox", { name: "Edit description" });
+    fireEvent.change(editor, { target: { value: "New body" } });
+    fireEvent.keyDown(editor, { key: "Enter", metaKey: true });
+    fireEvent.keyDown(editor, { key: "Enter", metaKey: true });
+    fireEvent.keyDown(editor, { key: "Escape" });
+    await waitFor(() => expect(editIssue).toHaveBeenCalledTimes(1));
+    // Text typed now would be lost when the save lands.
+    expect(screen.getByRole("textbox", { name: "Edit description" }).hasAttribute("readonly")).toBe(true);
+  });
+
+  test("with triage access, Edit assignees assigns on the issue", async () => {
+    linkedAccounts = account(3);
+    readPermission.mockResolvedValue("triage");
+    listAssignable.mockResolvedValue([{ login: "sam", avatarUrl: null }]);
+    updateAssignees.mockResolvedValue([{ login: "sam", avatarUrl: null }]);
+    renderReader();
+    const sidebar = screen.getByRole("complementary", { name: "Issue properties" });
+    await waitFor(() => expect(within(sidebar).getByRole("button", { name: "Edit assignees" }).hasAttribute("disabled")).toBe(false));
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Edit assignees" }));
+    fireEvent.click(await screen.findByRole("button", { name: "sam, not assigned" }));
+    await waitFor(() =>
+      expect(updateAssignees).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, kind: "issue", login: "sam", assigned: true })
+    );
+    expect(listAssignable).toHaveBeenCalledWith(expect.objectContaining({ kind: "issue" }));
+  });
+
+  test("with triage access, Edit labels adds one of the repository's labels and the sidebar follows", async () => {
+    linkedAccounts = account(3);
+    readPermission.mockResolvedValue("triage");
+    stored = { issue: null };
+    listLabels.mockResolvedValue([
+      { name: "bug", color: "d73a4a" },
+      { name: "docs", color: "0075ca" },
+    ]);
+    updateLabels.mockResolvedValue([
+      { name: "bug", color: "d73a4a" },
+      { name: "docs", color: "0075ca" },
+    ]);
+    renderReader();
+    await screen.findByText("Steps to reproduce");
+    const sidebar = screen.getByRole("complementary", { name: "Issue properties" });
+    await waitFor(() => expect(within(sidebar).getByRole("button", { name: "Edit labels" }).hasAttribute("disabled")).toBe(false));
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Edit labels" }));
+    expect(await screen.findByRole("button", { name: "bug, applied" })).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("Search labels..."), { target: { value: "do" } });
+    fireEvent.click(screen.getByRole("button", { name: "docs, not applied" }));
+    await waitFor(() => expect(updateLabels).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, name: "docs", applied: true }));
+    expect(await within(sidebar).findByText("docs")).toBeTruthy();
+
+    // The next open starts with an empty search.
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Edit labels" }));
+    expect(((await screen.findByPlaceholderText("Search labels...")) as HTMLInputElement).value).toBe("");
+
+    // After a failed Refresh the held copy still takes GitHub's answer.
+    fireEvent.keyDown(screen.getByPlaceholderText("Search labels..."), { key: "Escape" });
+    readOverview.mockRejectedValueOnce(new Error("GitHub could not be reached. Try again in a moment."));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from GitHub" }));
+    expect(await screen.findByText("GitHub could not be reached. Try again in a moment.")).toBeTruthy();
+    updateLabels.mockResolvedValue([{ name: "bug", color: "d73a4a" }]);
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Edit labels" }));
+    fireEvent.click(await screen.findByRole("button", { name: "docs, applied" }));
+    await waitFor(() => expect(within(sidebar).queryByText("docs")).toBeNull());
+  });
+
+  test("a read-only account that didn't open the issue can't edit its title, description, labels or assignees", async () => {
+    linkedAccounts = account(3);
+    renderReader();
+    await screen.findByText("Steps to reproduce");
+    await waitFor(() => expect(readPermission).toHaveBeenCalled());
+    const sidebar = screen.getByRole("complementary", { name: "Issue properties" });
+    // A disabled button takes no pointer events, so the reason sits on a wrapper that does.
+    const reason = (button: HTMLElement) => button.parentElement?.getAttribute("title");
+    await waitFor(() => expect(reason(within(sidebar).getByRole("button", { name: "Edit labels" }))).toBe("Needs triage access"));
+    expect(within(sidebar).getByRole("button", { name: "Edit labels" }).hasAttribute("disabled")).toBe(true);
+    expect(within(sidebar).getByRole("button", { name: "Edit assignees" }).hasAttribute("disabled")).toBe(true);
+    expect(reason(within(sidebar).getByRole("button", { name: "Edit assignees" }))).toBe("Needs triage access");
+    expect(reason(screen.getByRole("button", { name: "Edit description" }))).toBe("Needs write access");
+    expect(screen.getByRole("textbox", { name: "Issue title" }).hasAttribute("readonly")).toBe(true);
   });
 
   test("a closed issue offers Reopen, which a read-only account can't run", async () => {

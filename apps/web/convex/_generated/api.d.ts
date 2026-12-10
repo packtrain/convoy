@@ -176,6 +176,7 @@ import type * as integrations_github_errors from "../integrations/github/errors.
 import type * as integrations_github_guides from "../integrations/github/guides.js";
 import type * as integrations_github_httpHandlers from "../integrations/github/httpHandlers.js";
 import type * as integrations_github_issues from "../integrations/github/issues.js";
+import type * as integrations_github_labels from "../integrations/github/labels.js";
 import type * as integrations_github_lib_constants from "../integrations/github/lib/constants.js";
 import type * as integrations_github_lib_github from "../integrations/github/lib/github.js";
 import type * as integrations_github_lib_integrationCommentFilesRepo from "../integrations/github/lib/integrationCommentFilesRepo.js";
@@ -590,6 +591,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/guides": typeof integrations_github_guides;
   "integrations/github/httpHandlers": typeof integrations_github_httpHandlers;
   "integrations/github/issues": typeof integrations_github_issues;
+  "integrations/github/labels": typeof integrations_github_labels;
   "integrations/github/lib/constants": typeof integrations_github_lib_constants;
   "integrations/github/lib/github": typeof integrations_github_lib_github;
   "integrations/github/lib/integrationCommentFilesRepo": typeof integrations_github_lib_integrationCommentFilesRepo;

@@ -220,6 +220,13 @@ export function createFakeGithub() {
     userPermissions: new Map<number, Record<string, boolean>>(),
     /** Who GitHub lists as assignable on every repository. */
     assignable: ["octocat", "maya", "sam"],
+    /** Fields merged into every issue write's answer, to serve a shape Convoy can't parse. */
+    issueAnswerOverrides: undefined as Record<string, unknown> | undefined,
+    /** Every repository's labels, as `GET /labels` lists them. */
+    repositoryLabels: [
+      { name: "bug", color: "d73a4a" },
+      { name: "docs", color: "0075ca" },
+    ],
     /** GitHub answers assignee writes with 200 but drops them, as it does without push access. */
     dropAssigneeWrites: false,
     /** The repository settings GraphQL reports for every repository. */
@@ -593,16 +600,49 @@ export function createFakeGithub() {
       pr.requestedReviewers = method === "POST" ? [...new Set([...current, ...reviewers])] : current.filter((login) => !reviewers.includes(login));
       return json(method === "POST" ? 201 : 200, pullDetailJson(pr, Number(match[1])));
     }
-    match = /^\/repositories\/(\d+)\/issues\/(\d+)$/.exec(path);
-    const issue = match && method === "PATCH" ? state.issues.get(Number(match[1]))?.find((candidate) => candidate.number === Number(match![2])) : undefined;
+    if (/^\/repositories\/\d+\/labels$/.test(path) && method === "GET") return json(200, listPage(state.repositoryLabels, url));
+    match = /^\/repositories\/(\d+)\/issues\/(\d+)(\/assignees|\/labels(?:\/([^/]+))?)?$/.exec(path);
+    const issue = match && method !== "GET" ? state.issues.get(Number(match[1]))?.find((candidate) => candidate.number === Number(match![2])) : undefined;
     if (issue) {
       if (!person) return json(401, {});
       if (!allowed("triage")) return json(403, { message: "Must have triage access" });
-      const body = JSON.parse(String(init?.body)) as { state?: "open" | "closed"; state_reason?: FakeIssue["stateReason"] };
-      if (body.state) issue.state = body.state;
-      if (body.state_reason) issue.stateReason = body.state_reason;
-      issue.updatedAt = Math.max(Date.now(), issue.updatedAt + 1);
-      return json(200, issueJson(issue));
+      const body = (init?.body ? JSON.parse(String(init.body)) : {}) as {
+        state?: "open" | "closed";
+        state_reason?: FakeIssue["stateReason"];
+        title?: string;
+        body?: string;
+        assignees?: string[];
+        labels?: string[];
+      };
+      const touched = () => (issue.updatedAt = Math.max(Date.now(), issue.updatedAt + 1));
+      if (match![3]?.startsWith("/labels")) {
+        if (method === "DELETE") {
+          const name = decodeURIComponent(match![4] ?? "");
+          if (!issue.labels.some((label) => label.name === name)) return json(404, { message: "Label does not exist" });
+          issue.labels = issue.labels.filter((label) => label.name !== name);
+        } else {
+          const added = state.repositoryLabels.filter((label) => body.labels?.includes(label.name) && !issue.labels.some((held) => held.name === label.name));
+          issue.labels = [...issue.labels, ...added];
+        }
+        touched();
+        return json(200, issue.labels);
+      }
+      if (match![3] === "/assignees") {
+        const named = (body.assignees ?? []).filter((login) => state.assignable.includes(login));
+        issue.assignees = method === "POST" ? [...new Set([...issue.assignees, ...named])] : issue.assignees.filter((login) => !named.includes(login));
+      } else {
+        // The author edits their own issue; anyone else needs write access.
+        if ((body.title !== undefined || body.body !== undefined) && person.login !== issue.author && !allowed("write")) {
+          return json(403, { message: "Must have write access" });
+        }
+        if (body.state) issue.state = body.state;
+        if (body.state_reason) issue.stateReason = body.state_reason;
+        if (body.title !== undefined) issue.title = body.title;
+        if (body.body !== undefined) issue.body = body.body;
+        if (body.assignees) issue.assignees = body.assignees;
+      }
+      touched();
+      return json(200, { ...issueJson(issue), ...state.issueAnswerOverrides });
     }
     match = /^\/repositories\/(\d+)\/(issues|pulls)\/(\d+)(\/assignees)?$/.exec(path);
     if (match && method !== "GET") {

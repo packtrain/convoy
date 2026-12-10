@@ -21,6 +21,7 @@ export const errors = {
   PULL_REQUEST_NOT_FOUND: "GitHub has no pull request with this number in the connected repository",
   TOO_MANY_LABELS: "Filter by up to 10 labels",
   ISSUE_NOT_FOUND: "GitHub has no issue with this number in the connected repository",
+  ISSUE_EDIT_EMPTY: "Change the title or the description",
   PULL_REQUEST_CHANGED: "The pull request changed while loading. Refresh to load the new revision.",
   FILE_NOT_FOUND: "GitHub has no file at this path in this revision",
   COMMIT_NOT_FOUND: "GitHub has no commit with this SHA in the connected repository",

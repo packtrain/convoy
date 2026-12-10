@@ -69,6 +69,12 @@ export function normalizePullRequest(raw: unknown): NormalizedPullRequest {
   };
 }
 
+/** One of GitHub's labels; `color` is hex without `#`. */
+export function normalizeLabel(raw: unknown): NormalizedIssue["labels"][number] {
+  const label = record(raw);
+  return { name: str(label.name), color: text(label.color) };
+}
+
 /** A REST or webhook issue; null for a PR, which GitHub lists as an issue with `pull_request`. */
 export function normalizeIssue(raw: unknown): NormalizedIssue | null {
   const issue = record(raw);
@@ -81,7 +87,7 @@ export function normalizeIssue(raw: unknown): NormalizedIssue | null {
     author: issue.user ? str(record(issue.user).login) : "ghost",
     authorId: userId(issue.user),
     assigneeIds: list(issue.assignees ?? []).flatMap((user) => userId(user) ?? []),
-    labels: list(issue.labels ?? []).map((label) => ({ name: str(record(label).name), color: text(record(label).color) })),
+    labels: list(issue.labels ?? []).map(normalizeLabel),
     assignees: list(issue.assignees ?? []).map((user) => ({ login: login(user), avatarUrl: avatarUrl(user) })),
     commentCount: typeof issue.comments === "number" ? issue.comments : 0,
     providerCreatedAt: Date.parse(str(issue.created_at)),

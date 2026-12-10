@@ -89,6 +89,28 @@ write still running, so writes reach GitHub in click order.
 Editable in the first slice: title, body, labels and assignees. Milestone
 is read-only.
 
+- The title edits in place, and Edit description opens the body in a
+  markdown box with Cancel and Save. Each save is its own
+  `PATCH /issues/{n}`, one at a time per field, and its answer updates only
+  the field it wrote. An open description editor survives Refresh. The
+  issue's author can edit both with any role; anyone else needs write
+  access, and the reader makes them read-only with the reason.
+- The sidebar's Edit labels lists the repository's labels (read with the
+  installation token, up to 1,000). A pick adds or removes that one label
+  (`POST /issues/{n}/labels`, `DELETE /issues/{n}/labels/{name}`), so a
+  label someone else applied meanwhile stays. Edit assignees is the PR
+  Overview's picker. Both need triage access. Like the PR reader, they sit
+  in the properties column only: a pane too narrow for it shows labels and
+  assignees read-only in the summary row.
+- Every edit is written as the member's Linked GitHub account. GitHub's
+  answer patches the stored row at once, so the list row and the reader
+  follow without waiting for a sync, and the write still schedules a
+  refresh of the issue. An answer older than the stored row is dropped. A
+  label answer carries no timestamp, so it always applies and the refresh
+  settles it. If the patch fails, the write still counts as done and the
+  refresh repairs the row. An issue Convoy never stored patches the
+  reader's held copy only, also after a failed Refresh.
+
 - The header, Status, Assignees and Labels come from the stored row, so
   webhooks update them live. An issue Convoy never stored (a closed one, an
   old link) shows GitHub's live copy until the Closed tab stores it.
@@ -244,5 +266,6 @@ Threads attach Issues the way they attach Pull requests
 - `convoy threads attach-issue <thread> <owner/repo#n>`
 - MCP `attach_issue_to_thread`, mirroring `attach_pull_request_to_thread`.
 
-There is no `convoy issues list`, `comment` or `close`: agents use `gh`,
-as they do for PRs.
+There is no `convoy issues list`, `comment`, `close` or `edit`: agents use
+`gh` (`gh issue edit` for the title, body, labels and assignees), as they
+do for PRs.

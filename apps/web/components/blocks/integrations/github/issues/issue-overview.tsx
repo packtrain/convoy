@@ -1,20 +1,26 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useAction } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { CircleCheck, CircleDot, CircleSlash, GitCommitHorizontal, Link2, Milestone, Pencil, RotateCcw, Tag, UserMinus, UserPlus, type LucideIcon } from "lucide-react";
-import type { api } from "@/convex/_generated/api";
+import { api } from "@/convex/_generated/api";
 import type { TimelineSources } from "@/convex/tasks/lib/timeline/validators";
 import { EmptyValue } from "@/components/blocks/tasks/task-table/badges";
 import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
+import { TaskTitleEditor } from "@/components/blocks/tasks/task-title-editor";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { showConvexErrorToast } from "@/lib/errors";
 import type { RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { GithubMarkdown } from "../github-markdown";
-import { mentionCandidates, PullRequestActivityComposer, type GithubCommenting } from "../pull-request-comments";
+import { AssigneesButton } from "../pull-request-assignees";
+import { MarkdownEditor, mentionCandidates, PullRequestActivityComposer, type GithubCommenting } from "../pull-request-comments";
 import { ActivityRowsSkeleton, ActivitySection, commentEntries, Property, SummaryItem, type ActivityEntry } from "../pull-request-overview";
+import { writeBlocker } from "../pull-request-state-actions";
+import { IssueLabelsButton } from "./issue-labels";
 import { DescriptionSkeleton } from "./issue-reader-skeleton";
 
 export type IssueOverview = FunctionReturnType<typeof api.integrations.github.issues.readOverview>;
@@ -22,6 +28,8 @@ export type IssueOverview = FunctionReturnType<typeof api.integrations.github.is
 export type IssueView = IssueOverview["issue"];
 type IssueEvent = IssueOverview["events"][number];
 export type IssueOverviewState = { kind: "loading" } | { kind: "loaded"; overview: IssueOverview } | { kind: "error"; message: string };
+/** Applies GitHub's answer to a write to the held Overview. */
+export type OverviewChange = (update: (overview: IssueOverview) => IssueOverview) => void;
 
 /** The playground mockup's glyphs: open green, completed violet, not planned grey. */
 const ISSUE_STATES: Record<IssueView["state"], { icon: LucideIcon; className: string; label: string }> = {
@@ -115,14 +123,40 @@ function StatusValue({ state, chip = false }: { state: IssueView["state"]; chip?
   );
 }
 
+/** The title, edited in place; it shows the saved text until GitHub answers. */
+function IssueTitle({ issue, blocker, onSave }: { issue: IssueView; blocker: string | null; onSave: (title: string) => Promise<void> }) {
+  const [saving, setSaving] = useState<string | null>(null);
+  return (
+    <h2 className="flex min-w-0 items-baseline gap-2 text-xl font-semibold">
+      <TaskTitleEditor
+        ariaLabel="Issue title"
+        placeholder="Issue title"
+        value={saving ?? issue.title}
+        // One save at a time, so answers land in order.
+        readOnly={blocker !== null || saving !== null}
+        title={blocker ?? undefined}
+        onCommit={(title) => {
+          setSaving(title);
+          onSave(title)
+            .catch(() => undefined)
+            .finally(() => setSaving(null));
+        }}
+        className="min-h-0 w-auto min-w-0 leading-7"
+      />
+      <span className="shrink-0 font-normal text-muted-foreground">#{issue.number}</span>
+    </h2>
+  );
+}
+
 const labelChips = (issue: IssueView) =>
   issue.labels.map((label) => <TaskLabelChip key={label.name} label={{ name: label.name, color: label.color ? `#${label.color}` : undefined }} />);
 
-/** Description and Activity in the main column, read-only properties beside it (docs/specs/github-issues.md#reader). */
+/** Description and Activity in the main column, properties beside it (docs/specs/github-issues.md#reader). */
 export function IssueOverviewPane({
   issue,
   state,
   onRetry,
+  onOverviewChange,
   commenting,
   repositoryId,
   organizationSlug,
@@ -132,6 +166,7 @@ export function IssueOverviewPane({
   issue: IssueView;
   state: IssueOverviewState;
   onRetry: () => void;
+  onOverviewChange: OverviewChange;
   commenting: GithubCommenting;
   repositoryId: string;
   organizationSlug: string;
@@ -140,6 +175,24 @@ export function IssueOverviewPane({
   returnTo: RouteTarget;
 }) {
   const overview = state.kind === "loaded" ? state.overview : null;
+  const editIssue = useAction(api.integrations.github.issues.update);
+  // The body as editing began; set, the editor stays mounted through a Refresh.
+  const [editingBody, setEditingBody] = useState<string | null>(null);
+  const target = { projectId: commenting.projectId, repositoryId, number: issue.number };
+  const { account, role } = commenting;
+  // The author edits their own issue's title and body; anyone else needs write access. Labels and assignees need triage.
+  const editBlocker = writeBlocker(account, account && issue.authorId === account.githubUserId ? null : role, "write");
+  const triageBlocker = writeBlocker(account, role, "triage");
+  const patchIssue = (fields: Partial<IssueView>) => onOverviewChange((held) => ({ ...held, issue: { ...held.issue, ...fields } }));
+  // Only the written field takes the answer: another save may have changed the other since.
+  const edit = (fields: { title: string } | { body: string }) =>
+    editIssue({ ...target, ...fields }).then(
+      ({ title, body }) => onOverviewChange((held) => ("title" in fields ? { ...held, issue: { ...held.issue, title } } : { ...held, body })),
+      (error: unknown) => {
+        showConvexErrorToast(error, "title" in fields ? "Could not rename the issue" : "Could not save the description");
+        throw error;
+      }
+    );
   const composer = (
     <PullRequestActivityComposer
       commenting={commenting}
@@ -166,9 +219,7 @@ export function IssueOverviewPane({
       <div className="min-w-0">
         {/* Too narrow for the properties column: Status moves beside the title and the rest into the summary row. */}
         <div className="flex items-start justify-between gap-3">
-          <h2 className="text-xl font-semibold">
-            {issue.title} <span className="font-normal text-muted-foreground">#{issue.number}</span>
-          </h2>
+          <IssueTitle issue={issue} blocker={editBlocker} onSave={(title) => edit({ title })} />
           <StatusValue state={issue.state} chip />
         </div>
         <section aria-label="Issue summary" className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs empty:hidden @4xl:hidden">
@@ -182,8 +233,8 @@ export function IssueOverviewPane({
             </SummaryItem>
           ) : null}
         </section>
-        <section aria-label="Description" className={cn("mt-6", QUIET_HEADINGS)}>
-          {state.kind === "loading" ? <DescriptionSkeleton /> : null}
+        <section aria-label="Description" className={cn("group/description relative mt-6", QUIET_HEADINGS)}>
+          {state.kind === "loading" && editingBody === null ? <DescriptionSkeleton /> : null}
           {state.kind === "error" ? (
             <div className="flex items-center gap-3 rounded-lg border bg-card edge-quiet px-3 py-2 text-sm text-destructive">
               <span className="flex-1">{state.message}</span>
@@ -193,12 +244,29 @@ export function IssueOverviewPane({
               </Button>
             </div>
           ) : null}
-          {overview ? (
-            overview.body.trim() ? (
-              <GithubMarkdown>{overview.body}</GithubMarkdown>
-            ) : (
-              <p className="text-sm text-muted-foreground">No description.</p>
-            )
+          {editingBody !== null ? (
+            <MarkdownEditor label="Edit description" initial={editingBody} allowEmpty onSave={(body) => edit({ body })} onDone={() => setEditingBody(null)} />
+          ) : null}
+          {overview && editingBody === null ? (
+            <>
+              {/* The span holds the reason: a disabled button takes no pointer events. */}
+              <span title={editBlocker ?? undefined} className="absolute top-0 right-0 opacity-0 transition-opacity group-hover/description:opacity-100 has-[:focus-visible]:opacity-100">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Edit description"
+                  title={editBlocker ? undefined : "Edit description"}
+                  disabled={editBlocker !== null}
+                  onClick={() => setEditingBody(overview.body)}
+                  className="size-7 text-muted-foreground [&_svg]:size-3.5"
+                >
+                  <Pencil />
+                </Button>
+              </span>
+              <div className="pr-8">
+                {overview.body.trim() ? <GithubMarkdown>{overview.body}</GithubMarkdown> : <p className="text-sm text-muted-foreground">No description.</p>}
+              </div>
+            </>
           ) : null}
         </section>
         {/* Always mounted, so a Refresh never discards the composer's draft or files. */}
@@ -217,7 +285,20 @@ export function IssueOverviewPane({
         <Property label="Status">
           <StatusValue state={issue.state} />
         </Property>
-        <Property label="Assignees">
+        <Property
+          label="Assignees"
+          action={
+            <AssigneesButton
+              projectId={commenting.projectId}
+              repositoryId={repositoryId}
+              number={issue.number}
+              kind="issue"
+              assignees={issue.assignees}
+              blocker={triageBlocker}
+              onChange={(assignees) => patchIssue({ assignees })}
+            />
+          }
+        >
           {issue.assignees.length ? (
             issue.assignees.map((assignee) => (
               <span key={assignee.login} className="flex items-center gap-2">
@@ -234,7 +315,7 @@ export function IssueOverviewPane({
             </span>
           )}
         </Property>
-        <Property label="Labels">
+        <Property label="Labels" action={<IssueLabelsButton target={target} labels={issue.labels} blocker={triageBlocker} onChange={(labels) => patchIssue({ labels })} />}>
           {issue.labels.length ? (
             <div className="flex flex-wrap gap-1">{labelChips(issue)}</div>
           ) : (
