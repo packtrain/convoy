@@ -11,6 +11,9 @@ Artifacts are documents associated with a task, either markdown (editable in-app
 
 Artifacts are separate from binary task attachments.
 
+Artifacts can also belong to a project instead of a task, be linked from
+tasks, be private, and keep versions: see [Project Artifacts](project-artifacts.md).
+
 Artifact create/delete maintain the denormalized `tasks.artifactCount` used by
 the task-list resource indicator — see "Denormalized Resource Counts (OS-882)"
 in `docs/specs/task-attachments.md`.

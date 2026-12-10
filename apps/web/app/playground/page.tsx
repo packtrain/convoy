@@ -8,6 +8,11 @@ interface PlaygroundLink {
 
 const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
   {
+    href: "/playground/project-artifacts",
+    title: "Project artifacts",
+    description: "Project-level artifacts page, your sidebar pins, move or link by dragging between a task and the project, version history, and @-mentions in the thread composer.",
+  },
+  {
     href: "/playground/account-usage-stale",
     title: "Account usage without a login",
     description: "The real /usage card on fixtures: the fallback to the thread's last seen limits when the runner has no Claude login (warning callout, age badge), next to a live report.",
