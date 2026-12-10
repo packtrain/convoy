@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useAction } from "convex/react";
 import { ChevronRight, Link2, ListChecks, SquarePlus } from "lucide-react";
 import { toast } from "sonner";
@@ -36,24 +36,36 @@ export function TrackedRef({ task }: { task: TrackedTaskRef }) {
 /** What the Tasks menu does with an untracked issue. */
 export type TaskAction = "import" | "link";
 
-/** Both ways a task meets an issue, while the project tracks none. */
+/** Both ways a task meets an issue, while the project tracks none; a tracked one opens its task. */
 export function IssueTasksMenu({ task, onPick, trigger }: { task: TrackedTaskRef | undefined; onPick: (action: TaskAction) => void; trigger: ReactNode }) {
+  // Picked once the menu has refocused its button, so the dialog returns focus there.
+  const picked = useRef<TaskAction | null>(null);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuContent
+        align="end"
+        className="w-52"
+        onCloseAutoFocus={() => {
+          const action = picked.current;
+          picked.current = null;
+          if (action) setTimeout(() => onPick(action));
+        }}
+      >
         {task ? (
-          <DropdownMenuItem disabled>
-            <ListChecks />
-            Tracked as {task.refId}
+          <DropdownMenuItem asChild>
+            <AppLink href={task.href}>
+              <ListChecks />
+              Open {task.refId}
+            </AppLink>
           </DropdownMenuItem>
         ) : (
           <>
-            <DropdownMenuItem onSelect={() => onPick("import")}>
+            <DropdownMenuItem onSelect={() => (picked.current = "import")}>
               <SquarePlus />
               Import as task
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onPick("link")}>
+            <DropdownMenuItem onSelect={() => (picked.current = "link")}>
               <Link2 />
               Link existing task
             </DropdownMenuItem>
@@ -98,7 +110,8 @@ export function LinkTaskDialog({
       onSelectTask={(task) => issue && void pick(issue, task)}
       getTaskHref={(task) => href(appRoute.task(organizationSlug, task.refId))}
       title={issue ? `Link #${issue.number} to a task` : "Link to a task"}
-      description="Search the project's tasks and pick the one that tracks this issue."
+      description="Pick the task that tracks this issue."
+      notice="Convoy posts a “Tracked in Convoy” comment on GitHub."
       placeholder={issue ? `Link #${issue.number} to…` : undefined}
     />
   );
@@ -152,27 +165,32 @@ export function ImportIssuesDialog({
       open={issues !== null}
       onClose={() => !busy && close()}
       size="sm"
-      title={count === 1 ? "Import as task" : `Import ${count} issues as tasks`}
-      description="The title, body and labels come along; a label that names a task type sets the type."
+      title={count === 1 && issues ? `Import #${issues[0].number} as a task` : `Import ${count} issues as tasks`}
+      description={`The title, body and labels come along; a label that names a task type sets the type. Convoy then posts a “Tracked in Convoy” comment on GitHub${count === 1 ? "" : " on each issue"}.`}
       // Lists still loading: nothing to import into yet.
       busy={busy || !listId}
       // Cancel waits for the import.
       disabled={busy}
       confirm={{ label: "Import", onClick: () => void run(), autoCloseOnClick: false }}
     >
-      <Select value={listId ?? ""} onValueChange={setPicked}>
-        <SelectTrigger aria-label="List" className="w-full">
-          <SelectValue placeholder="Loading Lists…" />
-        </SelectTrigger>
-        <SelectContent>
-          {lists.map((list) => (
-            <SelectItem key={list._id} value={list._id}>
-              {list.name}
-              {list.isDefault ? <span className="text-muted-foreground">Default</span> : null}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <div className="grid gap-1.5">
+        <label className="text-xs font-medium text-muted-foreground" htmlFor="import-issues-list">
+          List
+        </label>
+        <Select value={listId ?? ""} onValueChange={setPicked}>
+          <SelectTrigger id="import-issues-list" className="w-full">
+            <SelectValue placeholder="Loading Lists…" />
+          </SelectTrigger>
+          <SelectContent>
+            {lists.map((list) => (
+              <SelectItem key={list._id} value={list._id}>
+                {list.name}
+                {list.isDefault ? <span className="text-muted-foreground">Default</span> : null}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
     </ConfirmDialog>
   );
 }

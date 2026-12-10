@@ -167,7 +167,9 @@ describe("TaskDetailIssues", () => {
     render(<TaskDetailIssues taskId={taskId} organizationSlug="org" projectAlias="WEB" />);
     expect(queried).toHaveBeenCalledWith(getFunctionName(api.integrations.github.trackedIssues.listForTask), { taskId });
     expect(screen.getByText("Issues")).toBeTruthy();
-    const link = screen.getByRole("link", { name: /acme\/web#412 Crash on save/ });
+    // The number and title fit the row; the repository moves to the tooltip.
+    const link = screen.getByRole("link", { name: "#412 Crash on save" });
+    expect(link.getAttribute("title")).toBe("acme/web#412");
     expect(link.getAttribute("href")).toBe("/o/org/WEB/issues?repo=acme%2Fweb&issue=412");
   });
 

@@ -31,7 +31,7 @@ function BrowserFrame({
   children: React.ReactNode;
 }) {
   return (
-    <aside aria-label="Issue browser" className="hidden w-80 shrink-0 flex-col border-r md:flex">
+    <aside aria-label="Issue browser" className="hidden w-80 shrink-0 flex-col border-r @3xl/issues:flex">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
         {backHref ? (
           <Button variant="ghost" size="icon-sm" aria-label="Back to issues" title="Back to issues" asChild>

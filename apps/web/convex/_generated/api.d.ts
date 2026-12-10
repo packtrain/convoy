@@ -181,6 +181,8 @@ import type * as integrations_github_lib_constants from "../integrations/github/
 import type * as integrations_github_lib_github from "../integrations/github/lib/github.js";
 import type * as integrations_github_lib_integrationCommentFilesRepo from "../integrations/github/lib/integrationCommentFilesRepo.js";
 import type * as integrations_github_lib_integrationGuidePromptsRepo from "../integrations/github/lib/integrationGuidePromptsRepo.js";
+import type * as integrations_github_lib_integrationIssuePullRequestsRepo from "../integrations/github/lib/integrationIssuePullRequestsRepo.js";
+import type * as integrations_github_lib_integrationIssueThreadsRepo from "../integrations/github/lib/integrationIssueThreadsRepo.js";
 import type * as integrations_github_lib_integrationIssuesRepo from "../integrations/github/lib/integrationIssuesRepo.js";
 import type * as integrations_github_lib_integrationLinkedAccountsRepo from "../integrations/github/lib/integrationLinkedAccountsRepo.js";
 import type * as integrations_github_lib_integrationPullRequestGuidesRepo from "../integrations/github/lib/integrationPullRequestGuidesRepo.js";
@@ -598,6 +600,8 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/lib/github": typeof integrations_github_lib_github;
   "integrations/github/lib/integrationCommentFilesRepo": typeof integrations_github_lib_integrationCommentFilesRepo;
   "integrations/github/lib/integrationGuidePromptsRepo": typeof integrations_github_lib_integrationGuidePromptsRepo;
+  "integrations/github/lib/integrationIssuePullRequestsRepo": typeof integrations_github_lib_integrationIssuePullRequestsRepo;
+  "integrations/github/lib/integrationIssueThreadsRepo": typeof integrations_github_lib_integrationIssueThreadsRepo;
   "integrations/github/lib/integrationIssuesRepo": typeof integrations_github_lib_integrationIssuesRepo;
   "integrations/github/lib/integrationLinkedAccountsRepo": typeof integrations_github_lib_integrationLinkedAccountsRepo;
   "integrations/github/lib/integrationPullRequestGuidesRepo": typeof integrations_github_lib_integrationPullRequestGuidesRepo;

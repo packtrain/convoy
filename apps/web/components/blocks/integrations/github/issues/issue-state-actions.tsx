@@ -20,7 +20,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
-import { useLinkedGithubAccounts } from "../linked-github-account";
+import type { RouteTarget } from "@/lib/navigation";
+import { useConnectGithubPrompt, useLinkedGithubAccounts } from "../linked-github-account";
 import { lowestRole, useRepositoryRoles } from "../pull-request-bulk-actions";
 import type { GithubCommenting } from "../pull-request-comments";
 import { writeBlocker } from "../pull-request-state-actions";
@@ -154,19 +155,26 @@ export function useIssueBatch(projectId: Id<"projects">) {
 export function CloseSelectedIssues({
   projectId,
   organizationSlug,
+  returnTo,
   selected,
   running,
   onConfirm,
 }: {
   projectId: Id<"projects">;
   organizationSlug: string;
+  /** The list, so Connect comes back to it. */
+  returnTo: RouteTarget;
   selected: Selected[];
   running: IssueState | null;
   onConfirm: (state: ClosedState) => void;
 }) {
   const accounts = useLinkedGithubAccounts();
-  const account = accounts?.organizations.find((organization) => organization.organizationSlug === organizationSlug)?.account ?? null;
-  const blocker = writeBlocker(account, lowestRole(useRepositoryRoles(projectId, selected, account)), "triage");
+  const organization = accounts?.configured ? accounts.organizations.find((candidate) => candidate.organizationSlug === organizationSlug) : undefined;
+  const account = organization?.account ?? null;
+  // Without an active Linked GitHub account, Close opens the connect popup, as in the reader.
+  const connect = useConnectGithubPrompt(organization, returnTo);
+  const role = lowestRole(useRepositoryRoles(projectId, selected, account));
+  const blocker = connect.needed ? null : writeBlocker(account, role, "triage");
   // The reason stays put while the dialog animates out.
   const [confirming, setConfirming] = useState<{ state: ClosedState; open: boolean }>({ state: "completed", open: false });
 
@@ -177,25 +185,34 @@ export function CloseSelectedIssues({
           <Spinner />
           {running === "open" ? "Reopening…" : "Closing…"}
         </span>
-      ) : blocker ? (
-        <span className="text-xs text-muted-foreground">{blocker}</span>
       ) : null}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button size="sm" variant="outline" disabled={blocker !== null || running !== null}>
-            Close
-            <ChevronDown />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
-          {CLOSED_STATES.map((state) => (
-            <DropdownMenuItem key={state} onSelect={() => setConfirming({ state, open: true })}>
-              <IssueStateIcon state={state} />
-              {WORDS[state].done}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {connect.needed ? (
+        <Button size="sm" variant="outline" onClick={connect.prompt}>
+          Close
+          <ChevronDown />
+        </Button>
+      ) : (
+        <DropdownMenu>
+          {/* A span keeps the reason's tooltip on a disabled button. */}
+          <span title={blocker ?? undefined}>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline" disabled={blocker !== null || running !== null}>
+                Close
+                <ChevronDown />
+              </Button>
+            </DropdownMenuTrigger>
+          </span>
+          <DropdownMenuContent align="end" className="w-56">
+            {CLOSED_STATES.map((state) => (
+              <DropdownMenuItem key={state} onSelect={() => setConfirming({ state, open: true })}>
+                <IssueStateIcon state={state} />
+                {WORDS[state].done}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {connect.dialog}
       <AlertDialog open={confirming.open} onOpenChange={(open) => setConfirming({ ...confirming, open })}>
         <AlertDialogContent>
           <AlertDialogHeader>

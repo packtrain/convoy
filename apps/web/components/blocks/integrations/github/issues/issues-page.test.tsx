@@ -148,11 +148,15 @@ describe("IssuesPage", () => {
     render(<IssuesPage />);
     expect(screen.getByRole("heading", { name: "Issues" })).toBeTruthy();
     expect(screen.getByText("2 issues")).toBeTruthy();
-    expect(screen.getByText("acme/api #412 · octocat · 2h")).toBeTruthy();
+    // The number and the time hold their place; the repository and author truncate.
+    expect(screen.getByText("#412").parentElement?.textContent).toBe("acme/api#412· updated 2h ago· octocat· 3 comments");
     expect(screen.getByText("· 3 comments")).toBeTruthy();
-    // Up to three labels.
+    // Up to three labels, then a count naming the rest.
     expect(screen.getByText("p1")).toBeTruthy();
     expect(screen.queryByText("extra")).toBeNull();
+    expect(screen.getByText("+1").getAttribute("title")).toBe("extra");
+    // Each row's state, as on the PR list; the third glyph is the PR chip's.
+    expect(screen.getAllByRole("img", { name: "Open" })).toHaveLength(3);
     expect(screen.getByTitle("maya")).toBeTruthy();
     // The runs badges of the threads on each issue.
     expect(screen.getByRole("button", { name: "2 threads: Working, Done" })).toBeTruthy();
@@ -226,21 +230,25 @@ describe("IssuesPage", () => {
     render(<IssuesPage />);
     expect(screen.getByText("No open issues")).toBeTruthy();
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "open", sort: "updated", order: "desc", repositoryId: undefined });
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter by repository" }), { button: 0, pointerType: "mouse" });
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Filter by repository/ }), { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitemradio", { name: "acme/api" }));
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "open", sort: "updated", order: "desc", repositoryId: "repo_2" });
-    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+    // A filtered empty list blames the filters, not the repositories.
+    expect(screen.getByText("No open issues match these filters")).toBeTruthy();
+    // Clearing unmounts the button, so focus moves to the search box, as the box's × does.
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search issues" }));
   });
 
   test("Involves, labels and the sort narrow and order the query; the counts hide while Involves or a label filters", () => {
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
     results = [issue(1, { labels: [{ name: "bug", color: "d73a4a" }] }), issue(2, { labels: [{ name: "ui", color: "000000" }] })];
     const view = render(<IssuesPage />);
-    const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name }), { button: 0, pointerType: "mouse" });
+    const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name: new RegExp(`^${name}`) }), { button: 0, pointerType: "mouse" });
     expect(screen.getByRole("button", { name: "Open2" })).toBeTruthy();
     openMenu("Filter by involvement");
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Assigned to you" }));
-    expect(screen.getByRole("button", { name: "Filter by involvement" }).textContent).toBe("Involves: Assigned to you");
+    expect(screen.getByRole("button", { name: /^Filter by involvement/ }).textContent).toBe("Involves: Assigned to you");
     expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
     // The menu offers the shown rows' labels.
     openMenu("Filter by label");
@@ -255,6 +263,9 @@ describe("IssuesPage", () => {
     openMenu("Sort issues");
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Created on" }));
     expect(paginatedArgs).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "created", order: "desc" }));
+    // The buttons name what they hold.
+    expect(screen.getByRole("button", { name: "Sort issues, created on, newest first" }).textContent).toBe("Created · Newest");
+    expect(screen.getByRole("button", { name: "Filter by label, Label: bug" })).toBeTruthy();
   });
 
   test("a page cut short by the row cap says so and offers Load more, on Open as in the pane", () => {
@@ -279,7 +290,7 @@ describe("IssuesPage", () => {
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
     results = [issue(1, { labels: Array.from({ length: 11 }, (_, index) => ({ name: `l${String(index).padStart(2, "0")}`, color: "" })) })];
     render(<IssuesPage />);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter by label" }), { button: 0, pointerType: "mouse" });
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Filter by label/ }), { button: 0, pointerType: "mouse" });
     for (let index = 0; index < 10; index++) fireEvent.click(screen.getByRole("menuitemcheckbox", { name: `l0${index}`.slice(-3) }));
     expect(screen.getByRole("menuitemcheckbox", { name: "l10" }).getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByText("Up to 10 labels")).toBeTruthy();
@@ -293,7 +304,7 @@ describe("IssuesPage", () => {
     searchIssues.mockResolvedValue({ issues: [hit], hasMore: false, incomplete: false, omittedRepositories: 0, failures: [] });
     const view = render(<IssuesPage />);
     // A label search can't quote: the list and the pane both say it's left out.
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter by label" }), { button: 0, pointerType: "mouse" });
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Filter by label/ }), { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: 'say "hi"' }));
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     fireEvent.change(screen.getByRole("searchbox", { name: "Search issues" }), { target: { value: "crash" } });
@@ -316,6 +327,10 @@ describe("IssuesPage", () => {
     search = "";
     view.rerender(<IssuesPage />);
 
+    // Clearing hands focus back to the box, for the next query.
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search issues" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search issues" }), { target: { value: "crash" } });
     fireEvent.click(screen.getByRole("button", { name: /^Open/ }));
     expect(screen.getByRole("link", { name: "Issue 1" })).toBeTruthy();
     expect((screen.getByRole("searchbox", { name: "Search issues" }) as HTMLInputElement).value).toBe("");
@@ -327,8 +342,8 @@ describe("IssuesPage", () => {
     results = [issue(1)];
     const view = render(<IssuesPage />);
     expect(screen.getByRole("button", { name: "Open3" }).getAttribute("aria-pressed")).toBe("true");
-    // Open issues share one state, so their rows show no glyph.
-    expect(screen.queryByRole("img", { name: "Open" })).toBeNull();
+    // Every row shows its state, as PR rows do.
+    expect(screen.getByRole("img", { name: "Open" })).toBeTruthy();
     expect(loadHistory).not.toHaveBeenCalled();
 
     results = [issue(1, { state: "completed" }), issue(2, { state: "not_planned" })];
@@ -392,7 +407,7 @@ describe("IssuesPage", () => {
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Select issue #2" }).hasAttribute("disabled")).toBe(false));
   });
 
-  test("a tracked issue's row shows its task ref after the title; its Tasks menu offers Import only while untracked", () => {
+  test("a tracked issue's row shows its task ref after the title; its Tasks menu offers Import only while untracked", async () => {
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
     results = [issue(1, { trackedTask: { taskId: "task_1", refNumber: 12 } }), issue(2)];
     render(<IssuesPage />);
@@ -400,12 +415,19 @@ describe("IssuesPage", () => {
 
     const menus = screen.getAllByRole("button", { name: "Tasks" });
     fireEvent.pointerDown(menus[0], { button: 0, pointerType: "mouse" });
-    expect(screen.getByRole("menuitem", { name: /Tracked as WEB-12/ })).toBeTruthy();
+    // The tracked task opens from the menu.
+    expect(screen.getByRole("menuitem", { name: /Open WEB-12/ }).getAttribute("href")).toBe("/o/org/WEB?task=WEB-12");
     expect(screen.queryByRole("menuitem", { name: /Import as task/ })).toBeNull();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    fireEvent.pointerDown(screen.getAllByRole("button", { name: "Tasks" })[1], { button: 0, pointerType: "mouse" });
+    const trigger = screen.getAllByRole("button", { name: "Tasks" })[1];
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitem", { name: /Import as task/ }));
-    expect(screen.getByRole("dialog", { name: "Import as task" })).toBeTruthy();
+    // It names the issue and what it posts on GitHub.
+    const dialog = await screen.findByRole("dialog", { name: "Import #2 as a task" });
+    expect(within(dialog).getByText(/posts a “Tracked in Convoy” comment on GitHub/)).toBeTruthy();
+    // Closing hands focus back to the menu's button.
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   test("Link existing task on a row links the picked task and says when another task tracks the issue", async () => {
@@ -415,14 +437,14 @@ describe("IssuesPage", () => {
       .mockResolvedValueOnce({ status: "linked", repositoryId: "repo_2", number: 1, taskId: "task_5", refId: "WEB-5" })
       .mockResolvedValueOnce({ status: "tracked", repositoryId: "repo_2", number: 1, taskId: "task_9", refId: "WEB-9" });
     render(<IssuesPage />);
-    const pick = () => {
+    const pick = async () => {
       fireEvent.pointerDown(screen.getByRole("button", { name: "Tasks" }), { button: 0, pointerType: "mouse" });
       fireEvent.click(screen.getByRole("menuitem", { name: /Link existing task/ }));
-      fireEvent.click(within(screen.getByRole("dialog", { name: "Link #1 to a task" })).getByRole("button", { name: "WEB-5" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Link #1 to a task" })).getByRole("button", { name: "WEB-5" }));
     };
-    pick();
+    await pick();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Linked #1 to WEB-5", { id: "toast_1" }));
-    pick();
+    await pick();
     await waitFor(() => expect(toast).toHaveBeenCalledWith("#1 is already tracked as WEB-9", { id: "toast_1" }));
     expect(linkIssue).toHaveBeenCalledWith({ taskId: "task_5", issue: { repositoryId: "repo_2", number: 1 } });
   });

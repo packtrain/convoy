@@ -171,7 +171,7 @@ function ConnectGithubDialog({ organization, returnTo, onClose }: { organization
         <DialogHeader>
           <DialogTitle>{reconnect ? "Reconnect your GitHub account" : "Connect your GitHub account"}</DialogTitle>
           <DialogDescription>
-            Convoy merges, reviews, and comments on GitHub as you, so each member connects their personal GitHub account in{" "}
+            Convoy comments, reviews, merges, and changes issues on GitHub as you, so each member connects their personal GitHub account in{" "}
             {organization.organizationName}.
             {reconnect ? ` Convoy lost access to @${organization.account?.login}; reconnect it to continue.` : null}
           </DialogDescription>

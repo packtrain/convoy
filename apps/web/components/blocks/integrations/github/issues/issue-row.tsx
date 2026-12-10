@@ -3,6 +3,7 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ListChecks } from "lucide-react";
+import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import {
   AgentThreadWorkBadges,
   AgentThreadWorkOverlay,
@@ -15,7 +16,6 @@ import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, useRouteParams, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { StartThreadButton } from "../start-thread-button";
@@ -23,6 +23,16 @@ import { IssueTasksMenu, TrackedRef, type TaskAction, type TrackedTaskRef } from
 import { IssueStateIcon } from "./issue-overview";
 import { LinkedPullRequestLink, rowLinkedPullRequest } from "./linked-pull-requests";
 import type { IssueSearchHit } from "./use-issue-search";
+
+const LABELS_SHOWN = 3;
+/** The row width at which each chip shows, and the matching "+N" for the labels left over. */
+const CHIP_SHOWN = ["@xl/issue-row:inline-flex", "@2xl/issue-row:inline-flex", "@3xl/issue-row:inline-flex"] as const;
+const MORE_SHOWN = ["@xl/issue-row:inline @2xl/issue-row:hidden", "@2xl/issue-row:inline @3xl/issue-row:hidden", "@3xl/issue-row:inline"] as const;
+/** "2h ago", short enough to keep beside the labels. */
+const updatedAgo = (at: number) => {
+  const ago = formatCompactRelativeTime(at);
+  return ago === "now" ? "just now" : `${ago} ago`;
+};
 
 export type IssueSummary = FunctionReturnType<typeof api.integrations.github.issues.list>["page"][number];
 /** Two lines of GitHub's data, assignees on the right; the title link opens the reader (docs/specs/github-issues.md#page). */
@@ -32,7 +42,6 @@ export function IssueRow({
   issue,
   repository,
   href,
-  showState = false,
   selectionDisabled = false,
   selected,
   onSelectedChange,
@@ -48,8 +57,6 @@ export function IssueRow({
   /** `owner/name`. */
   repository: string;
   href: RouteTarget;
-  /** The state glyph, where states mix (the Closed tab, search). */
-  showState?: boolean;
   selectionDisabled?: boolean;
   /** Stored rows only: search hits take no bulk actions. */
   selected?: boolean;
@@ -65,7 +72,7 @@ export function IssueRow({
   const pullRequest = "linkedPullRequests" in issue ? rowLinkedPullRequest(issue.linkedPullRequests) : undefined;
   return (
     // The title link covers the row, leaving the checkbox clickable on top.
-    <div className={cn("relative flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
+    <div className={cn("@container/issue-row relative flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
       {onSelectedChange ? (
         <Checkbox
           className="relative z-10 mt-0.5 self-start"
@@ -77,12 +84,13 @@ export function IssueRow({
       ) : null}
       <span className="min-w-0 flex-1 space-y-1">
         <span className="flex min-w-0 items-center gap-1.5">
-          {showState ? <IssueStateIcon state={issue.state} /> : null}
+          <IssueStateIcon state={issue.state} className="self-start mt-0.5 sm:self-auto sm:mt-0" />
           <span className="flex min-w-0 items-baseline gap-1.5">
             <AppLink
               href={href}
               title={issue.title}
-              className="block min-w-0 truncate text-sm font-medium after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+              // Two lines on a phone, where the actions leave the title little room.
+              className="line-clamp-2 min-w-0 break-words text-sm font-medium sm:block sm:truncate after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
             >
               {issue.title}
             </AppLink>
@@ -90,19 +98,41 @@ export function IssueRow({
           </span>
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="min-w-0 truncate">
-            {repository} #{issue.number} · {issue.author} · {formatCompactRelativeTime(issue.providerUpdatedAt)}
+          {/* Gives way first (repository, then author), down to room for the number, time and comments; then the labels do. */}
+          <span className="flex min-w-72 shrink-[100] items-center gap-1 overflow-hidden">
+            <span className="min-w-16 truncate">{repository}</span>
+            <span className="shrink-0 whitespace-nowrap">#{issue.number}</span>
+            <span className="shrink-0 whitespace-nowrap">· updated {updatedAgo(issue.providerUpdatedAt)}</span>
+            <span className="min-w-0 truncate">· {issue.author}</span>
+            {issue.commentCount ? (
+              <span className="shrink-0 whitespace-nowrap">
+                · {issue.commentCount} {issue.commentCount === 1 ? "comment" : "comments"}
+              </span>
+            ) : null}
           </span>
+          {/* Whole chips, more as the row widens; "+N" names the rest at each step. */}
           {issue.labels.length ? (
-            <span className="hidden min-w-0 items-center gap-1 overflow-hidden sm:flex">
-              {issue.labels.slice(0, 3).map((label) => (
-                <TaskLabelChip key={label.name} label={{ name: label.name, color: label.color ? `#${label.color}` : undefined }} />
+            <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+              {issue.labels.slice(0, LABELS_SHOWN).map((label, at) => (
+                <TaskLabelChip
+                  key={label.name}
+                  className={cn("hidden max-w-32 shrink-0", CHIP_SHOWN[at])}
+                  label={{ name: label.name, color: label.color ? `#${label.color}` : undefined }}
+                />
               ))}
-            </span>
-          ) : null}
-          {issue.commentCount ? (
-            <span className="shrink-0">
-              · {issue.commentCount} {issue.commentCount === 1 ? "comment" : "comments"}
+              {CHIP_SHOWN.map((_, at) => {
+                const rest = issue.labels.slice(at + 1);
+                return rest.length ? (
+                  <span
+                    key={at}
+                    title={rest.map((label) => label.name).join(", ")}
+                    aria-label={`${rest.length} more: ${rest.map((label) => label.name).join(", ")}`}
+                    className={cn("hidden shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-medium", MORE_SHOWN[at])}
+                  >
+                    +{rest.length}
+                  </span>
+                ) : null;
+              })}
             </span>
           ) : null}
         </span>
@@ -127,7 +157,7 @@ export function IssueRow({
           ))}
         </span>
       ) : null}
-      {threadHref ? <StartThreadButton href={threadHref} className="relative z-10 text-muted-foreground" /> : null}
+      {threadHref ? <StartThreadButton href={threadHref} className="relative z-10 text-muted-foreground max-sm:hidden" /> : null}
       {onTaskAction ? (
         <IssueTasksMenu
           task={task}

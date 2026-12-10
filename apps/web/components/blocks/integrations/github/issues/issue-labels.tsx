@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAction } from "convex/react";
-import { Tag } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
@@ -22,12 +22,15 @@ export function IssueLabelsButton({
   target,
   labels,
   blocker,
+  onConnect,
   onChange,
 }: {
   target: Target;
   labels: Label[];
   /** Why the member can't change labels, or null. */
   blocker: string | null;
+  /** Set without a Linked GitHub account: the button opens the connect popup instead. */
+  onConnect?: () => void;
   /** GitHub's labels after the write. */
   onChange: (labels: Label[]) => void;
 }) {
@@ -65,12 +68,13 @@ export function IssueLabelsButton({
       .finally(() => setPending(false));
   };
   const button = (
-    <Button variant="ghost" size="icon-sm" aria-label="Edit labels" title={blocker ? undefined : "Edit labels"} disabled={blocker !== null || pending} className="-my-1.5 size-7">
-      {pending ? <Spinner /> : <Tag className="size-3.5" />}
+    <Button variant="ghost" size="icon-sm" aria-label="Edit labels" title={blocker ? undefined : "Edit labels"} onClick={onConnect} disabled={blocker !== null || pending} className="-my-1.5 size-7">
+      {pending ? <Spinner /> : <Pencil className="size-3.5" />}
     </Button>
   );
   // The span holds the reason: a disabled button takes no pointer events.
   if (blocker) return <span title={blocker}>{button}</span>;
+  if (onConnect) return button;
   return (
     <Popover
       open={open}

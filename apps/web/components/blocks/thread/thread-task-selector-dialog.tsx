@@ -22,6 +22,8 @@ interface ThreadTaskSelectorDialogProps {
   getTaskHref: (task: TaskSelectorOption) => string;
   title?: string;
   description?: string;
+  /** A visible line under the list, e.g. what picking a task does elsewhere. */
+  notice?: string;
   placeholder?: string;
 }
 
@@ -33,6 +35,7 @@ export function ThreadTaskSelectorDialog({
   getTaskHref,
   title = "Attach task",
   description = "Search active project tasks and select one to attach.",
+  notice,
   placeholder = "Search tasks...",
 }: ThreadTaskSelectorDialogProps) {
   const { query, setQuery, hasQuery, isLoading, isLoadingMore, hasMore, results, loadMore, resetQuery } = useTaskSelectorData({
@@ -126,6 +129,7 @@ export function ThreadTaskSelectorDialog({
               </div>
             )}
           </CommandList>
+          {notice ? <p className="shrink-0 border-t px-3 py-2 text-xs text-muted-foreground">{notice}</p> : null}
         </Command>
       </DialogContent>
     </Dialog>

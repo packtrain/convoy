@@ -155,6 +155,7 @@ export function AssigneesButton({
   kind,
   assignees,
   blocker,
+  onConnect,
   onChange,
 }: {
   projectId: Id<"projects">;
@@ -165,6 +166,8 @@ export function AssigneesButton({
   assignees: Person[];
   /** Why the member can't assign, or null. */
   blocker: string | null;
+  /** Set without a Linked GitHub account: the button opens the connect popup instead. */
+  onConnect?: () => void;
   onChange: (assignees: Person[]) => void;
 }) {
   const update = useAction(api.integrations.github.assignees.update);
@@ -184,6 +187,7 @@ export function AssigneesButton({
       size="icon-sm"
       aria-label="Edit assignees"
       title={blocker ? undefined : "Edit assignees"}
+      onClick={onConnect}
       disabled={blocker !== null || pending}
       className="-my-1.5 size-7"
     >
@@ -192,6 +196,7 @@ export function AssigneesButton({
   );
   // The span holds the reason: a disabled button takes no pointer events.
   if (blocker) return <span title={blocker}>{button}</span>;
+  if (onConnect) return button;
   return (
     <AssignPicker
       projectId={projectId}

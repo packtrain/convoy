@@ -43,11 +43,14 @@ function DialogContent({
   children,
   showCloseButton = true,
   closeButtonClassName = "",
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
   closeButtonClassName?: string;
 }) {
+  // A dialog opened without a DialogTrigger has nothing for Radix to refocus, so focus would drop to the body.
+  const opener = React.useRef<HTMLElement | null>(null);
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -58,7 +61,15 @@ function DialogContent({
           className
         )}
         {...props}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          const target = opener.current;
+          if (event.defaultPrevented || !target?.isConnected || target === document.body) return;
+          event.preventDefault();
+          target.focus();
+        }}
       >
+        <RememberOpener openerRef={opener} />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
@@ -71,6 +82,15 @@ function DialogContent({
       </DialogPrimitive.Content>
     </DialogPortal>
   );
+}
+
+/** Notes what had focus as the dialog opened: read during render, before an `autoFocus` child takes it. */
+function RememberOpener({ openerRef }: { openerRef: React.RefObject<HTMLElement | null> }) {
+  const [element] = React.useState(() => (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  React.useLayoutEffect(() => {
+    openerRef.current = element;
+  }, [element, openerRef]);
+  return null;
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {

@@ -104,65 +104,83 @@ export function IssueReader({
     };
   }, [number, projectId, readOverview, readable, repositoryId, request]);
 
-  if (result === null || (!issue && state.kind === "error")) {
-    return (
-      <EmptyState
-        fill
-        icon={CircleDot}
-        title="This issue isn't available"
-        description={result === null ? "The project's GitHub connection was removed, or you no longer have access." : state.kind === "error" ? state.message : ""}
-        action={
-          result === null ? null : (
-            <Button variant="outline" onClick={load}>
-              <RotateCcw />
-              Retry
-            </Button>
-          )
-        }
-      />
-    );
-  }
-  if (!issue) return <IssueReaderSkeleton />;
-
-  const trackedRefId = result?.trackedTask ? `${projectAlias}-${result.trackedTask.refNumber}` : null;
-  const trackedRef = result?.trackedTask && trackedRefId ? { taskId: result.trackedTask.taskId, refId: trackedRefId, href: appRoute.task(organizationSlug, trackedRefId) } : undefined;
   const repository = status?.connections.find((connection) => connection.repositoryId === repositoryId)?.repository;
   const githubUrl = repository ? `${repository.htmlUrl}/issues/${number}` : null;
+  const unavailable = result === null || (!issue && state.kind === "error");
+  if (!issue && !unavailable) return <IssueReaderSkeleton />;
 
-  return (
-    <GithubReferencesContext.Provider value={{ organizationSlug, projectAlias, repositoryId }}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* A breadcrumb, as in Linear: the title shows once, in the page. */}
-        <header className="@container/issue-header flex h-14 shrink-0 items-center gap-3 border-b px-4">
-          <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
-            <AppLink href={listHref} className="shrink-0 text-muted-foreground hover:text-foreground">
-              Issues
-            </AppLink>
-            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-            {repository ? (
-              <>
-                <span className="hidden min-w-0 truncate text-muted-foreground @md/issue-header:inline">
-                  {repository.owner}/{repository.name}
-                </span>
-                <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground @md/issue-header:block" />
-              </>
-            ) : null}
-            <span aria-current="page" className="flex shrink-0 items-center gap-1.5 font-medium">
-              <IssueStateIcon state={issue.state} className="size-3.5" />#{number}
+  // A breadcrumb, as in Linear: the title shows once, in the page. It stays when the issue can't be read.
+  const header = (
+    <header className="@container/issue-header flex h-14 shrink-0 items-center gap-3 border-b px-4">
+      <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+        <AppLink href={listHref} className="shrink-0 text-muted-foreground hover:text-foreground">
+          Issues
+        </AppLink>
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+        {repository ? (
+          <>
+            <span className="hidden min-w-0 truncate text-muted-foreground @md/issue-header:inline">
+              {repository.owner}/{repository.name}
             </span>
-          </nav>
+            <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground @md/issue-header:block" />
+          </>
+        ) : null}
+        <span aria-current="page" className="flex shrink-0 items-center gap-1.5 font-medium">
+          {issue ? <IssueStateIcon state={issue.state} className="size-3.5" /> : null}#{number}
+        </span>
+      </nav>
+      {issue ? (
+        <>
           <IssueStateActions target={{ projectId, repositoryId, number }} issue={issue} commenting={commenting} />
           <Button variant="ghost" size="icon-sm" aria-label="Refresh from GitHub" title="Refresh from GitHub" disabled={state.kind === "loading"} onClick={load}>
             <RefreshCw className={cn(state.kind === "loading" && "animate-spin")} />
           </Button>
-          {githubUrl ? (
-            <Button variant="ghost" size="icon-sm" aria-label="Open on GitHub" title="Open on GitHub" asChild>
-              <a href={githubUrl} target="_blank" rel="noreferrer">
-                <ArrowUpRight />
-              </a>
-            </Button>
-          ) : null}
-        </header>
+        </>
+      ) : null}
+      {githubUrl ? (
+        <Button variant="ghost" size="icon-sm" aria-label="Open on GitHub" title="Open on GitHub" asChild>
+          <a href={githubUrl} target="_blank" rel="noreferrer">
+            <ArrowUpRight />
+          </a>
+        </Button>
+      ) : null}
+    </header>
+  );
+
+  if (!issue) {
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {header}
+        <EmptyState
+          fill
+          icon={CircleDot}
+          title="This issue isn't available"
+          description={result === null ? "The project's GitHub connection was removed, or you no longer have access." : state.kind === "error" ? state.message : ""}
+          action={
+            <div className="flex gap-2">
+              {result === null ? null : (
+                <Button variant="outline" onClick={load}>
+                  <RotateCcw />
+                  Retry
+                </Button>
+              )}
+              <Button variant="ghost" asChild>
+                <AppLink href={listHref}>Back to issues</AppLink>
+              </Button>
+            </div>
+          }
+        />
+      </div>
+    );
+  }
+
+  const trackedRefId = result?.trackedTask ? `${projectAlias}-${result.trackedTask.refNumber}` : null;
+  const trackedRef = result?.trackedTask && trackedRefId ? { taskId: result.trackedTask.taskId, refId: trackedRefId, href: appRoute.task(organizationSlug, trackedRefId) } : undefined;
+
+  return (
+    <GithubReferencesContext.Provider value={{ organizationSlug, projectAlias, repositoryId }}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {header}
         {commenting.connect.dialog}
         <div className="@container min-h-0 flex-1 overflow-auto">
           <IssueOverviewPane
