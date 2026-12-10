@@ -3,8 +3,8 @@ import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 
 type Ctx = QueryCtx | MutationCtx;
 
-/** A task tracks a handful of issues (duplicates); more than this aren't listed. */
-const MAX_TRACKED_PER_TASK = 50;
+/** A task tracks a handful of issues (duplicates); Link refuses more, so a delete reads them all. */
+export const MAX_TRACKED_PER_TASK = 50;
 /** Projects of one organization that track one issue, each with at most one task for it. */
 const MAX_TRACKED_PER_ISSUE = 100;
 

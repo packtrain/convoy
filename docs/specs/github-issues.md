@@ -206,12 +206,13 @@ titles.
 - An Issue has at most one Task in each project. A repository connected in
   two projects can have its Issue tracked once in each, because access is
   per project.
-- A Task may track several Issues, such as duplicate reports.
+- A Task may track several Issues, such as duplicate reports, up to 50.
 - Task and Issue states are independent. Closing one never closes the
   other.
 - The link survives the Issue being closed, deleted or transferred, so the
   Task still shows where it came from. Only permanently deleting the Task
-  removes it. A member can unlink from the issue sidebar's Task row.
+  removes it; moving it to the trash keeps it. A member can unlink from
+  the issue sidebar's Task row.
 - Task detail lists its Tracked issues in an Issues row next to Pull
   requests. It reads one indexed range by task, on the detail view only.
 - Any member who can create Tasks in the project may import or link. No
@@ -256,13 +257,35 @@ with no priority, created by the member who imported it.
   search hit carries no task, so its menu offers Import even when the
   project tracks the issue; the import then names the existing Task.
 - A Task in the trash still tracks its issue until it is permanently
-  deleted, so the issue can't be imported again meanwhile. Unlink
-  (OS-2815) frees it sooner.
+  deleted, so the issue can't be imported again meanwhile. Unlink frees
+  it sooner.
 
 ### Link existing task
 
-A task picker links the Issue to a Task that already exists. It copies no
-Tags.
+Link existing task, in the row's Tasks menu and the reader's Task row, opens
+the task picker the thread composer uses (active Tasks of the project) and
+links the Issue to the Task picked. It copies nothing onto the Task: no Tags,
+no type, no description.
+
+- Like Import, it is an action: it reads the Issue from GitHub first, for the
+  title and URL the link keeps and to refuse a missing number or a PR.
+- The Task must exist outside the trash. A Task tracks at most 50 Issues,
+  the most its Issues row lists, so a permanent delete reaches every link
+  in one read.
+- An Issue the project already tracks keeps its Task; the answer names it.
+  The Tasks menu of a tracked row shows "Tracked as OS-123", with no Link.
+- The CLI links with `convoy tasks link-issue <task> <owner/repo#n>`.
+
+### Unlink
+
+The reader's Task row has Unlink, for members who can create Tasks. It
+deletes the project's Tracked issue row and the ref on the stored issue row.
+The Task is left as it is, and the Issue can be imported or linked again.
+Unlink names the Task the reader showed: if the Issue has moved to another
+Task since, it fails and asks for a refresh, and if it is already unlinked,
+it succeeds. The button is disabled while the call runs.
+There is no CLI command: unlinking is rare, and the reader is where a wrong
+link shows.
 
 ### Back-link on GitHub
 

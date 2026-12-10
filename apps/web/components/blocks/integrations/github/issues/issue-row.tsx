@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { IssueTasksMenu, TrackedRef, type TrackedTaskRef } from "./import-dialog";
+import { IssueTasksMenu, TrackedRef, type TaskAction, type TrackedTaskRef } from "./import-dialog";
 import { IssueStateIcon } from "./issue-overview";
 import type { IssueSearchHit } from "./use-issue-search";
 
@@ -23,7 +23,7 @@ export function IssueRow({
   selected,
   onSelectedChange,
   task,
-  onImport,
+  onTaskAction,
 }: {
   /** A search hit may be an issue Convoy never stored. */
   issue: IssueSummary | IssueSearchHit;
@@ -38,7 +38,7 @@ export function IssueRow({
   onSelectedChange?: (selected: boolean) => void;
   task?: TrackedTaskRef;
   /** Shows the Tasks menu. */
-  onImport?: () => void;
+  onTaskAction?: (action: TaskAction) => void;
 }) {
   return (
     // The title link covers the row, leaving the checkbox clickable on top.
@@ -94,10 +94,10 @@ export function IssueRow({
           ))}
         </span>
       ) : null}
-      {onImport ? (
+      {onTaskAction ? (
         <IssueTasksMenu
           task={task}
-          onImport={onImport}
+          onPick={onTaskAction}
           trigger={
             <Button variant="ghost" size="icon-sm" aria-label="Tasks" title="Tasks" className="relative z-10 shrink-0 text-muted-foreground">
               <ListChecks />

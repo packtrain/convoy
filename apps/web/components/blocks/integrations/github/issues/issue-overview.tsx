@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useAction } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ChevronDown, CircleCheck, CircleDot, CircleSlash, GitCommitHorizontal, Link2, Milestone, Pencil, Plus, RotateCcw, Tag, UserMinus, UserPlus, type LucideIcon } from "lucide-react";
+import { ChevronDown, CircleCheck, CircleDot, CircleSlash, GitCommitHorizontal, Link2, Milestone, Pencil, Plus, RotateCcw, Tag, Unlink, UserMinus, UserPlus, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { TimelineSources } from "@/convex/tasks/lib/timeline/validators";
 import { EmptyValue } from "@/components/blocks/tasks/task-table/badges";
@@ -22,7 +23,7 @@ import { MarkdownEditor, mentionCandidates, PullRequestActivityComposer, type Gi
 import { ActivityRowsSkeleton, ActivitySection, commentEntries, Property, SummaryItem, type ActivityEntry } from "../pull-request-overview";
 import { writeBlocker } from "../pull-request-state-actions";
 import { IssueLabelsButton } from "./issue-labels";
-import { ImportIssuesDialog, IssueTasksMenu, type TrackedTaskRef } from "./import-dialog";
+import { ImportIssuesDialog, IssueTasksMenu, LinkTaskDialog, type TaskAction, type TrackedTaskRef } from "./import-dialog";
 import { DescriptionSkeleton } from "./issue-reader-skeleton";
 
 export type IssueOverview = FunctionReturnType<typeof api.integrations.github.issues.readOverview>;
@@ -179,10 +180,22 @@ export function IssueOverviewPane({
   /** The project's Tracked issue task. */
   task: TrackedTaskRef | undefined;
 }) {
-  const [importing, setImporting] = useState(false);
+  const [picked, setPicked] = useState<TaskAction | null>(null);
   const { canCreateTask } = useProjectPermissions(commenting.projectId);
   // Without TASK_CREATE there is nothing to add.
-  const tasksMenu = (trigger: ReactNode) => (canCreateTask ? <IssueTasksMenu task={task} onImport={() => setImporting(true)} trigger={trigger} /> : <EmptyValue />);
+  const tasksMenu = (trigger: ReactNode) => (canCreateTask ? <IssueTasksMenu task={task} onPick={setPicked} trigger={trigger} /> : <EmptyValue />);
+  const unlinkIssue = useMutation(api.integrations.github.trackedIssues.unlink);
+  const [unlinking, setUnlinking] = useState(false);
+  // Names the task shown, so a stale click can't drop a newer link.
+  const unlink = ({ taskId, refId }: TrackedTaskRef) => {
+    setUnlinking(true);
+    unlinkIssue({ projectId: commenting.projectId, repositoryId, number: issue.number, taskId })
+      .then(
+        () => toast.success(`Unlinked #${issue.number} from ${refId}`),
+        (error: unknown) => showConvexErrorToast(error, "Could not unlink the task")
+      )
+      .finally(() => setUnlinking(false));
+  };
   const overview = state.kind === "loaded" ? state.overview : null;
   const editIssue = useAction(api.integrations.github.issues.update);
   // The body as editing began; set, the editor stays mounted through a Refresh.
@@ -312,7 +325,19 @@ export function IssueOverviewPane({
           label="Task"
           action={
             task
-              ? undefined
+              ? canCreateTask && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Unlink ${task.refId}`}
+                    title={`Unlink ${task.refId}`}
+                    disabled={unlinking}
+                    onClick={() => unlink(task)}
+                    className="-my-1.5 size-7 text-muted-foreground [&_svg]:size-3.5"
+                  >
+                    <Unlink />
+                  </Button>
+                )
               : tasksMenu(
                   <Button variant="ghost" size="icon-sm" aria-label="Add task" title="Add task" className="-my-1.5 size-7 text-muted-foreground [&_svg]:size-3.5">
                     <Plus />
@@ -377,7 +402,13 @@ export function IssueOverviewPane({
           </Property>
         ) : null}
       </aside>
-      <ImportIssuesDialog projectId={commenting.projectId} issues={importing ? [{ repositoryId, number: issue.number }] : null} onClose={() => setImporting(false)} />
+      <ImportIssuesDialog projectId={commenting.projectId} issues={picked === "import" ? [{ repositoryId, number: issue.number }] : null} onClose={() => setPicked(null)} />
+      <LinkTaskDialog
+        projectId={commenting.projectId}
+        organizationSlug={organizationSlug}
+        issue={picked === "link" ? { repositoryId, number: issue.number } : null}
+        onClose={() => setPicked(null)}
+      />
     </div>
   );
 }

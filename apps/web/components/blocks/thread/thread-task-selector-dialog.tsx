@@ -20,9 +20,21 @@ interface ThreadTaskSelectorDialogProps {
   onOpenChange: (open: boolean) => void;
   onSelectTask: (task: TaskSelectorOption) => void;
   getTaskHref: (task: TaskSelectorOption) => string;
+  title?: string;
+  description?: string;
+  placeholder?: string;
 }
 
-export function ThreadTaskSelectorDialog({ projectId, open, onOpenChange, onSelectTask, getTaskHref }: ThreadTaskSelectorDialogProps) {
+export function ThreadTaskSelectorDialog({
+  projectId,
+  open,
+  onOpenChange,
+  onSelectTask,
+  getTaskHref,
+  title = "Attach task",
+  description = "Search active project tasks and select one to attach.",
+  placeholder = "Search tasks...",
+}: ThreadTaskSelectorDialogProps) {
   const { query, setQuery, hasQuery, isLoading, isLoadingMore, hasMore, results, loadMore, resetQuery } = useTaskSelectorData({
     projectId,
     // Only while open — one of these is mounted per composer (OS-1719).
@@ -46,13 +58,13 @@ export function ThreadTaskSelectorDialog({ projectId, open, onOpenChange, onSele
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="h-[32rem] sm:max-w-xl overflow-hidden border-none p-0 outline outline-border" showCloseButton={false}>
-        <DialogTitle className="sr-only">Attach task</DialogTitle>
-        <DialogDescription className="sr-only">Search active project tasks and select one to attach.</DialogDescription>
+        <DialogTitle className="sr-only">{title}</DialogTitle>
+        <DialogDescription className="sr-only">{description}</DialogDescription>
         <Command shouldFilter={false} className="rounded-xl">
           <CommandInput
             value={query}
             onValueChange={setQuery}
-            placeholder="Search tasks..."
+            placeholder={placeholder}
             autoFocus
             showClearButton={hasQuery}
             onClear={resetQuery}

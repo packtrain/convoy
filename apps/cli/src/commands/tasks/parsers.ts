@@ -299,3 +299,14 @@ export function buildThreadComposer(flags: ThreadComposerFlags, stored: StoredTh
   };
   return { thread: Object.fromEntries(Object.entries(thread).filter(([, value]) => value !== undefined)) as ThreadArg };
 }
+
+const ISSUE_REF = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
+/** A copied link may end in `/`, `?…` or `#issuecomment-…`. */
+const ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)(?:[/?#].*)?$/;
+
+/** `owner/repo#n` or a github.com issue URL. */
+export function parseIssue(value: string) {
+  const match = ISSUE_REF.exec(value.trim()) ?? ISSUE_URL.exec(value.trim());
+  if (!match) throw new Error(`Expected owner/repo#number or a GitHub issue URL, got "${value}"`);
+  return { owner: match[1], name: match[2], number: Number(match[3]) };
+}

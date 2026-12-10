@@ -485,6 +485,14 @@ already tracks isn't imported again; the command prints its task.
 |---|---|
 | `--list <list>` | List ID or bare List ref (default: the project's default List) |
 
+### `convoy tasks link-issue <task> <issue>`
+
+Link a GitHub issue from a connected repository to a task that already exists.
+`<task>` is a task ID or ref; `<issue>` is `owner/repo#number` or the issue's
+github.com URL. Nothing is copied onto the task, and a task can track several
+issues, up to 50. An issue the project already tracks stays with its task; the
+command prints that task and exits 1, unless that is the task you named.
+
 ### `convoy tasks recurrence set <task>`
 
 Make a top-level task repeat, or edit its schedule. On a task that already
