@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useAction } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { CircleCheck, CircleDot, CircleSlash, GitCommitHorizontal, Link2, Milestone, Pencil, RotateCcw, Tag, UserMinus, UserPlus, type LucideIcon } from "lucide-react";
+import { ChevronDown, CircleCheck, CircleDot, CircleSlash, GitCommitHorizontal, Link2, Milestone, Pencil, Plus, RotateCcw, Tag, UserMinus, UserPlus, type LucideIcon } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { TimelineSources } from "@/convex/tasks/lib/timeline/validators";
 import { EmptyValue } from "@/components/blocks/tasks/task-table/badges";
@@ -12,8 +12,9 @@ import { TaskTitleEditor } from "@/components/blocks/tasks/task-title-editor";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
-import type { RouteTarget } from "@/lib/navigation";
+import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { GithubMarkdown } from "../github-markdown";
 import { AssigneesButton } from "../pull-request-assignees";
@@ -21,6 +22,7 @@ import { MarkdownEditor, mentionCandidates, PullRequestActivityComposer, type Gi
 import { ActivityRowsSkeleton, ActivitySection, commentEntries, Property, SummaryItem, type ActivityEntry } from "../pull-request-overview";
 import { writeBlocker } from "../pull-request-state-actions";
 import { IssueLabelsButton } from "./issue-labels";
+import { ImportIssuesDialog, IssueTasksMenu, type TrackedTaskRef } from "./import-dialog";
 import { DescriptionSkeleton } from "./issue-reader-skeleton";
 
 export type IssueOverview = FunctionReturnType<typeof api.integrations.github.issues.readOverview>;
@@ -162,6 +164,7 @@ export function IssueOverviewPane({
   organizationSlug,
   projectAlias,
   returnTo,
+  task,
 }: {
   issue: IssueView;
   state: IssueOverviewState;
@@ -173,7 +176,13 @@ export function IssueOverviewPane({
   projectAlias: string;
   /** The reader, so Connect comes back to it. */
   returnTo: RouteTarget;
+  /** The project's Tracked issue task. */
+  task: TrackedTaskRef | undefined;
 }) {
+  const [importing, setImporting] = useState(false);
+  const { canCreateTask } = useProjectPermissions(commenting.projectId);
+  // Without TASK_CREATE there is nothing to add.
+  const tasksMenu = (trigger: ReactNode) => (canCreateTask ? <IssueTasksMenu task={task} onImport={() => setImporting(true)} trigger={trigger} /> : <EmptyValue />);
   const overview = state.kind === "loaded" ? state.overview : null;
   const editIssue = useAction(api.integrations.github.issues.update);
   // The body as editing began; set, the editor stays mounted through a Refresh.
@@ -223,6 +232,20 @@ export function IssueOverviewPane({
           <StatusValue state={issue.state} chip />
         </div>
         <section aria-label="Issue summary" className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs empty:hidden @4xl:hidden">
+          <SummaryItem label="Task">
+            {task ? (
+              <AppLink href={task.href} className="font-mono text-foreground hover:underline">
+                {task.refId}
+              </AppLink>
+            ) : (
+              tasksMenu(
+                <button type="button" className="flex cursor-pointer items-center gap-0.5 hover:text-foreground">
+                  Add
+                  <ChevronDown className="size-3" />
+                </button>
+              )
+            )}
+          </SummaryItem>
           {issue.assignees.length ? <SummaryItem label="Assignees">{issue.assignees.map(({ login }) => login).join(", ")}</SummaryItem> : null}
           {issue.labels.length ? <SummaryItem label="Labels">{labelChips(issue)}</SummaryItem> : null}
           {overview?.milestone ? (
@@ -286,6 +309,28 @@ export function IssueOverviewPane({
           <StatusValue state={issue.state} />
         </Property>
         <Property
+          label="Task"
+          action={
+            task
+              ? undefined
+              : tasksMenu(
+                  <Button variant="ghost" size="icon-sm" aria-label="Add task" title="Add task" className="-my-1.5 size-7 text-muted-foreground [&_svg]:size-3.5">
+                    <Plus />
+                  </Button>
+                )
+          }
+        >
+          {task ? (
+            <AppLink href={task.href} title={`Tracked as ${task.refId}`} className="flex h-5 items-center font-mono text-xs hover:underline">
+              {task.refId}
+            </AppLink>
+          ) : (
+            <span className="flex h-5 items-center">
+              <EmptyValue />
+            </span>
+          )}
+        </Property>
+        <Property
           label="Assignees"
           action={
             <AssigneesButton
@@ -332,6 +377,7 @@ export function IssueOverviewPane({
           </Property>
         ) : null}
       </aside>
+      <ImportIssuesDialog projectId={commenting.projectId} issues={importing ? [{ repositoryId, number: issue.number }] : null} onClose={() => setImporting(false)} />
     </div>
   );
 }

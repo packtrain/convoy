@@ -27,9 +27,10 @@ const name = (fn: Parameters<typeof getFunctionName>[0]) => getFunctionName(fn);
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (args === "skip") return undefined;
-    return { [name(api.integrations.github.issues.get)]: stored, [name(api.integrations.github.accounts.listMine)]: linkedAccounts }[name(fn)];
+    return { [name(api.integrations.github.issues.get)]: stored, [name(api.integrations.github.accounts.listMine)]: linkedAccounts, [name(api.projects.members.getMyRole)]: "member" }[name(fn)];
   },
   useMutation: () => vi.fn(),
+  usePaginatedQuery: () => ({ results: [{ _id: "list_inbox", name: "Inbox", ref: "INBOX", isDefault: true }], status: "Exhausted", loadMore: vi.fn() }),
   useAction: (fn: Parameters<typeof getFunctionName>[0]) =>
     ({
       [name(api.integrations.github.issues.readOverview)]: readOverview,
@@ -388,6 +389,26 @@ describe("IssueReader", () => {
     renderReader();
     await screen.findByText("Steps to reproduce");
     expect(screen.getByRole("button", { name: "Connect GitHub to comment" })).toBeTruthy();
+  });
+
+  test("the sidebar's Task row links the tracked task, also for an issue Convoy never stored, or offers Import as task", async () => {
+    stored = { issue: { ...issue, trackedTask: { taskId: "task_1", refNumber: 12 } }, trackedTask: { taskId: "task_1", refNumber: 12 } };
+    renderReader();
+    const sidebar = screen.getByRole("complementary", { name: "Issue properties" });
+    expect(within(sidebar).getByRole("link", { name: "WEB-12" }).getAttribute("href")).toBe("/o/org/WEB?task=WEB-12");
+    expect(within(sidebar).queryByRole("button", { name: "Add task" })).toBeNull();
+    cleanup();
+
+    stored = { issue: null, trackedTask: { taskId: "task_1", refNumber: 12 } };
+    renderReader();
+    expect(await within(await screen.findByRole("complementary", { name: "Issue properties" })).findByRole("link", { name: "WEB-12" })).toBeTruthy();
+    cleanup();
+
+    stored = { issue, trackedTask: null };
+    renderReader();
+    fireEvent.pointerDown(within(screen.getByRole("complementary", { name: "Issue properties" })).getByRole("button", { name: "Add task" }), { button: 0, pointerType: "mouse" });
+    fireEvent.click(screen.getByRole("menuitem", { name: /Import as task/ }));
+    expect(screen.getByRole("dialog", { name: "Import as task" })).toBeTruthy();
   });
 
   test("an issue Convoy never stored shows GitHub's live copy", async () => {

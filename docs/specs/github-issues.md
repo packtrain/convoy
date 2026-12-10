@@ -174,9 +174,22 @@ as PRs do:
 
 What each row costs to read:
 
-- The Tracked issue's task id and ref number live on the stored issue row.
-  The list renders the ref with no extra read. The ref number is stored,
-  not the full ref, because a project key can be renamed.
+- The Tracked issue's task lives on the stored issue row as a short
+  `trackedTasks` list of `{ projectId, taskId, refNumber }`, one entry per
+  project that tracks the issue, because one repository can be connected in
+  two projects. The list and the reader pick their own project's entry and
+  render the ref with no extra read. The ref number is stored, not the full
+  ref, because a project key can be renamed.
+- `integrationTrackedIssues` is the source of truth: one row per project,
+  repository and number, with the task id and, as of the import, the
+  repository's `owner/name`, the title and the issue URL. It names the
+  repository by the provider's identity (organization, host, GitHub's
+  repository id), not by the repository row, which a retention purge
+  deletes. So a purge and a reconnect keep the link, and the issue is never
+  imported twice. Task detail reads only these rows and opens the issue by
+  `owner/name`, so it still shows where the Task came from after the issue
+  or the repository is gone. A sync that stores an issue row again (Closed
+  history, a reconnect) copies its entries back from this table.
 - Runs badges read a summary table with one row per thread whose Attached
   issue is that issue, built like `agentThreadWork`
   ([agent-automation.md](agent-automation.md#task-work-summary-agentthreadwork)).
@@ -219,7 +232,32 @@ selected Issue goes to that one List. The new Task gets:
 - Tags: every label name, the matched one included. They are copied once
   and never synced.
 
-Everything else is edited on the Task afterwards.
+Everything else is edited on the Task afterwards. The Task starts in To Do
+with no priority, created by the member who imported it.
+
+- Import is an action: the stored list holds no bodies, so it reads every
+  issue from GitHub with the installation token first, eight at a time. A
+  missing issue, or a number that is a PR, fails the whole import before any
+  Task exists. Issues the project already tracks are answered before any
+  read. An issue template's `<!-- -->` comments, hidden on GitHub, are
+  dropped from the description; inside fenced or inline code they stay,
+  since GitHub shows them there.
+- The CLI imports with its API key; the web uses the session.
+- The Tasks menu, the reader's Add and bulk Import show only to members who
+  can create Tasks.
+- An Issue the project already tracks is skipped, and the answer names its
+  Task; bulk import skips those and imports the rest. The row's Tasks menu
+  shows "Tracked as OS-123" instead of Import.
+- Each Issue's Task and link commit in their own transaction, so a long
+  body never pushes a batch past Convex's write limits. One call takes up
+  to 100 issues; the bulk bar sends more in batches of 100.
+- A search hit, or an issue Convoy never stored, imports the same way. The
+  reader's Task row reads its link, since there is no row to carry it. A
+  search hit carries no task, so its menu offers Import even when the
+  project tracks the issue; the import then names the existing Task.
+- A Task in the trash still tracks its issue until it is permanently
+  deleted, so the issue can't be imported again meanwhile. Unlink
+  (OS-2815) frees it sooner.
 
 ### Link existing task
 

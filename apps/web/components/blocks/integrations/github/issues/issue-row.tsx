@@ -1,16 +1,18 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
+import { ListChecks } from "lucide-react";
 import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { IssueTasksMenu, TrackedRef, type TrackedTaskRef } from "./import-dialog";
 import { IssueStateIcon } from "./issue-overview";
 import type { IssueSearchHit } from "./use-issue-search";
 
 export type IssueSummary = FunctionReturnType<typeof api.integrations.github.issues.list>["page"][number];
-
 /** Two lines of GitHub's data, assignees on the right; the title link opens the reader (docs/specs/github-issues.md#page). */
 export function IssueRow({
   issue,
@@ -20,6 +22,8 @@ export function IssueRow({
   selectionDisabled = false,
   selected,
   onSelectedChange,
+  task,
+  onImport,
 }: {
   /** A search hit may be an issue Convoy never stored. */
   issue: IssueSummary | IssueSearchHit;
@@ -32,6 +36,9 @@ export function IssueRow({
   /** Stored rows only: search hits take no bulk actions. */
   selected?: boolean;
   onSelectedChange?: (selected: boolean) => void;
+  task?: TrackedTaskRef;
+  /** Shows the Tasks menu. */
+  onImport?: () => void;
 }) {
   return (
     // The title link covers the row, leaving the checkbox clickable on top.
@@ -48,13 +55,16 @@ export function IssueRow({
       <span className="min-w-0 flex-1 space-y-1">
         <span className="flex min-w-0 items-center gap-1.5">
           {showState ? <IssueStateIcon state={issue.state} /> : null}
-          <AppLink
-            href={href}
-            title={issue.title}
-            className="block min-w-0 truncate text-sm font-medium after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-          >
-            {issue.title}
-          </AppLink>
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <AppLink
+              href={href}
+              title={issue.title}
+              className="block min-w-0 truncate text-sm font-medium after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+            >
+              {issue.title}
+            </AppLink>
+            {task ? <TrackedRef task={task} /> : null}
+          </span>
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">
@@ -83,6 +93,17 @@ export function IssueRow({
             </Avatar>
           ))}
         </span>
+      ) : null}
+      {onImport ? (
+        <IssueTasksMenu
+          task={task}
+          onImport={onImport}
+          trigger={
+            <Button variant="ghost" size="icon-sm" aria-label="Tasks" title="Tasks" className="relative z-10 shrink-0 text-muted-foreground">
+              <ListChecks />
+            </Button>
+          }
+        />
       ) : null}
     </div>
   );

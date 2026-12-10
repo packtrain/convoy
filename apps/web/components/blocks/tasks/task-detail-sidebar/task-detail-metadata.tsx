@@ -32,7 +32,7 @@ import { TaskThreadsField } from "./task-threads-field";
 import { TaskTagsEditor } from "./task-tags-editor";
 import { TaskLabelChip, TaskLabelPicker } from "@/components/blocks/tasks/task-label-picker";
 import { useProjectLabels } from "@/lib/tasks/hooks/use-project-labels";
-import { TaskDetailLinks } from "./task-detail-links";
+import { TaskDetailIssues, TaskDetailLinks } from "./task-detail-links";
 import { RecurrenceFields, RecurringTaskRow } from "@/components/blocks/tasks/recurrence";
 import { DateTimePicker } from "@/components/lingua-time/datetime-picker";
 import { DATE_FORMAT } from "@/lib/tasks/constants";
@@ -568,6 +568,8 @@ export function TaskDetailMetadata({
             <TaskDetailLinks links={task.externalLinks} />
           </div>
         )}
+
+        {organizationSlug && projectAlias ? <TaskDetailIssues taskId={task._id} organizationSlug={organizationSlug} projectAlias={projectAlias} /> : null}
 
         {/* Created */}
         <div className="flex items-center gap-4">

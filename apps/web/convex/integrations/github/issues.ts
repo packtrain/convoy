@@ -8,7 +8,9 @@ import { writeAs } from "./accounts";
 import { errors } from "./errors";
 import { fetchIssue, githubFetch } from "./lib/github";
 import { getIssueByNumber, paginateIssues, patchWrittenIssue } from "./lib/integrationIssuesRepo";
-import { listHistoryFloor } from "./lib/integrationRepositoriesRepo";
+import { getRepositoryById, listHistoryFloor } from "./lib/integrationRepositoriesRepo";
+import { getTrackedIssue } from "./lib/integrationTrackedIssuesRepo";
+import { getTaskById } from "../../tasks/lib/tasksRepo";
 import { requestHistory } from "./lib/lifecycle";
 import { normalizeIssue, normalizeIssueOverview, record, str } from "./lib/parsers";
 import { getReadableRepositories, getReadableRepositoryLink, getReadableRepositoryLinks, getViewerGithubAccount } from "./lib/permissions";
@@ -16,6 +18,7 @@ import {
   issueOverviewValidator,
   issueSearchHitValidator,
   issueSummaryValidator,
+  issueTrackedTaskValidator,
   issueWriteFieldsValidator,
   listOrderValidator,
   listSortValidator,
@@ -87,7 +90,7 @@ export const list = query({
       },
       paginationOpts
     );
-    return { ...result, page: result.page.map(toIssueSummary) };
+    return { ...result, page: result.page.map((row) => toIssueSummary(row, projectId)) };
   },
 });
 
@@ -103,15 +106,26 @@ export const loadHistory = mutation({
 
 const target = { projectId: v.id("projects"), repositoryId: v.string(), number: v.number() };
 
-/** The stored row, or `issue: null` for one Convoy never stored (closed, say); null without access. */
+/**
+ * The stored row, or `issue: null` for one Convoy never stored (closed, say), and the project's task
+ * for it; null without access.
+ */
 export const get = query({
   args: target,
-  returns: v.union(v.null(), v.object({ issue: v.union(issueSummaryValidator, v.null()) })),
+  returns: v.union(v.null(), v.object({ issue: v.union(issueSummaryValidator, v.null()), trackedTask: v.union(issueTrackedTaskValidator, v.null()) })),
   handler: async (ctx, args) => {
     const link = await getReadableRepositoryLink(ctx, args.projectId, args.repositoryId);
     if (!link) return null;
     const row = await getIssueByNumber(ctx, link.repositoryId, args.number);
-    return { issue: row ? toIssueSummary(row) : null };
+    if (!row) {
+      // No row to carry the task: read the link (ponytail: subscribes to the hot repository doc, only for unstored issues).
+      const repository = await getRepositoryById(ctx, link.repositoryId);
+      const tracked = repository ? await getTrackedIssue(ctx, args.projectId, repository, args.number) : null;
+      const task = tracked ? await getTaskById(ctx, tracked.taskId) : null;
+      return { issue: null, trackedTask: task ? { taskId: task._id, refNumber: task.refNumber } : null };
+    }
+    const issue = toIssueSummary(row, args.projectId);
+    return { issue, trackedTask: issue.trackedTask ?? null };
   },
 });
 

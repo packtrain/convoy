@@ -20,7 +20,8 @@ import {
   type T,
 } from "../../../convex-testing/github";
 import { errors } from "./errors";
-import { DIFF_MAX_PATCH_BYTES, normalizeDiffFiles } from "./lib/parsers";
+import { DIFF_MAX_PATCH_BYTES, issueTaskFields, normalizeDiffFiles } from "./lib/parsers";
+import { BUILT_IN_TASK_TYPES } from "../../../lib/tasks/task-types";
 import { normalizedPullRequestValidator, type NormalizedPullRequest } from "../../lib/contracts/github";
 
 beforeEach(async () => {
@@ -557,7 +558,7 @@ describe("reading an issue", () => {
     const { project, asUser, repositoryId, ctx, t } = await connectedProject([], {}, [issue]);
     const target = { projectId: project._id, repositoryId, number: 7 };
     expect((await asUser.query(api.integrations.github.issues.get, target))?.issue).toMatchObject({ number: 7, title: "Issue 7", state: "open" });
-    expect(await asUser.query(api.integrations.github.issues.get, { ...target, number: 8 })).toEqual({ issue: null });
+    expect(await asUser.query(api.integrations.github.issues.get, { ...target, number: 8 })).toEqual({ issue: null, trackedTask: null });
 
     const overview = await asUser.action(api.integrations.github.issues.readOverview, target);
     expect(overview).toMatchObject({
@@ -595,6 +596,14 @@ describe("reading an issue", () => {
     const target = { projectId: project._id, repositoryId, number: 404 };
     await expect(asUser.action(api.integrations.github.issues.readOverview, target)).rejects.toThrow(errors.ISSUE_NOT_FOUND);
     await expect(asUser.action(api.integrations.github.issues.readOverview, { ...target, number: 1 })).rejects.toThrow(errors.ISSUE_NOT_FOUND);
+  });
+
+  test("an imported issue's labels: the first matching a task type's name or key sets the type, ignoring case, and all become tags", () => {
+    const labels = (...names: string[]) => names.map((name) => ({ name, color: "" }));
+    expect(issueTaskFields(labels("enhancement", "FEATURE", "Bug"), BUILT_IN_TASK_TYPES)).toEqual({ taskTypeKey: "feature", tags: ["enhancement", "FEATURE", "Bug"] });
+    expect(issueTaskFields(labels("Investigation"), [{ key: "spike", name: "Investigation" }])).toEqual({ taskTypeKey: "spike", tags: ["Investigation"] });
+    expect(issueTaskFields(labels("enhancement", "good first issue"), BUILT_IN_TASK_TYPES)).toEqual({ tags: ["enhancement", "good first issue"] });
+    expect(issueTaskFields([], BUILT_IN_TASK_TYPES)).toEqual({ tags: [] });
   });
 });
 

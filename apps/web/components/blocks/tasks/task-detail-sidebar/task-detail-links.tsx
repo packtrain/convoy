@@ -1,6 +1,11 @@
 "use client";
 
 import { format } from "date-fns";
+import { useQuery } from "convex/react";
+import { CircleDot } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { AppLink, appRoute } from "@/lib/navigation";
 import { PullRequestLink } from "@/components/blocks/integrations";
 import { EXTERNAL_LINK_PRESENTATION } from "@/lib/tasks/external-link-presentation";
 import {
@@ -97,6 +102,37 @@ export function TaskDetailLinks({ links }: { links: TaskExternalLink[] }) {
           title={getTaskDetailLinkTitle(link)}
         />
       ))}
+    </div>
+  );
+}
+
+/** Task detail's Issues row: its Tracked issues, as of their import, each opening the reader (docs/specs/github-issues.md#tracked-issues). */
+export function TaskDetailIssues({ taskId, organizationSlug, projectAlias }: { taskId: Id<"tasks">; organizationSlug: string; projectAlias: string }) {
+  const issues = useQuery(api.integrations.github.trackedIssues.listForTask, { taskId });
+  if (!issues?.length) return null;
+  return (
+    <div className="flex items-start gap-4">
+      <span className="w-24 text-sm text-muted-foreground">Issues</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">
+        {issues.map((issue) => (
+          <AppLink
+            key={`${issue.repository}#${issue.number}`}
+            // By name, which survives the repository being disconnected and connected again.
+            href={appRoute.projectIssue(organizationSlug, projectAlias, issue.repository, issue.number)}
+            title={issue.url}
+            className="flex min-w-0 items-center gap-1.5 text-sm text-foreground transition-opacity hover:opacity-80"
+          >
+            {/* No stored state, so no open/closed color. */}
+            <CircleDot className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">
+              <span className="text-muted-foreground">
+                {issue.repository}#{issue.number}
+              </span>{" "}
+              {issue.title}
+            </span>
+          </AppLink>
+        ))}
+      </div>
     </div>
   );
 }

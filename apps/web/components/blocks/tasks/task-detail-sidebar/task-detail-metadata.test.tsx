@@ -253,6 +253,8 @@ vi.mock("@/components/blocks/project/task-lists/task-list-management", () => ({
   },
 }));
 
+// Its own query; task-detail-links.test.tsx covers it.
+vi.mock("./task-detail-links", async (importActual) => ({ ...(await importActual<typeof import("./task-detail-links")>()), TaskDetailIssues: () => null }));
 vi.mock("./task-tags-editor", () => ({
   TaskTagsEditor: ({
     tags,

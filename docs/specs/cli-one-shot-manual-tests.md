@@ -318,6 +318,16 @@ pnpm --filter @useconvoy/cli run dev -- tasks move-to-list WEB-12 --project WEB 
 
 ---
 
+## `tasks import-issue`
+
+```bash
+pnpm --filter @useconvoy/cli run dev -- tasks import-issue acme/web#412 --project WEB --list NEXT   # ✓ Imported acme/web#412 as WEB-n
+pnpm --filter @useconvoy/cli run dev -- tasks import-issue https://github.com/acme/web/issues/412 --project WEB   # already tracked as WEB-n
+pnpm --filter @useconvoy/cli run dev -- tasks import-issue acme/web#412 --project WEB --json
+```
+
+---
+
 ## `tasks recurrence`
 
 ```bash
