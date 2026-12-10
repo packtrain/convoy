@@ -1874,7 +1874,7 @@ Details, and the only ways to change it were editing `config.toml`,
 the service socket, like registration and credentials.
 
 **Service op.** `project.configure { profile, concurrency, interrupt }` is a
-mutation. `concurrency` is 1–50, or null to clear the key so the default (5)
+mutation. `concurrency` is 1–50, or null to clear the key so the default (10)
 applies. The key must be one a service worker runs under. Aliases of one project
 share a worker, which reads the first key's settings in sorted order, so another
 alias fails with `Unknown service profile` rather than saving a value that never

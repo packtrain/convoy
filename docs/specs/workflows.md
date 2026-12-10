@@ -314,7 +314,7 @@ An armed composer collects, shared by all Lanes:
 - Same-stage Lanes share the run's one checkout (see Out of scope:
   worktree-per-lane is v2) — v1 leaves coordinating concurrent edits to the
   prompt author. A stage can also dispatch more Lanes (up to 12) than the
-  CLI's `DEFAULT_MAX_CONCURRENT_CHATS = 5`; the extra prompts queue and are
+  CLI's `DEFAULT_MAX_CONCURRENT_CHATS = 10`; the extra prompts queue and are
   claimed as slots free up.
 - Every state change that happens in a transaction reaches the engine through
   a seam or its own mutation. The states with no transaction to hook — a CLI
@@ -323,7 +323,7 @@ An armed composer collects, shared by all Lanes:
   shows what the run is waiting on, and Cancel is always available. There is
   no timeout reconciler; add one only if a real staleness requirement shows
   up.
-- The CLI already processes up to `DEFAULT_MAX_CONCURRENT_CHATS = 5` claimed
+- The CLI already processes up to `DEFAULT_MAX_CONCURRENT_CHATS = 10` claimed
   threads concurrently, so same-stage Steps genuinely run in parallel on one
   machine.
 

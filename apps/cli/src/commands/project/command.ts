@@ -52,7 +52,7 @@ const concurrency = (value: string) => {
   return parsed;
 };
 projectCommand.command("set <profile>").description("Change a project's settings; a running connection applies them at its next reload")
-  .requiredOption("--concurrency <n|default>", "Max simultaneous runs, 1-50; default clears the setting (5)", concurrency)
+  .requiredOption("--concurrency <n|default>", "Max simultaneous runs, 1-50; default clears the setting (10)", concurrency)
   .option("--interrupt", "Reload the project now, stopping its active runs")
   .action((profile: string, options: { concurrency: number | "default"; interrupt?: boolean }) => report(async () => {
     const value = options.concurrency === "default" ? null : options.concurrency;

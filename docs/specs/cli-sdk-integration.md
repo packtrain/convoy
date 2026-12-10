@@ -27,7 +27,7 @@ other runtime has its own runner under `apps/cli/src/agent/runtimes/`.
 - No implicit fallback to fixture streaming.
 - Chat processing concurrency is bounded to `1-50`. Resolution order is the
   explicit `-c, --concurrency <n>` flag, the resolved profile's optional
-  `concurrency` value, then the default `5`. `convoy project set <profile>
+  `concurrency` value, then the default `10`. `convoy project set <profile>
   --concurrency <n|default>` writes or clears that value
   ([Project concurrency](cli-tui.md#project-concurrency-cli-01840-os-2612)).
 - The same concurrency behavior applies in real Claude mode and fixture `--stream` mode.

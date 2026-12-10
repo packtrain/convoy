@@ -38,7 +38,7 @@ The file has three top-level sections: `[settings]` (optional),
 | `paths` | `string[]` (≥1) | Yes | One or more absolute local paths that resolve to this profile when running from them. |
 | `streaming` | `boolean` | No | Default for partial (delta) event streaming on connect. The `--buffered` flag takes precedence. On when omitted. |
 | `isolated` | `boolean` | No | OS-sandbox spawned agents to this profile's `paths` ([details](/docs/cli/isolation-options#the-built-in-isolated-mode)). The `--isolated` flag takes precedence. Off when omitted. |
-| `concurrency` | `integer` (`1-50`) | No | Maximum threads this profile processes in parallel. The `--concurrency` flag takes precedence. Defaults to `5` when omitted. |
+| `concurrency` | `integer` (`1-50`) | No | Maximum threads this profile processes in parallel. The `--concurrency` flag takes precedence. Defaults to `10` when omitted. |
 | `provider_key` | `string` | No | Name of a `[keys.<name>]` entry. Agents spawned for this profile run through that provider. When omitted, agents use the machine's own Claude config (typically your claude.ai subscription). |
 | `codex_provider_key` | `string` | No | Name of a `mantle` or `bedrock` `[keys.<name>]` entry with a `region`. Codex runs for this profile go through AWS. When omitted, Codex uses the machine's own Codex config and login. Independent of `provider_key`. |
 

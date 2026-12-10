@@ -37,7 +37,7 @@ const MACHINE_CONFIG = "machine-config";
 /** Codex takes only AWS keys with a region (OS-2105). */
 const CODEX_PROVIDERS: string[] = ["bedrock", "mantle"];
 const KEY_VALUE_PREFIX = "key:";
-const DEFAULT_CONCURRENCY = 5;
+const DEFAULT_CONCURRENCY = 10;
 const MIN_CONCURRENCY = 1;
 const MAX_CONCURRENCY = 50;
 

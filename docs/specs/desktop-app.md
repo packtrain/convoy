@@ -240,7 +240,7 @@ line-variant tabs) with four sections:
   ("Isolate agents" — OS-sandbox to the profile's folders; the desktop
   launches `connect` without CLI flags so this profile setting is the only
   way to enable isolation for desktop-managed connections), maximum parallel
-  workers (`concurrency`, integer `1-50`, effective default `5`), "Make default"
+  workers (`concurrency`, integer `1-50`, effective default `10`), "Make default"
   (`settings.default_profile`; button hidden when only one profile).
   Concurrency is saved on blur/Enter after validation. Invalid input is not
   persisted. Like folders and the runtime toggles, a successful concurrency

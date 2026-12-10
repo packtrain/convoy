@@ -14,10 +14,10 @@ backpressure, not preemptively.
 
 `convoy connect --concurrency <n>` caps how many claimed chats the
 process handles in parallel. Without the flag, Convoy uses the resolved
-profile's optional `concurrency` value, then `5`. The Desktop app exposes the
+profile's optional `concurrency` value, then `10`. The Desktop app exposes the
 same profile setting under Settings → Profiles.
 
-- Default: profile `concurrency`, otherwise `5`
+- Default: profile `concurrency`, otherwise `10`
 - Hard cap: `50` (enforced in the CLI)
 - Each concurrent chat is a separate claimed thread running its own
   runtime subprocess, plus its own round-trip to Convex for chunk
@@ -83,7 +83,7 @@ When something is wrong, these are the first places it shows up.
 
 For an initial deployment, assume nothing and start here:
 
-1. Run **one worker per profile** at the default concurrency of `5`.
+1. Run **one worker per profile** at the default concurrency of `10`.
 2. For one project, provision **one profile per physical worker host**.
 3. Watch the signals above for a week of real use.
 4. Raise `--concurrency` only on hosts that are idle under backpressure
