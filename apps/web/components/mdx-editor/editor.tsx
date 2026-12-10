@@ -361,9 +361,11 @@ export function MdxEditor({
         <MdxMobileTableOfContentsProvider value={mobileTocContextValue}>
         <MDXEditor
           ref={editorRef}
+          // Read-only for the keyboard as well as the mouse; the content still scrolls and selects.
+          readOnly={disabled}
           className={cn(
             "bg-card",
-            disabled && "pointer-events-none select-none opacity-80"
+            disabled && "opacity-80 [&_.mdxeditor-toolbar]:pointer-events-none"
           )}
           contentEditableClassName={cn(
             "mdx-editor-kit__content text-base leading-[1.7] text-foreground [&_p]:my-0 [&_p+*]:mt-4 [&_h1]:mt-0 [&_h1]:text-[2rem] [&_h1]:font-semibold [&_h1]:leading-[1.08] [&_h1]:tracking-[-0.03em] [&_h1+*]:mt-4 [&_h1+p]:mt-4 [&_h2]:text-[1.5rem] [&_h2]:font-semibold [&_h2]:leading-[1.12] [&_h2]:tracking-[-0.03em] [&_h2+*]:mt-3 [&_h2+p]:mt-3 [&_h3]:text-[1.2rem] [&_h3]:font-semibold [&_h3]:leading-[1.18] [&_h3]:tracking-[-0.03em] [&_h3+*]:mt-3 [&_h3+p]:mt-3 [&_h4]:text-[1.05rem] [&_h4]:font-semibold [&_h4]:leading-[1.24] [&_h4]:tracking-[-0.01em] [&_h4+*]:mt-2 [&_h4+p]:mt-2 [&_ul]:my-4 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:my-1 [&_blockquote]:my-4 [&_blockquote]:border-l-4 [&_blockquote]:border-l-accent [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground [&_blockquote_p]:m-0 [&_mark]:rounded-[0.2em] [&_mark]:bg-highlight [&_mark]:px-[0.12em] [&_mark]:text-inherit"

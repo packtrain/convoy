@@ -2416,7 +2416,7 @@ describe("project agent binding (OS-1138)", () => {
     });
   });
 
-  test("listPendingThreads exposes the agent name, prompt, soul and memory snapshots to the CLI", async () => {
+  test("listPendingThreads exposes the agent name, prompt, soul, memory and file list snapshots to the CLI", async () => {
     const ctx = createTestContext();
     const { project, asUser, profile } = await setupBindingFixture(ctx);
     const projectAgentId = await asUser.mutation(api.agents.projectAgents.create, {
@@ -2437,7 +2437,14 @@ describe("project agent binding (OS-1138)", () => {
       projectAgentId,
     });
     await writeMemory("- Ana owns billing");
-    await asUser.mutation(api.agents.agentFiles.editForProjectAgent, { projectAgentId, edits: [{ op: "write", path: "SOUL.md", content: "Speak plainly." }] });
+    await asUser.mutation(api.agents.agentFiles.editForProjectAgent, {
+      projectAgentId,
+      edits: [
+        { op: "write", path: "SOUL.md", content: "Speak plainly." },
+        { op: "write", path: "runbooks/release.md", content: "# Release runbook\n1. Tag" },
+        { op: "write", path: "notes.md", content: "no heading" },
+      ],
+    });
 
     const boundThreadId = await asUser.mutation(api.cli.threads.core.create, {
       profileId: profile._id,
@@ -2462,7 +2469,13 @@ describe("project agent binding (OS-1138)", () => {
     const bound = pending.find((item) => item._id === boundThreadId);
     expect(bound?.agentName).toBe("Reviewer");
     expect(bound?.agentPromptSnapshot).toBe("You are a meticulous reviewer.");
-    expect(bound?.agentFiles).toEqual({ agentName: "Reviewer", soul: "Speak plainly.", memory: "- Ana owns billing" });
+    // Files are listed, not pushed: path and first heading only.
+    expect(bound?.agentFiles).toEqual({
+      agentName: "Reviewer",
+      soul: "Speak plainly.",
+      memory: "- Ana owns billing",
+      files: [{ path: "notes.md" }, { path: "runbooks/release.md", heading: "Release runbook" }],
+    });
     expect(pending.find((item) => item._id === emptyMemoryThreadId)?.agentFiles).toEqual({ agentName: "Reviewer" });
 
     const unbound = pending.find((item) => item._id === unboundThreadId);

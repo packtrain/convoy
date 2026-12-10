@@ -60,7 +60,9 @@ export const agentFileValidator = v.object({
   updatedAttribution: v.optional(attributionValidator),
 });
 
-export const agentFileSummaryValidator = agentFileValidator.omit("content", "updatedByName", "updatedAttribution");
+export const agentFileSummaryValidator = agentFileValidator
+  .omit("content", "updatedByName", "updatedAttribution")
+  .extend({ heading: v.optional(v.string()) });
 
 /** One edit in an ordered batch, applied in one transaction (docs/specs/agent-files.md#editing). */
 export const agentFileEditValidator = v.union(
@@ -72,7 +74,9 @@ export const agentFileEditValidator = v.union(
     oldString: v.string(),
     newString: v.string(),
     replaceAll: v.optional(v.boolean()),
-  })
+  }),
+  v.object({ op: v.literal("move"), path: v.string(), newPath: v.string() }),
+  v.object({ op: v.literal("delete"), path: v.string() })
 );
 
 /** A `replace` that cannot be placed reports instead of throwing, as `update_skill` does. Nothing in the batch was saved. */

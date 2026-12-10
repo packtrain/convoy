@@ -259,6 +259,23 @@ describe("project-agents commands", () => {
       });
     });
 
+    it("the agent moves and deletes its own files", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+      mutation.mockResolvedValue({ ok: true });
+
+      await run(false, ["move", "runbooks/release.md", "runbooks/deploy.md"]);
+      await run(false, ["delete", "notes.md"]);
+
+      expect(mutation).toHaveBeenCalledWith(api.agents.agentFiles.editOwn, {
+        attributionToken: "signed.context",
+        edits: [{ op: "move", path: "runbooks/release.md", newPath: "runbooks/deploy.md" }],
+      });
+      expect(mutation).toHaveBeenCalledWith(api.agents.agentFiles.editOwn, {
+        attributionToken: "signed.context",
+        edits: [{ op: "delete", path: "notes.md" }],
+      });
+    });
+
     it("a person reads a named Project agent's memory", async () => {
       vi.stubEnv("CONVOY_THREAD_CONTEXT", "");
       query.mockResolvedValueOnce({ path: "MEMORY.md", content: "- Ana owns billing", bytes: 18 });

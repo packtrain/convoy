@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -11,8 +11,17 @@ import { ensure } from "../lib/shared/ensure";
 import { replaceExactString } from "../lib/shared/strings";
 import { getUserById } from "../users/lib/usersRepo";
 import { errors } from "./errors";
-import { getProjectAgentFileByPath, upsertProjectAgentFile } from "./lib/agentFilesRepo";
-import { AGENT_FILE_PATHS, agentFileByteLength, ensureAgentFileContent, ensureAgentFileFits, normalizeAgentFilePath, type AgentFilePath } from "./lib/normalize";
+import { deleteProjectAgentFile, getProjectAgentFileByPath, listProjectAgentFiles, upsertProjectAgentFile } from "./lib/agentFilesRepo";
+import {
+  AGENT_FILE_PATHS,
+  agentFileByteLength,
+  ensureAgentFileContent,
+  ensureAgentFileFits,
+  ensureAgentFileSetFits,
+  isReservedAgentFilePath,
+  normalizeAgentFilePath,
+  withHeading,
+} from "./lib/normalize";
 import { getProjectAgentById } from "./lib/projectAgentsRepo";
 import {
   agentFileEditResultValidator,
@@ -47,20 +56,27 @@ async function requireViewableProjectAgent(ctx: Ctx, args: { projectAgentId: Id<
   return (await authorizeProjectAccess(ctx, access.principal, projectAgent.projectId, ProjectPermission.PROJECT_VIEW)) ? projectAgent : null;
 }
 
-/** Soul and memory always list; a missing row reads as empty. */
+/** Soul and memory always list first; a missing row reads as empty. */
 async function listFiles(ctx: Ctx, projectAgent: Doc<"projectAgents">): Promise<AgentFileSummary[]> {
-  return Promise.all(
-    AGENT_FILE_PATHS.map(async (path) => {
-      const row = await getProjectAgentFileByPath(ctx, projectAgent._id, path);
-      return { path, bytes: agentFileByteLength(row?.content ?? ""), updatedAt: row?.updatedAt };
-    })
-  );
+  const rows = await listProjectAgentFiles(ctx, projectAgent._id);
+  const summary = (path: string, row: Doc<"agentFiles"> | undefined) => ({
+    ...withHeading(path, row?.content ?? ""),
+    bytes: agentFileByteLength(row?.content ?? ""),
+    updatedAt: row?.updatedAt,
+  });
+  return [
+    ...AGENT_FILE_PATHS.map((path) => summary(path, rows.find((row) => row.path === path))),
+    ...rows.filter((row) => !isReservedAgentFilePath(row.path)).map((row) => summary(row.path, row)),
+  ];
 }
 
 async function readFile(ctx: Ctx, projectAgent: Doc<"projectAgents">, input: string): Promise<AgentFile> {
   const path = normalizeAgentFilePath(input);
   const row = await getProjectAgentFileByPath(ctx, projectAgent._id, path);
-  if (!row) return { path, content: "", bytes: 0 };
+  if (!row) {
+    ensure(isReservedAgentFilePath(path)).isTrue(errors.AGENT_FILE_NOT_FOUND);
+    return { path, content: "", bytes: 0 };
+  }
   const author = await getUserById(ctx, row.updatedBy);
   return {
     path,
@@ -73,41 +89,74 @@ async function readFile(ctx: Ctx, projectAgent: Doc<"projectAgents">, input: str
 }
 
 type EditFailure = Extract<AgentFileEditResult, { ok: false }>;
+/** `content: null` is a file that does not exist; soul and memory never do, they read as empty. */
+type FileState = { row: Doc<"agentFiles"> | null; content: string | null };
 
-function applyEdit(path: AgentFilePath, content: string, edit: AgentFileEdit, index: number): string | EditFailure {
-  if (edit.op === "write") return edit.content;
-  if (edit.op === "append") return content === "" || content.endsWith("\n") ? content + edit.content : `${content}\n${edit.content}`;
+/** Applies one edit to the in-memory set, so a later edit sees an earlier one's result. */
+function applyEdit(files: Map<string, FileState>, edit: AgentFileEdit, index: number): EditFailure | null {
+  const path = normalizeAgentFilePath(edit.path);
+  const file = files.get(path) ?? { row: null, content: isReservedAgentFilePath(path) ? "" : null };
+  files.set(path, file);
 
-  ensure(edit.oldString).notEq("", errors.AGENT_FILE_OLD_STRING_REQUIRED);
-  const growth = agentFileByteLength(edit.newString) - agentFileByteLength(edit.oldString);
-  const result = replaceExactString(content, edit, (occurrences) => ensureAgentFileFits(path, agentFileByteLength(content) + occurrences * growth));
-  return "content" in result ? result.content : { ok: false, index, ...result };
+  if (edit.op === "write") {
+    file.content = edit.content;
+    return null;
+  }
+  if (edit.op === "append") {
+    const content = file.content ?? "";
+    file.content = content === "" || content.endsWith("\n") ? content + edit.content : `${content}\n${edit.content}`;
+    return null;
+  }
+
+  const content = file.content;
+  if (content === null) throw new ConvexError(errors.AGENT_FILE_NOT_FOUND);
+  if (edit.op === "replace") {
+    ensure(edit.oldString).notEq("", errors.AGENT_FILE_OLD_STRING_REQUIRED);
+    const growth = agentFileByteLength(edit.newString) - agentFileByteLength(edit.oldString);
+    const result = replaceExactString(content, edit, (occurrences) => ensureAgentFileFits(path, agentFileByteLength(content) + occurrences * growth));
+    if (!("content" in result)) return { ok: false, index, ...result };
+    file.content = result.content;
+    return null;
+  }
+
+  ensure(isReservedAgentFilePath(path)).eq(false, errors.AGENT_FILE_RESERVED);
+  if (edit.op === "move") {
+    const newPath = normalizeAgentFilePath(edit.newPath);
+    if (newPath === path) return null;
+    ensure(isReservedAgentFilePath(newPath)).eq(false, errors.AGENT_FILE_RESERVED);
+    // Every stored row is in the set, so an absent path is free; one deleted earlier in the batch keeps its row.
+    const target = files.get(newPath);
+    ensure(target?.content == null).isTrue(errors.AGENT_FILE_PATH_TAKEN);
+    files.set(newPath, { row: target?.row ?? null, content });
+  }
+  file.content = null;
+  return null;
 }
 
-/** One ordered batch, saved whole or not at all (docs/specs/agent-files.md#editing). */
+/** One ordered batch against the whole stored set, saved whole or not at all (docs/specs/agent-files.md#editing). */
 async function saveEdits(
   ctx: MutationCtx,
   projectAgentId: Id<"projectAgents">,
   edits: AgentFileEdit[],
   author: { userId: Id<"users">; attribution: Attribution | undefined }
 ): Promise<AgentFileEditResult> {
-  const files = new Map<AgentFilePath, { row: Doc<"agentFiles"> | null; content: string }>();
+  const rows = await listProjectAgentFiles(ctx, projectAgentId);
+  const files = new Map<string, FileState>(rows.map((row) => [row.path, { row, content: row.content }]));
   for (const [index, edit] of edits.entries()) {
-    const path = normalizeAgentFilePath(edit.path);
-    let file = files.get(path);
-    if (!file) {
-      const row = await getProjectAgentFileByPath(ctx, projectAgentId, path);
-      file = { row, content: row?.content ?? "" };
-      files.set(path, file);
-    }
-    const next = applyEdit(path, file.content, edit, index);
-    if (typeof next !== "string") return next;
-    file.content = next;
+    const failure = applyEdit(files, edit, index);
+    if (failure) return failure;
   }
 
+  const kept = [...files].flatMap(([path, file]) => (file.content === null ? [] : [{ path, content: file.content }]));
+  for (const file of kept) ensureAgentFileContent(file.path, file.content);
+  ensureAgentFileSetFits(kept);
+
   for (const [path, file] of files) {
-    ensureAgentFileContent(path, file.content);
-    if (file.content === (file.row?.content ?? "")) continue;
+    if (file.content === null) {
+      if (file.row) await deleteProjectAgentFile(ctx, file.row);
+      continue;
+    }
+    if (file.content === (file.row?.content ?? (isReservedAgentFilePath(path) ? "" : null))) continue;
     await upsertProjectAgentFile(ctx, file.row, {
       projectAgentId,
       path,

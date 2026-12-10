@@ -14,19 +14,23 @@ function fileNameOf(path: string): string {
 }
 
 /**
- * Editor for one file of the Skill's draft set — `file: null` adds a new one.
- * Nothing is written here: saving hands the file back to the page's form, which
- * writes the whole set (docs/specs/skills.md#create-and-edit-ui).
+ * Editor for one file of a `SkillFileList` — `file: null` adds a new one. Nothing
+ * is written here: saving hands the file back to the list's owner.
  */
 export function SkillFileDialog({
   file,
   takenPaths,
+  pending = false,
+  readOnly = false,
   onSave,
   onClose,
 }: {
   file: SkillFile | null;
-  /** Paths of the other draft files, so a collision is caught before saving. */
+  /** Paths of the other files, plus reserved ones, so a collision is caught before saving. */
   takenPaths: string[];
+  /** A save is running: nothing can change until it settles. */
+  pending?: boolean;
+  readOnly?: boolean;
   onSave: (file: SkillFile) => void;
   onClose: () => void;
 }) {
@@ -41,7 +45,7 @@ export function SkillFileDialog({
       return;
     }
     if (takenPaths.includes(path)) {
-      setError("A file with this path already exists in this skill");
+      setError("A file with this path already exists");
       return;
     }
 
@@ -51,8 +55,8 @@ export function SkillFileDialog({
   return (
     <TitledDialog
       open
-      title={file === null ? "Create file" : "Edit file"}
-      description="Path and content for one skill file."
+      title={file === null ? "Create file" : readOnly ? "View file" : "Edit file"}
+      description="Path and content for one file."
       descriptionClassName="sr-only"
       size="5xl"
       onClose={onClose}
@@ -65,6 +69,7 @@ export function SkillFileDialog({
           <Input
             id="skill-file-path"
             value={draft.path}
+            disabled={pending || readOnly}
             onChange={(event) => setDraft((current) => ({ ...current, path: event.target.value }))}
             placeholder="references/fields.md"
           />
@@ -77,6 +82,7 @@ export function SkillFileDialog({
           <div aria-labelledby="skill-file-content-label">
             <PromptContentEditor
               value={draft.content}
+              disabled={pending || readOnly}
               onChange={(value) => setDraft((current) => ({ ...current, content: value }))}
               className="h-[60vh]"
               editorClassName={boundedPromptEditorClassName}
@@ -89,11 +95,13 @@ export function SkillFileDialog({
 
       <DialogFooter className="mt-0">
         <Button type="button" variant="outline" onClick={onClose}>
-          Cancel
+          {readOnly ? "Close" : "Cancel"}
         </Button>
-        <Button type="button" onClick={handleSave}>
-          Done
-        </Button>
+        {readOnly ? null : (
+          <Button type="button" disabled={pending} onClick={handleSave}>
+            Done
+          </Button>
+        )}
       </DialogFooter>
     </TitledDialog>
   );

@@ -50,7 +50,7 @@ describe("SkillFileDialog", () => {
     fireEvent.change(screen.getByLabelText("Path"), { target: { value: "notes.md" } });
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
-    expect(screen.getByText("A file with this path already exists in this skill")).toBeDefined();
+    expect(screen.getByText("A file with this path already exists")).toBeDefined();
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -74,5 +74,20 @@ describe("SkillFileDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
     expect(onSave).toHaveBeenCalledWith({ path: "references/renamed.md", content: "# Fields" });
+  });
+
+  test("while a save is pending, Done and the fields are disabled", () => {
+    render(<SkillFileDialog file={{ path: "notes.md", content: "x" }} takenPaths={[]} pending onSave={vi.fn()} onClose={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Done" })).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("Path")).toHaveProperty("disabled", true);
+  });
+
+  test("read-only shows the file with no way to save it", () => {
+    render(<SkillFileDialog file={{ path: "notes.md", content: "x" }} takenPaths={[]} readOnly onSave={vi.fn()} onClose={vi.fn()} />);
+
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.getByLabelText("Path")).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 });

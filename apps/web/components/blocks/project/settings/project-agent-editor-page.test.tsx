@@ -32,6 +32,7 @@ vi.mock("@/components/blocks/agents/agent-automation-fields", () => ({
 }));
 vi.mock("@/components/blocks/agents/agent-file-section", () => ({
   AgentFileSection: ({ path }: { path: string }) => <section data-testid={path} />,
+  AgentOtherFilesSection: () => <section data-testid="agent-other-files" />,
 }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 
@@ -48,11 +49,11 @@ describe("ProjectAgentEditorPage", () => {
   });
   afterEach(cleanup);
 
-  test("soul and memory sit outside the agent form, so its Save never discards their drafts", () => {
+  test("soul, memory and the files list sit outside the agent form, so its Save never discards their drafts", () => {
     render(<ProjectAgentEditorPage mode="detail" projectAgentId="agent_1" organizationSlug="acme" projectAlias="OS" />);
 
     expect(screen.getByRole("button", { name: "Save" }).closest("form")).not.toBeNull();
-    for (const path of ["SOUL.md", "MEMORY.md"]) {
+    for (const path of ["SOUL.md", "MEMORY.md", "agent-other-files"]) {
       expect(screen.getByTestId(path).closest("form")).toBeNull();
     }
   });

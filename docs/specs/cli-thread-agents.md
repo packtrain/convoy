@@ -116,8 +116,8 @@ New runtimes must declare one explicitly.
 
 The runner supplies the agent block on **every** run of the thread. For a
 thread with an Agent files snapshot the block is the one composed in
-[agent-files.md](agent-files.md#composition): the soul, prompt, memory and
-files instructions in tags named with the snapshotted agent name. A thread created
+[agent-files.md](agent-files.md#composition): the soul, prompt, memory, file
+list and files instructions in tags named with the snapshotted agent name. A thread created
 before agent files gets the raw prompt, as before. Both paths below say "agent
 prompt" for this block.
 

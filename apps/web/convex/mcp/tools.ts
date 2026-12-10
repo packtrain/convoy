@@ -295,7 +295,10 @@ export function getToolDefinitions(
       required: ["op", "path"],
     },
   };
-  const agentFilePathProperty = { type: "string", enum: ["SOUL.md", "MEMORY.md"], description: "SOUL.md: who you are and how you behave. MEMORY.md: facts you keep between threads." };
+  const agentFilePathProperty = {
+    type: "string",
+    description: "SOUL.md: who you are and how you behave. MEMORY.md: facts you keep between threads. Any other relative path (runbooks/release.md) is a file you keep for yourself.",
+  };
   const agentAppearanceSchema = {
     type: "object",
     properties: {
@@ -1028,12 +1031,12 @@ export function getToolDefinitions(
     {
       name: "list_agent_files",
       description:
-        "List your own Agent files (SOUL.md, MEMORY.md) with their sizes. Works only in a thread bound to an agent; the agent comes from the thread, never from an argument.",
+        "List your own Agent files (SOUL.md, MEMORY.md, then every other file) with their first heading and size. Works only in a thread bound to an agent; the agent comes from the thread, never from an argument.",
       inputSchema: { type: "object", properties: {} },
     },
     {
       name: "read_agent_file",
-      description: "Read one of your own Agent files. A file that was never written reads as empty. Works only in a thread bound to an agent.",
+      description: "Read one of your own Agent files. SOUL.md and MEMORY.md read as empty when never written; any other missing path is an error. Works only in a thread bound to an agent.",
       inputSchema: {
         type: "object",
         properties: { path: agentFilePathProperty },
@@ -1044,7 +1047,8 @@ export function getToolDefinitions(
       name: "edit_agent_files",
       description:
         "Edit your own Agent files in one ordered batch, saved whole or not at all. Prefer append and replace over write: another thread of yours may have changed the file since you read it. " +
-        "A replace that cannot be placed returns ok: false and saves nothing; re-read the file and retry. Change SOUL.md only when a person asks you to change who you are or how you behave. SOUL.md and MEMORY.md are capped at 16 KB each. Works only in a thread bound to an agent.",
+        "A replace that cannot be placed returns ok: false and saves nothing; re-read the file and retry. Change SOUL.md only when a person asks you to change who you are or how you behave. SOUL.md and MEMORY.md are capped at 16 KB each and cannot be moved or deleted. " +
+        "Other files are capped at 256 KB each, with 50 files and 1 MB in total. Works only in a thread bound to an agent.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1056,14 +1060,16 @@ export function getToolDefinitions(
               properties: {
                 op: {
                   type: "string",
-                  enum: ["write", "append", "replace"],
-                  description: "write: overwrite `path`. append: add `content` on a new line at the end. replace: swap an exact string inside `path`.",
+                  enum: ["write", "append", "replace", "move", "delete"],
+                  description:
+                    "write: create or overwrite `path`. append: add `content` on a new line at the end. replace: swap an exact string inside `path`. move: rename `path` to `newPath`. delete: remove `path`.",
                 },
                 path: agentFilePathProperty,
                 content: { type: "string", description: "write and append only: the text." },
                 oldString: { type: "string", description: "replace only: exact existing string. Whitespace, newlines, and casing must match." },
                 newString: { type: "string", description: "replace only: the replacement. Empty deletes the matched text." },
                 replaceAll: { type: "boolean", description: "replace only: replace every occurrence. Defaults to false, which requires exactly one match." },
+                newPath: { type: "string", description: "move only: the new path. Must not already exist." },
               },
               required: ["op", "path"],
             },

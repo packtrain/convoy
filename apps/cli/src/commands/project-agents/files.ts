@@ -66,13 +66,13 @@ async function readContent(options: ContentOptions): Promise<string> {
   return content;
 }
 
-async function saveEdit(calls: Calls, edit: AgentFileEdit, options: OutputOptions) {
+async function saveEdit(calls: Calls, edit: AgentFileEdit, options: OutputOptions, done = `${edit.path} saved`) {
   const result = await calls.edit([edit]);
   if (!result.ok) throw new Error(result.message);
-  printOutput(resolveOutputMode(options), result, () => console.log(chalk.green("✓") + ` ${edit.path} saved`));
+  printOutput(resolveOutputMode(options), result, () => console.log(chalk.green("✓") + ` ${done}`));
 }
 
-/** `files list|show|write|replace|append`, shared by `convoy agent` and `convoy project-agents`. */
+/** `files list|show|write|replace|append|move|delete`, shared by `convoy agent` and `convoy project-agents`. */
 export function buildAgentFilesCommand(withAgentId: boolean): Command {
   const subcommand = (name: string, description: string) => {
     const command = addGlobalOptions(addOutputOptions(new Command(name).description(description)));
@@ -83,13 +83,13 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
     action(withAgentId, async (calls, _args, options: OutputOptions) => {
       const files = await calls.list();
       printOutput(resolveOutputMode(options), files, (value) => {
-        for (const file of value) console.log(`${file.path}  ${chalk.dim(`${file.bytes} bytes`)}`);
+        for (const file of value) console.log(`${file.path}  ${chalk.dim(`${file.bytes} bytes`)}${file.heading ? `  ${file.heading}` : ""}`);
       });
     })
   );
 
   const show = subcommand("show", "Print a file")
-    .argument("<path>", "SOUL.md or MEMORY.md")
+    .argument("<path>", "SOUL.md, MEMORY.md or another file's path")
     .action(
       action(withAgentId, async (calls, [path], options: OutputOptions) => {
         const file = await calls.read(path);
@@ -103,14 +103,14 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
       .option("--file <file>", "Read the content from a local file")
       .addHelpText("after", "\nWithout --text or --file, the content is read from piped stdin.");
 
-  const write = withContent(subcommand("write", "Overwrite a file; --text \"\" clears it").argument("<path>", "SOUL.md or MEMORY.md")).action(
+  const write = withContent(subcommand("write", "Overwrite a file; --text \"\" clears it").argument("<path>", "SOUL.md, MEMORY.md or another file's path")).action(
     action(withAgentId, async (calls, [path], options: ContentOptions) => {
       await saveEdit(calls, { op: "write", path, content: await readContent(options) }, options);
     })
   );
 
   const replace = subcommand("replace", "Replace one exact string in a file")
-    .argument("<path>", "SOUL.md or MEMORY.md")
+    .argument("<path>", "SOUL.md, MEMORY.md or another file's path")
     .requiredOption("--old <text>", "Exact existing text")
     .requiredOption("--new <text>", "Replacement text")
     .option("--all", "Replace every occurrence")
@@ -120,17 +120,36 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
       })
     );
 
-  const append = withContent(subcommand("append", "Add text to the end of a file, on a new line").argument("<path>", "SOUL.md or MEMORY.md")).action(
+  const append = withContent(subcommand("append", "Add text to the end of a file, on a new line").argument("<path>", "SOUL.md, MEMORY.md or another file's path")).action(
     action(withAgentId, async (calls, [path], options: ContentOptions) => {
       await saveEdit(calls, { op: "append", path, content: await readContent(options) }, options);
     })
   );
 
+  const move = subcommand("move", "Rename a file; never SOUL.md or MEMORY.md")
+    .argument("<path>", "The file's path")
+    .argument("<newPath>", "Its new path")
+    .action(
+      action(withAgentId, async (calls, [path, newPath], options: OutputOptions) => {
+        await saveEdit(calls, { op: "move", path, newPath }, options, `${path} moved to ${newPath}`);
+      })
+    );
+
+  const remove = subcommand("delete", "Delete a file; never SOUL.md or MEMORY.md")
+    .argument("<path>", "The file's path")
+    .action(
+      action(withAgentId, async (calls, [path], options: OutputOptions) => {
+        await saveEdit(calls, { op: "delete", path }, options, `${path} deleted`);
+      })
+    );
+
   return new Command("files")
-    .description(withAgentId ? "A Project agent's soul and memory" : "Your soul and memory, in a thread bound to an agent")
+    .description(withAgentId ? "A Project agent's soul, memory and files" : "Your soul, memory and files, in a thread bound to an agent")
     .addCommand(list)
     .addCommand(show)
     .addCommand(write)
     .addCommand(replace)
-    .addCommand(append);
+    .addCommand(append)
+    .addCommand(move)
+    .addCommand(remove);
 }

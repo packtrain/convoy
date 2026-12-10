@@ -9,6 +9,8 @@ export const threadAgentFilesValidator = v.object({
   agentName: v.string(),
   soul: v.optional(v.string()),
   memory: v.optional(v.string()),
+  /** Every other file, listed and read on demand, never pushed. */
+  files: v.optional(v.array(v.object({ path: v.string(), heading: v.optional(v.string()) }))),
 });
 
 export type ThreadAgentFiles = Infer<typeof threadAgentFilesValidator>;

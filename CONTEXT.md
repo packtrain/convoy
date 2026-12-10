@@ -251,9 +251,9 @@ _Avoid_: Persona, identity file
 The `MEMORY.md` Agent file: facts and preferences a Project agent picks up while working. It belongs to the Project agent, never to the Agent it was copied from.
 _Avoid_: Knowledge base, notes
 
-**Starting memory**:
-The Memory an Agent carries. A Project agent takes it when the Agent is installed and owns it from then on.
-_Avoid_: Default memory, template memory
+**Agent doc**:
+Any Agent file other than `SOUL.md` and `MEMORY.md`, such as `runbooks/release.md`, read by the agent when its work needs it.
+_Avoid_: Reference file, skill file
 
 **Agent appearance**:
 The visual identity of an Agent or Project agent. In v1 it is a selected color; UI derives avatar initials from the Agent name.

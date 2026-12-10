@@ -75,6 +75,19 @@ export function isSafeFileName(fileName: string): boolean {
   return /^(?!\.{1,2}$)[^/\\\u0000-\u001f\u007f]{1,255}$/.test(fileName);
 }
 
+/**
+ * A relative POSIX path: no leading `/`, backslash, control character (NUL is the classic truncation bypass),
+ * empty segment or dot-only segment (docs/specs/skills.md#path-rules).
+ */
+export function isRelativePosixPath(path: string): boolean {
+  return (
+    !path.includes("\\") &&
+    !path.startsWith("/") &&
+    !/[\u0000-\u001f\u007f]/.test(path) &&
+    path.split("/").every((segment) => segment !== "" && !/^\.+$/.test(segment))
+  );
+}
+
 /** The one form we store and match email addresses in: trimmed, lowercase, NFC (as Convex Auth matches them). */
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase().normalize("NFC");

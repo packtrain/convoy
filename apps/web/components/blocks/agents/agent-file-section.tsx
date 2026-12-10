@@ -1,16 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useRef, useState } from "react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 
 import { AuthorName } from "@/components/blocks/attribution";
+import { SkillFileList } from "@/components/blocks/organization/settings/skills/skill-file-list";
 import { PromptContentEditor, boundedPromptEditorClassName } from "@/components/blocks/settings-catalog/settings-prompt-editor";
 import { SettingsTwoColumnSection } from "@/components/custom/settings-layout";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { MAX_AGENT_FILE_BYTES, agentFileByteLength, type AgentFilePath } from "@/convex/agents/lib/normalize";
+import type { SkillFile } from "@/convex/lib/contracts/skills";
+import { AGENT_FILE_PATHS, MAX_AGENT_FILE_BYTES, agentFileByteLength, isReservedAgentFilePath, type AgentFilePath } from "@/convex/agents/lib/normalize";
+import type { AgentFileEdit } from "@/convex/agents/lib/validators";
 import { showConvexErrorToast } from "@/lib/errors";
 import { formatRelativeTime } from "@/lib/format-relative-time";
 import { formatFileSize } from "@/lib/tasks/files";
@@ -116,5 +119,79 @@ export function AgentFileSection({ path, projectAgentId, canManage }: { path: Ag
         </div>
       )}
     </SettingsTwoColumnSection>
+  );
+}
+
+/** Every file but soul and memory, in the Skill editor's file list; each save is one batch (docs/specs/agent-files.md#settings-ui). */
+export function AgentOtherFilesSection({ projectAgentId, canManage }: { projectAgentId: Id<"projectAgents">; canManage: boolean }) {
+  const summaries = useQuery(api.agents.agentFiles.listForProjectAgent, { projectAgentId });
+  const convex = useConvex();
+  const editFiles = useMutation(api.agents.agentFiles.editForProjectAgent);
+  // Content each file opened with, so a rename with no edit is a move alone.
+  const openedContent = useRef(new Map<string, string>()).current;
+
+  if (summaries === null) return null;
+  if (summaries === undefined) {
+    return (
+      <SettingsTwoColumnSection title="Files" description="Additional files an agent can read on demand. Folders live in the path.">
+        <div className="grid gap-3" aria-label="Loading files">
+          <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background">
+            {[0, 1].map((row) => (
+              <div key={row} className="flex items-center gap-3 px-4 py-2.5">
+                <Skeleton className="size-4 rounded-sm" />
+                <Skeleton className="h-4 w-48 rounded-sm" />
+              </div>
+            ))}
+          </div>
+          {canManage ? <Skeleton className="h-9 w-28 rounded-md" /> : null}
+        </div>
+      </SettingsTwoColumnSection>
+    );
+  }
+
+  async function run(edits: AgentFileEdit[]) {
+    try {
+      await editFiles({ projectAgentId, edits });
+    } catch (error) {
+      showConvexErrorToast(error, "Could not save the file");
+      throw error;
+    }
+  }
+
+  // A one-shot read when the dialog opens: the list stays small, and the dialog starts from current content.
+  async function loadFile(path: string): Promise<SkillFile> {
+    try {
+      const file = await convex.query(api.agents.agentFiles.readForProjectAgent, { projectAgentId, path });
+      if (!file) throw new Error("File not found");
+      return { path: file.path, content: file.content };
+    } catch (error) {
+      showConvexErrorToast(error, "Could not open the file");
+      throw error;
+    }
+  }
+
+  // A rename is a `move`, so the server refuses one onto SOUL.md or MEMORY.md.
+  function save(file: SkillFile, previousPath: string | null) {
+    const loaded = previousPath === null ? undefined : openedContent.get(previousPath);
+    const edits: AgentFileEdit[] = [];
+    if (previousPath !== null && previousPath !== file.path) edits.push({ op: "move", path: previousPath, newPath: file.path });
+    if (previousPath === null || file.content !== loaded) edits.push({ op: "write", path: file.path, content: file.content });
+    return edits.length > 0 ? run(edits) : undefined;
+  }
+
+  const files = summaries.filter((file) => !isReservedAgentFilePath(file.path));
+  return (
+    <SkillFileList
+      files={files}
+      reservedPaths={[...AGENT_FILE_PATHS]}
+      readOnly={!canManage}
+      loadFile={async (path) => {
+        const file = await loadFile(path);
+        openedContent.set(path, file.content);
+        return file;
+      }}
+      onSave={save}
+      onDelete={(path) => run([{ op: "delete", path }])}
+    />
   );
 }

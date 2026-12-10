@@ -20,31 +20,60 @@ import { Button } from "@/components/ui/button";
 import type { SkillFile } from "@/convex/lib/contracts/skills";
 
 /**
- * The Skill's draft file set. Every change is local until the page is saved, so
- * this holds no query and no mutation (docs/specs/skills.md#create-and-edit-ui).
- * Managers only: members read files through `SkillReadonlyDetail`.
+ * A file list with an editor dialog, shared by the Skill form (a local draft) and
+ * the Project agent page (each save is a mutation). A save that returns a promise
+ * holds the dialog pending, and a rejected one keeps it open.
  */
 export function SkillFileList({
   files,
+  reservedPaths = [],
   disabled = false,
-  onChange,
+  readOnly = false,
+  loadFile,
+  onSave,
+  onDelete,
 }: {
-  files: SkillFile[];
+  /** Content may be left out when `loadFile` reads it on open. */
+  files: { path: string; content?: string }[];
+  /** Paths no file in the list may take. */
+  reservedPaths?: string[];
   disabled?: boolean;
-  onChange: (files: SkillFile[]) => void;
+  /** Files open to read, with no add, save or delete. */
+  readOnly?: boolean;
+  loadFile?: (path: string) => Promise<SkillFile>;
+  /** `previousPath` is the opened file's path, null for a new one. */
+  onSave: (file: SkillFile, previousPath: string | null) => void | Promise<void>;
+  onDelete: (path: string) => void | Promise<void>;
 }) {
   // `null` closed; `{ file: null }` is the add dialog.
   const [editing, setEditing] = useState<{ file: SkillFile | null } | null>(null);
   const [pathToDelete, setPathToDelete] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
   const sorted = [...files].sort((left, right) => left.path.localeCompare(right.path));
   const editingPath = editing?.file?.path ?? null;
 
+  async function open(file: { path: string; content?: string }) {
+    if (!loadFile) return setEditing({ file: { path: file.path, content: file.content ?? "" } });
+    setPending(true);
+    try {
+      setEditing({ file: await loadFile(file.path) });
+    } catch {
+      // The caller already said why.
+    } finally {
+      setPending(false);
+    }
+  }
+
   function handleSave(saved: SkillFile) {
-    // Files are identified by their original path, so an edit replaces in place
-    // and a rename does not leave the old entry behind.
-    onChange(editingPath === null ? [...files, saved] : files.map((file) => (file.path === editingPath ? saved : file)));
-    setEditing(null);
+    const saving = onSave(saved, editingPath);
+    if (!saving) return setEditing(null);
+    setPending(true);
+    // The caller already said why a save failed.
+    saving.then(
+      () => setEditing(null),
+      () => undefined
+    ).finally(() => setPending(false));
   }
 
   return (
@@ -59,35 +88,39 @@ export function SkillFileList({
                   <button
                     type="button"
                     className="min-w-0 flex-1 cursor-pointer truncate text-left text-sm hover:underline"
-                    disabled={disabled}
-                    onClick={() => setEditing({ file })}
+                    disabled={disabled || pending}
+                    onClick={() => void open(file)}
                   >
                     {file.path}
                   </button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Delete ${file.path}`}
-                    disabled={disabled}
-                    onClick={() => setPathToDelete(file.path)}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                  {readOnly ? null : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Delete ${file.path}`}
+                      disabled={disabled}
+                      onClick={() => setPathToDelete(file.path)}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
-            <Button
-              type="button"
-              variant="outline"
-              size="settings"
-              className="justify-self-start"
-              disabled={disabled}
-              onClick={() => setEditing({ file: null })}
-            >
-              <Plus className="size-4" />
-              Add file
-            </Button>
+            {readOnly ? null : (
+              <Button
+                type="button"
+                variant="outline"
+                size="settings"
+                className="justify-self-start"
+                disabled={disabled || pending}
+                onClick={() => setEditing({ file: null })}
+              >
+                <Plus className="size-4" />
+                Add file
+              </Button>
+            )}
           </>
         ) : (
           <EmptyState
@@ -95,10 +128,12 @@ export function SkillFileList({
             title="No additional files"
             description="Additional files an agent reads on demand."
             action={
-              <Button type="button" variant="secondary" disabled={disabled} onClick={() => setEditing({ file: null })}>
-                <Plus className="size-4" />
-                Add file
-              </Button>
+              readOnly ? undefined : (
+                <Button type="button" variant="secondary" disabled={disabled || pending} onClick={() => setEditing({ file: null })}>
+                  <Plus className="size-4" />
+                  Add file
+                </Button>
+              )
             }
           />
         )}
@@ -115,7 +150,7 @@ export function SkillFileList({
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
-                onChange(files.filter((file) => file.path !== pathToDelete));
+                if (pathToDelete) void Promise.resolve(onDelete(pathToDelete)).catch(() => undefined);
                 setPathToDelete(null);
               }}
             >
@@ -129,9 +164,12 @@ export function SkillFileList({
         <SkillFileDialog
           key={editingPath ?? "new-file"}
           file={editing.file}
-          takenPaths={files.filter((file) => file.path !== editingPath).map((file) => file.path)}
+          takenPaths={[...files.filter((file) => file.path !== editingPath).map((file) => file.path), ...reservedPaths]}
+          pending={pending}
+          readOnly={readOnly}
           onSave={handleSave}
-          onClose={() => setEditing(null)}
+          // A pending save owns the dialog, so its result never lands on a later one.
+          onClose={() => (pending ? undefined : setEditing(null))}
         />
       ) : null}
     </SettingsTwoColumnSection>

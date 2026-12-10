@@ -30,8 +30,12 @@ function parseEdit(edit: Record<string, unknown>): AgentFileEdit {
         ...(replaceAll !== undefined && { replaceAll }),
       };
     }
+    case "move":
+      return { op, path, newPath: should.beString(edit, "newPath") };
+    case "delete":
+      return { op, path };
     default:
-      throwInvalidParams("op must be one of: write, append, replace");
+      throwInvalidParams("op must be one of: write, append, replace, move, delete");
   }
 }
 

@@ -17,7 +17,7 @@ import {
   type AgentAutomationDraft,
 } from "@/components/blocks/agents/agent-automation-fields";
 import { useAgentFormSubmission } from "@/components/blocks/agents/agent-form-submission";
-import { AgentFileSection } from "@/components/blocks/agents/agent-file-section";
+import { AgentFileSection, AgentOtherFilesSection } from "@/components/blocks/agents/agent-file-section";
 import { AgentReadonlyDetail } from "@/components/blocks/organization/settings/agents/agent-readonly-detail";
 import {
   SettingsPageContainer,
@@ -208,6 +208,7 @@ export function ProjectAgentEditorPage({
           <div className="mx-auto mt-6 flex w-full max-w-4xl flex-col gap-8">
             <AgentFileSection path="SOUL.md" projectAgentId={projectAgentId} canManage={false} />
             <AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage={false} />
+            <AgentOtherFilesSection projectAgentId={projectAgentId} canManage={false} />
           </div>
         ) : null}
       </div>
@@ -264,6 +265,7 @@ export function ProjectAgentEditorPage({
           <>
             <AgentFileSection path="SOUL.md" projectAgentId={projectAgentId} canManage={canManage} />
             <AgentFileSection path="MEMORY.md" projectAgentId={projectAgentId} canManage={canManage} />
+            <AgentOtherFilesSection projectAgentId={projectAgentId} canManage={canManage} />
           </>
         ) : null}
       </SettingsPageContainer>

@@ -494,27 +494,31 @@ a malformed path included.
 
 ## Agent files
 
-A thread that runs as a Project agent can edit that agent's two files.
+A thread that runs as a Project agent can edit that agent's files.
 `SOUL.md` says who the agent is and how it behaves; the agent changes it only
 when a person asks. `MEMORY.md` holds what the agent learns while working.
-Every later thread of the agent starts with both. No tool takes an agent ID:
-the agent is the one the thread runs as, so these tools work only in a thread
-bound to an agent, and only on that agent's files. Each file is capped at
-16 KB, and everyone in the project can read them, so they must never hold
-secrets.
+Every later thread of the agent starts with both, plus a list of the agent's
+other files, such as `runbooks/release.md`, which it reads when the work needs
+them. No tool takes an agent ID: the agent is the one the thread runs as, so
+these tools work only in a thread bound to an agent, and only on that agent's
+files. `SOUL.md` and `MEMORY.md` are capped at 16 KB each, other files at
+256 KB each, with 50 files and 1 MB per agent. Everyone in the project can read
+them, so they must never hold secrets.
 
 ### `list_agent_files`
 
-No arguments. Returns `[{ path, bytes, updatedAt }]`.
+No arguments. Returns `[{ path, bytes, heading, updatedAt }]`, `SOUL.md` and
+`MEMORY.md` first. `heading` is the file's first `# ` heading, when it has one.
 
 ### `read_agent_file`
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
-| `path` | `string` | Yes | `SOUL.md` or `MEMORY.md` |
+| `path` | `string` | Yes | `SOUL.md`, `MEMORY.md`, or another file's relative path |
 
 Returns `{ path, content, bytes, updatedAt, updatedByName, updatedAttribution }`.
-A file nobody wrote yet reads as empty.
+`SOUL.md` and `MEMORY.md` read as empty before anyone writes them; any other
+missing path is an error.
 
 ### `edit_agent_files`
 
@@ -528,6 +532,11 @@ Each edit has `op` and `path`:
 - `append`: `content` goes on a new line at the end.
 - `replace`: `oldString` becomes `newString`. `replaceAll` defaults to false,
   which needs exactly one match.
+- `move`: renames `path` to `newPath`, which must not exist yet.
+- `delete`: removes `path`.
+
+`SOUL.md` and `MEMORY.md` can't be moved or deleted; write empty content to
+clear one.
 
 Returns `{ ok: true }`. A `replace` that cannot be placed returns an error
 result with `ok: false`, `index`, `code` (`old_string_not_found` or
