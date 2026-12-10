@@ -109,6 +109,37 @@ Assignment changes take effect on the next `convoy connect`.
 - Connect prints the active provider (`Provider: AWS Bedrock ("work-bedrock")`,
   `Provider: Claude.ai subscription ("claude-sub")`).
 
+## Choosing the key per message (OS-2802)
+
+`convoy connect` snapshots every `[keys.*]` entry except the connected one
+and offers them to the web, so a message can run on another key without a
+reconnect. The model value carries the choice (`opus-5-5@work-bedrock`); see
+[cli-thread-model-selection.md](cli-thread-model-selection.md#claude-code-on-another-key-of-the-connection-os-2802).
+
+- Detection lists each key's name and the provider its env resolves to. The
+  web shows the provider as the key's type. Tokens never leave the machine.
+- A run whose value names a key gets that key's env, in the child env and the
+  private `--settings` file, instead of the connection's. Every other rule of
+  Connect behavior applies.
+- A key added after connect is not offered and not usable until reconnect. A
+  value naming a key the connection lacks fails the run before Claude Code
+  starts: `Key "<name>" is not available on this connection.`
+- Every snapshotted key's token joins the upload redaction list.
+- When a run fails because the machine's Claude login is missing, the error
+  lists the connection's other keys as the first way out.
+- Isolated and managed-credential profiles (`claudeAuth`) offer no keys, and
+  a keyed run there fails with the same error. Codex is unchanged.
+
+### No subscription tokens
+
+An `anthropic` entry stays credential-free, so the only Claude subscription
+a machine offers is its own sign-in. Storing a `claude setup-token` token
+for a second account was built and dropped before release: Claude Code's
+[terms](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use)
+say developers "may not collect, store, or intermediate Claude.ai
+credentials or session tokens". Anthropic API keys are allowed and planned
+(OS-2807).
+
 ## Provider detection (no key assigned)
 
 Detection follows `docs/specs/cli-thread-model-selection.md`: explicit

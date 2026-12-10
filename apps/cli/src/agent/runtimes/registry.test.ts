@@ -91,6 +91,16 @@ describe("prepareRunExecution", () => {
   });
 });
 
+describe("claude-code model values (OS-2802)", () => {
+  it("keeps a slot with an optional @key and drops anything else", () => {
+    expect(normalizeCliRuntimeModel("claude-code", "opus-5-5")).toBe("opus-5-5");
+    expect(normalizeCliRuntimeModel("claude-code", "opus-5-5@work-bedrock")).toBe("opus-5-5@work-bedrock");
+    expect(normalizeCliRuntimeModel("claude-code", "opus-5-5@")).toBeUndefined();
+    expect(normalizeCliRuntimeModel("claude-code", "opus-5-5@a@b")).toBeUndefined();
+    expect(normalizeCliRuntimeModel("claude-code", "gpt-6@work-bedrock")).toBeUndefined();
+  });
+});
+
 describe("cursor runtime registration", () => {
   it("creates a runner for the cursor cliType", () => {
     expect(createRunnerForCliType("cursor", {})).not.toBeNull();

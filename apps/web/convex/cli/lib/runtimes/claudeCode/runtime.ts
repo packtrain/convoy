@@ -12,8 +12,8 @@ import { parseClaudeAvailableCli } from "./parseAvailableCli";
 import {
   getClaudeModelOption,
   getClaudeModelOptions,
-  isClaudeCodeModelSlot,
   normalizeClaudeCodeModel,
+  parseClaudeModelValue,
   resolveClaudeRunModel,
 } from "./models";
 import { claudeCodeEffortCatalog } from "./effort";
@@ -40,7 +40,7 @@ export const claudeCodeRuntime: CliRuntimeDefinition = {
     parseClaudeAvailableCli(cli, version),
   normalizeStoredModel: normalizeClaudeCodeModel,
   isSupportedModel: (value: unknown): value is CliRuntimeModel =>
-    isClaudeCodeModelSlot(value),
+    parseClaudeModelValue(value) !== undefined,
   getDefaultModel: () => "default",
   getModelOptions: (
     availableClis?: readonly CliRuntimeAvailableCli[],

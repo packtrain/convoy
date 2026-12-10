@@ -22,13 +22,20 @@ describe("advertised catalog projections", () => {
           version: "2.1.52",
           provider: "bedrock",
           models: [{ slot: "opus", label: "Opus" }],
+          // The connection's other keys are kept: the model picker reads them (OS-2802).
+          keys: [{ name: "work", provider: "anthropic" }],
         },
         { type: "codex", version: "0.9.0" },
       ]),
     ).toEqual({
       runtimes: [
         { type: "opencode", version: "1.14.19" },
-        { type: "claude-code", version: "2.1.52", provider: "bedrock" },
+        {
+          type: "claude-code",
+          version: "2.1.52",
+          provider: "bedrock",
+          keys: [{ name: "work", provider: "anthropic" }],
+        },
         { type: "codex", version: "0.9.0" },
       ],
       catalogs: [

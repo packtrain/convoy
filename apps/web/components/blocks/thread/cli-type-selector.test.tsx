@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { CliTypeSelector } from "./cli-type-selector";
 
@@ -79,11 +79,13 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
   DropdownMenuSubTrigger: ({
     children,
     disabled,
+    "aria-label": ariaLabel,
   }: {
     children: ReactNode;
     disabled?: boolean;
+    "aria-label"?: string;
   }) => (
-    <button type="button" disabled={disabled}>
+    <button type="button" disabled={disabled} aria-label={ariaLabel}>
       {children}
     </button>
   ),
@@ -447,6 +449,58 @@ describe("CliTypeSelector", () => {
       screen.getByRole("button", { name: /^Kimi K2.7 Code$/i }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: /^Composer 2.5$/i })).toBeNull();
+    // The grouped list turning into flat results must not remount the field, or focus drops after one character (OS-2802).
+    expect(screen.getByPlaceholderText("Search models…")).toBe(search);
+  });
+
+  // Closest test is Cursor's provider groups; keys are Claude-only (OS-2802).
+  test("picks the key in its own section and keeps the model", () => {
+    // Last used lists a model once, whatever key it ran on.
+    window.localStorage.setItem(
+      "convoy.remembered-new-thread-cli-models",
+      JSON.stringify({
+        version: 1,
+        modelsByCliType: {},
+        combosByCliType: {
+          "claude-code": [
+            { cliModel: "opus-5-5@work", cliEffort: "high" },
+            { cliModel: "opus-5-5", cliEffort: "high" },
+          ],
+        },
+      })
+    );
+    const onCliModelChange = vi.fn();
+    const props = {
+      value: "claude-code" as const,
+      allowedCliTypes: ["claude-code" as const],
+      onChange: vi.fn(),
+      onCliModelChange,
+      availableClis: [{ type: "claude-code" as const, version: "2.1.325", provider: "anthropic" as const, keys: [{ name: "work", provider: "bedrock" as const }] }],
+    };
+    const { rerender } = render(<CliTypeSelector {...props} cliModel="opus-5-5" />);
+
+    // Each model shows once in the menu; keys are rows of their own, not submenus.
+    expect(within(screen.getByTestId("dropdown-menu-content")).getAllByRole("button", { name: /^Opus 5\.5$/ })).toHaveLength(1);
+    expect(screen.getByText("Key")).toBeDefined();
+    // Each row's icon names the key's type on hover.
+    expect(within(screen.getByRole("button", { name: "work key" })).getByTitle("AWS Bedrock")).toBeDefined();
+    expect(within(screen.getByRole("button", { name: "Default key" })).getByTitle("This machine's Claude sign-in")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "work key" }));
+    expect(onCliModelChange).toHaveBeenLastCalledWith("opus-5-5@work");
+
+    rerender(<CliTypeSelector {...props} cliModel="opus-5-5@work" />);
+    fireEvent.click(screen.getByRole("button", { name: /^Sonnet 5\.5$/ }));
+    expect(onCliModelChange).toHaveBeenLastCalledWith("sonnet-5-5@work");
+    fireEvent.click(screen.getByRole("button", { name: "Default key" }));
+    expect(onCliModelChange).toHaveBeenLastCalledWith("opus-5-5");
+
+    // A Last used row keeps the selected key, like a model pick.
+    fireEvent.click(screen.getByRole("button", { name: /^Opus 5\.5\s?High$/ }));
+    expect(onCliModelChange).toHaveBeenLastCalledWith("opus-5-5@work");
+
+    // A retired slot the key has no option for leaves the key disabled.
+    rerender(<CliTypeSelector {...props} cliModel="opus" />);
+    expect((screen.getByRole("button", { name: "work key" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   test("model search sits flush with the menu rows below it", () => {
@@ -914,24 +968,49 @@ describe("CliTypeSelector", () => {
 
   // The lane-settings menu's props (OS-1813). The stub in its test file only
   // asserts they are passed; the real menu behavior is covered here.
-  test("keepOpenOnSelect keeps the menu open on a pick; the default closes it", () => {
+  test("runtime submenu picks keep the menu open; a favorite closes it unless keepOpenOnSelect", () => {
+    window.localStorage.setItem(
+      "convoy.remembered-new-thread-cli-models",
+      JSON.stringify({
+        version: 1,
+        modelsByCliType: {},
+        combosByCliType: { codex: [{ cliModel: "gpt-5.5", cliEffort: "medium" }] },
+      })
+    );
+    const favorite = { cliType: "codex" as const, cliModel: "gpt-5.5", cliEffort: "high", isAvailable: true };
+    const open = () => screen.getByTestId("dropdown-menu-root").getAttribute("data-open");
     const { unmount } = render(
       <CliTypeSelector
         value="claude-code"
         cliModel="default"
         onChange={vi.fn()}
         onCliModelChange={vi.fn()}
+        onCliEffortChange={vi.fn()}
+        favoriteCombos={[favorite]}
         keepOpenOnSelect
       />
     );
-    expect(screen.getByTestId("dropdown-menu-root").getAttribute("data-open")).toBe("true");
-    fireEvent.click(screen.getAllByRole("button", { name: /^Opus 5\.5$/i })[0]);
-    expect(screen.getByTestId("dropdown-menu-root").getAttribute("data-open")).toBe("true");
+    expect(open()).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /^GPT-5\.5\s?High$/ }));
+    expect(open()).toBe("true");
     unmount();
 
-    render(<CliTypeSelector value="claude-code" cliModel="default" onChange={vi.fn()} onCliModelChange={vi.fn()} />);
+    render(
+      <CliTypeSelector
+        value="claude-code"
+        cliModel="default"
+        onChange={vi.fn()}
+        onCliModelChange={vi.fn()}
+        onCliEffortChange={vi.fn()}
+        favoriteCombos={[favorite]}
+      />
+    );
     fireEvent.click(screen.getAllByRole("button", { name: /^Opus 5\.5$/i })[0]);
-    expect(screen.getByTestId("dropdown-menu-root").getAttribute("data-open")).toBe("false");
+    expect(open()).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /^GPT-5\.5\s?Medium$/ }));
+    expect(open()).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /^GPT-5\.5\s?High$/ }));
+    expect(open()).toBe("false");
   });
 
   test("leadingItems render above the runtime list and trailingItems below it", () => {

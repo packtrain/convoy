@@ -334,9 +334,10 @@ describe("agent-runner shutdown lifecycle", () => {
     await runPromise;
   });
 
-  it("redacts the Claude and Codex provider tokens and gives the Claude key's env to Claude only (OS-2705)", async () => {
+  it("redacts the Claude and Codex provider tokens and gives the Claude keys' env to Claude only (OS-2705, OS-2802)", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const claudeProviderEnv = { CLAUDE_CODE_USE_BEDROCK: "1", AWS_BEARER_TOKEN_BEDROCK: "claude-token" };
+    const claudeKeyEnvs = { "work-bedrock": { CLAUDE_CODE_USE_BEDROCK: "1", AWS_BEARER_TOKEN_BEDROCK: "other-token" }, sub: { CLAUDE_CODE_USE_BEDROCK: "0" } };
     const runner = await createAgentRunner({
       convexUrl: "https://example.convex.cloud",
       apiKey: "api_test_123",
@@ -345,18 +346,19 @@ describe("agent-runner shutdown lifecycle", () => {
       codexAppServer: true,
       claudeProviderToken: "claude-token",
       claudeProviderEnv,
+      claudeKeyEnvs,
       codexProvider: { provider: "mantle", token: "codex-token", region: "us-east-1" },
     });
 
     try {
       const runPromise = runner.run();
       await vi.waitFor(() => expect(createMessageHandlerMock).toHaveBeenCalled());
-      expect(createConvexClientMock).toHaveBeenCalledWith(expect.objectContaining({ secrets: ["claude-token", "codex-token", undefined, undefined] }));
-      expect(detectAvailableClisMock).toHaveBeenCalledWith(expect.objectContaining({ claudeProviderEnv }));
+      expect(createConvexClientMock).toHaveBeenCalledWith(expect.objectContaining({ secrets: ["claude-token", "other-token", undefined, "codex-token", undefined, undefined] }));
+      expect(detectAvailableClisMock).toHaveBeenCalledWith(expect.objectContaining({ claudeProviderEnv, claudeKeyEnvs }));
       const runnerFactory = (createMessageHandlerMock.mock.calls[0] as unknown[])[0] as (cliType: string) => unknown;
       runnerFactory("claude-code");
       const { createRunnerForCliType } = await import("../runtimes/registry.js");
-      expect(createRunnerForCliType).toHaveBeenCalledWith("claude-code", expect.objectContaining({ claudeProviderEnv }));
+      expect(createRunnerForCliType).toHaveBeenCalledWith("claude-code", expect.objectContaining({ claudeProviderEnv, claudeKeyEnvs }));
       await runner.stop();
       await runPromise;
     } finally {

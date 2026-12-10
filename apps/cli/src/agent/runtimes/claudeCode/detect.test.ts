@@ -140,4 +140,19 @@ describe("detectClaudeCode", () => {
     await expect(detectClaudeCode({ claudeProviderEnv: buildProviderKeyEnv({ provider: "mantle", token: "t" }) }))
       .resolves.toMatchObject({ provider: "mantle" });
   });
+
+  test("lists the other keys with their providers and no tokens, none under a managed credential (OS-2802)", async () => {
+    const claudeKeyEnvs = {
+      "work-bedrock": buildProviderKeyEnv({ provider: "bedrock", token: "secret-1" }),
+      sub: buildProviderKeyEnv({ provider: "anthropic" }),
+    };
+    const detected = await detectClaudeCode({ claudeKeyEnvs });
+    expect(detected?.keys).toEqual([
+      { name: "work-bedrock", provider: "bedrock" },
+      { name: "sub", provider: "anthropic" },
+    ]);
+    expect(JSON.stringify(detected)).not.toContain("secret-");
+    await expect(detectClaudeCode({})).resolves.not.toHaveProperty("keys");
+    await expect(detectClaudeCode({ claudeKeyEnvs, claudeAuth: { mode: "disabled" } })).resolves.not.toHaveProperty("keys");
+  });
 });

@@ -38,6 +38,8 @@ export type CliModelGroup = {
   effortOptions?: CliRuntimeEffortOption[];
 };
 
+export type CliKeyType = { icon: CliIconComponent; title: string };
+
 export type CliRuntimeUiDefinition = {
   type: CliTypeSlug;
   icon?: CliIconComponent;
@@ -51,6 +53,10 @@ export type CliRuntimeUiDefinition = {
    * flat list.
    */
   groupModelOptions?: (options: CliModelOption[]) => CliModelGroup[];
+  /** The model and the connection key a value names; keyed values are picked in a Key section (OS-2802). */
+  splitModelKey?: (model: CliModel) => { model: CliModel; key?: string };
+  /** Icon and title for a key's type; no key names the connection's own (OS-2802). */
+  getKeyType?: (availableClis: readonly AvailableCliInfo[] | undefined, key?: string) => CliKeyType | undefined;
   /** Hosted provider shown above the model list, with its capability limits. */
   getProviderNotice?: (availableClis?: readonly AvailableCliInfo[]) => CliProviderNotice | undefined;
   /** Native login command shown when the runtime reports `signed-out` (OS-2654). */

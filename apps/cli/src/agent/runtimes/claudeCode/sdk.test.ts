@@ -345,6 +345,27 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     expect(existsSync(settings!)).toBe(false);
   });
 
+  it("runs a model@key message on that key's env, and fails before spawn on a key it was not given (OS-2802)", async () => {
+    const keyEnv = { CLAUDE_CODE_USE_BEDROCK: "1", AWS_BEARER_TOKEN_BEDROCK: "key-token" };
+    const { createQuery, calls, settingsFiles } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
+    const runner = createClaudeCodeRunner({ createQuery, claudeProviderEnv: { CLAUDE_CODE_USE_BEDROCK: "0" }, claudeKeyEnvs: { "work-bedrock": keyEnv } });
+    await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", cliModel: "opus-5-5@work-bedrock" }));
+    expect(calls[0]?.options).toMatchObject({ env: keyEnv });
+    expect(settingsFiles[0]?.content).toBe(JSON.stringify({ env: keyEnv }));
+
+    await expect(drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", cliModel: "opus-5-5@gone" })))
+      .rejects.toThrow('Key "gone" is not available on this connection');
+    // Names of inherited object properties are keys like any other, not lookups that hit Object.prototype.
+    for (const inherited of ["constructor", "toString"]) {
+      await expect(drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", cliModel: `opus-5-5@${inherited}` })))
+        .rejects.toThrow(`Key "${inherited}" is not available`);
+    }
+    const managed = createClaudeCodeRunner({ createQuery, claudeAuth: { mode: "mantle", secret: "m", region: "us-east-1" }, claudeKeyEnvs: { "work-bedrock": keyEnv } });
+    await expect(drain(managed.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code", cliModel: "opus-5-5@work-bedrock" })))
+      .rejects.toThrow('Key "work-bedrock" is not available');
+    expect(calls).toHaveLength(1);
+  });
+
   // docs/specs/agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run
   it("supplies the Convoy MCP server through a private --mcp-config file, never argv or env", async () => {
     const { createQuery, calls, settingsFiles } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
@@ -456,6 +477,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     const allowed = createClaudeCodeRunner({ createQuery: direct.createQuery, claudeAuth: { mode: "anthropic", secret: "sk-ant-managed" } });
     await drain(allowed.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
     expect(await firstFrame(direct.calls[0]?.prompt)).toBe("sent");
+
   });
 
   it("passes no extraArgs without a provider env marker", async () => {
@@ -860,17 +882,23 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
   });
 
   it("tells a logged-out user to log in on the machine, not to type /login in the thread (OS-2298)", async () => {
-    const { createQuery } = createQueryMock({ messages: [SESSION_MESSAGE,
+    const messages = [SESSION_MESSAGE,
       makeSdkMessage({ type: "assistant", session_id: "session-123", error: "authentication_failed", message: {
         model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "Not logged in · Please run /login" }],
       } }),
       makeSdkMessage({ ...SUCCESS_RESULT, is_error: true, terminal_reason: "api_error", result: "Not logged in · Please run /login" }),
-    ] });
+    ];
+    const { createQuery } = createQueryMock({ messages });
     const runner = createClaudeCodeRunner({ createQuery });
     const failure = drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
     await expect(failure).rejects.toThrow("not in this chat, run claude auth login");
     await expect(failure).rejects.not.toThrow("/login");
     await expect(failure).rejects.toThrow("or add a managed key to the profile.");
+    // A connection with other keys points at them as the quicker way out (OS-2802).
+    const withKeys = createClaudeCodeRunner({ createQuery: createQueryMock({ messages }).createQuery, claudeKeyEnvs: { "laptop": {}, "work-bedrock": {} } });
+    await expect(drain(withKeys.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" })))
+      .rejects.toThrow("Pick another key of this connection in the model menu (laptop, work-bedrock), or run claude auth login");
+
   });
 
   it.each(["aborted_tools", "aborted_streaming"])("does not fail explicit provider interruption %s", async (terminal_reason) => {

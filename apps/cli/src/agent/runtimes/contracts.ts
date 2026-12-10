@@ -224,6 +224,8 @@ export interface CliRuntimeRunnerFactoryOptions {
   claudeAuth?: ClaudeAuth;
   /** Profile provider key env; only the Claude child sees it (OS-2705). */
   claudeProviderEnv?: Record<string, string>;
+  /** Env of the other `[keys.*]` entries, by name; a run's `model@key` picks one (OS-2802). */
+  claudeKeyEnvs?: Record<string, Record<string, string>>;
   /** Managed Cursor key; only the cursor-agent child sees it (OS-2017). */
   cursorAuth?: CursorAuth;
   /** Managed Gemini key; only the agy child sees it (OS-2476). */
@@ -323,12 +325,15 @@ export interface DetectedCli {
   /** Dynamic model inventory (OpenCode, Antigravity). */
   models?: DetectedCliModel[];
   defaultModel?: string;
+  /** Other Claude keys a run can pick, names and providers only (OS-2802). */
+  keys?: Array<{ name: string; provider: string }>;
 }
 
 export interface CliRuntimeDetectOptions {
   codexProvider?: CodexProviderKey;
   claudeAuth?: ClaudeAuth;
   claudeProviderEnv?: Record<string, string>;
+  claudeKeyEnvs?: Record<string, Record<string, string>>;
   antigravityAuth?: AntigravityAuth;
   opencodeAuth?: OpencodeAuth;
 }

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildProviderKeyEnv,
   claudeAuthEnv,
+  claudeKeyEnvs,
   resolveProfileProviderKey,
   resolveProviderKeyByName,
 } from "./provider-keys.js";
@@ -14,7 +15,19 @@ vi.mock("./toml.js", () => ({
       : name === "no-region"
         ? { provider: "mantle", token: "tok" }
         : undefined,
+  listProviderKeys: () => [
+    { name: "work-bedrock", key: { provider: "bedrock", token: "tok", region: "us-east-1" } },
+    { name: "sub", key: { provider: "anthropic" } },
+    { name: "has.dot", key: { provider: "anthropic" } },
+  ],
 }));
+
+describe("claudeKeyEnvs (OS-2802)", () => {
+  it("builds each key's env, skipping the connected key and names a model value cannot carry", () => {
+    expect(claudeKeyEnvs("sub")).toEqual({ "work-bedrock": buildProviderKeyEnv({ provider: "bedrock", token: "tok", region: "us-east-1" }) });
+    expect(Object.keys(claudeKeyEnvs())).toEqual(["work-bedrock", "sub"]);
+  });
+});
 
 describe("resolveProviderKeyByName", () => {
   it("resolves an existing key by name", () => {

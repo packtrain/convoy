@@ -240,6 +240,7 @@ export function splitAdvertisedCatalogs(
         version: cli.version,
         provider: cli.provider,
         ...(cli.login ? { login: cli.login } : {}),
+        ...(cli.keys ? { keys: cli.keys } : {}),
       });
       continue;
     }

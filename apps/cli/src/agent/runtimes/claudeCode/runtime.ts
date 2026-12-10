@@ -6,7 +6,7 @@ import type {
 } from "../contracts.js";
 import { formatUserMessageBlock } from "../message-format.js";
 import { detectClaudeCode } from "./detect.js";
-import { isClaudeCodeModelSlot } from "./models.js";
+import { isClaudeCodeModel } from "./models.js";
 import { createClaudeCodeRunner, createFileStreamRunner } from "./runner.js";
 import { claudeCodeChunkStreamPolicy } from "./streaming.js";
 
@@ -108,6 +108,7 @@ function createRunner(options: CliRuntimeRunnerFactoryOptions) {
     claudeAuth: options.claudeAuth,
     convoyMcp: options.convoyMcp,
     claudeProviderEnv: options.claudeProviderEnv,
+    claudeKeyEnvs: options.claudeKeyEnvs,
   });
 }
 
@@ -131,7 +132,7 @@ export const claudeCodeRuntime: CliRuntimeDefinition = {
     }
   },
   normalizeCliModel(model) {
-    return isClaudeCodeModelSlot(model) ? model : undefined;
+    return isClaudeCodeModel(model) ? model : undefined;
   },
   isInlineImageAttachment(contentType) {
     return SUPPORTED_IMAGE_MIME_TYPES.has(contentType.toLowerCase());

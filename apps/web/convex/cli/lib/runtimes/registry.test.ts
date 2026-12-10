@@ -13,6 +13,7 @@ import {
   getContinuationIdFromIncomingChunks,
   getCliModelOption,
   getCliModelOptions,
+  isSupportedCliModel,
   getSupportedCliTypes,
   MAX_STORED_CATALOG_MODELS,
   MAX_STORED_CATALOG_VARIANTS,
@@ -327,6 +328,65 @@ describe("cli runtime registry", () => {
         ],
       }),
     ).toBe("us.anthropic.claude-opus-4-8[1m]");
+  });
+
+  describe("Claude keys of the connection (OS-2802)", () => {
+    const availableClis = [{
+      type: "claude-code" as const,
+      version: "2.1.325",
+      provider: "anthropic" as const,
+      keys: [{ name: "work", provider: "bedrock" as const }],
+    }];
+
+    test("parses advertised keys, degrading unknown providers and dropping malformed names", () => {
+      expect(parseAvailableCli({
+        type: "claude-code",
+        version: "2.1.325",
+        provider: "anthropic",
+        keys: [
+          { name: "work", provider: "bedrock" },
+          { name: "team", provider: "anthropic" },
+          { name: "next", provider: "vertex" },
+          { name: "has space", provider: "bedrock" },
+          "junk",
+        ],
+      })).toEqual({
+        success: true,
+        value: {
+          type: "claude-code",
+          version: "2.1.325",
+          provider: "anthropic",
+          keys: [
+            { name: "work", provider: "bedrock" },
+            { name: "team", provider: "anthropic" },
+            { name: "next", provider: "unknown" },
+          ],
+        },
+      });
+    });
+
+    test("resolves a slot@key value with the key's provider", () => {
+      const run = (cliModel: string) => resolveCliRunModel({ cliType: "claude-code", cliModel, availableClis });
+      expect(run("opus-1m@work")).toBe("us.anthropic.claude-opus-4-8[1m]");
+      expect(run("opus-1m")).not.toBe("us.anthropic.claude-opus-4-8[1m]");
+      // A key the connection no longer offers falls back to the portable name; the CLI then refuses the run.
+      expect(run("opus-1m@gone")).toBe("opus[1m]");
+      expect(run("default@work")).toBeUndefined();
+    });
+
+    test("offers each key's slots after the connection's and labels a keyed value with its key", () => {
+      const values = getCliModelOptions({ cliType: "claude-code", availableClis }).map((option) => option.value);
+      expect(values.slice(0, values.length / 2).every((value) => !value.includes("@"))).toBe(true);
+      expect(values).toContain("opus-5-5@work");
+      expect(values.filter((value) => value.endsWith("@work"))).toHaveLength(values.length / 2);
+      expect(getCliModelOption({ cliType: "claude-code", value: "opus-1m@work", availableClis })).toMatchObject({
+        label: "Opus 4.8 (1M) · work",
+        runModel: "us.anthropic.claude-opus-4-8[1m]",
+      });
+      expect(getCliModelOption({ cliType: "claude-code", value: "opus-5-5@work" })?.label).toBe("Opus 5.5 · work");
+      expect(isSupportedCliModel("claude-code", "opus-5-5@work")).toBe(true);
+      expect(isSupportedCliModel("claude-code", "opus-5-5@a@b")).toBe(false);
+    });
   });
 
   test("resolves Mantle run models without the Bedrock cross-region prefix", () => {

@@ -14,6 +14,7 @@ import {
   resolveProfileProviderKey,
   resolveProviderKeyByName,
   buildProviderKeyEnv,
+  claudeKeyEnvs,
   PROVIDER_LABELS,
   type Profile,
   type ResolvedProviderKey,
@@ -87,6 +88,7 @@ interface RunConnectConfig {
   claudeProviderToken?: string;
   /** Env of the profile's Claude key, for the Claude child only (OS-2705). */
   claudeProviderEnv?: Record<string, string>;
+  claudeKeyEnvs?: Record<string, Record<string, string>>;
   codexProvider?: CodexProviderKey;
   codexAppServer?: boolean;
   jsonEvents?: boolean;
@@ -310,6 +312,7 @@ export async function connectUsingProfile(
     isolated: config.isolated,
     claudeProviderToken: config.providerKey?.key.token,
     claudeProviderEnv: config.providerKey && buildProviderKeyEnv(config.providerKey.key),
+    claudeKeyEnvs: claudeKeyEnvs(config.providerKey?.name),
     codexProvider,
     codexAppServer: config.codexAppServer,
     jsonEvents: config.jsonEvents,
@@ -486,6 +489,7 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
       opencodeAuth: config.opencodeAuth,
       claudeProviderToken: config.claudeProviderToken,
       claudeProviderEnv: config.claudeProviderEnv,
+      claudeKeyEnvs: config.claudeKeyEnvs,
       codexProvider: config.codexProvider,
       signedOutClis: sharedLoggedOut,
     });

@@ -6,7 +6,7 @@ This document specifies reasoning-effort selection for CLI threads: which runtim
 
 - Effort lives **inside the CLI selector's per-runtime submenu**, mirroring the Codex desktop app: a "Reasoning" section (radio-style list) above a "Model" section in the same submenu. There is no separate effort dropdown.
 - A "Last used" combo section (model + effort, OS-1200) renders on the menu edge nearest the trigger: above the Reasoning section for a menu that opens downwards, below the Model section for one that opens upwards (OS-1899) — see `docs/specs/cli-thread-model-selection.md` ("Selector Structure").
-- Selecting an effort selects that runtime and closes the menu, same as selecting a model.
+- Selecting an effort selects that runtime and leaves the menu open, same as selecting a model.
 - The composer trigger appends the effort label in muted text when a non-default effort is active (e.g. "GPT-5.5 High"); the default effort adds no suffix.
 - Runtimes without an effort catalog show no Reasoning section.
 

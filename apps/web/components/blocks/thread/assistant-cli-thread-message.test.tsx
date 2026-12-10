@@ -447,6 +447,24 @@ describe("AssistantCliMessage", () => {
     expect(screen.getByText("Reasoning").parentElement?.textContent).toBe("ReasoningDefault");
   });
 
+  // Closest test above is a Codex table; a key exists only on Claude values (`slot@key`, OS-2802).
+  test("names the key a Claude run used, next to the provider model ID", () => {
+    const { rerender } = render(<AssistantCliMessage
+      messageId="keyed" cliType="claude-code" cliModel="haiku-5-5@work-bedrock" cliEffort="default"
+      resolvedCliModel="us.anthropic.claude-haiku-5-5"
+      renderState={createRenderState({ metadata: { model: "us.anthropic.claude-haiku-5-5" } })}
+    />);
+    fireEvent.click(screen.getByRole("button", { name: "Run details" }));
+    expect(screen.getByText("Model").parentElement?.textContent).toBe("Modelus.anthropic.claude-haiku-5-5");
+    expect(screen.getByText("Key").parentElement?.textContent).toBe("Keywork-bedrock");
+
+    rerender(<AssistantCliMessage
+      messageId="keyed" cliType="claude-code" cliModel="haiku-5-5" cliEffort="default"
+      renderState={createRenderState({ metadata: { model: "claude-haiku-5-5" } })}
+    />);
+    expect(screen.queryByText("Key")).toBeNull();
+  });
+
   test.each([
     { model: "provider/actual-model" },
     { systemInit: { model: "provider/actual-model" } },

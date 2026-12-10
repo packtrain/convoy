@@ -1,5 +1,5 @@
 import { codexProviderKeyIssue, PROVIDER_KEY_FIELDS, type Profile, type ProviderKey, type ProviderKeyRuntime } from "./types.js";
-import { getProviderKey } from "./toml.js";
+import { getProviderKey, listProviderKeys } from "./toml.js";
 import type { ClaudeAuth } from "./credentials/validators.js";
 
 export interface ResolvedProviderKey {
@@ -91,6 +91,20 @@ export function buildProviderKeyEnv(key: ProviderKey): Record<string, string> {
     env.AWS_REGION = key.region;
   }
   return env;
+}
+
+/** A key name a Claude model value may carry after `@`, as in `opus-5-5@work-bedrock` (OS-2802). */
+export function isClaudeKeyName(name: string): boolean {
+  return /^[A-Za-z0-9_-]{1,64}$/.test(name);
+}
+
+/** Env of every `[keys.*]` entry but the connected one, by name; a run's `model@key` picks one (OS-2802). */
+export function claudeKeyEnvs(connectedName?: string): Record<string, Record<string, string>> {
+  return Object.fromEntries(
+    listProviderKeys()
+      .filter(({ name }) => name !== connectedName && isClaudeKeyName(name))
+      .map(({ name, key }) => [name, buildProviderKeyEnv(key)]),
+  );
 }
 
 /**

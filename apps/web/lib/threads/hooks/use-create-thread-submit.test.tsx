@@ -90,6 +90,20 @@ test("a permission denial (role revoked mid-session) toasts friendly copy, not t
   cleanup();
 });
 
+// Closest is the permission-denial test above; that one fails inside create, these before it.
+test.each([
+  ["no connection", { draftState: { profileId: "", pathId: "", cliType: "codex", mode: "agent", cliModel: undefined, cliEffort: undefined, baseRef: undefined } }, "Pick a connection to send this message."],
+  ["a connection without folders", { profiles: [{ _id: "profile_1" as Id<"cliProfiles">, paths: [] }] }, "This connection has no folder to work in. On its machine, run `convoy connect --repo <folder>`, then send again."],
+  ["a folder the connection no longer has", { profiles: [{ _id: "profile_1" as Id<"cliProfiles">, paths: [{ id: "other", path: "/other", label: "other" }] }] }, "Pick a folder in the connection menu, then send again."],
+] as const)("sending with %s keeps the message and says how to fix it", async (_case, overrides, message) => {
+  vi.clearAllMocks();
+  const { result } = setup(overrides as Partial<Parameters<typeof useCreateThreadSubmit>[0]>);
+  await act(() => expect(result.current.handleSubmit({ text: "hi", files: [] })).rejects.toThrow(message));
+  expect(toastErrorMock).toHaveBeenCalledWith(message);
+  expect(create).not.toHaveBeenCalled();
+  cleanup();
+});
+
 test("a Guide run passes its head and leaves the new-thread model default alone (OS-2412)", async () => {
   const rememberCliModel = vi.fn();
   const { result } = setup({ rememberCliModel, pullRequestGuide: { headSha: "h1" } });

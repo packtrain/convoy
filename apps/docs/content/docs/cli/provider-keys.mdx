@@ -54,6 +54,17 @@ outranks that file, so the run stays on the subscription. A leftover
 `--token` and `--region` are rejected for this provider — there is nothing to
 store.
 
+## Pick a key per message
+
+`convoy connect` offers every stored key except the profile's own to the web.
+In a Claude Code thread, the model picker has a **Key** section below the
+models. Pick a key there and the selected model runs on that key for the next
+message. Pick **Default** to go back to the profile's own key. A thread that
+hits the subscription's usage limit can carry on under a Bedrock or Mantle key.
+
+Keys added after `convoy connect` appear once you reconnect. Isolated projects
+don't offer extra keys.
+
 ## List stored keys
 
 ```bash
