@@ -1055,7 +1055,7 @@ For project-scoped MCP connections, the advertised `taskTypeKey` enum is narrowe
 `description` normalization rules:
 - If the string is a serialized ProseMirror doc JSON (`{"type":"doc", ...}`), it is stored unchanged.
 - Otherwise, it is treated as markdown/plain text and normalized to ProseMirror JSON before persistence.
-- Server implementation note: backend normalization uses `prosemirror-markdown` token mapping rather than Tiptap markdown beta APIs.
+- Server implementation note: backend normalization uses `prosemirror-markdown` token mapping rather than Tiptap markdown beta APIs. A bullet list whose every item starts with `[ ]` or `[x]` becomes a `taskList` of `taskItem` nodes (`checked` from the marker), the same nodes the description editor creates.
 
 Returns a structured object:
 
@@ -1121,7 +1121,7 @@ For project-scoped MCP connections, the advertised `taskTypeKey` enum is narrowe
 - `null` clears description.
 - A serialized ProseMirror doc JSON string is stored unchanged.
 - Any other string is treated as markdown/plain text and normalized to ProseMirror JSON before persistence.
-- Server implementation note: backend normalization uses `prosemirror-markdown` token mapping rather than Tiptap markdown beta APIs.
+- Server implementation note: backend normalization uses `prosemirror-markdown` token mapping rather than Tiptap markdown beta APIs. A bullet list whose every item starts with `[ ]` or `[x]` becomes a `taskList` of `taskItem` nodes (`checked` from the marker), the same nodes the description editor creates.
 
 #### update_task_link
 

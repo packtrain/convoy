@@ -154,6 +154,43 @@ describe("taskDescription", () => {
     warnSpy.mockRestore();
   });
 
+  test("parses markdown task lists into taskList/taskItem nodes (OS-2848)", () => {
+    const doc = parseDoc(normalizeTaskDescription("- [ ] todo\n- [x] done\n  - [X] nested"));
+    expect(doc.content).toEqual([
+      {
+        type: "taskList",
+        content: [
+          {
+            type: "taskItem",
+            attrs: { checked: false },
+            content: [{ type: "paragraph", content: [{ type: "text", text: "todo" }] }],
+          },
+          {
+            type: "taskItem",
+            attrs: { checked: true },
+            content: [
+              { type: "paragraph", content: [{ type: "text", text: "done" }] },
+              {
+                type: "taskList",
+                content: [
+                  {
+                    type: "taskItem",
+                    attrs: { checked: true },
+                    content: [{ type: "paragraph", content: [{ type: "text", text: "nested" }] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    const mixed = parseDoc(normalizeTaskDescription("- [ ] todo\n- plain"));
+    expect(mixed.content?.[0]?.type).toBe("bulletList");
+    expect(mixed.content?.[0]?.content?.[0]?.content?.[0]?.content?.[0]?.text).toBe("[ ] todo");
+  });
+
   test("treats horizontal-rule markdown as unsupported and safely falls back", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const markdown = "Before\n\n---\n\nAfter";
