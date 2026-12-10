@@ -76,23 +76,26 @@ async function configuredModelProvider(rpc: JsonRpc): Promise<string | undefined
 }
 
 /**
- * Codex keeps a thread on the provider in its rollout. AWS ↔ AWS forks; any other change is
- * refused (OS-2842, OS-2845). A native run uses the machine's config. See docs/specs/cli-provider-keys.md.
+ * Codex keeps a thread on the provider in its rollout. AWS ↔ AWS forks, OpenAI ↔ AWS seeds a new
+ * thread, any other change is refused (OS-2842, OS-2845, OS-2846). A native run uses the machine's
+ * config. See docs/specs/cli-provider-keys.md.
  */
 export async function compareThreadProvider(
   rpc: JsonRpc,
   threadId: string,
   runProvider: string | undefined,
-): Promise<"same" | "fork" | { refusal: string }> {
+): Promise<"same" | "fork" | { seed: { from: string; to: string } } | { refusal: string }> {
   const read = await withTimeout(rpc.request("thread/read", { threadId }), "timed out").catch(() => undefined);
   const stored = isRecord(read) && isRecord(read.thread) && typeof read.thread.modelProvider === "string" ? read.thread.modelProvider : undefined;
   // A Codex that can't say resumes as before.
   if (!stored) return "same";
   const target = runProvider ?? (await configuredModelProvider(rpc)) ?? "openai";
   if (stored === target) return "same";
-  if (AWS_PROVIDER_IDS.includes(stored) && AWS_PROVIDER_IDS.includes(target)) return "fork";
+  const aws = [stored, target].filter((id) => AWS_PROVIDER_IDS.includes(id)).length;
+  if (aws === 2) return "fork";
+  if (aws === 1 && (stored === "openai" || target === "openai")) return { seed: { from: providerIdLabel(stored), to: providerIdLabel(target) } };
   return {
-    refusal: `This Codex thread ran on ${providerIdLabel(stored)}, so it cannot continue on ${providerIdLabel(target)} yet. Pick a model on ${providerIdLabel(stored)}, or start a new thread.`,
+    refusal: `This Codex thread ran on ${providerIdLabel(stored)}, so it cannot continue on ${providerIdLabel(target)}. Pick a model on ${providerIdLabel(stored)}, or start a new thread.`,
   };
 }
 

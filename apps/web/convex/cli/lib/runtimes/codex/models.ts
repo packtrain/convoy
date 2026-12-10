@@ -139,6 +139,8 @@ const AWS_CODEX_MODEL_SLOTS = [
   "gpt-5.6-luna",
 ] as const satisfies readonly CodexModelSlot[];
 const AWS_RUN_MODEL_PREFIX = { mantle: "openai.", bedrock: "global.openai." } as const;
+/** The model an AWS connection or key starts on. */
+export const DEFAULT_AWS_CODEX_MODEL_SLOT = "gpt-6-sol" satisfies (typeof AWS_CODEX_MODEL_SLOTS)[number];
 
 export function getCodexAvailableCli(
   availableClis: readonly CliRuntimeAvailableCli[] | undefined,
