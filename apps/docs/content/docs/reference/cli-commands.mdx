@@ -473,6 +473,18 @@ Move 1-25 task IDs/refs to a persisted List or Backlog in one mutation.
 |---|---|
 | `--list <list>` | List ID, bare List ref, or `BACKLOG` (**required**) |
 
+### `convoy tasks import-issue <issue>`
+
+Import a GitHub issue from a connected repository as a task. `<issue>` is
+`owner/repo#number` or the issue's github.com URL. The task gets the issue's
+title, its body under a link back to the issue, every label as a tag, and the
+task type of the first label that names one (`bug` → Bug). An issue the project
+already tracks isn't imported again; the command prints its task.
+
+| Flag | Purpose |
+|---|---|
+| `--list <list>` | List ID or bare List ref (default: the project's default List) |
+
 ### `convoy tasks recurrence set <task>`
 
 Make a top-level task repeat, or edit its schedule. On a task that already

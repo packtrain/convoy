@@ -93,6 +93,7 @@ import {
   guideStepValidator,
   normalizedPullRequestValidator,
   normalizedIssueValidator,
+  trackedTaskValidator,
   repositoryLinkStatusValidator,
   linkedAccountStatusValidator,
   repositorySyncStatusValidator,
@@ -1764,10 +1765,32 @@ export default defineSchema({
     repositoryId: v.id("integrationRepositories"),
     ...normalizedIssueValidator.fields,
     syncedAt: v.number(),
+    // Each project's Tracked issue task, mirrored from integrationTrackedIssues (docs/specs/github-issues.md#storage).
+    trackedTasks: v.optional(v.array(trackedTaskValidator)),
   })
     .index("by_repositoryId_and_number", ["repositoryId", "number"])
     .index("by_repositoryId_and_state_and_providerUpdatedAt", ["repositoryId", "state", "providerUpdatedAt"])
     .index("by_repositoryId_and_state_and_providerCreatedAt", ["repositoryId", "state", "providerCreatedAt"]),
+
+  // A Tracked issue: an Issue linked to a Task, one per project (docs/specs/github-issues.md#tracked-issues).
+  // Keyed by the provider's repository identity, not the repository row a purge deletes, so it outlives both.
+  integrationTrackedIssues: defineTable({
+    organizationId: v.id("organizations"),
+    projectId: v.id("projects"),
+    provider: integrationProviderValidator,
+    host: v.string(),
+    providerRepositoryId: v.number(),
+    number: v.number(),
+    taskId: v.id("tasks"),
+    // As of the import, for task detail: `owner/name`, the title, and the issue's GitHub URL.
+    repository: v.string(),
+    title: v.string(),
+    url: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_taskId", ["taskId"])
+    // The tenant first, so a public issue tracked in other organizations never crowds the range; one row per project.
+    .index("by_organizationId_and_providerRepositoryId_and_number", ["organizationId", "providerRepositoryId", "number"]),
 
   // A Guide: an agent-written walkthrough of one PR revision (docs/specs/github-integration.md → Guides).
   // Owned by the project, so another project linking the same repository never sees it.

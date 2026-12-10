@@ -60,12 +60,9 @@ export async function paginateRepositories(
 }
 
 /** Insert or refresh the organization's copy; returns its id. */
-export async function upsertRepository(
-  ctx: MutationCtx,
-  identity: RepositoryIdentity,
-  details: RepositoryDetails
-): Promise<Id<"integrationRepositories">> {
-  const existing = await ctx.db
+/** The tenant's row for one provider repository, if it has one. */
+export async function findRepositoryByIdentity(ctx: Ctx, identity: RepositoryIdentity): Promise<Doc<"integrationRepositories"> | null> {
+  return ctx.db
     .query("integrationRepositories")
     .withIndex("by_provider_and_host_and_providerRepositoryId_and_organizationId", (q) =>
       q
@@ -75,6 +72,14 @@ export async function upsertRepository(
         .eq("organizationId", identity.organizationId)
     )
     .unique();
+}
+
+export async function upsertRepository(
+  ctx: MutationCtx,
+  identity: RepositoryIdentity,
+  details: RepositoryDetails
+): Promise<Id<"integrationRepositories">> {
+  const existing = await findRepositoryByIdentity(ctx, identity);
   if (existing) {
     await ctx.db.patch("integrationRepositories", existing._id, details);
     return existing._id;

@@ -51,6 +51,7 @@ Commands covered:
 - `convoy tasks update <taskId> ...`
 - `convoy tasks move <taskId> ...`
 - `convoy tasks move-to-list <taskId|ref...> --list <list>`
+- `convoy tasks import-issue <owner/repo#n> [--list <list>]`
 - `convoy tasks recurrence set|pause|resume|run|remove <taskId|ref> ...`
 - `convoy tasks occurrences <taskId|ref> [--limit <n>]`
 - `convoy tasks comments add <taskId|ref> ...`
@@ -680,6 +681,15 @@ does not repeat". `--limit` takes a whole number from 1.
   archive, permission, and List validation.
 - Text output names the target List and moved task count; JSON output preserves
   the mutation result (`{ taskIds, list }`).
+
+### `tasks import-issue`
+
+- Usage: `convoy tasks import-issue <owner/repo#n|issue URL> [--list <list>]`.
+- One `api.integrations.github.trackedIssues.importAsTasks` action call with the
+  issue as `{ owner, name, number }`; the server resolves it among the project's
+  connected repositories ([GitHub issues](github-issues.md#import-as-task)).
+- Text output names the new task's ref, or the ref of the task that already
+  tracks the issue. JSON output is the action result (`{ imported, tracked }`).
 
 ### `tasks comments add`
 

@@ -20,6 +20,7 @@ vi.mock("../../cli.js", () => ({
 import { api } from "../../convex/_generated/api.js";
 import { resetCommandOptions } from "../test-helpers.js";
 import { createTaskCommand } from "./create.js";
+import { importIssueCommand } from "./import-issue.js";
 
 const accessibleProjects = [
   {
@@ -204,5 +205,64 @@ describe("tasks create command", () => {
     ).rejects.toThrow(/Cross-project List refs/);
 
     expect(mutation).not.toHaveBeenCalled();
+  });
+});
+
+// The same one-shot setup as create: import-issue creates tasks too, through an action.
+describe("tasks import-issue command", () => {
+  const query = vi.fn();
+  const action = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    resetCommandOptions(importIssueCommand);
+    query.mockResolvedValueOnce(accessibleProjects);
+    runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
+      await run({
+        client: { query, action, mutation: vi.fn(), subscribe: vi.fn(), close: vi.fn(), client: {} as never },
+        config: { convexUrl: "https://example.convex.cloud", apiKey: "sk_user_test", projectId: undefined },
+      });
+    });
+    Reflect.set(importIssueCommand, "optsWithGlobals", () => ({ project: "WEB" }));
+  });
+
+  const run = (issue: string) => Reflect.get(importIssueCommand, "_actionHandler").call(importIssueCommand, [issue]);
+  const result = (status: "imported" | "tracked") => ({
+    imported: status === "imported" ? [{ repositoryId: "repo_1", number: 412, taskId: "task_1", refId: "WEB-7" }] : [],
+    tracked: status === "tracked" ? [{ repositoryId: "repo_1", number: 412, taskId: "task_1", refId: "WEB-7" }] : [],
+  });
+
+  it("imports owner/repo#n into the --list, attributed to the thread", async () => {
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+    action.mockResolvedValueOnce(result("imported"));
+    importIssueCommand.setOptionValue("list", "NEXT");
+
+    await run("acme/web#412");
+
+    expect(action).toHaveBeenCalledWith(api.integrations.github.trackedIssues.importAsTasks, {
+      projectId: "proj_web_1",
+      issues: [{ owner: "acme", name: "web", number: 412 }],
+      listId: "NEXT",
+      attributionToken: "signed.context",
+    });
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("Imported acme/web#412 as WEB-7"));
+  });
+
+  it("takes a GitHub issue URL and says when the issue is already tracked", async () => {
+    action.mockResolvedValueOnce(result("tracked"));
+
+    await run("https://github.com/acme/web/issues/412#issuecomment-1");
+
+    expect(action).toHaveBeenCalledWith(
+      api.integrations.github.trackedIssues.importAsTasks,
+      expect.objectContaining({ issues: [{ owner: "acme", name: "web", number: 412 }] })
+    );
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("acme/web#412 is already tracked as WEB-7"));
+  });
+
+  it("rejects anything that isn't owner/repo#n or an issue URL", async () => {
+    await expect(run("acme/web")).rejects.toThrow(/owner\/repo#number/);
+    expect(action).not.toHaveBeenCalled();
   });
 });

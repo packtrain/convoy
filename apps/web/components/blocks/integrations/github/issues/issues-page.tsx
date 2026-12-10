@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "convex/react";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, CircleDot, Github } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, CircleDot, Github, SquarePlus } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppConvexAuth } from "@/lib/auth/hooks";
+import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { AppLink, appRoute, useNavigation, useRouteParams, type RouteTarget } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { repositoryName } from "../pull-request-browser";
@@ -33,6 +34,7 @@ import { coverageNotice } from "../use-pull-request-list";
 import { IssueBrowser, IssueBrowserSkeleton } from "./issue-browser";
 import { IssueReader } from "./issue-reader";
 import { IssueReaderSkeleton } from "./issue-reader-skeleton";
+import { ImportIssuesDialog, type ImportTarget, type TrackedTaskRef } from "./import-dialog";
 import { IssueRow, type IssueSummary } from "./issue-row";
 import { CloseSelectedIssues, useIssueBatch } from "./issue-state-actions";
 import { DEFAULT_ISSUE_FILTERS, useIssueResults, type IssueFilters } from "./use-issue-list";
@@ -128,6 +130,7 @@ export function IssuesPage() {
             <IssueList
               projectId={project._id}
               organizationSlug={organizationSlug}
+              projectAlias={projectAlias}
               active={active}
               you={you}
               filters={filters}
@@ -166,6 +169,7 @@ const INVOLVES = { all: "Everyone", author: "Opened by you", assignee: "Assigned
 function IssueList({
   projectId,
   organizationSlug,
+  projectAlias,
   active,
   you,
   filters,
@@ -176,6 +180,7 @@ function IssueList({
 }: {
   projectId: Id<"projects">;
   organizationSlug: string;
+  projectAlias: string;
   active: Connection[];
   /** The Linked GitHub user ID; the Involves filter shows only with one. */
   you: number | undefined;
@@ -221,6 +226,16 @@ function IssueList({
   const select = (ids: Id<"integrationIssues">[]) => setSelection({ key: listKey, ids });
   const batch = useIssueBatch(projectId);
   const busy = batch.running !== null;
+  // The Import popup's issues; a bulk import clears the selection once it lands.
+  const [importing, setImporting] = useState<{ issues: ImportTarget[]; bulk: boolean } | null>(null);
+  const { canCreateTask } = useProjectPermissions(projectId);
+  const importOne = (issue: ImportTarget) =>
+    canCreateTask ? () => setImporting({ issues: [{ repositoryId: issue.repositoryId, number: issue.number }], bulk: false }) : undefined;
+  const taskRef = (issue: { trackedTask?: IssueSummary["trackedTask"] }): TrackedTaskRef | undefined => {
+    if (!issue.trackedTask) return undefined;
+    const refId = `${projectAlias}-${issue.trackedTask.refNumber}`;
+    return { refId, href: appRoute.task(organizationSlug, refId) };
+  };
 
   return (
     <>
@@ -363,17 +378,25 @@ function IssueList({
         </div>
       </div>
       {search.active ? (
-        <SearchResults
-          search={search}
-          names={names}
-          hrefFor={hrefFor}
-          notices={notices}
-        />
+        <SearchResults search={search} names={names} hrefFor={hrefFor} notices={notices} onImport={importOne} />
       ) : status === "LoadingFirstPage" ? (
         <ListSkeleton />
       ) : results.length ? (
         <SettingsCatalogListFrame>
           <ListHeader rows={results} selectedIds={selectedIds} onSelectionChange={select} busy={busy}>
+            {canCreateTask ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  setImporting({ issues: results.flatMap((issue) => (selectedIds.includes(issue._id) ? [{ repositoryId: issue.repositoryId, number: issue.number }] : [])), bulk: true })
+                }
+              >
+                <SquarePlus />
+                Import as tasks
+              </Button>
+            ) : null}
             {tab === "open" ? (
               <CloseSelectedIssues
                 projectId={projectId}
@@ -399,6 +422,8 @@ function IssueList({
               selectionDisabled={busy}
               selected={selectedIds.includes(issue._id)}
               onSelectedChange={(checked) => select(checked ? [...selectedIds, issue._id] : selectedIds.filter((id) => id !== issue._id))}
+              task={taskRef(issue)}
+              onImport={importOne(issue)}
             />
           ))}
         </SettingsCatalogListFrame>
@@ -425,6 +450,12 @@ function IssueList({
           }
         />
       )}
+      <ImportIssuesDialog
+        projectId={projectId}
+        issues={importing?.issues ?? null}
+        onClose={() => setImporting(null)}
+        onImported={() => importing?.bulk && select([])}
+      />
       {list.hasMore && !search.active ? (
         <Button variant="outline" size="sm" className="self-start" disabled={list.isLoadingMore} onClick={list.loadMore}>
           {list.isLoadingMore ? "Loading…" : "Load more"}
@@ -440,11 +471,14 @@ function SearchResults({
   names,
   hrefFor,
   notices,
+  onImport,
 }: {
   search: ReturnType<typeof useIssueSearch>;
   names: Map<string, string>;
   hrefFor: (repositoryId: string, number: number) => RouteTarget;
   notices: string[];
+  /** A hit carries no task: the import skips one the project tracks and says so. */
+  onImport: (issue: ImportTarget) => (() => void) | undefined;
 }) {
   return (
     <>
@@ -466,6 +500,7 @@ function SearchResults({
               repository={names.get(issue.repositoryId) ?? ""}
               href={hrefFor(issue.repositoryId, issue.number)}
               showState
+              onImport={onImport(issue)}
             />
           ))}
         </SettingsCatalogListFrame>

@@ -15,6 +15,12 @@ const loadHistory = vi.fn();
 const updateIssue = vi.fn();
 const readPermission = vi.fn();
 const searchIssues = vi.fn();
+const importIssues = vi.fn();
+let projectRole = "member";
+const taskLists = [
+  { _id: "list_now", name: "Now", ref: "NOW", isDefault: false },
+  { _id: "list_inbox", name: "Inbox", ref: "INBOX", isDefault: true },
+];
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 let pageStatus = "Exhausted";
@@ -27,15 +33,19 @@ vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (getFunctionName(fn) === getFunctionName(api.projects.core.getByAlias)) return { _id: "project_1" };
     if (getFunctionName(fn) === getFunctionName(api.integrations.github.accounts.listMine)) return linkedAccounts;
+    if (getFunctionName(fn) === getFunctionName(api.projects.members.getMyRole)) return projectRole;
     return args === "skip" ? undefined : status;
   },
-  usePaginatedQuery: (_fn: unknown, args: unknown) => {
+  usePaginatedQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    if (getFunctionName(fn) === getFunctionName(api.tasks.lists.list)) return { results: taskLists, status: "Exhausted", loadMore: vi.fn() };
     paginatedArgs(args);
     return { results, status: pageStatus, loadMore: vi.fn() };
   },
   useMutation: () => loadHistory,
   useAction: (fn: Parameters<typeof getFunctionName>[0]) =>
-    getFunctionName(fn) === getFunctionName(api.integrations.github.states.updateIssue)
+    getFunctionName(fn) === getFunctionName(api.integrations.github.trackedIssues.importAsTasks)
+      ? importIssues
+      : getFunctionName(fn) === getFunctionName(api.integrations.github.states.updateIssue)
       ? updateIssue
       : getFunctionName(fn) === getFunctionName(api.integrations.github.issues.search)
         ? searchIssues
@@ -63,6 +73,7 @@ afterEach(() => {
   search = "";
   results = [];
   pageStatus = "Exhausted";
+  projectRole = "member";
   vi.clearAllMocks();
 });
 
@@ -307,6 +318,56 @@ describe("IssuesPage", () => {
     finishRetry();
     await waitFor(() => expect(updateIssue).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: "repo_2", number: 1, state: "open" }));
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Select issue #2" }).hasAttribute("disabled")).toBe(false));
+  });
+
+  test("a tracked issue's row shows its task ref after the title; its Tasks menu offers Import only while untracked", () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    results = [issue(1, { trackedTask: { taskId: "task_1", refNumber: 12 } }), issue(2)];
+    render(<IssuesPage />);
+    expect(screen.getByRole("link", { name: "WEB-12" }).getAttribute("href")).toBe("/o/org/WEB?task=WEB-12");
+
+    const menus = screen.getAllByRole("button", { name: "Tasks" });
+    fireEvent.pointerDown(menus[0], { button: 0, pointerType: "mouse" });
+    expect(screen.getByRole("menuitem", { name: /Tracked as WEB-12/ })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /Import as task/ })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.pointerDown(screen.getAllByRole("button", { name: "Tasks" })[1], { button: 0, pointerType: "mouse" });
+    fireEvent.click(screen.getByRole("menuitem", { name: /Import as task/ }));
+    expect(screen.getByRole("dialog", { name: "Import as task" })).toBeTruthy();
+  });
+
+  test("a member who can't create tasks gets no Tasks menu and no Import as tasks", () => {
+    projectRole = "viewer";
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    results = [issue(1)];
+    render(<IssuesPage />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible issues" }));
+    expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Import as tasks" })).toBeNull();
+  });
+
+  test("Import as tasks on the selection imports into the default List, says what was skipped, and clears the selection", async () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    results = [issue(1), issue(2), issue(3)];
+    importIssues.mockResolvedValue({
+      imported: [{ repositoryId: "repo_2", number: 1, taskId: "t1", refId: "WEB-1" }, { repositoryId: "repo_2", number: 2, taskId: "t2", refId: "WEB-2" }],
+      tracked: [{ repositoryId: "repo_2", number: 3, taskId: "t0", refId: "WEB-9" }],
+    });
+    render(<IssuesPage />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible issues" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import as tasks" }));
+    const dialog = screen.getByRole("dialog", { name: "Import 3 issues as tasks" });
+    expect(within(dialog).getByRole("combobox", { name: "List" }).textContent).toContain("Inbox");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() =>
+      expect(importIssues).toHaveBeenCalledWith({
+        projectId: "project_1",
+        listId: "list_inbox",
+        issues: [1, 2, 3].map((number) => ({ repositoryId: "repo_2", number })),
+      })
+    );
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Imported 2 issues into Inbox", { description: "#3 is already tracked as WEB-9" }));
+    expect(screen.getByText("3 issues")).toBeTruthy();
   });
 
   test("the reader's browser pane pages Closed history too", () => {

@@ -7,6 +7,7 @@ import {
   guideStatusValidator,
   guideStepValidator,
   normalizedIssueValidator,
+  trackedTaskValidator,
   type NormalizedPullRequest,
   pullRequestStackValidator,
   pullRequestStateValidator,
@@ -151,15 +152,27 @@ export const issueWriteFieldsValidator = v.object({
 });
 export type IssueWriteFields = Infer<typeof issueWriteFieldsValidator>;
 
+/** The viewing project's task for a Tracked issue; the ref renders as the project's alias and `refNumber`. */
+export const issueTrackedTaskValidator = trackedTaskValidator.omit("projectId");
+export type IssueTrackedTask = Infer<typeof issueTrackedTaskValidator>;
+
 export const issueSummaryValidator = v.object({
   _id: v.id("integrationIssues"),
   repositoryId: v.id("integrationRepositories"),
   ...normalizedIssueValidator.fields,
+  trackedTask: v.optional(issueTrackedTaskValidator),
 });
 export type IssueSummary = Infer<typeof issueSummaryValidator>;
 
-export function toIssueSummary(row: Doc<"integrationIssues">): IssueSummary {
+/** `projectId`'s entry of the row's trackedTasks, if it tracks the issue. */
+export function toIssueTrackedTask(row: Pick<Doc<"integrationIssues">, "trackedTasks">, projectId: Id<"projects">): IssueTrackedTask | undefined {
+  const entry = row.trackedTasks?.find((tracked) => tracked.projectId === projectId);
+  return entry && { taskId: entry.taskId, refNumber: entry.refNumber };
+}
+
+export function toIssueSummary(row: Doc<"integrationIssues">, projectId: Id<"projects">): IssueSummary {
   return {
+    trackedTask: toIssueTrackedTask(row, projectId),
     _id: row._id,
     repositoryId: row.repositoryId,
     number: row.number,

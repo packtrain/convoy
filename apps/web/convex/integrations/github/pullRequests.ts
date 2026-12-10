@@ -207,10 +207,12 @@ export const getReadableContext = internalQuery({
     number: v.number(),
     /** An issue has no stored PR row to read. */
     kind: v.optional(numberKindValidator),
+    /** The CLI's key, for a caller without a session. */
+    apiKey: v.optional(v.string()),
   },
   returns: v.union(readableContextValidator, v.null()),
   handler: async (ctx, args) => {
-    const link = await getReadableRepositoryLink(ctx, args.projectId, args.repositoryId);
+    const link = await getReadableRepositoryLink(ctx, args.projectId, args.repositoryId, args.apiKey);
     const repository = link ? await getRepositoryById(ctx, link.repositoryId) : null;
     if (!link || !repository) {
       return null;
@@ -231,7 +233,7 @@ export const getReadableContext = internalQuery({
 
 // --- Live reads ---
 
-type ReadArgs = { projectId: Id<"projects">; repositoryId: string; number: number; kind?: NumberKind };
+type ReadArgs = { projectId: Id<"projects">; repositoryId: string; number: number; kind?: NumberKind; apiKey?: string };
 
 /**
  * Runs `read` with a repository-scoped token, then rechecks access, since it

@@ -65,6 +65,8 @@ export type IssueState = Infer<typeof issueStateValidator>;
 
 /** Labels an issue filter may name: GitHub ANDs them, so more rarely match anything. */
 export const ISSUE_FILTER_MAX_LABELS = 10;
+/** Issues one Import as task call takes; the bulk bar sends more in batches. */
+export const IMPORT_MAX_ISSUES = 100;
 /** A label name search can't quote; the search leaves it out and says so. */
 export const UNSEARCHABLE_LABEL = /["\\]/;
 
@@ -85,6 +87,10 @@ export const normalizedIssueValidator = v.object({
   providerUpdatedAt: v.number(),
 });
 export type NormalizedIssue = Infer<typeof normalizedIssueValidator>;
+
+/** A Tracked issue's task in one project, on the stored issue row so the list shows its ref with no extra read. */
+export const trackedTaskValidator = v.object({ projectId: v.id("projects"), taskId: v.id("tasks"), refNumber: v.number() });
+export type TrackedTask = Infer<typeof trackedTaskValidator>;
 
 /** A PR attached to a CLI thread or message, by name; title and state resolve live. */
 export const attachedPullRequestValidator = v.object({

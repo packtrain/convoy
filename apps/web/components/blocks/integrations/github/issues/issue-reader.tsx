@@ -115,6 +115,8 @@ export function IssueReader({
   }
   if (!issue) return <IssueReaderSkeleton />;
 
+  const trackedRefId = result?.trackedTask ? `${projectAlias}-${result.trackedTask.refNumber}` : null;
+  const trackedRef = trackedRefId ? { refId: trackedRefId, href: appRoute.task(organizationSlug, trackedRefId) } : undefined;
   const repository = status?.connections.find((connection) => connection.repositoryId === repositoryId)?.repository;
   const githubUrl = repository ? `${repository.htmlUrl}/issues/${number}` : null;
 
@@ -163,6 +165,7 @@ export function IssueReader({
           organizationSlug={organizationSlug}
           projectAlias={projectAlias}
           returnTo={selfHref}
+          task={trackedRef}
         />
       </div>
     </div>

@@ -1209,6 +1209,7 @@ export const permanentlyDelete = internalMutation({
     await deleteAgentThreadWorkByTask(ctx, task.projectId, args.taskId);
     await deleteRecurrenceByTaskId(ctx, args.taskId);
     await deleteSyncedDoc(ctx, args.taskId);
+    await ctx.runMutation(internal.integrations.github.trackedIssues.untrackDeletedTask, { taskId: args.taskId });
     await deleteTask(ctx, args.taskId);
   },
 });

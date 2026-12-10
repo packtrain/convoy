@@ -4,6 +4,10 @@ import type { PaginationOptions, PaginationResult } from "convex/server";
 import { mergedStream, stream } from "convex-helpers/server/stream";
 import schema from "../../../schema";
 import type { IssueState, NormalizedIssue } from "../../../lib/contracts/github";
+import type { TrackedTask } from "../../../lib/contracts/github";
+import { getTaskById } from "../../../tasks/lib/tasksRepo";
+import { getRepositoryById } from "./integrationRepositoriesRepo";
+import { listTrackedIssuesForIssue } from "./integrationTrackedIssuesRepo";
 import type { IssueWriteFields, ListOrder, ListSort } from "./validators";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -100,6 +104,7 @@ function isUnchanged(existing: Doc<"integrationIssues">, incoming: NormalizedIss
  * One row per repository and number. Older provider timestamps never
  * overwrite newer ones, and unchanged rows are not written. Closed issues
  * update stored rows, and are added only with `insertClosed` (once closed history started).
+ * Sync never writes `trackedTasks` on an existing row; only the tracked-issue writes do.
  */
 export async function upsertIssue(
   ctx: MutationCtx,
@@ -110,12 +115,39 @@ export async function upsertIssue(
   const existing = await getIssueByNumber(ctx, repositoryId, incoming.number);
   if (!existing) {
     if (incoming.state !== "open" && !insertClosed) return { written: false };
-    await ctx.db.insert("integrationIssues", { repositoryId, ...incoming, syncedAt: Date.now() });
+    // A Tracked issue outlives its row, so a row stored again (closed history, a reconnect) gets its tasks back.
+    const trackedTasks = await trackedTasksFor(ctx, repositoryId, incoming.number);
+    await ctx.db.insert("integrationIssues", { repositoryId, ...incoming, syncedAt: Date.now(), ...(trackedTasks.length ? { trackedTasks } : {}) });
     return { written: true, previousState: null };
   }
   if (incoming.providerUpdatedAt < existing.providerUpdatedAt || isUnchanged(existing, incoming)) return { written: false };
   await ctx.db.patch("integrationIssues", existing._id, { ...incoming, syncedAt: Date.now() });
   return { written: true, previousState: existing.state };
+}
+
+/** Every project's task for one issue, from the Tracked issue rows. */
+async function trackedTasksFor(ctx: MutationCtx, repositoryId: Id<"integrationRepositories">, number: number): Promise<TrackedTask[]> {
+  const repository = await getRepositoryById(ctx, repositoryId);
+  const rows = repository ? await listTrackedIssuesForIssue(ctx, repository, number) : [];
+  const tasks = await Promise.all(rows.map((row) => getTaskById(ctx, row.taskId)));
+  return rows.flatMap((row, at) => {
+    const task = tasks[at];
+    return task ? [{ projectId: row.projectId, taskId: row.taskId, refNumber: task.refNumber }] : [];
+  });
+}
+
+/** Mirrors a Tracked issue's task onto the stored row, or removes it (`entry` null); no row, no write. */
+export async function setTrackedTask(
+  ctx: MutationCtx,
+  repositoryId: Id<"integrationRepositories">,
+  number: number,
+  taskId: Id<"tasks">,
+  entry: TrackedTask | null
+): Promise<void> {
+  const row = await getIssueByNumber(ctx, repositoryId, number);
+  if (!row) return;
+  const others = (row.trackedTasks ?? []).filter((tracked) => tracked.taskId !== taskId);
+  await ctx.db.patch("integrationIssues", row._id, { trackedTasks: entry ? [...others, entry] : others });
 }
 
 /**

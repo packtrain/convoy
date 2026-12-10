@@ -3,7 +3,9 @@ import type { MutationCtx } from "../../../_generated/server";
 import { internal } from "../../../_generated/api";
 import { WATCH_EVALUATION_DELAY_MS, WATCH_EVALUATION_STALE_MS } from "./constants";
 import { getStalestOpenPullRequest } from "./integrationPullRequestsRepo";
-import { HISTORIES, getRepositoryById, historyFloor, listHistoryFloor, updateRepositorySync, type HistoryKind } from "./integrationRepositoriesRepo";
+import { HISTORIES, findRepositoryByIdentity, getRepositoryById, historyFloor, listHistoryFloor, updateRepositorySync, type HistoryKind } from "./integrationRepositoriesRepo";
+import { setTrackedTask } from "./integrationIssuesRepo";
+import { deleteTrackedIssue, getTrackedIssue, insertTrackedIssue, listTrackedIssuesForTask } from "./integrationTrackedIssuesRepo";
 import { deactivateRepositoryLink, getActiveRepositoryLinkForRepository } from "./integrationRepositoryLinksRepo";
 import { getThreadById, setThreadPullRequestChecksRunning } from "../../../cli/threads/lib/cliThreadsRepo";
 import { deleteWatch, listWatchesForProjectRepository, patchWatch } from "./integrationPullRequestWatchesRepo";
@@ -126,5 +128,27 @@ export async function scheduleWatchEvaluations(ctx: MutationCtx, watches: Doc<"i
       continue;
     }
     await scheduleWatchEvaluation(ctx, watch._id, now + WATCH_EVALUATION_DELAY_MS);
+  }
+}
+
+/** Links an issue to a task, on the stored row too; one task per issue per project, so a second link throws (docs/specs/github-issues.md#tracked-issues). */
+export async function trackIssue(
+  ctx: MutationCtx,
+  repository: Doc<"integrationRepositories">,
+  link: { projectId: Id<"projects">; number: number; title: string; url: string },
+  task: { taskId: Id<"tasks">; refNumber: number }
+): Promise<void> {
+  const { organizationId, provider, host, providerRepositoryId, owner, name } = repository;
+  if (await getTrackedIssue(ctx, link.projectId, repository, link.number)) throw new Error("The project already tracks this issue");
+  await insertTrackedIssue(ctx, { organizationId, provider, host, providerRepositoryId, ...link, repository: `${owner}/${name}`, taskId: task.taskId });
+  await setTrackedTask(ctx, repository._id, link.number, task.taskId, { projectId: link.projectId, taskId: task.taskId, refNumber: task.refNumber });
+}
+
+/** Unlinks every issue the task tracks, on their stored rows too. */
+export async function untrackTask(ctx: MutationCtx, taskId: Id<"tasks">): Promise<void> {
+  for (const tracked of await listTrackedIssuesForTask(ctx, taskId)) {
+    await deleteTrackedIssue(ctx, tracked._id);
+    const repository = await findRepositoryByIdentity(ctx, tracked);
+    if (repository) await setTrackedTask(ctx, repository._id, tracked.number, taskId, null);
   }
 }

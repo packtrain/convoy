@@ -75,6 +75,32 @@ export function normalizeLabel(raw: unknown): NormalizedIssue["labels"][number] 
   return { name: str(label.name), color: text(label.color) };
 }
 
+/**
+ * An imported issue's task type and tags: the first label, in GitHub's order, matching a type's name or key
+ * ignoring case sets the type; every label becomes a tag (docs/specs/github-issues.md#import-as-task).
+ */
+export function issueTaskFields(labels: { name: string }[], types: readonly { key: string; name: string }[]): { taskTypeKey?: string; tags: string[] } {
+  const byName = new Map(types.flatMap((type) => [[type.key.toLowerCase(), type.key] as const, [type.name.toLowerCase(), type.key] as const]));
+  const taskTypeKey = labels.map((label) => byName.get(label.name.toLowerCase())).find((key) => key !== undefined);
+  return { ...(taskTypeKey ? { taskTypeKey } : {}), tags: labels.map((label) => label.name) };
+}
+
+/** Fenced blocks and inline code spans, where GitHub shows `<!-- -->` as text. */
+const MARKDOWN_CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)/;
+const HTML_COMMENT = /<!--[\s\S]*?-->/g;
+
+/**
+ * An issue body without its hidden HTML comments (template hints), which a task description would show.
+ * ponytail: skips fences and inline code only; an indented code block's comment is dropped too.
+ */
+export function stripHiddenComments(markdown: string): string {
+  return markdown
+    .split(MARKDOWN_CODE)
+    .map((part, at) => (at % 2 === 1 ? part : part.replace(HTML_COMMENT, "")))
+    .join("")
+    .trim();
+}
+
 /** A REST or webhook issue; null for a PR, which GitHub lists as an issue with `pull_request`. */
 export function normalizeIssue(raw: unknown): NormalizedIssue | null {
   const issue = record(raw);

@@ -189,6 +189,7 @@ import type * as integrations_github_lib_integrationPullRequestsRepo from "../in
 import type * as integrations_github_lib_integrationRepositoriesRepo from "../integrations/github/lib/integrationRepositoriesRepo.js";
 import type * as integrations_github_lib_integrationRepositoryLinksRepo from "../integrations/github/lib/integrationRepositoryLinksRepo.js";
 import type * as integrations_github_lib_integrationSetupsRepo from "../integrations/github/lib/integrationSetupsRepo.js";
+import type * as integrations_github_lib_integrationTrackedIssuesRepo from "../integrations/github/lib/integrationTrackedIssuesRepo.js";
 import type * as integrations_github_lib_invariants from "../integrations/github/lib/invariants.js";
 import type * as integrations_github_lib_lifecycle from "../integrations/github/lib/lifecycle.js";
 import type * as integrations_github_lib_parsers from "../integrations/github/lib/parsers.js";
@@ -201,6 +202,7 @@ import type * as integrations_github_reviews from "../integrations/github/review
 import type * as integrations_github_setup from "../integrations/github/setup.js";
 import type * as integrations_github_states from "../integrations/github/states.js";
 import type * as integrations_github_sync from "../integrations/github/sync.js";
+import type * as integrations_github_trackedIssues from "../integrations/github/trackedIssues.js";
 import type * as lib_access_apiKeys from "../lib/access/apiKeys.js";
 import type * as lib_access_auth from "../lib/access/auth.js";
 import type * as lib_access_mintApiKey from "../lib/access/mintApiKey.js";
@@ -604,6 +606,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/lib/integrationRepositoriesRepo": typeof integrations_github_lib_integrationRepositoriesRepo;
   "integrations/github/lib/integrationRepositoryLinksRepo": typeof integrations_github_lib_integrationRepositoryLinksRepo;
   "integrations/github/lib/integrationSetupsRepo": typeof integrations_github_lib_integrationSetupsRepo;
+  "integrations/github/lib/integrationTrackedIssuesRepo": typeof integrations_github_lib_integrationTrackedIssuesRepo;
   "integrations/github/lib/invariants": typeof integrations_github_lib_invariants;
   "integrations/github/lib/lifecycle": typeof integrations_github_lib_lifecycle;
   "integrations/github/lib/parsers": typeof integrations_github_lib_parsers;
@@ -616,6 +619,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/setup": typeof integrations_github_setup;
   "integrations/github/states": typeof integrations_github_states;
   "integrations/github/sync": typeof integrations_github_sync;
+  "integrations/github/trackedIssues": typeof integrations_github_trackedIssues;
   "lib/access/apiKeys": typeof lib_access_apiKeys;
   "lib/access/auth": typeof lib_access_auth;
   "lib/access/mintApiKey": typeof lib_access_mintApiKey;

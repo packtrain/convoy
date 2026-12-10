@@ -1,0 +1,192 @@
+import { ConvexError, v, type Infer } from "convex/values";
+import { api, internal } from "../../_generated/api";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { action, internalMutation, internalQuery, query } from "../../_generated/server";
+import { ProjectPermission } from "../../../lib/authz/permissions";
+import { BUILT_IN_TASK_TYPES } from "../../../lib/tasks/task-types";
+import { attributionTokenArgs } from "../../lib/access/threadContext";
+import { IMPORT_MAX_ISSUES } from "../../lib/contracts/github";
+import { normalizeTaskDescription } from "../../lib/contracts/taskDescription";
+import { getTaskById } from "../../tasks/lib/tasksRepo";
+import type { createTaskResultValidator } from "../../tasks/lib/validators";
+import { errors } from "./errors";
+import { githubFetch, repoPath } from "./lib/github";
+import { findLinkedRepository, getRepositoryById } from "./lib/integrationRepositoriesRepo";
+import { findRepositoryLinkForProjectAndRepository, listActiveRepositoryLinksForProject } from "./lib/integrationRepositoryLinksRepo";
+import { getTrackedIssue, listTrackedIssuesForTask } from "./lib/integrationTrackedIssuesRepo";
+import { trackIssue, untrackTask } from "./lib/lifecycle";
+import { issueTaskFields, normalizeIssue, record, str, stripHiddenComments } from "./lib/parsers";
+import { authorizeIntegrationProject } from "./lib/permissions";
+import { readLive } from "./pullRequests";
+
+// Tracked issues: Import as task, and the Issues row on task detail (docs/specs/github-issues.md#tracked-issues).
+
+/** Issue reads in flight at once, well under GitHub's limit on concurrent requests. */
+const READ_CONCURRENCY = 8;
+
+/** The list passes a repository id; the CLI names `owner/name`. */
+const issueRefValidator = v.union(
+  v.object({ repositoryId: v.string(), number: v.number() }),
+  v.object({ owner: v.string(), name: v.string(), number: v.number() })
+);
+const apiKeyArg = { apiKey: v.optional(v.string()) };
+
+const resultValidator = v.object({ repositoryId: v.id("integrationRepositories"), number: v.number(), taskId: v.id("tasks"), refId: v.string() });
+type ImportResult = Infer<typeof resultValidator>;
+
+/** An issue's connected repository, or why there is none. */
+async function connectedRepository(
+  ctx: Parameters<typeof getRepositoryById>[0],
+  links: Doc<"integrationRepositoryLinks">[],
+  issue: Infer<typeof issueRefValidator>
+): Promise<Doc<"integrationRepositories">> {
+  const link = "repositoryId" in issue ? links.find((candidate) => candidate.repositoryId === issue.repositoryId) : null;
+  const repository = link ? await getRepositoryById(ctx, link.repositoryId) : "owner" in issue ? (await findLinkedRepository(ctx, links, issue))?.repository : null;
+  if (!repository) throw new ConvexError(errors.ISSUE_REPOSITORY_NOT_CONNECTED);
+  return repository;
+}
+
+/** Each issue's connected repository, once the caller may create tasks; issues the project tracks come back answered. */
+export const resolveImport = internalQuery({
+  args: { projectId: v.id("projects"), issues: v.array(issueRefValidator), ...apiKeyArg },
+  returns: v.object({ toRead: v.array(v.object({ repositoryId: v.id("integrationRepositories"), number: v.number() })), tracked: v.array(resultValidator) }),
+  handler: async (ctx, { projectId, issues, apiKey }) => {
+    const access = await authorizeIntegrationProject(ctx, projectId, ProjectPermission.TASK_CREATE, apiKey);
+    if (!access) throw new ConvexError(errors.IMPORT_NOT_ALLOWED);
+    const links = await listActiveRepositoryLinksForProject(ctx, projectId);
+    const toRead: { repositoryId: Id<"integrationRepositories">; number: number }[] = [];
+    const tracked: ImportResult[] = [];
+    for (const issue of issues) {
+      const repository = await connectedRepository(ctx, links, issue);
+      const target = { repositoryId: repository._id, number: issue.number };
+      if (toRead.some((other) => other.repositoryId === target.repositoryId && other.number === target.number)) continue;
+      const existing = await getTrackedIssue(ctx, projectId, repository, issue.number);
+      const task = existing ? await getTaskById(ctx, existing.taskId) : null;
+      if (task) tracked.push({ ...target, taskId: task._id, refId: `${access.project.alias}-${task.refNumber}` });
+      else toRead.push(target);
+    }
+    return { toRead, tracked };
+  },
+});
+
+/** `read` over `items`, `READ_CONCURRENCY` at a time, in order. */
+async function inBatches<T, R>(items: T[], read: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  for (let at = 0; at < items.length; at += READ_CONCURRENCY) results.push(...(await Promise.all(items.slice(at, at + READ_CONCURRENCY).map(read))));
+  return results;
+}
+
+/**
+ * Import as task: reads each issue from GitHub (the list stores no bodies), then creates one Task per
+ * issue in `listId` (an id or ref; the default List without it). An issue the project already tracks is skipped.
+ */
+export const importAsTasks = action({
+  args: { projectId: v.id("projects"), issues: v.array(issueRefValidator), listId: v.optional(v.string()), ...attributionTokenArgs, ...apiKeyArg },
+  returns: v.object({ imported: v.array(resultValidator), tracked: v.array(resultValidator) }),
+  handler: async (ctx, { projectId, issues, listId, attributionToken, apiKey }): Promise<{ imported: ImportResult[]; tracked: ImportResult[] }> => {
+    if (issues.length === 0 || issues.length > IMPORT_MAX_ISSUES) throw new ConvexError(errors.IMPORT_COUNT);
+    const { toRead, tracked } = await ctx.runQuery(internal.integrations.github.trackedIssues.resolveImport, { projectId, issues, apiKey });
+    const byRepository = Map.groupBy(toRead, (target) => target.repositoryId);
+    // Every issue is read before any task is created, so a missing one creates nothing.
+    const reads = [];
+    for (const [repositoryId, group] of byRepository) {
+      const numbers = group.map((target) => target.number);
+      const { result, live } = await readLive(
+        ctx,
+        { projectId, repositoryId, number: numbers[0], kind: "issue", apiKey },
+        (token, context) => inBatches(numbers, (number) => githubFetch(`${repoPath(context)}/issues/${number}`, { token })),
+        errors.ISSUE_NOT_FOUND
+      );
+      for (const raw of result) {
+        const issue = normalizeIssue(raw);
+        if (!issue) throw new ConvexError(errors.ISSUE_NOT_FOUND);
+        const fields = record(raw);
+        const url = str(fields.html_url);
+        const body = typeof fields.body === "string" ? stripHiddenComments(fields.body) : "";
+        reads.push({
+          repositoryId,
+          number: issue.number,
+          title: issue.title,
+          url,
+          ...issueTaskFields(issue.labels, BUILT_IN_TASK_TYPES),
+          description: normalizeTaskDescription(`[${live.owner}/${live.name}#${issue.number}](${url})\n\n${body}`),
+        });
+      }
+    }
+    const imported: ImportResult[] = [];
+    // One transaction per issue keeps each under Convex's write limits however long the bodies are.
+    for (const read of reads) {
+      const { status, ...result } = await ctx.runMutation(internal.integrations.github.trackedIssues.createTrackedTask, {
+        projectId,
+        listId,
+        attributionToken,
+        apiKey,
+        ...read,
+      });
+      (status === "imported" ? imported : tracked).push(result);
+    }
+    return { imported, tracked };
+  },
+});
+
+/** One issue's Task, through the tasks domain's create path, and its link, unless the project already tracks the issue. */
+export const createTrackedTask = internalMutation({
+  args: {
+    projectId: v.id("projects"),
+    repositoryId: v.id("integrationRepositories"),
+    number: v.number(),
+    title: v.string(),
+    url: v.string(),
+    description: v.string(),
+    taskTypeKey: v.optional(v.string()),
+    tags: v.array(v.string()),
+    listId: v.optional(v.string()),
+    ...attributionTokenArgs,
+    ...apiKeyArg,
+  },
+  returns: v.object({ status: v.union(v.literal("imported"), v.literal("tracked")), ...resultValidator.fields }),
+  handler: async (ctx, { projectId, repositoryId, number, title, url, apiKey, ...task }) => {
+    const access = await authorizeIntegrationProject(ctx, projectId, ProjectPermission.TASK_CREATE, apiKey);
+    if (!access) throw new ConvexError(errors.IMPORT_NOT_ALLOWED);
+    const link = await findRepositoryLinkForProjectAndRepository(ctx, projectId, repositoryId);
+    const repository = link?.status === "active" ? await getRepositoryById(ctx, repositoryId) : null;
+    if (!repository) throw new ConvexError(errors.ISSUE_REPOSITORY_NOT_CONNECTED);
+    // An import that raced this one may have tracked the issue since it was resolved.
+    const existing = await getTrackedIssue(ctx, projectId, repository, number);
+    const existingTask = existing ? await getTaskById(ctx, existing.taskId) : null;
+    if (existingTask) return { status: "tracked" as const, repositoryId, number, taskId: existingTask._id, refId: `${access.project.alias}-${existingTask.refNumber}` };
+    // Nested, so the Task and its link commit together.
+    const created: Infer<typeof createTaskResultValidator> = await ctx.runMutation(api.tasks.core.create, {
+      projectId,
+      clientId: crypto.randomUUID(),
+      name: title,
+      priority: "None",
+      status: "To Do",
+      apiKey,
+      ...task,
+    });
+    await trackIssue(ctx, repository, { projectId, number, title, url }, created);
+    return { status: "imported" as const, repositoryId, number, taskId: created.taskId, refId: created.refId };
+  },
+});
+
+/** Permanently deleting a task unlinks its issues; only `tasks.core.permanentlyDelete` calls this. */
+export const untrackDeletedTask = internalMutation({
+  args: { taskId: v.id("tasks") },
+  returns: v.null(),
+  handler: async (ctx, { taskId }) => {
+    await untrackTask(ctx, taskId);
+    return null;
+  },
+});
+
+/** Task detail's Issues row: the issues the task tracks, as of their import. */
+export const listForTask = query({
+  args: { taskId: v.id("tasks") },
+  returns: v.array(v.object({ repository: v.string(), number: v.number(), title: v.string(), url: v.string() })),
+  handler: async (ctx, { taskId }) => {
+    const task = await getTaskById(ctx, taskId);
+    if (!task || !(await authorizeIntegrationProject(ctx, task.projectId, ProjectPermission.PROJECT_VIEW))) return [];
+    return (await listTrackedIssuesForTask(ctx, taskId)).map(({ repository, number, title, url }) => ({ repository, number, title, url }));
+  },
+});
