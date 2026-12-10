@@ -5,6 +5,7 @@ import { mergedStream, stream } from "convex-helpers/server/stream";
 import schema from "../../../schema";
 import { type NormalizedPullRequest, type PullRequestState } from "../../../lib/contracts/github";
 import { findLinkedRepository } from "./integrationRepositoriesRepo";
+import type { ListOrder, ListSort } from "./validators";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -32,8 +33,8 @@ export async function findLinkedPullRequest(
 export type PullRequestListOptions = {
   /** Open includes drafts; closed includes merged. */
   tab: "open" | "closed";
-  sort: "updated" | "created";
-  order: "asc" | "desc";
+  sort: ListSort;
+  order: ListOrder;
   /** Only rows updated at or after this (closed history's coverage). */
   updatedSince?: number;
   /** The You filters: only rows this GitHub person authored, or is assigned to. */

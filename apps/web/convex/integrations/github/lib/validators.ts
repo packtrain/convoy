@@ -224,6 +224,27 @@ export const pullRequestSearchHitValidator = v.object({
 });
 export type PullRequestSearchHit = Infer<typeof pullRequestSearchHitValidator>;
 
+/** A stored list's or a search's order: by last update or creation, newest or oldest first. */
+export const listSortValidator = v.union(v.literal("updated"), v.literal("created"));
+export type ListSort = Infer<typeof listSortValidator>;
+export const listOrderValidator = v.union(v.literal("asc"), v.literal("desc"));
+export type ListOrder = Infer<typeof listOrderValidator>;
+
+/** An issue from live search, which Convoy may never have stored: the list fields without `_id`. */
+export const issueSearchHitValidator = v.object({ repositoryId: v.id("integrationRepositories"), ...normalizedIssueValidator.fields });
+export type IssueSearchHit = Infer<typeof issueSearchHitValidator>;
+
+/** One page of live search, beside its hits. */
+export const searchPageValidator = v.object({
+  hasMore: v.boolean(),
+  /** GitHub timed out or has more hits than it returns, so narrow by repository or date. */
+  incomplete: v.boolean(),
+  /** Repositories past the fan-out bound, left out of this search. */
+  omittedRepositories: v.number(),
+  failures: v.array(v.object({ repositories: v.array(v.string()), message: v.string() })),
+});
+export type SearchPage = Infer<typeof searchPageValidator>;
+
 /** Closed history: some or every page imported, whether a page is on its way, and how far back it reaches. */
 const historyStatusValidator = v.object({ started: v.boolean(), complete: v.boolean(), loading: v.boolean(), coveredThrough: v.optional(v.number()) });
 

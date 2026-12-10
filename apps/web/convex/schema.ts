@@ -1766,7 +1766,8 @@ export default defineSchema({
     syncedAt: v.number(),
   })
     .index("by_repositoryId_and_number", ["repositoryId", "number"])
-    .index("by_repositoryId_and_state_and_providerUpdatedAt", ["repositoryId", "state", "providerUpdatedAt"]),
+    .index("by_repositoryId_and_state_and_providerUpdatedAt", ["repositoryId", "state", "providerUpdatedAt"])
+    .index("by_repositoryId_and_state_and_providerCreatedAt", ["repositoryId", "state", "providerCreatedAt"]),
 
   // A Guide: an agent-written walkthrough of one PR revision (docs/specs/github-integration.md → Guides).
   // Owned by the project, so another project linking the same repository never sees it.

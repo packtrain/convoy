@@ -14,6 +14,7 @@ const paginatedArgs = vi.fn();
 const loadHistory = vi.fn();
 const updateIssue = vi.fn();
 const readPermission = vi.fn();
+const searchIssues = vi.fn();
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 let pageStatus = "Exhausted";
@@ -34,7 +35,11 @@ vi.mock("convex/react", () => ({
   },
   useMutation: () => loadHistory,
   useAction: (fn: Parameters<typeof getFunctionName>[0]) =>
-    getFunctionName(fn) === getFunctionName(api.integrations.github.states.updateIssue) ? updateIssue : readPermission,
+    getFunctionName(fn) === getFunctionName(api.integrations.github.states.updateIssue)
+      ? updateIssue
+      : getFunctionName(fn) === getFunctionName(api.integrations.github.issues.search)
+        ? searchIssues
+        : readPermission,
 }));
 vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }), useAppSignOut: () => vi.fn() }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
@@ -137,11 +142,100 @@ describe("IssuesPage", () => {
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(1, "web"), link(2, "api")] };
     render(<IssuesPage />);
     expect(screen.getByText("No open issues")).toBeTruthy();
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "open", repositoryId: undefined });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "open", sort: "updated", order: "desc", repositoryId: undefined });
     fireEvent.pointerDown(screen.getByRole("button", { name: "Filter by repository" }), { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitemradio", { name: "acme/api" }));
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "open", repositoryId: "repo_2" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "open", sort: "updated", order: "desc", repositoryId: "repo_2" });
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+
+  test("Involves, labels and the sort narrow and order the query; the counts hide while Involves or a label filters", () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    results = [issue(1, { labels: [{ name: "bug", color: "d73a4a" }] }), issue(2, { labels: [{ name: "ui", color: "000000" }] })];
+    const view = render(<IssuesPage />);
+    const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name }), { button: 0, pointerType: "mouse" });
+    expect(screen.getByRole("button", { name: "Open2" })).toBeTruthy();
+    openMenu("Filter by involvement");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Assigned to you" }));
+    expect(screen.getByRole("button", { name: "Filter by involvement" }).textContent).toBe("Involves: Assigned to you");
+    expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
+    // The menu offers the shown rows' labels.
+    openMenu("Filter by label");
+    expect(screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent)).toEqual(["bug", "ui"]);
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "bug" }));
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "open", sort: "updated", order: "desc", involves: "assignee", labels: ["bug"], repositoryId: undefined });
+    // The open menu keeps its items while the narrowed list loads.
+    results = [];
+    view.rerender(<IssuesPage />);
+    expect(screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent)).toEqual(["bug", "ui"]);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    openMenu("Sort issues");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Created on" }));
+    expect(paginatedArgs).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "created", order: "desc" }));
+  });
+
+  test("a page cut short by the row cap says so and offers Load more, on Open as in the pane", () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    pageStatus = "CanLoadMore";
+    const view = render(<IssuesPage />);
+    expect(screen.getByText("No matches in the newest issues")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
+    pageStatus = "LoadingMore";
+    view.rerender(<IssuesPage />);
+    expect(screen.queryByText("Importing closed issues…")).toBeNull();
+    expect(screen.getByText("No matches in the newest issues")).toBeTruthy();
+
+    pageStatus = "CanLoadMore";
+    search = "?repo=repo_2&issue=1";
+    view.rerender(<IssuesPage />);
+    const browser = screen.getByRole("complementary", { name: "Issue browser" });
+    expect(within(browser).getByText("No matches in the newest issues")).toBeTruthy();
+  });
+
+  test("the labels menu stops at ten picks and says why", () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    results = [issue(1, { labels: Array.from({ length: 11 }, (_, index) => ({ name: `l${String(index).padStart(2, "0")}`, color: "" })) })];
+    render(<IssuesPage />);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter by label" }), { button: 0, pointerType: "mouse" });
+    for (let index = 0; index < 10; index++) fireEvent.click(screen.getByRole("menuitemcheckbox", { name: `l0${index}`.slice(-3) }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "l10" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("Up to 10 labels")).toBeTruthy();
+  });
+
+  test("a search lists GitHub's hits in every state, unselectable, opening the reader; a tab clears it", async () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    results = [issue(1, { labels: [{ name: 'say "hi"', color: "" }] })];
+    const { _id, ...hit } = issue(9, { title: "Old crash", state: "not_planned" });
+    void _id;
+    searchIssues.mockResolvedValue({ issues: [hit], hasMore: false, incomplete: false, omittedRepositories: 0, failures: [] });
+    const view = render(<IssuesPage />);
+    // A label search can't quote: the list and the pane both say it's left out.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter by label" }), { button: 0, pointerType: "mouse" });
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: 'say "hi"' }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search issues" }), { target: { value: "crash" } });
+    await waitFor(() => expect(screen.getByRole("link", { name: "Old crash" })).toBeTruthy());
+    expect(searchIssues).toHaveBeenLastCalledWith({ projectId: "project_1", query: "crash", sort: "updated", order: "desc", labels: ['say "hi"'], page: 1 });
+    const leftOut = `Search can't filter by the label say "hi", so it's left out.`;
+    expect(screen.getByText(leftOut)).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Closed as not planned" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Old crash" }).getAttribute("href")).toBe("/o/org/WEB/issues?repo=repo_2&issue=9");
+    expect(screen.queryByRole("checkbox", { name: "Select issue #9" })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Open/ }).getAttribute("aria-pressed")).toBe("false");
+
+    // The reader's pane keeps the search, and highlights the hit it opened.
+    search = "?repo=repo_2&issue=9";
+    view.rerender(<IssuesPage />);
+    const browser = screen.getByRole("complementary", { name: "Issue browser" });
+    await waitFor(() => expect(within(browser).getByRole("link", { name: "Old crash" }).getAttribute("aria-current")).toBe("page"));
+    expect(within(browser).getByRole("img", { name: "Closed as not planned" })).toBeTruthy();
+    expect(within(browser).getByText(leftOut)).toBeTruthy();
+    search = "";
+    view.rerender(<IssuesPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Open/ }));
+    expect(screen.getByRole("link", { name: "Issue 1" })).toBeTruthy();
+    expect((screen.getByRole("searchbox", { name: "Search issues" }) as HTMLInputElement).value).toBe("");
   });
 
   test("the tabs count each state; Closed lists closed issues with their glyphs and imports history, and its count waits for the whole history", () => {
@@ -156,7 +250,7 @@ describe("IssuesPage", () => {
 
     results = [issue(1, { state: "completed" }), issue(2, { state: "not_planned" })];
     fireEvent.click(screen.getByRole("button", { name: /^Closed/ }));
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "closed", repositoryId: undefined });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "closed", sort: "updated", order: "desc", repositoryId: undefined });
     expect(loadHistory).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: undefined, more: false });
     expect(screen.getByRole("img", { name: "Closed as completed" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "Closed as not planned" })).toBeTruthy();
@@ -225,7 +319,7 @@ describe("IssuesPage", () => {
     search = "?repo=repo_2&issue=1";
     view.rerender(<IssuesPage />);
     const browser = screen.getByRole("complementary", { name: "Issue browser" });
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "closed", repositoryId: undefined });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", tab: "closed", sort: "updated", order: "desc", repositoryId: undefined });
     fireEvent.click(within(browser).getByRole("button", { name: "Load more" }));
     expect(loadHistory).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: undefined, more: true });
   });

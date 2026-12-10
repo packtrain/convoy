@@ -63,6 +63,11 @@ export type Assignee = Infer<typeof assigneeValidator>;
 export const issueStateValidator = v.union(v.literal("open"), v.literal("completed"), v.literal("not_planned"));
 export type IssueState = Infer<typeof issueStateValidator>;
 
+/** Labels an issue filter may name: GitHub ANDs them, so more rarely match anything. */
+export const ISSUE_FILTER_MAX_LABELS = 10;
+/** A label name search can't quote; the search leaves it out and says so. */
+export const UNSEARCHABLE_LABEL = /["\\]/;
+
 /** Issue list metadata as fetched from GitHub; the stored row adds repositoryId and syncedAt. */
 export const normalizedIssueValidator = v.object({
   number: v.number(),

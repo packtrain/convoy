@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import { ProjectPermission } from "../../../../lib/authz/permissions";
 import { getOptionalAuthenticatedAccess } from "../../../lib/access/auth";
 import { authorizeProjectAccess, type AuthorizedProjectAccess } from "../../../lib/access/permissions";
+import { findLinkedAccount } from "./integrationLinkedAccountsRepo";
 import { getRepositoryById, normalizeRepositoryId } from "./integrationRepositoriesRepo";
 import { findRepositoryLinkForProjectAndRepository, listActiveRepositoryLinksForProject } from "./integrationRepositoryLinksRepo";
 
@@ -24,6 +25,13 @@ export async function authorizeIntegrationProject(
   }
   const access = await authorizeProjectAccess(ctx, auth.principal, projectId, permission);
   return access ? { ...access, userId: auth.user._id } : null;
+}
+
+/** The caller's Linked GitHub account in the project's organization, for the You and Involves filters; null without one or without access. */
+export async function getViewerGithubAccount(ctx: Ctx, projectId: Id<"projects">): Promise<{ userId: number; login: string } | null> {
+  const access = await authorizeIntegrationProject(ctx, projectId, ProjectPermission.PROJECT_VIEW);
+  const account = access ? await findLinkedAccount(ctx, access.project.organizationId, access.userId) : null;
+  return account ? { userId: account.github.userId, login: account.github.login } : null;
 }
 
 /** The project's active links when the caller may view the project, else null. */

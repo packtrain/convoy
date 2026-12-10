@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, usePaginatedQuery, type UsePaginatedQueryResult } from "convex/react";
 import { format } from "date-fns";
 import type { FunctionArgs } from "convex/server";
@@ -16,9 +16,13 @@ export const PAGE_SIZE = 30;
  * Newest-updated order shows a true prefix of closed history; any other
  * order shows only the imported window, so say how far back it reaches.
  */
-export function coverageNotice(coveredSince: number | null, { sort, order }: Pick<ListOptions, "sort" | "order">): string | null {
+export function coverageNotice(
+  coveredSince: number | null,
+  { sort, order }: Pick<ListOptions, "sort" | "order">,
+  noun: "pull requests" | "issues" = "pull requests"
+): string | null {
   if (coveredSince === null || (sort === "updated" && order === "desc")) return null;
-  return `Showing closed pull requests updated since ${format(coveredSince, "MMM d, yyyy")}. Load more to go further back.`;
+  return `Showing closed ${noun} updated since ${format(coveredSince, "MMM d, yyyy")}. Load more to go further back.`;
 }
 
 /** Stored PRs for one tab, with Closed's history paging. */
@@ -78,10 +82,17 @@ export function useClosedHistory(
   useEffect(() => {
     if (closed) void requestHistory({ projectId, repositoryId, more: false });
   }, [closed, requestHistory, projectId, repositoryId, scopeKey]);
+  // A filtered list reads one page per click, matches or not; this is the click it last read for.
+  const pagedFor = useRef<typeof wanted | null>(null);
   // A history page lands as more stored rows past the last loaded page; page them in.
   useEffect(() => {
-    if (status === "CanLoadMore" && results.length < target) loadMore(PAGE_SIZE);
-  }, [loadMore, results.length, status, target]);
+    if (status !== "CanLoadMore" || results.length >= target) return;
+    if (filtered) {
+      if (pagedFor.current === wanted) return;
+      pagedFor.current = wanted;
+    }
+    loadMore(PAGE_SIZE);
+  }, [filtered, loadMore, results.length, status, target, wanted]);
 
   const exhausted = status === "Exhausted";
   return {

@@ -26,6 +26,34 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
 - Its own page, linked under Pull requests in the project sidebar.
 - Open and Closed tabs with counts, search, filters for repository,
   involvement ("Involves: Everyone") and labels, and the sort menu.
+  The filters, the sort and the search live in page state, as on the PR
+  page: they survive opening an issue and reset on reload.
+- Involves offers Everyone, Opened by you and Assigned to you, and shows
+  only with a Linked GitHub account. Stored rows match by GitHub user ID
+  (`authorId`, `assigneeIds`); search adds `author:` or `assignee:` with
+  the account's login. There is no "Mentioning you": rows store no
+  mentions.
+- The labels menu lists the labels on the shown rows, plus any already
+  picked, and keeps the items it opened with while a pick reloads the
+  list. Picked labels must all match, ignoring case, in the stored list
+  and in search (one `label:` qualifier each). A filter takes up to 10:
+  the menu disables the rest and says so, and the API refuses more. A
+  label name with a quote or backslash can't be quoted in a search, so
+  search leaves it out and says so; the stored list still matches it.
+- The sort menu orders by Last updated or Created on, newest or oldest
+  first. The counts ignore Involves and labels, so they hide while either
+  filters. A filtered page reads at most 500 rows, ending short with Load
+  more, as the PR list's You filters do. Closed sorted by Created on reads
+  past rows below the history floor under the same cap. An empty page
+  that stopped short says "No matches in the newest issues" above Load
+  more.
+- Search goes to GitHub's search (`is:issue`, the project's repositories,
+  the filters) in every state and stores nothing. It deselects the tabs,
+  rows show the state glyph and take no selection, and picking a tab clears
+  it. A hit Convoy never stored opens in the reader from GitHub's live
+  copy. The reader's browser pane lists the same filters and search, with
+  a search box of its own but no filter controls; its empty line names
+  the page's filters when they narrow the list.
 - An always-shown list header, the PR list's `BulkActionsBar`: a select-all
   checkbox and the row count, then "N of M selected" with Import as tasks,
   Close (completed or not planned, behind a confirm dialog) and Clear.

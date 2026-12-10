@@ -277,6 +277,31 @@ describe("search", () => {
     expect((await search(asUser, project._id, "fix")).pullRequests.map((pr) => pr.number)).toEqual([1]);
   });
 
+  test("issues: is:issue with the Involves and label qualifiers, in every state, writing nothing", async () => {
+    const { org, project, asUser, t, github, repositoryId } = await connectedProject([fakePullRequest(1, { title: "Fix login" })], {}, [
+      fakeIssue(1, { title: "Login fails", labels: [{ name: "bug", color: "d73a4a" }], assignees: ["maya"] }),
+      fakeIssue(2, { title: "Old login bug", state: "closed", stateReason: "not_planned", labels: [{ name: "bug", color: "d73a4a" }] }),
+    ]);
+    const args = { projectId: project._id, query: "login", sort: "updated", order: "desc", page: 1 } as const;
+    const result = await asUser.action(api.integrations.github.issues.search, args);
+    expect(result.issues.map(({ number, state, repositoryId: id }) => ({ number, state, id }))).toEqual([
+      { number: 1, state: "open", id: repositoryId },
+      { number: 2, state: "not_planned", id: repositoryId },
+    ]);
+    expect(github.state.searches).toEqual(['is:issue repo:acme/repo-1 "login"']);
+
+    // Involves needs a Linked GitHub account; a label search can't quote is left out, never rewritten.
+    github.state.searches.length = 0;
+    expect((await asUser.action(api.integrations.github.issues.search, { ...args, involves: "assignee" })).issues).toEqual([]);
+    expect(github.state.searches).toEqual([]);
+    await linkGithubAccount(asUser, github, org._id, { id: 42, login: "maya" });
+    const narrowed = await asUser.action(api.integrations.github.issues.search, { ...args, involves: "assignee", labels: ["bug", 'b"ug'] });
+    expect(github.state.searches).toEqual(['is:issue repo:acme/repo-1 assignee:maya label:"bug" "login"']);
+    expect(narrowed.issues.map((issue) => issue.number)).toEqual([1]);
+    await drain(t);
+    expect(await t.run((run) => run.db.query("integrationIssues").collect())).toHaveLength(1);
+  });
+
   test("GitHub's incomplete answer is labeled, and a project without access finds nothing", async () => {
     const { ctx, org, user, project, asUser, github } = await connectedProject([fakePullRequest(1, { title: "Fix" })]);
     github.state.searchIncomplete = true;
