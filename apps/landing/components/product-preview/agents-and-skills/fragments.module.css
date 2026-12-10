@@ -163,6 +163,15 @@
   .templates .sectionTitle, .skillStage .sectionHead p, .skillStage > .section:first-child { display:none; }
 }
 
+/* agent-file-section.tsx: the editor (h-74 on the page), then its size and author beside a disabled Save. */
+.memoryStage { display:flex; flex-direction:column; gap:16px; height:100%; padding:20px 40px; }
+.memoryStage .section { padding-bottom:16px; }
+.memoryStage .editor { height:296px; }
+.agentFile { display:flex; flex-direction:column; gap:8px; width:100%; }
+.fileFoot { display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--muted); font-size:12px; line-height:16px; }
+.saveButton { display:inline-flex; align-items:center; height:32px; padding:0 12px; border-radius:8px; background:oklch(.922 0 0); color:oklch(.205 0 0); font-size:14px; font-weight:500; white-space:nowrap; opacity:.5; }
+@media (max-width: 639px) { .memoryStage { padding:20px 16px; } .memoryStage .sectionHead p { display:none; } }
+
 /* `convoy … --help`, trimmed to the commands, then the MCP tool names. */
 .help { width:100%; padding:20px 24px; border:1px solid var(--border); border-radius:10px; background:#0d0d10; color:var(--foreground); font:13px/20px var(--font-preview-mono),ui-monospace,monospace; }
 .help p { margin:0; }

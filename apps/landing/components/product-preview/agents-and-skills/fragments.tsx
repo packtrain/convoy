@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowDownToLine, ArrowRight, Bug, Bold, Bot, Check, ChevronDown, ChevronLeft, CircleFadingArrowUp, Code, Ellipsis, FilePenLine, FileText, Italic, GitBranch, List, ListOrdered, Maximize2, MessageSquare, MessageSquarePlus, MousePointerClick, PanelRightOpen, Pencil, Pilcrow, Plug, Plus, Repeat2, Search, Sparkles, SquareCode, Strikethrough, TerminalSquare, Trash2, Underline, Wrench } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, Bug, Bold, Bot, Check, ChevronDown, ChevronLeft, CircleFadingArrowUp, Code, Ellipsis, FilePenLine, FileText, Italic, GitBranch, List, ListOrdered, Maximize2, MessageSquare, MessageSquarePlus, MousePointerClick, PanelRightOpen, Pencil, Pilcrow, Plug, Plus, Repeat2, Search, Sparkles, SquareCode, SquareTerminal, Strikethrough, TerminalSquare, Trash2, Underline, Wrench } from "lucide-react";
 import { threads } from "../fixtures";
 import { projectAgents } from "../project-organization/fixtures";
 import { PreviewComposer } from "../preview-composer";
@@ -156,14 +156,59 @@ export function SkillEditorStage() {
   </div>;
 }
 
-// skill-file-list.tsx: one row per path, then Add file.
+// skill-file-list.tsx: one row per path, then Add file. Agents reuse it for their files.
+const filesDescription = "Additional files an agent can read on demand. Folders live in the path.";
+const FileRows = ({ paths }: { paths: string[] }) => <>
+  <ul className={styles.files}>{paths.map(path => <li key={path}><FileText /><span>{path}</span><Trash2 className={styles.end} /></li>)}</ul>
+  <span className={styles.outlineButton}><Plus />Add file</span>
+</>;
 export function SkillFiles() {
   return <div className={`${styles.settings} ${styles.fileList}`}>
-    <div className={styles.sectionHead}><b>Files</b><p>Additional files an agent can read on demand. Folders live in the path.</p></div>
-    <ul className={styles.files}>
-      <li><FileText /><span>models.md</span><Trash2 className={styles.end} /></li>
-    </ul>
-    <span className={styles.outlineButton}><Plus />Add file</span>
+    <div className={styles.sectionHead}><b>Files</b><p>{filesDescription}</p></div>
+    <FileRows paths={["models.md"]} />
+  </div>;
+}
+
+// agent-file-section.tsx on a Project agent's edit page: the editor, its size against the 16 KB cap, who changed it last, and Save.
+const AgentFile = ({ title, size, by, when, children }: { title: string; size: string; by: string; when: string; children: ReactNode }) => <div className={styles.agentFile}>
+  <Editor label={null}>{children}</Editor>
+  <div className={styles.fileFoot}><span>{size} of 16 KB · {by} · {when}</span><span className={styles.saveButton}>Save {title.toLowerCase()}</span></div>
+</div>;
+const reviewerMemory = <ul>
+  <li>Maya owns billing. Ask her before approving a change to invoices.</li>
+  <li>Retries go through the delivery queue, never inline in the request.</li>
+  <li>Run <code>pnpm test webhooks</code> before approving a webhook change.</li>
+  <li>Deploy notes go to #releases, not #ops.</li>
+</ul>;
+
+// Reviewer's Memory and Files sections, in the edit page's order. The agent wrote the last memory entry, so it is credited "Reviewer for Maya Chen".
+export function MemoryStage() {
+  return <div className={`${styles.settings} ${styles.memoryStage}`} data-shrink>
+    <Section title="Memory" description="Facts the agent keeps between threads. It edits this itself, and every new thread starts with it. Saved on its own, not with the form.">
+      <AgentFile title="Memory" size="242 B" by="Reviewer for Maya Chen" when="2h ago">{reviewerMemory}</AgentFile>
+    </Section>
+    <Section title="Files" description={filesDescription}>
+      <div className={styles.fileList}><FileRows paths={["checklists/review.md", "runbooks/release.md"]} /></div>
+    </Section>
+  </div>;
+}
+
+// The agent saving a correction: the files instructions point it at `convoy agent files`, a shell call titled by its command (terminal-tool-part.tsx).
+export function MemoryWrite() {
+  return <div className={`${styles.fragment} ${styles.messages}`}>
+    <User>Deploy notes go to #releases now, not #ops.</User>
+    <div className={styles.tool}><SquareTerminal /><span>convoy agent files append MEMORY.md --text &quot;- Deploy notes go to #releases, not #ops.&quot;</span></div>
+    <p>Saved to my memory. My next threads will post deploy notes in #releases.</p>
+  </div>;
+}
+
+// The Soul section's editor: people write it, and the agent edits it only when asked.
+export function SoulEditor() {
+  return <div className={`${styles.settings} ${styles.fileList}`}>
+    <AgentFile title="Soul" size="179 B" by="Maya Chen" when="3d ago">
+      <p>You are Reviewer, Northstar&apos;s code reviewer. Be direct and calm.</p>
+      <p>Lead with the finding that blocks the merge, then the rest by severity. Praise once, briefly, when it is earned.</p>
+    </AgentFile>
   </div>;
 }
 
@@ -290,13 +335,14 @@ export function SkillReset() {
   </div>;
 }
 
-// Each group's --help, trimmed to its commands (apps/cli src/commands/{project-agents,skills,prompts}), then the agent-facing MCP tools.
+// Each group's --help, trimmed to its commands (apps/cli src/commands/{project-agents,skills,prompts,agent}), then the agent-facing MCP tools.
 const groups: [group: string, commands: [string, string][]][] = [
   ["project-agents", [["list", "List Project agents"], ["create", "Create a Project agent"], ["update", "Update a Project agent"]]],
   ["skills", [["list", "List Skills for a project or an organization"], ["show", "Show a Skill with its SKILL.md and file list"], ["create", "Create a Skill in a project or an organization"], ["install", "Install an organization Skill into the project as an independent copy"], ["update", "Edit a Skill's name, description, category, or SKILL.md"], ["remove", "Delete a Skill"]]],
   ["prompts", [["list", "List prompts for a project or an organization"], ["create", "Create a prompt in a project or an organization"], ["update", "Edit a prompt"]]],
+  ["agent files", [["list", "List the agent's files"], ["show", "Print a file"], ["append", "Add text to the end of a file, on a new line"], ["replace", "Replace one exact string in a file"]]],
 ];
-const tools = ["load_skill", "read_skill_file", "install_skill", "create_skill", "update_skill", "create_project_agent", "update_project_agent", "create_prompt", "update_prompt"];
+const tools = ["load_skill", "read_skill_file", "install_skill", "create_skill", "update_skill", "create_project_agent", "update_project_agent", "create_prompt", "update_prompt", "list_agent_files", "read_agent_file", "edit_agent_files"];
 export const CliCommands = () => <div className={styles.help} aria-hidden inert>
   {groups.map(([group, commands]) => <div key={group} className={styles.helpGroup}>
     <p><span className={styles.helpHead}>$</span> <span>convoy {group} --help</span></p>

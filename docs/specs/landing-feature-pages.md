@@ -573,8 +573,9 @@ Copy follows the product where a draft did not:
 
 ### Agents and skills
 
-Seven sections. The page sells shared instructions at the top and turns into
-a guide: the three nouns, then agents, skills, prompts, templates and the CLI.
+Eight sections. The page sells shared instructions at the top and turns into
+a guide: the three nouns, then agents, their soul and memory, skills, prompts,
+templates and the CLI.
 The page owner ruled out separate Use cases and Best practices sections, so
 each practice is a caption beside its capability. One story runs through it:
 Northstar's Reviewer agent (`projectAgents`), its webhook skills and prompts,
@@ -633,7 +634,24 @@ shifts left on a phone.
    thread ready to send. The caption carries the practice from the docs: the
    instructions say how the agent works on any task, and each task's request
    goes in the first message. The section links to Tasks and lists.
-4. **Skills** (stage plus two cells): "Stop pasting long procedures into
+4. **Soul and memory** (stage plus two cells, OS-2856): "Correct an agent
+   once, not in every thread". The body sells memory the agent writes itself
+   and says every new thread starts with it, plus the list of its other
+   files ([agent-files.md](agent-files.md)). The stage is Reviewer's Memory
+   and Files sections from `agent-file-section.tsx`, in the edit page's
+   order: the editor at its 296px height with four short entries, its size
+   against 16 KB, "Reviewer for Maya Chen", since an agent write is credited
+   to the agent for its member, and a disabled Save memory; then
+   `checklists/review.md` and `runbooks/release.md` with Add file. The mock
+   is `data-shrink`, so under 1168px it narrows and stacks instead of
+   cropping the entries. On a phone the descriptions hide and the first entry
+   sits above the fade. Cells: the
+   thread saving a correction with one shell row, `convoy agent files append
+   MEMORY.md`, since the files instructions point the agent at that command;
+   then the Soul editor with Reviewer's voice, "Maya Chen" as its author, for
+   the rule that people write the soul and the agent changes it only when
+   asked.
+5. **Skills** (stage plus two cells): "Stop pasting long procedures into
    threads". `skill-form.tsx` for `council` from its Details section (the
    name's `/` addon and the category), then SKILL.md with the opening and
    the steps "1. Prepare" and "2. Spawn", the first step above the fade. On
@@ -642,7 +660,7 @@ shifts left on a phone.
    `update_skill` after a run used an old Codex model ID, folded under one
    Worked row because the run is finished. `models.md` maps model names to
    IDs, as the live skill's does.
-5. **Prompts** (`diagram`): "Run a team of models from one command". The
+6. **Prompts** (`diagram`): "Run a team of models from one command". The
    page owner asked for the multi-agent routine our organization prompts run
    (`piar:loop`, `iar:auto`, `crc`, `planc`, `ux:loop`), drawn as threads,
    and for one prompt that shows how a thread starts others. Five numbered
@@ -677,8 +695,9 @@ shifts left on a phone.
    in bold. The section never says "workflow", so it isn't read as the
    Workflows feature, and names none of the internal prompts; Multi-agent
    work is still a stub, so it links to the prompts docs.
-6. **Templates** (stage, `data-fit`, plus two cells): "Roll it out to every
-   project". The project's Agents section (`project-agents-section.tsx`):
+7. **Templates** (stage, `data-fit`, plus two cells): "Roll it out to every
+   project". The body adds that Update keeps the memory each project built.
+   The project's Agents section (`project-agents-section.tsx`):
    search, the New agent group, the category nav (All, Docs, Engineering with
    counts) that the product draws once agents have categories, then Docs
    Writer (made in the project, no version), Implementer (edited, a red `v2`),
@@ -686,10 +705,13 @@ shifts left on a phone.
    Update). On a phone the stage starts at search, so the menu fits. Cells:
    the edited Implementer row, for the fact Reset depends on, then the Skills
    row for an edited, current `/council` with its menu on Reset.
-7. **CLI and MCP** (split, mock left): "Script it, or let an agent do it".
-   `convoy project-agents --help`, `convoy skills --help` and `convoy prompts
-   --help` trimmed to their commands and descriptions, in one shared column,
-   then the agent-facing MCP tools. On a phone only the command names show.
+8. **CLI and MCP** (split, mock left): "Script it, or let an agent do it".
+   `convoy project-agents --help`, `convoy skills --help`, `convoy prompts
+   --help` and `convoy agent files --help` trimmed to their commands and
+   descriptions, in one shared column, then the agent-facing MCP tools,
+   `list_agent_files`, `read_agent_file` and `edit_agent_files` last. The
+   body says an agent edits its own memory and files with `convoy agent
+   files`. Details list the agent file caps beside the Skill limits. On a phone only the command names show.
 
 Settings crops take their type sizes from `settings-layout.tsx`, menus their
 28px items from `dropdown-menu.tsx`, and user bubbles their padding from
