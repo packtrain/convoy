@@ -128,6 +128,11 @@ it.concurrent.for([
   expect(result.stdout).toContain(passed);
 });
 
+it.skipIf(process.platform !== "linux").concurrent("gives a PTY driver's first frame a slow start's time", async () => {
+  const result = await python("projects.py", ["normal"], loaded({ LOADED_START_MS: "10000" }));
+  expect(result.stdout).toContain("PTY project checks passed: normal");
+});
+
 it.skipIf(process.platform !== "linux").concurrent.for([
   ["environments-terminal.py", "detach", "PTY environments passed"],
   ["onboarding-terminal.py", "", "PTY onboarding passed"],

@@ -34,7 +34,7 @@ def size(columns, rows):
 # Waits for every text at once: wait() clears pending, so a second wait misses text in the same frame.
 def wait(*texts):
     text = " and ".join(texts)
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + 30  # Covers a loaded machine's tsx start; the driver limit is 60 s.
     while not all(t.encode() in pending or screen.drawn(t) for t in texts):
         if time.monotonic() > deadline:
             raise AssertionError("Missing " + text + "\n" + screen.text())

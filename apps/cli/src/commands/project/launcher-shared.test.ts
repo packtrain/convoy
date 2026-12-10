@@ -75,11 +75,11 @@ describe("shared runtime states (OS-2247)", () => {
     fake({ "cursor-agent": `[ "$NO_OPEN_BROWSER" = 1 ] && echo $$ > ${pidFile}; exec /bin/sleep 30` });
     const abort = new AbortController();
     const login = sharedShell(tmpdir(), abort.signal, "cursor");
-    await vi.waitFor(() => expect(readFileSync(pidFile, "utf8")).toMatch(/\d/));
+    await vi.waitFor(() => expect(readFileSync(pidFile, "utf8")).toMatch(/\d/), { timeout: 10_000 }); // Slow CI starts the shell late.
     abort.abort();
     await expect(login).rejects.toThrow();
     const pid = Number(readFileSync(pidFile, "utf8"));
-    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 10_000 });
   });
   it("reports unknown, never signed-out, when a status command gives no clear answer", async () => {
     fake({ codex: `echo "error: keyring unavailable" >&2; exit 1`, claude: "echo not json; exit 1" });

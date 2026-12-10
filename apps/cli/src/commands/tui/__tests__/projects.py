@@ -30,7 +30,7 @@ def size(columns, rows):
     screen.resize(columns, rows)
     os.kill(pid, signal.SIGWINCH)
 def wait(text):
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + 30  # Covers a loaded machine's tsx start; the driver limit is 60 s.
     while text.encode() not in pending and not screen.drawn(text):
         if time.monotonic() > deadline:
             raise AssertionError("Missing " + text + "\n" + screen.text())
