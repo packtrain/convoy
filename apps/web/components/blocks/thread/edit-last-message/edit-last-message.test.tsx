@@ -53,4 +53,10 @@ describe("EditLastMessage", () => {
     render(<EditLastMessage {...props} />);
     expect(compactProp()).toBe(false);
   });
+
+  test("keeps the message's Attached issue as a locked pill (docs/specs/github-issues.md#attached-issues)", () => {
+    const issue = { owner: "contoso", name: "convoy", number: 412, ref: "contoso/convoy#412" };
+    render(<EditLastMessage {...props} message={{ ...props.message, issue }} />);
+    expect(composerMock.mock.lastCall?.[0]).toMatchObject({ initialAttachedIssue: issue, isAttachedIssueRemovable: false });
+  });
 });

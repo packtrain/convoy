@@ -38,7 +38,7 @@ describe("sandbox support (OS-1242)", () => {
 });
 
 describe("prepareRunExecution", () => {
-  it("adds the pr(github) line after the task line", async () => {
+  it("adds the pr(github) and issue(github) lines after the task line", async () => {
     const result = await prepareRunExecution("codex", {
       messages: [
         {
@@ -46,6 +46,7 @@ describe("prepareRunExecution", () => {
           createdAt: Date.UTC(2026, 2, 19, 10, 0, 0),
           taskRef: "OS-123",
           pullRequest: { owner: "contoso", name: "convoy", number: 482 },
+          issue: { owner: "contoso", name: "convoy", number: 412 },
           contentText: "Review this PR",
           attachments: [],
         },
@@ -53,7 +54,8 @@ describe("prepareRunExecution", () => {
     });
 
     expect(result.prompt).toContain(
-      "task(convoy): OS-123\npr(github): contoso/convoy#482 https://github.com/contoso/convoy/pull/482\ncontent:"
+      "task(convoy): OS-123\npr(github): contoso/convoy#482 https://github.com/contoso/convoy/pull/482\n" +
+        "issue(github): contoso/convoy#412 https://github.com/contoso/convoy/issues/412\ncontent:"
     );
   });
 

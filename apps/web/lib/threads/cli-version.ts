@@ -1,5 +1,7 @@
 /** First @useconvoy/cli that reads a message's `pr(github):` line (docs/specs/github-integration.md). */
 export const ATTACHED_PULL_REQUEST_MIN_CLI_VERSION = "0.142.0";
+/** First @useconvoy/cli that reads a message's `issue(github):` line (docs/specs/github-issues.md#attached-issues). */
+export const ATTACHED_ISSUE_MIN_CLI_VERSION = "0.223.0";
 
 function parts(version: string): number[] {
   return version.split(".").map((part) => Number.parseInt(part, 10) || 0);
@@ -22,4 +24,8 @@ export function isCliVersionAtLeast(appVersion: string | undefined, min: string)
 
 export function supportsAttachedPullRequest(appVersion: string | undefined): boolean {
   return isCliVersionAtLeast(appVersion, ATTACHED_PULL_REQUEST_MIN_CLI_VERSION);
+}
+
+export function supportsAttachedIssue(appVersion: string | undefined): boolean {
+  return isCliVersionAtLeast(appVersion, ATTACHED_ISSUE_MIN_CLI_VERSION);
 }

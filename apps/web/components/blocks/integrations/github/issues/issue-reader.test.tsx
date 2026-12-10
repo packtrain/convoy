@@ -29,7 +29,12 @@ const name = (fn: Parameters<typeof getFunctionName>[0]) => getFunctionName(fn);
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (args === "skip") return undefined;
-    return { [name(api.integrations.github.issues.get)]: stored, [name(api.integrations.github.accounts.listMine)]: linkedAccounts, [name(api.projects.members.getMyRole)]: "member" }[name(fn)];
+    return {
+      [name(api.integrations.github.issues.get)]: stored,
+      [name(api.integrations.github.accounts.listMine)]: linkedAccounts,
+      [name(api.projects.members.getMyRole)]: "member",
+      [name(api.cli.threads.lists.listByAttachedIssue)]: (args as { number?: number } | undefined)?.number === 7 ? [issueThread] : [],
+    }[name(fn)];
   },
   useMutation: (fn: Parameters<typeof getFunctionName>[0]) => (name(fn) === name(api.integrations.github.trackedIssues.unlink) ? unlinkIssue : vi.fn()),
   usePaginatedQuery: () => ({ results: [{ _id: "list_inbox", name: "Inbox", ref: "INBOX", isDefault: true }], status: "Exhausted", loadMore: vi.fn() }),
@@ -59,6 +64,16 @@ vi.mock("@/components/blocks/thread/thread-task-selector-dialog", () => ({
       </div>
     ) : null,
 }));
+const threadComposers: { issue: { ref: string } }[] = [];
+vi.mock("@/components/blocks/tasks/task-thread-composer", () => ({
+  TaskThreadComposer: (props: { issue: { ref: string } }) => {
+    threadComposers.push(props);
+    return <textarea aria-label="Thread composer" />;
+  },
+}));
+vi.mock("@/components/blocks/thread/thread-list-item", () => ({
+  ThreadListItem: ({ chat }: { chat: { title: string } }) => <span>{chat.title}</span>,
+}));
 vi.mock("@/components/ai-elements/message", () => ({ MessageResponse: ({ children }: { children: string }) => <div>{children}</div> }));
 vi.mock("@/components/ui/avatar", () => ({
   Avatar: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -80,6 +95,7 @@ const live = {
   providerUpdatedAt: Date.now() - 3_600_000,
 };
 const issue = { _id: "issue_7", repositoryId: "repo_1", ...live };
+const issueThread = { _id: "thread_1", title: "Fix Safari login", status: "completed", cliType: "codex", createdAt: Date.now() - 60_000, lastActivityAt: Date.now() - 60_000, hasUnread: false, isDone: false };
 const overview = {
   issue: live,
   body: "Steps to reproduce",
@@ -153,6 +169,9 @@ describe("IssueReader", () => {
     expect(within(sidebar).getByText("bug")).toBeTruthy();
     expect(within(sidebar).getByRole("link", { name: "v2" })).toBeTruthy();
     expect(readOverview).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7 });
+    // The Threads row lists the issue's threads; Activity lists them too.
+    expect(within(sidebar).getByText("Fix Safari login")).toBeTruthy();
+    expect(within(sidebar).getByRole("button", { name: "Start a thread" }).closest("h3")?.textContent).toBe("Threads");
   });
 
   test("Refresh and the Activity sort keep the composer and its draft mounted", async () => {
@@ -195,8 +214,11 @@ describe("IssueReader", () => {
     createComment.mockResolvedValue({ id: 92, author: "maya", authorId: 3, authorAvatarUrl: null, body: "On it", createdAt: Date.now(), url: "https://github.com/c/92" });
     renderReader();
     await screen.findByText("Steps to reproduce");
-    // Comment mode only: threads on issues come later.
-    expect(screen.queryByRole("button", { name: "Start a thread" })).toBeNull();
+    // Threads first, as on a PR; the thread composer starts threads with the issue attached.
+    const modes = screen.getAllByRole("button", { name: "Start a thread" });
+    expect(modes.some((button) => button.getAttribute("aria-pressed") === "true")).toBe(true);
+    expect(threadComposers.at(-1)?.issue).toEqual({ owner: "acme", name: "web", number: 7, ref: "acme/web#7" });
+    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
     expect(screen.getByRole("button", { name: "Add comment" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "Comment actions" })).toBeTruthy();
 

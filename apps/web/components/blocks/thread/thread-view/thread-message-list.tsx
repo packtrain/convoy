@@ -41,7 +41,7 @@ import {
 import { UserMessageText } from "@/components/blocks/thread/message-parts/components/user-message-text";
 import { ResponseAttachments } from "@/components/blocks/thread/response-attachments";
 import { ThreadTaskPillLink } from "@/components/blocks/thread/thread-task-link";
-import { AttachedPullRequestPill } from "@/components/blocks/integrations";
+import { AttachedIssuePill, AttachedPullRequestPill } from "@/components/blocks/integrations";
 import { WorktreeSetupBlockedCallout } from "@/components/blocks/worktree-setups";
 import { BASH_ICON_CLASS, BASH_TITLE_CLASS } from "@/components/blocks/workflows/workflow-wait-card";
 import {
@@ -741,7 +741,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         </MessageContent>
                       ) : (
                         <>
-                          {(linkedTask || message.pullRequest) && !isEditingThis ? (
+                          {(linkedTask || message.pullRequest || message.issue) && !isEditingThis ? (
                             <div className="flex flex-wrap justify-end gap-2">
                               {linkedTask ? (
                                 <ThreadTaskPillLink
@@ -757,6 +757,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                               {message.pullRequest ? (
                                 <AttachedPullRequestPill pullRequest={message.pullRequest} projectId={projectId} />
                               ) : null}
+                              {message.issue ? <AttachedIssuePill issue={message.issue} projectId={projectId} /> : null}
                             </div>
                           ) : null}
                           {!isEditingThis && message.attachments.length > 0 && (

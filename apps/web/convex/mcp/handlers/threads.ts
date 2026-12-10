@@ -246,6 +246,15 @@ export const handleAttachPullRequestToThread: ToolHandler = async ({ ctx, apiKey
   return { ...thread, pullRequestReaderUrl: url };
 };
 
+/** Attach an Issue to an owned thread, attach-once; returns `get_thread`'s payload. */
+export const handleAttachIssueToThread: ToolHandler = async ({ ctx, apiKey, args }) => {
+  const threadId = should.beId<"cliThreads">(args, "threadId");
+  const issue = should.beTrimmedString(args, "issue");
+  const { url } = await ctx.runMutation(api.cli.threads.core.attachIssue, { threadId, issue, apiKey });
+  const thread = await ctx.runQuery(api.cli.threads.summaries.getSummary, { threadId, apiKey });
+  return { ...thread, issueReaderUrl: url };
+};
+
 export const handleMarkThreadDone: ToolHandler = async ({ ctx, apiKey, args }) => {
   const threadId = should.beId<"cliThreads">(args, "threadId");
   const done = should.beOptionalBoolean(args, "done") ?? true;

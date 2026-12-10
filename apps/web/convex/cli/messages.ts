@@ -1,6 +1,6 @@
 import { toRawRunLogRow } from "./lib/chunks/formatters";
-import { requireAttachedPullRequest, requireRuntimeCommandRunner } from "./lib/messages/invariants";
-import { attachedPullRequestValidator } from "../lib/contracts/github";
+import { requireAttachedIssue, requireAttachedPullRequest, requireRuntimeCommandRunner } from "./lib/messages/invariants";
+import { attachedIssueValidator, attachedPullRequestValidator } from "../lib/contracts/github";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { listStoredRunChunksAfter, listStoredRunChunksBefore } from "./lib/cliMessageChunksRepo";
@@ -194,6 +194,7 @@ const cliMessageItemFields = {
   cliContext: v.optional(cliMessageContextValidator),
   task: v.optional(taskSummaryValidator),
   pullRequest: v.optional(attachedPullRequestValidator),
+  issue: v.optional(attachedIssueValidator),
   attachments: v.array(cliMessageAttachmentSummaryValidator),
   content: v.array(contentBlockValidator),
   status: cliMessageStatusValidator,
@@ -232,6 +233,7 @@ const cliMessageEnvelopeFields = {
   cliContext: v.optional(cliMessageContextValidator),
   task: v.optional(taskSummaryValidator),
   pullRequest: v.optional(attachedPullRequestValidator),
+  issue: v.optional(attachedIssueValidator),
   // Metadata only — signed URLs resolve lazily (OS-1600).
   attachments: v.array(cliMessageAttachmentMetadataValidator),
   status: cliMessageStatusValidator,
@@ -313,6 +315,7 @@ async function toMessageItem(
     cliContext: msg.cliContext,
     ...(task ? { task } : {}),
     ...(msg.pullRequest ? { pullRequest: msg.pullRequest } : {}),
+    ...(msg.issue ? { issue: msg.issue } : {}),
     attachments,
     content,
     status: msg.status,
@@ -404,6 +407,7 @@ function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
     cliContext: msg.cliContext,
     ...(task ? { task } : {}),
     ...(msg.pullRequest ? { pullRequest: msg.pullRequest } : {}),
+    ...(msg.issue ? { issue: msg.issue } : {}),
     attachments,
     status: msg.status,
     claimedBySessionId: msg.claimedBySessionId,
@@ -526,6 +530,8 @@ export const send = mutation({
     taskId: v.optional(v.id("tasks")),
     /** A github.com PR URL; the thread keeps the first one (docs/specs/github-integration.md). */
     pullRequestUrl: v.optional(v.string()),
+    /** A github.com issue URL; the thread keeps the first one (docs/specs/github-issues.md#attached-issues). */
+    issueUrl: v.optional(v.string()),
     runtimeCommand: v.optional(v.boolean()),
     /** Deliver this runtime command before every queued message (OS-2339). */
     queueFirst: v.optional(v.boolean()),
@@ -567,14 +573,15 @@ export const send = mutation({
     // and then ignore it.
     const task = args.taskId ? await requireAccessibleCliTask(ctx, principal, args.taskId, thread.projectId) : null;
     const pullRequest = requireAttachedPullRequest(args.pullRequestUrl);
+    const issue = requireAttachedIssue(args.issueUrl);
     if (args.sourceProposedPlan) {
       ensure(args.cliMode === "auto" || args.cliMode === "default" || args.cliMode === "agent").isTrue(errors.PROPOSED_PLAN_APPROVAL_INVALID);
-      ensure(Boolean(args.composerDocument || args.runtimeCommand || args.steer || args.sentBy || args.taskId || pullRequest) || attachments.length > 0).isFalse(errors.PROPOSED_PLAN_APPROVAL_INVALID);
+      ensure(Boolean(args.composerDocument || args.runtimeCommand || args.steer || args.sentBy || args.taskId || pullRequest || issue) || attachments.length > 0).isFalse(errors.PROPOSED_PLAN_APPROVAL_INVALID);
     }
     const trimmedContent = args.sourceProposedPlan
       ? await approvedPlanContent(ctx, thread, args.sourceProposedPlan)
       : args.content.trim();
-    ensure(trimmedContent.length > 0 || attachments.length > 0 || Boolean(task) || Boolean(pullRequest)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
+    ensure(trimmedContent.length > 0 || attachments.length > 0 || Boolean(task) || Boolean(pullRequest) || Boolean(issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
     // A runtime command is the whole message ("/name args"), delivered raw as its own
     // run. Attachments and org-command expansion don't apply; the runtime itself is
     // the authority on unknown command names.
@@ -625,6 +632,7 @@ export const send = mutation({
       cliEffort,
       taskId: task?._id,
       pullRequest,
+      issue,
       content: trimmedContent,
       processedContent,
       runtimeCommand,
@@ -709,6 +717,7 @@ export const send = mutation({
       flipToPending: thread.processingState === "idle",
       associatedTaskId: associateTask,
       attachedPullRequest: thread.attachedPullRequest === undefined ? pullRequest : undefined,
+      attachedIssue: thread.attachedIssue === undefined ? issue : undefined,
     });
 
     return userMessageId;
@@ -1640,7 +1649,8 @@ export const editLastResend = mutation({
       await requireAccessibleCliTask(ctx, user._id, taskId, chat.projectId);
     }
     const pullRequest = args.pullRequestUrl === undefined ? message.pullRequest : requireAttachedPullRequest(args.pullRequestUrl ?? undefined);
-    ensure(trimmedContent.length > 0 || attachments.length > 0 || Boolean(taskId) || Boolean(pullRequest)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
+    // The message's Issue stays as it was (docs/specs/github-issues.md#attached-issues).
+    ensure(trimmedContent.length > 0 || attachments.length > 0 || Boolean(taskId) || Boolean(pullRequest) || Boolean(message.issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
     const selection = normalizeMessageSelection({
       cliType: message.cliType,
       cliMode: args.cliMode === undefined ? message.cliMode : args.cliMode ?? undefined,

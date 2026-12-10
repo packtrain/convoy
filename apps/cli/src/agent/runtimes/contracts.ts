@@ -277,6 +277,8 @@ export interface RuntimeUserMessageInput {
   taskRef?: string;
   /** The message's Attached pull request; the agent reads it with `gh`. */
   pullRequest?: { owner: string; name: string; number: number };
+  /** The message's Attached issue; the agent reads it with `gh issue view`. */
+  issue?: { owner: string; name: string; number: number };
   contentText: string;
   /**
    * Message is a runtime slash command ("/compact", "/my-skill args"). The

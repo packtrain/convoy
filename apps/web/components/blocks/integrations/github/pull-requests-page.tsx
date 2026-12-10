@@ -28,7 +28,7 @@ import { AppLink, appRoute, PULL_REQUEST_TABS, useNavigation, useRouteParams } f
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { NoAccess } from "@/components/blocks/no-access";
 import { PullRequestCheckIcons, usePullRequestListChecks } from "@/components/blocks/checks";
-import { toAttachedPullRequest } from "@/convex/lib/contracts/github";
+import { attachedPullRequestName, toAttachedPullRequest } from "@/convex/lib/contracts/github";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useLinkedGithubAccounts } from "./linked-github-account";
 import { PEOPLE_FILTERS, PullRequestBrowser, PullRequestBrowserSkeleton, repositoryName } from "./pull-request-browser";
@@ -618,9 +618,9 @@ function PullRequestRow({
       ))}
       {repository ? (
         <StartThreadButton
-          organizationSlug={organizationSlug}
-          projectAlias={projectAlias}
-          pullRequest={{ owner: repository.owner, name: repository.name, number: pr.number }}
+          href={appRoute.projectThreadsWithPreselection(organizationSlug, projectAlias, {
+            attachedPr: attachedPullRequestName({ owner: repository.owner, name: repository.name, number: pr.number }),
+          })}
           className="relative z-10"
         />
       ) : null}

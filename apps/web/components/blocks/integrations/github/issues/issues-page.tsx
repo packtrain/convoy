@@ -28,7 +28,7 @@ import { AppLink, appRoute, useNavigation, useRouteParams, type RouteTarget } fr
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { repositoryName } from "../pull-request-browser";
 import { resolveRepository, syncErrorText, useIntegrationStatus, type IntegrationStatus } from "../use-integration-status";
-import { IMPORT_MAX_ISSUES, ISSUE_FILTER_MAX_LABELS } from "@/convex/lib/contracts/github";
+import { attachedIssueName, IMPORT_MAX_ISSUES, ISSUE_FILTER_MAX_LABELS } from "@/convex/lib/contracts/github";
 import { useLinkedGithubAccounts } from "../linked-github-account";
 import { coverageNotice } from "../use-pull-request-list";
 import { IssueBrowser, IssueBrowserSkeleton } from "./issue-browser";
@@ -194,6 +194,12 @@ function IssueList({
   const listKey = JSON.stringify(resolved);
   const { results, status } = list;
   const names = new Map(active.map((connection) => [connection.repositoryId as string, repositoryName(connection)]));
+  const threadHrefFor = (repositoryId: string, number: number) => {
+    const repository = active.find((connection) => connection.repositoryId === repositoryId)?.repository;
+    return repository
+      ? appRoute.projectThreadsWithPreselection(organizationSlug, projectAlias, { attachedIssue: attachedIssueName({ owner: repository.owner, name: repository.name, number }) })
+      : undefined;
+  };
   const failed = scope.filter((connection) => connection.repository.syncStatus === "error");
   // With nothing stored and every repository failing, the empty state carries the error instead.
   const allFailed = failed.length > 0 && failed.length === scope.length && results.length === 0 && status !== "LoadingFirstPage";
@@ -382,7 +388,7 @@ function IssueList({
         </div>
       </div>
       {search.active ? (
-        <SearchResults search={search} names={names} hrefFor={hrefFor} notices={notices} onTaskAction={taskAction} />
+        <SearchResults search={search} names={names} hrefFor={hrefFor} threadHrefFor={threadHrefFor} notices={notices} onTaskAction={taskAction} />
       ) : status === "LoadingFirstPage" ? (
         <ListSkeleton />
       ) : results.length ? (
@@ -430,6 +436,7 @@ function IssueList({
               onSelectedChange={(checked) => select(checked ? [...selectedIds, issue._id] : selectedIds.filter((id) => id !== issue._id))}
               task={taskRef(issue)}
               onTaskAction={taskAction(issue)}
+              threadHref={threadHrefFor(issue.repositoryId, issue.number)}
             />
           ))}
         </SettingsCatalogListFrame>
@@ -477,12 +484,14 @@ function SearchResults({
   search,
   names,
   hrefFor,
+  threadHrefFor,
   notices,
   onTaskAction,
 }: {
   search: ReturnType<typeof useIssueSearch>;
   names: Map<string, string>;
   hrefFor: (repositoryId: string, number: number) => RouteTarget;
+  threadHrefFor: (repositoryId: string, number: number) => RouteTarget | undefined;
   notices: string[];
   /** A hit carries no task: an import or link skips one the project tracks and says so. */
   onTaskAction: (issue: ImportTarget) => ((action: TaskAction) => void) | undefined;
@@ -508,6 +517,7 @@ function SearchResults({
               href={hrefFor(issue.repositoryId, issue.number)}
               showState
               onTaskAction={onTaskAction(issue)}
+              threadHref={threadHrefFor(issue.repositoryId, issue.number)}
             />
           ))}
         </SettingsCatalogListFrame>

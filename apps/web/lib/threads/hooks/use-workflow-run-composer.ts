@@ -167,6 +167,9 @@ export function useWorkflowRunComposer({
       if (message.files.length > 0) {
         throw fail("Attachments can't start a workflow run — remove them or deselect the workflow.");
       }
+      if (message.issueUrl) {
+        throw fail("An attached issue can't start a workflow run yet. Deselect the workflow.");
+      }
       if (!workflow) {
         throw fail("The workflow is still loading — try again in a moment.");
       }

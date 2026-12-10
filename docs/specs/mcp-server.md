@@ -302,6 +302,9 @@ approval_mode = "approve"
 [mcp_servers.convoy.tools.attach_pull_request_to_thread]
 approval_mode = "approve"
 
+[mcp_servers.convoy.tools.attach_issue_to_thread]
+approval_mode = "approve"
+
 [mcp_servers.convoy.tools.submit_pull_request_guide]
 approval_mode = "approve"
 
@@ -444,6 +447,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `mark_thread_done` | Mark an owned thread or container done and read, or not done | No |
 | `attach_task_to_thread` | Attach a task to an owned thread started without one | No |
 | `attach_pull_request_to_thread` | Attach a GitHub PR to an owned thread that has none | No |
+| `attach_issue_to_thread` | Attach a GitHub issue to an owned thread that has none | No |
 | `submit_pull_request_guide` | Submit the pull request Guide a thread was started to write, or why it could not be written | No |
 | `read_pull_request_guide` | Read a PR's Guides with run state and `outdated`, and one Guide's steps | Yes* |
 
@@ -2170,6 +2174,15 @@ Attach-once: the same PR again is a no-op; a thread attached to another PR, a
 group or workflow run container, or a value that isn't a PR is rejected.
 Ownership and `CLI_THREAD` permission apply, including API-key scope. Rules:
 `docs/specs/github-integration.md` → Pull requests in threads.
+
+#### attach_issue_to_thread
+
+Attach a GitHub issue to an owned thread that has none, as
+`convoy threads attach-issue` does. Requires `threadId` and `issue`: a
+github.com issue URL or `owner/repo#number`. Returns the thread as
+`get_thread` would, with `attachedIssue`, plus `issueReaderUrl`: the issue's
+Convoy link. Attach-once like `attach_pull_request_to_thread`. Rules:
+`docs/specs/github-issues.md` → Attached issues.
 
 #### submit_pull_request_guide
 

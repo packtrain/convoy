@@ -9,6 +9,7 @@ import { handleListCliProfiles } from "./cliProfiles";
 import { handleListProjects } from "./projects";
 import {
   handleAttachTaskToThread,
+  handleAttachIssueToThread,
   handleAttachPullRequestToThread,
   handleCreateThread,
   handleGetThread,
@@ -156,6 +157,7 @@ const HANDLERS: Record<ToolName, ToolHandler> = {
   mark_thread_done: handleMarkThreadDone,
   attach_task_to_thread: handleAttachTaskToThread,
   attach_pull_request_to_thread: handleAttachPullRequestToThread,
+  attach_issue_to_thread: handleAttachIssueToThread,
   submit_pull_request_guide: handleSubmitPullRequestGuide,
   read_pull_request_guide: handleReadPullRequestGuide,
 };

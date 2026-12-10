@@ -39,8 +39,8 @@ import { ThreadContextSelectors } from "@/components/blocks/thread/thread-contex
 import { ThreadPrBadges } from "@/components/blocks/thread/thread-pr-badge";
 import { ThreadPlanProgress } from "@/components/blocks/thread/thread-plan-progress";
 import { ThreadTaskSelectorDialog } from "@/components/blocks/thread/thread-task-selector-dialog";
-import { AttachedPullRequestPill, PullRequestSelectorDialog } from "@/components/blocks/integrations";
-import { attachedPullRequestUrl, type AttachedPullRequest } from "@/convex/lib/contracts/github";
+import { AttachedIssuePill, AttachedPullRequestPill, PullRequestSelectorDialog } from "@/components/blocks/integrations";
+import { attachedIssueUrl, attachedPullRequestUrl, type AttachedIssue, type AttachedPullRequest } from "@/convex/lib/contracts/github";
 import { ThreadAgentChip, type ThreadAgentChipAgent } from "@/components/blocks/thread/thread-agent-chip";
 import { Spinner } from "@/components/custom/spinner";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
@@ -72,7 +72,7 @@ import type { ThreadComposerSerializedContent } from "@/lib/threads/draft-storag
 import type { FileMentionContext } from "@/lib/threads/hooks/use-file-mention-search";
 import { getModelMentions, type ModelMention } from "@/lib/threads/model-mentions";
 import type { PlanProgress } from "@/lib/threads/plan-progress";
-import { supportsAttachedPullRequest } from "@/lib/threads/cli-version";
+import { ATTACHED_ISSUE_MIN_CLI_VERSION, supportsAttachedIssue, supportsAttachedPullRequest } from "@/lib/threads/cli-version";
 import type { ThreadPullRequest } from "@/lib/threads/pull-request";
 import { threadBranchLabel } from "@/lib/threads/repo-branches";
 import { isRecord } from "@/lib/type-guards";
@@ -108,6 +108,8 @@ export interface ThreadComposerSubmitMessage {
   attachedTask?: ThreadComposerAttachedTask | null;
   /** The message's Attached pull request, as a github.com URL. */
   pullRequestUrl?: string;
+  /** The message's Attached issue, as a github.com URL. */
+  issueUrl?: string;
   /** Whole message is a runtime slash command ("/compact args") — forward raw to the agent. */
   runtimeCommand?: boolean;
 }
@@ -207,9 +209,13 @@ interface ThreadComposerProps {
   /** The task open in the host's sidebar, offered as "Attach opened task". */
   openedTask?: ThreadComposerAttachedTask | null;
   initialAttachedPullRequest?: AttachedPullRequest | null;
+  /** Kept like the PR: a new value from the host replaces it. */
+  initialAttachedIssue?: AttachedIssue | null;
   isAttachedTaskRemovable?: boolean;
   /** False locks the PR pill, as on the PR page's own composer. */
   isAttachedPullRequestRemovable?: boolean;
+  /** False locks the issue pill, as in the issue reader's composer. */
+  isAttachedIssueRemovable?: boolean;
   onOpenAttachedTask?: (task: ThreadComposerAttachedTask) => void;
   getTaskHref?: (task: Pick<TaskSelectorOption, "refId" | "isArchived">) => string;
   onAttachedTaskChange?: (task: ThreadComposerAttachedTask | null) => void;
@@ -751,6 +757,9 @@ function AttachmentsDisplay({
   onRemoveTask,
   attachedPullRequest,
   onRemovePullRequest,
+  attachedIssue,
+  onRemoveIssue,
+  issueBlocked,
   pendingAttachments,
   onAttachmentsChange,
   extraAttachmentPills,
@@ -763,6 +772,10 @@ function AttachmentsDisplay({
   attachedPullRequest: AttachedPullRequest | null;
   /** Absent for a locked PR pill. */
   onRemovePullRequest?: () => void;
+  attachedIssue: AttachedIssue | null;
+  onRemoveIssue?: () => void;
+  /** The selected profile's CLI is too old to read the issue line. */
+  issueBlocked: boolean;
   pendingAttachments: ThreadComposerPendingAttachment[];
   onAttachmentsChange?: (files: (FileUIPart & { id: string })[]) => void;
   extraAttachmentPills?: ReactNode;
@@ -817,7 +830,7 @@ function AttachmentsDisplay({
       return { file, pending };
     });
   }, [files, pendingAttachments]);
-  const maxVisibleFiles = attachedTask || attachedPullRequest ? 1 : 2;
+  const maxVisibleFiles = attachedTask || attachedPullRequest || attachedIssue ? 1 : 2;
   const visibleItems = displayItems.length > maxVisibleFiles ? displayItems.slice(0, maxVisibleFiles) : displayItems;
   const groupedItems = displayItems.length > maxVisibleFiles ? displayItems.slice(maxVisibleFiles) : [];
   const previewAttachments = useMemo(
@@ -855,7 +868,7 @@ function AttachmentsDisplay({
     [previewAttachments, tryOpenPreview]
   );
 
-  if (!attachedTask && !attachedPullRequest && files.length === 0 && !extraAttachmentPills) return null;
+  if (!attachedTask && !attachedPullRequest && !attachedIssue && files.length === 0 && !extraAttachmentPills) return null;
 
   return (
     <PromptInputHeader className="items-center gap-2 pt-3 pb-1">
@@ -910,7 +923,9 @@ function AttachmentsDisplay({
       {attachedPullRequest ? (
         <AttachedPullRequestPill pullRequest={attachedPullRequest} projectId={projectId} onRemove={onRemovePullRequest} />
       ) : null}
-      {(attachedTask || attachedPullRequest) && displayItems.length > 0 ? (
+      {attachedIssue ? <AttachedIssuePill issue={attachedIssue} projectId={projectId} onRemove={onRemoveIssue} /> : null}
+      {issueBlocked ? <span className="text-xs text-muted-foreground">Update the Convoy CLI to {ATTACHED_ISSUE_MIN_CLI_VERSION} to send an issue.</span> : null}
+      {(attachedTask || attachedPullRequest || attachedIssue) && displayItems.length > 0 ? (
         <div className="mx-2 flex h-7 items-center">
           <div aria-hidden="true" className="bg-border h-5 w-px" />
         </div>
@@ -1000,6 +1015,8 @@ function DroppedTaskResolver({
 type ThreadComposerContentProps = ThreadComposerProps & {
   attachedPullRequest: AttachedPullRequest | null;
   setAttachedPullRequest: (pullRequest: AttachedPullRequest | null) => void;
+  attachedIssue: AttachedIssue | null;
+  setAttachedIssue: (issue: AttachedIssue | null) => void;
 };
 
 function ThreadComposerContent({
@@ -1019,6 +1036,9 @@ function ThreadComposerContent({
   isAttachedPullRequestRemovable = true,
   attachedPullRequest,
   setAttachedPullRequest,
+  isAttachedIssueRemovable = true,
+  attachedIssue,
+  setAttachedIssue,
   onOpenAttachedTask,
   getTaskHref,
   onAttachedTaskChange,
@@ -1136,6 +1156,8 @@ function ThreadComposerContent({
     ((selectorsProps.projectAgents?.length ?? 0) > 0 || selectorsProps.projectAgentId !== undefined);
   const selectedProfile = selectorsProps.profiles.find((profile) => profile._id === selectorsProps.profileId);
   const selectedPath = selectedProfile?.paths.find((path) => path.id === selectorsProps.pathId);
+  // An older CLI drops the issue line, so an issue-only message would reach the agent empty.
+  const issueBlocked = attachedIssue !== null && selectedProfile !== undefined && !supportsAttachedIssue(selectedProfile.appVersion);
   const workspaceSummary = readOnlyWorkspace ?? (selectedPath ? {
     kind: selectedPath.kind === "worktree" ? "worktree" as const : "local" as const,
     branch: selectedPath.kind === "worktree" ? selectedPath.branch : undefined,
@@ -1208,7 +1230,8 @@ function ThreadComposerContent({
     refocusAfterSendRef.current = containerRef.current?.contains(document.activeElement) ?? false;
     // Runtime command = whole message is "/name args" with a known agent
     // command and nothing attached; it is forwarded to the runtime raw.
-    const runtimeCommand = message.files.length === 0 && isRuntimeCommandMessage(message.text, runtimeSlashCommands ?? []);
+    // An attached issue rides the message envelope, which a raw command skips.
+    const runtimeCommand = message.files.length === 0 && !attachedIssue && isRuntimeCommandMessage(message.text, runtimeSlashCommands ?? []);
     await onSubmit({
       text: message.text,
       composerDocument: composerDocumentRef.current,
@@ -1216,11 +1239,13 @@ function ThreadComposerContent({
       taskId: attachedTask?._id,
       attachedTask,
       ...(attachedPullRequest ? { pullRequestUrl: attachedPullRequestUrl(attachedPullRequest) } : {}),
+      ...(attachedIssue ? { issueUrl: attachedIssueUrl(attachedIssue) } : {}),
       ...(runtimeCommand ? { runtimeCommand } : {}),
     });
     composerDocumentRef.current = createEmptyThreadComposerDocument();
     setAttachedTask(null);
     if (isAttachedPullRequestRemovable) setAttachedPullRequest(null);
+    if (isAttachedIssueRemovable) setAttachedIssue(null);
     onAttachedTaskChange?.(null);
   };
 
@@ -1337,6 +1362,9 @@ function ThreadComposerContent({
       projectId={projectId}
       attachedPullRequest={attachedPullRequest}
       onRemovePullRequest={isAttachedPullRequestRemovable ? () => setAttachedPullRequest(null) : undefined}
+      attachedIssue={attachedIssue}
+      onRemoveIssue={isAttachedIssueRemovable ? () => setAttachedIssue(null) : undefined}
+      issueBlocked={issueBlocked}
       attachedTask={attachedTask}
       isAttachedTaskRemovable={isAttachedTaskRemovable}
       onOpenTask={onOpenAttachedTask}
@@ -1470,9 +1498,9 @@ function ThreadComposerContent({
                     {!hideSubmit && (
                       <ThreadComposerSubmitControl
                         isSubmitting={isSubmitting}
-                        submitDisabled={submitDisabled}
+                        submitDisabled={submitDisabled || issueBlocked}
                         hasBlockingAttachmentState={hasBlockingAttachmentState}
-                        hasAttachedTask={attachedTask !== null || attachedPullRequest !== null}
+                        hasAttachedTask={attachedTask !== null || attachedPullRequest !== null || attachedIssue !== null}
                         hasExtraQueuedContent={extraAttachmentPills != null}
                         showStopWhenIdleInput={showStopWhenIdleInput}
                         stopDisabled={stopDisabled}
@@ -1502,6 +1530,13 @@ export function ThreadComposer(props: ThreadComposerProps) {
     setInitialPullRequestRef(initialPullRequest?.ref);
     setAttachedPullRequest(initialPullRequest);
   }
+  const initialIssue = props.initialAttachedIssue ?? null;
+  const [attachedIssue, setAttachedIssue] = useState(initialIssue);
+  const [initialIssueRef, setInitialIssueRef] = useState(initialIssue?.ref);
+  if (initialIssue?.ref !== initialIssueRef) {
+    setInitialIssueRef(initialIssue?.ref);
+    setAttachedIssue(initialIssue);
+  }
 
   return (
     <ThreadComposerContent
@@ -1510,6 +1545,8 @@ export function ThreadComposer(props: ThreadComposerProps) {
       draftScopeKey={draftScopeKey}
       attachedPullRequest={attachedPullRequest}
       setAttachedPullRequest={setAttachedPullRequest}
+      attachedIssue={attachedIssue}
+      setAttachedIssue={setAttachedIssue}
     />
   );
 }

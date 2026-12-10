@@ -3,12 +3,12 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query } from "../../_generated/server";
-import { ISSUE_FILTER_MAX_LABELS } from "../../lib/contracts/github";
+import { ISSUE_FILTER_MAX_LABELS, issueStateValidator } from "../../lib/contracts/github";
 import { writeAs } from "./accounts";
 import { errors } from "./errors";
 import { fetchIssue, githubFetch } from "./lib/github";
 import { getIssueByNumber, paginateIssues, patchWrittenIssue } from "./lib/integrationIssuesRepo";
-import { getRepositoryById, listHistoryFloor } from "./lib/integrationRepositoriesRepo";
+import { findLinkedRepository, getRepositoryById, listHistoryFloor } from "./lib/integrationRepositoriesRepo";
 import { getTrackedIssue } from "./lib/integrationTrackedIssuesRepo";
 import { getTaskById } from "../../tasks/lib/tasksRepo";
 import { requestHistory } from "./lib/lifecycle";
@@ -126,6 +126,18 @@ export const get = query({
     }
     const issue = toIssueSummary(row, args.projectId);
     return { issue, trackedTask: issue.trackedTask ?? null };
+  },
+});
+
+/** An Attached issue's stored title and state, for its pill; null outside the project's connected repositories or before it syncs. */
+export const getAttached = query({
+  args: { projectId: v.id("projects"), owner: v.string(), name: v.string(), number: v.number() },
+  returns: v.union(v.object({ repositoryId: v.id("integrationRepositories"), title: v.string(), state: issueStateValidator }), v.null()),
+  handler: async (ctx, args) => {
+    const links = await getReadableRepositoryLinks(ctx, args.projectId);
+    const linked = links ? await findLinkedRepository(ctx, links, args) : null;
+    const row = linked ? await getIssueByNumber(ctx, linked.repository._id, args.number) : null;
+    return row ? { repositoryId: row.repositoryId, title: row.title, state: row.state } : null;
   },
 });
 

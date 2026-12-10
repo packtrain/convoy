@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { StartThreadButton } from "../start-thread-button";
 import { IssueTasksMenu, TrackedRef, type TaskAction, type TrackedTaskRef } from "./import-dialog";
 import { IssueStateIcon } from "./issue-overview";
 import type { IssueSearchHit } from "./use-issue-search";
@@ -24,6 +25,7 @@ export function IssueRow({
   onSelectedChange,
   task,
   onTaskAction,
+  threadHref,
 }: {
   /** A search hit may be an issue Convoy never stored. */
   issue: IssueSummary | IssueSearchHit;
@@ -39,6 +41,8 @@ export function IssueRow({
   task?: TrackedTaskRef;
   /** Shows the Tasks menu. */
   onTaskAction?: (action: TaskAction) => void;
+  /** Shows Start thread: the new-thread composer with this issue attached. */
+  threadHref?: RouteTarget;
 }) {
   return (
     // The title link covers the row, leaving the checkbox clickable on top.
@@ -94,6 +98,7 @@ export function IssueRow({
           ))}
         </span>
       ) : null}
+      {threadHref ? <StartThreadButton href={threadHref} className="relative z-10 text-muted-foreground" /> : null}
       {onTaskAction ? (
         <IssueTasksMenu
           task={task}

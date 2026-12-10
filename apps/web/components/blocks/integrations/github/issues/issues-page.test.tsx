@@ -132,6 +132,8 @@ describe("IssuesPage", () => {
     expect(screen.getByTitle("maya")).toBeTruthy();
     // The title opens the reader.
     expect(screen.getByRole("link", { name: "Issue 412" }).getAttribute("href")).toBe("/o/org/WEB/issues?repo=repo_2&issue=412");
+    // Start thread opens the new-thread composer with the issue attached.
+    expect(screen.getAllByRole("link", { name: "Start thread" })[0].getAttribute("href")).toBe("/o/org/WEB/threads?attachedIssue=acme%2Fapi%23412");
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible issues" }));
     expect(screen.getByText("2 of 2 selected")).toBeTruthy();

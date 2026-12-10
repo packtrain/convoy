@@ -495,3 +495,16 @@ describe("attached pull requests", () => {
     expect(await get("contoso", "repo-1", 1)).toBeNull();
   });
 });
+
+// Beside the PR one: issues have no test file of their own for stored-row reads.
+describe("attached issues (docs/specs/github-issues.md#attached-issues)", () => {
+  test("issues.getAttached matches the project's connected repository by name, case-insensitively", async () => {
+    const { project, asUser, repositoryId } = await connectedProject([], {}, [fakeIssue(4, { title: "Billing breaks" })]);
+    const get = (owner: string, name: string, number: number) =>
+      asUser.query(api.integrations.github.issues.getAttached, { projectId: project._id, owner, name, number });
+
+    expect(await get("ACME", "Repo-1", 4)).toEqual({ repositoryId, title: "Billing breaks", state: "open" });
+    expect(await get("acme", "repo-1", 5)).toBeNull();
+    expect(await get("contoso", "repo-1", 4)).toBeNull();
+  });
+});

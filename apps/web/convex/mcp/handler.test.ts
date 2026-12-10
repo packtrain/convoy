@@ -8712,6 +8712,25 @@ describe("attach_pull_request_to_thread", () => {
   });
 });
 
+describe("attach_issue_to_thread", () => {
+  test("routes the issue and returns the thread summary with the issue reader link", async () => {
+    const runMutation = vi.fn().mockResolvedValue({ url: "https://app.example/o/acme/OS/issues?repo=contoso%2Fconvoy&issue=412" });
+    const runQuery = vi.fn().mockResolvedValue({ _id: "thread_1" });
+    const response = await handleMcpRequest({ runMutation, runQuery } as unknown as ActionCtx, "sk_user_test", {
+      jsonrpc: "2.0", id: "attach-issue", method: "tools/call",
+      params: { name: "attach_issue_to_thread", arguments: { threadId: "thread_1", issue: " contoso/convoy#412 " } },
+    });
+    expect(response?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenCalledWith(api.cli.threads.core.attachIssue, {
+      threadId: "thread_1", issue: "contoso/convoy#412", apiKey: "sk_user_test",
+    });
+    expect(parseToolContentJson(response)).toEqual({
+      _id: "thread_1",
+      issueReaderUrl: "https://app.example/o/acme/OS/issues?repo=contoso%2Fconvoy&issue=412",
+    });
+  });
+});
+
 // New block: no test above drives a Recurring task, and these need the real `set`, `remove` and `runNow`.
 describe("recurring tasks against the real mutations", () => {
   async function realCtx() {

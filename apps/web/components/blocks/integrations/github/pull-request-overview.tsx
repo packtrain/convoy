@@ -45,7 +45,7 @@ import { ReviewersButton } from "./pull-request-review";
 import { reviewerStates, type ReviewerState } from "./pull-request-merge-status";
 import { layerBelow, StackMap } from "./pull-request-stack";
 import { PullRequestStatusSelect, writeBlocker } from "./pull-request-state-actions";
-import { PullRequestFixButton, PullRequestThreadsComposeButton, PullRequestThreadsProperty, toTimelineThreadRow, usePullRequestThreads } from "./pull-request-threads";
+import { PullRequestFixButton, AttachedThreadsComposeButton, AttachedThreadsProperty, toTimelineThreadRow, usePullRequestThreads } from "./pull-request-threads";
 import type { PullRequestOverview, PullRequestSummary, PullRequestView, ReferencedTask } from "./types";
 
 const ago = (at: number) => formatDistanceToNow(at, { addSuffix: true });
@@ -844,8 +844,8 @@ export function PullRequestOverviewTab({
           {status("flex cursor-pointer items-center gap-2 hover:opacity-80 disabled:cursor-default")}
         </Property>
         {pullRequest ? (
-          <Property label="Threads" action={<PullRequestThreadsComposeButton onClick={compose} />}>
-            <PullRequestThreadsProperty threads={threads} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+          <Property label="Threads" action={<AttachedThreadsComposeButton onClick={compose} />}>
+            <AttachedThreadsProperty threads={threads} organizationSlug={organizationSlug} projectAlias={projectAlias} />
           </Property>
         ) : null}
         <Property label="Tasks">

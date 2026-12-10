@@ -19,6 +19,8 @@ export interface ProjectThreadPreselectionParams
   attachedTask?: string | null;
   /** `owner/name#number`: the new-thread composer starts with this PR attached (OS-2193). */
   attachedPr?: string | null;
+  /** `owner/name#number`: the new-thread composer starts with this Issue attached (docs/specs/github-issues.md#attached-issues). */
+  attachedIssue?: string | null;
   /** Opens the worktree page for the path instead of the composer: its Changes (OS-2036) or History (OS-2534) tab. */
   view?: WorktreeView | null;
   /** History tab: the open commit's full hash. */
@@ -261,6 +263,7 @@ export const appRoute = {
       task: params.task,
       attachedTask: params.attachedTask,
       attachedPr: params.attachedPr,
+      attachedIssue: params.attachedIssue,
       view: params.view,
       commit: params.commit,
     }),

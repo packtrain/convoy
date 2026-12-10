@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAction, useQuery } from "convex/react";
 import { ArrowUpRight, ChevronRight, CircleDot, RefreshCw, RotateCcw } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { toAttachedIssue } from "@/convex/lib/contracts/github";
 import type { Id } from "@/convex/_generated/dataModel";
 import { EmptyState } from "@/components/custom/empty-state";
 import { Button } from "@/components/ui/button";
@@ -166,6 +167,7 @@ export function IssueReader({
           projectAlias={projectAlias}
           returnTo={selfHref}
           task={trackedRef}
+          attachedIssue={repository ? toAttachedIssue({ owner: repository.owner, name: repository.name, number }) : null}
         />
       </div>
     </div>

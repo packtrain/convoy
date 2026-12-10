@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { useAction, useMutation } from "convex/react";
+import { useRef, useState, type ReactNode } from "react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ChevronDown, CircleCheck, CircleDot, CircleSlash, GitCommitHorizontal, Link2, Milestone, Pencil, Plus, RotateCcw, Tag, Unlink, UserMinus, UserPlus, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { TimelineSources } from "@/convex/tasks/lib/timeline/validators";
+import type { AttachedIssue } from "@/convex/lib/contracts/github";
+import type { TimelineComposerMode } from "@/components/blocks/tasks/task-timeline";
+import { TaskThreadComposer } from "@/components/blocks/tasks/task-thread-composer";
 import { EmptyValue } from "@/components/blocks/tasks/task-table/badges";
 import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
 import { TaskTitleEditor } from "@/components/blocks/tasks/task-title-editor";
@@ -22,6 +25,7 @@ import { AssigneesButton } from "../pull-request-assignees";
 import { MarkdownEditor, mentionCandidates, PullRequestActivityComposer, type GithubCommenting } from "../pull-request-comments";
 import { ActivityRowsSkeleton, ActivitySection, commentEntries, Property, SummaryItem, type ActivityEntry } from "../pull-request-overview";
 import { writeBlocker } from "../pull-request-state-actions";
+import { AttachedThreadsComposeButton, AttachedThreadsProperty, toTimelineThreadRow } from "../pull-request-threads";
 import { IssueLabelsButton } from "./issue-labels";
 import { ImportIssuesDialog, IssueTasksMenu, LinkTaskDialog, type TaskAction, type TrackedTaskRef } from "./import-dialog";
 import { DescriptionSkeleton } from "./issue-reader-skeleton";
@@ -166,6 +170,7 @@ export function IssueOverviewPane({
   projectAlias,
   returnTo,
   task,
+  attachedIssue,
 }: {
   issue: IssueView;
   state: IssueOverviewState;
@@ -179,6 +184,8 @@ export function IssueOverviewPane({
   returnTo: RouteTarget;
   /** The project's Tracked issue task. */
   task: TrackedTaskRef | undefined;
+  /** Null when the repository is not connected here: no Threads or thread composer. */
+  attachedIssue: AttachedIssue | null;
 }) {
   const [picked, setPicked] = useState<TaskAction | null>(null);
   const { canCreateTask } = useProjectPermissions(commenting.projectId);
@@ -215,13 +222,47 @@ export function IssueOverviewPane({
         throw error;
       }
     );
+  // The viewer's own and shared threads on this issue (docs/specs/github-issues.md#attached-issues).
+  const threads = useQuery(
+    api.cli.threads.lists.listByAttachedIssue,
+    attachedIssue ? { projectId: commenting.projectId, owner: attachedIssue.owner, name: attachedIssue.name, number: attachedIssue.number } : "skip"
+  );
+  const composerRef = useRef<HTMLDivElement>(null);
+  // Threads first, as on a PR; "Add comment..." swaps in the GitHub comment.
+  const [mode, setMode] = useState<TimelineComposerMode>("thread");
+  const [focusKey, setFocusKey] = useState(0);
+  const [threadOpen, setThreadOpen] = useState(false);
+  const compose = () => {
+    setFocusKey((key) => key + 1);
+    setMode("thread");
+    composerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
   const composer = (
-    <PullRequestActivityComposer
-      commenting={commenting}
-      returnTo={returnTo}
-      draftKey={`convoy:github:issue-comment-draft:${organizationSlug}:${projectAlias}:${repositoryId}:${issue.number}`}
-      mentions={mentionCandidates({ assignees: issue.assignees, comments: overview?.comments ?? [] }, issue.author)}
-    />
+    <div ref={composerRef}>
+      <PullRequestActivityComposer
+        commenting={commenting}
+        mode={mode}
+        onModeChange={setMode}
+        threadOpen={threadOpen}
+        returnTo={returnTo}
+        draftKey={`convoy:github:issue-comment-draft:${organizationSlug}:${projectAlias}:${repositoryId}:${issue.number}`}
+        mentions={mentionCandidates({ assignees: issue.assignees, comments: overview?.comments ?? [] }, issue.author)}
+        threadComposer={
+          attachedIssue ? (
+            <TaskThreadComposer
+              projectId={commenting.projectId}
+              organizationSlug={organizationSlug}
+              projectAlias={projectAlias}
+              issue={attachedIssue}
+              focusRequestKey={focusKey}
+              composerContainerClassName="p-0"
+              collapsible
+              onOpenChange={setThreadOpen}
+            />
+          ) : undefined
+        }
+      />
+    </div>
   );
   const build = (sources: TimelineSources): ActivityEntry[] =>
     overview
@@ -233,6 +274,9 @@ export function IssueOverviewPane({
               ]
             : []),
           ...(sources.comments ? commentEntries(overview.comments, commenting) : []),
+          ...(sources.threads && attachedIssue
+            ? (threads ?? []).map((thread) => ({ kind: "thread" as const, key: `thread:${thread._id}`, at: thread.createdAt, thread: toTimelineThreadRow(thread) }))
+            : []),
         ]
       : [];
 
@@ -308,7 +352,7 @@ export function IssueOverviewPane({
         {/* Always mounted, so a Refresh never discards the composer's draft or files. */}
         <ActivitySection
           build={build}
-          hasThreadSource={false}
+          hasThreadSource={attachedIssue !== null}
           composer={composer}
           commenting={commenting}
           organizationSlug={organizationSlug}
@@ -321,6 +365,11 @@ export function IssueOverviewPane({
         <Property label="Status">
           <StatusValue state={issue.state} />
         </Property>
+        {attachedIssue ? (
+          <Property label="Threads" action={<AttachedThreadsComposeButton onClick={compose} />}>
+            <AttachedThreadsProperty threads={threads} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+          </Property>
+        ) : null}
         <Property
           label="Task"
           action={

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { ListTodo, PanelRightOpen } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { parseAttachedPullRequest } from "@/convex/lib/contracts/github";
+import { parseAttachedIssue, parseAttachedPullRequest } from "@/convex/lib/contracts/github";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
 import { useNewThreadComposer } from "@/lib/threads/hooks/use-new-thread-composer";
@@ -114,6 +114,8 @@ export function NewThreadComposerView({
   );
   // `?attachedPr=owner/name#number` from the PR page's Start thread (OS-2193).
   const initialAttachedPullRequest = useMemo(() => parseAttachedPullRequest(searchParams.get("attachedPr") ?? ""), [searchParams]);
+  // `?attachedIssue=owner/name#number` from the Issues page's Start thread.
+  const initialAttachedIssue = useMemo(() => parseAttachedIssue(searchParams.get("attachedIssue") ?? ""), [searchParams]);
   const { profiles } = useCliProfiles(projectId, { withModelCatalogs: true });
   const projectAgents = useQuery(api.agents.projectAgents.listByProject, { projectId });
 
@@ -377,6 +379,7 @@ export function NewThreadComposerView({
         initialAttachedTask={threadWorkspace.attachedTask}
         openedTask={sidebarOpen ? selectedTask : null}
         initialAttachedPullRequest={initialAttachedPullRequest}
+        initialAttachedIssue={initialAttachedIssue}
         onOpenAttachedTask={onOpenTask}
         getTaskHref={threadWorkspace.taskLinkHref}
         onAttachedTaskChange={(task) => threadWorkspace.setAttachedTask(task?.refId ?? null)}

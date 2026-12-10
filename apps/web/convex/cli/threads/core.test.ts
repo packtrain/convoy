@@ -2624,6 +2624,7 @@ describe("fork", () => {
       associatedTaskId: task._id,
       agentPromptSnapshot: "be terse",
       attachedPullRequest: FORK_PR,
+      attachedIssue: FORK_ISSUE,
     });
 
     const user1 = await ctx.cliMessage(parent._id, profile._id, {
@@ -2645,6 +2646,7 @@ describe("fork", () => {
       cliMode: "plan", cliModel: "opus",
       attachments: [{ storageId, fileName: "f.png", fileSize: 3, contentType: "image/png", uploadedAt: BASE + 20 }],
       pullRequest: FORK_PR,
+      issue: FORK_ISSUE,
       createdAt: BASE + 20, updatedAt: BASE + 20,
     });
     await t.run(async (runCtx) => {
@@ -2689,6 +2691,7 @@ describe("fork", () => {
   }
 
   const FORK_PR = { owner: "Contoso", name: "Convoy", number: 482, ref: "contoso/convoy#482" };
+  const FORK_ISSUE = { owner: "Contoso", name: "Convoy", number: 412, ref: "contoso/convoy#412" };
 
   async function readFork(t: Awaited<ReturnType<typeof seedTwoRunThread>>["t"], forkId: Id<"cliThreads">) {
     return t.run(async (runCtx) => {
@@ -2723,6 +2726,7 @@ describe("fork", () => {
       associatedTaskId: task._id,
       agentPromptSnapshot: "be terse",
       attachedPullRequest: FORK_PR,
+      attachedIssue: FORK_ISSUE,
       forkedFrom: {
         threadId: parent._id,
         runStart: { messageId: user2._id, createdAt: BASE + 20 },
@@ -2735,7 +2739,7 @@ describe("fork", () => {
 
     expect(messages).toHaveLength(2);
     const [copiedUser, copiedReply] = messages;
-    expect(copiedUser).toMatchObject({ role: "user", runId: "run-2", cliMode: "plan", cliModel: "opus", nextChunkOrder: 1, pullRequest: FORK_PR });
+    expect(copiedUser).toMatchObject({ role: "user", runId: "run-2", cliMode: "plan", cliModel: "opus", nextChunkOrder: 1, pullRequest: FORK_PR, issue: FORK_ISSUE });
     expect(copiedUser?.processedAt).toBeDefined();
     expect(copiedUser?.attachments?.[0]?.storageId).toBe(storageId);
     expect(copiedReply).toMatchObject({
@@ -3378,5 +3382,70 @@ describe("attached pull requests (docs/specs/github-integration.md → Pull requ
       .rejects.toThrow(errors.ATTACH_PULL_REQUEST_TO_CONTAINER);
     await expect(ctx.asUser(other).mutation(api.cli.threads.core.attachPullRequest, { threadId: shared._id, pullRequest: PR_482 }))
       .rejects.toThrow("Not authorized");
+  });
+});
+
+// Mirrors "attached pull requests" above; its tests can't take an issue without renaming every one.
+describe("attached issues (docs/specs/github-issues.md#attached-issues)", () => {
+  const PR_482 = "https://github.com/Contoso/Convoy/pull/482";
+
+  async function setup() {
+    const ctx = createTestContext();
+    const project = await ctx.setupProject();
+    const profile = await ctx.cliProfile(project.user._id, project.project._id, { paths: [{ id: "repo", path: "/repo", label: "repo" }] });
+    return { ctx, ...project, profile };
+  }
+
+  const ISSUE_412 = "https://github.com/Contoso/Convoy/issues/412";
+  const ATTACHED_412 = { owner: "Contoso", name: "Convoy", number: 412, ref: "contoso/convoy#412" };
+
+  test("create stores the issue on the first message and the thread, and an issue alone is a message", async () => {
+    const { asUser, t, profile } = await setup();
+    const threadId = await asUser.mutation(api.cli.threads.core.create, {
+      profileId: profile._id, pathId: "repo", cliType: "codex", content: "", issueUrl: ISSUE_412,
+    });
+
+    expect((await asUser.query(api.cli.threads.core.get, { threadId }))?.title).toBe("Contoso/Convoy#412");
+    const messages = await asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId });
+    expect(messages.map((message) => message.issue)).toEqual([ATTACHED_412]);
+    expect((await t.run((dbCtx) => dbCtx.db.get("cliThreads", threadId)))?.attachedIssue).toEqual(ATTACHED_412);
+  });
+
+  test("send carries the issue on its message; the thread keeps the first one", async () => {
+    const { asUser, t, profile } = await setup();
+    const threadId = await asUser.mutation(api.cli.threads.core.create, {
+      profileId: profile._id, pathId: "repo", cliType: "codex", content: "Hello",
+    });
+
+    await asUser.mutation(api.cli.messages.send, { threadId, content: "Fix", issueUrl: ISSUE_412 });
+    await asUser.mutation(api.cli.messages.send, { threadId, content: "And this", issueUrl: "contoso/convoy#9" });
+
+    expect((await t.run((dbCtx) => dbCtx.db.get("cliThreads", threadId)))?.attachedIssue).toEqual(ATTACHED_412);
+    const messages = await asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId });
+    expect(messages.map((message) => message.issue?.ref)).toEqual([undefined, "contoso/convoy#412", "contoso/convoy#9"]);
+  });
+
+  test("rejects a URL that is not a github.com issue", async () => {
+    const { asUser, profile } = await setup();
+    await expect(asUser.mutation(api.cli.threads.core.create, {
+      profileId: profile._id, pathId: "repo", cliType: "codex", content: "Hi", issueUrl: PR_482,
+    })).rejects.toThrow(errors.ISSUE_URL_INVALID);
+  });
+
+  test("attachIssue fills an empty slot once and returns the issue reader link", async () => {
+    const { ctx, user, org, project, asUser, t } = await setup();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const thread = await ctx.cliThread(user._id, project._id, profile._id);
+    const group = await ctx.cliThread(user._id, project._id, profile._id, { kind: "group", childCount: 1 });
+
+    const result = await asUser.mutation(api.cli.threads.core.attachIssue, { threadId: thread._id, issue: ISSUE_412 });
+    await asUser.mutation(api.cli.threads.core.attachIssue, { threadId: thread._id, issue: "contoso/convoy#412" });
+    await expect(asUser.mutation(api.cli.threads.core.attachIssue, { threadId: thread._id, issue: "contoso/convoy#9" }))
+      .rejects.toThrow(errors.THREAD_ISSUE_ALREADY_ATTACHED);
+    await expect(asUser.mutation(api.cli.threads.core.attachIssue, { threadId: group._id, issue: ISSUE_412 }))
+      .rejects.toThrow(errors.ATTACH_ISSUE_TO_CONTAINER);
+
+    expect(result).toEqual({ url: `${getAppUrlBase()}/o/${org.slug}/${project.alias}/issues?repo=Contoso%2FConvoy&issue=412` });
+    expect((await t.run((dbCtx) => dbCtx.db.get("cliThreads", thread._id)))?.attachedIssue).toEqual(ATTACHED_412);
   });
 });

@@ -9,6 +9,7 @@ import { markThreadDoneCommand } from "./done.js";
 import { attachToResponseCommand } from "./attach.js";
 import { attachTaskToThreadCommand } from "./attach-task.js";
 import { attachPullRequestToThreadCommand } from "./attach-pr.js";
+import { attachIssueToThreadCommand } from "./attach-issue.js";
 import { watchPullRequestCommand } from "./watch-pr.js";
 import { unwatchPullRequestCommand } from "./unwatch-pr.js";
 import { listThreadChecksCommand } from "./checks.js";
@@ -28,6 +29,7 @@ export const threadsCommand = new Command("threads")
   .addCommand(markThreadDoneCommand)
   .addCommand(attachTaskToThreadCommand)
   .addCommand(attachPullRequestToThreadCommand)
+  .addCommand(attachIssueToThreadCommand)
   .addCommand(watchPullRequestCommand)
   .addCommand(unwatchPullRequestCommand)
   .addCommand(attachToResponseCommand)

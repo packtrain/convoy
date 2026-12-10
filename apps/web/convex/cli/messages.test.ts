@@ -5665,6 +5665,16 @@ describe("cliMessages", () => {
       expect((await t.run((runCtx) => runCtx.db.get("cliThreads", chat._id)))?.attachedPullRequest).toBeUndefined();
     });
 
+    test("keeps the message's issue, and an issue alone resends (docs/specs/github-issues.md#attached-issues)", async () => {
+      const { asUser, t, lastMessageId } = await setupStoppedRun();
+      await t.run((runCtx) => runCtx.db.patch("cliMessages", lastMessageId, {
+        issue: { owner: "contoso", name: "convoy", number: 412, ref: "contoso/convoy#412" },
+      }));
+
+      await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: "" });
+      expect((await t.run((runCtx) => runCtx.db.get("cliMessages", lastMessageId)))?.issue?.ref).toBe("contoso/convoy#412");
+    });
+
     test("reopens a done thread (OS-2176)", async () => {
       const { asUser, t, chat, lastMessageId } = await setupStoppedRun();
       await asUser.mutation(api.cli.threads.core.markDone, { threadId: chat._id });

@@ -36,6 +36,7 @@ import {
   normalizeThreadId,
   pinThread,
   setThreadAssociatedTask,
+  setThreadAttachedIssue,
   setThreadAttachedPullRequest,
   setThreadChecklist,
   setThreadTitle,
@@ -45,7 +46,7 @@ import {
   unshareThread,
 } from "./lib/cliThreadsRepo";
 import { cliThreadItemValidator, createThreadArgs, threadSelectionArgs, toThreadItem } from "./lib/validators";
-import { parseAttachedPullRequest } from "../../lib/contracts/github";
+import { parseAttachedIssue, parseAttachedPullRequest } from "../../lib/contracts/github";
 import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
 import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { appRoute } from "../../../lib/navigation/routes";
@@ -373,6 +374,28 @@ export const attachPullRequest = mutation({
     }
     const organization = await ensure(getOrganizationById(ctx, project.organizationId)).notNull(errors.PROJECT_NOT_FOUND);
     const route = appRoute.projectPullRequest(organization.slug, project.alias, `${pullRequest.owner}/${pullRequest.name}`, pullRequest.number);
+    return { url: `${getAppUrlBase()}${href(route)}` };
+  },
+});
+
+/** Attach an Issue to a thread, attach-once like `attachPullRequest`. Spec: docs/specs/github-issues.md#attached-issues. */
+export const attachIssue = mutation({
+  /** A github.com issue URL or `owner/name#number`. */
+  args: { threadId: v.id("cliThreads"), issue: v.string(), apiKey: v.optional(v.string()) },
+  /** `url`: the issue reader link agents send in messages. */
+  returns: v.object({ url: v.string() }),
+  handler: async (ctx, args) => {
+    const access = await getAuthenticatedAccess(ctx, args.apiKey);
+    const thread = await requireThreadOwnership(ctx, access.user._id, args.threadId);
+    const { project } = await requireAuthorizedProject(ctx, access.principal, thread.projectId, ProjectPermission.CLI_THREAD);
+    ensure(isContainerThread(thread)).isFalse(errors.ATTACH_ISSUE_TO_CONTAINER);
+    const issue = await ensure(parseAttachedIssue(args.issue)).notNull(errors.ISSUE_URL_INVALID);
+    if (thread.attachedIssue?.ref !== issue.ref) {
+      ensure(thread.attachedIssue).isNull(errors.THREAD_ISSUE_ALREADY_ATTACHED);
+      await setThreadAttachedIssue(ctx, thread._id, issue);
+    }
+    const organization = await ensure(getOrganizationById(ctx, project.organizationId)).notNull(errors.PROJECT_NOT_FOUND);
+    const route = appRoute.projectIssue(organization.slug, project.alias, `${issue.owner}/${issue.name}`, issue.number);
     return { url: `${getAppUrlBase()}${href(route)}` };
   },
 });

@@ -5,7 +5,7 @@ import { useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { AttachedPullRequest } from "@/convex/lib/contracts/github";
+import type { AttachedIssue, AttachedPullRequest } from "@/convex/lib/contracts/github";
 import {
   ThreadComposer,
   type ThreadComposerAttachedTask,
@@ -35,10 +35,11 @@ import type { Task } from "@/lib/tasks/types";
  * in-stream and the Runs popover in an overlay, which is why the top border is opt-in and
  * the two padding overrides exist.
  */
-/** What every thread starts attached to, locked: a task, or a PR (the PR Overview's Activity, OS-2193). */
+/** What every thread starts attached to, locked: a task, a PR (the PR Overview's Activity, OS-2193), or an Issue (the issue reader's). */
 type TaskThreadComposerSubject =
-  | { task: Pick<Task, "_id" | "refId" | "name" | "taskType" | "isArchived">; pullRequest?: never }
-  | { pullRequest: AttachedPullRequest; task?: never };
+  | { task: Pick<Task, "_id" | "refId" | "name" | "taskType" | "isArchived">; pullRequest?: never; issue?: never }
+  | { pullRequest: AttachedPullRequest; task?: never; issue?: never }
+  | { issue: AttachedIssue; task?: never; pullRequest?: never };
 
 /** Appends text to the draft once and focuses (a PR card's Fix); the host clears it on `onSeeded`. */
 type TaskThreadComposerSeed =
@@ -85,6 +86,7 @@ function TaskThreadComposerContent({
   projectAlias,
   task,
   pullRequest,
+  issue,
   seed,
   onSeeded,
   seedReplacesDraft,
@@ -242,8 +244,10 @@ function TaskThreadComposerContent({
         textareaPlaceholder="Start a new thread..."
         initialAttachedTask={initialAttachedTask}
         initialAttachedPullRequest={pullRequest}
+        initialAttachedIssue={issue}
         isAttachedTaskRemovable={!task}
         isAttachedPullRequestRemovable={!pullRequest}
+        isAttachedIssueRemovable={!issue}
         seedKey={seedCount ? `seed:${seedCount}` : undefined}
         focusRequestKey={(focusRequestKey ?? 0) + autoFocusBump + seedCount}
         textareaDisabled={composerDisabled}
@@ -256,7 +260,7 @@ function TaskThreadComposerContent({
         textareaClassName={composerTextareaClassName ?? "min-h-[88px] p-3"}
         // A run would drop the checks or Guide, so those composers offer no workflows.
         workflowSelector={
-          pullRequestChecks || pullRequestGuide ? undefined : <WorkflowSelector
+          pullRequestChecks || pullRequestGuide || issue ? undefined : <WorkflowSelector
             projectId={projectId}
             organizationSlug={organizationSlug}
             projectAlias={projectAlias}
@@ -291,7 +295,7 @@ function TaskThreadComposerContent({
 
 export function TaskThreadComposer(props: TaskThreadComposerProps) {
   const draftStorageKey = buildProjectDraftStorageKey(props.organizationSlug, props.projectAlias);
-  const threadKey = props.draftKey ?? (props.task ? `task:${String(props.task._id)}` : `pr:${props.pullRequest?.ref}`);
+  const threadKey = props.draftKey ?? (props.task ? `task:${String(props.task._id)}` : props.issue ? `issue:${props.issue.ref}` : `pr:${props.pullRequest?.ref}`);
 
   return (
     <ThreadDraftProvider key={draftStorageKey} storageKey={draftStorageKey}>

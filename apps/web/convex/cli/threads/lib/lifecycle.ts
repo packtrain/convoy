@@ -1,5 +1,5 @@
-import { requireAttachedPullRequest, requireRuntimeCommandRunner } from "../../lib/messages/invariants";
-import { attachedPullRequestName, attachedPullRequestUrl, GUIDE_PROMPT_MAX, type AttachedPullRequest } from "../../../lib/contracts/github";
+import { requireAttachedIssue, requireAttachedPullRequest, requireRuntimeCommandRunner } from "../../lib/messages/invariants";
+import { attachedIssueName, attachedIssueUrl, attachedPullRequestName, attachedPullRequestUrl, GUIDE_PROMPT_MAX, type AttachedIssue, type AttachedPullRequest } from "../../../lib/contracts/github";
 import type { MutationCtx } from "../../../_generated/server";
 import { ConvexError, type ObjectType } from "convex/values";
 import type { Doc, Id } from "../../../_generated/dataModel";
@@ -62,6 +62,7 @@ async function resolveThreadSelection(
   profile: Doc<"cliProfiles">;
   task: Doc<"tasks"> | null;
   pullRequest: AttachedPullRequest | undefined;
+  issue: AttachedIssue | undefined;
   insert: Omit<ThreadInsert, "title">;
 }> {
   const { user, principal } = access;
@@ -99,6 +100,7 @@ async function resolveThreadSelection(
 
   const task = args.taskId ? await requireAccessibleCliTask(ctx, principal, args.taskId, profile.projectId) : null;
   const pullRequest = requireAttachedPullRequest(args.pullRequestUrl);
+  const issue = requireAttachedIssue(args.issueUrl);
   const pullRequestChecks = args.pullRequestChecks
     ? await requirePullRequestChecksHead(ctx, profile.projectId, pullRequest, args.pullRequestChecks.headSha)
     : undefined;
@@ -112,6 +114,7 @@ async function resolveThreadSelection(
     profile,
     task,
     pullRequest,
+    issue,
     insert: {
       userId: user._id,
       projectId: profile.projectId,
@@ -121,6 +124,7 @@ async function resolveThreadSelection(
       cliType: args.cliType,
       associatedTaskId: task?._id,
       attachedPullRequest: pullRequest,
+      attachedIssue: issue,
       pullRequestChecks,
       agentWorkSource: args.agentWorkSource,
       projectAgentId: args.projectAgentId,
@@ -246,7 +250,7 @@ export async function createThreadCore(
 ): Promise<{ threadId: Id<"cliThreads">; userMessageId: Id<"cliMessages"> }> {
   const { user } = access;
   const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest } = lineage ?? {};
-  const { profile, task, pullRequest, insert } = await resolveThreadSelection(ctx, access, args);
+  const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args);
   const guidePullRequest = args.pullRequestGuide
     ? await requireStoredPullRequestAtHead(ctx, profile.projectId, pullRequest, args.pullRequestGuide.headSha, {
         notConnected: errors.GUIDE_NEEDS_CONNECTED_PULL_REQUEST,
@@ -261,7 +265,7 @@ export async function createThreadCore(
   const now = Date.now();
   const attachments = assertValidMessageAttachments(args.attachments);
   const trimmedContent = args.content.trim();
-  if (trimmedContent.length === 0 && attachments.length === 0 && !task && !pullRequest) {
+  if (trimmedContent.length === 0 && attachments.length === 0 && !task && !pullRequest && !issue) {
     throw new ConvexError(errors.MESSAGE_CONTENT_REQUIRED);
   }
   // Same invariants as `cli.messages.send`: the command is the whole message, so
@@ -289,7 +293,7 @@ export async function createThreadCore(
   // (OS-1559) — inside a group the prompt wins, elsewhere the task name does.
   const promptSeed = trimmedContent.length > 0 ? trimmedContent : attachments[0]?.fileName;
   const seed = parentThreadId ? (promptSeed ?? task?.name) : (task?.name ?? promptSeed);
-  const fallback = pullRequest ? attachedPullRequestName(pullRequest) : "New thread";
+  const fallback = pullRequest ? attachedPullRequestName(pullRequest) : issue ? attachedIssueName(issue) : "New thread";
   const title = args.title === undefined ? deriveTitleFromSeed(seed ?? fallback) : normalizeChatTitle(args.title);
 
   // Create the chat with pending status (waiting for CLI to pick up)
@@ -344,6 +348,7 @@ export async function createThreadCore(
     cliEffort: args.cliEffort,
     taskId: task?._id,
     pullRequest,
+    issue,
     content: trimmedContent,
     processedContent,
     runtimeCommand,
@@ -448,6 +453,7 @@ function toForkedMessageInsert(message: Doc<"cliMessages">, threadId: Id<"cliThr
     cliContext: message.cliContext,
     taskId: message.taskId,
     pullRequest: message.pullRequest,
+    issue: message.issue,
     attachments: message.attachments,
     nextChunkOrder: message.nextChunkOrder,
     content: message.content,
@@ -512,6 +518,7 @@ export async function forkThreadCore(
     cliEffort: last.cliEffort,
     taskId: source.associatedTaskId,
     pullRequestUrl: source.attachedPullRequest ? attachedPullRequestUrl(source.attachedPullRequest) : undefined,
+    issueUrl: source.attachedIssue ? attachedIssueUrl(source.attachedIssue) : undefined,
     agentWorkSource: "manual_attachment",
   });
   // A fork of a fork has no earlier assistant of its own; its seed is the source's seed.
