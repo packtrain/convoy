@@ -262,7 +262,9 @@ describe("webhooks", () => {
     await drain(t);
     expect(await listIssueTitles(asUser, project._id)).toEqual(["Renamed"]);
     const rows = await t.run((run) => run.db.query("integrationIssues").withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId)).collect());
-    expect(rows.map((row) => [row.number, row.state])).toEqual([[1, "open"], [2, "completed"]]);
+    expect(rows.map((row) => [row.number, row.state])).toEqual([[1, "open"], [2, "completed"]]);    // Closing moves a row between the counters, and deleting takes it off them.
+    const counts = (await asUser.query(api.integrations.github.core.get, { projectId: project._id }))?.connections[0]?.repository.issues;
+    expect(counts).toMatchObject({ openCount: 1, closedCount: 1 });
   });
 
   test("a comment on an issue refreshes its comment count, and a payload GitHub can't read is ignored", async () => {

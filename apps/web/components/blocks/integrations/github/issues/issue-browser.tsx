@@ -12,10 +12,10 @@ import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { repositoryName } from "../pull-request-browser";
 import type { IntegrationStatus } from "../use-integration-status";
+import { PAGE_SIZE, useClosedHistory } from "../use-pull-request-list";
 
 type Connection = IntegrationStatus["connections"][number];
 
-const PAGE_SIZE = 30;
 
 function BrowserFrame({ backHref, children }: { backHref?: RouteTarget; children: React.ReactNode }) {
   return (
@@ -70,24 +70,36 @@ export function IssueBrowser({
   projectId,
   active,
   repositoryId,
+  tab,
   current,
   hrefFor,
   backHref,
 }: {
   projectId: Id<"projects">;
   active: Connection[];
-  /** The Issues page's repository filter. */
+  /** The Issues page's repository filter and tab. */
   repositoryId: string | undefined;
+  tab: "open" | "closed";
   current: { repositoryId: string; number: number };
   hrefFor: (repositoryId: string, number: number) => RouteTarget;
   backHref: RouteTarget;
 }) {
   const filtered = active.find((connection) => connection.repositoryId === repositoryId);
-  const { results, status, loadMore } = usePaginatedQuery(
-    api.integrations.github.issues.list,
-    { projectId, repositoryId: filtered?.repositoryId },
-    { initialNumItems: PAGE_SIZE }
-  );
+  const list = usePaginatedQuery(api.integrations.github.issues.list, { projectId, tab, repositoryId: filtered?.repositoryId }, { initialNumItems: PAGE_SIZE });
+  const { results, status } = list;
+  // The list's Closed history paging, so Load more here imports older pages too.
+  const history = useClosedHistory(list, {
+    projectId,
+    repositoryId: filtered?.repositoryId,
+    closed: tab === "closed",
+    histories: (filtered ? [filtered] : active).map((connection) => ({
+      repositoryId: connection.repositoryId,
+      history: connection.repository.issues.history,
+      failed: connection.repository.syncStatus === "error",
+    })),
+    loadHistory: api.integrations.github.issues.loadHistory,
+    key: `${tab}:${filtered?.repositoryId ?? ""}`,
+  });
   const names = new Map(active.map((connection) => [connection.repositoryId as string, repositoryName(connection)]));
   return (
     <BrowserFrame backHref={backHref}>
@@ -123,10 +135,8 @@ export function IssueBrowser({
               </div>
             );
           })}
-          {status === "CanLoadMore" || status === "LoadingMore" ? (
-            <ThreadsLoadMoreButton isLoadingMore={status === "LoadingMore"} onClick={() => loadMore(PAGE_SIZE)} />
-          ) : null}
-          {results.length ? null : <p className="p-3 text-sm text-muted-foreground">No open issues</p>}
+          {history.hasMore ? <ThreadsLoadMoreButton isLoadingMore={history.isLoadingMore} onClick={history.loadMore} /> : null}
+          {results.length || history.importing ? null : <p className="p-3 text-sm text-muted-foreground">{tab === "open" ? "No open issues" : "No closed issues"}</p>}
         </div>
       )}
     </BrowserFrame>

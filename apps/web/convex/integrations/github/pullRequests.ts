@@ -2,7 +2,7 @@ import { ConvexError, v, type Infer } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { action, internalQuery, mutation, query, type ActionCtx, type QueryCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
-import type { Doc, Id } from "../../_generated/dataModel";
+import type { Id } from "../../_generated/dataModel";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { getOptionalAuthenticatedAccess } from "../../lib/access/auth";
 import { authorizeProjectAccess } from "../../lib/access/permissions";
@@ -25,11 +25,14 @@ import {
   str,
 } from "./lib/parsers";
 import { findLinkedPullRequest, getPullRequestByNumber, listStackPullRequests, paginatePullRequests } from "./lib/integrationPullRequestsRepo";
-import { getRepositoryById, updateRepositorySync } from "./lib/integrationRepositoriesRepo";
+import { getRepositoryById, listHistoryFloor } from "./lib/integrationRepositoriesRepo";
 import { findLinkedAccount } from "./lib/integrationLinkedAccountsRepo";
-import { authorizeIntegrationProject, getReadableRepositoryLink, getReadableRepositoryLinks } from "./lib/permissions";
+import { authorizeIntegrationProject, getReadableRepositories, getReadableRepositoryLink, getReadableRepositoryLinks } from "./lib/permissions";
+import { requestHistory } from "./lib/lifecycle";
 import {
   livePullRequestValidator,
+  numberKindValidator,
+  type NumberKind,
   mergeabilityValidator,
   pullRequestDetailValidator,
   pullRequestOverviewValidator,
@@ -48,18 +51,6 @@ import {
 
 // Stored PR reads. Every read needs project membership and the project's own active link.
 
-/** The project's active links and their repositories, or the one `repositoryId` names. */
-async function readableRepositories(ctx: QueryCtx, projectId: Id<"projects">, repositoryId: string | undefined) {
-  const links = (await getReadableRepositoryLinks(ctx, projectId)) ?? [];
-  const scoped = [];
-  for (const link of links) {
-    if (repositoryId !== undefined && link.repositoryId !== repositoryId) continue;
-    const repository = await getRepositoryById(ctx, link.repositoryId);
-    if (repository) scoped.push({ link, repository });
-  }
-  return scoped;
-}
-
 /** A You filter: only the caller's own PRs, matched by their Linked GitHub account. */
 const youFilterValidator = v.optional(v.literal("me"));
 
@@ -68,12 +59,6 @@ async function viewerGithubAccount(ctx: QueryCtx, projectId: Id<"projects">) {
   const access = await authorizeIntegrationProject(ctx, projectId, ProjectPermission.PROJECT_VIEW);
   const account = access ? await findLinkedAccount(ctx, access.project.organizationId, access.userId) : null;
   return account ? { userId: account.github.userId, login: account.github.login } : null;
-}
-
-/** Closed rows updated before this may be missing; a repository without history covers nothing yet. */
-function historyFloor(repository: Doc<"integrationRepositories">): number {
-  if (repository.history?.complete) return -Infinity;
-  return repository.history?.coveredThrough ?? Infinity;
 }
 
 /**
@@ -95,8 +80,8 @@ export const list = query({
   },
   returns: paginationResultValidator(pullRequestSummaryValidator),
   handler: async (ctx, { projectId, repositoryId, paginationOpts, author, assignee, ...options }) => {
-    const scoped = await readableRepositories(ctx, projectId, repositoryId);
-    const floor = options.tab === "closed" ? Math.max(-Infinity, ...scoped.map(({ repository }) => historyFloor(repository))) : -Infinity;
+    const scoped = await getReadableRepositories(ctx, projectId, repositoryId);
+    const floor = options.tab === "closed" ? listHistoryFloor(scoped.map(({ repository }) => repository), "history") : -Infinity;
     const you = author || assignee ? await viewerGithubAccount(ctx, projectId) : undefined;
     if (floor === Infinity || you === null) {
       return { page: [], isDone: true, continueCursor: "" };
@@ -117,35 +102,12 @@ export const list = query({
   },
 });
 
-/** A history request older than this died without releasing itself; the next one replaces it. */
-const HISTORY_REQUEST_STALE_MS = 15 * 60 * 1000;
-
-/**
- * Import closed history: the newest page of every repository in scope that
- * has none, and with `more`, the next page of those holding the list back.
- * One page per repository per call; a page already on its way is not asked for again.
- */
+/** Import closed history (`requestHistory`). */
 export const loadHistory = mutation({
   args: { projectId: v.id("projects"), repositoryId: v.optional(v.string()), more: v.boolean() },
   returns: v.null(),
   handler: async (ctx, { projectId, repositoryId, more }) => {
-    const scoped = await readableRepositories(ctx, projectId, repositoryId);
-    const floor = Math.max(-Infinity, ...scoped.map(({ repository }) => historyFloor(repository)));
-    const now = Date.now();
-    for (const { link, repository } of scoped) {
-      const own = historyFloor(repository);
-      const wanted = own === Infinity || (more && own === floor && own !== -Infinity);
-      const pending = repository.historyRequest !== undefined && now - repository.historyRequest.requestedAt < HISTORY_REQUEST_STALE_MS;
-      if (!wanted || pending) continue;
-      const page = repository.history?.nextPage ?? 1;
-      await updateRepositorySync(ctx, repository._id, { historyRequest: { page, requestedAt: now } });
-      await ctx.scheduler.runAfter(0, internal.integrations.github.sync.syncRepository, {
-        repositoryId: repository._id,
-        repositoryLinkId: link._id,
-        generation: link.generation,
-        target: { kind: "history", page, requestedAt: now },
-      });
-    }
+    await requestHistory(ctx, await getReadableRepositories(ctx, projectId, repositoryId), "history", more);
     return null;
   },
 });
@@ -240,7 +202,13 @@ type ReadableContext = Infer<typeof readableContextValidator>;
 
 /** For live reads: the caller's readable link context, rechecked around each fetch. */
 export const getReadableContext = internalQuery({
-  args: { projectId: v.id("projects"), repositoryId: v.string(), number: v.number() },
+  args: {
+    projectId: v.id("projects"),
+    repositoryId: v.string(),
+    number: v.number(),
+    /** An issue has no stored PR row to read. */
+    kind: v.optional(numberKindValidator),
+  },
   returns: v.union(readableContextValidator, v.null()),
   handler: async (ctx, args) => {
     const link = await getReadableRepositoryLink(ctx, args.projectId, args.repositoryId);
@@ -248,7 +216,7 @@ export const getReadableContext = internalQuery({
     if (!link || !repository) {
       return null;
     }
-    const row = await getPullRequestByNumber(ctx, link.repositoryId, args.number);
+    const row = args.kind === "issue" ? null : await getPullRequestByNumber(ctx, link.repositoryId, args.number);
     return {
       organizationId: link.organizationId,
       repositoryId: link.repositoryId,
@@ -264,7 +232,7 @@ export const getReadableContext = internalQuery({
 
 // --- Live reads ---
 
-type ReadArgs = { projectId: Id<"projects">; repositoryId: string; number: number };
+type ReadArgs = { projectId: Id<"projects">; repositoryId: string; number: number; kind?: NumberKind };
 
 /**
  * Runs `read` with a repository-scoped token, then rechecks access, since it
@@ -565,7 +533,7 @@ export const getSearchScope = internalQuery({
   args: { projectId: v.id("projects"), repositoryId: v.optional(v.string()) },
   returns: searchScopeValidator,
   handler: async (ctx, args) =>
-    (await readableRepositories(ctx, args.projectId, args.repositoryId)).map(({ link, repository }) => ({
+    (await getReadableRepositories(ctx, args.projectId, args.repositoryId)).map(({ link, repository }) => ({
       repositoryId: repository._id,
       generation: link.generation,
       installationId: link.github.installationId,

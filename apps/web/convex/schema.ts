@@ -1735,6 +1735,12 @@ export default defineSchema({
     historyRequest: v.optional(v.object({ page: v.number(), requestedAt: v.number() })),
     // When a reconciliation pass first listed every open issue; until then the Issues page says it is importing.
     issuesImportedAt: v.optional(v.number()),
+    // The issue counterparts of the PR counts, backfill bound, and closed history above.
+    issueOpenCount: v.optional(v.number()),
+    issueClosedCount: v.optional(v.number()),
+    issueCountedThroughNumber: v.optional(v.number()),
+    issueHistory: v.optional(v.object({ nextPage: v.number(), coveredThrough: v.number(), complete: v.boolean() })),
+    issueHistoryRequest: v.optional(v.object({ page: v.number(), requestedAt: v.number() })),
   })
     .index("by_provider_and_host_and_providerRepositoryId_and_organizationId", [
       "provider",

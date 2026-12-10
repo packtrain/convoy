@@ -14,6 +14,9 @@ let linkedAccounts: unknown;
 const readOverview = vi.fn();
 const readPermission = vi.fn();
 const createComment = vi.fn();
+const updateIssue = vi.fn();
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
 const name = (fn: Parameters<typeof getFunctionName>[0]) => getFunctionName(fn);
 
 vi.mock("convex/react", () => ({
@@ -27,6 +30,7 @@ vi.mock("convex/react", () => ({
       [name(api.integrations.github.issues.readOverview)]: readOverview,
       [name(api.integrations.github.accounts.readRepositoryPermission)]: readPermission,
       [name(api.integrations.github.comments.create)]: createComment,
+      [name(api.integrations.github.states.updateIssue)]: updateIssue,
     })[name(fn)] ?? vi.fn(),
 }));
 vi.mock("@/lib/navigation", async (importActual) => ({
@@ -177,6 +181,40 @@ describe("IssueReader", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
     await waitFor(() => expect(createComment).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, body: "On it", files: [] }));
     expect(await screen.findByText("On it")).toBeTruthy();
+  });
+
+  test("Close issue's menu closes as not planned as the member, and the toast's Reopen reopens it", async () => {
+    linkedAccounts = account(3);
+    readPermission.mockResolvedValue("triage");
+    updateIssue.mockResolvedValue(null);
+    renderReader();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Close as" }), { button: 0, pointerType: "mouse" });
+    fireEvent.click(screen.getByRole("menuitem", { name: /not planned/ }));
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, state: "not_planned" }));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    const [message, options] = toast.mock.calls[0] as [string, { action: { label: string; onClick: () => void } }];
+    expect(message).toBe("Closed as not planned: #7");
+    expect(options.action.label).toBe("Reopen");
+    // A header write still on its way: the earlier toast's Reopen waits for it, and the header stays disabled.
+    let finish: () => void = () => undefined;
+    updateIssue.mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(null))));
+    fireEvent.click(screen.getByRole("button", { name: "Close as completed" }));
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledTimes(2));
+    options.action.onClick();
+    await Promise.resolve();
+    expect(updateIssue).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Close as completed" }).hasAttribute("disabled")).toBe(true);
+    finish();
+    await waitFor(() => expect(updateIssue).toHaveBeenLastCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, state: "open" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Close as completed" }).hasAttribute("disabled")).toBe(false));
+  });
+
+  test("a closed issue offers Reopen, which a read-only account can't run", async () => {
+    linkedAccounts = account(3);
+    stored = { issue: { ...issue, state: "completed" } };
+    renderReader();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reopen issue" }).hasAttribute("disabled")).toBe(true));
+    expect(screen.queryByRole("button", { name: "Close as" })).toBeNull();
   });
 
   test("without a Linked GitHub account the composer offers Connect", async () => {

@@ -79,7 +79,7 @@ export async function upsertRepository(
     await ctx.db.patch("integrationRepositories", existing._id, details);
     return existing._id;
   }
-  return ctx.db.insert("integrationRepositories", { ...identity, ...details, syncStatus: "importing", openCount: 0, closedCount: 0 });
+  return ctx.db.insert("integrationRepositories", { ...identity, ...details, syncStatus: "importing", openCount: 0, closedCount: 0, issueOpenCount: 0, issueClosedCount: 0 });
 }
 
 export type RepositorySyncPatch = Partial<
@@ -100,8 +100,56 @@ export type RepositorySyncPatch = Partial<
     | "history"
     | "historyRequest"
     | "issuesImportedAt"
+    | "issueOpenCount"
+    | "issueClosedCount"
+    | "issueCountedThroughNumber"
+    | "issueHistory"
+    | "issueHistoryRequest"
   >
 >;
+
+/** Which closed history: PRs' or issues'. The sync target kind of the same name imports its pages. */
+export type HistoryKind = "history" | "issueHistory";
+
+type Progress = NonNullable<Doc<"integrationRepositories">["history"]>;
+type Request = NonNullable<Doc<"integrationRepositories">["historyRequest"]>;
+
+/** Each history's repository fields: its progress, and the page a job is importing. */
+export const HISTORIES: Record<
+  HistoryKind,
+  {
+    progress: (repository: Doc<"integrationRepositories">) => Progress | undefined;
+    request: (repository: Doc<"integrationRepositories">) => Request | undefined;
+    setProgress: (progress: Progress) => RepositorySyncPatch;
+    /** Undefined clears it. */
+    setRequest: (request: Request | undefined) => RepositorySyncPatch;
+  }
+> = {
+  history: {
+    progress: (repository) => repository.history,
+    request: (repository) => repository.historyRequest,
+    setProgress: (history) => ({ history }),
+    setRequest: (historyRequest) => ({ historyRequest }),
+  },
+  issueHistory: {
+    progress: (repository) => repository.issueHistory,
+    request: (repository) => repository.issueHistoryRequest,
+    setProgress: (issueHistory) => ({ issueHistory }),
+    setRequest: (issueHistoryRequest) => ({ issueHistoryRequest }),
+  },
+};
+
+/** Closed rows updated before this may be missing; a repository without history covers nothing yet. */
+export function historyFloor(repository: Doc<"integrationRepositories">, kind: HistoryKind): number {
+  const progress = HISTORIES[kind].progress(repository);
+  if (progress?.complete) return -Infinity;
+  return progress?.coveredThrough ?? Infinity;
+}
+
+/** The floor of a list over several repositories: the least-covered one, so a partly imported one leaves no gap in the order. */
+export function listHistoryFloor(repositories: Doc<"integrationRepositories">[], kind: HistoryKind): number {
+  return Math.max(-Infinity, ...repositories.map((repository) => historyFloor(repository, kind)));
+}
 
 export async function updateRepositorySync(ctx: MutationCtx, id: Id<"integrationRepositories">, patch: RepositorySyncPatch): Promise<void> {
   await ctx.db.patch("integrationRepositories", id, patch);

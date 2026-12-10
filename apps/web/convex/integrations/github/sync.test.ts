@@ -8,6 +8,7 @@ import {
   fakeIssue,
   fakePullRequest,
   fakeUserId,
+  issueJson,
   listIssueTitles,
   listTitles,
   signedWebhook,
@@ -105,11 +106,14 @@ describe("the pull request list", () => {
   });
 
   test("a repository from before the counters counts its rows on its next sync", async () => {
-    const { project, asUser, t, repositoryId } = await connectedProject();
-    await t.run((run) => run.db.patch("integrationRepositories", repositoryId, { openCount: undefined, closedCount: undefined }));
+    const issues = [fakeIssue(10), fakeIssue(11), ...Array.from({ length: 101 }, (_, index) => fakeIssue(100 + index))];
+    const { project, asUser, t, repositoryId } = await connectedProject(undefined, {}, issues);
+    await t.run((run) =>
+      run.db.patch("integrationRepositories", repositoryId, { openCount: undefined, closedCount: undefined, issueOpenCount: undefined, issueClosedCount: undefined })
+    );
     await runReconciliation(t);
     const status = await asUser.query(api.integrations.github.core.get, { projectId: project._id });
-    expect(status?.connections[0]?.repository).toMatchObject({ openCount: 2, closedCount: 0 });
+    expect(status?.connections[0]?.repository).toMatchObject({ openCount: 2, closedCount: 0, issues: { openCount: 103, closedCount: 0, counting: false } });
   });
 });
 
@@ -260,19 +264,30 @@ describe("review round 1 regressions", () => {
 
   test("a state change during the counter backfill is counted once, before or after the backfill passes it", async () => {
     const pulls = Array.from({ length: 40 }, (_, index) => fakePullRequest(index + 1));
-    const { project, asUser, github, t, repositoryId } = await connectedProject(pulls);
-    // The backfill has counted rows 1 to 30.
+    const issues = Array.from({ length: 40 }, (_, index) => fakeIssue(index + 1));
+    const { project, asUser, github, t, repositoryId } = await connectedProject(pulls, {}, issues);
+    // Both backfills have counted rows 1 to 30.
     await t.run((run) =>
-      run.db.patch("integrationRepositories", repositoryId, { openCount: 30, closedCount: 0, countedThroughNumber: 30 })
+      run.db.patch("integrationRepositories", repositoryId, {
+        openCount: 30,
+        closedCount: 0,
+        countedThroughNumber: 30,
+        issueOpenCount: 30,
+        issueClosedCount: 0,
+        issueCountedThroughNumber: 30,
+      })
     );
     for (const number of [5, 35]) {
       editPull(github, 1, number, { state: "closed" });
       await signedWebhook(t, "pull_request", { installation: { id: 77 }, repository: { id: 1 }, pull_request: { number } });
+      Object.assign(issues[number - 1], { state: "closed", updatedAt: Date.now() + number });
+      await signedWebhook(t, "issues", { action: "closed", installation: { id: 77 }, repository: { id: 1 }, issue: issueJson(issues[number - 1]) });
     }
     await drain(t);
     await t.mutation(internal.integrations.github.sync.countPullRequests, { repositoryId });
+    await t.mutation(internal.integrations.github.sync.countIssues, { repositoryId });
     const status = await asUser.query(api.integrations.github.core.get, { projectId: project._id });
-    expect(status?.connections[0]?.repository).toMatchObject({ openCount: 38, closedCount: 2 });
+    expect(status?.connections[0]?.repository).toMatchObject({ openCount: 38, closedCount: 2, issues: { openCount: 38, closedCount: 2, counting: false } });
     expect((await t.run((run) => run.db.get("integrationRepositories", repositoryId)))?.countedThroughNumber).toBeUndefined();
   });
 });
@@ -355,6 +370,8 @@ describe("issues", () => {
     expect(await listIssueTitles(asUser, project._id)).toEqual(["Issue 12", "Issue 10 edited"]);
     const closed = await t.run(async (run) => (await run.db.query("integrationIssues").collect()).filter((row) => row.state !== "open"));
     expect(closed.map((row) => [row.number, row.state])).toEqual([[11, "not_planned"]]);
+    const counts = (await asUser.query(api.integrations.github.core.get, { projectId: project._id }))?.connections[0]?.repository.issues;
+    expect(counts).toMatchObject({ openCount: 2, closedCount: 1 });
 
     // Once the open issues were listed, a pass reads only the issues that changed.
     const issuesImported = async () => (await asUser.query(api.integrations.github.core.get, { projectId: project._id }))?.connections[0]?.repository.issuesImported;

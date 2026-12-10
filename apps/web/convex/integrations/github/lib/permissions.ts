@@ -3,7 +3,7 @@ import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import { ProjectPermission } from "../../../../lib/authz/permissions";
 import { getOptionalAuthenticatedAccess } from "../../../lib/access/auth";
 import { authorizeProjectAccess, type AuthorizedProjectAccess } from "../../../lib/access/permissions";
-import { normalizeRepositoryId } from "./integrationRepositoriesRepo";
+import { getRepositoryById, normalizeRepositoryId } from "./integrationRepositoriesRepo";
 import { findRepositoryLinkForProjectAndRepository, listActiveRepositoryLinksForProject } from "./integrationRepositoryLinksRepo";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -30,6 +30,18 @@ export async function authorizeIntegrationProject(
 export async function getReadableRepositoryLinks(ctx: Ctx, projectId: Id<"projects">): Promise<Doc<"integrationRepositoryLinks">[] | null> {
   const access = await authorizeIntegrationProject(ctx, projectId, ProjectPermission.PROJECT_VIEW);
   return access ? listActiveRepositoryLinksForProject(ctx, projectId) : null;
+}
+
+/** The project's readable links and their repositories, or the one `repositoryId` names. */
+export async function getReadableRepositories(ctx: Ctx, projectId: Id<"projects">, repositoryId: string | undefined) {
+  const links = (await getReadableRepositoryLinks(ctx, projectId)) ?? [];
+  const scoped = [];
+  for (const link of links) {
+    if (repositoryId !== undefined && link.repositoryId !== repositoryId) continue;
+    const repository = await getRepositoryById(ctx, link.repositoryId);
+    if (repository) scoped.push({ link, repository });
+  }
+  return scoped;
 }
 
 /**

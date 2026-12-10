@@ -14,6 +14,10 @@ import {
   repositorySyncStatusValidator,
 } from "../../../lib/contracts/github";
 
+/** What a repository-scoped number names: a PR or an issue. */
+export const numberKindValidator = v.union(v.literal("pullRequest"), v.literal("issue"));
+export type NumberKind = Infer<typeof numberKindValidator>;
+
 /**
  * What a sync job fetches: one page of the open-PR import, one PR or issue, one page
  * of closed history, or one page of a reconciliation pass started at
@@ -26,6 +30,8 @@ export const syncTargetValidator = v.union(
   v.object({ kind: v.literal("issue"), number: v.number() }),
   /** One page of closed history, newest updated first, as `historyRequest` asked for it. */
   v.object({ kind: v.literal("history"), page: v.number(), requestedAt: v.number() }),
+  /** The same for closed issues, as `issueHistoryRequest` asked for it; `skipped` counts the pages of only PRs read past so far. */
+  v.object({ kind: v.literal("issueHistory"), page: v.number(), requestedAt: v.number(), skipped: v.optional(v.number()) }),
   v.object({
     kind: v.literal("reconcile"),
     phase: v.union(v.literal("changed"), v.literal("open"), v.literal("issuesChanged"), v.literal("issuesOpen")),
@@ -218,6 +224,16 @@ export const pullRequestSearchHitValidator = v.object({
 });
 export type PullRequestSearchHit = Infer<typeof pullRequestSearchHitValidator>;
 
+/** Closed history: some or every page imported, whether a page is on its way, and how far back it reaches. */
+const historyStatusValidator = v.object({ started: v.boolean(), complete: v.boolean(), loading: v.boolean(), coveredThrough: v.optional(v.number()) });
+
+function toHistoryStatus(
+  history: Doc<"integrationRepositories">["history"],
+  request: Doc<"integrationRepositories">["historyRequest"]
+): Infer<typeof historyStatusValidator> {
+  return { started: history !== undefined, complete: history?.complete === true, loading: request !== undefined, coveredThrough: history?.coveredThrough };
+}
+
 export const connectionValidator = v.object({
   repositoryLinkId: v.id("integrationRepositoryLinks"),
   repositoryId: v.id("integrationRepositories"),
@@ -240,10 +256,11 @@ export const connectionValidator = v.object({
     closedCount: v.number(),
     /** The counts are being backfilled, so they are not complete yet. */
     counting: v.boolean(),
-    /** Closed history: some or every page imported, whether a page is on its way, and how far back it reaches. */
-    history: v.object({ started: v.boolean(), complete: v.boolean(), loading: v.boolean(), coveredThrough: v.optional(v.number()) }),
+    history: historyStatusValidator,
     /** A pass has listed every open issue, so an empty Issues list is really empty. */
     issuesImported: v.boolean(),
+    /** The Issues tabs' counts and closed history, as above for PRs. */
+    issues: v.object({ openCount: v.number(), closedCount: v.number(), counting: v.boolean(), history: historyStatusValidator }),
   }),
 });
 export type Connection = Infer<typeof connectionValidator>;
@@ -270,13 +287,14 @@ export function toConnection(link: Doc<"integrationRepositoryLinks">, repository
       openCount: repository.openCount ?? 0,
       closedCount: repository.closedCount ?? 0,
       counting: repository.openCount === undefined || repository.countedThroughNumber !== undefined,
-      history: {
-        started: repository.history !== undefined,
-        complete: repository.history?.complete === true,
-        loading: repository.historyRequest !== undefined,
-        coveredThrough: repository.history?.coveredThrough,
-      },
+      history: toHistoryStatus(repository.history, repository.historyRequest),
       issuesImported: repository.issuesImportedAt !== undefined,
+      issues: {
+        openCount: repository.issueOpenCount ?? 0,
+        closedCount: repository.issueClosedCount ?? 0,
+        counting: repository.issueOpenCount === undefined || repository.issueCountedThroughNumber !== undefined,
+        history: toHistoryStatus(repository.issueHistory, repository.issueHistoryRequest),
+      },
     },
   };
 }

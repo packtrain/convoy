@@ -593,6 +593,17 @@ export function createFakeGithub() {
       pr.requestedReviewers = method === "POST" ? [...new Set([...current, ...reviewers])] : current.filter((login) => !reviewers.includes(login));
       return json(method === "POST" ? 201 : 200, pullDetailJson(pr, Number(match[1])));
     }
+    match = /^\/repositories\/(\d+)\/issues\/(\d+)$/.exec(path);
+    const issue = match && method === "PATCH" ? state.issues.get(Number(match[1]))?.find((candidate) => candidate.number === Number(match![2])) : undefined;
+    if (issue) {
+      if (!person) return json(401, {});
+      if (!allowed("triage")) return json(403, { message: "Must have triage access" });
+      const body = JSON.parse(String(init?.body)) as { state?: "open" | "closed"; state_reason?: FakeIssue["stateReason"] };
+      if (body.state) issue.state = body.state;
+      if (body.state_reason) issue.stateReason = body.state_reason;
+      issue.updatedAt = Math.max(Date.now(), issue.updatedAt + 1);
+      return json(200, issueJson(issue));
+    }
     match = /^\/repositories\/(\d+)\/(issues|pulls)\/(\d+)(\/assignees)?$/.exec(path);
     if (match && method !== "GET") {
       if (!person) return json(401, {});
@@ -892,9 +903,9 @@ export async function listTitles(
   return result.page.map((pr) => pr.title);
 }
 
-/** The Issues page's open issues, newest updated first. */
-export async function listIssueTitles(asUser: ReturnType<T["withIdentity"]>, projectId: Id<"projects">, repositoryId?: string) {
-  const result = await asUser.query(api.integrations.github.issues.list, { projectId, repositoryId, paginationOpts: { numItems: 100, cursor: null } });
+/** The Issues page's issues in one tab, newest updated first. */
+export async function listIssueTitles(asUser: ReturnType<T["withIdentity"]>, projectId: Id<"projects">, repositoryId?: string, tab: "open" | "closed" = "open") {
+  const result = await asUser.query(api.integrations.github.issues.list, { projectId, repositoryId, tab, paginationOpts: { numItems: 200, cursor: null } });
   return result.page.map((issue) => issue.title);
 }
 

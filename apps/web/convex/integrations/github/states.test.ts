@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../../_generated/api";
-import { connectedProject, drain, fakePullRequest, linkGithubAccount, stubGithubAppEnv, type FakeGithubUser } from "../../../convex-testing/github";
+import { connectedProject, drain, fakeIssue, fakePullRequest, linkGithubAccount, listIssueTitles, stubGithubAppEnv, type FakeGithubUser } from "../../../convex-testing/github";
 import { errors } from "./errors";
 
 beforeEach(async () => {
@@ -19,7 +19,7 @@ const MAYA: FakeGithubUser = { id: 42, login: "maya" };
 
 /** A connected project whose member linked MAYA, with `role` on the repository. */
 async function linkedProject(role: Record<string, boolean> = { pull: true, triage: true, push: true }) {
-  const setup = await connectedProject([fakePullRequest(1), fakePullRequest(2, { state: "closed", merged: true })]);
+  const setup = await connectedProject([fakePullRequest(1), fakePullRequest(2, { state: "closed", merged: true })], {}, [fakeIssue(10), fakeIssue(11)]);
   await linkGithubAccount(setup.asUser, setup.github, setup.org._id, MAYA);
   setup.github.state.userPermissions.set(MAYA.id, role);
   const pr = (number: number) => setup.github.state.pulls.get(1)!.find((candidate) => candidate.number === number)!;
@@ -85,6 +85,41 @@ describe("integrations.github.states", () => {
     await ctx.orgMember(org._id, other._id, "member");
     await ctx.projectMember(project._id, other._id, "member");
     await expect(ctx.asUser(other).action(api.integrations.github.states.update, { ...target(1), change: "close" })).rejects.toThrow(errors.GITHUB_ACCOUNT_REQUIRED);
+  });
+});
+
+describe("issue states", () => {
+  test("closes as not planned or completed and reopens as the member; the stored row, tabs, and counts follow", async () => {
+    const { asUser, t, target, github, project } = await linkedProject();
+    const issue = (number: number) => github.state.issues.get(1)!.find((candidate) => candidate.number === number)!;
+    const counts = async () => {
+      const repository = (await asUser.query(api.integrations.github.core.get, { projectId: project._id }))?.connections[0]?.repository;
+      return [repository?.issues.openCount, repository?.issues.closedCount];
+    };
+    expect(await counts()).toEqual([2, 0]);
+
+    await asUser.action(api.integrations.github.states.updateIssue, { ...target(10), state: "not_planned" });
+    expect(issue(10)).toMatchObject({ state: "closed", stateReason: "not_planned" });
+    await drain(t, 15_000);
+    expect(await listIssueTitles(asUser, project._id)).toEqual(["Issue 11"]);
+    expect(await counts()).toEqual([1, 1]);
+
+    await asUser.action(api.integrations.github.states.updateIssue, { ...target(11), state: "completed" });
+    await asUser.action(api.integrations.github.states.updateIssue, { ...target(10), state: "open" });
+    expect(issue(10)).toMatchObject({ state: "open", stateReason: "reopened" });
+    await drain(t, 15_000);
+    expect(await listIssueTitles(asUser, project._id)).toEqual(["Issue 10"]);
+    expect(await counts()).toEqual([1, 1]);
+    const stored = await asUser.query(api.integrations.github.issues.get, target(11));
+    expect(stored?.issue).toMatchObject({ state: "completed" });
+  });
+
+  test("a read-only account can't close an issue", async () => {
+    const { asUser, target, github } = await linkedProject({ pull: true });
+    await expect(asUser.action(api.integrations.github.states.updateIssue, { ...target(10), state: "completed" })).rejects.toThrow(
+      errors.PULL_REQUEST_WRITE_REFUSED
+    );
+    expect(github.state.issues.get(1)![0].state).toBe("open");
   });
 });
 

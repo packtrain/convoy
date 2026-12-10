@@ -1,31 +1,58 @@
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { internal } from "../../_generated/api";
-import { action, internalQuery, query } from "../../_generated/server";
+import type { Id } from "../../_generated/dataModel";
+import { action, internalQuery, mutation, query } from "../../_generated/server";
 import { errors } from "./errors";
 import { fetchIssue } from "./lib/github";
-import { getIssueByNumber, paginateOpenIssues } from "./lib/integrationIssuesRepo";
+import { getIssueByNumber, paginateIssues } from "./lib/integrationIssuesRepo";
+import { listHistoryFloor } from "./lib/integrationRepositoriesRepo";
+import { requestHistory } from "./lib/lifecycle";
 import { normalizeIssueOverview } from "./lib/parsers";
-import { getReadableRepositoryLink, getReadableRepositoryLinks } from "./lib/permissions";
+import { getReadableRepositories, getReadableRepositoryLink, getReadableRepositoryLinks } from "./lib/permissions";
 import { issueOverviewValidator, issueSummaryValidator, toIssueSummary, type IssueOverview } from "./lib/validators";
 import { readLive } from "./pullRequests";
 
 // Issue reads, stored and live (docs/specs/github-issues.md). Every read needs project membership and the project's own active link.
 
-/** The project's open issues across its connected repositories, or one of them when `repositoryId` is set; newest updated first. */
+/**
+ * One tab of the project's issues across its connected repositories, or one of them when `repositoryId`
+ * is set; newest updated first. Closed stops at the least-covered repository's history, as PRs do.
+ */
 export const list = query({
   args: {
     projectId: v.id("projects"),
+    tab: v.union(v.literal("open"), v.literal("closed")),
     /** From a URL, so any string; only the project's own connected repositories match. */
     repositoryId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
   },
   returns: paginationResultValidator(issueSummaryValidator),
-  handler: async (ctx, { projectId, repositoryId, paginationOpts }) => {
-    const links = (await getReadableRepositoryLinks(ctx, projectId)) ?? [];
-    const repositoryIds = links.map((link) => link.repositoryId).filter((id) => repositoryId === undefined || id === repositoryId);
-    const result = await paginateOpenIssues(ctx, repositoryIds, paginationOpts);
+  handler: async (ctx, { projectId, tab, repositoryId, paginationOpts }) => {
+    // Only Closed reads the repository docs, for their history floor: sync patches them often, and Open needn't re-run each time.
+    let repositoryIds: Id<"integrationRepositories">[];
+    let floor = -Infinity;
+    if (tab === "closed") {
+      const scoped = await getReadableRepositories(ctx, projectId, repositoryId);
+      floor = listHistoryFloor(scoped.map(({ repository }) => repository), "issueHistory");
+      if (floor === Infinity) return { page: [], isDone: true, continueCursor: "" };
+      repositoryIds = scoped.map(({ repository }) => repository._id);
+    } else {
+      const links = (await getReadableRepositoryLinks(ctx, projectId)) ?? [];
+      repositoryIds = links.map((link) => link.repositoryId).filter((id) => repositoryId === undefined || id === repositoryId);
+    }
+    const result = await paginateIssues(ctx, repositoryIds, { tab, updatedSince: floor === -Infinity ? undefined : floor }, paginationOpts);
     return { ...result, page: result.page.map(toIssueSummary) };
+  },
+});
+
+/** Import closed issue history (`requestHistory`). */
+export const loadHistory = mutation({
+  args: { projectId: v.id("projects"), repositoryId: v.optional(v.string()), more: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { projectId, repositoryId, more }) => {
+    await requestHistory(ctx, await getReadableRepositories(ctx, projectId, repositoryId), "issueHistory", more);
+    return null;
   },
 });
 
@@ -60,7 +87,7 @@ export const readOverview = action({
   handler: async (ctx, args): Promise<IssueOverview> => {
     const { result, live } = await readLive(
       ctx,
-      args,
+      { ...args, kind: "issue" },
       async (token, context) => {
         const overview = normalizeIssueOverview(await fetchIssue(token, context, args.number));
         if (!overview) throw new ConvexError(errors.ISSUE_NOT_FOUND);

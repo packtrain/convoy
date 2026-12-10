@@ -5,9 +5,13 @@ import {
   authorizedSetup,
   connectedProject,
   drain,
+  fakeIssue,
   fakePullRequest,
+  issueJson,
   linkGithubAccount,
+  listIssueTitles,
   listTitles,
+  signedWebhook,
   stubGithubAppEnv,
   type T,
 } from "../../../convex-testing/github";
@@ -158,8 +162,53 @@ describe("closed history", () => {
     const other = await ctx.project(org._id, user._id);
     github.state.requests.length = 0;
     await asUser.mutation(api.integrations.github.pullRequests.loadHistory, { projectId: other._id, repositoryId, more: false });
+    await asUser.mutation(api.integrations.github.issues.loadHistory, { projectId: other._id, repositoryId, more: false });
     await drain(t);
     expect(github.state.requests).toEqual([]);
+  });
+});
+
+describe("closed issue history", () => {
+  test("Closed imports closed issues page by page, reading past pages of only PRs, and counts them once complete", async () => {
+    // Newest updated first, GitHub's issue list holds the 100 closed PRs, then the 130 closed issues.
+    const closedIssues = Array.from({ length: 130 }, (_, index) => fakeIssue(1000 + index, { state: "closed", stateReason: index % 2 ? "not_planned" : "completed" }));
+    const { project, asUser, t } = await connectedProject([fakePullRequest(1), ...closedPulls(2000, 100)], {}, [fakeIssue(1), ...closedIssues]);
+    const closed = () => listIssueTitles(asUser, project._id, undefined, "closed");
+    const load = (more: boolean) => asUser.mutation(api.integrations.github.issues.loadHistory, { projectId: project._id, more });
+    const issues = async () => (await asUser.query(api.integrations.github.core.get, { projectId: project._id }))?.connections[0]?.repository.issues;
+    expect(await issues()).toMatchObject({ openCount: 1, closedCount: 0, history: { started: false, complete: false, loading: false } });
+
+    await load(false);
+    expect(await issues()).toMatchObject({ history: { loading: true } });
+    await drain(t);
+    // Page 1 held only PRs, so the job read page 2 by itself.
+    const first = await closed();
+    expect(first).toHaveLength(100);
+    expect(first.slice(0, 2)).toEqual(["Issue 1129", "Issue 1128"]);
+    expect(await issues()).toMatchObject({ history: { started: true, complete: false, loading: false } });
+
+    await load(true);
+    await drain(t);
+    expect(await closed()).toHaveLength(130);
+    expect(await issues()).toMatchObject({ openCount: 1, closedCount: 130, history: { complete: true } });
+  });
+
+  test("a closed issue's webhook stores nothing until history started, then stores it", async () => {
+    const { project, asUser, t, github } = await connectedProject([fakePullRequest(1)], {}, [fakeIssue(1), fakeIssue(2, { state: "closed" })]);
+    const closeEvent = (number: number) =>
+      signedWebhook(t, "issues", { action: "closed", installation: { id: 77 }, repository: { id: 1 }, issue: issueJson(fakeIssue(number)) });
+    github.state.issues.get(1)!.push(fakeIssue(9, { state: "closed", stateReason: "not_planned", updatedAt: Date.now() }));
+    await closeEvent(9);
+    await drain(t);
+    expect(await listIssueTitles(asUser, project._id, undefined, "closed")).toEqual([]);
+
+    await asUser.mutation(api.integrations.github.issues.loadHistory, { projectId: project._id, more: false });
+    await drain(t);
+    expect(await listIssueTitles(asUser, project._id, undefined, "closed")).toEqual(["Issue 9", "Issue 2"]);
+    github.state.issues.get(1)!.push(fakeIssue(10, { state: "closed", updatedAt: Date.now() + 1 }));
+    await closeEvent(10);
+    await drain(t);
+    expect(await listIssueTitles(asUser, project._id, undefined, "closed")).toEqual(["Issue 10", "Issue 9", "Issue 2"]);
   });
 });
 

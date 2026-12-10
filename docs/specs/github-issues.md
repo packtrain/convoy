@@ -41,12 +41,22 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
 ## Reader
 
 As drawn in the playground: a browser pane on the left, a breadcrumb
-header with Close issue (split, completed or not planned) or Reopen,
+header with Close issue (split, completed or not planned; a Close issue button
+alone closes as completed) or Reopen,
 Refresh and Open on GitHub, the description, Activity with the composer
 (Start a thread or Add comment), and a sidebar of properties: Status,
 Threads, Task, Pull requests, Assignees, Labels, Milestone. A state change
 goes to GitHub at once; the toast's action is a second write named for
-what it does ("Reopen"), not "Undo".
+what it does ("Reopen"), not "Undo". After a reopen it is "Close as
+completed" or "Close as not planned", the reason the issue had. The write
+uses `PATCH /issues/{n}` with `state` and `state_reason` (`reopened` on
+reopen) and needs triage access; the header disables the action, with the
+reason, for a role below that. Bulk Close shows on the Open tab only. Its
+confirm dialog names the count and the reason, and its toast offers Reopen
+for the issues it closed, even when others failed. The failed ones stay
+selected for a retry, and the selection holds still while the batch runs.
+In the reader and in the list, a toast's action waits for any state
+write still running, so writes reach GitHub in click order.
 
 Editable in the first slice: title, body, labels and assignees. Milestone
 is read-only.
@@ -87,7 +97,23 @@ as PRs do:
 - A webhook refreshes the issue with one read under the repository lease,
   never from the payload. `deleted` and `transferred` find it gone and
   delete the row.
-- The Closed tab imports closed history page by page, like the PR list's.
+- The Closed tab imports closed history page by page, like the PR list's:
+  `GET /repos/{owner}/{repo}/issues?state=closed&sort=updated`, 100 per
+  page. PRs on a page are skipped but still count toward how far back the
+  page reaches, so a page of only PRs moves the history on. The repository
+  keeps its own `issueHistory` and `issueHistoryRequest`, beside the PRs'.
+  Once history has started, any sync stores a closed issue it reads.
+  A history job whose window (the page and the one before) holds only
+  PRs reads the next page by itself, up to five pages per request, so a
+  run of PR-only pages never leaves Closed empty. The reader's browser
+  pane pages Closed history the same way the list does.
+- The tab counts are counters on the repository (`issueOpenCount`,
+  `issueClosedCount`), moved by every sync commit that adds, changes the
+  state of, or deletes a row, as the PR counts are. A repository from
+  before the counters backfills them once, 100 rows per transaction, and
+  hides the counts until it finishes. The Closed count shows only once
+  every history page is in. Unlike the PR counts, no reconciliation pass
+  checks them for drift.
 - The body, comments and events load when the reader opens.
 - Search is live and stores nothing.
 - The App already has Issues write. It subscribes to the `issues` event,

@@ -37,7 +37,7 @@ const plural = (count: number) => `${count} pull request${count === 1 ? "" : "s"
  * while the page is open. Linking another account or reconnecting starts over;
  * an answer for an earlier account is never used.
  */
-function useRepositoryRoles(projectId: Id<"projects">, selected: PullRequestSummary[], account: Account): Role[] {
+export function useRepositoryRoles(projectId: Id<"projects">, selected: { repositoryId: string; number: number }[], account: Account): Role[] {
   const read = useAction(api.integrations.github.accounts.readRepositoryPermission);
   const identity = account ? `${account.githubUserId}:${account.status}` : "";
   const [session, setSession] = useState({ identity, number: 0 });
@@ -60,7 +60,7 @@ function useRepositoryRoles(projectId: Id<"projects">, selected: PullRequestSumm
 }
 
 /** The lowest known role, since the selection needs it on every repository; null while none is known. */
-function lowestRole(roles: Role[]): Role {
+export function lowestRole(roles: Role[]): Role {
   return roles.reduce<Role>((lowest, role) => (role !== null && (lowest === null || ROLE_RANK[role] < ROLE_RANK[lowest]) ? role : lowest), null);
 }
 
