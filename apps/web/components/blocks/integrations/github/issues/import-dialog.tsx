@@ -9,7 +9,6 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { useActiveTaskListResults } from "@/components/blocks/project/task-lists/use-task-list-results";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { IMPORT_MAX_ISSUES } from "@/convex/lib/contracts/github";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ThreadTaskSelectorDialog } from "@/components/blocks/thread/thread-task-selector-dialog";
 import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
@@ -132,14 +131,8 @@ export function ImportIssuesDialog({
   const run = async () => {
     if (!issues || !listId) return;
     setBusy(true);
-    const imported = [];
-    const tracked = [];
     try {
-      for (let at = 0; at < issues.length; at += IMPORT_MAX_ISSUES) {
-        const result = await importAsTasks({ projectId, listId, issues: issues.slice(at, at + IMPORT_MAX_ISSUES) });
-        imported.push(...result.imported);
-        tracked.push(...result.tracked);
-      }
+      const { imported, tracked } = await importAsTasks({ projectId, listId, issues });
       const into = lists.find((list) => list._id === listId)?.name ?? "the List";
       const skipped = tracked.map((issue) => `#${issue.number} is already tracked as ${issue.refId}`).join(", ");
       const message =
@@ -148,9 +141,7 @@ export function ImportIssuesDialog({
       onImported?.();
       close();
     } catch (error) {
-      // Each issue commits on its own, so the ones before the failure are in.
-      const landed = imported.length ? `Imported ${imported.length} ${imported.length === 1 ? "issue" : "issues"}, then failed: ` : "";
-      toast.error("Could not import", { description: landed + getErrorMessage(error, "Try again.") });
+      toast.error("Could not import", { description: getErrorMessage(error, "Try again.") });
     } finally {
       setBusy(false);
     }

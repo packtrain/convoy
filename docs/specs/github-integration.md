@@ -934,13 +934,16 @@ owner re-approve, and an organization whose owner never approves quietly
 stops working. The install screen explains that writes act as the member's
 own account, except check runs: only an App can create them, so Convoy
 publishes Pull request checks as itself for any member who can run the
-checks, with no Linked GitHub account. Otherwise installation credentials
+checks, with no Linked GitHub account. Issue back-links are the other
+exception: Convoy posts them as itself
+([ADR 0018](../adr/0018-issue-back-links-post-as-the-app.md)). Otherwise installation credentials
 read and synchronize, and user-to-server tokens from each member's Linked
 GitHub account write.
 Each installation token is minted for one repository with read access to
 pull requests, checks, commit statuses, contents, and metadata only. A
 token without one of these gets a 403 from that endpoint. Publishing a Pull
-request check mints its own token with Checks: write and metadata read only. An
+request check mints its own token with Checks: write and metadata read only, and an
+issue back-link one with Issues: write and metadata read only. An
 isolated environment's web setup clone mints one with contents and metadata
 read only, for a member with `CLI_THREAD` on the project
 ([user environments](cli-user-environments.md#cloning-in-an-isolated-environment)). The

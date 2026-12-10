@@ -24,7 +24,7 @@ export const errors = {
   ISSUE_EDIT_EMPTY: "Change the title or the description",
   ISSUE_REPOSITORY_NOT_CONNECTED: "This repository isn't connected to the project",
   IMPORT_NOT_ALLOWED: "You can't create tasks in this project",
-  IMPORT_COUNT: "Import 1 to 100 issues at a time",
+  IMPORT_COUNT: "Import 1 to 10 issues at a time",
   LINK_TASK_NOT_FOUND: "The task doesn't exist or is in the trash",
   LINK_TASK_FULL: "A task tracks at most 50 issues",
   UNLINK_STALE: "The issue is tracked by another task now. Refresh and try again",

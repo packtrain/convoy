@@ -400,6 +400,17 @@ describe("IssuesPage", () => {
     expect(screen.getByText("3 issues")).toBeTruthy();
   });
 
+  test("Import as tasks takes up to 10 issues at a time", () => {
+    // Closest: the selection import above, whose three issues sit under the cap.
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    results = Array.from({ length: 11 }, (_, at) => issue(at + 1));
+    render(<IssuesPage />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible issues" }));
+    const button = screen.getByRole("button", { name: "Import as tasks" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe("Import up to 10 issues at a time");
+  });
+
   test("the reader's browser pane pages Closed history too", () => {
     const issues = { openCount: 3, closedCount: 0, counting: false, history: { started: true, complete: false, loading: false, coveredThrough: 1 } };
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api", { issues })] };

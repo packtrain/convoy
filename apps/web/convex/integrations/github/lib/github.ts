@@ -141,6 +141,11 @@ export async function mintCheckRunToken(config: GithubAppConfig, installationId:
   return mintToken(config, installationId, [providerRepositoryId], { checks: "write", metadata: "read" });
 }
 
+/** A token that can only write one repository's issues, for the back-link (ADR 0018). */
+export async function mintIssueWriteToken(config: GithubAppConfig, installationId: number, providerRepositoryId: number) {
+  return mintToken(config, installationId, [providerRepositoryId], { issues: "write", metadata: "read" });
+}
+
 async function mintToken(config: GithubAppConfig, installationId: number, repositoryIds: number[], permissions: Record<string, string>) {
   const response = record(
     await githubFetch(
@@ -289,4 +294,32 @@ export async function fetchRequiredChecks(token: string, context: SyncContext, b
     githubFetch(`${repoPath(context)}/rules/branches/${branch}?per_page=100`, { token }),
   ]);
   return normalizeRequiredChecks(protection, rules);
+}
+
+/** The shared label every back-link adds (docs/specs/github-issues.md#back-link-on-github). */
+const BACK_LINK_LABEL = { name: "convoy", color: "6e56cf", description: "Tracked in Convoy" };
+
+/** Creates the `convoy` label unless the repository has it. */
+export async function ensureBackLinkLabel(token: string, context: SyncContext): Promise<void> {
+  const labels = `${repoPath(context)}/labels`;
+  const exists = () =>
+    githubFetch(`${labels}/${BACK_LINK_LABEL.name}`, { token }).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof GithubError && error.status === 404) return false;
+        throw error;
+      }
+    );
+  if (await exists()) return;
+  await githubFetch(labels, { token }, { method: "POST", body: BACK_LINK_LABEL }).catch(async (error: unknown) => {
+    // A 422 is also GitHub's answer when another back-link created it first.
+    if (!(error instanceof GithubError && error.status === 422 && (await exists()))) throw error;
+  });
+}
+
+/** Issue `number`'s back-link: the `convoy` label and one comment naming the task. */
+export async function postBackLink(token: string, context: SyncContext, number: number, task: { refId: string; url: string }): Promise<void> {
+  const issue = `${repoPath(context)}/issues/${number}`;
+  await githubFetch(`${issue}/labels`, { token }, { method: "POST", body: { labels: [BACK_LINK_LABEL.name] } });
+  await githubFetch(`${issue}/comments`, { token }, { method: "POST", body: { body: `Tracked in Convoy as [${task.refId}](${task.url})` } });
 }
