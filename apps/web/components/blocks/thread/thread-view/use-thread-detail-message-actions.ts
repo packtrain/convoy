@@ -61,7 +61,7 @@ interface UseThreadDetailMessageActionsArgs {
 
 type SubmitThreadDetailMessageArgs = ThreadComposerSubmitMessage;
 
-/** The failed run's model on another key, from "Continue now on <key>" (OS-2837). */
+/** The failed run's model on another key, from the "Continue on" menu (OS-2837). */
 export type ContinueOnKey = { cliModel: CliModel; cliEffort?: string };
 
 export function useThreadDetailMessageActions({

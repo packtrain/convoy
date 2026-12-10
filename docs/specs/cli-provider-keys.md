@@ -151,8 +151,8 @@ reconnect. The model value carries the choice (`opus-5-5@work-bedrock`); see
   token and the Anthropic API key.
 - When a run fails because the machine's Claude login is missing, the error
   lists the connection's other keys as the first way out.
-- When a run stops at a usage limit or an API error, its failure card names
-  the key it ran on and offers **Continue now on <key>** for each other key
+- When a run stops at a usage limit or an API error, its failure card offers
+  a **Continue on** menu of the other keys, headed by the key it failed on
   (OS-2837, [cli-thread-failed-message-actions.md](cli-thread-failed-message-actions.md#continue-now-on-another-key-os-2837)).
   Nothing switches keys on its own.
 - Isolated and shared projects with managed credentials offer the keys bound
@@ -456,7 +456,7 @@ connection. The value is `gpt-6-sol@work-mantle`; see
 - A value naming a key the connection lacks fails before Codex starts:
   `Key "<name>" is not available on this connection.`
 - Moving the thread between providers follows the resume rules above.
-- The failure card offers **Continue now on <key>** for Codex as for Claude
+- The failure card offers the **Continue on** menu for Codex as for Claude
   Code (OS-2846). On a native connection Default is the ChatGPT sign-in. A
   slot the AWS key lacks (`default`, GPT-6.1 Sol) continues on GPT-6 Sol, the
   AWS default the picker uses too.

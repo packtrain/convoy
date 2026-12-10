@@ -43,36 +43,38 @@ instead of waiting for the reset. Nothing switches keys on its own (decided
 
 - The failed assistant message stores `failureReason` (`usageLimit` or
   `apiError`) from `fail`'s `failure`; the envelope carries it. Other
-  failures store none and get no key buttons.
-- One **Continue now on <key>** button per other key the thread's connection
-  advertises: Default (the connection's own key) when the run was keyed, and
-  every key but the failed one. The key's name is the label, as in the
-  picker's Key section. No other key, no buttons.
-- With buttons, the card's description ends with `Key: <name>`, or
-  `Key: Default · <type>` (the Default row's type from the picker, e.g.
-  `This machine's Codex sign-in`), naming the key the run failed on. The
-  buttons wrap in a row under that line, so a long key name does not squeeze
-  the title. On a narrow card the "Continue now on" prefix truncates first
-  (and is hidden under 14rem), then the key name wraps; the button's
-  accessible name stays the full label. Continue and Retry sit on the right
-  while the card is at least 32rem wide, else below the text, in line with
-  it, wrapping if needed: the card measures itself (a container query), since
-  a thread pane between two sidebars can be narrow on a wide window.
-- Clicking one sends `Continue where you stopped.` with the failed run's model
+  failures store none and get no Continue on menu.
+- One **Continue on** button with a chevron sits in the action row between
+  Continue and Retry. It opens a dropdown menu of the other keys the
+  thread's connection advertises: Default (the connection's own key) when the
+  run was keyed, and every key but the failed one. Each item shows the key's
+  type icon and name, as in the picker's Key section, and its accessible name
+  is the key's name. No other key, no button. Replaced one button per key on
+  2026-12-10: the stack pushed the title aside on a narrow pane.
+- The menu opens on its label, **Failed on <name>** or
+  **Failed on Default · <type>** (the Default row's type from the picker, e.g.
+  `This machine's Codex sign-in`), naming the key the run failed on. The card
+  itself names no key. The menu is the shared Radix dropdown: Enter, Space and
+  the arrow keys open it, arrows move between items.
+- Continue, Continue on and Retry sit on the right while the card is at least
+  32rem wide, else below the text, in line with it, wrapping if needed: the
+  card measures itself (a container query), since a thread pane between two
+  sidebars can be narrow on a wide window.
+- Picking a key sends `Continue where you stopped.` with the failed run's model
   slot on that key (`opus-5-5@work-bedrock`, or the bare slot for Default),
   the failed run's effort, and the active mode. The composer's draft takes the
   same model and effort, and so does the thread's last-used selection, so the
   next message stays on that key. The send drops the thread's pending
   automatic continuations
   ([scheduled-thread-messages.md](scheduled-thread-messages.md#usage-limit-continuation)).
-- Any model value gets the buttons, retired slots included: the targets are
+- Any model value gets the menu, retired slots included: the targets are
   the connection's key names, not the picker's model list. A failed message
   with no stored model uses the picker's first model. Codex keys are AWS, so a
   slot they lack continues on GPT-6 Sol, the AWS default
   ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-message-os-2845)).
-- Shown on usage limits and API errors both (decided 2026-12-10, epic
+- Offered on usage limits and API errors both (decided 2026-12-10, epic
   OS-2802).
-- The buttons hide with the other actions once one is clicked, as for
+- The menu hides with the other actions once a key is picked, as for
   Continue. Read-only viewers see none.
 - No CLI command or MCP tool: an agent picks the key with `--model` /
   `cliModel` on any message.

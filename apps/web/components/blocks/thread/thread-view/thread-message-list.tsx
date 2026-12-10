@@ -16,7 +16,7 @@ import {
 import { EditLastMessage } from "../edit-last-message";
 import type { ThreadComposer } from "../thread-composer";
 import type { EditCliMessageOptions } from "@/lib/threads/hooks/use-cli-messages";
-import { ArrowRight, Pencil, RotateCcw, Terminal } from "lucide-react";
+import { ArrowRight, ChevronDown, Pencil, RotateCcw, Terminal } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -50,6 +50,14 @@ import {
 } from "@/components/custom/danger-callout";
 import { Spinner } from "@/components/custom/spinner";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -318,7 +326,7 @@ interface ThreadMessageListProps {
     messageId: Id<"cliMessages">,
     onKey?: ContinueOnKey
   ) => Promise<void> | void;
-  /** The thread's connection; its other keys offer "Continue now on <key>" (OS-2837). */
+  /** The thread's connection; its other keys fill the "Continue on" menu (OS-2837). */
   availableClis?: readonly AvailableCliInfo[];
   onRetry?: (messageId: Id<"cliMessages">) => void;
   /** Retries with no confirm, for "Approve and retry" on a run blocked by a setup script (OS-2584). */
@@ -543,30 +551,41 @@ export const ThreadMessageList = memo(function ThreadMessageList({
         const failedKey = (message.cliModel && splitCliModelKey(message.cliType, message.cliModel).key) || undefined;
         // Default names what it is, as the picker's Key section does.
         const failedKeyLabel = failedKey ?? ["Default", getCliKeyType(message.cliType, availableClis)?.title].filter(Boolean).join(" · ");
-        // The key buttons sit under the text, so a long key name doesn't squeeze the title.
-        const failureDetail = otherKeys.length > 0 ? (
-          <>
-            {[failure.detail, `Key: ${failedKeyLabel}`].filter(Boolean).join("\n")}
-            <span className="mt-2 flex flex-wrap gap-2 whitespace-normal">
-              {otherKeys.map(({ key, cliModel }) => (
-                <Button
-                  key={key ?? ""}
-                  variant="outline"
-                  size="sm"
-                  className="h-auto min-h-8 max-w-full py-1 whitespace-normal"
-                  aria-label={`Continue now on ${key ?? "Default"}`}
-                  onClick={() => void onContinueFailedSession?.(message._id, { cliModel, cliEffort: message.cliEffort })}
-                  disabled={isSubmitting}
-                >
-                  <ArrowRight className="mr-1.5 size-3" />
-                  {/* Narrow card: the prefix gives way (gone under 14rem), then the key name wraps. */}
-                  <span className="min-w-0 shrink-[1000] truncate @max-[14rem]:hidden">Continue now on</span>
-                  <span className="min-w-0 text-left [overflow-wrap:anywhere]">{key ?? "Default"}</span>
-                </Button>
-              ))}
-            </span>
-          </>
-        ) : failure.detail;
+        // One menu of the other keys, headed by the failed one, beside Continue and Retry.
+        const continueOnMenu = otherKeys.length > 0 ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" disabled={isSubmitting}>
+                <ArrowRight className="mr-1.5 size-3" />
+                Continue on
+                <ChevronDown className="ml-1 size-3" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-max max-w-80">
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
+                Failed on {failedKeyLabel}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {otherKeys.map(({ key, cliModel }) => {
+                const keyType = getCliKeyType(message.cliType, availableClis, key);
+                return (
+                  <DropdownMenuItem
+                    key={key ?? ""}
+                    aria-label={key ?? "Default"}
+                    onSelect={() => void onContinueFailedSession?.(message._id, { cliModel, cliEffort: message.cliEffort })}
+                  >
+                    {keyType && (
+                      <span title={keyType.title} className="flex shrink-0">
+                        <keyType.icon className="size-4" />
+                      </span>
+                    )}
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{key ?? "Default"}</span>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null;
 
         return (
           <Fragment key={message._id}>
@@ -672,7 +691,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                     ) : showFailedActions && (
                       <DangerCallout
                         title={failure.title}
-                        description={failureDetail || undefined}
+                        description={failure.detail || undefined}
                         actions={
                           <>
                             {message.cliType === "claude-code" &&
@@ -689,6 +708,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                                 Continue
                               </Button>
                             )}
+                            {continueOnMenu}
                             {onRetry ? (
                               <Button
                                 size="sm"
