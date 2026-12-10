@@ -64,7 +64,8 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
   `TaskLabelChip`s, the comment count.
 - Row, right side, packed against Start thread with no fixed columns: the
   runs badges (`AgentThreadWorkBadges`, the task table's Runs cell), the
-  linked PR, and assignee avatars.
+  linked PR (the newest open one, else the newest; see
+  [Linked pull requests](#linked-pull-requests)), and assignee avatars.
 
 ## Reader
 
@@ -169,8 +170,8 @@ as PRs do:
 - The App already has Issues write. It subscribes to the `issues` event,
   and `httpHandlers.ts` stops dropping `issue_comment` events for issues
   that aren't PRs.
-- The linked PR comes from stored PRs' "Fixes #n", never from a call per
-  issue.
+- The linked PRs are on the stored issue row
+  ([Linked pull requests](#linked-pull-requests)), never read per issue.
 
 What each row costs to read:
 
@@ -346,6 +347,46 @@ acts as the member's own Linked GitHub account
   project already tracks gets none.
 - A back-link for a repository the project no longer connects is dropped.
 
+## Linked pull requests
+
+An agent that picks up an issue and opens the PR that fixes it links the two
+with `convoy issues link-pr owner/repo#12 45`. Only that command links them:
+Convoy reads no "Fixes #n" from PR bodies, and nothing unlinks yet.
+
+- The row shows one linked PR with its state icon and number: the newest open
+  or draft one, else the newest. The reader's Pull requests row lists them all,
+  each with its icon, number and title. Each opens the PR reader in the
+  project (`appRoute.projectPullRequest`), with no lookup of link targets.
+- The PR must be in the issue's repository, and Convoy must store the issue: an
+  open one syncs on its own, and a closed one is stored once the Closed tab
+  loads it. An issue Convoy hasn't stored is refused with "try again in a
+  moment", and a refresh of it is scheduled, as when its webhook was missed.
+  An issue lists up to 10 PRs, and a PR links to up to 50 issues; both caps
+  refuse before any GitHub read.
+- Linking needs the right to create Tasks in the project, as Import and Link
+  do. The CLI links with its API key. Links belong to the repository, not the
+  project: every project that connects it sees them, and the right in any one
+  of those projects is enough to add one.
+- The link uses the stored PR, or GitHub's copy when the PR hasn't synced yet
+  (one read with the installation token), so a PR opened a moment ago links at
+  once. A link from GitHub's copy also schedules a refresh of the PR, which
+  stores it, so its sync keeps the snapshot current even if it closes with no
+  webhook. Linking again restores a PR row that was lost (a purge interrupted
+  by a reconnect).
+- The issue row stores a snapshot of each PR, `linkedPullRequests` of
+  `{ number, title, state, draft }`, so the list and the reader read nothing
+  more. `integrationIssuePullRequests` holds one row per link, indexed by
+  repository and PR number, and by repository and issue number. It is the
+  source of truth: a link checks it for a duplicate and the caps, and always
+  rewrites the row's snapshot from it. A PR sync write whose title, state or draft flag
+  changed, or that stores the PR for the first time, reads that range and
+  patches each linked issue row's snapshot. Any other PR write, a push say,
+  reads nothing more.
+- The links are Convoy's own: GitHub's Development sidebar doesn't show them.
+  Deleting an issue row deletes its links in the same transaction, whether the
+  issue was deleted or transferred on GitHub or a retention purge removed it,
+  so an issue row stored again later (a reconnect) has none.
+
 ## Attached issues
 
 Threads attach Issues the way they attach Pull requests
@@ -396,8 +437,10 @@ How it's built:
 - `convoy tasks import-issue <owner/repo#n> [--list <ref>]`
 - `convoy tasks link-issue <task> <owner/repo#n>`
 - `convoy threads attach-issue <thread> <owner/repo#n>`
+- `convoy issues link-pr <owner/repo#n> <pr>`
 - MCP `attach_issue_to_thread`, mirroring `attach_pull_request_to_thread`.
 
 There is no `convoy issues list`, `comment`, `close` or `edit`: agents use
 `gh` (`gh issue edit` for the title, body, labels and assignees), as they
-do for PRs.
+do for PRs. `link-pr` has no MCP tool: the agent that opened the PR has a
+shell.

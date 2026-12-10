@@ -360,6 +360,7 @@ convoy tasks move-to-list WEB-12 WEB-42 --list SPRINT-1 --project WEB
 convoy tasks move-to-list task_abc123 --list BACKLOG --project WEB --json
 convoy tasks import-issue acme/web#412 --list NEXT --project WEB
 convoy tasks link-issue WEB-12 acme/web#413 --project WEB
+convoy issues link-pr acme/web#413 45 --project WEB
 convoy tasks comments add WEB-12 --message "Ready for review" --project WEB
 convoy tasks comments add task_abc123 --message-file ./tmp/comment.md --json
 convoy tasks delete task_abc123 --cascade keep_children
@@ -377,6 +378,7 @@ Notes:
 - `tasks move-to-list` resolves up to 25 task IDs/refs and moves them in one atomic backend mutation; targets accept List IDs, bare refs, or `BACKLOG`.
 - `tasks import-issue` imports a GitHub issue of a connected repository as a task (title, body, labels as tags); an issue the project already tracks prints its task instead.
 - `tasks link-issue` links a GitHub issue to an existing task and copies nothing onto it; an issue the project already tracks prints its task instead.
+- `issues link-pr` links a pull request to a GitHub issue of a connected repository, so the issue's row shows it; the PR is a number, `owner/repo#n` or a PR URL in the issue's repository.
 - `tasks comments add` creates ordinary task comments from `--message` or `--message-file`; artifact comments remain under `tasks artifacts comments`.
 - `tasks attach` uploads one or more local files to a task; `tasks attachments list/download/delete` manages task file attachments.
 - Multi-file `tasks attach` is best-effort: it prints uploaded attachments and failed files, then exits nonzero if any file failed.

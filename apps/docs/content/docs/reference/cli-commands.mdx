@@ -493,6 +493,17 @@ github.com URL. Nothing is copied onto the task, and a task can track several
 issues, up to 50. An issue the project already tracks stays with its task; the
 command prints that task and exits 1, unless that is the task you named.
 
+### `convoy issues link-pr <issue> <pr>`
+
+Link a pull request to a GitHub issue from a connected repository, as an agent
+does once it opens the PR that fixes the issue. `<issue>` is `owner/repo#number`
+or the issue's github.com URL. `<pr>` is the PR's number, `owner/repo#number`,
+or its github.com URL, and must be in the issue's repository. The issue's row on
+the Issues page shows the PR with its state, and the issue's Pull requests row
+lists every linked PR, up to 10. A PR opened a moment ago links before Convoy
+syncs it. Convoy has to have the issue: open issues sync on their own, and a
+closed one needs loading from the Closed tab first.
+
 ### `convoy tasks recurrence set <task>`
 
 Make a top-level task repeat, or edit its schedule. On a task that already

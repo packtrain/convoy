@@ -3,11 +3,12 @@ import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import { mergedStream, stream } from "convex-helpers/server/stream";
 import schema from "../../../schema";
-import type { IssueState, NormalizedIssue } from "../../../lib/contracts/github";
+import { isSameLinkedPullRequest, type IssueState, type LinkedPullRequest, type NormalizedIssue } from "../../../lib/contracts/github";
 import type { TrackedTask } from "../../../lib/contracts/github";
 import { getTaskById } from "../../../tasks/lib/tasksRepo";
 import { getRepositoryById } from "./integrationRepositoriesRepo";
 import { listTrackedIssuesForIssue } from "./integrationTrackedIssuesRepo";
+import { deleteLinksForIssue } from "./integrationIssuePullRequestsRepo";
 import type { IssueWriteFields, ListOrder, ListSort } from "./validators";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -150,6 +151,22 @@ export async function setTrackedTask(
   await ctx.db.patch("integrationIssues", row._id, { trackedTasks: entry ? [...others, entry] : others });
 }
 
+/** Puts `pullRequest` on the issue row's linked PRs, replacing its older snapshot; no row, or the same snapshot, no write. */
+export async function setLinkedPullRequest(
+  ctx: MutationCtx,
+  repositoryId: Id<"integrationRepositories">,
+  issueNumber: number,
+  pullRequest: LinkedPullRequest
+): Promise<void> {
+  const row = await getIssueByNumber(ctx, repositoryId, issueNumber);
+  if (!row) return;
+  const linked = row.linkedPullRequests ?? [];
+  const at = linked.findIndex((entry) => entry.number === pullRequest.number);
+  if (at !== -1 && isSameLinkedPullRequest(linked[at], pullRequest)) return;
+  const next = at === -1 ? [...linked, pullRequest] : linked.with(at, pullRequest);
+  await ctx.db.patch("integrationIssues", row._id, { linkedPullRequests: next });
+}
+
 /**
  * Applies a write GitHub answered to the stored row at once; the refresh the write schedules still follows.
  * No row, no patch. An answer without a timestamp (labels) always applies.
@@ -165,15 +182,19 @@ export async function deleteIssue(ctx: MutationCtx, repositoryId: Id<"integratio
   const existing = await getIssueByNumber(ctx, repositoryId, number);
   if (!existing) return null;
   await ctx.db.delete("integrationIssues", existing._id);
+  await deleteLinksForIssue(ctx, repositoryId, number);
   return existing.state;
 }
 
-/** Deletes up to `limit` of the repository's issues; returns how many were deleted. */
+/** Deletes up to `limit` of the repository's issues, and their linked PRs; returns how many issues were deleted. */
 export async function deleteIssuesBatch(ctx: MutationCtx, repositoryId: Id<"integrationRepositories">, limit: number): Promise<number> {
   const rows = await ctx.db
     .query("integrationIssues")
     .withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId))
     .take(limit);
-  for (const row of rows) await ctx.db.delete("integrationIssues", row._id);
+  for (const row of rows) {
+    await ctx.db.delete("integrationIssues", row._id);
+    await deleteLinksForIssue(ctx, repositoryId, row.number);
+  }
   return rows.length;
 }

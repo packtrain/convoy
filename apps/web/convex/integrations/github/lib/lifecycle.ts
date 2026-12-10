@@ -4,7 +4,9 @@ import { internal } from "../../../_generated/api";
 import { WATCH_EVALUATION_DELAY_MS, WATCH_EVALUATION_STALE_MS } from "./constants";
 import { getStalestOpenPullRequest } from "./integrationPullRequestsRepo";
 import { HISTORIES, findRepositoryByIdentity, getRepositoryById, historyFloor, listHistoryFloor, updateRepositorySync, type HistoryKind } from "./integrationRepositoriesRepo";
-import { setTrackedTask } from "./integrationIssuesRepo";
+import { setLinkedPullRequest, setTrackedTask } from "./integrationIssuesRepo";
+import { listLinksForPullRequest } from "./integrationIssuePullRequestsRepo";
+import { isSameLinkedPullRequest, toLinkedPullRequest, type LinkedPullRequest, type NormalizedPullRequest } from "../../../lib/contracts/github";
 import { deleteTrackedIssue, getTrackedIssue, insertTrackedIssue, listTrackedIssuesForTask } from "./integrationTrackedIssuesRepo";
 import { deactivateRepositoryLink, getActiveRepositoryLinkForRepository } from "./integrationRepositoryLinksRepo";
 import { getThreadById, setThreadPullRequestChecksRunning } from "../../../cli/threads/lib/cliThreadsRepo";
@@ -153,4 +155,21 @@ export async function untrackIssue(ctx: MutationCtx, repository: Doc<"integratio
 /** Unlinks every issue the task tracks, on their stored rows too. */
 export async function untrackTask(ctx: MutationCtx, taskId: Id<"tasks">): Promise<void> {
   for (const tracked of await listTrackedIssuesForTask(ctx, taskId)) await untrackIssue(ctx, await findRepositoryByIdentity(ctx, tracked), tracked);
+}
+
+/**
+ * A PR sync write updates the snapshot on the issue rows it's linked to, when its title or state changed,
+ * or it was stored for the first time (a link can come first, from GitHub's copy).
+ */
+export async function refreshLinkedIssues(
+  ctx: MutationCtx,
+  repositoryId: Id<"integrationRepositories">,
+  previous: LinkedPullRequest | null,
+  pullRequest: NormalizedPullRequest
+): Promise<void> {
+  const current = toLinkedPullRequest(pullRequest);
+  if (previous && isSameLinkedPullRequest(previous, current)) return;
+  for (const link of await listLinksForPullRequest(ctx, repositoryId, current.number)) {
+    await setLinkedPullRequest(ctx, repositoryId, link.issueNumber, current);
+  }
 }

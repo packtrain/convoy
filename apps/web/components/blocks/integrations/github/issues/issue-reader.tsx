@@ -168,6 +168,7 @@ export function IssueReader({
           returnTo={selfHref}
           task={trackedRef}
           attachedIssue={repository ? toAttachedIssue({ owner: repository.owner, name: repository.name, number }) : null}
+          linkedPullRequests={result?.issue?.linkedPullRequests}
         />
       </div>
     </div>

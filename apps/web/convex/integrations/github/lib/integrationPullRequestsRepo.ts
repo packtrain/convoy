@@ -3,7 +3,7 @@ import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import { mergedStream, stream } from "convex-helpers/server/stream";
 import schema from "../../../schema";
-import { type NormalizedPullRequest, type PullRequestState } from "../../../lib/contracts/github";
+import { toLinkedPullRequest, type LinkedPullRequest, type NormalizedPullRequest, type PullRequestState } from "../../../lib/contracts/github";
 import { findLinkedRepository } from "./integrationRepositoriesRepo";
 import type { ListOrder, ListSort } from "./validators";
 
@@ -171,14 +171,14 @@ export async function upsertPullRequest(
   incoming: NormalizedPullRequest,
   /** Closed history is imported only on request, so sweeps update closed rows but never add them. */
   options: { insertClosed: boolean } = { insertClosed: true }
-): Promise<{ written: false } | { written: true; previousState: PullRequestState | null }> {
+): Promise<{ written: false } | { written: true; previous: LinkedPullRequest | null }> {
   const existing = await getPullRequestByNumber(ctx, repositoryId, incoming.number);
   if (!existing) {
     if (!options.insertClosed && incoming.state !== "open") {
       return { written: false };
     }
     await ctx.db.insert("integrationPullRequests", { repositoryId, ...incoming, syncedAt: Date.now() });
-    return { written: true, previousState: null };
+    return { written: true, previous: null };
   }
   if (incoming.providerUpdatedAt < existing.providerUpdatedAt || isUnchanged(existing, incoming)) {
     return { written: false };
@@ -193,7 +193,7 @@ export async function upsertPullRequest(
     ...(conflicts === undefined ? {} : { conflicts }),
     syncedAt: Date.now(),
   });
-  return { written: true, previousState: existing.state };
+  return { written: true, previous: toLinkedPullRequest(existing) };
 }
 
 /** Deletes up to `limit` of the repository's PRs; returns how many were deleted. */

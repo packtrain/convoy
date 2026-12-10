@@ -310,3 +310,19 @@ export function parseIssue(value: string) {
   if (!match) throw new Error(`Expected owner/repo#number or a GitHub issue URL, got "${value}"`);
   return { owner: match[1], name: match[2], number: Number(match[3]) };
 }
+
+const PULL_REQUEST_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/;
+
+/** A PR in `issue`'s repository: `45`, `#45`, `owner/repo#45` or a github.com PR URL; its number. */
+export function parsePullRequestOf(issue: { owner: string; name: string }, value: string): number {
+  const trimmed = value.trim();
+  const bare = /^#?(\d+)$/.exec(trimmed);
+  if (bare) return Number(bare[1]);
+  const match = ISSUE_REF.exec(trimmed) ?? PULL_REQUEST_URL.exec(trimmed);
+  if (!match) throw new Error(`Expected a PR number, owner/repo#number or a GitHub pull request URL, got "${value}"`);
+  // GitHub matches owners and repository names case-insensitively.
+  if (match[1].toLowerCase() !== issue.owner.toLowerCase() || match[2].toLowerCase() !== issue.name.toLowerCase()) {
+    throw new Error(`The pull request must be in ${issue.owner}/${issue.name}, the issue's repository`);
+  }
+  return Number(match[3]);
+}

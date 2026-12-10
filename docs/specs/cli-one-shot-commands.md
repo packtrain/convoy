@@ -53,6 +53,7 @@ Commands covered:
 - `convoy tasks move-to-list <taskId|ref...> --list <list>`
 - `convoy tasks import-issue <owner/repo#n> [--list <list>]`
 - `convoy tasks link-issue <task> <owner/repo#n>`
+- `convoy issues link-pr <owner/repo#n> <pr>`
 - `convoy tasks recurrence set|pause|resume|run|remove <taskId|ref> ...`
 - `convoy tasks occurrences <taskId|ref> [--limit <n>]`
 - `convoy tasks comments add <taskId|ref> ...`
@@ -702,6 +703,18 @@ does not repeat". `--limit` takes a whole number from 1.
   issue. JSON output is the action result (`{ status, repositoryId, number, taskId, refId }`).
 - Exits 1 when another task tracks the issue, since the link asked for wasn't
   made; 0 when it is already on the task named.
+
+### `issues link-pr`
+
+- Usage: `convoy issues link-pr <owner/repo#n|issue URL> <n|'#n'|owner/repo#n|PR URL>`.
+  Quote `'#n'`: unquoted, the shell reads it as a comment.
+- The PR must be in the issue's repository; the CLI refuses another one before
+  any call. Resolves the project, then makes one
+  `api.integrations.github.issues.linkPullRequest` action call with the issue as
+  `{ owner, name, number }` and `pullRequestNumber`
+  ([GitHub issues](github-issues.md#linked-pull-requests)).
+- Text output names the PR it linked, or says it was linked already. JSON output
+  is the action result (`{ status, pullRequest }`).
 
 ### `tasks comments add`
 

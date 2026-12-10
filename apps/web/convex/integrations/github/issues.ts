@@ -1,21 +1,32 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { internal } from "../../_generated/api";
-import type { Id } from "../../_generated/dataModel";
-import { action, internalMutation, internalQuery, mutation, query } from "../../_generated/server";
-import { ISSUE_FILTER_MAX_LABELS, issueStateValidator, toAttachedIssue } from "../../lib/contracts/github";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { action, internalMutation, internalQuery, mutation, query, type MutationCtx } from "../../_generated/server";
+import {
+  ISSUE_FILTER_MAX_LABELS,
+  issueStateValidator,
+  LINKED_ISSUES_MAX,
+  LINKED_PULL_REQUESTS_MAX,
+  linkedPullRequestValidator,
+  toAttachedIssue,
+  toLinkedPullRequest,
+} from "../../lib/contracts/github";
 import { cliThreadStatusValidator, cliTypeValidator } from "../../lib/contracts/validators";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { writeAs } from "./accounts";
 import { errors } from "./errors";
-import { fetchIssue, githubFetch } from "./lib/github";
-import { getIssueByNumber, paginateIssues, patchWrittenIssue } from "./lib/integrationIssuesRepo";
+import { fetchIssue, githubFetch, repoPath } from "./lib/github";
+import { insertIssuePullRequest, listLinksForIssue, listLinksForPullRequest } from "./lib/integrationIssuePullRequestsRepo";
+import { getIssueByNumber, paginateIssues, patchWrittenIssue, setLinkedPullRequest } from "./lib/integrationIssuesRepo";
+import { getPullRequestByNumber } from "./lib/integrationPullRequestsRepo";
+import { listActiveRepositoryLinksForProject } from "./lib/integrationRepositoryLinksRepo";
 import { listIssueThreads } from "./lib/integrationIssueThreadsRepo";
 import { findLinkedRepository, getRepositoryById, listHistoryFloor } from "./lib/integrationRepositoriesRepo";
 import { getTrackedIssue } from "./lib/integrationTrackedIssuesRepo";
 import { getTaskById } from "../../tasks/lib/tasksRepo";
 import { requestHistory } from "./lib/lifecycle";
-import { normalizeIssue, normalizeIssueOverview, record, str } from "./lib/parsers";
+import { normalizeIssue, normalizeIssueOverview, normalizePullRequest, record, str } from "./lib/parsers";
 import {
   authorizeIntegrationProject,
   getReadableRepositories,
@@ -258,5 +269,96 @@ export const update = action({
       })
     );
     return { title: str(answer.title), body: typeof answer.body === "string" ? answer.body : "" };
+  },
+});
+
+// --- Linked pull requests (docs/specs/github-issues.md#linked-pull-requests) ---
+
+const linkPullRequestArgs = {
+  projectId: v.id("projects"),
+  issue: v.object({ owner: v.string(), name: v.string(), number: v.number() }),
+  pullRequestNumber: v.number(),
+  /** The CLI's key, for a caller without a session. */
+  apiKey: v.optional(v.string()),
+};
+const linkPullRequestResultValidator = v.object({
+  status: v.union(v.literal("linked"), v.literal("alreadyLinked")),
+  pullRequest: linkedPullRequestValidator,
+});
+
+/** Schedules a refresh of one PR or issue under the project's link, as a webhook would. */
+async function scheduleRefresh(ctx: MutationCtx, link: Doc<"integrationRepositoryLinks">, target: { kind: "pullRequest" | "issue"; number: number }) {
+  await ctx.scheduler.runAfter(0, internal.integrations.github.sync.syncRepository, {
+    repositoryId: link.repositoryId,
+    repositoryLinkId: link._id,
+    generation: link.generation,
+    target,
+  });
+}
+
+/**
+ * Links a PR to an issue, from the stored PR, or `live` (GitHub's copy) before it syncs; `pullRequestUnstored` asks
+ * the action for that copy. An issue Convoy hasn't stored is refreshed, and the caller asked to try again.
+ */
+export const commitPullRequestLink = internalMutation({
+  args: { ...linkPullRequestArgs, live: v.optional(linkedPullRequestValidator) },
+  returns: v.union(
+    linkPullRequestResultValidator,
+    v.object({ status: v.literal("pullRequestUnstored"), repositoryId: v.id("integrationRepositories") }),
+    v.object({ status: v.literal("issueUnstored") })
+  ),
+  handler: async (ctx, { projectId, issue, pullRequestNumber, apiKey, live }) => {
+    if (!(await authorizeIntegrationProject(ctx, projectId, ProjectPermission.TASK_CREATE, apiKey))) throw new ConvexError(errors.LINK_PULL_REQUEST_NOT_ALLOWED);
+    const linked = await findLinkedRepository(ctx, await listActiveRepositoryLinksForProject(ctx, projectId), issue);
+    if (!linked) throw new ConvexError(errors.ISSUE_REPOSITORY_NOT_CONNECTED);
+    const repositoryId = linked.repository._id;
+    const row = await getIssueByNumber(ctx, repositoryId, issue.number);
+    if (!row) {
+      // Its webhook may not have landed yet.
+      await scheduleRefresh(ctx, linked.link, { kind: "issue", number: issue.number });
+      return { status: "issueUnstored" as const };
+    }
+    // The table is the source of truth; the row's snapshot follows it. Caps refuse before any GitHub read.
+    const links = await listLinksForIssue(ctx, repositoryId, issue.number);
+    const already = links.some((link) => link.pullRequestNumber === pullRequestNumber);
+    if (!already) {
+      if (links.length >= LINKED_PULL_REQUESTS_MAX) throw new ConvexError(errors.LINK_PULL_REQUEST_ISSUE_FULL);
+      if ((await listLinksForPullRequest(ctx, repositoryId, pullRequestNumber)).length >= LINKED_ISSUES_MAX) throw new ConvexError(errors.LINK_PULL_REQUEST_PR_FULL);
+    }
+    const stored = await getPullRequestByNumber(ctx, repositoryId, pullRequestNumber);
+    const pullRequest = stored ? toLinkedPullRequest(stored) : live;
+    if (!pullRequest) return { status: "pullRequestUnstored" as const, repositoryId };
+    if (!already) await insertIssuePullRequest(ctx, repositoryId, pullRequestNumber, issue.number);
+    // Stored, the PR's sync keeps the snapshot current, also when it closes without a webhook; a re-link restores a lost row.
+    if (!stored) await scheduleRefresh(ctx, linked.link, { kind: "pullRequest", number: pullRequestNumber });
+    await setLinkedPullRequest(ctx, repositoryId, issue.number, pullRequest);
+    return { status: already ? ("alreadyLinked" as const) : ("linked" as const), pullRequest };
+  },
+});
+
+/** `convoy issues link-pr`: the issue row shows the PR, and PR sync keeps its title and state current. */
+export const linkPullRequest = action({
+  args: linkPullRequestArgs,
+  returns: linkPullRequestResultValidator,
+  handler: async (ctx, args): Promise<Infer<typeof linkPullRequestResultValidator>> => {
+    const isNumber = (value: number) => Number.isSafeInteger(value) && value > 0;
+    if (!isNumber(args.issue.number)) throw new ConvexError(errors.ISSUE_NOT_FOUND);
+    if (!isNumber(args.pullRequestNumber)) throw new ConvexError(errors.PULL_REQUEST_NOT_FOUND);
+    const first = await ctx.runMutation(internal.integrations.github.issues.commitPullRequestLink, args);
+    if (first.status === "issueUnstored") throw new ConvexError(errors.LINK_PULL_REQUEST_ISSUE_NOT_STORED);
+    if (first.status !== "pullRequestUnstored") return first;
+    // A PR opened a moment ago may not have synced yet.
+    const { result } = await readLive(
+      ctx,
+      { projectId: args.projectId, repositoryId: first.repositoryId, number: args.pullRequestNumber, apiKey: args.apiKey },
+      (token, context) => githubFetch(`${repoPath(context)}/pulls/${args.pullRequestNumber}`, { token }),
+      errors.PULL_REQUEST_NOT_FOUND
+    );
+    const live = toLinkedPullRequest(normalizePullRequest(result));
+    if (live.number !== args.pullRequestNumber) throw new ConvexError(errors.PULL_REQUEST_NOT_FOUND);
+    const second = await ctx.runMutation(internal.integrations.github.issues.commitPullRequestLink, { ...args, live });
+    if (second.status === "issueUnstored") throw new ConvexError(errors.LINK_PULL_REQUEST_ISSUE_NOT_STORED);
+    if (second.status === "pullRequestUnstored") throw new ConvexError(errors.PULL_REQUEST_NOT_FOUND);
+    return second;
   },
 });

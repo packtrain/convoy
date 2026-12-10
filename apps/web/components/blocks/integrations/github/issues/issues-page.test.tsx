@@ -137,7 +137,13 @@ describe("IssuesPage", () => {
     status = { configured: true, installUrl: null, canManage: true, setup: null, connections: [link(1, "web"), link(2, "api")] };
     results = [
       issue(412, { labels: [{ name: "bug", color: "d73a4a" }, { name: "ui", color: "" }, { name: "p1", color: "000000" }, { name: "extra", color: "ffffff" }], commentCount: 3, assignees: [{ login: "maya", avatarUrl: null }] }),
-      issue(7),
+      issue(7, {
+        linkedPullRequests: [
+          { number: 40, title: "First try", state: "closed", draft: false },
+          { number: 45, title: "Fix the crash", state: "open", draft: false },
+          { number: 46, title: "Later try", state: "merged", draft: false },
+        ],
+      }),
     ];
     render(<IssuesPage />);
     expect(screen.getByRole("heading", { name: "Issues" })).toBeTruthy();
@@ -151,6 +157,11 @@ describe("IssuesPage", () => {
     // The runs badges of the threads on each issue.
     expect(screen.getByRole("button", { name: "2 threads: Working, Done" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /threads?:/ })).toHaveLength(1);
+    // The newest open linked PR, with its state; it opens the PR reader.
+    const pullRequest = screen.getByTitle("#45 Fix the crash");
+    expect(pullRequest.getAttribute("href")).toBe("/o/org/WEB/pull-requests?repo=repo_2&pr=45");
+    expect(within(pullRequest).getByRole("img", { name: "Open" })).toBeTruthy();
+    expect(screen.queryByTitle(/#4[06] /)).toBeNull();
     // The title opens the reader.
     expect(screen.getByRole("link", { name: "Issue 412" }).getAttribute("href")).toBe("/o/org/WEB/issues?repo=repo_2&issue=412");
     // Start thread opens the new-thread composer with the issue attached.

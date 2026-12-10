@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { StartThreadButton } from "../start-thread-button";
 import { IssueTasksMenu, TrackedRef, type TaskAction, type TrackedTaskRef } from "./import-dialog";
 import { IssueStateIcon } from "./issue-overview";
+import { LinkedPullRequestLink, rowLinkedPullRequest } from "./linked-pull-requests";
 import type { IssueSearchHit } from "./use-issue-search";
 
 export type IssueSummary = FunctionReturnType<typeof api.integrations.github.issues.list>["page"][number];
@@ -59,6 +60,9 @@ export function IssueRow({
   /** Shows Start thread: the new-thread composer with this issue attached. */
   threadHref?: RouteTarget;
 }) {
+  const { organizationSlug, projectAlias } = useRouteParams<{ organizationSlug: string; projectAlias: string }>();
+  // Search hits carry no links; a stored row shows its newest open PR.
+  const pullRequest = "linkedPullRequests" in issue ? rowLinkedPullRequest(issue.linkedPullRequests) : undefined;
   return (
     // The title link covers the row, leaving the checkbox clickable on top.
     <div className={cn("relative flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
@@ -104,6 +108,15 @@ export function IssueRow({
         </span>
       </span>
       <IssueRunsBadges projectId={projectId} repository={repository} number={issue.number} threadHref={threadHref} canUseThreads={canUseThreads} />
+      {pullRequest && "repositoryId" in issue ? (
+        <LinkedPullRequestLink
+          organizationSlug={organizationSlug}
+          projectAlias={projectAlias}
+          repositoryId={issue.repositoryId}
+          pullRequest={pullRequest}
+          className="relative z-10 hidden shrink-0 text-muted-foreground hover:text-foreground sm:flex"
+        />
+      ) : null}
       {issue.assignees.length ? (
         <span className="hidden shrink-0 -space-x-1 sm:flex" title={issue.assignees.map((person) => person.login).join(", ")}>
           {issue.assignees.slice(0, 3).map((person) => (

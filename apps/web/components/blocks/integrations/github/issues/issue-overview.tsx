@@ -7,7 +7,7 @@ import { ChevronDown, CircleCheck, CircleDot, CircleSlash, GitCommitHorizontal, 
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { TimelineSources } from "@/convex/tasks/lib/timeline/validators";
-import type { AttachedIssue } from "@/convex/lib/contracts/github";
+import type { AttachedIssue, LinkedPullRequest } from "@/convex/lib/contracts/github";
 import type { TimelineComposerMode } from "@/components/blocks/tasks/task-timeline";
 import { TaskThreadComposer } from "@/components/blocks/tasks/task-thread-composer";
 import { EmptyValue } from "@/components/blocks/tasks/task-table/badges";
@@ -27,6 +27,7 @@ import { ActivityRowsSkeleton, ActivitySection, commentEntries, Property, Summar
 import { writeBlocker } from "../pull-request-state-actions";
 import { AttachedThreadsComposeButton, AttachedThreadsProperty, toTimelineThreadRow } from "../pull-request-threads";
 import { IssueLabelsButton } from "./issue-labels";
+import { LinkedPullRequestLink, newestLinkedPullRequests } from "./linked-pull-requests";
 import { ImportIssuesDialog, IssueTasksMenu, LinkTaskDialog, type TaskAction, type TrackedTaskRef } from "./import-dialog";
 import { DescriptionSkeleton } from "./issue-reader-skeleton";
 
@@ -171,6 +172,7 @@ export function IssueOverviewPane({
   returnTo,
   task,
   attachedIssue,
+  linkedPullRequests,
 }: {
   issue: IssueView;
   state: IssueOverviewState;
@@ -186,7 +188,11 @@ export function IssueOverviewPane({
   task: TrackedTaskRef | undefined;
   /** Null when the repository is not connected here: no Threads or thread composer. */
   attachedIssue: AttachedIssue | null;
+  /** From the stored row; an issue Convoy never stored has none. */
+  linkedPullRequests: LinkedPullRequest[] | undefined;
 }) {
+  const pullRequests = newestLinkedPullRequests(linkedPullRequests);
+  const linkTo = { organizationSlug, projectAlias, repositoryId };
   const [picked, setPicked] = useState<TaskAction | null>(null);
   const { canCreateTask } = useProjectPermissions(commenting.projectId);
   // Without TASK_CREATE there is nothing to add.
@@ -303,6 +309,13 @@ export function IssueOverviewPane({
               )
             )}
           </SummaryItem>
+          {pullRequests.length ? (
+            <SummaryItem label="Pull requests">
+              {pullRequests.map((pr) => (
+                <LinkedPullRequestLink key={pr.number} {...linkTo} pullRequest={pr} className="inline-flex text-foreground hover:underline" />
+              ))}
+            </SummaryItem>
+          ) : null}
           {issue.assignees.length ? <SummaryItem label="Assignees">{issue.assignees.map(({ login }) => login).join(", ")}</SummaryItem> : null}
           {issue.labels.length ? <SummaryItem label="Labels">{labelChips(issue)}</SummaryItem> : null}
           {overview?.milestone ? (
@@ -398,6 +411,21 @@ export function IssueOverviewPane({
             <AppLink href={task.href} title={`Tracked as ${task.refId}`} className="flex h-5 items-center font-mono text-xs hover:underline">
               {task.refId}
             </AppLink>
+          ) : (
+            <span className="flex h-5 items-center">
+              <EmptyValue />
+            </span>
+          )}
+        </Property>
+        <Property label="Pull requests">
+          {pullRequests.length ? (
+            <ul className="space-y-1.5">
+              {pullRequests.map((pr) => (
+                <li key={pr.number}>
+                  <LinkedPullRequestLink {...linkTo} pullRequest={pr} withTitle className="gap-1.5 hover:underline" />
+                </li>
+              ))}
+            </ul>
           ) : (
             <span className="flex h-5 items-center">
               <EmptyValue />
