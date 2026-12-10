@@ -1,7 +1,7 @@
 /** First @useconvoy/cli that reads a message's `pr(github):` line (docs/specs/github-integration.md). */
 export const ATTACHED_PULL_REQUEST_MIN_CLI_VERSION = "0.142.0";
 /** First @useconvoy/cli that reads a message's `issue(github):` line (docs/specs/github-issues.md#attached-issues). */
-export const ATTACHED_ISSUE_MIN_CLI_VERSION = "0.223.0";
+export const ATTACHED_ISSUE_MIN_CLI_VERSION = "0.228.0";
 
 function parts(version: string): number[] {
   return version.split(".").map((part) => Number.parseInt(part, 10) || 0);

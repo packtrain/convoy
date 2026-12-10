@@ -465,7 +465,7 @@ describe("ThreadComposer", () => {
     const issue = { owner: "contoso", name: "convoy", number: 412, ref: "contoso/convoy#412" };
     const onSubmit = vi.fn();
     const view = render(
-      <ThreadComposer projectId={"project_1" as Id<"projects">} onSubmit={onSubmit} textareaPlaceholder="Ask" initialAttachedIssue={issue} selectorsProps={selectorsWithCli("0.223.0")} />
+      <ThreadComposer projectId={"project_1" as Id<"projects">} onSubmit={onSubmit} textareaPlaceholder="Ask" initialAttachedIssue={issue} selectorsProps={selectorsWithCli("0.228.0")} />
     );
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ issueUrl: "https://github.com/contoso/convoy/issues/412" })));
@@ -479,7 +479,7 @@ describe("ThreadComposer", () => {
         textareaPlaceholder="Ask"
         initialAttachedIssue={issue}
         isAttachedIssueRemovable={false}
-        selectorsProps={selectorsWithCli("0.223.0")}
+        selectorsProps={selectorsWithCli("0.228.0")}
       />
     );
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
@@ -499,7 +499,7 @@ describe("ThreadComposer", () => {
           textareaPlaceholder="Ask"
           runtimeSlashCommands={[{ name: "review" }]}
           initialAttachedIssue={issue}
-          selectorsProps={selectorsWithCli("0.223.0")}
+          selectorsProps={selectorsWithCli("0.228.0")}
         />
       );
     try {
@@ -519,18 +519,18 @@ describe("ThreadComposer", () => {
   });
 
   // An older CLI drops `issue(github):`, so an issue-only message would reach the agent empty.
-  test("an attached issue can't be sent to a CLI older than 0.223.0, and says why", () => {
+  test("an attached issue can't be sent to a CLI older than 0.228.0, and says why", () => {
     render(
       <ThreadComposer
         projectId={"project_1" as Id<"projects">}
         onSubmit={vi.fn()}
         textareaPlaceholder="Ask"
         initialAttachedIssue={{ owner: "contoso", name: "convoy", number: 412, ref: "contoso/convoy#412" }}
-        selectorsProps={selectorsWithCli("0.222.0")}
+        selectorsProps={selectorsWithCli("0.227.0")}
       />
     );
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText("Update the Convoy CLI to 0.223.0 to send an issue.")).toBeTruthy();
+    expect(screen.getByText("Update the Convoy CLI to 0.228.0 to send an issue.")).toBeTruthy();
   });
 
   test("a removed pull request is not sent", async () => {

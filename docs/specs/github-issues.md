@@ -452,7 +452,7 @@ How it's built:
   GitHub issue URL". An Issue alone is a message and titles a new thread
   `owner/name#number`. A fork copies the thread's and each message's Issue.
   Editing the last message keeps its Issue as a locked pill; unlike a PR, it
-  can't be swapped or removed. The `issue(github):` line needs CLI 0.223.0:
+  can't be swapped or removed. The `issue(github):` line needs CLI 0.228.0:
   an older CLI drops the field, so the composer disables Send and says to
   update while the selected profile runs an older one. A message with an Issue
   is never sent as a native runtime command: a raw command skips the
