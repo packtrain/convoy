@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { EditorContent, EditorContext, useEditor, type JSONContent } from "@tiptap/react";
 import { useMutation } from "convex/react";
 import { toast } from "@/lib/toast";
-import { Copy } from "lucide-react";
+import { Copy, MoreHorizontal } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { api } from "@/convex/_generated/api";
 
@@ -49,8 +49,16 @@ import { LinkPopover } from "@/components/tiptap-ui/link-popover";
 import { MarkButton } from "@/components/tiptap-ui/mark-button";
 import { UndoRedoButton } from "@/components/tiptap-ui/undo-redo-button";
 
-import { Button } from "@/components/tiptap-ui-primitive/button";
+import { Button, ButtonGroup } from "@/components/tiptap-ui-primitive/button";
 import { ImagePlusIcon } from "@/components/tiptap-icons/image-plus-icon";
+import { Card, CardBody } from "@/components/tiptap-ui-primitive/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/tiptap-ui-primitive/dropdown-menu";
+import { useElementWidth } from "@/hooks/browser/use-element-width";
 
 
 import { cn } from "@/lib/utils";
@@ -58,6 +66,8 @@ import { getErrorMessage } from "@/lib/errors";
 
 // Content height above which a collapsible description is clipped. See docs/specs/task-description-editor.md.
 const COLLAPSED_DESCRIPTION_HEIGHT_PX = 240;
+// Below this toolbar width, secondary actions move into the More menu. See docs/specs/task-description-editor.md.
+const TOOLBAR_OVERFLOW_WIDTH_PX = 560;
 
 type ProseMirrorDoc = {
   type: "doc";
@@ -185,6 +195,10 @@ export function TaskDescriptionEditor(props: {
   const isSettingContentRef = useRef(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [isPickingImage, setIsPickingImage] = useState(false);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const toolbarWidth = useElementWidth(toolbarRef);
+  const compactToolbar = toolbarWidth !== null && toolbarWidth < TOOLBAR_OVERFLOW_WIDTH_PX;
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // undefined = no pending save; null = pending "clear description"; string = pending JSON string
@@ -441,6 +455,28 @@ export function TaskDescriptionEditor(props: {
     }
   }, [editor]);
 
+  const renderCopyMarkdownButton = (text?: string) => (
+    <Button
+      type="button"
+      data-style="ghost"
+      role="button"
+      tabIndex={-1}
+      aria-label="Copy as markdown"
+      tooltip={text ? undefined : "Copy as Markdown"}
+      onPointerDown={(e) => {
+        // Match other toolbar buttons: don't steal focus from the editor.
+        e.preventDefault();
+      }}
+      onClick={(e) => {
+        if (e.defaultPrevented) return;
+        void handleCopyMarkdown();
+      }}
+    >
+      <Copy className="tiptap-button-icon" />
+      {text ? <span className="tiptap-button-text">{text}</span> : null}
+    </Button>
+  );
+
   // Keep lastSentValueRef in sync with server value
   useEffect(() => {
     if (!isFocusedRef.current) {
@@ -521,22 +557,30 @@ export function TaskDescriptionEditor(props: {
       <EditorContext.Provider value={{ editor }}>
         {showToolbar ? (
           <Toolbar
+            ref={toolbarRef}
             variant="fixed"
-            // Wraps instead of scrolling, so no button hides past the edge of a narrow panel.
-            className="!sticky !top-0 !h-auto !flex-wrap !border-t-0 !border-b !border-border rounded-t-lg"
+            className="!sticky !top-0 !h-auto !border-t-0 !border-b !border-border !bg-background rounded-t-lg"
           >
-            <ToolbarGroup>
-              <UndoRedoButton action="undo" />
-              <UndoRedoButton action="redo" />
-            </ToolbarGroup>
+            {compactToolbar ? null : (
+              <>
+                <ToolbarGroup>
+                  <UndoRedoButton action="undo" />
+                  <UndoRedoButton action="redo" />
+                </ToolbarGroup>
 
-            <ToolbarSeparator />
+                <ToolbarSeparator />
+              </>
+            )}
 
             <ToolbarGroup>
               <HeadingDropdownMenu levels={[1, 2, 3, 4]} />
               <ListDropdownMenu types={["bulletList", "orderedList", "taskList"]} />
-              <BlockquoteButton />
-              <CodeBlockButton />
+              {compactToolbar ? null : (
+                <>
+                  <BlockquoteButton />
+                  <CodeBlockButton />
+                </>
+              )}
             </ToolbarGroup>
 
             <ToolbarSeparator />
@@ -544,9 +588,13 @@ export function TaskDescriptionEditor(props: {
             <ToolbarGroup>
               <MarkButton type="bold" />
               <MarkButton type="italic" />
-              <MarkButton type="strike" />
-              <MarkButton type="underline" />
-              <MarkButton type="highlight" />
+              {compactToolbar ? null : (
+                <>
+                  <MarkButton type="strike" />
+                  <MarkButton type="underline" />
+                  <MarkButton type="highlight" />
+                </>
+              )}
               <LinkPopover />
               <Button
                 type="button"
@@ -574,24 +622,62 @@ export function TaskDescriptionEditor(props: {
             <ToolbarSeparator />
 
             <ToolbarGroup>
-              <Button
-                type="button"
-                data-style="ghost"
-                role="button"
-                tabIndex={-1}
-                aria-label="Copy as markdown"
-                tooltip="Copy as Markdown"
-                onPointerDown={(e) => {
-                  // Match other toolbar buttons: don't steal focus from the editor.
-                  e.preventDefault();
-                }}
-                onClick={(e) => {
-                  if (e.defaultPrevented) return;
-                  void handleCopyMarkdown();
-                }}
-              >
-                <Copy className="tiptap-button-icon" />
-              </Button>
+              {compactToolbar ? (
+                <DropdownMenu modal open={isMoreMenuOpen} onOpenChange={setIsMoreMenuOpen}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      data-style="ghost"
+                      role="button"
+                      tabIndex={-1}
+                      aria-label="More formatting"
+                      tooltip="More"
+                      data-active-state={isMoreMenuOpen ? "on" : "off"}
+                      onPointerDown={(e) => {
+                        // Like the heading menu: keep editor focus and open on click.
+                        e.preventDefault();
+                      }}
+                      onClick={() => setIsMoreMenuOpen((open) => !open)}
+                    >
+                      <MoreHorizontal className="tiptap-button-icon" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <Card>
+                      <CardBody>
+                        <ButtonGroup>
+                          <DropdownMenuItem asChild>
+                            <UndoRedoButton action="undo" text="Undo" />
+                          </DropdownMenuItem>
+                          <DropdownMenuItem asChild>
+                            <UndoRedoButton action="redo" text="Redo" />
+                          </DropdownMenuItem>
+                          <DropdownMenuItem asChild>
+                            <BlockquoteButton text="Quote" />
+                          </DropdownMenuItem>
+                          <DropdownMenuItem asChild>
+                            <CodeBlockButton text="Code block" />
+                          </DropdownMenuItem>
+                          <DropdownMenuItem asChild>
+                            <MarkButton type="strike" text="Strikethrough" />
+                          </DropdownMenuItem>
+                          <DropdownMenuItem asChild>
+                            <MarkButton type="underline" text="Underline" />
+                          </DropdownMenuItem>
+                          <DropdownMenuItem asChild>
+                            <MarkButton type="highlight" text="Highlight" />
+                          </DropdownMenuItem>
+                          <DropdownMenuItem asChild>
+                            {renderCopyMarkdownButton("Copy as Markdown")}
+                          </DropdownMenuItem>
+                        </ButtonGroup>
+                      </CardBody>
+                    </Card>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                renderCopyMarkdownButton()
+              )}
             </ToolbarGroup>
 
             <Spacer />
@@ -603,7 +689,6 @@ export function TaskDescriptionEditor(props: {
           data-testid="description-content"
           className={cn(
             "relative min-h-30.25 cursor-text",
-            showToolbar ? "border-t border-border" : "border-0",
             isCollapsed && "overflow-hidden rounded-b-lg"
           )}
           style={isCollapsed ? { maxHeight: `${COLLAPSED_DESCRIPTION_HEIGHT_PX}px` } : undefined}

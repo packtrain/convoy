@@ -164,6 +164,10 @@ built outside the editor.
 - Tables and horizontal rules render and can be edited, but the toolbar has no
   insert button for them yet. They come from agents and paste. Column resizing
   is off, because widths have no Markdown form.
+- The toolbar stays one row. Below 560px wide, undo, redo, quote, code block,
+  strike, underline, highlight and `Copy as markdown` move into a `More
+  formatting` menu at the end; headings, lists, bold, italic, link and image
+  stay inline. A toolbar narrower than that scrolls horizontally.
 
 ## Heading Menu
 

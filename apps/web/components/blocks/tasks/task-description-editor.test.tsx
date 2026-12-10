@@ -132,6 +132,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function mockToolbarWidth(width: number) {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width } as DOMRect);
+}
+
 function mockContentHeight(scrollHeight: number) {
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(scrollHeight);
 }
@@ -149,6 +153,27 @@ describe("TaskDescriptionEditor", () => {
     expect(toolbar.className).toContain("!sticky");
     expect(toolbar.className).toContain("!border-b");
     expect(toolbar.className).toContain("!border-border");
+  });
+
+  test("moves secondary actions into a More menu when the toolbar is narrow", () => {
+    mockToolbarWidth(360);
+    render(<TaskDescriptionEditor value={null} onSave={vi.fn()} />);
+
+    const toolbar = screen.getByRole("toolbar", { name: "toolbar" });
+    expect(toolbar.className).not.toContain("flex-wrap");
+    expect(screen.getByRole("button", { name: "More formatting" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "bold" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "strike" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy as markdown" })).toBeNull();
+  });
+
+  test("shows every action inline when the toolbar is wide", () => {
+    mockToolbarWidth(800);
+    render(<TaskDescriptionEditor value={null} onSave={vi.fn()} />);
+
+    expect(screen.queryByRole("button", { name: "More formatting" })).toBeNull();
+    expect(screen.getByRole("button", { name: "strike" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy as markdown" })).toBeTruthy();
   });
 
   test("copies the current description as markdown", async () => {
