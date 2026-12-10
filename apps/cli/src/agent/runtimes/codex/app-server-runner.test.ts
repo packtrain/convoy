@@ -821,7 +821,7 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
       const log = join(tmpDir, "rpc.log");
       vi.stubEnv("FAKE_RPC_LOG", log);
       const seeded = run(mantle, { continuationId: "existing-thread" });
-      await expect(seeded).rejects.toThrow("This Codex thread was compacted on OpenAI, so it cannot move to AWS Bedrock (Mantle). Pick a model on OpenAI, or start a new thread.");
+      await expect(seeded).rejects.toThrow("This Codex thread was compacted on OpenAI, so it cannot move to AWS Bedrock (Mantle). Pick a key on OpenAI, or start a new thread.");
       await expect(seeded).rejects.toMatchObject({ continuationId: "existing-thread" });
       expect(readFileSync(log, "utf8")).not.toMatch(/thread\/start|turn\/start/);
     });
@@ -902,7 +902,7 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
       }));
       vi.stubEnv("FAKE_STORED_PROVIDER", "openai");
       vi.stubEnv("FAKE_CONFIG_PROVIDER", "azure");
-      await expect(nativeRun()).rejects.toThrow('This Codex thread ran on OpenAI, so it cannot continue on "azure".');
+      await expect(nativeRun()).rejects.toThrow('This Codex thread ran on OpenAI, so it cannot continue on "azure". Pick a key on OpenAI, or start a new thread.');
       vi.stubEnv("FAKE_STORED_PROVIDER", "azure");
       await expect(nativeRun()).resolves.toMatchObject({ result: { continuationId: "existing-thread" } });
     });

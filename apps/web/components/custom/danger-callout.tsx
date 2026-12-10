@@ -18,7 +18,7 @@ const DETAIL_STYLE = {
 
 /**
  * Red callout for an error the user can act on — stale app version, failed run.
- * Actions render on the right; give the primary one `DANGER_CALLOUT_ACTION_CLASS`.
+ * Actions sit on the right once the callout itself is wide enough, else below; give the primary one `DANGER_CALLOUT_ACTION_CLASS`.
  */
 export function DangerCallout({
   title,
@@ -32,33 +32,25 @@ export function DangerCallout({
   className?: string;
 }) {
   return (
-    <div
-      role="alert"
-      style={SURFACE_STYLE}
-      className={cn(
-        "flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between",
-        className
-      )}
-    >
-      <div className="flex min-w-0 gap-3">
-        <CircleX aria-hidden="true" className="size-5 shrink-0" style={ICON_STYLE} />
-        <div className="min-w-0">
-          <h3 className="text-sm font-medium" style={TITLE_STYLE}>
-            {title}
-          </h3>
-          {description ? (
-            <div
-              className="mt-1 text-sm break-words whitespace-pre-wrap"
-              style={DETAIL_STYLE}
-            >
-              {description}
-            </div>
-          ) : null}
+    <div role="alert" style={SURFACE_STYLE} className={cn("@container rounded-lg border p-4", className)}>
+      {/* A container query, not a viewport one: a thread pane can be narrow on a wide screen. */}
+      <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between">
+        <div className="flex min-w-0 gap-3">
+          <CircleX aria-hidden="true" className="size-5 shrink-0" style={ICON_STYLE} />
+          <div className="min-w-0">
+            <h3 className="text-sm font-medium" style={TITLE_STYLE}>
+              {title}
+            </h3>
+            {description ? (
+              <div className="mt-1 text-sm break-words whitespace-pre-wrap" style={DETAIL_STYLE}>
+                {description}
+              </div>
+            ) : null}
+          </div>
         </div>
+        {/* Stacked, the actions line up with the text and wrap inside the card. */}
+        {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2 pl-8 @lg:flex-nowrap @lg:pl-0">{actions}</div> : null}
       </div>
-      {actions ? (
-        <div className="flex shrink-0 items-center gap-2">{actions}</div>
-      ) : null}
     </div>
   );
 }

@@ -49,9 +49,15 @@ instead of waiting for the reset. Nothing switches keys on its own (decided
   every key but the failed one. The key's name is the label, as in the
   picker's Key section. No other key, no buttons.
 - With buttons, the card's description ends with `Key: <name>`, or
-  `Key: Default`, naming the key the run failed on. The buttons wrap in a row
-  under that line, so a long key name does not squeeze the title; Continue
-  and Retry stay on the right.
+  `Key: Default · <type>` (the Default row's type from the picker, e.g.
+  `This machine's Codex sign-in`), naming the key the run failed on. The
+  buttons wrap in a row under that line, so a long key name does not squeeze
+  the title. On a narrow card the "Continue now on" prefix truncates first
+  (and is hidden under 14rem), then the key name wraps; the button's
+  accessible name stays the full label. Continue and Retry sit on the right
+  while the card is at least 32rem wide, else below the text, in line with
+  it, wrapping if needed: the card measures itself (a container query), since
+  a thread pane between two sidebars can be narrow on a wide window.
 - Clicking one sends `Continue where you stopped.` with the failed run's model
   slot on that key (`opus-5-5@work-bedrock`, or the bare slot for Default),
   the failed run's effort, and the active mode. The composer's draft takes the

@@ -78,8 +78,8 @@ machine, not only the profile's assigned key
   degrades an unknown provider to `unknown`, like the runtime's own provider.
 - The model picker lists each model once. Below the models, a **Key**
   section has **Default** (the connection's own key) and one row per key
-  name (announced as `Default key` and `<name> key`). The selected key has
-  a check. Picking a key keeps the selected model and runs it on that key;
+  name (announced as `Default key` and `<name> key`, as radio items with the
+  key's type as their description). The selected key has a check. Picking a key keeps the selected model and runs it on that key;
   a key row is disabled when that key has no such model. Picking a model or
   a Last used row keeps the selected key when the key has the model, else it
   falls back to Default. Last used rows name the model only, so a model run
@@ -150,11 +150,13 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
   the native name, and the CLI then fails the run.
 - The picker reuses the Key section of Claude Code. Default is the
   connection's own provider: the OpenAI icon and **This machine's Codex
-  sign-in** natively, the AWS icon and provider otherwise. Since a key lists
-  only AWS slots, its row is disabled while `Default` or a native-only model is
-  selected, and picking one of those runs it on the connection. A disabled
-  key row's title says "This key doesn't offer the selected model", for
-  Claude Code too. In the submenu of a runtime that isn't selected, a key row
+  sign-in** natively, the AWS icon and provider otherwise. A key lists only
+  AWS slots, so while `Default` or a native-only model is selected, picking a
+  key switches to the AWS default (`gpt-6-sol`), as Continue now on <key> does
+  (OS-2846); picking `Default` or a native-only model runs it on the
+  connection. A key row still disabled (a retired Claude slot, say) says
+  "This key doesn't offer the selected model" in its title and its
+  description, for Claude Code too. In the submenu of a runtime that isn't selected, a key row
   applies the runtime's default model (`gpt-6-sol` on AWS).
 - The AWS rules of the section above apply per key: reasoning stops at `max`,
   and the provider notice and the trigger tooltip name the selected key's

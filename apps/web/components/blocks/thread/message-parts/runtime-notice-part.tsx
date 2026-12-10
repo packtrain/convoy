@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  ArrowLeftRight,
   ArrowUpRight,
   Crosshair,
   Gauge,
@@ -120,6 +121,18 @@ function CodeChangePublishedNotice({ payload }: { payload: Record<string, unknow
 export function RuntimeNoticePart({ part }: RuntimeNoticePartProps) {
   if (part.code === "worktree-setup-unapproved") {
     return <WorktreeSetupUnapprovedNotice part={part} />;
+  }
+
+  // A Codex provider hop (docs/specs/cli-provider-keys.md): the sentence is the point, so it wraps and has no body.
+  if (part.code === "codex-seeded") {
+    return (
+      <CollapsibleToolPart
+        icon={ArrowLeftRight}
+        title={`${part.title}: ${part.message}`}
+        titleNode={<span className="min-w-0">{part.title}: {part.message}</span>}
+        hasBody={false}
+      />
+    );
   }
 
   const worktreeNotice = parseWorktreeNotice(part);

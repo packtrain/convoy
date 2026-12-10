@@ -240,6 +240,11 @@ export function splitCliModelKey(cliType: CliTypeSlug, model: CliModel): { model
   return getCliRuntimeUi(cliType)?.splitModelKey?.(model) ?? { model };
 }
 
+/** `model` on `key`, or the key's fallback model where it lacks that one; undefined for runtimes without keys. */
+export function joinCliModelKey(cliType: CliTypeSlug, model: CliModel, key?: string): CliModel | undefined {
+  return getCliRuntimeUi(cliType)?.joinModelKey?.(model, key);
+}
+
 /** The same model on each other key of the connection, as model values; Default is `key: undefined` (OS-2837). */
 export function getOtherKeyModels(
   cliType: CliTypeSlug,
