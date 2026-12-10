@@ -83,16 +83,8 @@ vi.mock("@/components/ui/dialog", () => ({
   DialogDescription: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
-vi.mock("@/components/ui/command", async () => {
-  type AnchorElementProps = {
-    onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
-  };
-
-  function isAnchorElement(child: ReactNode): child is ReactElement<AnchorElementProps> {
-    return isValidElement<AnchorElementProps>(child);
-  }
-
-  const CommandInput = forwardRef<
+vi.mock("@/components/custom/dropdown-search-input", () => {
+  const DropdownSearchInput = forwardRef<
     HTMLInputElement,
     {
       value?: string;
@@ -101,7 +93,7 @@ vi.mock("@/components/ui/command", async () => {
       showClearButton?: boolean;
       onClear?: () => void;
     }
-  >(function CommandInput({ value, onValueChange, placeholder, showClearButton, onClear }, ref) {
+  >(function DropdownSearchInput({ value, onValueChange, placeholder, showClearButton, onClear }, ref) {
     return (
       <div>
         <input ref={ref} value={value ?? ""} onChange={(event) => onValueChange?.(event.target.value)} placeholder={placeholder} />
@@ -114,9 +106,21 @@ vi.mock("@/components/ui/command", async () => {
     );
   });
 
+  return { DropdownSearchInput };
+});
+
+vi.mock("@/components/ui/command", async () => {
+  type AnchorElementProps = {
+    onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
+  };
+
+  function isAnchorElement(child: ReactNode): child is ReactElement<AnchorElementProps> {
+    return isValidElement<AnchorElementProps>(child);
+  }
+
+
   return {
     Command: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-    CommandInput,
     CommandList: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     CommandItem: ({
       children,

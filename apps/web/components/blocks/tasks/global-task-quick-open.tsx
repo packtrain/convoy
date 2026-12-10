@@ -5,7 +5,8 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Command, CommandItem, CommandList } from "@/components/ui/command";
+import { DropdownSearchInput } from "@/components/custom/dropdown-search-input";
 import { Spinner } from "@/components/custom/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TaskSelectorOptionContent } from "@/components/blocks/tasks/task-selector-option-content";
@@ -189,7 +190,8 @@ export function GlobalTaskQuickOpen({ organizationId, organizationSlug, projectA
         <DialogTitle className="sr-only">Find task</DialogTitle>
         <DialogDescription className="sr-only">Search project tasks and open one in the task list.</DialogDescription>
         <Command shouldFilter={false} className="h-full rounded-xl">
-          <CommandInput
+          <DropdownSearchInput
+            mode="command"
             ref={inputRef}
             value={query}
             onValueChange={setQuery}
