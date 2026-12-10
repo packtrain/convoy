@@ -209,6 +209,8 @@ function TitledDialog({
     <Dialog open={open} onOpenChange={handleOpenChange} {...props}>
       <DialogContent
         className={cn(TITLED_DIALOG_SIZE_CLASSES[size], dialogContentClassName)}
+        // Radix's opt-out for a dialog with no description.
+        {...(description ? {} : { "aria-describedby": undefined })}
         showCloseButton={showCloseButton}
         onInteractOutside={dismissible ? undefined : (e) => e.preventDefault()}
       >

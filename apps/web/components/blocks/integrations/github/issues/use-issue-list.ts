@@ -17,6 +17,22 @@ export type IssueFilters = Omit<FunctionArgs<typeof api.integrations.github.issu
 
 export const DEFAULT_ISSUE_FILTERS: IssueFilters = { tab: "open", sort: "updated", order: "desc" };
 
+/** The Involves filter's choices. */
+export const INVOLVES = { all: "Everyone", author: "Opened by you", assignee: "Assigned to you" } as const;
+
+export type LabelOption = { name: string; color: string };
+
+/** The labels menu's choices: the picked ones and the shown rows' labels, by name. */
+// ponytail: only the shown rows' labels; list the repositories' labels from GitHub if that falls short.
+export function issueLabelOptions(selected: string[], rows: { labels: LabelOption[] }[]): LabelOption[] {
+  return [
+    ...new Map([
+      ...selected.map((name) => [name.toLowerCase(), { name, color: "" }] as const),
+      ...rows.flatMap((issue) => issue.labels.map((label) => [label.name.toLowerCase(), label] as const)),
+    ]).values(),
+  ].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /**
  * What the list and the reader's pane show for the page's filters: the stored tab and the live search.
  * A repository filter naming one disconnected meanwhile falls back to all.
@@ -47,7 +63,7 @@ export function useIssueResults(projectId: Id<"projects">, active: Connection[],
 }
 
 /** Stored issues for one tab and filter set, with Closed's history paging. `scope` is the connections the filter covers. */
-function useIssueList(projectId: Id<"projects">, filters: IssueFilters, scope: Connection[]) {
+export function useIssueList(projectId: Id<"projects">, filters: IssueFilters, scope: Connection[]) {
   const list = usePaginatedQuery(api.integrations.github.issues.list, { projectId, ...filters }, { initialNumItems: PAGE_SIZE });
   const paging = useClosedHistory(list, {
     projectId,

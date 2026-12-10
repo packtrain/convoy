@@ -4,14 +4,17 @@ import { useEffect, useState } from "react";
 import { useAction } from "convex/react";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuCheckboxItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
 import { Spinner } from "@/components/custom/spinner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { ISSUE_FILTER_MAX_LABELS } from "@/convex/lib/contracts/github";
 import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { Mark } from "../pull-request-assignees";
 import type { IssueView } from "./issue-overview";
+import type { LabelOption } from "./use-issue-list";
 
 type Label = IssueView["labels"][number];
 type Target = { projectId: Id<"projects">; repositoryId: string; number: number };
@@ -108,5 +111,36 @@ export function IssueLabelsButton({
         </SearchablePicker>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** The labels filter's checkboxes, up to ISSUE_FILTER_MAX_LABELS picks; shared by the Issues page and the reader's browser pane. */
+export function IssueLabelFilterItems({ options, selected, onChange }: { options: LabelOption[]; selected: string[]; onChange: (labels: string[] | undefined) => void }) {
+  const has = (name: string) => selected.some((picked) => picked.toLowerCase() === name.toLowerCase());
+  const full = selected.length >= ISSUE_FILTER_MAX_LABELS;
+  return (
+    <>
+      {full ? <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Up to {ISSUE_FILTER_MAX_LABELS} labels</DropdownMenuLabel> : null}
+      {options.length ? (
+        options.map((label) => (
+          <DropdownMenuCheckboxItem
+            key={label.name.toLowerCase()}
+            checked={has(label.name)}
+            disabled={full && !has(label.name)}
+            // Picking several stays in the menu, as they narrow together.
+            onSelect={(event) => event.preventDefault()}
+            onCheckedChange={(checked) => {
+              const next = checked ? [...selected, label.name] : selected.filter((name) => name.toLowerCase() !== label.name.toLowerCase());
+              onChange(next.length ? next : undefined);
+            }}
+          >
+            <span className="size-2.5 shrink-0 rounded-full bg-muted-foreground" style={label.color ? { backgroundColor: `#${label.color}` } : undefined} />
+            <span className="truncate">{label.name}</span>
+          </DropdownMenuCheckboxItem>
+        ))
+      ) : (
+        <p className="px-2 py-1.5 text-sm text-muted-foreground">No labels on these issues</p>
+      )}
+    </>
   );
 }

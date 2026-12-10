@@ -13,7 +13,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/custom/search-input";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -28,7 +27,7 @@ import { AppLink, appRoute, useNavigation, useRouteParams, type RouteTarget } fr
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { repositoryName } from "../pull-request-browser";
 import { resolveRepository, syncErrorText, useIntegrationStatus, type IntegrationStatus } from "../use-integration-status";
-import { attachedIssueName, IMPORT_MAX_ISSUES, ISSUE_FILTER_MAX_LABELS } from "@/convex/lib/contracts/github";
+import { attachedIssueName, IMPORT_MAX_ISSUES } from "@/convex/lib/contracts/github";
 import { useLinkedGithubAccounts } from "../linked-github-account";
 import { coverageNotice } from "../use-pull-request-list";
 import { IssueBrowser, IssueBrowserSkeleton } from "./issue-browser";
@@ -37,7 +36,8 @@ import { IssueReaderSkeleton } from "./issue-reader-skeleton";
 import { ImportIssuesDialog, LinkTaskDialog, type ImportTarget, type TaskAction, type TrackedTaskRef } from "./import-dialog";
 import { IssueRow, type IssueSummary } from "./issue-row";
 import { CloseSelectedIssues, useIssueBatch } from "./issue-state-actions";
-import { DEFAULT_ISSUE_FILTERS, useIssueResults, type IssueFilters } from "./use-issue-list";
+import { IssueLabelFilterItems } from "./issue-labels";
+import { DEFAULT_ISSUE_FILTERS, INVOLVES, issueLabelOptions, useIssueResults, type IssueFilters } from "./use-issue-list";
 import type { useIssueSearch } from "./use-issue-search";
 
 type Connection = IntegrationStatus["connections"][number];
@@ -91,6 +91,7 @@ export function IssuesPage() {
                 active={active}
                 you={you}
                 filters={filters}
+                onFiltersChange={onFiltersChange}
                 query={query}
                 onQueryChange={setQuery}
                 current={{ repositoryId: readerRepositoryId, number }}
@@ -165,8 +166,6 @@ export function IssuesPage() {
   );
 }
 
-const INVOLVES = { all: "Everyone", author: "Opened by you", assignee: "Assigned to you" } as const;
-
 function IssueList({
   projectId,
   organizationSlug,
@@ -215,15 +214,7 @@ function IssueList({
       : null,
   };
   const notice = search.active ? null : coverageNotice(list.coveredSince, filters, "issues");
-  // ponytail: the label menu offers the shown rows' labels (and the picked ones); list the repositories' labels from GitHub if that falls short.
-  const labelOptions = [
-    ...new Map([
-      ...selectedLabels.map((name) => [name.toLowerCase(), { name, color: "" }] as const),
-      ...(search.active ? search.results : results).flatMap((issue) => issue.labels.map((label) => [label.name.toLowerCase(), label] as const)),
-    ]).values(),
-  ].sort((a, b) => a.name.localeCompare(b.name));
-  const hasLabel = (name: string) => selectedLabels.some((picked) => picked.toLowerCase() === name.toLowerCase());
-  const labelsFull = selectedLabels.length >= ISSUE_FILTER_MAX_LABELS;
+  const labelOptions = issueLabelOptions(selectedLabels, search.active ? search.results : results);
   const labelsText = selectedLabels.length === 1 ? `Label: ${selectedLabels[0]}` : selectedLabels.length ? `Labels: ${selectedLabels.length}` : "All labels";
   const sortField = filters.sort === "created" ? "created on" : "last updated";
   const sortOrder = filters.order === "desc" ? "Newest" : "Oldest";
@@ -346,27 +337,7 @@ function IssueList({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-80 w-max max-w-64">
-              {labelsFull ? <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Up to {ISSUE_FILTER_MAX_LABELS} labels</DropdownMenuLabel> : null}
-              {(frozenLabels ?? labelOptions).length ? (
-                (frozenLabels ?? labelOptions).map((label) => (
-                  <DropdownMenuCheckboxItem
-                    key={label.name.toLowerCase()}
-                    checked={hasLabel(label.name)}
-                    disabled={labelsFull && !hasLabel(label.name)}
-                    // Picking several stays in the menu, as they narrow together.
-                    onSelect={(event) => event.preventDefault()}
-                    onCheckedChange={(checked) => {
-                      const next = checked ? [...selectedLabels, label.name] : selectedLabels.filter((name) => name.toLowerCase() !== label.name.toLowerCase());
-                      onFiltersChange({ labels: next.length ? next : undefined });
-                    }}
-                  >
-                    <span className="size-2.5 shrink-0 rounded-full bg-muted-foreground" style={label.color ? { backgroundColor: `#${label.color}` } : undefined} />
-                    <span className="truncate">{label.name}</span>
-                  </DropdownMenuCheckboxItem>
-                ))
-              ) : (
-                <p className="px-2 py-1.5 text-sm text-muted-foreground">No labels on these issues</p>
-              )}
+              <IssueLabelFilterItems options={frozenLabels ?? labelOptions} selected={selectedLabels} onChange={(labels) => onFiltersChange({ labels })} />
             </DropdownMenuContent>
           </DropdownMenu>
           <DropdownMenu>
