@@ -126,11 +126,13 @@ export function renderCliIcon(
   return Icon ? createElement(Icon, { className }) : null;
 }
 
+/** The hosted provider of the connection, or of `key` when the selection names one (OS-2845). */
 export function getCliProviderNotice(
   cliType: CliTypeSlug,
   availableClis?: readonly AvailableCliInfo[],
+  key?: string,
 ): CliProviderNotice | undefined {
-  return getCliRuntimeUi(cliType)?.getProviderNotice?.(availableClis);
+  return getCliRuntimeUi(cliType)?.getProviderNotice?.(availableClis, key);
 }
 
 /** Label of a runtime that reported `login: "signed-out"`. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */

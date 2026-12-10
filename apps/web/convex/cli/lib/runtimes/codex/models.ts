@@ -1,5 +1,6 @@
 import type { CliRuntimeModel, CliRuntimeModelOption } from "../contracts";
 import type { CliRuntimeAvailableCli } from "../registry";
+import { parseKeyedModelValue } from "../shared/parsing";
 import type { CodexAvailableCli } from "./validators";
 
 export const CODEX_MODEL_SLOTS = [
@@ -114,8 +115,13 @@ export function isCodexModelSlot(value: unknown): value is CodexModelSlot {
   return typeof value === "string" && (CODEX_MODEL_SLOTS as readonly string[]).includes(value);
 }
 
+/** `gpt-6-sol`, or `gpt-6-sol@work-mantle` to run on another key of the connection (OS-2845). */
+export function parseCodexModelValue(value: unknown): { slot: CodexModelSlot; key?: string } | undefined {
+  return parseKeyedModelValue(value, isCodexModelSlot);
+}
+
 export function normalizeCodexModel(cliModel: CliRuntimeModel | undefined): string | undefined {
-  return isCodexModelSlot(cliModel) ? cliModel : undefined;
+  return parseCodexModelValue(cliModel) ? cliModel : undefined;
 }
 
 /**
@@ -140,11 +146,23 @@ export function getCodexAvailableCli(
   return availableClis?.find((cli): cli is CodexAvailableCli => cli.type === "codex");
 }
 
-/** The assigned AWS provider; undefined for native (or unrecognized) Codex. */
+/**
+ * The AWS provider a value runs on: its key's, else the connection's (OS-2845).
+ * Undefined for native (or unrecognized) Codex.
+ */
 export function getCodexAwsProvider(
   availableClis: readonly CliRuntimeAvailableCli[] | undefined,
+  cliModel?: CliRuntimeModel,
 ): "mantle" | "bedrock" | undefined {
-  const provider = getCodexAvailableCli(availableClis)?.provider;
+  return awsProviderOf(availableClis, parseCodexModelValue(cliModel)?.key);
+}
+
+function awsProviderOf(
+  availableClis: readonly CliRuntimeAvailableCli[] | undefined,
+  key: string | undefined,
+): "mantle" | "bedrock" | undefined {
+  const cli = getCodexAvailableCli(availableClis);
+  const provider = key === undefined ? cli?.provider : cli?.keys?.find((entry) => entry.name === key)?.provider;
   return provider === "mantle" || provider === "bedrock" ? provider : undefined;
 }
 
@@ -152,15 +170,16 @@ export function isAwsCodexModelSlot(value: unknown): boolean {
   return (AWS_CODEX_MODEL_SLOTS as readonly unknown[]).includes(value);
 }
 
+/** A keyed option's label names its key, so flattened search results stay distinct. */
 function toOption(
   slot: CodexModelSlot,
-  availableClis: readonly CliRuntimeAvailableCli[] | undefined,
+  key: string | undefined,
+  provider: "mantle" | "bedrock" | undefined,
 ): CliRuntimeModelOption {
-  const provider = getCodexAwsProvider(availableClis);
   const option = CODEX_MODEL_OPTIONS[slot];
   return {
-    value: slot,
-    label: option.label,
+    value: key === undefined ? slot : `${slot}@${key}`,
+    label: key === undefined ? option.label : `${option.label} · ${key}`,
     description: option.description,
     // Unsupported slots stay readable on AWS but never resolve to a run model.
     runModel: !provider
@@ -171,18 +190,24 @@ function toOption(
   };
 }
 
+/** The connection's slots, then each other AWS key's slots as `slot@key`. */
 export function getCodexModelOptions(
   availableClis?: readonly CliRuntimeAvailableCli[],
 ): Array<CliRuntimeModelOption> {
-  const slots = getCodexAwsProvider(availableClis) ? AWS_CODEX_MODEL_SLOTS : CODEX_SELECTABLE_MODEL_SLOTS;
-  return slots.map((slot) => toOption(slot, availableClis));
+  const own = awsProviderOf(availableClis, undefined);
+  const keys = (getCodexAvailableCli(availableClis)?.keys ?? []).flatMap((entry) => {
+    const provider = awsProviderOf(availableClis, entry.name);
+    return provider ? AWS_CODEX_MODEL_SLOTS.map((slot) => toOption(slot, entry.name, provider)) : [];
+  });
+  return [...(own ? AWS_CODEX_MODEL_SLOTS : CODEX_SELECTABLE_MODEL_SLOTS).map((slot) => toOption(slot, undefined, own)), ...keys];
 }
 
 export function getCodexModelOption(
   value: CliRuntimeModel | undefined,
   availableClis?: readonly CliRuntimeAvailableCli[],
 ): CliRuntimeModelOption | undefined {
-  return isCodexModelSlot(value) ? toOption(value, availableClis) : undefined;
+  const parsed = parseCodexModelValue(value);
+  return parsed && toOption(parsed.slot, parsed.key, getCodexAwsProvider(availableClis, value));
 }
 
 export function resolveCodexRunModel(

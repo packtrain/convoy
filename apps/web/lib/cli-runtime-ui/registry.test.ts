@@ -12,6 +12,7 @@ import {
   splitCliModelKey,
   getOtherKeyModels,
   getCliKeyType,
+  getCliProviderNotice,
   getCliTriggerLabel,
   getDefaultCliEffort,
   getDefaultCliModel,
@@ -92,7 +93,9 @@ describe("cli runtime ui registry", () => {
   test("splits a Claude model value into its slot and key, and names each key's type (OS-2802)", () => {
     expect(splitCliModelKey("claude-code", "opus-5-5@work")).toEqual({ model: "opus-5-5", key: "work" });
     expect(splitCliModelKey("claude-code", "opus-5-5")).toEqual({ model: "opus-5-5" });
+    // Codex splits only a known slot (OS-2845).
     expect(splitCliModelKey("codex", "gpt-6@work")).toEqual({ model: "gpt-6@work" });
+    expect(splitCliModelKey("codex", "gpt-6-sol@work")).toEqual({ model: "gpt-6-sol", key: "work" });
     expect(getCliTriggerLabel("claude-code", "opus-5-5@work", [{ type: "claude-code", version: "2.1.325", keys: [{ name: "work", provider: "bedrock" }] }])).toBe("Opus 5.5");
 
     const availableClis = [{
@@ -118,6 +121,16 @@ describe("cli runtime ui registry", () => {
     expect(title("next")).toBeUndefined();
     expect(title("gone")).toBeUndefined();
     expect(getCliKeyType("codex", availableClis)).toBeUndefined();
+    const codex = [{ type: "codex" as const, version: "0.169.0", keys: [
+      { name: "mantle", provider: "mantle" as const, region: "us-east-1" },
+      { name: "next", provider: "unknown" as const },
+    ] }];
+    expect(getCliKeyType("codex", codex)?.title).toBe("This machine's Codex sign-in");
+    expect(getCliKeyType("codex", codex, "mantle")?.title).toBe("AWS Bedrock (Mantle)");
+    expect(getCliKeyType("codex", codex, "next")).toBeUndefined();
+    // The provider notice follows the selected key (OS-2845).
+    expect(getCliProviderNotice("codex", codex)).toBeUndefined();
+    expect(getCliProviderNotice("codex", codex, "mantle")?.label).toBe("AWS Bedrock (Mantle) · us-east-1");
   });
 
   test("lists the failed run's model on each other key, retired slots included (OS-2837)", () => {
@@ -133,7 +146,8 @@ describe("cli runtime ui registry", () => {
     // The key is gone: Default is still a way out.
     expect(others("opus-5-5@gone", [{ type: "claude-code", version: "2.1.325", provider: "bedrock" }])).toEqual([{ cliModel: "opus-5-5" }]);
     expect(others("opus-5-5", [{ type: "claude-code", version: "2.1.325", provider: "bedrock" }])).toEqual([]);
-    expect(getOtherKeyModels("codex", "gpt-6", availableClis)).toEqual([]);
+    // Codex offers none until hops to and from the ChatGPT sign-in work (OS-2846).
+    expect(getOtherKeyModels("codex", "gpt-6-sol", [{ type: "codex", version: "0.169.0", keys: [{ name: "m", provider: "mantle" }] }])).toEqual([]);
   });
 
   test("falls back to generic model labels when runtime metadata is absent", () => {

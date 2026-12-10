@@ -316,8 +316,8 @@ rl.on("line", (line) => {
     send({ id: msg.id, result: { userAgent: "fake" } });
     return;
   }
-  if (msg.method === "config/read" && behavior.startsWith("aws")) {
-    const provider = (process.argv.find((arg) => arg.startsWith("model_provider=")) ?? "").slice(16, -1) || "openai";
+  if (msg.method === "config/read" && (behavior.startsWith("aws") || process.argv.some((arg) => arg.startsWith('model_provider="amazon')))) {
+    const provider = (process.argv.find((arg) => arg.startsWith("model_provider=")) ?? "").slice(16, -1) || process.env.FAKE_CONFIG_PROVIDER || "openai";
     send({id:msg.id,result:{config:{model_provider:provider,service_tier:process.env.FAKE_SERVICE_TIER ?? null,model_providers:{}}}});return;
   }
   if (msg.method === "config/read") {
@@ -336,6 +336,11 @@ rl.on("line", (line) => {
   }
   if (msg.method === "account/read" && behavior === "usage-auth-notifications") notify("account/updated", {authMode:"chatgpt",planType:"plus"});
   if (msg.method === "account/read") {send({id:msg.id,result:{account:{type:authenticated?"apiKey":"chatgpt",email:"test@example.com"}}});return;}
+  if (msg.method === "thread/read") {
+    const argProvider = (process.argv.find((arg) => arg.startsWith("model_provider=")) ?? "").slice(16, -1);
+    send({ id: msg.id, result: { thread: { id: msg.params.threadId, modelProvider: process.env.FAKE_STORED_PROVIDER ?? (argProvider || "openai") } } });
+    return;
+  }
   if (msg.method === "thread/start" || msg.method === "thread/resume" || msg.method === "thread/fork") {
     // A hand-written stdio \`convoy\` entry in config.toml: the per-thread url entry no longer parses.
     if (process.env.FAKE_REJECT_CONFIG && msg.params.config) {send({id:msg.id,error:{message:"invalid transport in mcp_servers.convoy"}});return;}
@@ -350,7 +355,7 @@ rl.on("line", (line) => {
     loadedThread = threadId;
     if (msg.method === "thread/resume" && behavior.startsWith("goal")) setTimeout(() => runGoalTurn(threadId), 5);
     openProvider = msg.params.modelProvider ?? null;
-    const awsProvider = behavior.startsWith("aws") ? { modelProvider: process.env.FAKE_THREAD_PROVIDER ?? msg.params.modelProvider } : {};
+    const awsProvider = behavior.startsWith("aws") || String(msg.params.modelProvider).startsWith("amazon") ? { modelProvider: process.env.FAKE_THREAD_PROVIDER ?? msg.params.modelProvider } : {};
     send({ id: msg.id, result: { thread: { id: threadId }, ...awsProvider, ...(behavior.startsWith("managed") ? {modelProvider:"openai"} : {}), ...(behavior.startsWith("no-model") ? {} : { model: "gpt-5.5" }) } });
     if (msg.method === "thread/resume") {
       notify("model/rerouted", { threadId, turnId: "old-turn", fromModel: "gpt-5.4", toModel: "gpt-5.5", reason: "highRiskRequest" });
@@ -507,7 +512,7 @@ rl.on("line", (line) => {
         region: process.env.AWS_REGION ?? null, claudeMarker: process.env.CONVOY_CLAUDE_PROVIDER_ENV ?? null,
         model: msg.params.model, openProvider };
       notify("item/agentMessage/delta", { threadId: msg.params.threadId, turnId: "turn-1", itemId: "echo", delta: "aws-" });
-      notify("item/completed", { threadId: msg.params.threadId, turnId: "turn-1", item: { type: "agentMessage", id: "echo", text: "aws-echo:" + JSON.stringify(echo) + " leaked aws-sentinel" } });
+      notify("item/completed", { threadId: msg.params.threadId, turnId: "turn-1", item: { type: "agentMessage", id: "echo", text: "aws-echo:" + JSON.stringify(echo) + " leaked " + (process.env.AWS_BEARER_TOKEN_BEDROCK ?? "") } });
       activeTurn = null;
       notify("turn/completed", { threadId: msg.params.threadId, turn: { id: "turn-1", status: "completed", error: null } });
       return;
@@ -752,7 +757,109 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
     it("fails a resume that cannot continue on the selected provider", async () => {
       process.env.FAKE_BEHAVIOR = "aws";
       vi.stubEnv("FAKE_THREAD_PROVIDER", "openai");
-      await expect(run(mantle, { continuationId: "existing-thread" })).rejects.toThrow(/Start a new thread/);
+      await expect(run(mantle, { continuationId: "existing-thread" })).rejects.toThrow(/did not confirm AWS Bedrock \(Mantle\)/);
+      vi.stubEnv("FAKE_STORED_PROVIDER", "openai");
+      await expect(run(mantle, { continuationId: "existing-thread" }))
+        .rejects.toThrow("This Codex thread ran on OpenAI, so it cannot continue on AWS Bedrock (Mantle) yet");
+    });
+
+    const keyed = (options: Record<string, unknown>) =>
+      collectChunks(createCodexAppServerRunner({
+        codexProvider: mantle, partialStreaming: true, codexKeyProviders: { "work-bedrock": { provider: "bedrock", token: "key-sentinel", region: "eu-west-1" } },
+      }).execute(tmpDir, "test", { threadId: "thread_test", cliType: "codex", cliModel: "gpt-6-sol@work-bedrock", resolvedCliModel: "global.openai.gpt-6-sol", ...options }));
+
+    it("runs a model@key message on that key's provider, env and redaction (OS-2845)", async () => {
+      process.env.FAKE_BEHAVIOR = "aws";
+      const { chunks } = await keyed({});
+      const { echo, text } = echoOf(chunks);
+      expect(echo).toMatchObject({ token: false, region: "eu-west-1", openProvider: "amazon-bedrock-runtime" });
+      expect(echo.args).toContain('model_provider="amazon-bedrock-runtime"');
+      // The child got the key's token, and it is the one redacted.
+      expect(text).toContain("leaked [redacted]");
+      expect(JSON.stringify(chunks)).not.toMatch(/key-sentinel|aws-sentinel/);
+    });
+
+    it("fails before spawning on a key the connection was not given (OS-2845)", async () => {
+      const log = join(tmpDir, "rpc.log");
+      vi.stubEnv("FAKE_RPC_LOG", log);
+      for (const cliModel of ["gpt-6-sol@gone", "gpt-6-sol@constructor"]) {
+        await expect(keyed({ cliModel })).rejects.toThrow(/Key "(gone|constructor)" is not available on this connection/);
+      }
+      // A branch borrows the parent's session; the failure must not report it as the thread's own.
+      await expect(keyed({ cliModel: "gpt-6-sol@gone", continuationId: "t-parent", forkTurnId: "turn-7" })).rejects.toMatchObject({ continuationId: undefined });
+      await expect(keyed({ cliModel: "gpt-6-sol@gone", continuationId: "t-own" })).rejects.toMatchObject({ continuationId: "t-own" });
+      expect(() => readFileSync(log, "utf8")).toThrow();
+    });
+
+    it("forks a thread onto another AWS provider and reports the fork as the continuation (OS-2845)", async () => {
+      process.env.FAKE_BEHAVIOR = "aws";
+      const log = join(tmpDir, "rpc.log");
+      vi.stubEnv("FAKE_RPC_LOG", log);
+      vi.stubEnv("FAKE_GOAL_LOG", join(tmpDir, "params.log"));
+      vi.stubEnv("FAKE_STORED_PROVIDER", "amazon-bedrock");
+      const { chunks, result } = await keyed({ continuationId: "existing-thread" });
+      expect(echoOf(chunks).echo.openProvider).toBe("amazon-bedrock-runtime");
+      expect(result).toMatchObject({ continuationId: "t-fork-1" });
+      expect(readFileSync(log, "utf8")).toContain("thread/fork");
+      const fork = readFileSync(join(tmpDir, "params.log"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
+        .find(([method]) => method === "thread/fork")[1];
+      expect(fork).toMatchObject({ threadId: "existing-thread", modelProvider: "amazon-bedrock-runtime" });
+      expect(fork).not.toHaveProperty("lastTurnId");
+      // Same provider: a plain resume.
+      vi.stubEnv("FAKE_STORED_PROVIDER", "amazon-bedrock-runtime");
+      await expect(keyed({ continuationId: "existing-thread" })).resolves.toMatchObject({ result: { continuationId: "existing-thread" } });
+    });
+
+    it("refuses a native resume of a thread Codex stored on AWS, instead of calling AWS (OS-2842)", async () => {
+      process.env.FAKE_BEHAVIOR = "aws";
+      vi.stubEnv("FAKE_STORED_PROVIDER", "amazon-bedrock");
+      const log = join(tmpDir, "rpc.log");
+      vi.stubEnv("FAKE_RPC_LOG", log);
+      const native = collectChunks(createCodexAppServerRunner().execute(tmpDir, "test", {
+        threadId: "thread_test", cliType: "codex", resolvedCliModel: "gpt-6-sol", continuationId: "existing-thread",
+      }));
+      await expect(native).rejects.toThrow("This Codex thread ran on AWS Bedrock (Mantle), so it cannot continue on OpenAI yet");
+      expect(readFileSync(log, "utf8")).not.toContain("turn/start");
+
+      // The native side is the machine's configured provider, even for a thread stored on OpenAI.
+      const nativeRun = () => collectChunks(createCodexAppServerRunner().execute(tmpDir, "test", {
+        threadId: "thread_test", cliType: "codex", resolvedCliModel: "gpt-6-sol", continuationId: "existing-thread",
+      }));
+      vi.stubEnv("FAKE_STORED_PROVIDER", "openai");
+      vi.stubEnv("FAKE_CONFIG_PROVIDER", "azure");
+      await expect(nativeRun()).rejects.toThrow('This Codex thread ran on OpenAI, so it cannot continue on "azure" yet');
+      vi.stubEnv("FAKE_STORED_PROVIDER", "azure");
+      await expect(nativeRun()).resolves.toMatchObject({ result: { continuationId: "existing-thread" } });
+    });
+
+    it.each([
+      ["OpenAI → AWS", "openai", { cliModel: "gpt-6-sol@work-bedrock" }],
+      ["AWS → OpenAI", "amazon-bedrock", { cliModel: "gpt-6-sol", resolvedCliModel: "gpt-6-sol" }],
+    ])("refuses a branch that hops %s before forking, without claiming the parent (OS-2845)", async (_label, stored, extra) => {
+      process.env.FAKE_BEHAVIOR = "aws";
+      vi.stubEnv("FAKE_STORED_PROVIDER", stored);
+      const log = join(tmpDir, "rpc.log");
+      vi.stubEnv("FAKE_RPC_LOG", log);
+      const runner = extra.cliModel.includes("@")
+        ? createCodexAppServerRunner({ codexKeyProviders: { "work-bedrock": { provider: "bedrock", token: "key-sentinel", region: "eu-west-1" } } })
+        : createCodexAppServerRunner();
+      const branch = collectChunks(runner.execute(tmpDir, "test", {
+        threadId: "thread_test", cliType: "codex", resolvedCliModel: "global.openai.gpt-6-sol", continuationId: "t-parent", forkTurnId: "turn-7", ...extra,
+      }));
+      await expect(branch).rejects.toThrow(/cannot continue on .* yet/);
+      await expect(branch).rejects.toMatchObject({ continuationId: undefined });
+      expect(readFileSync(log, "utf8")).not.toMatch(/thread\/fork|turn\/start/);
+    });
+
+    it("branches across AWS providers through the copied turn (OS-2845)", async () => {
+      process.env.FAKE_BEHAVIOR = "aws";
+      vi.stubEnv("FAKE_STORED_PROVIDER", "amazon-bedrock");
+      vi.stubEnv("FAKE_GOAL_LOG", join(tmpDir, "params.log"));
+      const { result } = await keyed({ continuationId: "t-parent", forkTurnId: "turn-7" });
+      expect(result).toMatchObject({ continuationId: "t-fork-1" });
+      const fork = readFileSync(join(tmpDir, "params.log"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
+        .find(([method]) => method === "thread/fork")[1];
+      expect(fork).toMatchObject({ threadId: "t-parent", lastTurnId: "turn-7", modelProvider: "amazon-bedrock-runtime" });
     });
 
     it("rejects an inherited Fast mode setting", async () => {
@@ -1474,7 +1581,7 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
       const sent = methods(calls());
       expect(sent).not.toContain("turn/start");
       expect(sent.filter((method) => method.startsWith("thread/"))).toEqual(
-        ["thread/goal/get", "thread/resume", "thread/settings/update", "thread/goal/set"]);
+        ["thread/goal/get", "thread/read", "thread/resume", "thread/settings/update", "thread/goal/set"]);
       expect(rootTurns(chunks, "turn/started")).toEqual(["goal-turn-1", "goal-turn-2", "goal-turn-3"]);
       expect(rootTurns(chunks, "turn/completed")).toEqual(["goal-turn-1", "goal-turn-2", "goal-turn-3"]);
       // Usage-only ticks, the set echo, and the child goal stay local; only "complete" is forwarded.
@@ -1483,6 +1590,30 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
         ["thread/goal/updated", { threadId: "t-app-1", goal: { status: "complete" }, convoyRootThreadId: "t-app-1" }],
       ]);
       expect(result).toEqual({ continuationId: "t-app-1", turnId: "goal-turn-3" });
+    });
+
+    it("carries a paused goal onto a provider fork, so Convoy and /goal resume see it (OS-2845)", async () => {
+      process.env.FAKE_BEHAVIOR = "goal";
+      vi.stubEnv("FAKE_GOAL_STATUS", "active");
+      vi.stubEnv("FAKE_STORED_PROVIDER", "amazon-bedrock");
+      const calls = useGoalLog();
+      const runner = createCodexAppServerRunner({
+        codexProvider: { provider: "mantle", token: "goal-own-token", region: "us-east-1" },
+        codexKeyProviders: { "work-bedrock": { provider: "bedrock", token: "goal-key-token", region: "us-east-1" } },
+      });
+      const { chunks } = await collectChunks(runner.execute(tmpDir, "next", {
+        threadId: "thread_test", cliType: "codex", cliModel: "gpt-6-sol@work-bedrock", resolvedCliModel: "global.openai.gpt-6-sol", continuationId: "t-app-1",
+      }));
+      const sent = calls().filter(([method]) => method.startsWith("thread/") || method.startsWith("turn/"));
+      expect(sent).toMatchObject([
+        ["thread/goal/get", { threadId: "t-app-1" }],
+        ["thread/goal/set", { threadId: "t-app-1", status: "paused" }],
+        ["thread/read", { threadId: "t-app-1" }],
+        ["thread/fork", { threadId: "t-app-1" }],
+        ["thread/goal/set", { threadId: "t-fork-1", objective: "count.txt holds 3", status: "paused", origin: "automatic" }],
+        ["turn/start", {}],
+      ]);
+      expect(goalChunks(chunks).at(-1)).toMatchObject(["convoy/goal/snapshot", { action: "sync", threadId: "t-fork-1", goal: { status: "paused" } }]);
     });
 
     it("sets a goal on a new thread after thread/start without sending turn/start", async () => {
@@ -1530,6 +1661,7 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
         expect(sent).toMatchObject([
           ["thread/goal/get", { threadId: "t-app-1" }],
           ["thread/goal/set", { threadId: "t-app-1", status: "paused", origin: "automatic" }],
+          ["thread/read", { threadId: "t-app-1" }],
           ["thread/resume", {}],
           ["turn/start", {}],
         ]);
@@ -1639,7 +1771,7 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
       await collectChunks(createCodexAppServerRunner().execute(tmpDir, "hi", {
         threadId: "thread_test", cliType: "codex", continuationId: "t-app-1", forkTurnId: "turn-0", resolvedCliModel: "gpt-5.5",
       }));
-      expect(methods(calls()).filter((method) => method.startsWith("thread/"))).toEqual(["thread/fork"]);
+      expect(methods(calls()).filter((method) => method.startsWith("thread/"))).toEqual(["thread/read", "thread/fork"]);
     });
   });
 

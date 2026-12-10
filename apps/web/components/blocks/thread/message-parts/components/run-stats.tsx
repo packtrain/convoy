@@ -1,11 +1,11 @@
 import type { UIMessage } from "ai";
 import { isRecord } from "@/lib/type-guards";
-import { parseClaudeModelValue } from "@/convex/cli/lib/runtimes/claudeCode/models";
 import {
   getCliEffortOptions,
   getCliIcon,
   getCliModelOption,
   renderCliIcon,
+  splitCliModelKey,
   CLI_TYPE_MAP,
   type CliTypeSlug,
 } from "@/lib/cli-runtime-ui/registry";
@@ -159,8 +159,8 @@ export function RunStats({
   const modelLabel = model
     ? (cliType ? getCliModelOption(cliType, model)?.label : undefined) ?? model
     : "Not reported";
-  // The other key of the connection a Claude message picked (OS-2802).
-  const runKey = cliType === "claude-code" ? parseClaudeModelValue(cliModel)?.key : undefined;
+  // The other key of the connection the message picked (OS-2802, OS-2845).
+  const runKey = cliType && cliModel ? splitCliModelKey(cliType, cliModel).key : undefined;
   const effortModel = cliModel && cliModel !== "default" ? cliModel : model;
   const effortLabel =
     cliType && cliEffort

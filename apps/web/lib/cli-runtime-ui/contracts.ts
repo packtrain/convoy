@@ -60,7 +60,7 @@ export type CliRuntimeUiDefinition = {
   /** Icon and title for a key's type; no key names the connection's own (OS-2802). */
   getKeyType?: (availableClis: readonly AvailableCliInfo[] | undefined, key?: string) => CliKeyType | undefined;
   /** Hosted provider shown above the model list, with its capability limits. */
-  getProviderNotice?: (availableClis?: readonly AvailableCliInfo[]) => CliProviderNotice | undefined;
+  getProviderNotice?: (availableClis?: readonly AvailableCliInfo[], key?: string) => CliProviderNotice | undefined;
   /** Native login command shown when the runtime reports `signed-out` (OS-2654). */
   loginCommand?: string;
 };

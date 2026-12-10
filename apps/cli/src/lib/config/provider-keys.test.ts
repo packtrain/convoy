@@ -3,6 +3,7 @@ import {
   buildProviderKeyEnv,
   claudeAuthEnv,
   claudeKeyEnvs,
+  codexKeyProviders,
   resolveProfileProviderKey,
   resolveProviderKeyByName,
 } from "./provider-keys.js";
@@ -19,13 +20,22 @@ vi.mock("./toml.js", () => ({
     { name: "work-bedrock", key: { provider: "bedrock", token: "tok", region: "us-east-1" } },
     { name: "sub", key: { provider: "anthropic" } },
     { name: "has.dot", key: { provider: "anthropic" } },
+    { name: "no-region", key: { provider: "mantle", token: "tok" } },
   ],
 }));
 
 describe("claudeKeyEnvs (OS-2802)", () => {
   it("builds each key's env, skipping the connected key and names a model value cannot carry", () => {
-    expect(claudeKeyEnvs("sub")).toEqual({ "work-bedrock": buildProviderKeyEnv({ provider: "bedrock", token: "tok", region: "us-east-1" }) });
-    expect(Object.keys(claudeKeyEnvs())).toEqual(["work-bedrock", "sub"]);
+    expect(claudeKeyEnvs("sub")).toEqual({
+      "work-bedrock": buildProviderKeyEnv({ provider: "bedrock", token: "tok", region: "us-east-1" }),
+      "no-region": buildProviderKeyEnv({ provider: "mantle", token: "tok" }),
+    });
+    expect(Object.keys(claudeKeyEnvs())).toEqual(["work-bedrock", "sub", "no-region"]);
+  });
+
+  it("keeps the AWS keys with a Region for Codex, skipping the connected one (OS-2845)", () => {
+    expect(codexKeyProviders()).toEqual({ "work-bedrock": { provider: "bedrock", token: "tok", region: "us-east-1" } });
+    expect(codexKeyProviders("work-bedrock")).toEqual({});
   });
 });
 

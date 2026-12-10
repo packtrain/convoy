@@ -44,6 +44,7 @@ export {
   resolveProviderKeyByName,
   buildProviderKeyEnv,
   claudeKeyEnvs,
+  codexKeyProviders,
   providerRequiresToken,
   PROVIDER_LABELS,
   type ResolvedProviderKey,

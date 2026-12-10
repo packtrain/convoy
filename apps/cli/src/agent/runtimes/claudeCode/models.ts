@@ -1,4 +1,4 @@
-import { isClaudeKeyName } from "../../../lib/config/provider-keys.js";
+import { isKeyName } from "../../../lib/config/provider-keys.js";
 
 export type ClaudeCodeModelSlot =
   | "default"
@@ -51,7 +51,7 @@ export function isClaudeCodeModelSlot(
 export function isClaudeCodeModel(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const [slot, key, ...rest] = value.split("@");
-  return isClaudeCodeModelSlot(slot) && rest.length === 0 && (key === undefined || isClaudeKeyName(key));
+  return isClaudeCodeModelSlot(slot) && rest.length === 0 && (key === undefined || isKeyName(key));
 }
 
 /** The key a model value names, if any. */

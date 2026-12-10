@@ -14,6 +14,7 @@ import {
 import { getDebugLevel } from "../debug.js";
 import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
+import { codexModelKey } from "./models.js";
 
 /** Env var override for the Codex executable path. */
 export const CODEX_EXECUTABLE_ENV = "CONVOY_CODEX_EXECUTABLE";
@@ -195,6 +196,14 @@ export function createCodexRunner(runnerOptions?: {
         throw new RunnerExecutionError(
           "Continuing a branched Codex thread requires the codex app-server transport. " +
             "Reconnect the agent without `--codex-exec` to use it."
+        );
+      }
+      // A `model@key` value must not fall back to the machine's own config (OS-2845).
+      const key = codexModelKey(options.cliModel);
+      if (key !== undefined) {
+        throw new RunnerExecutionError(
+          `Key "${key}" needs the codex app-server transport. Reconnect the agent without \`--codex-exec\` to use it.`,
+          { continuationId: options.continuationId }
         );
       }
       // The exec transport has no per-thread RPC channel, so it cannot run

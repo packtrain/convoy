@@ -1,4 +1,4 @@
-import { codexProviderKeyIssue, PROVIDER_KEY_FIELDS, type Profile, type ProviderKey, type ProviderKeyRuntime } from "./types.js";
+import { CodexProviderKeySchema, codexProviderKeyIssue, PROVIDER_KEY_FIELDS, type CodexProviderKey, type Profile, type ProviderKey, type ProviderKeyRuntime } from "./types.js";
 import { getProviderKey, listProviderKeys } from "./toml.js";
 import type { ClaudeAuth } from "./credentials/validators.js";
 
@@ -101,8 +101,8 @@ export function buildProviderKeyEnv(key: ProviderKey): Record<string, string> {
   return env;
 }
 
-/** A key name a Claude model value may carry after `@`, as in `opus-5-5@work-bedrock` (OS-2802). */
-export function isClaudeKeyName(name: string): boolean {
+/** A key name a model value may carry after `@`, as in `opus-5-5@work-bedrock` (OS-2802, OS-2845). */
+export function isKeyName(name: string): boolean {
   return /^[A-Za-z0-9_-]{1,64}$/.test(name);
 }
 
@@ -110,8 +110,18 @@ export function isClaudeKeyName(name: string): boolean {
 export function claudeKeyEnvs(connectedName?: string): Record<string, Record<string, string>> {
   return Object.fromEntries(
     listProviderKeys()
-      .filter(({ name }) => name !== connectedName && isClaudeKeyName(name))
+      .filter(({ name }) => name !== connectedName && isKeyName(name))
       .map(({ name, key }) => [name, buildProviderKeyEnv(key)]),
+  );
+}
+
+/** Every `[keys.*]` entry Codex can run on (Mantle or Bedrock with a region) but the connected one (OS-2845). */
+export function codexKeyProviders(connectedName?: string): Record<string, CodexProviderKey> {
+  return Object.fromEntries(
+    listProviderKeys().flatMap(({ name, key }) => {
+      const parsed = CodexProviderKeySchema.safeParse(key);
+      return name !== connectedName && isKeyName(name) && parsed.success ? [[name, parsed.data]] : [];
+    }),
   );
 }
 

@@ -137,6 +137,48 @@ describe("CliTypeSelector", () => {
     expect(screen.getByRole("button", { name: /^GPT-6 Sol$/ })).toBeDefined();
   });
 
+  test("offers a native Codex connection's AWS keys and names the selected key's provider (OS-2845)", () => {
+    const onCliModelChange = vi.fn();
+    render(
+      <CliTypeSelector
+        value="codex"
+        cliModel="gpt-6-sol@work-mantle"
+        onChange={vi.fn()}
+        onCliModelChange={onCliModelChange}
+        allowedCliTypes={["codex"]}
+        availableClis={[{ type: "codex", version: "0.169.0", keys: [{ name: "work-mantle", provider: "mantle", region: "us-east-1" }] }]}
+      />
+    );
+
+    expect(screen.getByText("AWS Bedrock (Mantle) · us-east-1")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Default key" }));
+    expect(onCliModelChange).toHaveBeenLastCalledWith("gpt-6-sol");
+    // The Mantle key has no machine-default model, so a pick of it runs on the connection.
+    fireEvent.click(screen.getByRole("button", { name: /^Default.*model info/ }));
+    expect(onCliModelChange).toHaveBeenLastCalledWith("default");
+  });
+
+  test("a key row in another runtime's submenu switches to that runtime's default model (OS-2845)", () => {
+    const onChange = vi.fn();
+    const onCliModelChange = vi.fn();
+    render(
+      <CliTypeSelector
+        value="claude-code"
+        cliModel="opus-5-5"
+        onChange={onChange}
+        onCliModelChange={onCliModelChange}
+        availableClis={[
+          { type: "claude-code", version: "2.1.325", provider: "anthropic" },
+          { type: "codex", version: "0.169.0", provider: "bedrock", region: "us-east-1", keys: [{ name: "aws-k", provider: "mantle", region: "us-east-1" }] },
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "aws-k key" }));
+    expect(onChange).toHaveBeenLastCalledWith("codex");
+    expect(onCliModelChange).toHaveBeenLastCalledWith("gpt-6-sol@aws-k");
+  });
+
   test("keeps the login notice inside the runtime's submenu, one line with a copy action (OS-2654)", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

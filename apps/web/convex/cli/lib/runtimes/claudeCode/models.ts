@@ -1,3 +1,4 @@
+import { parseKeyedModelValue } from "../shared/parsing";
 import type {
   CliRuntimeModel,
   CliRuntimeModelOption,
@@ -233,20 +234,11 @@ export function resolveClaudeRunModelFromProvider(
   return getProviderAwareClaudeModel(slot, provider).runModel;
 }
 
-/** A `[keys.<name>]` name a model value can carry; the CLI applies the same rule. */
-export function isClaudeKeyName(name: string): boolean {
-  return /^[A-Za-z0-9_-]{1,64}$/.test(name);
-}
-
 /** `opus-5-5`, or `opus-5-5@work-bedrock` to run on another key of the connection (OS-2802). */
 export function parseClaudeModelValue(
   value: unknown,
 ): { slot: ClaudeCodeModelSlot; key?: string } | undefined {
-  if (typeof value !== "string") return undefined;
-  const [slot, key, ...rest] = value.split("@");
-  if (!isClaudeCodeModelSlot(slot) || rest.length > 0) return undefined;
-  if (key === undefined) return { slot };
-  return isClaudeKeyName(key) ? { slot, key } : undefined;
+  return parseKeyedModelValue(value, isClaudeCodeModelSlot);
 }
 
 /** The key's provider for a keyed value, else the connection's. */

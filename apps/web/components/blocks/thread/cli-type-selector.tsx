@@ -20,6 +20,7 @@ import {
   getCliKeyType,
   getCliProviderNotice,
   getCliTriggerLabel,
+  getDefaultCliModel,
   isCliSelectable,
   renderCliIcon,
   CLI_TYPE_MAP,
@@ -157,7 +158,8 @@ export function CliTypeSelector({
   // everything that needs a concrete runtime scopes to this instead.
   const scopeCliType = value ?? DEFAULT_FALLBACK_CLI_TYPE;
   const triggerLabel = getCliTriggerLabel(scopeCliType, cliModel, availableClis);
-  const triggerProvider = getCliProviderNotice(scopeCliType, availableClis)?.label;
+  const selectedKey = cliModel === undefined ? undefined : splitCliModelKey(scopeCliType, cliModel).key;
+  const triggerProvider = getCliProviderNotice(scopeCliType, availableClis, selectedKey)?.label;
   const triggerSignedOut = isCliSignedOut(getAvailableCli(availableClis, scopeCliType));
   const triggerTitle = [triggerLabel, triggerProvider, triggerSignedOut ? CLI_SIGNED_OUT_LABEL : undefined].filter(Boolean).join(" · ");
   // Mirror the Codex app trigger ("5.5 High"): append the effort label when
@@ -221,7 +223,7 @@ export function CliTypeSelector({
   const runtimeNoticeIds = (slug: CliTypeSlug) => ({ login: `${noticeIdBase}-${slug}-login`, provider: `${noticeIdBase}-${slug}-provider` });
   const runtimeNoticeDescription = (slug: CliTypeSlug) => [
     getCliLoginCommand(getAvailableCli(availableClis, slug)) ? runtimeNoticeIds(slug).login : undefined,
-    getCliProviderNotice(slug, availableClis) ? runtimeNoticeIds(slug).provider : undefined,
+    getCliProviderNotice(slug, availableClis, value === slug ? selectedKey : undefined) ? runtimeNoticeIds(slug).provider : undefined,
   ].filter(Boolean).join(" ") || undefined;
 
   const renderRuntimeOptions = (slug: CliTypeSlug, itemsDisabled: boolean) => {
@@ -244,7 +246,7 @@ export function CliTypeSelector({
     });
 
     // Hosted provider (OS-2105): name it, its limits, and a saved model it cannot run.
-    const providerNotice = getCliProviderNotice(slug, availableClis);
+    const providerNotice = getCliProviderNotice(slug, availableClis, selectedModel?.key);
     const loginCommand = getCliLoginCommand(getAvailableCli(availableClis, slug));
     const loginSection = loginCommand ? (
       <>
@@ -363,14 +365,15 @@ export function CliTypeSelector({
           Key
         </DropdownMenuLabel>
         {[undefined, ...keyNames].map((key) => {
-          // Off this runtime there is no selected model; the key applies to the first (Claude's Default).
-          const target = keyedValue(selectedModel?.model ?? modelOptions[0]?.value, key);
+          // Off this runtime there is no selected model; the key applies to the runtime's default (OS-2845).
+          const target = keyedValue(selectedModel?.model ?? getDefaultCliModel(slug, availableClis), key);
           const keyType = getCliKeyType(slug, availableClis, key);
           return (
             <DropdownMenuItem
               key={key ?? ""}
               aria-label={`${key ?? "Default"} key`}
               disabled={itemsDisabled || target === undefined}
+              title={target === undefined ? "This key doesn't offer the selected model" : undefined}
               onSelect={(event) => event.preventDefault()}
               onClick={() => {
                 if (itemsDisabled || target === undefined) {

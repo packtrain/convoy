@@ -15,6 +15,7 @@ import {
   resolveProviderKeyByName,
   buildProviderKeyEnv,
   claudeKeyEnvs,
+  codexKeyProviders,
   PROVIDER_LABELS,
   type Profile,
   type ResolvedProviderKey,
@@ -90,6 +91,7 @@ interface RunConnectConfig {
   claudeProviderEnv?: Record<string, string>;
   claudeKeyEnvs?: Record<string, Record<string, string>>;
   codexProvider?: CodexProviderKey;
+  codexKeyProviders?: Record<string, CodexProviderKey>;
   codexAppServer?: boolean;
   jsonEvents?: boolean;
   /** Who takes a shared registration's lease; the service's worker passes "service". */
@@ -314,6 +316,7 @@ export async function connectUsingProfile(
     claudeProviderEnv: config.providerKey && buildProviderKeyEnv(config.providerKey.key),
     claudeKeyEnvs: claudeKeyEnvs(config.providerKey?.name),
     codexProvider,
+    codexKeyProviders: codexKeyProviders(config.codexProviderKey?.name),
     codexAppServer: config.codexAppServer,
     jsonEvents: config.jsonEvents,
   });
@@ -491,6 +494,8 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
       claudeProviderEnv: config.claudeProviderEnv,
       claudeKeyEnvs: config.claudeKeyEnvs,
       codexProvider: config.codexProvider,
+      // Other keys need the app-server, and a managed credential pins its own (OS-2845).
+      codexKeyProviders: codexAppServer && !config.codexAuth ? config.codexKeyProviders : undefined,
       signedOutClis: sharedLoggedOut,
     });
 

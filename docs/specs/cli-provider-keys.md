@@ -156,7 +156,9 @@ reconnect. The model value carries the choice (`opus-5-5@work-bedrock`); see
   (OS-2837, [cli-thread-failed-message-actions.md](cli-thread-failed-message-actions.md#continue-now-on-another-key-os-2837)).
   Nothing switches keys on its own.
 - Isolated and managed-credential profiles (`claudeAuth`) offer no keys, and
-  a keyed run there fails with the same error. Codex is unchanged.
+  a keyed run there fails with the same error.
+- Codex gets the same choice for AWS keys:
+  [Choosing the Codex key per message](#choosing-the-codex-key-per-message-os-2845).
 
 ### No subscription tokens
 
@@ -317,9 +319,31 @@ codex_provider_key = "work-mantle"   # Codex; absent = this machine's Codex conf
   provider, and no `service_tier` other than `default` (Fast mode does not
   exist on Bedrock). The native OpenAI login probe is skipped.
 - `thread/start`, `thread/resume` and `thread/fork` send `modelProvider` and
-  must get the same value back. A resume that comes back on another provider
-  fails with "Start a new thread". Nothing falls back to native login or
+  must get the same value back. Nothing falls back to native login or
   another provider.
+- Codex keeps a thread on the provider stored in its rollout: `thread/resume`
+  refuses a new `modelProvider`, and without one it silently keeps the stored
+  provider. So before every resume the runner reads the stored provider with
+  `thread/read` and compares it with the run's: the key's or connection's AWS
+  provider, `openai` for a managed key, or the machine's `config/read`
+  `model_provider` (default `openai`) for a native run, whatever the stored
+  provider. The same check runs before a branch, which forks anyway.
+  - Same provider: `thread/resume`.
+  - Mantle ↔ Bedrock Runtime: `thread/fork` of the whole thread with the new
+    `modelProvider`. The fork carries every message, tool call and encrypted
+    reasoning item (verified live both ways, codex-cli 0.169.0, OS-2838). The
+    new Codex thread ID becomes the continuation ID, as for a branch. The
+    first turn on the new provider has a cold prompt cache. The goal is set
+    again on the fork, paused
+    ([cli-thread-goal.md](cli-thread-goal.md#run-lifecycle)). A branch
+    across AWS providers forks through its copied turn with the new provider.
+  - Any other change, such as a thread from the ChatGPT sign-in run on an AWS
+    key or an AWS thread run natively after the key was unassigned (OS-2842),
+    fails before a fork or a turn starts, on a branch too: "This Codex thread ran on <stored>, so it
+    cannot continue on <run> yet. Pick a model on <stored>, or start a new
+    thread." Hops to and from OpenAI come in OS-2846.
+  - A Codex that cannot answer `thread/read` resumes as before. Both reads
+    time out after 15 s like the other `config/read` check.
 - Runs need an explicit model ID of the provider (`openai.*` for Mantle,
   `<geo>.openai.*` for Bedrock Runtime). A missing, default or native model
   fails before codex starts, so an older backend that drops the provider
@@ -339,7 +363,8 @@ codex_provider_key = "work-mantle"   # Codex; absent = this machine's Codex conf
 ### Detection and models
 
 - Detection reports `{ type: "codex", version, provider: "mantle" | "bedrock", region }`
-  for an assigned profile and plain `{ type, version }` otherwise. The backend
+  for an assigned profile and plain `{ type, version }` otherwise, plus the
+  connection's other keys (below). The backend
   stores both fields on the existing session and profile snapshots; an
   unrecognized provider registers as `unknown` with no region.
 - Model mapping and the composer notice are in
@@ -349,6 +374,30 @@ codex_provider_key = "work-mantle"   # Codex; absent = this machine's Codex conf
   `us.` add 10% over the direct API, `global.` matches it). Claude Code's
   list-priced Bedrock and Mantle usage is re-estimated from the same rows. See
   `cost-tracking.md`.
+
+### Choosing the Codex key per message (OS-2845)
+
+Like Claude Code, a Codex message can run on another `[keys.*]` entry of the
+connection. The value is `gpt-6-sol@work-mantle`; see
+[cli-thread-model-selection.md](cli-thread-model-selection.md#codex-on-another-key-of-the-connection-os-2845).
+
+- Connect snapshots every entry Codex can run on (Mantle or Bedrock with a
+  region) except the connection's own Codex key. Detection lists them as
+  `keys: [{ name, provider, region }]` on the Codex entry. Tokens never leave
+  the machine, and every snapshotted token joins the redaction list.
+- A Codex older than 0.156.1 lists no keys, since switching needs
+  `thread/fork`. `--codex-exec` and a managed credential (`codexAuth`) list
+  none either; the exec runner fails a keyed value instead of running it on
+  the machine's config.
+- The app-server is spawned per run, so a keyed run gets that key's
+  `model_provider` override, `AWS_BEARER_TOKEN_BEDROCK` and `AWS_REGION`, its
+  `config/read` check and its error hints. Every other rule above applies.
+- A value naming a key the connection lacks fails before Codex starts:
+  `Key "<name>" is not available on this connection.`
+- Moving the thread between providers follows the resume rules above.
+- The failure card offers no **Continue now on <key>** for Codex yet. On a
+  native connection most of those hops would cross OpenAI and fail; it comes
+  with OS-2846.
 
 ## Managed OpenAI keys for isolated Codex (OS-2015)
 

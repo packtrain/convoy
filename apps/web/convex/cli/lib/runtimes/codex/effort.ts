@@ -1,6 +1,6 @@
 import type { CliRuntimeEffortContext } from "../registry";
 import { createEffortCatalog } from "../shared/effortCatalog";
-import { getCodexAwsProvider, isAwsCodexModelSlot } from "./models";
+import { getCodexAwsProvider, isAwsCodexModelSlot, parseCodexModelValue } from "./models";
 
 /** Older Codex models keep their existing low..xhigh catalog. */
 const baseEffortCatalog = createEffortCatalog([
@@ -35,11 +35,12 @@ const ultraEffortCatalog = createEffortCatalog([
 
 /** GPT-6 efforts per Codex's model catalog. See docs/specs/cli-codex-runtime.md. */
 function catalogForModel(context?: CliRuntimeEffortContext) {
-  // Codex's Bedrock catalog stops at `max` for every AWS slot (OS-2105).
-  if (getCodexAwsProvider(context?.availableClis)) {
-    return isAwsCodexModelSlot(context?.cliModel) ? maxEffortCatalog : baseEffortCatalog;
+  const slot = parseCodexModelValue(context?.cliModel)?.slot;
+  // Codex's Bedrock catalog stops at `max` for every AWS slot (OS-2105), on any key (OS-2845).
+  if (getCodexAwsProvider(context?.availableClis, context?.cliModel)) {
+    return isAwsCodexModelSlot(slot) ? maxEffortCatalog : baseEffortCatalog;
   }
-  switch (context?.cliModel) {
+  switch (slot) {
     case "gpt-6.2-astra":
     case "gpt-6.2-sol":
     case "gpt-6-astra":

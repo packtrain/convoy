@@ -2,6 +2,23 @@ import { isRecord } from "@/lib/type-guards";
 import type { CliBackgroundTask, CliBackgroundTasks } from "@/convex/lib/contracts/validators";
 import type { ParseResult } from "../contracts";
 
+/** A `[keys.<name>]` name a model value can carry after `@` (OS-2802); the CLI applies the same rule. */
+export function isKeyName(name: string): boolean {
+  return /^[A-Za-z0-9_-]{1,64}$/.test(name);
+}
+
+/** `slot` or `slot@key` (OS-2802, OS-2845); undefined unless the slot and key name are valid. */
+export function parseKeyedModelValue<Slot extends string>(
+  value: unknown,
+  isSlot: (slot: unknown) => slot is Slot,
+): { slot: Slot; key?: string } | undefined {
+  if (typeof value !== "string") return undefined;
+  const [slot, key, ...rest] = value.split("@");
+  if (!isSlot(slot) || rest.length > 0) return undefined;
+  if (key === undefined) return { slot };
+  return isKeyName(key) ? { slot, key } : undefined;
+}
+
 export function success<T>(value: T): ParseResult<T> {
   return { success: true, value };
 }
