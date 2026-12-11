@@ -654,6 +654,13 @@ export function ThreadView({
     [composerControllerRef]
   );
 
+  const handleQuoteSelection = useCallback(
+    (markdown: string) => {
+      (composerControllerRef ?? localControllerRef).current?.insertQuote(markdown);
+    },
+    [composerControllerRef]
+  );
+
   // Delete a queued message without sending it (no composer restore).
   const handleDeleteQueued = useCallback(
     async (messageId: Id<"cliMessages">) => {
@@ -940,6 +947,7 @@ export function ThreadView({
     : {
         onSubmitEditLast: editLastMessage,
         onMentionFile: handleMentionFile,
+        onQuoteSelection: conversationComposerProps ? handleQuoteSelection : undefined,
         onSubmitAskUserQuestion: handleSubmitAskUserQuestion,
         onPlanDecision: handlePlanDecision,
         onContinueFailedSession: handleContinueFailedSession,

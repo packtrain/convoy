@@ -217,6 +217,26 @@ describe("ThreadMessageList queued messages", () => {
 
 // A read-only viewer of a shared thread gets no write handlers, but must still
 // see that a run failed (docs/specs/cli-thread-sharing.md).
+describe("ThreadMessageList quoting a selection (OS-2874)", () => {
+  function selectAndPressModL(text: string) {
+    const node = screen.getByText(text).firstChild!;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, text.length);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    fireEvent.keyDown(document, { key: "l", code: "KeyL", ctrlKey: true });
+    document.getSelection()!.removeAllRanges();
+  }
+
+  test("Mod+L quotes transcript text into the composer", () => {
+    const onQuoteSelection = vi.fn();
+    renderList({ onQuoteSelection });
+    selectAndPressModL("fix the bug");
+    expect(onQuoteSelection).toHaveBeenCalledWith("fix the bug");
+  });
+});
+
 describe("ThreadMessageList waiting labels", () => {
   test("a streaming reply with no output yet reads Working", () => {
     renderList({

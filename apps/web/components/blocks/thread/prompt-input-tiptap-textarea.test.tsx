@@ -12,7 +12,7 @@ import { mockScrollable } from "@/test-utils/scroll";
 import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
 import { routeTarget } from "@/lib/navigation";
 import { getModelMentions } from "@/lib/threads/model-mentions";
-import { PromptInputTiptapTextarea } from "./prompt-input-tiptap-textarea";
+import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions } from "./pull-request-mentions";
 
 const fileSearch = vi.hoisted(() => ({ files: [] as string[], isLoading: false }));
@@ -768,5 +768,84 @@ describe("PromptInputTiptapTextarea", () => {
       { type: "text", text: " [/gone](convoy://skill/gone)" },
     ]);
     expect(onComposerDocumentChange).toHaveBeenLastCalledWith({ version: 1, refs: [skillRef, planRef] });
+  });
+
+  describe("quote blocks (docs/specs/thread-selection-quote.md)", () => {
+    async function renderWithApi(props: Partial<Parameters<typeof PromptInputTiptapTextarea>[0]> = {}) {
+      const mentionApiRef = { current: null as PromptInputMentionApi | null };
+      const rendered = await renderComposer({ ...props, mentionApiRef });
+      return { ...rendered, insertQuote: (markdown: string) => act(() => mentionApiRef.current!.insertQuote(markdown)) };
+    }
+
+    test("lands at the cursor with an empty line under it and sends as a blockquote", async () => {
+      const { editor, insertQuote } = await renderWithApi({ initialContent: "Before" });
+      act(() => {
+        editor.commands.setTextSelection(editor.state.doc.content.size);
+      });
+
+      insertQuote("| A | B |\n|---|---|\n\nsecond");
+      act(() => {
+        editor.commands.insertContent("Why?");
+      });
+
+      expect(editor.getJSON().content?.map((block) => block.type)).toEqual(["paragraph", "quoteBlock", "paragraph"]);
+      expect(setInput).toHaveBeenLastCalledWith("Before\n\n> | A | B |\n> |---|---|\n>\n> second\n\nWhy?");
+    });
+
+    test("a quote in an empty composer sends without leading or trailing blank lines", async () => {
+      const { insertQuote } = await renderWithApi();
+      insertQuote("first");
+      insertQuote("second");
+      expect(setInput).toHaveBeenLastCalledWith("> first\n\n> second");
+    });
+
+    test("goes after a selected quote instead of replacing it", async () => {
+      const { editor, insertQuote } = await renderWithApi();
+      insertQuote("first");
+      act(() => {
+        editor.commands.setNodeSelection(0);
+      });
+
+      insertQuote("second");
+
+      expect(setInput).toHaveBeenLastCalledWith("> first\n\n> second");
+    });
+
+    test("Backspace on the line under a quote selects it, then deletes it", async () => {
+      const { textbox, editor, insertQuote } = await renderWithApi();
+      insertQuote("first");
+
+      fireEvent.keyDown(textbox, { key: "Backspace" });
+      expect(editor.state.selection.constructor.name).toBe("NodeSelection");
+      fireEvent.keyDown(textbox, { key: "Backspace" });
+
+      expect(editor.getJSON().content?.some((block) => block.type === "quoteBlock")).toBe(false);
+    });
+
+    test("previews code and tables in mono without fence, separator or blank lines, and sends them whole", async () => {
+      const { textbox, insertQuote } = await renderWithApi();
+      insertQuote("```ts\nconst a = 1;\n\nconst b = 2;\n```");
+      const preview = await vi.waitFor(() => {
+        const element = textbox.querySelector("[data-quote-preview]");
+        if (!element) throw new Error("quote preview not rendered");
+        return element;
+      });
+      expect(preview.textContent).toBe("const a = 1;\nconst b = 2;");
+      expect(preview.className).toContain("font-mono");
+      expect(setInput).toHaveBeenLastCalledWith("> ```ts\n> const a = 1;\n>\n> const b = 2;\n> ```");
+    });
+
+    test("a restored draft that starts with a quote does not show it selected", async () => {
+      const { textbox } = await renderComposer({
+        initialContent: { type: "doc", content: [{ type: "quoteBlock", attrs: { text: "first" } }, { type: "paragraph" }] },
+      });
+      expect(textbox.querySelector("[data-quote-block] .ring-2")).toBeNull();
+    });
+
+    test("does nothing while the composer is disabled", async () => {
+      const { editor, insertQuote } = await renderWithApi({ disabled: true });
+      insertQuote("first");
+      expect(editor.getJSON().content?.some((block) => block.type === "quoteBlock")).toBe(false);
+    });
   });
 });

@@ -39,6 +39,7 @@ import {
   MessageSentByBadge,
 } from "@/components/blocks/thread/message-sent-by-badge";
 import { UserMessageText } from "@/components/blocks/thread/message-parts/components/user-message-text";
+import { QuoteSelectionButton } from "@/components/blocks/thread/thread-quotes";
 import { ResponseAttachments } from "@/components/blocks/thread/response-attachments";
 import { ThreadTaskPillLink } from "@/components/blocks/thread/thread-task-link";
 import { AttachedIssuePill, AttachedPullRequestPill } from "@/components/blocks/integrations";
@@ -297,6 +298,8 @@ interface ThreadMessageListProps {
   onRevertRun?: (diffSummary: CliRunDiffSummaryPreview) => void;
   /** Inserts an `@path` mention into the composer (OS-1159). */
   onMentionFile?: (path: string) => void;
+  /** Quotes a transcript selection into the composer; omitted, there is no Add to chat (OS-2874). */
+  onQuoteSelection?: (markdown: string) => void;
   /** A repo thread's own checkout relative to its folder, for run-card mentions (OS-2647). */
   checkoutLabel?: string;
   /** Asks to revert one file to its pre-run state (OS-1156). */
@@ -390,6 +393,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onOpenDiffFile,
   onRevertRun,
   onMentionFile,
+  onQuoteSelection,
   checkoutLabel,
   onRevertFile,
   getUserMessageAttachments,
@@ -896,6 +900,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
         <ConversationScrollButton />
         <KeepViewOnShowMore />
       </Conversation>
+      {onQuoteSelection ? <QuoteSelectionButton rootRef={layoutBodyRef} onQuote={onQuoteSelection} /> : null}
     </div>
   );
 });
