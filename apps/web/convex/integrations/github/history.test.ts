@@ -255,9 +255,14 @@ describe("search", () => {
     await linkGithubAccount(asUser, github, org._id, { id: 42, login: "maya" });
     await asUser.action(api.integrations.github.pullRequests.search, args);
     expect(github.state.searches).toEqual(['is:pr repo:acme/repo-1 author:maya assignee:maya "fix"']);
+
+    // A typed @me is the member too, not the app's installation.
+    github.state.searches.length = 0;
+    await search(asUser, project._id, 'review-requested:@me "author:@me"');
+    expect(github.state.searches).toEqual(['is:pr repo:acme/repo-1 review-requested:maya "author:@me"']);
   });
 
-  test("query syntax cannot widen the scope, and other repositories' hits are dropped", async () => {
+  test("typed qualifiers narrow, query syntax cannot widen the scope, and other repositories' hits are dropped", async () => {
     const { project, asUser, github } = await connectedProject([fakePullRequest(1, { title: "Fix" })]);
     github.addRepository({ id: 9, owner: "evil", name: "secret", installationId: 88 }, [fakePullRequest(5, { title: "Fix secret" })]);
     github.state.extraSearchItems.push({
@@ -275,6 +280,13 @@ describe("search", () => {
     expect(github.state.searches).toEqual(['is:pr repo:acme/repo-1 "fix" "repo:evil/secret" "OR" "is:issue"']);
     expect(result.pullRequests).toEqual([]);
     expect((await search(asUser, project._id, "fix")).pullRequests.map((pr) => pr.number)).toEqual([1]);
+
+    // Allowlisted qualifiers pass through, quoted values and phrases stay whole; scope keys and other values stay literal.
+    github.state.searches.length = 0;
+    await search(asUser, project._id, 'Label:"good first issue" -label:wontfix is:closed in:title created:>2026-01-01 "exact phrase" org:evil -repo:x/y is:public label:"open');
+    expect(github.state.searches).toEqual([
+      'is:pr repo:acme/repo-1 label:"good first issue" -label:wontfix is:closed in:title created:>2026-01-01 "exact phrase" "org:evil" "-repo:x/y" "is:public" "label:open"',
+    ]);
   });
 
   test("issues: is:issue with the Involves and label qualifiers, in every state, writing nothing", async () => {

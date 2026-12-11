@@ -1466,8 +1466,16 @@ compact), and the reader's header, tab row, and Overview.
   token per group of up to 10 repositories, and sends one `/search/issues`
   request per group (at most 5, so 50 repositories; the rest are reported as
   not searched). The query is `is:pr`, the group's `repo:` qualifiers, then
-  each of the member's words in quotes, so typed qualifiers or operators
-  stay literal text. Hits count only for a repository their own request
+  the member's text. Typed qualifiers from an allowlist pass through
+  (`label:`, `author:`, `assignee:`, `mentions:`, `commenter:`,
+  `involves:`, `milestone:`, `reviewed-by:`, `review-requested:`, the date
+  qualifiers, and `is:`, `in:`, `no:`, `reason:`, `review:`, `draft:` with
+  their known values), negated with `-` too, and a value may be quoted. A
+  typed `@me` becomes the member's Linked GitHub login, since the
+  installation token would read it as the app; without one the search finds
+  nothing, as with the You filters. Everything else, `repo:`, `org:` and
+  `user:` included, is quoted as literal text, as is a quoted phrase, so
+  typed text can only narrow the scope. Hits count only for a repository their own request
   covered and that is still connected, at the same generation, after GitHub
   answers. Each page holds page N of every request, 30 hits each, and the
   client sorts every hit it has loaded by the chosen sort, so a later page

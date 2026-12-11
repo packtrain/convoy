@@ -566,16 +566,50 @@ const SEARCH_MAX_REQUESTS = 5;
 const SEARCH_RESULT_CAP = 1000;
 const SEARCH_MAX_QUERY_LENGTH = 256;
 
-/** Each word quoted, so the member's text can't add qualifiers or operators that widen the scope. */
-function searchTerms(query: string): string {
-  return query
-    .slice(0, SEARCH_MAX_QUERY_LENGTH)
-    .split(/\s+/)
-    .map((word) => word.replace(/["\\]/g, ""))
-    .filter(Boolean)
-    .map((word) => `"${word}"`)
-    .join(" ");
+/**
+ * Typed qualifiers kept as qualifiers: each key's allowed values, or null for any.
+ * Scope keys (`repo:`, `org:`, `user:`) aren't listed, so typed text can only narrow.
+ */
+const SEARCH_QUALIFIERS = new Map<string, RegExp | null>([
+  ["is", /^(open|closed|merged|unmerged|draft)$/i],
+  ["in", /^(title|body|comments)$/i],
+  ["no", /^(label|milestone|assignee|project)$/i],
+  ["reason", /^(completed|"not planned")$/i],
+  ["review", /^(none|required|approved|changes_requested)$/i],
+  ["draft", /^(true|false)$/i],
+  ["label", null],
+  ["author", null],
+  ["assignee", null],
+  ["mentions", null],
+  ["commenter", null],
+  ["involves", null],
+  ["milestone", null],
+  ["reviewed-by", null],
+  ["review-requested", null],
+  ["created", null],
+  ["updated", null],
+  ["closed", null],
+  ["merged", null],
+]);
+/** `-key:value` (value bare or quoted), a quoted phrase, or a word. */
+const SEARCH_TOKEN = /(-?)([\w-]+):("[^"\\]*"|[^\s"\\]+)|"([^"\\]*)"|\S+/g;
+
+/** Allowlisted qualifiers pass through; everything else is quoted literal text, so it can't widen the scope. */
+function searchTerms(query: string): string[] {
+  const literal = (text: string) => {
+    const word = text.replace(/["\\]/g, "").trim();
+    return word ? `"${word}"` : null;
+  };
+  return Array.from(query.slice(0, SEARCH_MAX_QUERY_LENGTH).matchAll(SEARCH_TOKEN), ([token, negate, key, value, phrase]) => {
+    if (phrase !== undefined) return literal(phrase);
+    const rule = key ? SEARCH_QUALIFIERS.get(key.toLowerCase()) : undefined;
+    if (rule !== undefined && (rule === null || rule.test(value))) return `${negate}${key.toLowerCase()}:${value}`;
+    return literal(token);
+  }).filter((term) => term !== null);
 }
+
+/** A typed `key:@me` qualifier; the installation token would read @me as the app. */
+const TYPED_ME = /^(-?[\w-]+:)@me$/i;
 
 const searchResultValidator = v.object({ pullRequests: v.array(pullRequestSearchHitValidator), ...searchPageValidator.fields });
 type SearchResult = Infer<typeof searchResultValidator>;
@@ -622,8 +656,9 @@ export async function searchGithub<T>(
   /** Null drops the item (a PR in an issue search, say). */
   normalize: (raw: unknown) => T | null
 ): Promise<SearchPage & { hits: (T & { repositoryId: Id<"integrationRepositories"> })[] }> {
-  const terms = searchTerms(query);
-  const you = terms && (author || assignee) ? await ctx.runQuery(internal.integrations.github.pullRequests.getViewerGithubLogin, { projectId }) : undefined;
+  const typed = searchTerms(query);
+  const you = typed.length && (author || assignee || typed.some((term) => TYPED_ME.test(term))) ? await ctx.runQuery(internal.integrations.github.pullRequests.getViewerGithubLogin, { projectId }) : undefined;
+  const terms = typed.map((term) => term.replace(TYPED_ME, `$1${you}`)).join(" ");
   const scope = terms && you !== null ? await ctx.runQuery(internal.integrations.github.pullRequests.getSearchScope, { projectId, repositoryId }) : [];
   if (!scope.length) {
     return { hits: [], hasMore: false, incomplete: false, omittedRepositories: 0, failures: [] };

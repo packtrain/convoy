@@ -61,7 +61,9 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
 - The sort button names its field and order ("Updated · Newest"), and the
   filter buttons' accessible names carry their value.
 - Search goes to GitHub's search (`is:issue`, the project's repositories,
-  the filters) in every state and stores nothing. It deselects the tabs,
+  the filters, and the typed qualifiers the PR search allows; see
+  [the PR search](github-integration.md#closed-history-and-search)) in every
+  state and stores nothing. It deselects the tabs,
   rows show the state glyph and take no selection, and picking a tab clears
   it. A hit Convoy never stored opens in the reader from GitHub's live
   copy. The reader's browser pane is built from the PR browser's parts
@@ -99,8 +101,7 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
 Issues are off in every project until a project admin turns them on with
 the Show Issues switch on Settings → Integrations → GitHub, above the
 connected organizations. The switch sits there because Issues need a
-Connected repository, and that page connects one. Members who can't manage
-the integration see it disabled.
+Connected repository, and that page connects one. Members who can't manage the integration see it disabled.
 
 - The setting is project-wide: `projects.showIssues`, where absent means
   off.
