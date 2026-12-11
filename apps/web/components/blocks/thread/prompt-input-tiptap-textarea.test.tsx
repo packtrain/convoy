@@ -674,6 +674,11 @@ describe("PromptInputTiptapTextarea", () => {
     const reviewRow = screen.getByRole("button", { name: /\/review/ });
     const skillRow = screen.getByRole("button", { name: /\/pdf-tools/ });
 
+    // OS-2429: a hover swap re-renders the menu, which must not snap it back
+    // to the keyboard-active row mid-scroll.
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+
     vi.useFakeTimers();
     try {
       fireEvent.pointerEnter(skillRow);
@@ -687,6 +692,7 @@ describe("PromptInputTiptapTextarea", () => {
       expect(screen.getByRole("dialog").textContent).toContain("Draft a plan for the work.");
 
       fireEvent.pointerEnter(reviewRow);
+      expect(scrollIntoView).not.toHaveBeenCalled();
       const card = screen.getByRole("dialog");
       expect(card.textContent).not.toContain("Draft a plan for the work.");
       expect(card.querySelector("[data-streamdown=strong]")?.textContent).toBe("every");
@@ -699,6 +705,7 @@ describe("PromptInputTiptapTextarea", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     } finally {
       vi.useRealTimers();
+      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
     }
   });
 

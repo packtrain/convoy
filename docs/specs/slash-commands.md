@@ -289,7 +289,8 @@ Slash commands without a category render under `Uncategorized`.
   pointer leaves both the menu and the card, so the pointer can move into the
   card and scroll it. It also closes when the menu closes or the query filters
   its row out. The card never takes focus from the composer. Keyboard
-  highlighting does not open it.
+  highlighting does not open it. Wheel-scrolling the menu while the card is
+  open moves the list without snapping it back to the highlighted row.
 - The command suggestion menu shows a scope badge for stored Convoy prompts, such as `Project` or `Organization`. Colliding project and organization commands appear as separate results with the same command label and different scope badges.
 - Hovering a Prompt row the viewer can manage (`slash_commands:manage` in the
   Prompt's scope) swaps its scope badge for an edit button. It links to the

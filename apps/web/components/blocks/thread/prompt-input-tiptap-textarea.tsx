@@ -858,13 +858,14 @@ export function PromptInputTiptapTextarea({
       : suggestion?.kind === "pullRequest" ? pullRequestItems.length : slashItems.length;
 
   // Attached to the active row so keyboard navigation keeps it visible
-  // inside the scrollable menu.
-  const activeItemRef = (node: HTMLButtonElement | null) => {
+  // inside the scrollable menu. Stable, so only a moved highlight scrolls: a
+  // new ref each render snapped the menu back mid-wheel on every hover.
+  const activeItemRef = useCallback((node: HTMLButtonElement | null) => {
     // Guarded: jsdom has no scrollIntoView.
     if (typeof node?.scrollIntoView === "function") {
       node.scrollIntoView({ block: "nearest" });
     }
-  };
+  }, []);
 
   // Each section heading, and the Files status row, takes about one row.
   const headingRows =
