@@ -199,17 +199,15 @@ export function SkillForm({
           />
         </SettingsTwoColumnSection>
 
-        <SettingsTwoColumnSection title="Files" description="Additional files an agent can read on demand. Folders live in the path.">
-          <SkillFileList
-            files={files ?? []}
-            reservedPaths={[SKILL_MAIN_FILE_PATH]}
-            disabled={disabled}
-            onSave={(saved, previousPath) =>
-              setFiles(previousPath === null ? [...(files ?? []), saved] : (files ?? []).map((file) => (file.path === previousPath ? saved : file)))
-            }
-            onDelete={(path) => setFiles((files ?? []).filter((file) => file.path !== path))}
-          />
-        </SettingsTwoColumnSection>
+        <SkillFileList
+          files={files ?? []}
+          reservedPaths={[SKILL_MAIN_FILE_PATH]}
+          disabled={disabled}
+          onSave={(saved, previousPath) =>
+            setFiles(previousPath === null ? [...(files ?? []), saved] : (files ?? []).map((file) => (file.path === previousPath ? saved : file)))
+          }
+          onDelete={(path) => setFiles((files ?? []).filter((file) => file.path !== path))}
+        />
 
         <SettingsTwoColumnSection
           title="Metadata"

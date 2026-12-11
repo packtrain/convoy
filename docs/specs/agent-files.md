@@ -408,16 +408,7 @@ dialog kept open.
 
 The files sit inside the agent form, after Prompt and above its Save and
 Delete, under an **Agent files** heading, the way the Skill editor puts its
-file list before its footer. Soul, memory and the Files list share one section
-with vertical tabs, so the page stays short. The left column lists the three
-tabs, each with its title and the description its section used to carry. The
-selected tab gets a muted background and its panel fills the right column.
-Below `md` the tab list stacks above the panel, as every settings section
-stacks its header above its fields. All three panels stay mounted while
-hidden, so a soul draft survives a switch to Memory and still holds the leave
-guard. A tab whose file has an unsaved draft shows a small dot.
-
-The files are not form state. Each file saves on its
+file list before its footer. They are not form state: each file saves on its
 own button, because agents write `MEMORY.md` live and a batched form save
 would overwrite those writes. No button in these sections submits the form.
 The form's Save leaves the page, which would drop an unsaved file draft. An unsaved soul or memory draft

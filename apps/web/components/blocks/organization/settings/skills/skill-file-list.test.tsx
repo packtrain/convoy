@@ -100,9 +100,10 @@ describe("SkillFileList", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add file" })));
   });
 
-  test("the owner sets the empty-state copy", () => {
-    render(<SkillFileList files={[]} emptyDescription="Runbooks the agent reads." onSave={noop} onDelete={noop} />);
+  test("the owner sets the section and empty-state copy", () => {
+    render(<SkillFileList files={[]} description="Files every project gets." emptyDescription="Runbooks the agent reads." onSave={noop} onDelete={noop} />);
 
+    expect(screen.getByText("Files every project gets.")).toBeDefined();
     expect(screen.getByText("Runbooks the agent reads.")).toBeDefined();
   });
 

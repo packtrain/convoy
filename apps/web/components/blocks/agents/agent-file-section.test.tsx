@@ -213,7 +213,7 @@ describe("AgentFileSection", () => {
     render(<AgentFileSection path="SOUL.md" owner={{ projectAgentId }} canManage />);
 
     expect(useQueryMock).toHaveBeenCalledWith("read", { projectAgentId, path: "SOUL.md" });
-    expect(screen.getByLabelText("File content").dataset.label).toBe("Soul");
+    expect(screen.getByText("Soul")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("File content"), { target: { value: "You speak like a pirate." } });
     fireEvent.click(screen.getByRole("button", { name: "Save soul" }));
 
@@ -230,7 +230,7 @@ describe("AgentFileSection", () => {
 
     expect(useQueryMock).toHaveBeenCalledWith("readTemplate", { agentId, path: "MEMORY.md" });
     expect(useQueryMock).toHaveBeenCalledWith("read", "skip");
-    expect(screen.getByLabelText("File content").dataset.label).toBe("Starting memory");
+    expect(screen.getByText("Starting memory")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("File content"), { target: { value: "- Deploys go through #releases" } });
     fireEvent.click(screen.getByRole("button", { name: "Save starting memory" }));
 
@@ -261,13 +261,11 @@ describe("AgentOtherFilesSection", () => {
   });
 
   test("a template's files say what projects get, and each save or delete confirms with a toast", async () => {
-    useQueryMock.mockImplementation((name: string) => (name === "listTemplate" ? summaries : { path: "SOUL.md", content: "", bytes: 0 }));
+    useQueryMock.mockReturnValue(summaries);
     editMock.mockResolvedValue({ ok: true });
-    render(<AgentFilesSections owner={{ agentId: "agent_1" as Id<"agents"> }} canManage />);
+    render(<AgentOtherFilesSection owner={{ agentId: "agent_1" as Id<"agents"> }} canManage />);
 
-    const filesTab = screen.getByRole("tab", { name: /^Files/ });
-    expect(within(filesTab).getByText("Files every project gets on install. Updating a copy overwrites them; files only the project has are kept.")).toBeTruthy();
-    fireEvent.mouseDown(filesTab);
+    expect(screen.getByText("Files every project gets on install. Updating a copy overwrites them; files only the project has are kept.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add file" }));
     fireEvent.click(await screen.findByRole("button", { name: "Save from dialog" }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("File saved. Projects get it when they update."));
@@ -388,33 +386,16 @@ describe("AgentFilesSections", () => {
     useQueryMock.mockReset();
   });
 
-  test("one tab per file; a soul draft keeps its dot, its page report and its text across a switch to Memory and Files", () => {
+  test("reports an unsaved soul or memory edit to the page, and shows the page's leave confirm", () => {
     useQueryMock.mockImplementation((name: string) => (name === "list" ? [] : { path: "SOUL.md", content: "", bytes: 0 }));
     const onDirtyChange = vi.fn();
     const leaveGuard = { blockedHref: null as string | null, push: vi.fn(), stay: vi.fn(), leave: vi.fn() };
     const { rerender } = render(<AgentFilesSections owner={{ projectAgentId }} canManage onDirtyChange={onDirtyChange} leaveGuard={leaveGuard} />);
-    const tab = (name: RegExp) => screen.getByRole("tab", { name });
-    const panel = () => screen.getByRole("tabpanel");
 
-    expect(screen.getByRole("tablist", { name: "Agent files" })).toBeTruthy();
-    expect(tab(/^Soul/).getAttribute("aria-selected")).toBe("true");
-    expect(within(panel()).getByLabelText("File content").dataset.label).toBe("Soul");
+    expect(screen.getByText("Agent files")).toBeTruthy();
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
-    fireEvent.change(within(panel()).getByLabelText("File content"), { target: { value: "Speak plainly." } });
+    fireEvent.change(screen.getAllByLabelText("File content")[0], { target: { value: "Speak plainly." } });
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
-    expect(within(tab(/^Soul/)).getByText("Unsaved changes")).toBeTruthy();
-    expect(within(tab(/^Memory/)).queryByText("Unsaved changes")).toBeNull();
-
-    fireEvent.mouseDown(tab(/^Memory/));
-    expect(within(panel()).getByLabelText("File content").dataset.label).toBe("Memory");
-    fireEvent.mouseDown(tab(/^Files/));
-    expect(within(panel()).getByRole("button", { name: "Add file" })).toBeTruthy();
-    // The hidden soul draft still holds the page's leave guard.
-    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
-    expect(within(tab(/^Soul/)).getByText("Unsaved changes")).toBeTruthy();
-
-    fireEvent.mouseDown(tab(/^Soul/));
-    expect(within(panel()).getByLabelText("File content")).toHaveProperty("value", "Speak plainly.");
 
     rerender(<AgentFilesSections owner={{ projectAgentId }} canManage onDirtyChange={onDirtyChange} leaveGuard={{ ...leaveGuard, blockedHref: "/o/acme/OS/settings/agents" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Leave without saving" }));
@@ -433,14 +414,11 @@ describe("AgentFilesSections", () => {
       </form>
     );
 
-    fireEvent.change(within(screen.getByRole("tabpanel")).getByLabelText("File content"), { target: { value: "Speak plainly." } });
+    const [soul, memory] = screen.getAllByLabelText("File content");
+    fireEvent.change(soul, { target: { value: "Speak plainly." } });
     fireEvent.click(screen.getByRole("button", { name: "Save soul" }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /^Memory/ }));
-    fireEvent.change(within(screen.getByRole("tabpanel")).getByLabelText("File content"), { target: { value: "- Ana owns billing" } });
+    fireEvent.change(memory, { target: { value: "- Ana owns billing" } });
     fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
-    // Switching tabs is a button inside the form too.
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /^Files/ }));
-    fireEvent.click(screen.getByRole("tab", { name: /^Files/ }));
     fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
     fireEvent.click(await screen.findByRole("button", { name: "Save from dialog" }));
     await waitFor(() => expect(editMock).toHaveBeenCalledTimes(3));
