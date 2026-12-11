@@ -123,6 +123,8 @@ export interface ThreadComposerControllerApi {
   setInput: (value: string) => void;
   /** Append an `@path` mention pill to the draft and focus (OS-1159). */
   insertFileMention: (path: string) => void;
+  /** Insert a quote block at the cursor (OS-2874, docs/specs/thread-selection-quote.md). */
+  insertQuote: (markdown: string) => void;
   /** Focus the draft's end, e.g. after a callout holding focus unmounts (OS-2584). */
   focus: () => void;
   /**
@@ -174,6 +176,7 @@ function ThreadComposerControllerBridge({
       getInput: () => controller.textInput.value,
       setInput: (value: string) => controller.textInput.setInput(value),
       insertFileMention: (path: string) => mentionApiRef.current?.insertFileMention(path),
+      insertQuote: (markdown: string) => mentionApiRef.current?.insertQuote(markdown),
       focus: () => mentionApiRef.current?.focus(),
       addFileParts: (parts) => controller.attachments.addParts(parts),
     };

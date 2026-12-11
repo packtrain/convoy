@@ -58,6 +58,7 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | Escape                    | Workflow run rail focused                                        | Close the rail and restore focus to its collapsed button           |
 | Shift + K / Shift + J     | Pull request reader on a stack Layer (no editable field focused)  | Open the Layer above / below                                      |
 | Cmd/Ctrl + U              | Thread composer                                                   | Attach files or photos                                            |
+| Cmd/Ctrl + L              | Text selected in a thread transcript                              | Quote it into the composer ([spec](thread-selection-quote.md))    |
 | Backspace                 | Input (empty draft)                                               | Cancel draft, focus previous                                      |
 | Backspace                 | Input (at start)                                                  | Focus previous task                                               |
 | Cmd/Ctrl + Click          | Task ref badge                                                    | Copy full task link to clipboard                                  |

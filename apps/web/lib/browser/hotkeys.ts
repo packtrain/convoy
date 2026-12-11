@@ -10,6 +10,8 @@ export const ARCHIVE_COMPLETED_TASKS_HOTKEY = "Mod+Shift+A";
 export const MOVE_CLOSED_TASKS_BOTTOM_HOTKEY = "Mod+Shift+B";
 export const PLAN_MODE_TOGGLE_SHORTCUT = "Shift+Tab";
 export const THREAD_ATTACH_FILES_SHORTCUT = "Mod+U";
+// Quote the transcript selection into the composer (docs/specs/thread-selection-quote.md).
+export const THREAD_QUOTE_SELECTION_SHORTCUT = "Mod+L";
 export const THREAD_TASKS_SIDEBAR_HOTKEY = "T";
 export const THREAD_LIST_TOGGLE_HOTKEY = "[";
 export const THREAD_TOGGLE_DONE_HOTKEY = "D";
