@@ -1,16 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 
 import { AuthorName } from "@/components/blocks/attribution";
 import { SkillFileList } from "@/components/blocks/organization/settings/skills/skill-file-list";
 import { ExpandablePromptEditor, boundedPromptEditorClassName } from "@/components/blocks/settings-catalog/settings-prompt-editor";
-import { SettingsSectionHeader, SettingsTwoColumnSection } from "@/components/custom/settings-layout";
+import { SettingsSectionHeader } from "@/components/custom/settings-layout";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/convex/_generated/api";
 import type { SkillFile } from "@/convex/lib/contracts/skills";
 import { AGENT_FILE_PATHS, MAX_AGENT_FILE_BYTES, agentFileByteLength, isReservedAgentFilePath, type AgentFilePath } from "@/convex/agents/lib/normalize";
@@ -54,13 +55,15 @@ const sections: Record<AgentFileKind, Record<AgentFilePath, { title: string; des
   },
 };
 
-const otherFiles: Record<AgentFileKind, { description: string; empty: string; saved: string }> = {
+const otherFiles: Record<AgentFileKind, { title: string; description: string; empty: string; saved: string }> = {
   copy: {
+    title: "Files",
     description: "Files the agent reads on demand. Folders live in the path.",
     empty: "Runbooks and checklists the agent reads when it needs them. The agent can add its own.",
     saved: "File saved",
   },
   template: {
+    title: "Files",
     description: "Files every project gets on install. Updating a copy overwrites them; files only the project has are kept.",
     empty: "Runbooks and checklists every copy starts with.",
     saved: "File saved. Projects get it when they update.",
@@ -98,9 +101,11 @@ function useAgentFileActions(owner: AgentFileOwner) {
   };
 }
 
+type AgentFilesTab = AgentFilePath | "files";
+
 /**
- * Soul, memory and the other files, inside the agent form above its Save; each saves on its own. The page owns the leave
- * guard: an unsaved soul or memory draft holds its links and its own Save/Cancel (docs/specs/agent-files.md#settings-ui).
+ * Soul, memory and the other files in vertical tabs, inside the agent form above its Save; each saves on its own. Every
+ * panel stays mounted so a hidden draft keeps the page's leave guard (docs/specs/agent-files.md#settings-ui).
  */
 export function AgentFilesSections({
   owner,
@@ -120,6 +125,16 @@ export function AgentFilesSections({
   );
   const dirty = Object.values(dirtyPaths).some(Boolean);
   useEffect(() => onDirtyChange?.(dirty), [onDirtyChange, dirty]);
+  const [tab, setTab] = useState<AgentFilesTab>("SOUL.md");
+  const kind = ownerKind(owner);
+  const tabs: { value: AgentFilesTab; title: string; description: string; panel: ReactNode }[] = [
+    ...AGENT_FILE_PATHS.map((path) => ({
+      value: path,
+      ...sections[kind][path],
+      panel: <AgentFileSection path={path} owner={owner} canManage={canManage} onDirtyChange={onPathDirtyChange} />,
+    })),
+    { value: "files", ...otherFiles[kind], panel: <AgentOtherFilesSection owner={owner} canManage={canManage} /> },
+  ];
 
   return (
     <>
@@ -128,9 +143,39 @@ export function AgentFilesSections({
         description={canManage ? "Each part saves on its own, separate from the agent's Save below." : undefined}
         className="border-t border-border pt-8"
       />
-      <AgentFileSection path="SOUL.md" owner={owner} canManage={canManage} onDirtyChange={onPathDirtyChange} />
-      <AgentFileSection path="MEMORY.md" owner={owner} canManage={canManage} onDirtyChange={onPathDirtyChange} />
-      <AgentOtherFilesSection owner={owner} canManage={canManage} />
+      <Tabs
+        orientation="vertical"
+        value={tab}
+        onValueChange={(value) => setTab(value as AgentFilesTab)}
+        className="grid grid-cols-1 gap-x-8 gap-y-6 border-b border-border pb-8 md:grid-cols-3"
+      >
+        <TabsList aria-label="Agent files" className="w-full items-stretch overflow-hidden rounded-lg border border-border bg-transparent p-0">
+          {tabs.map(({ value, title, description }) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              className="group/tab h-auto flex-none flex-col items-start gap-1 whitespace-normal rounded-none border-0 border-b border-border px-4 py-3 text-left font-normal last:border-b-0 hover:bg-muted/50 focus-visible:ring-0 focus-visible:outline-2 focus-visible:-outline-offset-2 data-active:bg-muted dark:data-active:border-border dark:data-active:bg-muted group-data-[variant=default]/tabs-list:data-active:shadow-none"
+            >
+              <span className="flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-muted-foreground group-data-active/tab:text-foreground">
+                {title}
+                {value !== "files" && dirtyPaths[value] ? (
+                  <>
+                    <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+                    <span className="sr-only">Unsaved changes</span>
+                  </>
+                ) : null}
+              </span>
+              <span className="text-xs leading-5 text-muted-foreground">{description}</span>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {tabs.map(({ value, panel }) => (
+          // Mounted while hidden, so a draft survives a switch.
+          <TabsContent key={value} value={value} forceMount hidden={tab !== value} className="min-w-0 md:col-span-2">
+            {panel}
+          </TabsContent>
+        ))}
+      </Tabs>
       {leaveGuard?.blockedHref ? (
         <ConfirmDialog
           open
@@ -159,7 +204,7 @@ export function AgentFileSection({
   canManage: boolean;
   onDirtyChange?: (path: AgentFilePath, dirty: boolean) => void;
 }) {
-  const { title, description, placeholder, saved: savedMessage } = sections[ownerKind(owner)][path];
+  const { title, placeholder, saved: savedMessage } = sections[ownerKind(owner)][path];
   const noun = title.toLowerCase();
   const file = useAgentFile(owner, path);
   const { edit: editFiles } = useAgentFileActions(owner);
@@ -212,80 +257,76 @@ export function AgentFileSection({
     }
   }
 
-  return (
-    <SettingsTwoColumnSection title={title} description={description}>
-      {file === undefined ? (
-        <div className="flex flex-col gap-2" aria-label={`Loading ${noun}`}>
-          <div className="flex h-7 items-center">
-            <Skeleton className="h-3 w-16 rounded-sm" />
-          </div>
-          <Skeleton className="h-74 w-full rounded-lg" />
-          <div className="flex items-center justify-between gap-3">
-            <Skeleton className="h-4 w-40 rounded-sm" />
-            {canManage ? <Skeleton className="h-8 w-28 rounded-md" /> : null}
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          <ExpandablePromptEditor
-            label={<span className="font-mono text-xs text-muted-foreground">{path}</span>}
-            ariaLabel={title}
-            dialogTitle={title}
-            wideViewAriaLabel={`Open ${noun} editor wide view`}
-            editorRef={editorBox}
-            value={value}
-            disabled={!canManage || isSaving}
-            placeholder={canManage ? placeholder : undefined}
-            onChange={edit}
-            className="h-74"
-            editorClassName={boundedPromptEditorClassName}
-            footer={
-              <>
-                {stale ? (
-                  <p role="status" className="text-xs text-warning">
-                    {title} changed since you started editing. Saving overwrites that change; Discard loads it.
-                  </p>
+  return file === undefined ? (
+    <div className="flex flex-col gap-2" aria-label={`Loading ${noun}`}>
+      <div className="flex h-7 items-center">
+        <Skeleton className="h-3 w-16 rounded-sm" />
+      </div>
+      <Skeleton className="h-74 w-full rounded-lg" />
+      <div className="flex items-center justify-between gap-3">
+        <Skeleton className="h-4 w-40 rounded-sm" />
+        {canManage ? <Skeleton className="h-8 w-28 rounded-md" /> : null}
+      </div>
+    </div>
+  ) : (
+    <div className="flex flex-col gap-2">
+      <ExpandablePromptEditor
+        label={<span className="font-mono text-xs text-muted-foreground">{path}</span>}
+        ariaLabel={title}
+        dialogTitle={title}
+        wideViewAriaLabel={`Open ${noun} editor wide view`}
+        editorRef={editorBox}
+        value={value}
+        disabled={!canManage || isSaving}
+        placeholder={canManage ? placeholder : undefined}
+        onChange={edit}
+        className="h-74"
+        editorClassName={boundedPromptEditorClassName}
+        footer={
+          <>
+            {stale ? (
+              <p role="status" className="text-xs text-warning">
+                {title} changed since you started editing. Saving overwrites that change; Discard loads it.
+              </p>
+            ) : null}
+            {overCap ? (
+              <p role="status" className="text-xs text-destructive">
+                {title} is over {formatFileSize(MAX_AGENT_FILE_BYTES)}. Remove {excess.toLocaleString()} {excess === 1 ? "byte" : "bytes"} to save.
+              </p>
+            ) : null}
+            <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+                <span className={cn(overCap && "text-destructive")}>
+                  {formatFileSize(bytes)} of {formatFileSize(MAX_AGENT_FILE_BYTES)}
+                </span>
+                {file.updatedAt !== undefined ? (
+                  <>
+                    <span aria-hidden>·</span>
+                    <AuthorName
+                      author={{ attribution: file.updatedAttribution, memberName: file.updatedByName ?? "Unknown", memberAvatarUrl: null }}
+                      className="text-xs text-muted-foreground"
+                    />
+                    <span>· {formatRelativeTime(file.updatedAt)}</span>
+                  </>
                 ) : null}
-                {overCap ? (
-                  <p role="status" className="text-xs text-destructive">
-                    {title} is over {formatFileSize(MAX_AGENT_FILE_BYTES)}. Remove {excess.toLocaleString()} {excess === 1 ? "byte" : "bytes"} to save.
-                  </p>
-                ) : null}
-                <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-1">
-                    <span className={cn(overCap && "text-destructive")}>
-                      {formatFileSize(bytes)} of {formatFileSize(MAX_AGENT_FILE_BYTES)}
-                    </span>
-                    {file.updatedAt !== undefined ? (
-                      <>
-                        <span aria-hidden>·</span>
-                        <AuthorName
-                          author={{ attribution: file.updatedAttribution, memberName: file.updatedByName ?? "Unknown", memberAvatarUrl: null }}
-                          className="text-xs text-muted-foreground"
-                        />
-                        <span>· {formatRelativeTime(file.updatedAt)}</span>
-                      </>
-                    ) : null}
-                  </div>
-                  {canManage ? (
-                    <div className="flex shrink-0 items-center gap-2">
-                      {dirty ? (
-                        <Button type="button" size="sm" variant="ghost" disabled={isSaving} onClick={discard}>
-                          Discard
-                        </Button>
-                      ) : null}
-                      <Button type="button" size="sm" disabled={!dirty || overCap || isSaving} onClick={save}>
-                        Save {noun}
-                      </Button>
-                    </div>
+              </div>
+              {canManage ? (
+                <div className="flex shrink-0 items-center gap-2">
+                  {dirty ? (
+                    <Button type="button" size="sm" variant="ghost" disabled={isSaving} onClick={discard}>
+                      Discard
+                    </Button>
                   ) : null}
+                  <Button type="button" size="sm" disabled={!dirty || overCap || isSaving} onClick={save}>
+                    Save {noun}
+                  </Button>
                 </div>
-              </>
-            }
-          />
-        </div>
-      )}
-    </SettingsTwoColumnSection>
+              ) : null}
+            </div>
+          </>
+        }
+      />
+    </div>
   );
 }
 
@@ -300,8 +341,7 @@ export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileO
   if (summaries === null) return null;
   if (summaries === undefined) {
     return (
-      <SettingsTwoColumnSection title="Files" description={copy.description}>
-        <div className="grid gap-3" aria-label="Loading files">
+      <div className="grid gap-3" aria-label="Loading files">
           <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background">
             {[0, 1].map((row) => (
               <div key={row} className="flex items-center gap-3 px-4 py-2.5">
@@ -311,8 +351,7 @@ export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileO
             ))}
           </div>
           {canManage ? <Skeleton className="h-9 w-28 rounded-md" /> : null}
-        </div>
-      </SettingsTwoColumnSection>
+      </div>
     );
   }
 
@@ -353,7 +392,6 @@ export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileO
       files={files}
       reservedPaths={[...AGENT_FILE_PATHS]}
       readOnly={!canManage}
-      description={copy.description}
       emptyDescription={copy.empty}
       pathPlaceholder="runbooks/release.md"
       loadFile={async (path) => {

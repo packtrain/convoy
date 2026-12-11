@@ -15,7 +15,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { EmptyState } from "@/components/custom/empty-state";
-import { SettingsTwoColumnSection } from "@/components/custom/settings-layout";
 import { Button } from "@/components/ui/button";
 import type { SkillFile } from "@/convex/lib/contracts/skills";
 
@@ -29,7 +28,6 @@ export function SkillFileList({
   reservedPaths = [],
   disabled = false,
   readOnly = false,
-  description = "Additional files an agent can read on demand. Folders live in the path.",
   emptyDescription = "Additional files an agent reads on demand.",
   pathPlaceholder,
   loadFile,
@@ -43,7 +41,6 @@ export function SkillFileList({
   disabled?: boolean;
   /** Files open to read, with no add, save or delete. */
   readOnly?: boolean;
-  description?: string;
   emptyDescription?: string;
   pathPlaceholder?: string;
   loadFile?: (path: string) => Promise<SkillFile>;
@@ -111,47 +108,69 @@ export function SkillFileList({
   }
 
   return (
-    <SettingsTwoColumnSection title="Files" description={description}>
-      <div className="grid gap-3" data-testid="skill-file-list">
-        {sorted.length > 0 ? (
-          <>
-            <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background">
-              {sorted.map((file) => (
-                <li key={file.path} className="flex items-center gap-3 px-4 py-2.5">
-                  <FileText className="size-4 shrink-0 text-muted-foreground" />
-                  <button
+    <>
+    <div className="grid gap-3" data-testid="skill-file-list">
+      {sorted.length > 0 ? (
+        <>
+          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background">
+            {sorted.map((file) => (
+              <li key={file.path} className="flex items-center gap-3 px-4 py-2.5">
+                <FileText className="size-4 shrink-0 text-muted-foreground" />
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 cursor-pointer truncate text-left text-sm hover:underline"
+                  disabled={disabled || pending}
+                  onClick={() => void open(file)}
+                >
+                  {file.path}
+                </button>
+                {readOnly ? null : (
+                  <Button
                     type="button"
-                    className="min-w-0 flex-1 cursor-pointer truncate text-left text-sm hover:underline"
-                    disabled={disabled || pending}
-                    onClick={() => void open(file)}
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Delete ${file.path}`}
+                    disabled={disabled}
+                    onClick={() => {
+                      rememberOpener();
+                      setPathToDelete(file.path);
+                    }}
                   >
-                    {file.path}
-                  </button>
-                  {readOnly ? null : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Delete ${file.path}`}
-                      disabled={disabled}
-                      onClick={() => {
-                        rememberOpener();
-                        setPathToDelete(file.path);
-                      }}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {readOnly ? null : (
+                    <Trash2 className="size-4" />
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {readOnly ? null : (
+            <Button
+              ref={addButton}
+              type="button"
+              variant="outline"
+              size="settings"
+              className="justify-self-start"
+              disabled={disabled || pending}
+              onClick={() => {
+                rememberOpener();
+                setEditing({ file: null });
+              }}
+            >
+              <Plus className="size-4" />
+              Add file
+            </Button>
+          )}
+        </>
+      ) : (
+        <EmptyState
+          icon={FileText}
+          title="No additional files"
+          description={emptyDescription}
+          action={
+            readOnly ? undefined : (
               <Button
                 ref={addButton}
                 type="button"
-                variant="outline"
-                size="settings"
-                className="justify-self-start"
+                variant="secondary"
                 disabled={disabled || pending}
                 onClick={() => {
                   rememberOpener();
@@ -161,73 +180,51 @@ export function SkillFileList({
                 <Plus className="size-4" />
                 Add file
               </Button>
-            )}
-          </>
-        ) : (
-          <EmptyState
-            icon={FileText}
-            title="No additional files"
-            description={emptyDescription}
-            action={
-              readOnly ? undefined : (
-                <Button
-                  ref={addButton}
-                  type="button"
-                  variant="secondary"
-                  disabled={disabled || pending}
-                  onClick={() => {
-                    rememberOpener();
-                    setEditing({ file: null });
-                  }}
-                >
-                  <Plus className="size-4" />
-                  Add file
-                </Button>
-              )
-            }
-          />
-        )}
-      </div>
-
-      <AlertDialog open={pathToDelete !== null} onOpenChange={(open) => (open ? null : setPathToDelete(null))}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete file?</AlertDialogTitle>
-            <AlertDialogDescription>{pathToDelete ? `Delete ${pathToDelete}?` : "Delete this file?"}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                if (pathToDelete) {
-                  focusAddAfterDelete.current = true;
-                  void Promise.resolve(onDelete(pathToDelete)).catch(() => (focusAddAfterDelete.current = false));
-                }
-                returnFocus.current = null;
-                setPathToDelete(null);
-              }}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {editing ? (
-        <SkillFileDialog
-          key={editingPath ?? "new-file"}
-          file={editing.file}
-          takenPaths={files.filter((file) => file.path !== editingPath).map((file) => file.path)}
-          reservedPaths={reservedPaths}
-          pathPlaceholder={pathPlaceholder}
-          pending={pending}
-          readOnly={readOnly}
-          onSave={handleSave}
-          // A pending save owns the dialog, so its result never lands on a later one.
-          onClose={() => (pending ? undefined : setEditing(null))}
+            )
+          }
         />
-      ) : null}
-    </SettingsTwoColumnSection>
+      )}
+    </div>
+
+    <AlertDialog open={pathToDelete !== null} onOpenChange={(open) => (open ? null : setPathToDelete(null))}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete file?</AlertDialogTitle>
+          <AlertDialogDescription>{pathToDelete ? `Delete ${pathToDelete}?` : "Delete this file?"}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            onClick={() => {
+              if (pathToDelete) {
+                focusAddAfterDelete.current = true;
+                void Promise.resolve(onDelete(pathToDelete)).catch(() => (focusAddAfterDelete.current = false));
+              }
+              returnFocus.current = null;
+              setPathToDelete(null);
+            }}
+          >
+            Delete
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
+    {editing ? (
+      <SkillFileDialog
+        key={editingPath ?? "new-file"}
+        file={editing.file}
+        takenPaths={files.filter((file) => file.path !== editingPath).map((file) => file.path)}
+        reservedPaths={reservedPaths}
+        pathPlaceholder={pathPlaceholder}
+        pending={pending}
+        readOnly={readOnly}
+        onSave={handleSave}
+        // A pending save owns the dialog, so its result never lands on a later one.
+        onClose={() => (pending ? undefined : setEditing(null))}
+      />
+    ) : null}
+    </>
   );
 }
