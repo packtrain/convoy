@@ -217,9 +217,9 @@ describe("reading the overview", () => {
     expect(overview.commits).toEqual([expect.objectContaining({ sha: "c1", message: "Add reader", author: "Robin" })]);
     expect(overview.checks.map((check) => [check.name, check.state, check.summary])).toEqual([
       ["test", "success", "All green"],
-      ["lint", "failure", "failure"],
-      ["skip", "success", "skipped"],
-      ["e2e", "pending", "in_progress"],
+      ["lint", "failure", "Failure"],
+      ["skip", "success", "Skipped"],
+      ["e2e", "pending", "In Progress"],
       ["deploy", "failure", "Build failed"],
     ]);
     expect(overview.reviews.map((review) => [review.author, review.state, review.authorAvatarUrl])).toEqual([

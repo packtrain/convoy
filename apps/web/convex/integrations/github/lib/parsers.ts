@@ -126,6 +126,8 @@ export function normalizeDiffFiles(rawFiles: unknown[]) {
 const login = (user: unknown) => (typeof user === "object" && user !== null && typeof (user as { login?: unknown }).login === "string" ? (user as { login: string }).login : "ghost");
 export const userId = (user: unknown) => (typeof user === "object" && user !== null && typeof (user as { id?: unknown }).id === "number" ? (user as { id: number }).id : undefined);
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+/** GitHub's `in_progress`-style enum as a label: `In Progress`. */
+const label = (value: unknown) => text(value).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const avatarUrl = (user: unknown) => text(record(user ?? {}).avatar_url) || null;
 
 type CheckState = PullRequestOverview["checks"][number]["state"];
@@ -291,7 +293,7 @@ export function normalizeChecks(appId: string, checkRuns: unknown, status: unkno
       id: `run:${num(run.id)}`,
       name: str(run.name),
       state: checkRunState(run),
-      summary: text(output.title) || text(run.conclusion) || text(run.status),
+      summary: text(output.title) || label(run.conclusion) || label(run.status),
       url: text(run.html_url) || text(run.details_url) || null,
       fromConvoy: String(record(run.app ?? {}).id) === appId,
     };
