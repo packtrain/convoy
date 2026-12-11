@@ -118,7 +118,7 @@ export function AgentEditor() {
       <span className={styles.checkbox}><span><Check /></span>Enable automation</span>
       <div className={styles.automation}>
         <p>Review the changes on this task against its plan.</p>
-        <div className={styles.automationBar}><span><RuntimeIcon runtime="codex" />GPT-6.2 Astra<ChevronDown /></span><span><MousePointerClick />Act<ChevronDown /></span><span><GitBranch />Work locally<ChevronDown /></span></div>
+        <div className={styles.automationBar}><span><RuntimeIcon runtime="codex" />GPT-6.3 Astra<ChevronDown /></span><span><MousePointerClick />Act<ChevronDown /></span><span><GitBranch />Work locally<ChevronDown /></span></div>
       </div>
     </Section>
     <Section title="Prompt" description="Write the working prompt that will be copied into project agents.">
@@ -215,7 +215,7 @@ export function RunbookWrite() {
 // A finished run folds two or more tool calls under one row (group-consecutive-tool-parts.ts).
 export function SkillFix() {
   return <div className={`${styles.fragment} ${styles.messages}`}>
-    <User>Council used an old Codex model ID. Point <code>codex</code> at GPT-6.2 Astra.</User>
+    <User>Council used an old Codex model ID. Point <code>codex</code> at GPT-6.3 Astra.</User>
     <Worked time="6s">
       <Mcp tool="Read skill file" />
       <Mcp tool="Update skill" />
@@ -226,10 +226,10 @@ export function SkillFix() {
 
 // The organization's plan → build → review prompts (example data), drawn as their threads: council fan-outs merge in your thread,
 // and the review and UX rounds loop until clean. Each parallel group mixes vendors, and Opus never reviews its own thread's work.
-// Codex runs GPT-6.2 Astra, as after the SkillFix above; Gemini is models.md's Gemini 4 Neon. A diagram, not product UI.
+// Codex runs GPT-6.3 Astra, as after the SkillFix above; Gemini is models.md's Gemini 4 Neon. A diagram, not product UI.
 type Node = { runtime: PreviewRuntime; model: string; text?: string };
 type Stage = { title: string; note?: string; parallel?: Node[]; node: Node; loop?: string };
-const fable: Node = { runtime: "claude-code", model: "Fable 5.2" }, astra: Node = { runtime: "codex", model: "GPT-6.2 Astra" };
+const fable: Node = { runtime: "claude-code", model: "Fable 5.2" }, astra: Node = { runtime: "codex", model: "GPT-6.3 Astra" };
 const neon: Node = { runtime: "gemini", model: "Gemini 4 Neon" }, opus: Node = { runtime: "claude-code", model: "Opus 5.5" };
 const stages: Stage[] = [
   { title: "Plan", note: "Three planners in parallel", parallel: [fable, astra, neon], node: { ...opus, text: "Merges the plans into one on the task, and waits for your approval if you ask" } },
@@ -266,9 +266,9 @@ export function TeamPrompt() {
     <Field label="Command key"><span className={styles.nameRow}><span className={styles.addon}>/</span><span className={`${styles.input} ${styles.addonInput}`}>plan-build-review</span></span></Field>
     <Editor>
       <ol>
-        <li><b>Plan.</b> Start three new threads, on Fable 5.2, GPT-6.2 Astra and Gemini 4 Neon, and ask each to plan this task. Wait until all three report, then merge their plans into one artifact on the task.</li>
+        <li><b>Plan.</b> Start three new threads, on Fable 5.2, GPT-6.3 Astra and Gemini 4 Neon, and ask each to plan this task. Wait until all three report, then merge their plans into one artifact on the task.</li>
         <li><b>Implement.</b> Build the merged plan, then run the lint, typecheck and tests.</li>
-        <li><b>Review.</b> Start two reviewer threads, on GPT-6.2 Astra and Gemini 4 Neon, and merge their findings. Fix what holds up. Then start one new reviewer a round until a round comes back clean, 3 rounds at most.</li>
+        <li><b>Review.</b> Start two reviewer threads, on GPT-6.3 Astra and Gemini 4 Neon, and merge their findings. Fix what holds up. Then start one new reviewer a round until a round comes back clean, 3 rounds at most.</li>
         <li><b>UX review.</b> Start two UX reviewers, on GPT-6.2 Sol and Fable 5.2, to score each changed screen. Fix their findings, and repeat until every category scores 8 or more, 2 rounds at most.</li>
         <li><b>Report.</b> Write a report artifact on the task.</li>
       </ol>

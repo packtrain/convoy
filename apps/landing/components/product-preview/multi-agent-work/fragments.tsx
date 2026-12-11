@@ -42,7 +42,7 @@ type Child = { title: string; runtime: PreviewRuntime; name: string; model: stri
 const children: Child[] = [
   { title: "Implement retries", runtime: "claude-code", name: "Claude Code", model: "Opus 5.5", status: "Working", note: "Adding jitter to the backoff" },
   { title: "Review retry handling", runtime: "claude-code", name: "Claude Code", model: "Fable 5.2", status: "Done", note: "Sent the review: 2 issues" },
-  { title: "Test retry limits", runtime: "codex", name: "Codex", model: "GPT-6.2 Astra", status: "Waiting", note: "Asks to run the load test" },
+  { title: "Test retry limits", runtime: "codex", name: "Codex", model: "GPT-6.3 Astra", status: "Waiting", note: "Asks to run the load test" },
 ];
 export function TeamDiagram() {
   return <figure className={styles.diagram} data-diagram><div className={styles.layout}>
@@ -51,7 +51,7 @@ export function TeamDiagram() {
       <div className={styles.messages}>
         <User>{firstMessage}</User>
         <div className={styles.tools}><Mcp tool="Create thread" /><Mcp tool="Create thread" /><Mcp tool="Create thread" /></div>
-        <p>Opus 5.5 is implementing, GPT-6.2 Astra is testing the retry limits, and Fable 5.2 reviewed the diff.</p>
+        <p>Opus 5.5 is implementing, GPT-6.3 Astra is testing the retry limits, and Fable 5.2 reviewed the diff.</p>
         <Foreign age="2m">{review}</Foreign>
         <Mcp tool="Send thread message" />
         <p>Sent the review to Implement retries. It&apos;s fixing both now.</p>
@@ -170,7 +170,7 @@ const Bash = ({ script, report }: { script: string; report: string }) => <div cl
 const stages: { name: string; engineering?: ReactNode; review?: ReactNode }[] = [
   { name: "Plan", engineering: <><Prompt pill="Plan">Write an implementation plan for the attached task and save it as an artifact.</Prompt><Wait>Approve the plan</Wait></> },
   { name: "Implement", engineering: <Prompt>Build the approved plan and add a test for each change.</Prompt> },
-  { name: "Verify", engineering: <Bash script="pnpm test:once" report="Report on failure" />, review: <><Prompt runtime={["claude-code", "Fable 5.2"]}>Review only signature checks and error handling in src/webhooks/.</Prompt><Prompt runtime={["codex", "GPT-6.2 Astra"]} wide>Review only retry limits and idempotency in src/workers/.</Prompt></> },
+  { name: "Verify", engineering: <Bash script="pnpm test:once" report="Report on failure" />, review: <><Prompt runtime={["claude-code", "Fable 5.2"]}>Review only signature checks and error handling in src/webhooks/.</Prompt><Prompt runtime={["codex", "GPT-6.3 Astra"]} wide>Review only retry limits and idempotency in src/workers/.</Prompt></> },
 ];
 export function WorkflowStage() {
   return <div className={`${wf.scene} ${styles.grid}`} data-fit>
@@ -259,7 +259,7 @@ function RunPanel({ stages: runStages, status = "Running", tabs = false }: { sta
     </li>)}</ul></li>)}</ol>
   </div>;
 }
-const fable: [PreviewRuntime, string] = ["claude-code", "Fable 5.2"], astra: [PreviewRuntime, string] = ["codex", "GPT-6.2 Astra"], opusStep: [PreviewRuntime, string] = ["claude-code", "Opus 5.5"];
+const fable: [PreviewRuntime, string] = ["claude-code", "Fable 5.2"], astra: [PreviewRuntime, string] = ["codex", "GPT-6.3 Astra"], opusStep: [PreviewRuntime, string] = ["claude-code", "Opus 5.5"];
 const plan: Step[] = [{ title: "Write the plan", status: "completed", lane: "Engineering", model: opusStep }, { title: "Approve the plan", status: "completed", lane: "Engineering" }];
 const verify = (status: Step["status"], failed: Step["status"] = status): [string, Step[]] => ["Verify", [{ title: "Bash script", status, lane: "Engineering" }, { title: "Review webhooks", status: failed, lane: "Review", model: fable }, { title: "Review retries", status, lane: "Review", model: astra }]];
 // Mid-run, from the Workflow tab of the Engineering lane thread.

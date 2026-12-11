@@ -1,9 +1,9 @@
 {
-  "snapshotVersion": "litellm-v4-1b101e8a61c2fb9e3477f15bf2cb5872d68dbd6d",
-  "sourceUrl": "https://raw.githubusercontent.com/BerriAI/litellm/1b101e8a61c2fb9e3477f15bf2cb5872d68dbd6d/model_prices_and_context_window.json",
-  "sourceRevision": "1b101e8a61c2fb9e3477f15bf2cb5872d68dbd6d",
-  "sourceSha256": "6d910af737f1c4853765535aaebc55965b1a817765f4d96a63466f167ca60422",
-  "retrievedOn": "2026-11-21",
+  "snapshotVersion": "litellm-v4-e0fd6662c5160ef8df3c990c7e19b9041f07574b",
+  "sourceUrl": "https://raw.githubusercontent.com/BerriAI/litellm/e0fd6662c5160ef8df3c990c7e19b9041f07574b/model_prices_and_context_window.json",
+  "sourceRevision": "e0fd6662c5160ef8df3c990c7e19b9041f07574b",
+  "sourceSha256": "4b9d09f90e22de8c6f1e1649aef6c7ae94c2ed7f9eca765d2724dd6262d7917e",
+  "retrievedOn": "2026-12-11",
   "units": "USD/token",
   "tariffBasis": "standard-short-context-api-equivalent",
   "models": {
@@ -273,10 +273,10 @@
       "output": 0.00000132
     },
     "bedrock_mantle/openai.gpt-5.6-sol": {
-      "input": 0.0000044,
-      "cacheRead": 4.4e-7,
-      "cacheWrite": 0.0000055,
-      "output": 0.000022
+      "input": 0.0000055,
+      "cacheRead": 5.5e-7,
+      "cacheWrite": 0.000006875,
+      "output": 0.000033
     },
     "bedrock_mantle/openai.gpt-5.6-terra": {
       "input": 0.0000022,
@@ -289,6 +289,12 @@
       "cacheRead": 0.0000011,
       "cacheWrite": 0.00001375,
       "output": 0.000055
+    },
+    "bedrock_mantle/openai.gpt-6-cyber": {
+      "input": 0.000022,
+      "cacheRead": 0.0000022,
+      "cacheWrite": 0.0000275,
+      "output": 0.00011
     },
     "bedrock_mantle/openai.gpt-6-luna": {
       "input": 1.1e-7,
@@ -690,14 +696,14 @@
       "output": 0.00000375
     },
     "gemini/gemini-4-argon": {
-      "input": 0.000002,
-      "cacheRead": 1e-7,
-      "output": 0.00001
+      "input": 0.000004,
+      "cacheRead": 2e-7,
+      "output": 0.00002
     },
     "gemini/gemini-4-carbon": {
-      "input": 0.000002,
-      "cacheRead": 1e-7,
-      "output": 0.00001
+      "input": 0.000004,
+      "cacheRead": 2e-7,
+      "output": 0.00002
     },
     "gemini/gemini-4-hydrogen": {
       "input": 0.0000015,
@@ -857,10 +863,10 @@
       "output": 0.0000012
     },
     "global.openai.gpt-5.6-sol": {
-      "input": 0.000004,
-      "cacheRead": 4e-7,
-      "cacheWrite": 0.000005,
-      "output": 0.00002
+      "input": 0.000005,
+      "cacheRead": 5e-7,
+      "cacheWrite": 0.00000625,
+      "output": 0.00003
     },
     "global.openai.gpt-5.6-terra": {
       "input": 0.000002,
@@ -873,6 +879,12 @@
       "cacheRead": 0.000001,
       "cacheWrite": 0.0000125,
       "output": 0.00005
+    },
+    "global.openai.gpt-6-cyber": {
+      "input": 0.00002,
+      "cacheRead": 0.000002,
+      "cacheWrite": 0.000025,
+      "output": 0.0001
     },
     "global.openai.gpt-6-luna": {
       "input": 1e-7,
@@ -1193,10 +1205,10 @@
       "output": 0.00018
     },
     "gpt-5.6": {
-      "input": 0.000004,
-      "cacheRead": 4e-7,
-      "cacheWrite": 0.000005,
-      "output": 0.00002
+      "input": 0.000005,
+      "cacheRead": 5e-7,
+      "cacheWrite": 0.00000625,
+      "output": 0.00003
     },
     "gpt-5.6-cyber": {
       "input": 0.0000125,
@@ -1211,10 +1223,10 @@
       "output": 0.0000012
     },
     "gpt-5.6-sol": {
-      "input": 0.000004,
-      "cacheRead": 4e-7,
-      "cacheWrite": 0.000005,
-      "output": 0.00002
+      "input": 0.000005,
+      "cacheRead": 5e-7,
+      "cacheWrite": 0.00000625,
+      "output": 0.00003
     },
     "gpt-5.6-terra": {
       "input": 0.000002,
@@ -1226,6 +1238,11 @@
       "input": 0.00001,
       "cacheRead": 0.000001,
       "cacheWrite": 0.0000125,
+      "output": 0.00005
+    },
+    "gpt-6-astra-healthcare": {
+      "input": 0.00001,
+      "cacheRead": 0.000001,
       "output": 0.00005
     },
     "gpt-6-astra-law": {
@@ -1263,6 +1280,11 @@
       "cacheWrite": 0.0000025,
       "output": 0.00001
     },
+    "gpt-6.1-sol-healthcare": {
+      "input": 0.000002,
+      "cacheRead": 1e-7,
+      "output": 0.00001
+    },
     "gpt-6.1-terra": {
       "input": 0.000001,
       "cacheRead": 5e-8,
@@ -1270,6 +1292,12 @@
       "output": 0.000005
     },
     "gpt-6.2-astra": {
+      "input": 0.000008,
+      "cacheRead": 4e-7,
+      "cacheWrite": 0.00001,
+      "output": 0.00004
+    },
+    "gpt-6.2-astra-healthcare": {
       "input": 0.000008,
       "cacheRead": 4e-7,
       "cacheWrite": 0.00001,
@@ -1286,6 +1314,18 @@
       "cacheRead": 1e-7,
       "cacheWrite": 0.0000025,
       "output": 0.00001
+    },
+    "gpt-6.2-sol-healthcare": {
+      "input": 0.000002,
+      "cacheRead": 1e-7,
+      "cacheWrite": 0.0000025,
+      "output": 0.00001
+    },
+    "gpt-6.3-astra": {
+      "input": 0.000008,
+      "cacheRead": 4e-7,
+      "cacheWrite": 0.00001,
+      "output": 0.00004
     },
     "jp.anthropic.claude-haiku-4-5-20251001-v1:0": {
       "input": 0.0000011,
@@ -1593,10 +1633,10 @@
       "output": 0.00000132
     },
     "us.openai.gpt-5.6-sol": {
-      "input": 0.0000044,
-      "cacheRead": 4.4e-7,
-      "cacheWrite": 0.0000055,
-      "output": 0.000022
+      "input": 0.0000055,
+      "cacheRead": 5.5e-7,
+      "cacheWrite": 0.000006875,
+      "output": 0.000033
     },
     "us.openai.gpt-5.6-terra": {
       "input": 0.0000022,
@@ -1609,6 +1649,12 @@
       "cacheRead": 0.0000011,
       "cacheWrite": 0.00001375,
       "output": 0.000055
+    },
+    "us.openai.gpt-6-cyber": {
+      "input": 0.000022,
+      "cacheRead": 0.0000022,
+      "cacheWrite": 0.0000275,
+      "output": 0.00011
     },
     "us.openai.gpt-6-luna": {
       "input": 1.1e-7,

@@ -5,6 +5,7 @@ import type { CodexAvailableCli } from "./validators";
 
 export const CODEX_MODEL_SLOTS = [
   "default",
+  "gpt-6.3-astra",
   "gpt-6.2-astra",
   "gpt-6.2-sol",
   "gpt-6-astra",
@@ -24,14 +25,15 @@ export type CodexModelSlot = (typeof CODEX_MODEL_SLOTS)[number];
 
 // Retired models stay valid for stored selections.
 const RETIRED_CODEX_MODEL_SLOTS: readonly CodexModelSlot[] = [
+  "gpt-6.2-astra",
+  "gpt-6-astra",
   "gpt-5.5",
   "gpt-5.4",
   "gpt-5.4-mini",
   "gpt-5.3-codex-spark",
 ];
-const CODEX_SELECTABLE_MODEL_SLOTS = CODEX_MODEL_SLOTS.filter(
-  (slot) => !RETIRED_CODEX_MODEL_SLOTS.includes(slot),
-);
+const isSelectable = (slot: CodexModelSlot) => !RETIRED_CODEX_MODEL_SLOTS.includes(slot);
+const CODEX_SELECTABLE_MODEL_SLOTS = CODEX_MODEL_SLOTS.filter(isSelectable);
 
 type CodexResolvedModel = {
   label: string;
@@ -44,9 +46,14 @@ const CODEX_MODEL_OPTIONS: Record<CodexModelSlot, CodexResolvedModel> = {
     label: "Default",
     description: "Use the connected machine's configured Codex model",
   },
+  "gpt-6.3-astra": {
+    label: "GPT-6.3 Astra",
+    description: "Latest flagship model",
+    runModel: "gpt-6.3-astra",
+  },
   "gpt-6.2-astra": {
     label: "GPT-6.2 Astra",
-    description: "Latest flagship model",
+    description: "Previous flagship model",
     runModel: "gpt-6.2-astra",
   },
   "gpt-6.2-sol": {
@@ -129,6 +136,7 @@ export function normalizeCodexModel(cliModel: CliRuntimeModel | undefined): stri
  * `global.` inference profiles. Saved slots stay the same across providers.
  */
 const AWS_CODEX_MODEL_SLOTS = [
+  "gpt-6.3-astra",
   "gpt-6.2-astra",
   "gpt-6.2-sol",
   "gpt-6-astra",
@@ -138,6 +146,7 @@ const AWS_CODEX_MODEL_SLOTS = [
   "gpt-5.6-terra",
   "gpt-5.6-luna",
 ] as const satisfies readonly CodexModelSlot[];
+const AWS_SELECTABLE_CODEX_MODEL_SLOTS = AWS_CODEX_MODEL_SLOTS.filter(isSelectable);
 const AWS_RUN_MODEL_PREFIX = { mantle: "openai.", bedrock: "global.openai." } as const;
 /** The model an AWS connection or key starts on. */
 export const DEFAULT_AWS_CODEX_MODEL_SLOT = "gpt-6-sol" satisfies (typeof AWS_CODEX_MODEL_SLOTS)[number];
@@ -199,9 +208,9 @@ export function getCodexModelOptions(
   const own = awsProviderOf(availableClis, undefined);
   const keys = (getCodexAvailableCli(availableClis)?.keys ?? []).flatMap((entry) => {
     const provider = awsProviderOf(availableClis, entry.name);
-    return provider ? AWS_CODEX_MODEL_SLOTS.map((slot) => toOption(slot, entry.name, provider)) : [];
+    return provider ? AWS_SELECTABLE_CODEX_MODEL_SLOTS.map((slot) => toOption(slot, entry.name, provider)) : [];
   });
-  return [...(own ? AWS_CODEX_MODEL_SLOTS : CODEX_SELECTABLE_MODEL_SLOTS).map((slot) => toOption(slot, undefined, own)), ...keys];
+  return [...(own ? AWS_SELECTABLE_CODEX_MODEL_SLOTS : CODEX_SELECTABLE_MODEL_SLOTS).map((slot) => toOption(slot, undefined, own)), ...keys];
 }
 
 export function getCodexModelOption(

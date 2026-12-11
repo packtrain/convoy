@@ -130,9 +130,8 @@ describe("cli runtime registry", () => {
     const bedrock = [{ type: "codex" as const, version: "0.156.1", provider: "bedrock" as const, region: "us-east-1" }];
     expect(getCliModelOptions({ cliType: "codex", availableClis: mantle }).map((option) => [option.value, option.runModel]))
       .toEqual([
-        ["gpt-6.2-astra", "openai.gpt-6.2-astra"],
+        ["gpt-6.3-astra", "openai.gpt-6.3-astra"],
         ["gpt-6.2-sol", "openai.gpt-6.2-sol"],
-        ["gpt-6-astra", "openai.gpt-6-astra"],
         ["gpt-6-sol", "openai.gpt-6-sol"],
         ["gpt-6-luna", "openai.gpt-6-luna"],
         ["gpt-5.6-sol", "openai.gpt-5.6-sol"],
@@ -143,8 +142,13 @@ describe("cli runtime registry", () => {
       .toBe("global.openai.gpt-6-sol");
     expect(resolveCliRunModel({ cliType: "codex", cliModel: "gpt-5.6-terra", availableClis: bedrock }))
       .toBe("global.openai.gpt-5.6-terra");
+    expect(resolveCliRunModel({ cliType: "codex", cliModel: "gpt-6.3-astra", availableClis: bedrock }))
+      .toBe("global.openai.gpt-6.3-astra");
+    // Retired AWS slots leave the menu but stored selections still run (OS-2905).
     expect(resolveCliRunModel({ cliType: "codex", cliModel: "gpt-6.2-astra", availableClis: bedrock }))
       .toBe("global.openai.gpt-6.2-astra");
+    expect(resolveCliRunModel({ cliType: "codex", cliModel: "gpt-6-astra", availableClis: mantle }))
+      .toBe("openai.gpt-6-astra");
     // Default and native-only slots stay readable but never run on AWS.
     for (const cliModel of ["default", "gpt-6.1-sol", "gpt-5.5"]) {
       expect(resolveCliRunModel({ cliType: "codex", cliModel, availableClis: mantle })).toBeUndefined();
@@ -155,7 +159,7 @@ describe("cli runtime registry", () => {
 
   test("offers AWS Codex efforts without ultra (OS-2105)", () => {
     const availableClis = [{ type: "codex" as const, version: "0.156.1", provider: "mantle" as const, region: "us-east-1" }];
-    for (const cliModel of ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra"]) {
+    for (const cliModel of ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra"]) {
       expect(getCliEffortOptions("codex", { cliModel, availableClis }).map((option) => option.value))
         .toEqual(["default", "low", "medium", "high", "xhigh", "max"]);
     }
@@ -672,7 +676,7 @@ describe("cli runtime registry", () => {
     expect(
       normalizeCliModelForStorage({ cliType: "codex", cliModel: "gpt-6-astra" }),
     ).toBe("gpt-6-astra");
-    for (const cliModel of ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"]) {
+    for (const cliModel of ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"]) {
       expect(resolveCliRunModel({ cliType: "codex", cliModel })).toBe(cliModel);
     }
     expect(
@@ -703,9 +707,8 @@ describe("cli runtime registry", () => {
     const options = getCliModelOptions({ cliType: "codex" });
     expect(options.map((option) => option.value)).toEqual([
       "default",
-      "gpt-6.2-astra",
+      "gpt-6.3-astra",
       "gpt-6.2-sol",
-      "gpt-6-astra",
       "gpt-6.1-sol",
       "gpt-6-sol",
       "gpt-6-luna",
@@ -713,14 +716,11 @@ describe("cli runtime registry", () => {
       "gpt-5.6-terra",
       "gpt-5.6-luna",
     ]);
-    expect(options.find((option) => option.value === "gpt-6.2-astra")?.label).toBe(
-      "GPT-6.2 Astra",
+    expect(options.find((option) => option.value === "gpt-6.3-astra")?.label).toBe(
+      "GPT-6.3 Astra",
     );
     expect(options.find((option) => option.value === "gpt-6.2-sol")?.label).toBe(
       "GPT-6.2 Sol",
-    );
-    expect(options.find((option) => option.value === "gpt-6-astra")?.label).toBe(
-      "GPT-6 Astra",
     );
     expect(options.find((option) => option.value === "gpt-6.1-sol")?.label).toBe(
       "GPT-6.1 Sol",
@@ -832,6 +832,8 @@ describe("cli runtime registry", () => {
     ["claude-code", "opus-1m", "Opus (1M)", "opus[1m]"],
     ["claude-code", "haiku", "Haiku", "haiku"],
     ["cursor", "claude-opus-4-8", "Opus 4.8", "claude-opus-4-8"],
+    ["codex", "gpt-6.2-astra", "GPT-6.2 Astra", "gpt-6.2-astra"],
+    ["codex", "gpt-6-astra", "GPT-6 Astra", "gpt-6-astra"],
     ["codex", "gpt-5.5", "GPT-5.5", "gpt-5.5"],
     ["codex", "gpt-5.4", "GPT-5.4", "gpt-5.4"],
     ["codex", "gpt-5.4-mini", "GPT-5.4 Mini", "gpt-5.4-mini"],
@@ -889,7 +891,7 @@ describe("cli runtime registry", () => {
   });
 
   test("Codex exposes GPT-6 Astra and Sol reasoning levels", () => {
-    for (const cliModel of ["gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol"]) {
+    for (const cliModel of ["gpt-6.3-astra", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol"]) {
       expect(getCliEffortOptions("codex", { cliModel }).map((option) => option.value))
         .toEqual(["default", "low", "medium", "high", "xhigh", "max", "ultra"]);
     }

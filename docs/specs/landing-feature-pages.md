@@ -666,7 +666,7 @@ shifts left on a phone.
    and for one prompt that shows how a thread starts others. Five numbered
    stages run down a spine: Plan (three new threads on Fable 5.2, GPT-6.2
    Astra and Gemini 4 Neon, merged in your thread, which waits for approval
-   if asked), Implement, Review (two new reviewer threads on GPT-6.2 Astra
+   if asked), Implement, Review (two new reviewer threads on GPT-6.3 Astra
    and Gemini 4 Neon merged and fixed, then a loop of one reviewer a round
    until a round is clean, 3 rounds at most), UX review (GPT-6.2 Sol and
    Fable 5.2, fixed, looping until every category scores 8 or more, 2 rounds at most,
@@ -683,7 +683,7 @@ shifts left on a phone.
    your thread back into the reviewers, its label under the line. Below
    640px of diagram width each stage stacks under its head, parallel threads
    sit two to a row, and a loop is a line of text with its icon. The prompts
-   say GPT-6 Astra; the page writes GPT-6.2 Astra everywhere, as council's
+   say GPT-6 Astra; the page writes GPT-6.3 Astra everywhere, as council's
    `models.md` reads after the Skills section's fix. Round 1 of review uses
    two reviewers only on a large or risky change in `iar:auto`; the example
    prompt always does. Under the diagram, the caption says every thread has
@@ -742,7 +742,7 @@ first section's design, and ruled out Use cases and Best practices sections,
 so each practice is a caption beside its capability. One story runs through
 it: on NS-142 a coordinator thread on Opus 5.5 starts an implementer (Claude
 Code, Opus 5.5), a reviewer (Claude Code, Fable 5.2) and a tester (Codex,
-GPT-6.2 Astra), and the same routine is then saved as the "Ship a task"
+GPT-6.3 Astra), and the same routine is then saved as the "Ship a task"
 workflow. Crops live in `product-preview/multi-agent-work/fragments.tsx`,
 exported as `crops`, and show on `/playground/multi-agent-work`. The council
 skill and handoff, fork and group sharing belong to Agents and skills and
@@ -819,7 +819,7 @@ diagram right under it is the page's picture.
    Opus 5.5 and a Parallel Review lane; Plan (a prompt with a Plan override
    and the "Approve the plan" wait), Implement (a prompt) and Verify
    (`pnpm test:once` reporting on failure, beside two reviewers on Fable 5.2
-   and GPT-6.2 Astra, each told its own folder). Prompt cards show pills only
+   and GPT-6.3 Astra, each told its own folder). Prompt cards show pills only
    for their overrides, as the product does. From 640px the grid draws at
    95% so the Verify row clears the stage caption; both lanes and the filler
    still fit at 1024. On a phone the Stage column goes, as in the preview,
@@ -1280,7 +1280,7 @@ seven section titles in order, no Use cases, Best practices, Overview or
 council, the Gates label, no cut tab in any strip at 1440 or 390 (hidden tabs
 sit behind a chevron in the last visible one), the coordinator's three Create thread rows, Send thread message and
 badged reply, the children Working, Done and Waiting on Opus 5.5, Fable 5.2
-and GPT-6.2 Astra and right of the coordinator at 1440, the review loop's
+and GPT-6.3 Astra and right of the coordinator at 1440, the review loop's
 four blocks on Opus 5.5 and Fable 5.2 in turn with the model and CLI icon
 right of the title and no round tags or coordinator, at least three rows per
 block, the confident 18 passing tests, the reviewer's tests-miss finding with

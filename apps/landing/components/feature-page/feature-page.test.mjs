@@ -431,7 +431,7 @@ test('Agents and skills page: the shared playbook, three nouns, agents, memory a
     const skillStage = sections.nth(4).locator('[inert]').first();
     const skillFade = async () => { const [frame, step] = await Promise.all([skillStage.locator('..').boundingBox(), skillStage.getByText('1. Prepare', { exact: true }).boundingBox()]); return step.y + step.height < frame.y + frame.height * 0.58; };
     assert.ok(await skillFade(), 'at 1440 a SKILL.md step sits above the fade');
-    assert.ok(!text.includes('GPT-6 Astra'), 'every Codex model label is GPT-6.2 Astra');
+    assert.ok(!text.includes('GPT-6 Astra'), 'every Codex model label is GPT-6.3 Astra');
     const loop = sections.nth(5), diagram = loop.locator('[data-diagram]');
     assert.ok(!/workflow/i.test(await loop.innerText()), 'a prompt chain is not the Workflows feature');
     const stageNames = ['Plan', 'Implement', 'Review', 'UX review', 'Report'];
@@ -442,9 +442,9 @@ test('Agents and skills page: the shared playbook, three nouns, agents, memory a
       parallel: [...stage.querySelectorAll('[data-parallel] [data-node]')].map(node => ({ model: node.children[1].textContent, vendor: node.children[1].querySelector('svg').getAttribute('aria-label') })),
     })));
     assert.deepEqual(models.flatMap(stage => stage.mine), Array(5).fill('Opus 5.5'), 'your thread runs Opus 5.5 at every stage');
-    assert.deepEqual(models.map(stage => stage.parallel.map(node => node.model)), [['Fable 5.2', 'GPT-6.2 Astra', 'Gemini 4 Neon'], [], ['GPT-6.2 Astra', 'Gemini 4 Neon'], ['GPT-6.2 Sol', 'Fable 5.2'], []], 'mixed planners and reviewers; Opus never reviews its own work');
+    assert.deepEqual(models.map(stage => stage.parallel.map(node => node.model)), [['Fable 5.2', 'GPT-6.3 Astra', 'Gemini 4 Neon'], [], ['GPT-6.3 Astra', 'Gemini 4 Neon'], ['GPT-6.2 Sol', 'Fable 5.2'], []], 'mixed planners and reviewers; Opus never reviews its own work');
     for (const stage of models) assert.equal(new Set(stage.parallel.map(node => node.vendor)).size, stage.parallel.length, `each parallel group mixes vendors: ${JSON.stringify(stage.parallel)}`);
-    assert.ok((await loop.locator('[inert]').innerText()).includes('Fable 5.2, GPT-6.2 Astra and Gemini 4 Neon'), 'the prompt names the same planners');
+    assert.ok((await loop.locator('[inert]').innerText()).includes('Fable 5.2, GPT-6.3 Astra and Gemini 4 Neon'), 'the prompt names the same planners');
     assert.equal(await diagram.locator('[data-loop]').count(), 2, 'the review and UX rounds loop back');
     assert.ok(await diagram.locator('[data-node]').evaluateAll(all => all.every(node => node.textContent.startsWith('Your thread') || node.textContent.startsWith('New thread'))), 'each node says whose thread it is');
     const edges = await diagram.locator('[data-node]').evaluateAll(all => [...new Set(all.map(node => { const style = getComputedStyle(node); return `${style.borderTopColor} ${style.borderTopWidth} ${style.borderLeftColor} ${style.backgroundColor}`; }))]);
@@ -545,7 +545,7 @@ test('Multi-agent work page: a coordinator and its threads, plain-words prompts,
     assert.equal(await coordinator.locator('[data-sent-by]').count(), 1, 'a reply from another thread is badged');
     const children = diagram.locator('[data-child]');
     assert.deepEqual(await children.evaluateAll(all => all.map(child => child.querySelector('[data-status]').dataset.status)), ['Working', 'Done', 'Waiting']);
-    assert.deepEqual(await children.evaluateAll(all => all.map(child => child.children[1].textContent.split(' · ')[1])), ['Opus 5.5', 'Fable 5.2', 'GPT-6.2 Astra'], 'the reviewer runs on another model than the implementer');
+    assert.deepEqual(await children.evaluateAll(all => all.map(child => child.children[1].textContent.split(' · ')[1])), ['Opus 5.5', 'Fable 5.2', 'GPT-6.3 Astra'], 'the reviewer runs on another model than the implementer');
     const beside = async () => { const [left, right] = await Promise.all([coordinator.boundingBox(), children.first().boundingBox()]); return right.x > left.x + left.width; };
     assert.ok(await beside(), 'at 1440 the threads sit right of the coordinator');
 
