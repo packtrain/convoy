@@ -23,7 +23,11 @@ const threadBase = { ...common, subject: threadSubjectValidator };
 // The run's assistant message: the fan-out reads its tail for the
 // notification's reply excerpt. Optional — some wind-down paths (browser
 // cancel) have no meaningful message.
-const threadLifecyclePayload = v.object({ messageId: v.optional(v.id("cliMessages")) });
+const threadLifecyclePayload = v.object({
+  messageId: v.optional(v.id("cliMessages")),
+  /** Another thread's agent stopped the run (OS-2875): the notification reads as a stop. */
+  stoppedByAgent: v.optional(v.literal(true)),
+});
 
 /**
  * The bus event union — one member per type, ids and literals only (handlers load

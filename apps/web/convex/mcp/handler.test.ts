@@ -8646,6 +8646,41 @@ describe("mark_thread_done", () => {
   });
 });
 
+describe("stop_thread (OS-2875)", () => {
+  test("routes a whole-thread stop with the API key and no run selection", async () => {
+    const runMutation = vi.fn().mockResolvedValue(null);
+    const response = await handleMcpRequest({ runMutation } as unknown as ActionCtx, "sk_user_test", {
+      jsonrpc: "2.0", id: "stop", method: "tools/call",
+      params: { name: "stop_thread", arguments: { threadId: "thread_1" } },
+    });
+    expect(response?.error).toBeUndefined();
+    expect(runMutation.mock.calls.map(([fn, args]) => [getFunctionName(fn), args]))
+      .toEqual([["cli/threads/runControl:cancelProcessing", { threadId: "thread_1", apiKey: "sk_user_test" }]]);
+    expect(parseToolContentJson(response)).toEqual({ threadId: "thread_1" });
+  });
+
+  test("routes sourceThreadId as the stopping thread", async () => {
+    const runMutation = vi.fn().mockResolvedValue(null);
+    const response = await handleMcpRequest({ runMutation } as unknown as ActionCtx, "sk_user_test", {
+      jsonrpc: "2.0", id: "stop", method: "tools/call",
+      params: { name: "stop_thread", arguments: { threadId: "thread_1", sourceThreadId: "thread_2" } },
+    });
+    expect(response?.error).toBeUndefined();
+    expect(runMutation.mock.calls.map(([, args]) => args))
+      .toEqual([{ threadId: "thread_1", apiKey: "sk_user_test", stoppedBy: { kind: "thread", threadId: "thread_2" } }]);
+  });
+
+  test("rejects a missing thread ID before mutation", async () => {
+    const runMutation = vi.fn();
+    const response = await handleMcpRequest({ runMutation } as unknown as ActionCtx, "sk_user_test", {
+      jsonrpc: "2.0", id: "stop", method: "tools/call",
+      params: { name: "stop_thread", arguments: {} },
+    });
+    expect(response?.error?.code).toBe(-32602);
+    expect(runMutation).not.toHaveBeenCalled();
+  });
+});
+
 describe("attach_task_to_thread (OS-1713)", () => {
   test("routes a raw task ID and returns the thread summary", async () => {
     const runMutation = vi.fn().mockResolvedValue(null);

@@ -37,6 +37,7 @@ import { api } from "../../convex/_generated/api.js";
 import { resetCommandOptions } from "../test-helpers.js";
 import { createThreadCommand } from "./create.js";
 import { markThreadDoneCommand } from "./done.js";
+import { stopThreadCommand } from "./stop.js";
 import { sendThreadMessageCommand } from "./send.js";
 import { attachToResponseCommand } from "./attach.js";
 import { attachTaskToThreadCommand } from "./attach-task.js";
@@ -100,6 +101,7 @@ describe("threads write commands", () => {
     resetCommandOptions(createThreadCommand);
     resetCommandOptions(sendThreadMessageCommand);
     resetCommandOptions(markThreadDoneCommand);
+    resetCommandOptions(stopThreadCommand);
     resetCommandOptions(attachToResponseCommand);
     resetCommandOptions(attachTaskToThreadCommand);
     resetCommandOptions(listThreadChecksCommand);
@@ -959,6 +961,37 @@ describe("threads write commands", () => {
       readGuideCommand.setOptionValue("base", true);
       await invoke(readGuideCommand, ["thr_1"]);
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining("Write a plain guide"));
+    });
+  });
+
+  describe("threads stop (OS-2875)", () => {
+    it("stops the whole thread with no run selection and prints the success marker", async () => {
+      mutation.mockResolvedValue(null);
+      await invoke(stopThreadCommand, ["thr_1"]);
+      expect(isFunction(mutation.mock.calls[0][0], api.cli.threads.runControl.cancelProcessing)).toBe(true);
+      expect(mutation.mock.calls[0][1]).toEqual({ threadId: "thr_1" });
+      expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Stop requested");
+      expect(query).not.toHaveBeenCalled();
+    });
+
+    it("passes --source-thread as the stopping thread", async () => {
+      mutation.mockResolvedValue(null);
+      stopThreadCommand.setOptionValue("sourceThread", "thr_2");
+      await invoke(stopThreadCommand, ["thr_1"]);
+      expect(mutation.mock.calls[0][1]).toEqual({ threadId: "thr_1", stoppedBy: { kind: "thread", threadId: "thr_2" } });
+    });
+
+    it("prints JSON after success", async () => {
+      mutation.mockResolvedValue(null);
+      stopThreadCommand.setOptionValue("json", true);
+      await invoke(stopThreadCommand, ["thr_1"]);
+      expect(console.log).toHaveBeenCalledWith(JSON.stringify({ threadId: "thr_1" }, null, 2));
+    });
+
+    it("propagates stop errors without printing success", async () => {
+      mutation.mockRejectedValueOnce(new Error("Groups and workflow runs cannot be stopped"));
+      await expect(invoke(stopThreadCommand, ["thr_1"])).rejects.toThrow("cannot be stopped");
+      expect(console.log).not.toHaveBeenCalled();
     });
   });
 

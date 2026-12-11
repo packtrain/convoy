@@ -333,6 +333,37 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDefined();
   });
 
+  describe("a run another thread's agent stopped (OS-2875)", () => {
+    const STOPPER_ID = "stopper-thread-1" as Id<"cliThreads">;
+    const stoppedBy = (threadId: Id<"cliThreads">) =>
+      createAssistantMessage({ status: "failed", errorMessage: "Response stopped by user", stoppedBy: { kind: "thread", threadId } });
+
+    test("names the agent and links to the thread that stopped it", () => {
+      renderList({
+        visibleMessages: [createUserMessage(), stoppedBy(STOPPER_ID)],
+        organizationSlug: "acme",
+        projectAlias: "web",
+      });
+
+      expect(screen.getByText("Response stopped by another thread's agent")).toBeDefined();
+      expect(screen.queryByText("Response stopped by user")).toBeNull();
+      const link = screen.getByRole("link", { name: "Open that thread" });
+      expect(link.getAttribute("href")).toBe(`/o/acme/web/threads/${STOPPER_ID}`);
+      expect(screen.getByRole("button", { name: /Retry/ })).toBeDefined();
+    });
+
+    test("an agent that stopped its own thread gets no link to where you already are", () => {
+      renderList({
+        visibleMessages: [createUserMessage(), stoppedBy("thread-1" as Id<"cliThreads">)],
+        organizationSlug: "acme",
+        projectAlias: "web",
+      });
+
+      expect(screen.getByText("Response stopped by this thread's agent")).toBeDefined();
+      expect(screen.queryByRole("link", { name: "Open that thread" })).toBeNull();
+    });
+  });
+
   test("splits multi-line failure copy into headline and detail", () => {
     renderList({
       visibleMessages: [

@@ -37,6 +37,11 @@ const PAGE_SIZE = 20;
 
 type NotificationFeedItem = FunctionReturnType<typeof api.notifications.core.list>["page"][number];
 
+/** An agent's stop arrives as `thread.failed` but is deliberate, not a crash (OS-2875). */
+function isRunFailure(item: NotificationFeedItem): boolean {
+  return item.type === "thread.failed" && !item.snapshot.threadStoppedByAgent;
+}
+
 function notificationVerb(item: NotificationFeedItem): React.ReactNode {
   switch (item.type) {
     case "task.created":
@@ -62,7 +67,7 @@ function notificationVerb(item: NotificationFeedItem): React.ReactNode {
     case "thread.completed":
       return "finished";
     case "thread.failed":
-      return "failed";
+      return item.snapshot.threadStoppedByAgent ? "was stopped by another agent" : "failed";
     case "thread.waiting_input":
       return "is waiting for your input";
     default:
@@ -251,7 +256,7 @@ function NotificationRow({
           </span>
         </div>
         {/* Failure rows must not read as routine — the verb carries the alarm color. */}
-        <div className={cn("mt-0.5 text-sm", item.type === "thread.failed" ? "text-destructive" : "text-muted-foreground")}>
+        <div className={cn("mt-0.5 text-sm", isRunFailure(item) ? "text-destructive" : "text-muted-foreground")}>
           {notificationVerb(item)}
         </div>
         {href === null ? (
@@ -283,7 +288,7 @@ function NotificationRow({
   // Unread failure rows get a faint destructive wash (plus the red verb) so
   // they can't scan as routine; hover deepens the same tint instead of
   // switching to the neutral accent. Marking the row read drops the wash.
-  const failedUnread = item.type === "thread.failed" && !item.read;
+  const failedUnread = isRunFailure(item) && !item.read;
   const rowClassName = cn(
     "flex gap-2.5 border-b border-sidebar-border/50 px-4 py-3",
     failedUnread && "bg-destructive/5"

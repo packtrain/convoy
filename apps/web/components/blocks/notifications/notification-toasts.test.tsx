@@ -105,6 +105,12 @@ describe("toastTitle", () => {
     expect(container.textContent).toBe("Someone finished a run");
   });
 
+  test("an agent's stop reads as a stop, not a failure (OS-2875)", () => {
+    const item = { type: "thread.failed", subject: { kind: "thread", id: "t1" }, snapshot: { actorName: "Someone", threadCliType: "other", threadStoppedByAgent: true } } as unknown as TitleItem;
+    const { container } = render(<>{toastTitle(item)}</>);
+    expect(container.textContent).toBe("Someone was stopped by another agent");
+  });
+
   test("task rows stay plain text", () => {
     const taskItem = {
       type: "task.created",

@@ -61,6 +61,28 @@ describe("NotificationsSubpage", () => {
     expect(container.querySelector("a[href='/o/acme/OS/tasks/OS-1']")).not.toBeNull();
   });
 
+  // docs/specs/cli-thread-cancel-processing.md#stopping-from-the-cli-and-mcp-os-2875
+  test("an unread agent stop reads as a stop in muted text, without the failure wash", () => {
+    resultsMock.current = [{
+      _id: "notification_1",
+      _creationTime: Date.now(),
+      userId: "user_1",
+      type: "thread.failed",
+      projectId: "proj_1",
+      subject: { kind: "thread", id: "thread_1" },
+      read: false,
+      snapshot: { threadTitle: "Worker", threadCliType: "claude-code", actorName: "Claude Code", threadStoppedByAgent: true },
+      orgSlug: "acme",
+      projectAlias: "OS",
+    }];
+    const { container, getByText } = renderSubpage();
+
+    const verb = getByText("was stopped by another agent");
+    expect(verb.className).toContain("text-muted-foreground");
+    expect(container.textContent).not.toContain("failed");
+    expect(container.querySelector(".bg-destructive\\/5")).toBeNull();
+  });
+
   test("an empty unread inbox is the shared empty state, centered in the panel", () => {
     const { container } = renderSubpage();
 

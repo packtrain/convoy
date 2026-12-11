@@ -16,6 +16,13 @@ surface as the app-refresh banner — no thread-local red styling.
 - The error text splits on the first newline: line one is the callout title, the
   remainder is the description (line breaks preserved). Empty error text falls
   back to `Message failed`.
+- A run another thread's agent stopped (`stoppedBy` set, OS-2875) keeps the
+  user-stop error text, so the card replaces it: the title reads `Response
+  stopped by another thread's agent` and the description links `Open that
+  thread` (padded to a 24px hit target). The link is optimistic like the sent-by badge
+  ([cli-thread-agent-sent-messages.md](cli-thread-agent-sent-messages.md)). An
+  agent that stopped its own thread gets `Response stopped by this thread's
+  agent` and no link. Spec: [cli-thread-cancel-processing.md](cli-thread-cancel-processing.md#stopping-from-the-cli-and-mcp-os-2875).
 - `Retry` is the primary action (`DANGER_CALLOUT_ACTION_CLASS`); `Continue` sits
   beside it as a plain outline button.
 

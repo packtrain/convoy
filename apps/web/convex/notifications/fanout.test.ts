@@ -642,6 +642,56 @@ describe("notifications fan-out", () => {
     });
   });
 
+  // The self-suppress test above ends with no row, so the agent's stop needs its own thread.
+  test("another thread's agent stopping your run notifies you as a stop, not a failure (OS-2875)", async () => {
+    vi.useFakeTimers();
+    const ctx = createTestContext();
+    const { user, project, asUser, t } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const chat = await ctx.cliThread(user._id, project._id, profile._id, { processingState: "streaming", title: "Worker" });
+    const source = await ctx.cliThread(user._id, project._id, profile._id);
+    const message = await ctx.cliMessage(chat._id, profile._id, { role: "assistant", status: "streaming" });
+    await t.run(async (runCtx) => {
+      await runCtx.db.patch("cliThreads", chat._id, { activeAssistantMessageId: message._id });
+    });
+
+    await asUser.mutation(api.cli.threads.runControl.cancelProcessing, {
+      threadId: chat._id,
+      stoppedBy: { kind: "thread", threadId: source._id },
+    });
+    await drain(t);
+
+    await t.run(async (runCtx) => {
+      const rows = await runCtx.db.query("notifications").collect();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ type: "thread.failed", subject: { kind: "thread", id: chat._id } });
+      expect(rows[0]?.snapshot.threadStoppedByAgent).toBe(true);
+    });
+  });
+
+  test("an agent stopping its own thread stays muted, like the owner's Stop (OS-2875)", async () => {
+    vi.useFakeTimers();
+    const ctx = createTestContext();
+    const { user, project, asUser, t } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const chat = await ctx.cliThread(user._id, project._id, profile._id, { processingState: "streaming" });
+    const message = await ctx.cliMessage(chat._id, profile._id, { role: "assistant", status: "streaming" });
+    await t.run(async (runCtx) => {
+      await runCtx.db.patch("cliThreads", chat._id, { activeAssistantMessageId: message._id });
+    });
+
+    await asUser.mutation(api.cli.threads.runControl.cancelProcessing, {
+      threadId: chat._id,
+      stoppedBy: { kind: "thread", threadId: chat._id },
+    });
+    await drain(t);
+
+    await t.run(async (runCtx) => {
+      expect(await runCtx.db.query("notifications").collect()).toHaveLength(0);
+      expect((await runCtx.db.get("cliMessages", message._id))?.stoppedBy).toEqual({ kind: "thread", threadId: chat._id });
+    });
+  });
+
   test("retention sweep deletes rows older than 90 days and keeps fresh ones", async () => {
     vi.useFakeTimers();
     const ctx = createTestContext();

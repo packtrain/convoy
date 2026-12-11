@@ -39,6 +39,19 @@ export function MessageSentByBadge({
   );
 }
 
+/** On a run another thread's agent stopped (OS-2875): optimistic like the badge above. */
+export function StoppedByThreadLink({ threadId, organizationSlug, projectAlias }: MessageSentByBadgeProps) {
+  return (
+    <AppLink
+      href={appRoute.projectThreadDetail(organizationSlug, projectAlias, String(threadId))}
+      // Padding gives a 24px hit target; no-underline hover, since text-foreground reads black on the red card.
+      className="-my-1 inline-block cursor-pointer py-1 underline underline-offset-2 hover:no-underline"
+    >
+      Open that thread
+    </AppLink>
+  );
+}
+
 const SCHEDULED_LABEL = "Scheduled by this thread's agent";
 
 /** The thread's own agent scheduled this wake-up (docs/specs/scheduled-thread-messages.md): no link to where you already are. */

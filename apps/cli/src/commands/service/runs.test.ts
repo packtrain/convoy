@@ -47,6 +47,12 @@ it("does not expose arbitrary backend data, even with an allowed prefix", async 
   try { await expect(client.request({ op: "runs.cancel", profile: "a", threadId: "thread", runId: "run" })).rejects.toThrow("Service operation failed"); }
   finally { client.close(); }
 });
+// The backend stops the whole thread when no run is selected (OS-2875), so this client guard is the service's only one.
+it("refuses runs.cancel without a selected run and never calls cancelProcessing", async () => {
+  const f = await fixture();
+  await expect(serviceRuns(f.entry, { v: 1, id: "cancel", op: "runs.cancel", threadId: "thread" })).rejects.toThrow("Backend run request failed.");
+  expect(f.calls.map(c => c.path)).not.toContain("cli/threads/runControl:cancelProcessing");
+});
 it("reads authorized history and logs without redundant summary queries", async () => {
   const f = await fixture();
   for (const op of ["runs.history", "runs.logs"] as const) await serviceRuns(f.entry, { v: 1, id: "read", op, threadId: "thread", messageId: "message" });

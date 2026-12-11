@@ -1082,6 +1082,25 @@ group is marked done on its own once every child is done. Running threads or con
 running members are rejected; wait for execution to finish. New activity makes
 the thread not done again. JSON output is `{ "threadId": "..." }`.
 
+### `convoy threads stop <threadId>`
+
+```bash
+convoy threads stop <threadId>
+convoy threads stop <threadId> --source-thread "$CONVOY_THREAD_ID"
+convoy threads stop <threadId> --json
+```
+
+Stops your thread's run, the way the Stop button does. A streaming run, or one
+still waiting for its CLI, ends as failed with "Response stopped by user" and
+can be retried. Messages queued behind it wait for the next send. A run parked
+on a prompt, with nothing queued, ends without an error and the thread stays
+`waiting_input`. Stopping a workflow run's step thread fails that step.
+Stopping an idle or already-stopped thread changes nothing. Prints
+`✓ Stop requested`. `--source-thread` takes your own thread ID: the stopped
+run then names your thread, and the owner gets a notification. A thread group or workflow run
+is rejected; stop a member thread, or use `convoy workflows runs cancel`. JSON
+output is `{ "threadId": "..." }`.
+
 ### `convoy threads attach-task <threadId> <task>`
 
 ```bash

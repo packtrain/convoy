@@ -209,6 +209,10 @@ CLI workers observe a deleted thread as claim loss through `cliThreads.isClaimAc
 - A held thread never shows as running (thread list, Watch Tower, task
   summaries).
 - Stopping an already-stopped held thread changes nothing.
+- `convoy threads stop` and MCP `stop_thread` stop an owned thread like the
+  Stop button, and reject a group or workflow run container (OS-2875). With a
+  source thread, the failure card names the agent and links to its thread, and
+  the owner is notified.
 - Stopping a run parked on a plan approval (or any prompt) with an empty queue
   leaves the thread `waiting_input` with no error footer: the row stays amber
   and a thread container holding it does not turn red.
@@ -216,13 +220,54 @@ CLI workers observe a deleted thread as claim loss through `cliThreads.isClaimAc
 ## Service-selected cancellation, OS-1994
 
 `cancelProcessing` also accepts API-key authentication and an optional
-`expectedRunId`. API-key callers must supply it. Authorization preserves ownership
-and uses the principal including key scope for CLI_THREAD permission. When a run
-ID is supplied, the mutation checks the active assistant's run ID and streaming
-status in the same transaction before stopping it. A stale selection returns
-`Selected run is no longer active`; an API-key call without selection returns
-`Select a run ID before cancelling from the service`. Existing browser calls keep
-their current whole-thread stop behavior.
+`expectedRunId`. Authorization preserves ownership and uses the principal
+including key scope for CLI_THREAD permission. When a run ID is supplied, the
+mutation checks the active assistant's run ID and streaming status in the same
+transaction before stopping it. A stale selection returns
+`Selected run is no longer active`. The service always sends its selected run.
+An API-key call without one is a whole-thread stop, the same as the Stop button
+(OS-2875 dropped the rule that required a selection).
+
+## Stopping from the CLI and MCP, OS-2875
+
+An agent that starts threads can stop one. `convoy threads stop <threadId>` and
+the MCP tool `stop_thread({ threadId })` call `cancelProcessing` with the API
+key and no `expectedRunId`, so every rule above applies unchanged. A streaming
+run and a run still waiting for its CLI both end as failed with
+`Response stopped by user` and stay retryable. Messages queued behind the run
+are held. A run parked on a prompt with nothing queued ends without an error
+and the thread stays `waiting_input` (rule 10). A workflow lane thread never
+parks, so its stop fails the Step. A stop on an idle or held thread changes
+nothing.
+
+- Who may stop: the thread's owner, as with the Stop button. An agent runs on
+  its user's API key, so it can stop that user's threads in projects the key's
+  scope allows, the same reach `send_thread_message` has. Other members'
+  threads are rejected.
+- Attribution: the caller may name its own thread, `sourceThreadId` on MCP and
+  `--source-thread` on the CLI, sent as `cancelProcessing({ stoppedBy: { kind:
+  "thread", threadId } })`. `requireThreadSender` checks it the way
+  `send_thread_message` checks `sentBy`: a live, non-container thread of the
+  caller in the target's project. The target itself is allowed. The check is one
+  point read, before anything stops.
+- An attributed stop writes `stoppedBy` on the assistant message it fails: the
+  stopped run, or the synthetic reply of a run still waiting for pickup. The
+  error text stays `Response stopped by user`, because the stranded-tail and
+  interrupted-history rules match on it. The failure card names the agent
+  instead ([cli-thread-failed-message-actions.md](cli-thread-failed-message-actions.md)).
+- An attributed stop emits `thread.failed` with no actor, the stopped
+  message's ID and `stoppedByAgent: true`, so the owner gets a notification
+  that reads as a stop, not a failure (notifications.md → Thread lifecycle
+  events). An agent that names the stopped thread itself ends its own turn, so
+  that stop keeps the owner as actor and stays muted. An
+  unattributed stop keeps the owner as actor and stays muted, as the Stop
+  button's does. A parked or idle stop emits nothing either way.
+- A group or workflow run container is rejected with `errors.STOP_CONTAINER`
+  ("Groups and workflow runs cannot be stopped"). It has no run of its own, so
+  a stop there would report success while every member kept running. The error
+  points at `convoy workflows runs cancel` for a workflow run.
+- An agent can stop its own thread. That ends the agent's own run.
+- Both return `{ threadId }`. Read the result with `get_thread`.
 
 
 ## Runtime shutdown confirmation, OS-2046
