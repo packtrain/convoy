@@ -100,6 +100,9 @@ export const TASK_DESCRIPTION_SCHEMA_EXTENSIONS = [
   TableKit.configure({ table: { resizable: false } }),
 ];
 
+/** Markdown artifacts' schema: the description list until artifacts need their own nodes (OS-2891). */
+export const ARTIFACT_SCHEMA_EXTENSIONS = TASK_DESCRIPTION_SCHEMA_EXTENSIONS;
+
 /** Reads inline `<tag>` HTML as the marked token it stands for; with no DOM on the server it would stay literal text. */
 function inlineHtmlReader(tag: "br" | "em" | "strong") {
   const pattern = tag === "br" ? /^<br\s*\/?>/i : new RegExp(`^<${tag}>([\\s\\S]*?)</${tag}>`, "i");

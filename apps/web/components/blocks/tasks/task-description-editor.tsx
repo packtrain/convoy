@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { EditorContent, EditorContext, useEditor, type JSONContent } from "@tiptap/react";
+import { EditorContent, EditorContext, useEditor, type AnyExtension, type Editor, type JSONContent } from "@tiptap/react";
 import { useMutation } from "convex/react";
 import { toast } from "@/lib/toast";
 import { Copy, MoreHorizontal } from "lucide-react";
@@ -177,6 +177,12 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   borderless?: boolean;
   /** Clip long content until the user clicks Show more or focuses the editor. */
   collapsible?: boolean;
+  /** Schema-affecting extensions, shared with the server's codec. */
+  schemaExtensions?: AnyExtension[];
+  ariaLabel?: string;
+  /** Rendered at the toolbar's end. */
+  toolbarEnd?: ReactNode;
+  onEditor?: (editor: Editor | null) => void;
 }) {
   const {
     value,
@@ -192,6 +198,10 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
     showToolbar = true,
     borderless = false,
     collapsible = false,
+    schemaExtensions = TASK_DESCRIPTION_SCHEMA_EXTENSIONS,
+    ariaLabel = "Task description editor",
+    toolbarEnd,
+    onEditor,
   } = props;
 
   const generateUploadUrl = useMutation(api.tasks.attachments.generateTaskAttachmentUploadUrl);
@@ -325,7 +335,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
         autocomplete: "off",
         autocorrect: "off",
         autocapitalize: "off",
-        "aria-label": "Task description editor",
+        "aria-label": ariaLabel,
         "data-task-description-editor": "true",
         // Keep `tiptap` so the template's `.tiptap.ProseMirror` styles apply (incl. dropcursor positioning)
         class: "tiptap task-description-editor",
@@ -366,7 +376,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
     },
     extensions: [
       // Schema-affecting extensions are shared with the server; the rest only add behavior.
-      ...TASK_DESCRIPTION_SCHEMA_EXTENSIONS,
+      ...schemaExtensions,
       Typography,
       Dropcursor.configure({
         color: "var(--tt-brand-color-500)",
@@ -456,7 +466,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
     try {
       const markdown = serializeTaskDescriptionDocAsMarkdown(editor.getJSON());
       await navigator.clipboard.writeText(markdown);
-      toast.success("Description copied as markdown");
+      toast.success("Copied as Markdown");
     } catch (err) {
       const message = getErrorMessage(err, String(err));
       toast.error("Markdown copy failed", { description: message });
@@ -515,6 +525,12 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
     observer.observe(content);
     return () => observer.disconnect();
   }, [editor, isExpanded, value]);
+
+  useEffect(() => {
+    if (!editor || !onEditor) return;
+    onEditor(editor);
+    return () => onEditor(null);
+  }, [editor, onEditor]);
 
   // Flush any pending save on unmount.
   useEffect(() => {
@@ -689,6 +705,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
             </ToolbarGroup>
 
             <Spacer />
+            {toolbarEnd}
           </Toolbar>
         ) : null}
 

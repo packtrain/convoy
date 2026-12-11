@@ -121,7 +121,7 @@ copy: the artifact leaves the source task.
 - All artifacts show a "Download artifact" button in the panel header. It downloads the currently loaded source using the artifact's canonical filename (`.md` for Markdown, `.html` for HTML), including in compact, mobile, and read-only panels.
 - On the full-page artifact route, the owning project stays highlighted as active in the app sidebar (the route resolves to the `artifacts` project section in sidebar route state, like `threads`).
 - Raw artifact html is never served on the app origin; rendering always goes through the sandboxed iframe.
-- There is no dedicated document upload control. Markdown and html files go through the normal Resources attach/drop flow: when an attached or dropped file matches `.md`, `.html`, or `.htm` (case-insensitive), it becomes an artifact instead of a binary attachment. The file is read client-side, checked against the content cap, and created with the matching `contentType`; the artifact name derives from the file name. Other files in the same drop become attachments as usual. Agent-created and user-uploaded artifacts render identically.
+- There is no dedicated document upload control. Markdown and html files go through the normal Resources attach/drop flow: when an attached or dropped file matches `.md`, `.html`, or `.htm` (case-insensitive), it becomes an artifact instead of a binary attachment. The file is read client-side and created with the matching `contentType`; the artifact name derives from the file name. Other files in the same drop become attachments as usual. Agent-created and user-uploaded artifacts render identically.
 - The artifact pill badge shows `md` or `html` based on `contentType`.
 - Artifact markdown opens in rich-text mode after shared editor import normalization, so prose placeholders such as `<project role>` and prose command names such as `web:lint` display as literal text and do not crash MDX/JSX or directive parsing.
 - Artifact fenced code blocks remain visible and editable as code blocks; unsupported or unlabeled no-metadata fences fall back to plain-text code-block editing instead of blocking rich-text mode.
@@ -140,6 +140,89 @@ copy: the artifact leaves the source task.
   hosts without project/task context render non-draggable pills. Moving is
   desktop-only — see [Resource Drops Into
   Rows](task-table-drag-and-drop.md#resource-drops-into-rows-os-1711).
+
+## Live Editing
+
+Markdown artifacts are moving from MDXEditor to a live Tiptap editor (epic
+OS-2888). Several people and agents can edit one artifact at once, on the
+synced docs of [Collaborative documents](collaborative-documents.md). HTML
+artifacts never get a doc.
+
+**Opt-in.** Until OS-2894 makes it the default, the live editor shows only
+when the URL has `editor=tiptap`, on the panel
+(`?task=…&artifact=…&editor=tiptap`) and on the full page
+(`/artifacts/<id>?editor=tiptap`). In-app navigation doesn't carry the key
+over. Without it, the panel runs MDXEditor as before.
+
+**The editor.** The description editor's toolbar and extensions, with the
+panel's layout: sticky toolbar, the narrow/full width toggle, the inline table
+of contents on desktop and the toolbar's table-of-contents drawer on mobile,
+built from the doc's headings (no pinned table of contents yet). Download
+serializes the live doc. Archived tasks and viewers without `TASK_UPDATE` see
+the read copy, read-only, and create no doc. The comments rail and its toggle
+are hidden under the opt-in until OS-2890. Image paste and the image button
+upload as they do in descriptions, and put the URL in the Markdown; OS-2257
+decides how artifact images work.
+
+**The doc.** `convex/tasks/artifactSync.ts` calls `defineSyncApi` with
+`normalizeTaskArtifactId`. Its client API is `api.tasks.artifactSync.*`.
+
+- The doc is created the first time someone who can edit opens the artifact
+  in the live editor, from `content`. Artifacts nobody opened that way have
+  no doc. There is no backfill and no schema change.
+- `checkWrite` rejects HTML artifacts ("Only Markdown artifacts can be edited
+  live") and archived tasks ("Artifacts on an archived task are read-only").
+- `content` stays the read copy, as Markdown. Each snapshot from an editor
+  writes it, stamps `updatedAt` and `updatedBy` with the sender, and logs
+  `artifact_updated`. A snapshot that leaves the Markdown unchanged writes
+  nothing. The catch-up in `open` writes `content` only.
+- The codec is `ARTIFACT_SCHEMA_EXTENSIONS` and its Markdown form. That list is
+  the description list for now. Markdown it can't hold (footnotes, front
+  matter, raw HTML, `:::note`) changes the first time the doc is created; OS-2893
+  measures that before the switch.
+
+**Writes and reads with a doc.** When a doc exists, every content write goes
+through `editSyncedDocMarkdown`, and the mutation stores the resulting
+Markdown as `content`. Without a doc, writes store the string as before.
+
+- `updateTaskArtifact` with `content` (MDX autosave, MCP `update_task_artifact`,
+  CLI `update`) is a whole rewrite merged per top-level block. A block someone
+  changed after the writer read it goes back to the writer's copy. So an MDX
+  editor open beside a live one can revert the live editor's blocks; that
+  lasts until OS-2894 removes MDXEditor.
+- `replaceInTaskArtifact` (MCP `replace_in_task_artifact`, CLI `replace`)
+  matches against the live doc's Markdown, with the same matching rules.
+- `getTaskArtifact` (MCP `get_task_artifact`, CLI `get`) returns the live doc
+  as Markdown. `getTaskArtifactSafe`, the web panel's subscription, keeps
+  returning the read copy, so it doesn't rerun on every step.
+- `create` on `artifactComments` derives an `anchorText` anchor from the same
+  Markdown `getTaskArtifact` returns, so an agent can quote what it read.
+- No new CLI command or MCP tool: the existing ones gain the live doc through
+  these mutations and queries.
+
+Which side of `content` each caller uses:
+
+| Caller | Reads or writes |
+|---|---|
+| `getTaskArtifact` (MCP, CLI), comment `anchorText` | live doc, else `content` |
+| `updateTaskArtifact`, `replaceInTaskArtifact` | live doc as steps, then `content` |
+| `getTaskArtifactSafe` (web panel, full page), the MDX editor | `content` |
+| The live editor's read-only copy and the MDX Download | `content` |
+| The live editor's Download | the editor's doc |
+| Panel autosave | sends `content` only when the MDX draft changed; a rename sends only `name` |
+
+**Size.** Artifact content has no length cap of its own (the old 200,000
+character cap is gone). Convex's 1 MB document limit bounds the row, and the
+sync component's 1 MB limit bounds a live doc, whose ProseMirror JSON is
+larger than its Markdown.
+
+**Lifecycle.** `deleteArtifact` deletes the doc, so deleting an artifact or
+permanently deleting its task removes it. A move keeps it, since the ID stays.
+
+**Costs.** An open live editor costs what a description editor does
+([Collaborative documents → Costs](collaborative-documents.md#costs)). Each
+markdown content write and each `getTaskArtifact` call reads the newest
+snapshot and its steps; HTML artifacts skip that read.
 
 ## URL Deep-Linking
 
@@ -198,7 +281,8 @@ Task info commands keep artifact content out of the embedded resource payload:
 
 ## Lifecycle and Cleanup
 
-When a task is permanently deleted, all artifacts for that task are deleted.
+When a task is permanently deleted, all artifacts for that task are deleted,
+with their live docs ([Live Editing](#live-editing)).
 
 ## Activity Log Events
 

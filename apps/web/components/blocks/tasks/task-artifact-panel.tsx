@@ -18,6 +18,7 @@ import { ArtifactEditorSkeleton, TaskArtifactPanelSkeleton } from "@/components/
 import { Spinner } from "@/components/custom/spinner";
 import { Button } from "@/components/ui/button";
 import { HtmlArtifactFrame } from "@/components/blocks/tasks/html-artifact-frame";
+import { ArtifactDocEditor, useLiveArtifactEditorOptIn } from "@/components/blocks/tasks/artifact-editor";
 import {
   ArtifactCommentsRail,
   type CommentSort,
@@ -220,6 +221,9 @@ function TaskArtifactPanelContent({
   const params = useRouteParams<{ organizationSlug?: string; projectAlias?: string }>();
   const artifactContentType = artifact.contentType ?? "markdown";
   const isHtml = artifactContentType === "html";
+  // Comments join the live editor in OS-2890; until then it shows none.
+  const isLive = useLiveArtifactEditorOptIn() && !isHtml;
+  const liveMarkdownRef = useRef<(() => string) | null>(null);
   const fullPageHref =
     params.organizationSlug && params.projectAlias
       ? href(appRoute.projectArtifact(params.organizationSlug, params.projectAlias, artifact._id))
@@ -243,7 +247,8 @@ function TaskArtifactPanelContent({
   };
 
   const handleDownload = () => {
-    const success = downloadArtifact(content, artifact.fileName, artifactContentType);
+    const source = isLive ? (liveMarkdownRef.current?.() ?? artifact.content) : content;
+    const success = downloadArtifact(source, artifact.fileName, artifactContentType);
     if (!success) {
       toast.error("Could not download artifact");
     }
@@ -262,7 +267,7 @@ function TaskArtifactPanelContent({
     updateComment,
     deleteComment,
     setStatus,
-  } = useArtifactComments(isHtml ? null : artifact._id);
+  } = useArtifactComments(isHtml || isLive ? null : artifact._id);
   const [isCommentsOpen, setIsCommentsOpen] = useState(
     () => readCommentPrefs().isOpen
   );
@@ -469,7 +474,7 @@ function TaskArtifactPanelContent({
   );
 
   const rootCommentCount = threads.length;
-  const showCommentsToggle = !isHtml && (rootCommentCount > 0 || !disabled);
+  const showCommentsToggle = !isHtml && !isLive && (rootCommentCount > 0 || !disabled);
 
   // Keep the comments-rail header exactly as tall as the editor toolbar so
   // their bottom borders form one continuous line. The toolbar renders
@@ -637,51 +642,63 @@ function TaskArtifactPanelContent({
             ref={editorScrollContainerRef}
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden"
           >
-            <div
-              ref={editorWrapperRef}
-              className="relative flex flex-1 flex-col"
-              onMouseUp={handleEditorMouseUp}
-            >
-              <MdxEditor
-                value={content}
-                onChange={setContent}
-                showDiffMode={false}
-                stickyToolbar={true}
-                density="compact"
-                contentPadding="spacious"
-                contentWidth={isFullWidth ? "default" : "narrow"}
-                disabled={disabled}
-                inlineTableOfContents={{
-                  scrollContainerRef: editorScrollContainerRef,
-                  title: artifact.name,
-                }}
-                className="flex-1"
+            {isLive ? (
+              <ArtifactDocEditor
+                artifactId={artifact._id}
+                content={artifact.content}
+                title={artifact.name}
+                readOnly={disabled}
+                fullWidth={isFullWidth}
+                scrollContainerRef={editorScrollContainerRef}
+                markdownRef={liveMarkdownRef}
               />
-              <CommentOverlay
-                rootRef={editorWrapperRef}
-                comments={overlayComments}
-                activeId={activeCommentId}
-                onDetachedChange={handleDetachedChange}
-              />
-              {selectionButton && !disabled && (
-                <div
-                  // Below the sticky toolbar (z-10) so it scrolls under it.
-                  className="absolute z-[5]"
-                  style={{ top: selectionButton.top, left: selectionButton.left }}
-                >
-                  <Button
-                    size="sm"
-                    className="h-7 cursor-pointer gap-1 shadow-md"
-                    onClick={startPendingComment}
+            ) : (
+              <div
+                ref={editorWrapperRef}
+                className="relative flex flex-1 flex-col"
+                onMouseUp={handleEditorMouseUp}
+              >
+                <MdxEditor
+                  value={content}
+                  onChange={setContent}
+                  showDiffMode={false}
+                  stickyToolbar={true}
+                  density="compact"
+                  contentPadding="spacious"
+                  contentWidth={isFullWidth ? "default" : "narrow"}
+                  disabled={disabled}
+                  inlineTableOfContents={{
+                    scrollContainerRef: editorScrollContainerRef,
+                    title: artifact.name,
+                  }}
+                  className="flex-1"
+                />
+                <CommentOverlay
+                  rootRef={editorWrapperRef}
+                  comments={overlayComments}
+                  activeId={activeCommentId}
+                  onDetachedChange={handleDetachedChange}
+                />
+                {selectionButton && !disabled && (
+                  <div
+                    // Below the sticky toolbar (z-10) so it scrolls under it.
+                    className="absolute z-[5]"
+                    style={{ top: selectionButton.top, left: selectionButton.left }}
                   >
-                    <MessageSquarePlus className="size-3.5" />
-                    Comment
-                  </Button>
-                </div>
-              )}
-            </div>
+                    <Button
+                      size="sm"
+                      className="h-7 cursor-pointer gap-1 shadow-md"
+                      onClick={startPendingComment}
+                    >
+                      <MessageSquarePlus className="size-3.5" />
+                      Comment
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-          {isCommentsOpen && (
+          {isCommentsOpen && !isLive && (
             <>
               {!isMobile && !compact && (
                 <SidebarResizeHandle

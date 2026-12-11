@@ -523,7 +523,7 @@ describe("taskArtifacts", () => {
       expect(artifact?.content).toBe("same same");
     });
 
-    test("rejects empty oldString and content over the artifact cap", async () => {
+    test("rejects empty oldString; content past 200,000 characters is fine (Convex's 1 MB document limit is the bound)", async () => {
       const ctx = createTestContext();
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
@@ -547,7 +547,7 @@ describe("taskArtifacts", () => {
           oldString: "b",
           newString: "cc",
         })
-      ).rejects.toThrow(/at most 200000/);
+      ).resolves.toEqual({ ok: true });
     });
 
     test("rejects viewer writes", async () => {

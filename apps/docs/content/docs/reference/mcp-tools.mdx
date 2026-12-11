@@ -897,7 +897,9 @@ List artifacts for a task.
 
 ### `get_task_artifact`
 
-Get a single artifact by ID, optionally with its comment threads.
+Get a single artifact by ID, optionally with its comment threads. When people
+are editing a Markdown artifact in the web app at the same time, `content`
+includes their latest typing.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
@@ -928,6 +930,11 @@ Patch an existing artifact. Only provided fields are changed.
 | `content` | `string` | No | |
 | `runId` | `string` \| `null` | No | `null` clears an existing `runId`. |
 
+When people are editing a Markdown artifact in the web app at the same time,
+`content` merges in like a task `description`: only the blocks that differ
+change. A block someone changed after you read the artifact goes back to your
+copy, so use `replace_in_task_artifact` to change part of it.
+
 ### `replace_in_task_artifact`
 
 Replace an exact string in artifact content.
@@ -939,6 +946,8 @@ Replace an exact string in artifact content.
 | `newString` | `string` | Yes | Replacement string. May be empty. |
 | `replaceAll` | `boolean` | No | Defaults to `false`; when false, exactly one match is required. |
 
+While people are editing the artifact, matching runs against the text they
+see, including their latest typing.
 Zero-match and multiple-match failures return an MCP tool error (`isError: true`)
 inside a successful JSON-RPC response.
 

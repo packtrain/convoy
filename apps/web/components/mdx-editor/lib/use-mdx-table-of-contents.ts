@@ -14,8 +14,10 @@ export type UseMdxTableOfContentsOptions = {
   updateHash: boolean;
 };
 
-const editorHeadingSelector =
-  ".mdx-editor-kit__content h1, .mdx-editor-kit__content h2, .mdx-editor-kit__content h3, .mdx-editor-kit__content h4, .mdx-editor-kit__content h5, .mdx-editor-kit__content h6";
+// MDXEditor content, or a Tiptap editor's (the live artifact editor, docs/specs/task-artifacts.md#live-editing).
+const editorHeadingSelector = [".mdx-editor-kit__content", ".tiptap"]
+  .flatMap((root) => ["h1", "h2", "h3", "h4", "h5", "h6"].map((tag) => `${root} ${tag}`))
+  .join(", ");
 const clickedHeadingLockMs = 1200;
 
 export function useMdxTableOfContents({
@@ -280,10 +282,11 @@ export function useMdxTableOfContents({
   };
 }
 
+// Empty headings have no table-of-contents entry, so they are skipped here too; indexes must line up.
 function getEditorHeadingElements(editorRoot: HTMLElement) {
   return Array.from(
     editorRoot.querySelectorAll<HTMLHeadingElement>(editorHeadingSelector)
-  );
+  ).filter((element) => element.textContent?.trim());
 }
 
 function getScrollTarget(scrollContainerRef?: React.RefObject<HTMLElement | null>): ScrollTarget {

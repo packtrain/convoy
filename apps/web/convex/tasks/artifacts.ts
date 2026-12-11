@@ -6,6 +6,7 @@ import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/a
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { exactReplace } from "../lib/shared/strings";
+import { editSyncedDocMarkdown } from "../lib/collaboration/sync";
 import { ensure } from "../lib/shared/ensure";
 import { buildPatch, mapClearable, mapDefined } from "../lib/shared/patch";
 import { logTaskActivity } from "./lib/activity/logger";
@@ -19,22 +20,24 @@ import {
   listArtifactsByTaskNewestFirst,
   moveArtifactToTask,
   normalizeTaskArtifactId,
+  readArtifactMarkdown,
   updateArtifact,
   type TaskArtifactPatch,
 } from "./lib/taskArtifactsRepo";
+import { artifactContentCodec } from "../lib/contracts/taskDescription";
 import {
-  normalizeArtifactContent,
   normalizeArtifactName,
   normalizeArtifactRunId,
 } from "./lib/artifacts/normalize";
 import {
   artifactContentTypeValidator,
+  canHaveLiveDoc,
   taskArtifactSummaryValidator,
   taskArtifactValidator,
   toTaskArtifact,
   toTaskArtifactSummary,
 } from "./lib/artifacts/validators";
-import { exactReplaceResultValidator } from "./lib/validators";
+import { exactReplaceResultValidator, type ExactReplaceResult } from "./lib/validators";
 import { errors } from "./errors";
 
 /**
@@ -64,10 +67,19 @@ async function getViewableArtifacts(
   return listArtifactsByTaskNewestFirst(ctx, taskId);
 }
 
+/** Applies `edit` to the live doc's Markdown and returns the content to store, or null when there is no doc. */
+async function editLiveContent(ctx: MutationCtx, artifact: Doc<"taskArtifacts">, edit: (markdown: string) => string) {
+  if (!canHaveLiveDoc(artifact)) return null;
+  const codec = artifactContentCodec();
+  const doc = await editSyncedDocMarkdown(ctx, artifact._id, codec, edit);
+  return doc ? codec.serialize(doc) : null;
+}
+
 async function getViewableArtifact(
   ctx: QueryCtx,
   artifactId: Id<"taskArtifacts">,
-  apiKey: string | undefined
+  apiKey: string | undefined,
+  { live }: { live: boolean }
 ): Promise<ReturnType<typeof toTaskArtifact> | null> {
   const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
   if (!auth) {
@@ -89,7 +101,7 @@ async function getViewableArtifact(
     return null;
   }
 
-  return toTaskArtifact(artifact);
+  return toTaskArtifact(live ? { ...artifact, content: await readArtifactMarkdown(ctx, artifact) } : artifact);
 }
 
 /** Edit access: throws unless the artifact and its task exist and the principal has TASK_UPDATE. */
@@ -123,7 +135,7 @@ export const getTaskArtifact = query({
   },
   returns: v.union(taskArtifactValidator, v.null()),
   handler: async (ctx, args) => {
-    return await getViewableArtifact(ctx, args.artifactId, args.apiKey);
+    return await getViewableArtifact(ctx, args.artifactId, args.apiKey, { live: true });
   },
 });
 
@@ -138,7 +150,8 @@ export const getTaskArtifactSafe = query({
     if (!artifactId) {
       return null;
     }
-    return await getViewableArtifact(ctx, artifactId, args.apiKey);
+    // The web's subscription: the read copy, so it doesn't rerun on every keystroke batch.
+    return await getViewableArtifact(ctx, artifactId, args.apiKey, { live: false });
   },
 });
 
@@ -161,7 +174,8 @@ export const createTaskArtifact = mutation({
     await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
 
     const name = normalizeArtifactName(args.name);
-    const content = normalizeArtifactContent(args.content);
+    // No length cap: Convex's 1 MB document limit bounds the row, and the sync component's bounds a live doc.
+    const content = args.content ?? "";
     const runId = normalizeArtifactRunId(args.runId);
     const fileName = await generateUniqueArtifactFileName(ctx, args.taskId, name, args.contentType);
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
@@ -201,6 +215,12 @@ export const createTaskArtifact = mutation({
   },
 });
 
+/** A whole-content write. A live doc takes it as steps on the changed blocks, so open editors keep their typing. */
+async function resolveContentWrite(ctx: MutationCtx, artifact: Doc<"taskArtifacts">, content: string | undefined) {
+  if (content === undefined) return undefined;
+  return (await editLiveContent(ctx, artifact, () => content)) ?? content;
+}
+
 export const updateTaskArtifact = mutation({
   args: {
     artifactId: v.id("taskArtifacts"),
@@ -230,7 +250,7 @@ export const updateTaskArtifact = mutation({
       name,
       // contentType is immutable; renames keep the artifact's extension.
       fileName,
-      content: mapDefined(args.content, normalizeArtifactContent),
+      content: await resolveContentWrite(ctx, artifact, args.content),
       runId: mapClearable(args.runId, normalizeArtifactRunId),
     });
 
@@ -262,11 +282,19 @@ export const replaceInTaskArtifact = mutation({
     const { user, artifact } = await requireEditableArtifact(ctx, args.artifactId, args.apiKey);
 
     ensure(args.oldString).notEq("", errors.OLD_STRING_REQUIRED);
-    const replaced = exactReplace(artifact.content, args.oldString, args.newString, args.replaceAll, "artifact content");
-    if (!replaced.ok) return replaced;
+    let failure: ExactReplaceResult | undefined;
+    const edit = (markdown: string) => {
+      const replaced = exactReplace(markdown, args.oldString, args.newString, args.replaceAll, "artifact content");
+      if (replaced.ok) return replaced.content;
+      failure = replaced;
+      return markdown;
+    };
+    // With a live doc the match runs against its Markdown, not the trailing read copy.
+    const content = (await editLiveContent(ctx, artifact, edit)) ?? edit(artifact.content);
+    if (failure) return failure;
 
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    await updateArtifact(ctx, args.artifactId, { content: normalizeArtifactContent(replaced.content) }, user._id, attribution);
+    await updateArtifact(ctx, args.artifactId, { content }, user._id, attribution);
 
     await logTaskActivity.artifactUpdated(ctx, {
       taskId: artifact.taskId,
@@ -342,7 +370,7 @@ export const deleteTaskArtifact = mutation({
   handler: async (ctx, args) => {
     const { user, artifact, task } = await requireEditableArtifact(ctx, args.artifactId, args.apiKey);
 
-    await deleteArtifact(ctx, args.artifactId);
+    await deleteArtifact(ctx, artifact);
 
     // Clamped at zero so defensive cleanup/retry paths can't go negative.
     await patchTask(

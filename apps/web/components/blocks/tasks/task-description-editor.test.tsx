@@ -217,7 +217,7 @@ describe("TaskDescriptionEditor", () => {
     expect(markdownMocks.serializeTaskDescriptionDocAsMarkdown).toHaveBeenCalledWith(
       editorMocks.editor.getJSON()
     );
-    expect(toastMocks.success).toHaveBeenCalledWith("Description copied as markdown");
+    expect(toastMocks.success).toHaveBeenCalledWith("Copied as Markdown");
   });
 
   test("reports unavailable clipboard support when copying markdown", () => {

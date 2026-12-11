@@ -62,17 +62,26 @@ export function extractMdxHeadings(
       return;
     }
 
-    const slug = uniqueSlug(slugify(title), slugCounts);
-
-    headings.push({
-      id: `${idPrefix}-${slug}`,
-      depth: marker.length as MdxTocHeading["depth"],
-      title,
-      line: index + 1,
-    });
+    headings.push(tocHeading(marker.length as MdxTocHeading["depth"], title, index + 1, slugCounts, idPrefix));
   });
 
   return headings;
+}
+
+function tocHeading(depth: MdxTocHeading["depth"], title: string, line: number, slugCounts: Map<string, number>, idPrefix: string): MdxTocHeading {
+  return { id: `${idPrefix}-${uniqueSlug(slugify(title), slugCounts)}`, depth, title, line };
+}
+
+/** Headings read from a rich-text doc rather than Markdown, with the same ids. Empty titles are skipped, as in the DOM lookup. */
+export function tocHeadingsFromTitles(
+  entries: Array<{ depth: MdxTocHeading["depth"]; title: string }>,
+  { idPrefix = "mdx-heading" }: ExtractMdxHeadingsOptions = {}
+): MdxTocHeading[] {
+  const slugCounts = new Map<string, number>();
+  return entries
+    .map(({ depth, title }) => ({ depth, title: title.replace(/\s+/g, " ").trim() }))
+    .filter(({ title }) => title)
+    .map(({ depth, title }, index) => tocHeading(depth, title, index + 1, slugCounts, idPrefix));
 }
 
 function closesFence(markerRun: string, fence: FenceState) {

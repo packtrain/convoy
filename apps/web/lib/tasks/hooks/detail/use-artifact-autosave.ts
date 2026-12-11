@@ -105,10 +105,12 @@ export function useArtifactAutosave({
         }
         try {
           const draftToSave = latestDraftRef.current;
+          const saved = lastSavedRef.current;
+          // Only changed fields: a content write merges into a live doc as a rewrite (docs/specs/task-artifacts.md#live-editing).
           await onUpdateArtifactRef.current({
             artifactId: artifact._id,
-            name: draftToSave.name,
-            content: draftToSave.content,
+            ...(draftToSave.name !== saved.name && { name: draftToSave.name }),
+            ...(draftToSave.content !== saved.content && { content: draftToSave.content }),
           });
           lastSavedRef.current = draftToSave;
           didSaveComplete = true;

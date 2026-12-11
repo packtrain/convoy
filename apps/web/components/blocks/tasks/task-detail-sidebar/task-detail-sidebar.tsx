@@ -29,7 +29,6 @@ import { cn } from "@/lib/utils";
 import type { RouteTarget } from "@/lib/navigation";
 import { toast } from "sonner";
 import { showConvexErrorToast } from "@/lib/errors";
-import { MAX_ARTIFACT_CONTENT_LENGTH } from "@/convex/tasks/lib/artifacts/normalize";
 import { TaskDetailHeader } from "./task-detail-header";
 import { TaskDetailMetadata, TaskDetailTitle } from "./task-detail-metadata";
 import { RecurrenceOccurrences } from "@/components/blocks/tasks/recurrence";
@@ -404,13 +403,6 @@ export function TaskDetailSidebar({
       content = await file.text();
     } catch {
       toast.error(`Could not read "${file.name}"`);
-      return null;
-    }
-
-    if (content.length > MAX_ARTIFACT_CONTENT_LENGTH) {
-      toast.error(
-        `"${file.name}" is too large (max ${MAX_ARTIFACT_CONTENT_LENGTH.toLocaleString()} characters)`
-      );
       return null;
     }
 

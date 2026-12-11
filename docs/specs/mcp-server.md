@@ -1298,7 +1298,6 @@ Semantics mirror targeted editor replacement:
 - With `replaceAll: false`, zero matches and multiple matches both fail; exactly one match is replaced.
 - With `replaceAll: true`, every occurrence is replaced; zero matches still fails.
 - Zero-match and multiple-match failures are MCP tool errors in a successful JSON-RPC response (`isError: true`), not JSON-RPC internal errors.
-- Result content must fit the artifact content cap.
 - The operation reuses the existing `artifact_updated` activity event.
 
 #### move_task_artifact

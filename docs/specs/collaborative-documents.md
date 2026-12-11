@@ -4,8 +4,9 @@ Several people edit one rich-text document at the same time and see each
 other's changes live. Agents edit the same document as Markdown, and their
 edits merge in as steps instead of overwriting it (OS-2851, epic OS-2849).
 
-Task descriptions are the first consumer. Artifacts (slice 3 of OS-2849) plug
-into the same module.
+Task descriptions are the first consumer. Markdown artifacts are the second,
+behind an opt-in until OS-2894 ([Task artifacts → Live
+editing](task-artifacts.md#live-editing)).
 
 ## How it works
 
@@ -57,15 +58,15 @@ once, in its own module, and the client picks that module's API. The
 handler's `normalizeId` (the table's repo helper) turns an ID that isn't a row
 of the table into "Document not found". A handler provides:
 
-| Handler | Tasks (`convex/tasks/sync.ts`) |
-|---|---|
-| `checkRead` / `checkWrite` | `TASK_VIEW` / `TASK_UPDATE` on the task's project |
-| `codec` | `TASK_DESCRIPTION_SCHEMA_EXTENSIONS` and its Markdown form |
-| `initialContent` | `tasks.description`, parsed; legacy plain text becomes a paragraph |
-| `onSnapshot` | writes `tasks.description` and its search text, logs `description_edited` |
+| Handler | Tasks (`convex/tasks/sync.ts`) | Artifacts (`convex/tasks/artifactSync.ts`) |
+|---|---|---|
+| `normalizeId` | `normalizeTaskId` | `normalizeTaskArtifactId` |
+| `checkRead` / `checkWrite` | `TASK_VIEW` / `TASK_UPDATE` on the task's project | `TASK_VIEW` / `TASK_UPDATE` on the owning task's project; `checkWrite` also rejects HTML artifacts and archived tasks |
+| `codec` | `TASK_DESCRIPTION_SCHEMA_EXTENSIONS` and its Markdown form | `ARTIFACT_SCHEMA_EXTENSIONS` (the description list for now) and its Markdown form |
+| `initialContent` | `tasks.description`, parsed; legacy plain text becomes a paragraph | `taskArtifacts.content`, parsed |
+| `onSnapshot` | writes `tasks.description` and its search text, logs `description_edited` | writes `content` as Markdown, `updatedAt` and `updatedBy`, logs `artifact_updated`; a catch-up writes `content` only |
 
-The client API for tasks is `api.tasks.sync.*`. Artifacts get their own
-`defineSyncApi` call, with `normalizeTaskArtifactId` from their repo.
+The client APIs are `api.tasks.sync.*` and `api.tasks.artifactSync.*`.
 
 ## Creating a doc
 
@@ -93,7 +94,9 @@ Rows nobody opened in the editor have no doc at all.
 
 Permanently deleting a task deletes its doc: `deleteSyncedDoc` removes the
 snapshots and schedules the step deletion. A soft delete keeps it, so restore
-brings the live doc back.
+brings the live doc back. An artifact's doc goes with the artifact
+(`deleteArtifact` in its repo), whether the artifact or its task is deleted.
+Moving an artifact keeps its doc, since the ID doesn't change.
 
 ## The read copy
 

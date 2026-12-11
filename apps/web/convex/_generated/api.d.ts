@@ -342,6 +342,7 @@ import type * as slashCommands_lib_validators from "../slashCommands/lib/validat
 import type * as tasks_activity from "../tasks/activity.js";
 import type * as tasks_agentThreadWork from "../tasks/agentThreadWork.js";
 import type * as tasks_artifactComments from "../tasks/artifactComments.js";
+import type * as tasks_artifactSync from "../tasks/artifactSync.js";
 import type * as tasks_artifacts from "../tasks/artifacts.js";
 import type * as tasks_attachments from "../tasks/attachments.js";
 import type * as tasks_comments from "../tasks/comments.js";
@@ -768,6 +769,7 @@ declare const fullApi: ApiFromModules<{
   "tasks/activity": typeof tasks_activity;
   "tasks/agentThreadWork": typeof tasks_agentThreadWork;
   "tasks/artifactComments": typeof tasks_artifactComments;
+  "tasks/artifactSync": typeof tasks_artifactSync;
   "tasks/artifacts": typeof tasks_artifacts;
   "tasks/attachments": typeof tasks_attachments;
   "tasks/comments": typeof tasks_comments;
