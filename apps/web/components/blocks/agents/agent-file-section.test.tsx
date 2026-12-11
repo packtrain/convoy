@@ -401,4 +401,28 @@ describe("AgentFilesSections", () => {
     fireEvent.click(screen.getByRole("button", { name: "Leave without saving" }));
     expect(leaveGuard.leave).toHaveBeenCalled();
   });
+
+  // The pages mock these sections, so this is where the real Save buttons sit inside an agent form.
+  test("inside the agent form, saving a soul, a memory or a file never submits the form", async () => {
+    useQueryMock.mockImplementation((name: string) => (name === "list" ? [{ path: "notes.md", bytes: 5 }] : { path: "SOUL.md", content: "", bytes: 0 }));
+    oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "notes" });
+    editMock.mockResolvedValue({ ok: true });
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <AgentFilesSections owner={{ projectAgentId }} canManage />
+      </form>
+    );
+
+    const [soul, memory] = screen.getAllByLabelText("File content");
+    fireEvent.change(soul, { target: { value: "Speak plainly." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save soul" }));
+    fireEvent.change(memory, { target: { value: "- Ana owns billing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+    fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save from dialog" }));
+    await waitFor(() => expect(editMock).toHaveBeenCalledTimes(3));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });

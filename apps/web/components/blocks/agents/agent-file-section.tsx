@@ -99,7 +99,7 @@ function useAgentFileActions(owner: AgentFileOwner) {
 }
 
 /**
- * Soul, memory and the other files below the agent form. The page owns the leave
+ * Soul, memory and the other files, inside the agent form above its Save; each saves on its own. The page owns the leave
  * guard: an unsaved soul or memory draft holds its links and its own Save/Cancel (docs/specs/agent-files.md#settings-ui).
  */
 export function AgentFilesSections({
@@ -125,7 +125,7 @@ export function AgentFilesSections({
     <>
       <SettingsSectionHeader
         title="Agent files"
-        description={canManage ? "Each part below saves on its own, separate from the form above." : undefined}
+        description={canManage ? "Each part saves on its own, separate from the agent's Save below." : undefined}
         className="border-t border-border pt-8"
       />
       <AgentFileSection path="SOUL.md" owner={owner} canManage={canManage} onDirtyChange={onPathDirtyChange} />

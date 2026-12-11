@@ -63,12 +63,16 @@ describe("ProjectAgentEditorPage", () => {
     pushMock.mockReset();
   });
 
-  test("soul, memory and the files list sit outside the agent form, so its Save never discards their drafts", () => {
+  test("soul, memory and the files list sit inside the agent form, above its Save and Delete", () => {
     render(<ProjectAgentEditorPage mode="detail" projectAgentId="agent_1" organizationSlug="acme" projectAlias="OS" />);
 
-    expect(screen.getByRole("button", { name: "Save" }).closest("form")).not.toBeNull();
+    const form = screen.getByRole("button", { name: "Save" }).closest("form");
     for (const path of ["SOUL.md", "MEMORY.md", "agent-other-files"]) {
-      expect(screen.getByTestId(path).closest("form")).toBeNull();
+      const section = screen.getByTestId(path);
+      expect(section.closest("form")).toBe(form);
+      for (const action of ["Save", "Delete"]) {
+        expect(section.compareDocumentPosition(screen.getByRole("button", { name: action })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
     }
   });
 

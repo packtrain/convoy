@@ -190,11 +190,13 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
           onDelete={
             props.mode === "detail" ? () => setDeleteOpen(true) : undefined
           }
+          // Above the form's Save but saved on their own: agents write MEMORY.md live (docs/specs/agent-files.md#settings-ui).
+          filesSection={
+            agentId ? (
+              <AgentFilesSections owner={{ agentId }} canManage={canManage} onDirtyChange={setFilesDirty} leaveGuard={leaveGuard} />
+            ) : null
+          }
         />
-        {/* Saved on their own, outside the form: its Save navigates away (docs/specs/agent-files.md#settings-ui). */}
-        {agentId ? (
-          <AgentFilesSections owner={{ agentId }} canManage={canManage} onDirtyChange={setFilesDirty} leaveGuard={leaveGuard} />
-        ) : null}
       </SettingsPageContainer>
       {props.mode === "detail" && agent ? (
         <SettingsCatalogDeleteDialog

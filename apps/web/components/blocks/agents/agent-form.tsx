@@ -46,6 +46,8 @@ interface AgentFormProps {
   extraCompactFields?: ReactNode;
   /** Extra section rendered between Details and Prompt in the settings-page layout (e.g. project-agent automation). */
   extraSettingsPageSection?: ReactNode;
+  /** Agent files, rendered after Prompt and above Save/Delete in the settings-page layout. They save on their own, never with the form. */
+  filesSection?: ReactNode;
 }
 
 export const EMPTY_AGENT_FORM_VALUES: AgentFormValues = {
@@ -69,6 +71,7 @@ export function AgentForm({
   onDelete,
   extraCompactFields,
   extraSettingsPageSection,
+  filesSection,
 }: AgentFormProps) {
   const form = useForm<AgentFormValues>({
     resolver: zodResolver(agentFormSchema),
@@ -130,6 +133,8 @@ export function AgentForm({
             editorClassName={boundedPromptEditorClassName}
           />
         </SettingsTwoColumnSection>
+
+        {filesSection}
 
         <SettingsActions
           start={

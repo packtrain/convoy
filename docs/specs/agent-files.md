@@ -406,9 +406,12 @@ settings save of the soul or memory does; a doc another thread deleted
 meanwhile comes back on a plain save, and a rename of it fails with the
 dialog kept open.
 
-Each file saves on its own, so its editor sits below the form and its Save
-button, under an **Agent files** heading. The form's Save leaves the page,
-which would drop an unsaved file draft. An unsaved soul or memory draft
+The files sit inside the agent form, after Prompt and above its Save and
+Delete, under an **Agent files** heading, the way the Skill editor puts its
+file list before its footer. They are not form state: each file saves on its
+own button, because agents write `MEMORY.md` live and a batched form save
+would overwrite those writes. No button in these sections submits the form.
+The form's Save leaves the page, which would drop an unsaved file draft. An unsaved soul or memory draft
 guards leaving the page the way the workflow editor does: the browser prompt
 on reload, and a confirm on in-app links and on the form's own Save and
 Cancel, which navigate back to the list. Deleting the agent leaves at once.

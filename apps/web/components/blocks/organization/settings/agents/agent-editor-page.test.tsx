@@ -57,12 +57,16 @@ describe("AgentEditorPage", () => {
 
   const page = () => <AgentEditorPage mode="detail" agentId="agent_1" />;
 
-  test("a template's soul, starting memory and files sit outside the agent form", () => {
+  test("a template's soul, starting memory and files sit inside the agent form, above its Save and Delete", () => {
     render(page());
 
-    expect(screen.getByRole("button", { name: "Save" }).closest("form")).not.toBeNull();
+    const form = screen.getByRole("button", { name: "Save" }).closest("form");
     for (const path of ["SOUL.md", "MEMORY.md", "agent-other-files"]) {
-      expect(screen.getByTestId(path).closest("form")).toBeNull();
+      const section = screen.getByTestId(path);
+      expect(section.closest("form")).toBe(form);
+      for (const action of ["Save", "Delete"]) {
+        expect(section.compareDocumentPosition(screen.getByRole("button", { name: action })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
     }
   });
 
