@@ -3743,6 +3743,60 @@ describe("getByRefs", () => {
   });
 });
 
+// Own block: listByParent stops at one level, getByRefs returns no descendants.
+describe("getSubtree", () => {
+  test("returns the parent, the task, and its descendants at every depth, without deleted rows", async () => {
+    const ctx = createTestContext();
+    const { project, user, asUser, t } = await ctx.setupProject({ project: { alias: "SUB" } });
+    const parent = await ctx.task(project._id, user._id, { name: "Parent" });
+    const task = await ctx.task(project._id, user._id, { name: "Task", parentId: parent._id });
+    const child = await ctx.task(project._id, user._id, { name: "Child", parentId: task._id });
+    const grandchild = await ctx.task(project._id, user._id, { name: "Grandchild", parentId: child._id });
+    const deleted = await ctx.task(project._id, user._id, { name: "Deleted", parentId: task._id });
+    await ctx.task(project._id, user._id, { name: "Sibling", parentId: parent._id });
+    await ctx.task(project._id, user._id, { name: "Unrelated" });
+    await t.run(async (runCtx) => {
+      await runCtx.db.patch("tasks", deleted._id, { isDeleted: true, deletedAt: Date.now() });
+    });
+
+    const rows = await asUser.query(api.tasks.core.getSubtree, { projectId: project._id, ref: `sub-${task.refNumber}` });
+
+    expect(rows.map((row) => row._id)).toEqual([parent._id, task._id, child._id, grandchild._id]);
+    expect(rows[1].createdByName).toBe(user.name);
+  });
+
+  test("an archived task brings its archived descendants; an active one skips archived children", async () => {
+    const ctx = createTestContext();
+    const { project, user, asUser } = await ctx.setupProject({ project: { alias: "ARC" } });
+    const active = await ctx.task(project._id, user._id, { name: "Active" });
+    // Archiving through the API detaches a lone subtask, so patch one that stays attached.
+    await ctx.task(project._id, user._id, { name: "Archived child", parentId: active._id, isArchived: true });
+    const archived = await ctx.task(project._id, user._id, { name: "Archived" });
+    const archivedGrandchild = await ctx.task(project._id, user._id, { name: "Under archived", parentId: archived._id });
+    await asUser.mutation(api.tasks.core.archive, { id: archived._id });
+
+    const activeRows = await asUser.query(api.tasks.core.getSubtree, { projectId: project._id, ref: `ARC-${active.refNumber}` });
+    const archivedRows = await asUser.query(api.tasks.core.getSubtree, { projectId: project._id, ref: `ARC-${archived.refNumber}` });
+
+    expect(activeRows.map((row) => row._id)).toEqual([active._id]);
+    expect(archivedRows.map((row) => row._id)).toEqual([archived._id, archivedGrandchild._id]);
+    expect(archivedRows.every((row) => row.isArchived)).toBe(true);
+  });
+
+  test("returns nothing for another project's ref, a missing ref, or a caller without access", async () => {
+    const ctx = createTestContext();
+    const { project, user, asUser } = await ctx.setupProject({ project: { alias: "OWN" } });
+    const task = await ctx.task(project._id, user._id, { name: "Task" });
+    const outsider = await ctx.user();
+
+    const args = { projectId: project._id, ref: `OWN-${task.refNumber}` };
+    await expect(asUser.query(api.tasks.core.getSubtree, { ...args, ref: `OTHER-${task.refNumber}` })).resolves.toEqual([]);
+    await expect(asUser.query(api.tasks.core.getSubtree, { ...args, ref: "OWN-999" })).resolves.toEqual([]);
+    await expect(asUser.query(api.tasks.core.getSubtree, { ...args, ref: "not a ref" })).resolves.toEqual([]);
+    await expect(ctx.asUser(outsider).query(api.tasks.core.getSubtree, args)).resolves.toEqual([]);
+  });
+});
+
 describe("getById", () => {
   test("returns task with creator display name", async () => {
     const ctx = createTestContext();

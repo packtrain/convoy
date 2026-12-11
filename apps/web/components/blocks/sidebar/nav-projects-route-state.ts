@@ -6,6 +6,7 @@ export type ProjectRouteSection =
   | "pull-requests"
   | "issues"
   | "artifacts"
+  | "tasks"
   | "other"
   | null;
 
@@ -58,6 +59,7 @@ export function deriveProjectRouteState(
     section === "kanban" ||
     section === "threads" ||
     section === "artifacts" ||
+    section === "tasks" ||
     section === "watch-tower" ||
     section === "pull-requests" ||
     section === "issues"

@@ -326,6 +326,25 @@ describe("KanbanCard", () => {
     expect(onClick).toHaveBeenCalledWith(task);
   });
 
+  // Extends the test above: on the task page each card is a real link (docs/specs/task-page.md#layout).
+  test("with an href the title is a link, and a Mod-click leaves the in-place open alone", () => {
+    const task = makeTask();
+    const onClick = vi.fn();
+    const { container } = render(<KanbanCard task={task} onClick={onClick} href={{ pathname: "/o/acme/OS/tasks/OS-1" }} />);
+
+    const link = screen.getByRole("link", { name: "Open Build a real board card" });
+    expect(link.getAttribute("href")).toBe("/o/acme/OS/tasks/OS-1");
+    fireEvent.click(link, { metaKey: true });
+    expect(onClick).not.toHaveBeenCalled();
+
+    // A Mod-click elsewhere on the card opens the link in a new tab too, not the task in place.
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    fireEvent.click(container.querySelector("[data-kanban-card]")!, { ctrlKey: true });
+    expect(open).toHaveBeenCalledWith("/o/acme/OS/tasks/OS-1", "_blank");
+    expect(onClick).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
   test("an Occurrence's icon names its Recurring task and opens it, not the Occurrence (OS-2635)", () => {
     const recurring = makeTask({ _id: "task-recurring" as Id<"tasks">, clientId: "client-recurring", refId: "OS-10" });
     const task = makeTask({ parentId: recurring._id, occurrenceOf: { taskId: recurring._id, slotAt: 1 } });

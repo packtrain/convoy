@@ -167,7 +167,9 @@ export function NotificationToasts() {
       const target =
         item.subject.kind === "thread"
           ? appRoute.projectThreadDetail(item.orgSlug, item.projectAlias, item.subject.id)
-          : appRoute.projectTask(item.orgSlug, item.projectAlias, item.snapshot.taskRef ?? "");
+          : item.snapshot.taskRef
+            ? appRoute.projectTaskPage(item.orgSlug, item.projectAlias, item.snapshot.taskRef)
+            : appRoute.project(item.orgSlug, item.projectAlias);
       // The user is already looking at that thread — the reply is on screen.
       // A visible tab consumes the row, or a frozen sibling replays it on wake;
       // a hidden one leaves it for the tab the user is actually in.

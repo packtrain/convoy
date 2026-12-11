@@ -14,6 +14,17 @@ describe("parseConvoyLink", () => {
     expect(parseConvoyLink("/o/acme/OS?task=OS-1")?.refId).toBe("OS-1");
   });
 
+  test("accepts task page links (docs/specs/task-page.md)", () => {
+    expect(parseConvoyLink(`${getAppUrlBase()}/o/acme/OS/tasks/OS-1?artifact=kd7`)).toMatchObject({
+      refId: "OS-1",
+      artifactId: "kd7",
+      organizationSlug: "acme",
+      projectAlias: "OS",
+      path: "/o/acme/OS/tasks/OS-1?artifact=kd7",
+    });
+    expect(parseConvoyLink("/o/acme/OS/tasks/not-a-ref")).toBeNull();
+  });
+
   test("rejects other origins, other routes, and unfinished streamed links", () => {
     expect(parseConvoyLink("https://evil.example/o/acme/OS?task=OS-1")).toBeNull();
     expect(parseConvoyLink(`${getAppUrlBase()}/o/acme/OS/threads?task=OS-1`)).toBeNull();

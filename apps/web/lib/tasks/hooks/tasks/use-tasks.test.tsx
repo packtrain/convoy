@@ -135,6 +135,21 @@ describe("task hook loading stability", () => {
     expect(result.current.tasks.map((task) => task.refId)).toEqual(["WEB-1"]);
   });
 
+  // Extends the loading-gap test: opening a subtask's page starts from the rows already loaded (docs/specs/task-page.md#data).
+  test("useTasks keeps the previous subtree while the next task page's subtree loads", () => {
+    const projectId = "project-1" as Id<"projects">;
+    let rows: ReturnType<typeof makeTask>[] | undefined = [makeTask(), makeTask({ _id: "child-1", clientId: "client-child", refId: "WEB-2", parentId: "task-1" })];
+    useQueryMock.mockImplementation((_query: unknown, args: unknown) => (args === "skip" ? undefined : rows));
+    useMutationMock.mockImplementation(() => createMutationMock());
+
+    const { result, rerender } = renderHook(({ ref }) => useTasks(projectId, "active", "all", null, ref), { initialProps: { ref: "WEB-1" } });
+    rows = undefined;
+    rerender({ ref: "WEB-2" });
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.tasks.map((task) => task.refId)).toEqual(["WEB-1", "WEB-2"]);
+  });
+
   test("useTasks requests Backlog tasks by system List ref", () => {
     const projectId = "project-1" as Id<"projects">;
     useQueryMock.mockReturnValue([]);
@@ -147,6 +162,45 @@ describe("task hook loading stability", () => {
       archiveFilter: "active",
       listRef: "BACKLOG",
     });
+  });
+
+  // The task page (docs/specs/task-page.md#data): a subtree replaces the list subscription, and edits patch it.
+  test("useTasks with a subtree ref reads and optimistically updates that subtree, never the list", () => {
+    const projectId = "project-1" as Id<"projects">;
+    // getSubtree's shape: the breadcrumb parent, the page's task, its subtasks.
+    const rows = [
+      makeTask({ _id: "task-0", clientId: "client-parent", refId: "WEB-0" }),
+      makeTask({ _id: "task-1", refId: "WEB-1", parentId: "task-0" }),
+      makeTask({ _id: "child-1", clientId: "client-child", refId: "WEB-2", parentId: "task-1" }),
+    ];
+    useQueryMock.mockReturnValue(rows);
+    const trackedMutations: ReturnType<typeof createTrackedMutationMock>[] = [];
+    useMutationMock.mockImplementation((mutationRef: AnyMutationReference) => {
+      const mutation = createTrackedMutationMock(mutationRef);
+      trackedMutations.push(mutation);
+      return mutation;
+    });
+
+    renderHook(() => useTasks(projectId, "active", "all", null, "WEB-1"));
+
+    expect(useQueryMock).toHaveBeenCalledWith(api.tasks.core.getSubtree, { projectId, ref: "WEB-1" });
+    expect(useQueryMock).toHaveBeenCalledWith(api.tasks.core.listByProject, "skip");
+    const setQuery = vi.fn();
+    const getQuery = vi.fn((query: unknown) => (getFunctionName(query as AnyMutationReference) === getFunctionName(api.tasks.core.getSubtree) ? rows : undefined));
+    getTrackedMutation(trackedMutations, api.tasks.core.update).optimisticUpdate?.({ getQuery, setQuery }, { id: "child-1", status: Status.DONE });
+
+    expect(setQuery).toHaveBeenCalledWith(api.tasks.core.getSubtree, { projectId, ref: "WEB-1" }, expect.any(Array));
+    expect((setQuery.mock.calls[0][2] as ReturnType<typeof makeTask>[]).find((row) => row._id === "child-1")?.status).toBe(Status.DONE);
+
+    // Rows that would land outside the subtree, and List moves, leave it alone.
+    setQuery.mockClear();
+    getTrackedMutation(trackedMutations, api.tasks.core.create).optimisticUpdate?.({ getQuery, setQuery }, { clientId: "new", name: "Elsewhere", parentId: null, priority: "None", status: Status.TODO, tags: [], projectId });
+    getTrackedMutation(trackedMutations, api.tasks.core.duplicate).optimisticUpdate?.({ getQuery, setQuery }, { id: "task-1", newClientId: "copy", newRank: "0|i0001:" });
+    getTrackedMutation(trackedMutations, api.tasks.core.move.toList).optimisticUpdate?.({ getQuery, setQuery }, { rootIds: ["task-1"], listRef: "NOW" });
+    expect(setQuery).not.toHaveBeenCalled();
+    getTrackedMutation(trackedMutations, api.tasks.core.create).optimisticUpdate?.({ getQuery, setQuery }, { clientId: "new", name: "Child", parentId: "task-1", priority: "None", status: Status.TODO, tags: [], projectId });
+    getTrackedMutation(trackedMutations, api.tasks.core.duplicate).optimisticUpdate?.({ getQuery, setQuery }, { id: "child-1", newClientId: "copy", newRank: "0|i0001:" });
+    expect(setQuery).toHaveBeenCalledTimes(2);
   });
 
   test("useTasks omits statuses for non-backlog views (one full-container subscription)", () => {

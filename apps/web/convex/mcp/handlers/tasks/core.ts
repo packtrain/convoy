@@ -268,7 +268,7 @@ export const handleCreateTask: ToolHandler = async ({
       id: organizationId,
     }
   );
-  const taskPath = href(appRoute.projectTask(organization!.slug, projectAlias, refId));
+  const taskPath = href(appRoute.projectTaskPage(organization!.slug, projectAlias, refId));
   if (recurrence) {
     // Two writes, not one transaction: say what exists so the agent retries the repeat alone.
     await writeRecurrence(ctx, apiKey, taskId, recurrence).catch((error: unknown) => {

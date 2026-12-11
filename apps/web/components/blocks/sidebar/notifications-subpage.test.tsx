@@ -57,6 +57,8 @@ describe("NotificationsSubpage", () => {
 
     expect(container.textContent).toContain("Codex for Alice");
     expect(container.querySelector("[data-slot='avatar-fallback'] svg")).not.toBeNull();
+    // A notification is a direct link: it opens the task page (docs/specs/task-page.md#entry-points).
+    expect(container.querySelector("a[href='/o/acme/OS/tasks/OS-1']")).not.toBeNull();
   });
 
   test("an empty unread inbox is the shared empty state, centered in the panel", () => {

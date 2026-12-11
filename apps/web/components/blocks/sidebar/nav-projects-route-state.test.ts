@@ -74,6 +74,13 @@ describe("deriveProjectRouteState", () => {
     });
   });
 
+  test("derives tasks section for the task page", () => {
+    expect(deriveProjectRouteState("/o/org/ABC/tasks/ABC-12", "org")).toEqual({
+      activeProjectAlias: "ABC",
+      activeSection: "tasks",
+    });
+  });
+
   test("derives other section for non-list project sub-routes", () => {
     expect(deriveProjectRouteState("/o/org/ABC/settings", "org")).toEqual({
       activeProjectAlias: "ABC",

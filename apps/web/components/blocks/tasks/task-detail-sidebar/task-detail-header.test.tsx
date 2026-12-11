@@ -139,6 +139,26 @@ describe("TaskDetailHeader", () => {
     expect(onNavigateToParent).toHaveBeenCalledTimes(1);
   });
 
+  // Extends the parent test's setup: the page variant swaps that button for a breadcrumb (docs/specs/task-page.md#layout).
+  test("the panel links to the task page; the page has a breadcrumb and no close or parent button", () => {
+    const parentTask = { ...task, _id: "task_0" as Id<"tasks">, refId: "OS-0", name: "Parent" };
+    const props = { task, parentTask, onNavigateToParent: vi.fn(), onClose: vi.fn(), onToggleComplete: vi.fn(), organizationSlug: "acme", projectAlias: "OS" };
+    render(<TaskDetailHeader {...props} />);
+    expect(screen.getByRole("link", { name: "Open full page" }).getAttribute("href")).toBe("/o/acme/OS/tasks/OS-1");
+    cleanup();
+
+    render(<TaskDetailHeader {...props} task={{ ...task, list: { type: "list", id: "list_1" as Id<"taskLists">, ref: "NOW", name: "Now", isArchived: false } }} variant="page" />);
+
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect([...breadcrumb.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Now", "/o/acme/OS?list=NOW"],
+      ["OS-0", "/o/acme/OS/tasks/OS-0"],
+    ]);
+    expect(screen.queryByRole("link", { name: "Open full page" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close task details" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go to parent task OS-0" })).toBeNull();
+  });
+
   test("hides Move to submenu for archived tasks", () => {
     render(
       <TaskDetailHeader

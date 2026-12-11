@@ -16,7 +16,7 @@ describe("useTaskLinkActions", () => {
     Object.assign(navigator, { clipboard: { writeText } });
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     window.history.pushState({}, "", "/o/acme/threads/thread_1?tab=task");
-    const taskUrl = `${window.location.origin}/o/acme/WEB?task=WEB-7`;
+    const taskUrl = `${window.location.origin}/o/acme/WEB/tasks/WEB-7`;
 
     const { result } = renderHook(() => useTaskLinkActions("WEB-7"));
     result.current.handleCopyLink();

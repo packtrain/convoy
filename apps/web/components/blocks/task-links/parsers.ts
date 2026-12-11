@@ -15,6 +15,7 @@ export type ConvoyLink = {
 export type PullRequestLinkTarget = { number: number; path: string };
 
 const PROJECT_PATH = /^\/o\/([^/]+)\/([^/]+)(?:\/kanban)?\/?$/;
+const TASK_PAGE_PATH = /^\/o\/([^/]+)\/([^/]+)\/tasks\/([^/]+)\/?$/;
 const PULL_REQUESTS_PATH = /^\/o\/[^/]+\/[^/]+\/pull-requests\/?$/;
 const STATUSES = new Set<string>(Object.values(Status));
 
@@ -30,11 +31,12 @@ function parseAppUrl(href: string | undefined): URL | null {
   }
 }
 
-/** A `?task=REF[&artifact=ID]` link on the app origin (docs/specs/cli-thread-message-links.md). */
+/** A task page link or a `?task=REF` panel link, each with an optional `artifact=ID` (docs/specs/cli-thread-message-links.md). */
 export function parseConvoyLink(href: string | undefined): ConvoyLink | null {
   const url = parseAppUrl(href);
-  const match = url && PROJECT_PATH.exec(url.pathname);
-  const refId = url?.searchParams.get("task");
+  const page = url && TASK_PAGE_PATH.exec(url.pathname);
+  const match = page ?? (url && PROJECT_PATH.exec(url.pathname));
+  const refId = page ? page[3] : url?.searchParams.get("task");
   if (!url || !match || !refId || !TASK_REF_PATTERN.test(refId)) {
     return null;
   }

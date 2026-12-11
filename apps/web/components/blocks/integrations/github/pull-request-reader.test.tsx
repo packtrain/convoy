@@ -769,7 +769,7 @@ describe("PullRequestReader overview", () => {
     expect(screen.getByLabelText("test passed")).toBeTruthy();
     expect(within(screen.getByLabelText("Pull request properties")).getByText("Approved")).toBeTruthy();
     expect(screen.getByText("Nice work")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /WEB-12.*Search/ }).getAttribute("href")).toBe("/o/org/WEB?task=WEB-12");
+    expect(screen.getByRole("link", { name: /WEB-12.*Search/ }).getAttribute("href")).toBe("/o/org/WEB/tasks/WEB-12");
     expect(screen.queryByRole("region", { name: "Conflicts" })).toBeNull();
   });
 

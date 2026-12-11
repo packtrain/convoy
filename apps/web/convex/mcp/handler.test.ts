@@ -3388,14 +3388,14 @@ describe("handleMcpRequest URL-based default projectId", () => {
 
     const scoped = await initialize("acme/WEB");
     const instructions = (scoped?.result as { instructions?: string }).instructions;
-    expect(instructions).toContain(`[Task title](${getAppUrlBase()}/o/acme/WEB?task=WEB-123 "type=bug; status=In Progress")`);
-    expect(instructions).toContain(`?task=WEB-123&artifact=ARTIFACT_ID "type=md")`);
+    expect(instructions).toContain(`[Task title](${getAppUrlBase()}/o/acme/WEB/tasks/WEB-123 "type=bug; status=In Progress")`);
+    expect(instructions).toContain(`/tasks/WEB-123?artifact=ARTIFACT_ID "type=md")`);
     expect(instructions).toContain(`[PR title](${getAppUrlBase()}/o/acme/WEB/pull-requests?repo=OWNER%2FREPO&pr=123 "state=open")`);
     expect(runQuery).toHaveBeenCalledTimes(2);
 
     runQuery.mockResolvedValueOnce(URL_PROJECT);
     const byId = await initialize("url_project_456");
-    expect((byId?.result as { instructions?: string }).instructions).not.toContain("?task=");
+    expect((byId?.result as { instructions?: string }).instructions).not.toContain("/tasks/");
   });
 
   test("narrows create and update status enums in tools/list for scoped projects", async () => {
@@ -3669,8 +3669,8 @@ describe("handleMcpRequest URL-based default projectId", () => {
       expect(parseToolContentJson(response)).toEqual({
         taskId: "task_new_id",
         refId: "OS-542",
-        taskPath: "/o/contoso/OS?task=OS-542",
-        taskUrl: "https://app.convoy.build/o/contoso/OS?task=OS-542",
+        taskPath: "/o/contoso/OS/tasks/OS-542",
+        taskUrl: "https://app.convoy.build/o/contoso/OS/tasks/OS-542",
       });
     } finally {
       if (previousBaseUrl === undefined) {
@@ -3723,8 +3723,8 @@ describe("handleMcpRequest URL-based default projectId", () => {
       expect(parseToolContentJson(response)).toEqual({
         taskId: "task_new_id",
         refId: "OS-542",
-        taskPath: "/o/contoso/OS?task=OS-542",
-        taskUrl: "https://app.convoy.build/o/contoso/OS?task=OS-542",
+        taskPath: "/o/contoso/OS/tasks/OS-542",
+        taskUrl: "https://app.convoy.build/o/contoso/OS/tasks/OS-542",
       });
     } finally {
       if (previousBaseUrl === undefined) {

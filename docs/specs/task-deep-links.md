@@ -7,7 +7,10 @@ Defines project task table behavior for URL task deep links on the canonical pro
 - `/o/:organizationSlug/:projectAlias?task=<REF>`
 - `/o/:organizationSlug/:projectAlias?list=<LIST_REF>&task=<REF>`
 
-This spec covers list/detail-surface synchronization for direct links.
+This spec covers list/detail-surface synchronization for `?task=` URLs.
+Direct links (copy link, notifications, agent task URLs, "Open full page") go
+to the task page instead, `/o/:organizationSlug/:projectAlias/tasks/<REF>`;
+see `docs/specs/task-page.md`. `?task=` URLs keep opening the panel.
 For header navigation rules that clear task deep links, see `docs/specs/project-header-navigation-state.md`.
 
 ## Resolution

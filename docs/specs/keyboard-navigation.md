@@ -1054,7 +1054,7 @@ For completeness, here are the click behaviors that interact with keyboard navig
 | Modifier | Action |
 |----------|--------|
 | None | Copies ref ID (e.g., "ABC-123") to clipboard |
-| Cmd/Ctrl | Copies full task link (e.g., `https://…/tasks?task=ABC-123`) to clipboard |
+| Cmd/Ctrl | Copies full task link (e.g., `https://…/o/acme/ABC/tasks/ABC-123`) to clipboard |
 
 ---
 

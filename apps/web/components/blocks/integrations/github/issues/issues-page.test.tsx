@@ -412,12 +412,12 @@ describe("IssuesPage", () => {
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
     results = [issue(1, { trackedTask: { taskId: "task_1", refNumber: 12 } }), issue(2)];
     render(<IssuesPage />);
-    expect(screen.getByRole("link", { name: "WEB-12" }).getAttribute("href")).toBe("/o/org/WEB?task=WEB-12");
+    expect(screen.getByRole("link", { name: "WEB-12" }).getAttribute("href")).toBe("/o/org/WEB/tasks/WEB-12");
 
     const menus = screen.getAllByRole("button", { name: "Tasks" });
     fireEvent.pointerDown(menus[0], { button: 0, pointerType: "mouse" });
     // The tracked task opens from the menu.
-    expect(screen.getByRole("menuitem", { name: /Open WEB-12/ }).getAttribute("href")).toBe("/o/org/WEB?task=WEB-12");
+    expect(screen.getByRole("menuitem", { name: /Open WEB-12/ }).getAttribute("href")).toBe("/o/org/WEB/tasks/WEB-12");
     expect(screen.queryByRole("menuitem", { name: /Import as task/ })).toBeNull();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     const trigger = screen.getAllByRole("button", { name: "Tasks" })[1];

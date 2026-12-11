@@ -7,23 +7,25 @@ import { collectTaskAndDescendantIds } from "@/lib/tasks/tree";
 import { resolveTaskTypeKey, resolveTaskTypeSummary } from "@/lib/tasks/task-types";
 import { applyOptimisticAutoSetOwner, resolveOptimisticAssigneeSplit } from "@/lib/tasks/optimistic-assignees";
 import type { OptimisticAssigneeDetailsStore } from "./optimistic-assignee-details";
-import type { TaskListQueryArgs } from "./query-state";
+import type { TaskRowsCache } from "./query-state";
 import { toTaskRecurrenceSummary } from "@/convex/lib/contracts/recurrences";
 
 export function useTaskCrudMutationHandles({
-  listByProjectArgs,
+  rowsCache,
   assigneeDetails,
 }: {
-  listByProjectArgs: TaskListQueryArgs | null;
+  rowsCache: TaskRowsCache | null;
   assigneeDetails: OptimisticAssigneeDetailsStore;
 }) {
   // Needed for the optimistic auto-set-owner mirror: delegating an ownerless
   // task shows the acting user as owner immediately (server rule is canonical).
   const currentUser = useQuery(api.users.core.current);
   const createMutation = useMutation(api.tasks.core.create).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache) return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
+    // A task page's subtree only takes new subtasks of its own rows.
+    if (rowsCache.kind === "subtree" && !currentTasks.some((task) => task._id === args.parentId)) return;
 
     // eslint-disable-next-line react-hooks/purity -- callback runs on mutation, not render
     const now = globalThis.Date.now();
@@ -74,16 +76,18 @@ export function useTaskCrudMutationHandles({
 
     const updatedTasks = [...currentTasks, optimisticTask];
     updatedTasks.sort((a, b) => a.rank.localeCompare(b.rank));
-    localStore.setQuery(api.tasks.core.listByProject, listByProjectArgs, updatedTasks);
+    rowsCache.set(localStore, updatedTasks);
   });
 
   const duplicateMutation = useMutation(api.tasks.core.duplicate).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache) return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     const originalTask = currentTasks.find((t) => t._id === args.id);
     if (!originalTask) return;
+    // The copy is the original's sibling, so a copy of the task page's own task falls outside its subtree.
+    if (rowsCache.kind === "subtree" && originalTask.refId === rowsCache.subtreeRef) return;
 
     // eslint-disable-next-line react-hooks/purity -- callback runs on mutation, not render
     const now = globalThis.Date.now();
@@ -128,7 +132,7 @@ export function useTaskCrudMutationHandles({
 
     const updatedTasks = [...currentTasks, optimisticTask];
     updatedTasks.sort((a, b) => a.rank.localeCompare(b.rank));
-    localStore.setQuery(api.tasks.core.listByProject, listByProjectArgs, updatedTasks);
+    rowsCache.set(localStore, updatedTasks);
   });
 
   const updateMutation = useMutation(api.tasks.core.update).withOptimisticUpdate((localStore, args) => {
@@ -137,8 +141,8 @@ export function useTaskCrudMutationHandles({
     if (taskChecks) {
       localStore.setQuery(api.checks.checklists.getForTask, { taskId: args.id }, retypeTaskChecks(taskChecks, resolveTaskTypeKey(args.taskTypeKey)));
     }
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache) return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     // eslint-disable-next-line react-hooks/purity -- Date.now() in optimistic update callback is fine
@@ -179,12 +183,12 @@ export function useTaskCrudMutationHandles({
     if (args.rank !== undefined) {
       updatedTasks.sort((a, b) => a.rank.localeCompare(b.rank));
     }
-    localStore.setQuery(api.tasks.core.listByProject, listByProjectArgs, updatedTasks);
+    rowsCache.set(localStore, updatedTasks);
   });
 
   const removeMutation = useMutation(api.tasks.core.remove).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache) return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     const deletedTask = currentTasks.find((t) => t._id === args.id);
@@ -197,14 +201,11 @@ export function useTaskCrudMutationHandles({
       const updatedTasks = currentTasks
         .filter((task) => task._id !== args.id)
         .map((task) => (task.parentId === args.id ? { ...task, parentId: grandparentId } : task));
-      localStore.setQuery(api.tasks.core.listByProject, listByProjectArgs, updatedTasks);
+      rowsCache.set(localStore, updatedTasks);
     } else {
       const idsToRemove = collectTaskAndDescendantIds(currentTasks, new Set([args.id as string]));
 
-      localStore.setQuery(
-        api.tasks.core.listByProject,
-        listByProjectArgs,
-        currentTasks.filter((task) => !idsToRemove.has(task._id))
+      rowsCache.set(localStore, currentTasks.filter((task) => !idsToRemove.has(task._id))
       );
     }
   });

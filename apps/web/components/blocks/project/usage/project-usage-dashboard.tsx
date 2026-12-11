@@ -508,7 +508,7 @@ export function ProjectUsageDashboard({
                       <div className="flex items-center">
                         {task.ref ? (
                           <AppLink
-                            href={appRoute.projectTask(
+                            href={appRoute.projectTaskPanel(
                               organizationSlug,
                               projectAlias,
                               task.ref

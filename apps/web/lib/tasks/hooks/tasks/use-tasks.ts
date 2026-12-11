@@ -24,34 +24,37 @@ export function useTasks(
   projectId: Id<"projects"> | undefined,
   archiveFilter: ArchiveFilter = "active",
   statusFilter: StatusFilterKey = "all",
-  selectedListRef: string | null = null
+  selectedListRef: string | null = null,
+  /** The task page's ref: its subtree replaces the List (docs/specs/task-page.md#data). */
+  subtreeRef: string | null = null
 ) {
-  const { normalizedSelectedListRef, listByProjectArgs, tasksData, isLoading } = useTaskListQueryState({
+  const { normalizedSelectedListRef, rowsCache, tasksData, isLoading } = useTaskListQueryState({
     projectId,
     archiveFilter,
     statusFilter,
     selectedListRef,
+    subtreeRef,
   });
   const assigneeDetails = useOptimisticAssigneeDetails();
   const archiveState = useTaskArchiveState({ archiveFilter, tasksData });
-  const { updateRankMutation, batchUpdateRanksMutation, updateParentMutation } = useTaskRankMutationHandles({ listByProjectArgs });
+  const { updateRankMutation, batchUpdateRanksMutation, updateParentMutation } = useTaskRankMutationHandles({ rowsCache });
   const { moveToListMutation } = useTaskListMoveMutationHandles({
-    listByProjectArgs,
+    rowsCache,
     normalizedSelectedListRef,
   });
   const { archiveMutation, unarchiveMutation, restoreMutation } = useTaskArchiveMutationHandles({
-    listByProjectArgs,
+    rowsCache,
     archiveFilter,
     archiveState,
   });
   const { bulkUpdateMutation, bulkRemoveMutation, bulkArchiveMutation, bulkUnarchiveMutation } = useTaskBulkMutationHandles({
-    listByProjectArgs,
+    rowsCache,
     archiveFilter,
     assigneeDetails,
     archiveState,
   });
   const { createMutation, updateMutation, duplicateMutation, removeMutation } = useTaskCrudMutationHandles({
-    listByProjectArgs,
+    rowsCache,
     assigneeDetails,
   });
 

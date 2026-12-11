@@ -341,7 +341,7 @@ describe("ThreadComposer", () => {
         selectorsProps={{ profiles: [], profileId: "", pathId: "", cliType: "claude-code", mode: "agent", cliModel: undefined, onModeChange: vi.fn(), hideWorkingDirectory: true }}
       />
     );
-    expect(screen.getByRole("link", { name: "Task link" }).getAttribute("href")).toBe("/o/acme/WEB?task=WEB-7");
+    expect(screen.getByRole("link", { name: "Task link" }).getAttribute("href")).toBe("/o/acme/WEB/tasks/WEB-7");
   });
 
   // Pending rows without a file-part id fall back to a name match; each row

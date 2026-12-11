@@ -482,7 +482,7 @@ describe("IssueReader", () => {
     // One read of the tracked task, as the PR reader's Tasks row: type icon, ref and name.
     expect(summaryReads.every((args) => JSON.stringify(args) === JSON.stringify({ taskIds: ["task_1"] }))).toBe(true);
     const taskLink = within(sidebar).getByRole("link", { name: /WEB-12/ });
-    expect(taskLink.getAttribute("href")).toBe("/o/org/WEB?task=WEB-12");
+    expect(taskLink.getAttribute("href")).toBe("/o/org/WEB/tasks/WEB-12");
     expect(taskLink.getAttribute("title")).toBe("WEB-12 Fix the reader");
     expect(within(taskLink).getByText("Fix the reader")).toBeTruthy();
     expect(within(sidebar).queryByRole("button", { name: "Add task" })).toBeNull();

@@ -53,6 +53,7 @@ export {
   withProjectTask,
   withProjectTaskAndArchive,
   withProjectTaskArtifact,
+  withTaskList,
   type ProjectQueryParams,
   type ProjectViewMode,
   type DefaultViewSettings,

@@ -40,7 +40,7 @@ async function project() {
     setup.asUser.mutation(api.integrations.github.trackedIssues.unlink, { projectId: setup.project._id, repositoryId: setup.repositoryId, number, taskId });
   const issueOnGithub = (number: number) => setup.github.state.issues.get(1)!.find((issue) => issue.number === number)!;
   const backLinks = (number: number) => (issueOnGithub(number).conversation ?? []).filter((comment) => comment.login === "convoy[bot]").map((comment) => comment.body);
-  const taskUrl = (refId: string) => `https://app.convoy.localhost/o/${setup.org.slug}/${setup.project.alias}?task=${refId}`;
+  const taskUrl = (refId: string) => `https://app.convoy.localhost/o/${setup.org.slug}/${setup.project.alias}/tasks/${refId}`;
   return { ...setup, importIssues, row, task, linkIssue, unlinkIssue, issueOnGithub, backLinks, taskUrl };
 }
 

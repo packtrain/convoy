@@ -26,11 +26,12 @@ import { useTaskArtifacts } from "@/lib/tasks/hooks/use-task-artifacts";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { getClipboardImageFiles } from "@/lib/browser/clipboard";
 import { cn } from "@/lib/utils";
+import type { RouteTarget } from "@/lib/navigation";
 import { toast } from "sonner";
 import { showConvexErrorToast } from "@/lib/errors";
 import { MAX_ARTIFACT_CONTENT_LENGTH } from "@/convex/tasks/lib/artifacts/normalize";
 import { TaskDetailHeader } from "./task-detail-header";
-import { TaskDetailMetadata } from "./task-detail-metadata";
+import { TaskDetailMetadata, TaskDetailTitle } from "./task-detail-metadata";
 import { RecurrenceOccurrences } from "@/components/blocks/tasks/recurrence";
 import type {
   AddTaskOptions,
@@ -83,7 +84,7 @@ const SyncedTaskDescriptionEditor = dynamic(
   }
 );
 
-function TaskDescriptionEditorLoadingSkeleton() {
+export function TaskDescriptionEditorLoadingSkeleton() {
   return (
     <div className="tiptap-theme h-[144px] overflow-hidden rounded-lg border border-border bg-background">
       <div className="flex h-11 items-center gap-2 border-b border-border px-3">
@@ -229,6 +230,10 @@ interface TaskDetailSidebarProps {
   headerVariant?: "default" | "thread-workspace";
   /** Host composer beside the task (thread workspace): the header attaches to it. */
   onAttachToComposer?: () => void;
+  /** `page`: the task page's two columns, properties on the right (docs/specs/task-page.md#layout). */
+  layout?: "panel" | "page";
+  /** The task page: subtask cards and the Parent row link to each task's page. */
+  getTaskHref?: (task: Task) => RouteTarget;
 }
 
 export function TaskDetailSidebar({
@@ -256,7 +261,10 @@ export function TaskDetailSidebar({
   onNavigateToThread,
   headerVariant = "default",
   onAttachToComposer,
+  layout = "panel",
+  getTaskHref,
 }: TaskDetailSidebarProps) {
+  const isPage = layout === "page";
   const taskListMove = useTaskListMove({
     selectedListRef: null,
     isEnabled: false,
@@ -524,10 +532,145 @@ export function TaskDetailSidebar({
     scrollComposerIntoView();
   };
 
+  const metadata = (
+    <TaskDetailMetadata
+      task={task}
+      parentTask={parentTask}
+      allTasks={allTasks}
+      projectId={projectId}
+      organizationSlug={organizationSlug}
+      projectAlias={projectAlias}
+      allowedStatuses={allowedStatuses}
+      onUpdate={onUpdate}
+      taskListResultsController={taskListMove.resultsController}
+      onMoveToList={
+        taskOperations?.moveToList
+          ? (taskId, listRef) => taskOperations.moveToList?.([taskId], listRef)
+          : undefined
+      }
+      onOpenThreadsComposer={handleOpenThreadsComposer}
+      onOpenSubtask={onOpenSubtask}
+      onInviteClick={onInviteClick}
+      onAddAgentClick={onAddAgentClick}
+      readOnlyReason={readOnlyReason}
+      canUseThreads={hasThreadComposer}
+      hideTitle={isPage}
+      getTaskHref={getTaskHref}
+    />
+  );
+
+  const description = (
+    <div className="mb-6">
+      <h3 className="mb-2 text-sm font-medium text-foreground">
+        Description
+      </h3>
+      {!isDescriptionEditorReady ? (
+        <TaskDescriptionEditorLoadingSkeleton />
+      ) : projectId ? (
+        <SyncedTaskDescriptionEditor
+          taskId={task._id}
+          value={task.description}
+          disabled={isReadOnly}
+          loading={<TaskDescriptionEditorLoadingSkeleton />}
+        />
+      ) : (
+        // The playground's local tasks have no server doc to join.
+        <TaskDescriptionEditor
+          value={task.description}
+          disabled={isReadOnly}
+          onSave={(description) => onUpdate(task._id, { description })}
+          collapsible
+        />
+      )}
+    </div>
+  );
+
+  const artifactsAndChecks = (
+    <>
+      <TaskArtifactsSection
+        projectId={projectId}
+        taskId={task._id}
+        attachments={attachments}
+        uploading={uploading}
+        onDeleteAttachment={deleteAttachment}
+        onAttachFilesClick={() => fileInputRef.current?.click()}
+        artifacts={artifacts}
+        selectedArtifactId={selectedArtifactId ?? null}
+        onSelectArtifact={(artifactId) => onSelectArtifact?.(artifactId)}
+        onDeleteArtifact={handleDeleteArtifact}
+        onCreateArtifact={handleCreateArtifact}
+        disabled={isReadOnly}
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={handleFileSelect}
+      />
+
+      {projectId ? (
+        <TaskChecksSection
+          taskId={task._id}
+          readOnlyReason={isArchived ? "Archived tasks are read-only" : readOnlyReason}
+          projectRoute={organizationSlug && projectAlias ? { organizationSlug, projectAlias } : undefined}
+        />
+      ) : null}
+    </>
+  );
+
+  const subtasks = (
+    <>
+      {hasSubtaskSupport ? (
+        <TaskDetailSubtasks
+          task={task}
+          allTasks={allTasks}
+          taskOperations={taskOperations}
+          inputRefs={inputRefs}
+          focusInput={focusInput}
+          currentUserId={currentUserId}
+          projectId={projectId}
+          allowedStatuses={allowedStatuses}
+          hiddenTaskTableColumns={hiddenTaskTableColumns}
+          onOpenSubtask={onOpenSubtask}
+          onInviteClick={onInviteClick}
+          onAddAgentClick={onAddAgentClick}
+          readOnly={readOnlyReason !== null}
+          getTaskHref={getTaskHref}
+        />
+      ) : null}
+      <RecurrenceOccurrences task={task} listTasks={allTasks} onOpenTask={onOpenSubtask} organizationSlug={organizationSlug} />
+    </>
+  );
+
+  /*
+    One merged stream where the tabs and their pinned footer used to be. The
+    composer is inside it, at the end — in-stream rather than pinned
+    (docs/specs/task-timeline.md). `mt-6` and the rule set the stream apart
+    from the task's fields; `pt-3` keeps the open thread composer's tray clear
+    of the rule.
+  */
+  const timeline =
+    isFullContentReady && !isRoleLoading ? (
+      <div ref={timelineSectionRef} className="mt-6 border-t border-border pt-3">
+        {/* The rule stays on the column; the timeline's own padding is pulled back to its edge. */}
+        <div className={cn(isPage && "-mx-4")}>
+          <TaskTimeline
+            task={task}
+            threadContext={threadContext}
+            composerMode={composerMode}
+            onComposerModeChange={setComposerMode}
+            threadFocusRequestKey={threadsComposerFocusRequest}
+            canComment={canComment}
+          />
+        </div>
+      </div>
+    ) : null;
+
   return (
     <div
       role="region"
-      aria-label="Task details sidebar"
+      aria-label={isPage ? "Task details" : "Task details sidebar"}
       className="flex h-full min-h-0 min-w-0 bg-background"
       onPaste={handleSidebarPaste}
     >
@@ -584,7 +727,7 @@ export function TaskDetailSidebar({
           taskListResultsController={taskListMove.resultsController}
           selectedListRef={task.list?.ref ?? taskListMove.selectedListRef}
           onMoveToList={!isArchived ? handleMoveTaskToList : undefined}
-          variant={headerVariant}
+          variant={isPage ? "page" : headerVariant}
           organizationSlug={organizationSlug}
           projectAlias={projectAlias}
           readOnlyReason={readOnlyReason}
@@ -592,8 +735,43 @@ export function TaskDetailSidebar({
           onAttachToComposer={onAttachToComposer}
         />
 
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={cn("min-h-0 flex-1 overflow-y-auto", isPage && "@container")}>
+          {isPage ? (
+            <AttachmentDropZone onDrop={handleUploadFiles} disabled={isReadOnly} className="min-h-full">
+              {/* The PR reader's grid; the tall properties column grows only the 1fr row. */}
+              {/* In one column the properties follow the subtasks, so a direct link lands on the content. */}
+              <div className="mx-auto grid w-full max-w-6xl gap-x-12 gap-y-6 px-4 pt-4 pb-6 max-md:pb-(--mobile-nav-clearance) @xl:px-8 @xl:pt-10 @4xl:grid-cols-[minmax(0,1fr)_20rem] @4xl:grid-rows-[auto_auto_1fr]">
+                <div className="min-w-0 @4xl:col-start-1">
+                  {/* The title is an editor, so screen readers get the page heading here. */}
+                  <h1 className="sr-only">{task.name}</h1>
+                  <TaskDetailTitle task={task} onUpdate={onUpdate} readOnlyReason={readOnlyReason} showRef={false} />
+                </div>
+                <div className="min-w-0 @4xl:col-start-1">
+                  {isFullContentReady ? (
+                    <>
+                      {description}
+                      {subtasks}
+                    </>
+                  ) : (
+                    // Keeps the route skeleton's Description shape through the idle handoff.
+                    <div className="mb-6">
+                      <h3 className="mb-2 text-sm font-medium text-foreground">Description</h3>
+                      <TaskDescriptionEditorLoadingSkeleton />
+                    </div>
+                  )}
+                </div>
+                <aside aria-label="Task properties" className="min-w-0 @4xl:col-start-2 @4xl:row-span-3 @4xl:row-start-1">
+                  {/* Below the subtasks, the rows need a heading of their own. */}
+                  <h3 className="mb-2 text-sm font-medium text-foreground @4xl:hidden">Properties</h3>
+                  {metadata}
+                </aside>
+                <div className="min-w-0 @4xl:col-start-1">
+                  {isFullContentReady ? artifactsAndChecks : null}
+                  {timeline}
+                </div>
+              </div>
+            </AttachmentDropZone>
+          ) : (
             <div className="flex min-h-full flex-col">
               <AttachmentDropZone
                 onDrop={handleUploadFiles}
@@ -601,136 +779,25 @@ export function TaskDetailSidebar({
                 className="flex-1"
               >
                 <div className="p-4">
-                  <TaskDetailMetadata
-                    task={task}
-                    parentTask={parentTask}
-                    allTasks={allTasks}
-                    projectId={projectId}
-                    organizationSlug={organizationSlug}
-                    projectAlias={projectAlias}
-                    allowedStatuses={allowedStatuses}
-                    onUpdate={onUpdate}
-                    taskListResultsController={taskListMove.resultsController}
-                    onMoveToList={
-                      taskOperations?.moveToList
-                        ? (taskId, listRef) => taskOperations.moveToList?.([taskId], listRef)
-                        : undefined
-                    }
-                    onOpenThreadsComposer={handleOpenThreadsComposer}
-                    onOpenSubtask={onOpenSubtask}
-                    onInviteClick={onInviteClick}
-                    onAddAgentClick={onAddAgentClick}
-                    readOnlyReason={readOnlyReason}
-                    canUseThreads={hasThreadComposer}
-                  />
+                  {metadata}
 
                   {isFullContentReady ? (
                     <>
                       <div className="my-4 -mx-4">
                         <Separator />
                       </div>
-
-                      <div className="mb-6">
-                        <h3 className="mb-2 text-sm font-medium text-foreground">
-                          Description
-                        </h3>
-                        {!isDescriptionEditorReady ? (
-                          <TaskDescriptionEditorLoadingSkeleton />
-                        ) : projectId ? (
-                          <SyncedTaskDescriptionEditor
-                            taskId={task._id}
-                            value={task.description}
-                            disabled={isReadOnly}
-                            loading={<TaskDescriptionEditorLoadingSkeleton />}
-                          />
-                        ) : (
-                          // The playground's local tasks have no server doc to join.
-                          <TaskDescriptionEditor
-                            value={task.description}
-                            disabled={isReadOnly}
-                            onSave={(description) => onUpdate(task._id, { description })}
-                            collapsible
-                          />
-                        )}
-                      </div>
-
-                      <TaskArtifactsSection
-                        projectId={projectId}
-                        taskId={task._id}
-                        attachments={attachments}
-                        uploading={uploading}
-                        onDeleteAttachment={deleteAttachment}
-                        onAttachFilesClick={() => fileInputRef.current?.click()}
-                        artifacts={artifacts}
-                        selectedArtifactId={selectedArtifactId ?? null}
-                        onSelectArtifact={(artifactId) => onSelectArtifact?.(artifactId)}
-                        onDeleteArtifact={handleDeleteArtifact}
-                        onCreateArtifact={handleCreateArtifact}
-                        disabled={isReadOnly}
-                      />
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        className="hidden"
-                        onChange={handleFileSelect}
-                      />
-
-                      {projectId ? (
-                        <TaskChecksSection
-                          taskId={task._id}
-                          readOnlyReason={isArchived ? "Archived tasks are read-only" : readOnlyReason}
-                          projectRoute={organizationSlug && projectAlias ? { organizationSlug, projectAlias } : undefined}
-                        />
-                      ) : null}
-
-                      {hasSubtaskSupport ? (
-                        <TaskDetailSubtasks
-                          task={task}
-                          allTasks={allTasks}
-                          taskOperations={taskOperations}
-                          inputRefs={inputRefs}
-                          focusInput={focusInput}
-                          currentUserId={currentUserId}
-                          projectId={projectId}
-                          allowedStatuses={allowedStatuses}
-                          hiddenTaskTableColumns={hiddenTaskTableColumns}
-                          onOpenSubtask={onOpenSubtask}
-                          onInviteClick={onInviteClick}
-                          onAddAgentClick={onAddAgentClick}
-                          readOnly={readOnlyReason !== null}
-                        />
-                      ) : null}
-                      <RecurrenceOccurrences task={task} listTasks={allTasks} onOpenTask={onOpenSubtask} organizationSlug={organizationSlug} />
+                      {description}
+                      {artifactsAndChecks}
+                      {subtasks}
                     </>
                   ) : (
                     <SidebarFullLoadingState />
                   )}
                 </div>
               </AttachmentDropZone>
-
-              {/*
-                One merged stream where the tabs and their pinned footer used
-                to be. The composer is inside it, at the end — in-stream rather
-                than pinned (docs/specs/task-timeline.md).
-
-                `mt-6` and the rule set the stream apart from the task's fields;
-                `pt-3` keeps the open thread composer's tray clear of the rule.
-              */}
-              {isFullContentReady && !isRoleLoading ? (
-                <div ref={timelineSectionRef} className="mt-6 border-t border-border pt-3">
-                  <TaskTimeline
-                    task={task}
-                    threadContext={threadContext}
-                    composerMode={composerMode}
-                    onComposerModeChange={setComposerMode}
-                    threadFocusRequestKey={threadsComposerFocusRequest}
-                    canComment={canComment}
-                  />
-                </div>
-              ) : null}
+              {timeline}
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

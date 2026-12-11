@@ -20,7 +20,7 @@ Ref numbers are:
 
 ## Copying a Ref
 
-Clicking a rendered ref (`TaskRef`) copies the ref. ⌘/ctrl-click copies the task page link, `/o/<orgSlug>/<alias>?task=<ref>` (`appRoute.task`), with the alias taken from the ref. The task menus' "Copy link" and "Open in new tab" use the same link. It never depends on the current page, so it opens the task page even from a thread (OS-2325).
+Clicking a rendered ref (`TaskRef`) copies the ref. ⌘/ctrl-click copies the task page link, `/o/<orgSlug>/<alias>/tasks/<ref>` (`appRoute.task`, [task-page.md](task-page.md)), with the alias taken from the ref. The task menus' "Copy link" and "Open in new tab" use the same link. It never depends on the current page, so it opens the task page even from a thread (OS-2325).
 
 The thread composer's task selector links each task the same way when its host passes no `getTaskHref` (OS-2326).
 

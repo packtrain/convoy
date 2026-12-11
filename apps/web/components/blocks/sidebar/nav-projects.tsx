@@ -907,6 +907,8 @@ const NavProjectsContent = memo(function NavProjectsContent({
       const isIssuesActive = isCurrentProject && activeSection === "issues";
       const isKanbanActive = isCurrentProject && activeSection === "kanban";
       const isArtifactsActive = isCurrentProject && activeSection === "artifacts";
+      // The task page highlights its project, like the artifact page (docs/specs/task-page.md).
+      const isTaskPageActive = isCurrentProject && activeSection === "tasks";
       const isListActive = isCurrentProject && activeSection === "list";
       const isTaskListSelectionActive = isListActive || isKanbanActive;
 
@@ -918,6 +920,7 @@ const NavProjectsContent = memo(function NavProjectsContent({
           isKanbanActive ||
           isChatActive ||
           isArtifactsActive ||
+          isTaskPageActive ||
           isWatchTowerActive ||
           isPullRequestsActive ||
           isIssuesActive,

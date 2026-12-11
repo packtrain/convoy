@@ -228,7 +228,7 @@ describe("RecurrenceFields", () => {
     // A created one links its Occurrence, as the Occurrences rows do.
     useQueryMock.mockReturnValue({ ...stored, lastRun: { outcome: "created", slotAt: lastRun.slotAt, occurrenceId: "task_3", occurrenceRefId: "OS-3" } });
     render(<RecurrenceFields task={recurringTask} />);
-    expect(screen.getByText("OS-3").closest("a")?.getAttribute("href")).toBe("/o/acme/OS?task=OS-3");
+    expect(screen.getByText("OS-3").closest("a")?.getAttribute("href")).toBe("/o/acme/OS/tasks/OS-3");
   });
 
   // New: no test above mounts the composer or the Runs on row.
@@ -683,7 +683,7 @@ describe("RecurrenceOccurrences", () => {
     expect(rows[1]).toContain("OS-2");
     await click(screen.getByRole("button", { name: /OS-2/ }));
     expect(onOpenTask).toHaveBeenCalledWith("client_2");
-    expect(screen.getByRole("link", { name: /OS-3/ }).getAttribute("href")).toBe("/o/acme/OS?task=OS-3");
+    expect(screen.getByRole("link", { name: /OS-3/ }).getAttribute("href")).toBe("/o/acme/OS/tasks/OS-3");
   });
 
   test("says when there are none, and renders nothing for a plain task", () => {
@@ -792,11 +792,11 @@ describe("RecurrenceChip", () => {
     expect(container.textContent).toBe("");
     const occurrence = { ...plainTask, refId: "OS-12", refNumber: 12, occurrenceOf: { taskId: "task_0" as Id<"tasks">, slotAt: 1, refNumber: 7 } };
     rerender(<RecurrenceChip task={occurrence} />);
-    expect(screen.getByText("OS-7").closest("a")?.getAttribute("href")).toBe("/o/acme/OS?task=OS-7");
+    expect(screen.getByText("OS-7").closest("a")?.getAttribute("href")).toBe("/o/acme/OS/tasks/OS-7");
     // A board card shows only the icon; the link stays and the ref moves to the tooltip.
     rerender(<RecurrenceChip task={occurrence} iconOnly />);
     const link = screen.getByRole("link", { name: "Open recurring task OS-7" });
-    expect(link.getAttribute("href")).toBe("/o/acme/OS?task=OS-7");
+    expect(link.getAttribute("href")).toBe("/o/acme/OS/tasks/OS-7");
     expect(link.textContent).toBe("");
     fireEvent.focus(link);
     expect(screen.getByRole("tooltip").textContent).toBe("Occurrence of OS-7");
@@ -824,7 +824,7 @@ describe("RecurringTaskRow", () => {
     rerender(<RecurringTaskRow task={occurrence} listTasks={[]} onOpenTask={onOpenTask} organizationSlug="acme" />);
     expect(useQueryMock).toHaveBeenLastCalledWith(expect.anything(), { taskIds: [recurringId] });
     expect(screen.getByText("Recurring task")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Standup/ }).getAttribute("href")).toBe("/o/acme/OS?task=OS-7");
+    expect(screen.getByRole("link", { name: /Standup/ }).getAttribute("href")).toBe("/o/acme/OS/tasks/OS-7");
 
     // Deleted or out of reach: no row.
     useQueryMock.mockReturnValue([]);

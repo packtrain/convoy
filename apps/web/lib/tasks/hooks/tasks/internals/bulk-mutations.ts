@@ -6,15 +6,15 @@ import { applyOptimisticAutoSetOwner, resolveOptimisticAssigneeSplit } from "@/l
 import type { ArchiveFilter } from "@/lib/tasks/types";
 import type { OptimisticAssigneeDetailsStore } from "./optimistic-assignee-details";
 import type { TaskArchiveState } from "./archive-state";
-import type { TaskListQueryArgs } from "./query-state";
+import type { TaskRowsCache } from "./query-state";
 
 export function useTaskBulkMutationHandles({
-  listByProjectArgs,
+  rowsCache,
   archiveFilter,
   assigneeDetails,
   archiveState,
 }: {
-  listByProjectArgs: TaskListQueryArgs | null;
+  rowsCache: TaskRowsCache | null;
   archiveFilter: ArchiveFilter;
   assigneeDetails: OptimisticAssigneeDetailsStore;
   archiveState: TaskArchiveState;
@@ -23,8 +23,8 @@ export function useTaskBulkMutationHandles({
   const currentUser = useQuery(api.users.core.current);
 
   const bulkUpdateMutation = useMutation(api.tasks.core.bulk.update).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache) return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     const idsSet = new Set(args.ids.map((id) => id as string));
@@ -59,12 +59,12 @@ export function useTaskBulkMutationHandles({
       }
       return task;
     });
-    localStore.setQuery(api.tasks.core.listByProject, listByProjectArgs, updatedTasks);
+    rowsCache.set(localStore, updatedTasks);
   });
 
   const bulkRemoveMutation = useMutation(api.tasks.core.bulk.remove).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache) return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     const selectedIds = new Set(args.ids.map(String));
@@ -83,21 +83,17 @@ export function useTaskBulkMutationHandles({
           }
           return task;
         });
-      localStore.setQuery(api.tasks.core.listByProject, listByProjectArgs, updatedTasks);
+      rowsCache.set(localStore, updatedTasks);
     } else {
       const idsToRemove = collectTaskAndDescendantIds(currentTasks, selectedIds);
 
-      localStore.setQuery(
-        api.tasks.core.listByProject,
-        listByProjectArgs,
-        currentTasks.filter((task) => !idsToRemove.has(task._id))
-      );
+      rowsCache.set(localStore, currentTasks.filter((task) => !idsToRemove.has(task._id)));
     }
   });
 
   const bulkArchiveMutation = useMutation(api.tasks.core.bulk.archive).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache) return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     if (archiveFilter === "active") {
@@ -108,22 +104,18 @@ export function useTaskBulkMutationHandles({
       archiveState.removePendingUnarchivedTasks(idsToArchive);
 
       const updatedTasks = currentTasks.filter((task) => !idsToArchive.has(task._id));
-      localStore.setQuery(api.tasks.core.listByProject, listByProjectArgs, updatedTasks);
+      rowsCache.set(localStore, updatedTasks);
     }
   });
 
   const bulkUnarchiveMutation = useMutation(api.tasks.core.bulk.unarchive).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs || archiveFilter !== "archived") return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache || archiveFilter !== "archived") return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     const rootIds = new Set(args.ids.map(String));
     const idsToUnarchive = collectTaskAndDescendantIds(currentTasks, rootIds);
-    localStore.setQuery(
-      api.tasks.core.listByProject,
-      listByProjectArgs,
-      currentTasks.filter((task) => !idsToUnarchive.has(task._id))
-    );
+    rowsCache.set(localStore, currentTasks.filter((task) => !idsToUnarchive.has(task._id)));
   });
 
   return {

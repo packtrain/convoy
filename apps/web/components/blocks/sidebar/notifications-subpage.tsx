@@ -217,7 +217,7 @@ function NotificationRow({
       : item.subject.kind === "thread"
         ? appRoute.projectThreadDetail(item.orgSlug, item.projectAlias, item.subject.id)
         : item.snapshot.taskRef !== undefined
-          ? appRoute.projectTask(item.orgSlug, item.projectAlias, item.snapshot.taskRef)
+          ? appRoute.projectTaskPage(item.orgSlug, item.projectAlias, item.snapshot.taskRef)
           : null;
 
   // Thread rows show the CLI runtime icon as the avatar — that alone marks

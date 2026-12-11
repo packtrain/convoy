@@ -1,18 +1,19 @@
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { collectTaskAndDescendantIds } from "@/lib/tasks/tree";
-import type { TaskListQueryArgs } from "./query-state";
+import type { TaskRowsCache } from "./query-state";
 
 export function useTaskListMoveMutationHandles({
-  listByProjectArgs,
+  rowsCache,
   normalizedSelectedListRef,
 }: {
-  listByProjectArgs: TaskListQueryArgs | null;
+  rowsCache: TaskRowsCache | null;
   normalizedSelectedListRef: string | null;
 }) {
   const moveToListMutation = useMutation(api.tasks.core.move.toList).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    // A move keeps the task page's rows; only a List view drops them.
+    if (rowsCache?.kind !== "list") return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     const rootIds = new Set(args.rootIds.map(String));
@@ -23,11 +24,7 @@ export function useTaskListMoveMutationHandles({
       return;
     }
 
-    localStore.setQuery(
-      api.tasks.core.listByProject,
-      listByProjectArgs,
-      currentTasks.filter((task) => !idsToMove.has(task._id))
-    );
+    rowsCache.set(localStore, currentTasks.filter((task) => !idsToMove.has(task._id)));
   });
 
   return { moveToListMutation };

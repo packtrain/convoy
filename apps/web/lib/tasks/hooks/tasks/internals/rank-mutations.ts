@@ -1,21 +1,21 @@
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import type { TaskListQueryArgs } from "./query-state";
+import type { TaskRowsCache } from "./query-state";
 
-export function useTaskRankMutationHandles({ listByProjectArgs }: { listByProjectArgs: TaskListQueryArgs | null }) {
+export function useTaskRankMutationHandles({ rowsCache }: { rowsCache: TaskRowsCache | null }) {
   const updateRankMutation = useMutation(api.tasks.core.rank.update).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache) return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     const updatedTasks = currentTasks.map((task) => (task._id === args.id ? { ...task, rank: args.rank, updatedAt: Date.now() } : task));
     updatedTasks.sort((a, b) => a.rank.localeCompare(b.rank));
-    localStore.setQuery(api.tasks.core.listByProject, listByProjectArgs, updatedTasks);
+    rowsCache.set(localStore, updatedTasks);
   });
 
   const batchUpdateRanksMutation = useMutation(api.tasks.core.rank.batchUpdate).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache) return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     const rankByTaskId = new Map(args.updates.map((update) => [update.id as string, update.rank]));
@@ -24,12 +24,12 @@ export function useTaskRankMutationHandles({ listByProjectArgs }: { listByProjec
       return rank ? { ...task, rank, updatedAt: Date.now() } : task;
     });
     updatedTasks.sort((a, b) => a.rank.localeCompare(b.rank));
-    localStore.setQuery(api.tasks.core.listByProject, listByProjectArgs, updatedTasks);
+    rowsCache.set(localStore, updatedTasks);
   });
 
   const updateParentMutation = useMutation(api.tasks.core.move.toParent).withOptimisticUpdate((localStore, args) => {
-    if (!listByProjectArgs) return;
-    const currentTasks = localStore.getQuery(api.tasks.core.listByProject, listByProjectArgs);
+    if (!rowsCache) return;
+    const currentTasks = rowsCache.get(localStore);
     if (!currentTasks) return;
 
     // Mirrors move.toParent: only roots carry a section; a promoted subtask keeps its old root's.
@@ -48,7 +48,7 @@ export function useTaskRankMutationHandles({ listByProjectArgs }: { listByProjec
         : task
     );
     updatedTasks.sort((a, b) => a.rank.localeCompare(b.rank));
-    localStore.setQuery(api.tasks.core.listByProject, listByProjectArgs, updatedTasks);
+    rowsCache.set(localStore, updatedTasks);
   });
 
   return {

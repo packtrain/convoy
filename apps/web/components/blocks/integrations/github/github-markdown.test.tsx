@@ -54,7 +54,7 @@ describe("GithubMarkdown (OS-2403)", () => {
 
     expect([...container.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["#12", "/o/acme/OS/issues?repo=repo_1&issue=12"],
-      ["OS-123", "/o/acme/OS?task=OS-123"],
+      ["OS-123", "/o/acme/OS/tasks/OS-123"],
     ]);
     // The task ref is the app's task chip, as in thread messages.
     expect(screen.getByTestId("task-link-chip").textContent).toBe("OS-123");

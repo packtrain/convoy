@@ -14,6 +14,7 @@ import { KanbanCard, type KanbanCardProps } from "@/components/blocks/tasks/kanb
 import { useTaskCardDrag } from "@/lib/tasks/hooks/use-task-card-drag";
 import { setTaskDragPayload } from "@/lib/tasks/task-drag";
 import type { Status, Task } from "@/lib/tasks/types";
+import type { RouteTarget } from "@/lib/navigation";
 import type { Status as TaskStatus } from "@/lib/tasks/status";
 import type { TaskTableColumnId } from "@/lib/tasks/task-table-columns";
 import { useTaskTableController } from "@/components/blocks/tasks/task-table/hooks/use-task-table-controller";
@@ -34,6 +35,8 @@ interface TaskDetailSubtasksProps {
   onAddAgentClick?: () => void;
   /** Read-only viewers get no add rows and no drag (docs/specs/read-only-viewer-ux.md). */
   readOnly?: boolean;
+  /** The task page: cards become links to this URL. */
+  getTaskHref?: (task: Task) => RouteTarget;
 }
 
 function TaskDetailSubtaskCard({ readOnly, ...props }: KanbanCardProps & { readOnly: boolean }) {
@@ -68,6 +71,7 @@ export function TaskDetailSubtasks({
   onInviteClick,
   onAddAgentClick,
   readOnly = false,
+  getTaskHref,
 }: TaskDetailSubtasksProps) {
   // Hide what the Occurrences section lists (same live query, deduplicated); their subtasks drop out with them.
   const recurrence = useQuery(api.tasks.recurrences.core.get, task.recurrence ? { taskId: task._id } : "skip");
@@ -172,6 +176,7 @@ export function TaskDetailSubtasks({
               <TaskDetailSubtaskCard
                 key={node.clientId}
                 task={node}
+                href={getTaskHref?.(node)}
                 subtaskProgress={node.childCount > 0 ? {
                   completed: node.completedChildCount,
                   total: node.childCount,

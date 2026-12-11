@@ -12,7 +12,8 @@ import {
 
 describe("appRoute", () => {
   test("builds a task page route from the ref alone", () => {
-    expect(href(appRoute.task("acme", "WEB-7"))).toBe("/o/acme/WEB?task=WEB-7");
+    expect(href(appRoute.task("acme", "WEB-7"))).toBe("/o/acme/WEB/tasks/WEB-7");
+    expect(href(appRoute.task("acme", "WEB-7", "artifact_1"))).toBe("/o/acme/WEB/tasks/WEB-7?artifact=artifact_1");
   });
 
   test("builds the project pull request routes", () => {
