@@ -49,6 +49,9 @@ export type ToolName =
   | "install_skill"
   | "load_skill"
   | "read_skill_file"
+  | "list_agent_files"
+  | "read_agent_file"
+  | "edit_agent_files"
   | "list_tasks"
   | "list_closed_tasks"
   | "search_tasks"
@@ -291,6 +294,10 @@ export function getToolDefinitions(
       },
       required: ["op", "path"],
     },
+  };
+  const agentFilePathProperty = {
+    type: "string",
+    description: "MEMORY.md: facts you keep between threads. Any other relative path (runbooks/release.md) is a file you keep for yourself. SOUL.md, AGENTS.md, USER.md and IDENTITY.md are reserved.",
   };
   const agentAppearanceSchema = {
     type: "object",
@@ -1019,6 +1026,56 @@ export function getToolDefinitions(
         type: "object",
         properties: { name: skillNameProperty, path: skillFilePathProperty, projectId: projectIdProperty },
         required: ["name", "path"],
+      },
+    },
+    {
+      name: "list_agent_files",
+      description:
+        "List your own Agent files (MEMORY.md, then every other file) with their first heading and size. Works only in a thread bound to an agent; the agent comes from the thread, never from an argument.",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "read_agent_file",
+      description: "Read one of your own Agent files. MEMORY.md reads as empty when never written; any other missing path is an error. Works only in a thread bound to an agent.",
+      inputSchema: {
+        type: "object",
+        properties: { path: agentFilePathProperty },
+        required: ["path"],
+      },
+    },
+    {
+      name: "edit_agent_files",
+      description:
+        "Edit your own Agent files in one ordered batch, saved whole or not at all. Prefer append and replace over write: another thread of yours may have changed the file since you read it. " +
+        "A replace that cannot be placed returns ok: false and saves nothing; re-read the file and retry. MEMORY.md is capped at 16 KB and cannot be moved or deleted. " +
+        "Other files are capped at 256 KB each, with 50 files and 1 MB in total. Works only in a thread bound to an agent.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          edits: {
+            type: "array",
+            minItems: 1,
+            items: {
+              type: "object",
+              properties: {
+                op: {
+                  type: "string",
+                  enum: ["write", "append", "replace", "move", "delete"],
+                  description:
+                    "write: create or overwrite `path`. append: add `content` on a new line at the end. replace: swap an exact string inside `path`. move: rename `path` to `newPath`. delete: remove `path`.",
+                },
+                path: agentFilePathProperty,
+                content: { type: "string", description: "write and append only: the text." },
+                oldString: { type: "string", description: "replace only: exact existing string. Whitespace, newlines, and casing must match." },
+                newString: { type: "string", description: "replace only: the replacement. Empty deletes the matched text." },
+                replaceAll: { type: "boolean", description: "replace only: replace every occurrence. Defaults to false, which requires exactly one match." },
+                newPath: { type: "string", description: "move only: the new path. Must not already exist." },
+              },
+              required: ["op", "path"],
+            },
+          },
+        },
+        required: ["edits"],
       },
     },
     {

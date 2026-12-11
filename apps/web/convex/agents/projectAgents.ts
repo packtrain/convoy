@@ -22,6 +22,7 @@ import {
   normalizeProjectAgentAutomation,
 } from "./lib/normalize";
 import { agentVersion, getAgentById } from "./lib/agentsRepo";
+import { copyAgentFiles, planAgentFileRefresh } from "./lib/lifecycle";
 import {
   getActiveProjectAgentByNormalizedName,
   getProjectAgentById,
@@ -193,7 +194,7 @@ export const copyFromAgent = mutation({
     const normalizedName = normalizeAgentNameKey(name);
     await assertUniqueProjectAgentName(ctx, args.projectId, normalizedName);
 
-    return insertProjectAgent(
+    const projectAgentId = await insertProjectAgent(
       ctx,
       {
         projectId: args.projectId,
@@ -211,6 +212,8 @@ export const copyFromAgent = mutation({
       },
       user._id
     );
+    await copyAgentFiles(ctx, { agentId: agent._id }, projectAgentId, user._id, { withMemory: true });
+    return projectAgentId;
   },
 });
 
@@ -231,7 +234,7 @@ export const copyFromProjectAgent = mutation({
     const normalizedName = normalizeAgentNameKey(name);
     await assertUniqueProjectAgentName(ctx, args.projectId, normalizedName);
 
-    return insertProjectAgent(
+    const projectAgentId = await insertProjectAgent(
       ctx,
       {
         projectId: args.projectId,
@@ -245,6 +248,9 @@ export const copyFromProjectAgent = mutation({
       },
       user._id
     );
+    // Memory is about the project it was learned in, so it stays behind.
+    await copyAgentFiles(ctx, { projectAgentId: source._id }, projectAgentId, user._id, { withMemory: false });
+    return projectAgentId;
   },
 });
 
@@ -264,7 +270,12 @@ export const replaceFromAgent = mutation({
     assertAgentBelongsToProjectOrganization(agent, project);
     // The guarantee lives here, not in the caller's snapshot: a copy edited after
     // the client last read it must not be overwritten without an explicit intent.
-    ensure(args.overwriteLocalEdits === true || !mayHaveLocalEdits(projectAgent)).isTrue(errors.PROJECT_AGENT_HAS_LOCAL_EDITS);
+    if (args.overwriteLocalEdits !== true) {
+      ensure(mayHaveLocalEdits(projectAgent)).eq(false, errors.PROJECT_AGENT_HAS_LOCAL_EDITS);
+      // A file the project wrote at a path the template ships later is local work no flag records.
+      const { local } = await planAgentFileRefresh(ctx, agent._id, projectAgent._id);
+      ensure(local.length).eq(0, errors.PROJECT_AGENT_HAS_LOCAL_EDITS);
+    }
     await assertUniqueProjectAgentName(ctx, projectAgent.projectId, agent.normalizedName, projectAgent._id);
 
     await patchProjectAgent(
@@ -283,6 +294,7 @@ export const replaceFromAgent = mutation({
       },
       user._id
     );
+    await copyAgentFiles(ctx, { agentId: agent._id }, projectAgent._id, user._id, { withMemory: false });
 
     return null;
   },

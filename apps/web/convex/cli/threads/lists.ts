@@ -45,6 +45,8 @@ import { isSharedForViewer } from "../lib/permissions";
 import { toAttachedIssue, toAttachedPullRequest } from "../../lib/contracts/github";
 import { toExecutionWorkspace } from "../lib/validators";
 import { resolveCliThreadAgents } from "./lib/threadAgents";
+import { getThreadAgentFiles } from "./lib/cliThreadAgentFilesRepo";
+import { threadAgentFilesValidator } from "../../lib/contracts/agentFiles";
 import { hasUnreadThreadActivity, isContainerThread, isThreadDone, requiresThreadAttention, threadDisplayTaskId } from "../lib/watchStatus";
 import { watchTowerThreadItemValidator, toWatchTowerThreadItem, cliThreadItemValidator, toThreadItem, type CliThreadWorkflow } from "./lib/validators";
 
@@ -495,6 +497,8 @@ const cliPendingChatItemValidator = v.object({
   // name and prompt snapshot to the runtime runner (Phase 2 wiring).
   agentName: v.optional(v.string()),
   agentPromptSnapshot: v.optional(v.string()),
+  // Absent for threads created before agent files (docs/specs/agent-files.md#snapshot); the CLI then delivers only the prompt.
+  agentFiles: v.optional(threadAgentFilesValidator),
 });
 
 /**
@@ -534,6 +538,10 @@ export const listPendingThreads = query({
       threads.map((chat) => chat.projectAgentId)
     );
 
+    const agentFiles = new Map(
+      await Promise.all(threads.filter((chat) => chat.projectAgentId).map(async (chat) => [chat._id, await getThreadAgentFiles(ctx, chat._id)] as const))
+    );
+
     return threads.map((chat) => {
       const workspace = toExecutionWorkspace(chat, profile);
       return {
@@ -552,6 +560,7 @@ export const listPendingThreads = query({
         lastActivityAt: chat.lastActivityAt,
         agentName: threadAgents.get(chat.projectAgentId)?.name,
         agentPromptSnapshot: chat.agentPromptSnapshot,
+        agentFiles: agentFiles.get(chat._id) ?? undefined,
       };
     });
   },

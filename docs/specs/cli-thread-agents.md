@@ -114,7 +114,12 @@ New runtimes must declare one explicitly.
 
 ### system-append runtimes
 
-The runner supplies the agent prompt on **every** run of the thread:
+The runner supplies the agent block on **every** run of the thread. For a
+thread with an Agent files snapshot the block is the one composed in
+[agent-files.md](agent-files.md#composition): the prompt, memory, file list
+and files instructions in tags named with the snapshotted agent name. A thread created
+before agent files gets the raw prompt, as before. Both paths below say "agent
+prompt" for this block.
 
 - **Claude Code**: Agent SDK
   `systemPrompt: { type: "preset", preset: "claude_code", append: <text> }`.
@@ -235,9 +240,13 @@ context. Spec: [task-checks.md](task-checks.md#reporting-agent-side).
 
 - Identical prompt content is supplied on every run of a thread (or carried
   by the runtime transcript); the effective system prefix of a session never
-  changes mid-thread.
-- The CLI receives `agentPromptSnapshot` (and agent display name) with the
-  claimed thread data; runners read it from run options.
+  changes mid-thread. The one exception is a CLI upgrade that changes the
+  agent files instructions
+  ([agent-files.md](agent-files.md#files-instructions)).
+- The CLI receives `agentPromptSnapshot`, the agent display name and the
+  `agentFiles` snapshot with the claimed thread data; runners read them from run
+  options. The tags of a snapshotted thread use the name in `agentFiles`, never
+  the live one, so renaming the agent never changes a running thread's prefix.
 - Threads without a bound agent (or with an empty snapshot) get no agent
   block; only the thread-identity line (OS-1223) is delivered.
 

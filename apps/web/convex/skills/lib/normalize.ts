@@ -1,4 +1,5 @@
 import { ensure } from "../../lib/shared/ensure";
+import { isRelativePosixPath } from "../../lib/shared/strings";
 import { errors } from "../errors";
 import type { SkillFile, SkillSource } from "./validators";
 
@@ -22,7 +23,6 @@ const SKILL_NAME_PATTERN = /^[a-z0-9-]+(?::[a-z0-9-]+)?$/;
 // 40 hex for a SHA-1 repository, 64 for SHA-256; a short SHA is what a human pastes.
 const SKILL_COMMIT_SHA_PATTERN = /^[0-9a-f]{7,64}$/;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
-const DOT_ONLY_SEGMENT_PATTERN = /^\.+$/;
 
 export function normalizeSkillName(input: string): string {
   const normalized = input.trim().toLowerCase();
@@ -80,13 +80,7 @@ export function normalizeSkillPath(input: string): string {
 
   ensure(normalized).notEq("", errors.SKILL_PATH_REQUIRED);
   ensure(normalized.length).lte(MAX_SKILL_PATH_LENGTH, errors.SKILL_PATH_LENGTH);
-  ensure(!normalized.includes("\\") && !normalized.startsWith("/")).isTrue(errors.SKILL_PATH_FORMAT);
-  // Control characters included: NUL is the classic truncation bypass for the
-  // filesystem write this path becomes in V2.
-  ensure(!CONTROL_CHARACTER_PATTERN.test(normalized)).isTrue(errors.SKILL_PATH_FORMAT);
-  ensure(normalized.split("/").every((segment) => segment !== "" && !DOT_ONLY_SEGMENT_PATTERN.test(segment))).isTrue(
-    errors.SKILL_PATH_FORMAT
-  );
+  ensure(isRelativePosixPath(normalized)).isTrue(errors.SKILL_PATH_FORMAT);
 
   return normalized;
 }

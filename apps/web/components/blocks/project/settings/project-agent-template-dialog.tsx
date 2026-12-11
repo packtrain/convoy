@@ -488,7 +488,7 @@ export function ProjectAgentTemplateDialog({
                   <span className="grid gap-1">
                     <span className="text-sm font-medium">Replace existing</span>
                     <span className="text-sm text-muted-foreground">
-                      Update matching project agents.
+                      Overwrite their fields and files with the template&apos;s. Memory and files only the project has are kept.
                     </span>
                   </span>
                 </label>

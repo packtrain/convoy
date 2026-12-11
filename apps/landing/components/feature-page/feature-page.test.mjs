@@ -368,7 +368,7 @@ test('Environments page: overview, first use, three steps, checkouts, changes, m
   } finally { await browser.close(); }
 });
 
-test('Agents and skills page: the shared playbook, three nouns, agents, skills, prompts, templates and the CLI', async () => {
+test('Agents and skills page: the shared playbook, three nouns, agents, memory and files, skills, prompts, templates and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -380,12 +380,12 @@ test('Agents and skills page: the shared playbook, three nouns, agents, skills, 
     assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
     const mocks = page.locator('main [aria-hidden="true"][inert]');
     for (const mock of await mocks.all()) assert.equal(await mock.getByRole('button').count(), 0);
-    assert.equal(await mocks.count(), 14, 'the hero, three stages, the editor and CLI splits, three nouns, two skill cells, the prompt editor and two template cells');
+    assert.equal(await mocks.count(), 17, 'the hero, four stages, the editor and CLI splits, three nouns, two memory cells, two skill cells, the prompt editor and two template cells');
 
     // The hero crop's composer is a section too, so mocks are left out.
     const sections = page.locator('main section:not(section section):not([aria-labelledby]):not([inert] section)');
     const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
-    assert.deepEqual(titles, ['Reach the whole playbook from any thread', 'Know when to use an agent, a skill or a prompt', 'Turn your review instructions into a Reviewer', 'Stop pasting long procedures into threads', 'Run a team of models from one command', 'Roll it out to every project', 'Script it, or let an agent do it']);
+    assert.deepEqual(titles, ['Reach the whole playbook from any thread', 'Know when to use an agent, a skill or a prompt', 'Turn your review instructions into a Reviewer', 'Correct an agent once, not in every thread', 'Stop pasting long procedures into threads', 'Run a team of models from one command', 'Roll it out to every project', 'Script it, or let an agent do it']);
     const text = await page.locator('main').innerText();
     for (const word of ['Use cases', 'Best practices', 'Overview']) assert.ok(!text.includes(word), `no ${word} heading or label`);
 
@@ -415,14 +415,24 @@ test('Agents and skills page: the shared playbook, three nouns, agents, skills, 
 
     assert.equal(await sections.nth(2).getByText('Enable automation', { exact: true }).count(), 1, 'the agent form shows automation');
     assert.equal(await sections.nth(2).getByRole('link', { name: 'Tasks and lists' }).count(), 1);
-    assert.equal(await sections.nth(3).locator('li').filter({ hasText: /^models\.md$/ }).count(), 1, 'council keeps models.md as a supporting file');
-    assert.ok(await sections.nth(3).getByText('update_skill', { exact: true }).count() > 0);
+    const memory = sections.nth(3);
+    assert.ok(await memory.getByText('Reviewer for Maya Chen', { exact: false }).first().isVisible(), 'the memory credits the agent that wrote it');
+    for (const path of ['checklists/review.md', 'runbooks/release.md']) assert.equal(await memory.locator('li').filter({ hasText: new RegExp(`^${path.replace('.', '\\.')}$`) }).count(), 1, `the agent keeps ${path} as a file`);
+    assert.ok(await memory.getByText(/^convoy agent files append MEMORY\.md/).isVisible(), 'the agent saves a correction with convoy agent files');
+    assert.ok(await memory.getByText(/^convoy agent files write runbooks\/release\.md/).isVisible(), 'the agent keeps a runbook with convoy agent files');
+    assert.ok(!/soul/i.test(await memory.innerText()), 'agents have no soul');
+    assert.equal(await memory.locator('h3').count(), 2, 'two memory cells');
+    const memoryStage = memory.locator('[inert]').first();
+    const memoryFade = async entry => { const [frame, box] = await Promise.all([memoryStage.locator('..').boundingBox(), memoryStage.getByText(entry).boundingBox()]); return box.y + box.height < frame.y + frame.height * 0.58; };
+    assert.ok(await memoryFade(/^Deploy notes go to #releases/), 'at 1440 every memory entry sits above the fade');
+    assert.equal(await sections.nth(4).locator('li').filter({ hasText: /^models\.md$/ }).count(), 1, 'council keeps models.md as a supporting file');
+    assert.ok(await sections.nth(4).getByText('update_skill', { exact: true }).count() > 0);
     // The stage's fade starts 58% down.
-    const skillStage = sections.nth(3).locator('[inert]').first();
+    const skillStage = sections.nth(4).locator('[inert]').first();
     const skillFade = async () => { const [frame, step] = await Promise.all([skillStage.locator('..').boundingBox(), skillStage.getByText('1. Prepare', { exact: true }).boundingBox()]); return step.y + step.height < frame.y + frame.height * 0.58; };
     assert.ok(await skillFade(), 'at 1440 a SKILL.md step sits above the fade');
     assert.ok(!text.includes('GPT-6 Astra'), 'every Codex model label is GPT-6.2 Astra');
-    const loop = sections.nth(4), diagram = loop.locator('[data-diagram]');
+    const loop = sections.nth(5), diagram = loop.locator('[data-diagram]');
     assert.ok(!/workflow/i.test(await loop.innerText()), 'a prompt chain is not the Workflows feature');
     const stageNames = ['Plan', 'Implement', 'Review', 'UX review', 'Report'];
     assert.deepEqual(await diagram.locator('[data-stage] > div > b').allInnerTexts(), stageNames, 'five numbered stages');
@@ -449,12 +459,12 @@ test('Agents and skills page: the shared playbook, three nouns, agents, skills, 
     const stageRows = async () => diagram.locator('[data-parallel]').first().evaluate(group => new Set([...group.children].map(node => Math.round(node.getBoundingClientRect().top))).size);
     assert.equal(await stageRows(), 3, 'at 1440 the planners stack, joined into one merge');
     assert.ok(await page.locator('main [data-command]').evaluateAll(all => all.every(command => command.getClientRects().length === 1)), 'a command never wraps');
-    assert.equal(await sections.nth(5).getByText('Update', { exact: true }).count(), 1, 'a template ahead of its copy offers Update');
-    assert.equal(await sections.nth(5).getByText('Reset', { exact: true }).count(), 1, 'an edited copy offers Reset');
-    assert.equal(await sections.nth(5).locator('[inert]').first().getByText('Engineering', { exact: true }).count(), 4, 'categorized agents get the category nav, as in the product');
-    const cli = sections.nth(6);
-    for (const group of ['project-agents', 'skills', 'prompts']) assert.equal(await cli.getByText(`convoy ${group} --help`, { exact: true }).count(), 1, `the CLI lists convoy ${group}`);
-    for (const tool of ['load_skill', 'install_skill', 'create_project_agent']) assert.equal(await cli.getByText(tool, { exact: true }).count(), 1, `the MCP list has ${tool}`);
+    assert.equal(await sections.nth(6).getByText('Update', { exact: true }).count(), 1, 'a template ahead of its copy offers Update');
+    assert.equal(await sections.nth(6).getByText('Reset', { exact: true }).count(), 1, 'an edited copy offers Reset');
+    assert.equal(await sections.nth(6).locator('[inert]').first().getByText('Engineering', { exact: true }).count(), 4, 'categorized agents get the category nav, as in the product');
+    const cli = sections.nth(7);
+    for (const group of ['project-agents', 'skills', 'prompts', 'agent files']) assert.equal(await cli.getByText(`convoy ${group} --help`, { exact: true }).count(), 1, `the CLI lists convoy ${group}`);
+    for (const tool of ['load_skill', 'install_skill', 'create_project_agent', 'edit_agent_files']) assert.equal(await cli.getByText(tool, { exact: true }).count(), 1, `the MCP list has ${tool}`);
     assert.equal(await cli.getByText('add', { exact: true }).count(), 0, 'convoy skills add has not shipped');
     const descriptions = await cli.locator('dd').evaluateAll(all => all.map(dd => Math.round(dd.getBoundingClientRect().left)));
     assert.equal(new Set(descriptions).size, 1, 'every group starts its descriptions on one line');
@@ -475,12 +485,20 @@ test('Agents and skills page: the shared playbook, three nouns, agents, skills, 
     const widths = await nouns.locator('[inert]').evaluateAll(all => all.map(mock => mock.getBoundingClientRect().width));
     assert.ok(widths.every(width => width >= 400), `at 1024 each noun gets room, not a third of the row: ${widths}`);
     assert.equal(await stageRows(), 3, 'at 1024 the planners stack');
+    // A tablet narrows the memory stage instead of cropping its editor.
+    const entriesInFrame = async () => { const frame = await memoryStage.locator('..').boundingBox(); return memoryStage.locator('li').evaluateAll((all, right) => all.every(li => li.getBoundingClientRect().right <= right), frame.x + frame.width); };
+    for (const width of [1024, 768]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await entriesInFrame(), `at ${width} every memory entry ends inside the frame`);
+      assert.ok(await memoryFade(/^Maya owns billing/), `at ${width} the first memory entry sits above the fade`);
+    }
 
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mocks crop inside the page at 390px');
     const frame = await stage.locator('[inert]').boundingBox(), menuRow = await stage.getByText('/review-webhooks', { exact: true }).boundingBox();
     assert.ok(menuRow.x >= 0 && menuRow.x + menuRow.width <= 390 && menuRow.y + menuRow.height <= frame.y + frame.height, 'at 390 the / menu is in frame');
     assert.ok(await skillFade(), 'at 390 a SKILL.md step sits above the fade');
+    assert.ok(await memoryFade(/^Maya owns billing/), 'at 390 the first memory entry sits above the fade');
     assert.ok(await stageRows() < 3, 'at 390 the planners wrap side by side');
     const clipped = await diagram.locator('[data-node], [data-node] *, [data-loop] *').evaluateAll(all => all.filter(el => { const box = el.getBoundingClientRect(); return box.left < 0 || box.right > 390 || el.scrollWidth > el.clientWidth + 1; }).map(el => el.textContent));
     assert.deepEqual(clipped, [], 'at 390 every node reads whole');

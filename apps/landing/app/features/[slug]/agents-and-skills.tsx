@@ -2,7 +2,7 @@ import type { FeaturePageContent } from "@/components/feature-page";
 import { crops } from "@/components/product-preview/agents-and-skills";
 import { site } from "@/lib/copy";
 
-// Copy is checked against apps/web, apps/cli, docs/using/{project-agents,skills,prompts} and the agents, skills,
+// Copy is checked against apps/web, apps/cli, docs/using/{project-agents,skills,prompts} and the agents, agent-files, skills,
 // agent-automation, cli-thread-agents and slash-commands specs. The prompts in the mocks are our organization's own, shown as example data.
 export const agentsAndSkills: FeaturePageContent = {
   h1: "Write your team's instructions once, for every thread",
@@ -40,6 +40,17 @@ export const agentsAndSkills: FeaturePageContent = {
     },
     {
       kind: "stage",
+      label: "Memory and files",
+      title: "Correct an agent once, not in every thread",
+      body: "An agent writes what it learns to its memory, such as who owns billing. Every new thread with that agent starts with that memory, plus a list of the runbooks and checklists it keeps as files.",
+      mock: <crops.MemoryStage />,
+      cells: [
+        { title: "Tell it in the thread", body: "When you correct it, the agent adds the fact to its memory with `convoy agent files`. Settings show who changed the memory last, such as Reviewer for Maya Chen.", mock: <crops.MemoryWrite /> },
+        { title: "Keep a procedure as a file", body: "Ask the agent to write down a procedure, and it saves a runbook with `convoy agent files`. Later threads see it in the file list and read it when the work needs it.", mock: <crops.RunbookWrite /> },
+      ],
+    },
+    {
+      kind: "stage",
       label: "Skills",
       title: "Stop pasting long procedures into threads",
       body: "A skill is a SKILL.md file with the steps, plus the files it refers to. Write a procedure in one place instead of in every agent's instructions.",
@@ -63,7 +74,7 @@ export const agentsAndSkills: FeaturePageContent = {
       kind: "stage",
       label: "Templates",
       title: "Roll it out to every project",
-      body: "Write an agent or a skill as an organization template, then install a copy in each project. Improve the template, and each copy offers Update.",
+      body: "Write an agent or a skill as an organization template, then install a copy in each project. Improve the template, and each copy offers Update, which keeps the memory each project built.",
       mock: <crops.TemplatesStage />,
       cells: [
         { title: "Tune a copy for one project", body: "A project can edit its copy. The version badge turns red, so you can see which copies differ from the template.", mock: <crops.EditedCopy /> },
@@ -75,13 +86,14 @@ export const agentsAndSkills: FeaturePageContent = {
       side: "right",
       label: "CLI and MCP",
       title: "Script it, or let an agent do it",
-      body: "Create and edit agents, skills and prompts with `convoy` commands from any shell. Threads without a shell get the same actions as MCP tools.",
+      body: "Create and edit agents, skills and prompts with `convoy` commands from any shell, and an agent edits its own memory and files with `convoy agent files`. Threads without a shell get the same actions as MCP tools.",
       mock: <crops.CliCommands />,
     },
   ],
   details: [
     { label: "Runs on", items: ["Claude Code", "Codex", "Cursor", "OpenCode", "Antigravity"] },
     { label: "Skill limits", items: ["50 files", "256 KB per file", "1 MB per skill"] },
+    { label: "Agent file limits", items: ["16 KB memory", "50 files", "256 KB per file", "1 MB per agent"] },
     { label: "Prompt options", items: ["Auto expand", "Autosubmit"] },
     { label: "Slash menu filters", items: ["`project:`", "`org:`", "`skill:`"] },
   ],

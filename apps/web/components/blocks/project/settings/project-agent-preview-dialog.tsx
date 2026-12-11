@@ -17,8 +17,8 @@ const COLLAPSED_PROMPT_CHARS = 600;
 
 /**
  * Read a template's prompt before installing it (docs/specs/agents.md#ui-placement).
- * Long prompts are cut and expand on click, the way a long task comment does. An
- * Agent is a single prompt, so there is no file list below it.
+ * Long prompts are cut and expand on click, the way a long task comment does. The
+ * template's starting memory and files are not shown; install copies them.
  */
 export function ProjectAgentPreviewDialog({
   agentId,

@@ -40,12 +40,52 @@ export function exactReplace(
   return { ok: true, content: content.split(oldString).join(newString) };
 }
 
+export type ExactReplaceFailure = {
+  code: "old_string_not_found" | "multiple_matches";
+  message: string;
+  occurrences: number;
+};
+
+/**
+ * One exact-string replace in `path`'s content. A miss or an ambiguous match is reported, not thrown
+ * (docs/specs/skills.md#authoring). `fits` sees the occurrence count before the result is built, for a cap check.
+ */
+export function replaceExactString(
+  content: string,
+  edit: { path: string; oldString: string; newString: string; replaceAll?: boolean },
+  fits: (occurrences: number) => void
+): { content: string } | ExactReplaceFailure {
+  const occurrences = countStringOccurrences(content, edit.oldString);
+  if (occurrences === 0) {
+    return { code: "old_string_not_found", message: `oldString was not found in ${edit.path}`, occurrences };
+  }
+  if (occurrences > 1 && edit.replaceAll !== true) {
+    const message = `oldString matches ${occurrences} locations in ${edit.path}; pass replaceAll to replace every occurrence`;
+    return { code: "multiple_matches", message, occurrences };
+  }
+  fits(occurrences);
+  return { content: content.split(edit.oldString).join(edit.newString) };
+}
+
 /**
  * True for a single path segment: no separators, control characters, `.`/`..`,
  * and at most 255 characters. Attachment file names must pass this (OS-1902).
  */
 export function isSafeFileName(fileName: string): boolean {
   return /^(?!\.{1,2}$)[^/\\\u0000-\u001f\u007f]{1,255}$/.test(fileName);
+}
+
+/**
+ * A relative POSIX path: no leading `/`, backslash, control character (NUL is the classic truncation bypass),
+ * empty segment or dot-only segment (docs/specs/skills.md#path-rules).
+ */
+export function isRelativePosixPath(path: string): boolean {
+  return (
+    !path.includes("\\") &&
+    !path.startsWith("/") &&
+    !/[\u0000-\u001f\u007f]/.test(path) &&
+    path.split("/").every((segment) => segment !== "" && !/^\.+$/.test(segment))
+  );
 }
 
 /** The one form we store and match email addresses in: trimmed, lowercase, NFC (as Convex Auth matches them). */

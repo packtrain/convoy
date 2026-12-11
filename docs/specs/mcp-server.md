@@ -413,6 +413,9 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `install_skill` | Install an organization Skill into a project, as a copy | Yes* |
 | `load_skill` | Load a project Skill by name: its SKILL.md plus its other file paths | Yes* |
 | `read_skill_file` | Read one file inside a project Skill | Yes* |
+| `list_agent_files` | List the thread's agent's own files | No |
+| `read_agent_file` | Read one of the thread's agent's files | No |
+| `edit_agent_files` | Edit the thread's agent's files in one batch | No |
 | `list_tasks` | List tasks in a project | Yes* |
 | `list_closed_tasks` | List recently closed tasks, newest closed first | Yes* |
 | `search_tasks` | Full-text search with filters and pagination | Yes* |

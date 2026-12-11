@@ -17,6 +17,8 @@ import { Form, FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { stripTrailingSpaces } from "@/lib/editor/authored-markdown";
+import type { SkillFile } from "@/convex/lib/contracts/skills";
+import { SKILL_MAIN_FILE_PATH } from "@/convex/skills/lib/normalize";
 
 const SKILL_COMMIT_SHA_PATTERN = /^[0-9a-f]{7,64}$/i;
 
@@ -92,6 +94,7 @@ export function SkillForm({
   });
   const nameValue = useWatch({ control: form.control, name: "name" });
   const files = useWatch({ control: form.control, name: "files" });
+  const setFiles = (next: SkillFile[]) => form.setValue("files", next, { shouldDirty: true });
   const seededKey = useRef<string | null>(null);
 
   // Reset only when a different Skill seeds the form: the skill query can
@@ -196,7 +199,15 @@ export function SkillForm({
           />
         </SettingsTwoColumnSection>
 
-        <SkillFileList files={files ?? []} disabled={disabled} onChange={(next) => form.setValue("files", next, { shouldDirty: true })} />
+        <SkillFileList
+          files={files ?? []}
+          sectionPaths={[SKILL_MAIN_FILE_PATH]}
+          disabled={disabled}
+          onSave={(saved, previousPath) =>
+            setFiles(previousPath === null ? [...(files ?? []), saved] : (files ?? []).map((file) => (file.path === previousPath ? saved : file)))
+          }
+          onDelete={(path) => setFiles((files ?? []).filter((file) => file.path !== path))}
+        />
 
         <SettingsTwoColumnSection
           title="Metadata"

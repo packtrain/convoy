@@ -185,9 +185,11 @@ Mirrors Agents exactly (OS-1759).
   what is gone — rather than a delete-all-then-reinsert path, and it bumps the
   copy's own `version` like any other save.
 - Refresh always confirms first, clean copy or not: it replaces the copy's content
-  wholesale and cannot be undone. The dialog names what it replaces, the target
-  version when the template is ahead, and the loss of local edits when
-  `locallyEdited` is set. The mutation enforces the dirty rule rather than trusting
+  wholesale and cannot be undone. The dialog says so in one sentence, worded
+  as the Project agent one ([agents.md](agents.md#template-versions-and-refresh-os-1759)):
+  "Replaces this project's edits with template v5. Can't be undone." for a
+  `locallyEdited` copy, "this project's copy" otherwise, "the organization
+  template" for a reset. The mutation enforces the dirty rule rather than trusting
   the caller's snapshot: a dirty copy needs an explicit `overwriteLocalEdits`, so a
   concurrent edit cannot be clobbered from a stale client read (OS-1759).
 - The same mutation is the way back for a copy the project edited: a

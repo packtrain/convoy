@@ -427,9 +427,9 @@ export function SkillsSection({
           <AlertDialogHeader>
             <AlertDialogTitle>{refreshDialogTitle(refreshTemplate)}</AlertDialogTitle>
             <AlertDialogDescription>
-              {refreshTemplate?.locallyEdited ? `/${selectedSkillToRefresh?.name} was edited in this project. ` : ""}
-              Its files, name, description and category are replaced with the organization template
-              {refreshTemplate?.availableVersion === undefined ? "" : ` v${refreshTemplate.availableVersion}`}, and this cannot be undone.
+              {`Replaces ${refreshTemplate?.locallyEdited ? "this project's edits" : "this project's copy"} with ${
+                refreshTemplate?.availableVersion === undefined ? "the organization template" : `template v${refreshTemplate.availableVersion}`
+              }. Can't be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

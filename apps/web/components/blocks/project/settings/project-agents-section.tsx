@@ -2,7 +2,7 @@
 
 import { ArrowDownToLine, Bot, ChevronDown, FolderInput, Library, Plus } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
@@ -30,8 +30,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api } from "@/convex/_generated/api";
+import type { AgentRefreshPlan } from "@/convex/agents/lib/validators";
 import type { Id } from "@/convex/_generated/dataModel";
 import { showBatchDoneToast, showBatchProgressToast } from "@/lib/batch-progress-toast";
 import { showConvexErrorToast } from "@/lib/errors";
@@ -403,7 +405,7 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
         canManage={canManage}
       />
       <ProjectAgentRefreshDialog
-        agentName={refreshingAgent?.name ?? ""}
+        projectAgentId={refreshingAgent?._id}
         knownEdited={refreshingAgent?.locallyEdited === true}
         preVersioning={refreshingAgent !== null && refreshingAgent.installedVersion === undefined}
         availableVersion={refreshingAgent ? availableTemplateVersion(refreshingAgent) : undefined}
@@ -438,61 +440,115 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
  * template version ahead the same overwrite is the way back, labelled `Reset`.
  */
 function ProjectAgentRefreshDialog({
-  agentName,
-  knownEdited,
-  preVersioning,
-  availableVersion,
   open,
-  isRefreshing,
   onOpenChange,
-  onConfirm,
-}: {
-  agentName: string;
+  ...body
+}: RefreshDialogBodyProps & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      {/* Content mounts only while open, so each opening reads the files afresh. */}
+      <AlertDialogContent>{body.projectAgentId ? <ProjectAgentRefreshDialogBody {...body} /> : null}</AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+type RefreshDialogBodyProps = {
+  projectAgentId?: Id<"projectAgents">;
   knownEdited: boolean;
   preVersioning: boolean;
   availableVersion?: number;
-  open: boolean;
   isRefreshing: boolean;
-  onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
-}) {
+};
+
+function ProjectAgentRefreshDialogBody({
+  projectAgentId,
+  knownEdited,
+  preVersioning,
+  availableVersion,
+  isRefreshing,
+  onConfirm,
+}: RefreshDialogBodyProps) {
+  const convex = useConvex();
+  // One read when the dialog opens: the files refresh replaces and adds (docs/specs/agent-files.md#install-and-refresh).
+  const [plan, setPlan] = useState<AgentRefreshPlan | null | undefined>(undefined);
+  useEffect(() => {
+    if (!projectAgentId) return;
+    let current = true;
+    convex.query(api.agents.agentFiles.previewRefresh, { projectAgentId }).then(
+      (result) => current && setPlan(result),
+      () => current && setPlan(null)
+    );
+    return () => {
+      current = false;
+    };
+  }, [convex, projectAgentId]);
+
+  const localFiles = new Set(plan?.local);
   const action = availableVersion === undefined ? "Reset" : "Update";
+  // Before versioning nobody knows what changed, hence "any edits".
+  const replaced =
+    knownEdited || localFiles.size > 0 ? "this project's edits" : preVersioning ? "any edits made in this project" : "this project's copy";
   const title =
     availableVersion === undefined
       ? "Reset to the organization version?"
-      : knownEdited || preVersioning
+      : knownEdited || preVersioning || localFiles.size > 0
         ? "Overwrite local changes?"
         : `Update to v${availableVersion}?`;
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {knownEdited
-              ? `${agentName} was edited in this project. `
-              : preVersioning
-                ? `${agentName} was installed before this project tracked template versions, so local changes cannot be detected. `
-                : ""}
-            Its name, description, prompt, category and appearance are replaced with the organization template
-            {availableVersion === undefined ? "" : ` v${availableVersion}`}, and this cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isRefreshing}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={isRefreshing}
-            onClick={(event) => {
-              event.preventDefault();
-              onConfirm();
-            }}
-          >
-            {action}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogDescription>
+          {`Replaces ${replaced} with ${availableVersion === undefined ? "the organization template" : `template v${availableVersion}`}. Can't be undone.`}
+        </AlertDialogDescription>
+        <div className="space-y-2 text-sm text-muted-foreground">
+          {plan === undefined ? (
+            <Skeleton className="h-4 w-48 rounded-sm" aria-label="Loading files" />
+          ) : plan === null ? (
+            <p>The template&apos;s files could not be read.</p>
+          ) : (
+            <>
+              <RefreshFileList label="Overwrites" paths={plan.replaced} localFiles={localFiles} />
+              <RefreshFileList label="Adds" paths={plan.added} localFiles={localFiles} />
+            </>
+          )}
+        </div>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={isRefreshing}>Cancel</AlertDialogCancel>
+        <AlertDialogAction
+          disabled={isRefreshing || !plan}
+          onClick={(event) => {
+            event.preventDefault();
+            onConfirm();
+          }}
+        >
+          {action}
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </>
+  );
+}
+
+function RefreshFileList({ label, paths, localFiles }: { label: string; paths: string[]; localFiles: Set<string> }) {
+  if (paths.length === 0) return null;
+  return (
+    <div className="space-y-1">
+      <p>{label}:</p>
+      <ul aria-label={label} className="max-h-32 list-inside list-disc overflow-y-auto font-mono text-xs">
+        {paths.map((path) => (
+          <li key={path} className="break-all">
+            {path}
+            {localFiles.has(path) ? <span className="font-sans"> (changed in this project)</span> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

@@ -20,8 +20,8 @@ V1 does not start agent executions or bind agents to local/cloud runners. What a
 - **Agent**: an organization-owned work actor template.
 - **Project agent**: an editable project-local copy of an Agent, or a project-local agent created without an Agent source.
 - **Agent prompt**: an optional reusable working prompt stored on an Agent or Project agent. Runtime delivery to CLI threads is specified in `cli-thread-agents.md` (OS-1138).
-- **Agent file**: a file in an Agent's or Project agent's own file set:
-  `SOUL.md`, `MEMORY.md`, or any other path. Storage, install and refresh
+- **Agent file**: the memory (`MEMORY.md`) or a doc (any other path) of an
+  Agent or Project agent. Storage, install and refresh
   ownership, agent writes and delivery: [agent-files.md](agent-files.md)
   (OS-2833).
 - **Agent appearance**: the visual identity of an Agent or Project agent.
@@ -108,28 +108,39 @@ The canonical glossary is `CONTEXT.md`.
 - Changing a template-owned field of a copied Project agent (`name`,
   `description`, `prompt`, `category`, `appearance`) sets `locallyEdited: true`.
   Re-submitting the same values does not, nor do project-local fields
-  (`automation`) or Project agents without a `sourceAgentId`.
+  (`automation`) or Project agents without a `sourceAgentId`. Agent files
+  follow the same rule: saving a template's doc bumps `version`, and editing a
+  doc a copy's template ships sets `locallyEdited`
+  ([agent-files.md](agent-files.md#install-and-refresh)).
 - An update is available when the source template's version is greater than the
   copy's `installedVersion`. A copy whose source Agent can no longer be resolved
   never reports one.
 - Refreshing a copy is `replaceFromAgent`: it overwrites every template-owned
-  field, sets `installedVersion` to the template's current version, and clears
-  `locallyEdited`. The template dialog's `Replace existing` conflict choice is
-  the same mutation and has the same effect.
+  field and template-owned Agent file, sets `installedVersion` to the
+  template's current version, and clears `locallyEdited`. The template
+  dialog's `Replace existing` conflict choice is the same mutation and has the
+  same effect; its option text says the fields and files are overwritten and
+  memory is kept. It lists no files per agent.
 - Local edits are never overwritten implicitly. `replaceFromAgent` enforces this
   itself rather than trusting the caller's view of the row: it rejects a copy
   that may hold local work unless the caller passes `overwriteLocalEdits`, which
   only the two paths carrying an explicit user decision do — the refresh
   confirmation and `Replace existing`.
-  - A copy may hold local work when it is `locallyEdited`, or when it has no
+  - A copy may hold local work when it is `locallyEdited`, when a file it
+    wrote itself sits at a path the template ships
+    ([agent-files.md](agent-files.md#install-and-refresh)), or when it has no
     `installedVersion` at all: nothing is known about how such a copy diverged,
     and unknown provenance counts as edited because the guarantee is about not
     losing text.
 - Refresh always confirms first, clean copy or not (OS-1805): it replaces the
-  copy's content wholesale and cannot be undone. The confirmation names the
-  fields the template replaces, the target version when the template is ahead,
-  and the loss of local edits when the copy is `locallyEdited` or predates
-  versioning. The dialog is the consent, so the mutation is always called with
+  copy's content wholesale and cannot be undone. The confirmation is one
+  sentence plus the file lists: "Replaces this project's edits with template
+  v17. Can't be undone." It says "this project's edits" when the copy is
+  `locallyEdited` or holds a file the project wrote at a path the template
+  ships, "any edits made in this project" when it predates versioning, and
+  "this project's copy" otherwise; a reset says "the organization template"
+  in place of the version. The **Overwrites** and **Adds** lists name the
+  Agent files. The dialog is the consent, so the mutation is always called with
   `overwriteLocalEdits`.
 - The same mutation is the way back for a copy the project edited: a copy that
   may hold local work whose template is **not** ahead offers a reset, which

@@ -119,8 +119,12 @@ describe("MdxEditor", () => {
 
     const editorProps = mdxEditorMock.mock.calls[0]?.[0] as MdxEditorMockProps & {
       className?: string;
+      readOnly?: boolean;
     };
-    expect(editorProps.className).toContain("pointer-events-none");
+    // Disabled is read-only for the keyboard too; the content still scrolls and selects, only the toolbar is inert.
+    expect(editorProps.readOnly).toBe(true);
+    expect(editorProps.className).not.toMatch(/(^|\s)pointer-events-none/);
+    expect(editorProps.className).toContain("[&_.mdxeditor-toolbar]:pointer-events-none");
 
     expect(kitToolbarPluginMock).toHaveBeenCalledWith(
       expect.objectContaining({

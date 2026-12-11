@@ -522,6 +522,7 @@ describe("SkillsSection", () => {
     // An update overwrites the copy's files, so even a clean copy is warned first.
     expect(refreshMutationMock).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Update to v5?" })).toBeDefined();
+    expect(screen.getByText("Replaces this project's copy with template v5. Can't be undone.")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
 
@@ -549,6 +550,7 @@ describe("SkillsSection", () => {
 
     expect(refreshMutationMock).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Reset to the organization version?" })).toBeDefined();
+    expect(screen.getByText("Replaces this project's edits with the organization template. Can't be undone.")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
 
@@ -576,6 +578,7 @@ describe("SkillsSection", () => {
 
     expect(refreshMutationMock).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Overwrite local changes?" })).toBeDefined();
+    expect(screen.getByText("Replaces this project's edits with template v5. Can't be undone.")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
 

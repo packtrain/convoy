@@ -492,6 +492,58 @@ a malformed path included.
 
 ---
 
+## Agent files
+
+A thread that runs as a Project agent can edit that agent's files.
+`MEMORY.md` holds what the agent learns while working. Every later thread of
+the agent starts with it, plus a list of the agent's other files, such as `runbooks/release.md`, which it reads when the work needs
+them. No tool takes an agent ID: the agent is the one the thread runs as, so
+these tools work only in a thread bound to an agent, and only on that agent's
+files. `MEMORY.md` is capped at 16 KB, other files at 256 KB each, with 50
+files and 1 MB per agent. `SOUL.md`, `AGENTS.md`, `USER.md` and `IDENTITY.md`
+are reserved, in any case, and no file can take those names. Everyone in the
+project can read the files, so they must never hold secrets.
+
+### `list_agent_files`
+
+No arguments. Returns `[{ path, bytes, heading, updatedAt }]`, `MEMORY.md`
+first. `heading` is the file's first `# ` heading, when it has one.
+
+### `read_agent_file`
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `path` | `string` | Yes | `MEMORY.md`, or another file's relative path |
+
+Returns `{ path, content, bytes, updatedAt, updatedByName, updatedAttribution }`.
+`MEMORY.md` reads as empty before anyone writes it; any other missing path is
+an error.
+
+### `edit_agent_files`
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `edits` | `array` | Yes | Applied in order and saved together, or not at all. |
+
+Each edit has `op` and `path`:
+
+- `write`: `content` replaces the file.
+- `append`: `content` goes on a new line at the end.
+- `replace`: `oldString` becomes `newString`. `replaceAll` defaults to false,
+  which needs exactly one match.
+- `move`: renames `path` to `newPath`, which must not exist yet.
+- `delete`: removes `path`.
+
+`MEMORY.md` can't be moved or deleted; write empty content to clear it.
+
+Returns `{ ok: true }`. A `replace` that cannot be placed returns an error
+result with `ok: false`, `index`, `code` (`old_string_not_found` or
+`multiple_matches`) and `occurrences`, and nothing in the batch is saved. Another
+thread of the same agent may have changed the file, so re-read it and retry.
+Prefer `append` and `replace` over `write` for that reason.
+
+---
+
 ## Tasks — write
 
 ### `create_task`

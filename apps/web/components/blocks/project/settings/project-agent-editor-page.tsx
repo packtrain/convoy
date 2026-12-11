@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { useAppConvexAuth } from "@/lib/auth/hooks";
 
@@ -17,6 +17,7 @@ import {
   type AgentAutomationDraft,
 } from "@/components/blocks/agents/agent-automation-fields";
 import { useAgentFormSubmission } from "@/components/blocks/agents/agent-form-submission";
+import { AgentFilesSections } from "@/components/blocks/agents/agent-file-section";
 import { AgentReadonlyDetail } from "@/components/blocks/organization/settings/agents/agent-readonly-detail";
 import {
   SettingsPageContainer,
@@ -29,12 +30,13 @@ import { SettingsCatalogEditorSkeleton } from "@/components/blocks/settings-cata
 import {
   agentFormValuesToCreateFields,
   agentFormValuesToUpdateFields,
+  useAgentFormInitialValues,
 } from "@/components/blocks/agents/agent-form-values";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
-import { appRoute, useNavigation } from "@/lib/navigation";
+import { appRoute, useNavigation, useUnsavedChangesGuard } from "@/lib/navigation";
 
 type ProjectAgentEditorPageProps =
   | { mode: "create" }
@@ -91,24 +93,16 @@ export function ProjectAgentEditorPage({
     "agents"
   );
   const pageTitle = props.mode === "create" ? "New agent" : "Edit agent";
-  const initialValues = useMemo<AgentFormValues>(() => {
-    if (props.mode === "create" || !agent) {
-      return EMPTY_AGENT_FORM_VALUES;
-    }
-
-    return {
-      name: agent.name,
-      description: agent.description ?? "",
-      category: agent.category ?? "",
-      prompt: agent.prompt ?? "",
-      appearance: agent.appearance,
-    };
-  }, [agent, props.mode]);
+  const initialValues = useAgentFormInitialValues(props.mode === "create" ? null : agent, EMPTY_AGENT_FORM_VALUES);
   const resolvedAutomationDraft =
     automationDraft ?? automationToDraft(agent?.automation);
 
+  // An unsaved memory draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
+  const [filesDirty, setFilesDirty] = useState(false);
+  const leaveGuard = useUnsavedChangesGuard(canManage && filesDirty);
+
   function goBack() {
-    navigation.push(backTarget);
+    leaveGuard.push(backTarget);
   }
 
   async function handleCreate(values: AgentFormValues) {
@@ -150,7 +144,8 @@ export function ProjectAgentEditorPage({
     setIsDeleting(true);
     try {
       await deleteProjectAgent({ projectAgentId });
-      goBack();
+      // The drafts went with the agent, so nothing is left to guard.
+      navigation.push(backTarget);
     } catch (error) {
       showConvexErrorToast(error, "Could not delete project agent");
     } finally {
@@ -203,6 +198,11 @@ export function ProjectAgentEditorPage({
         data-agent-id={props.projectAgentId}
       >
         <AgentReadonlyDetail agent={agent} onBack={goBack} />
+        {projectAgentId ? (
+          <div className="mx-auto mt-8 flex w-full max-w-4xl flex-col gap-8 border-t border-border pt-8">
+            <AgentFilesSections owner={{ projectAgentId }} canManage={false} />
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -249,6 +249,12 @@ export function ProjectAgentEditorPage({
                   disabled={!canManage || isSubmitting}
                 />
               </SettingsTwoColumnSection>
+            ) : null
+          }
+          // Above the form's Save but saved on their own: agents write MEMORY.md live (docs/specs/agent-files.md#settings-ui).
+          filesSection={
+            projectAgentId ? (
+              <AgentFilesSections owner={{ projectAgentId }} canManage={canManage} onDirtyChange={setFilesDirty} leaveGuard={leaveGuard} />
             ) : null
           }
         />

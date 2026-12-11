@@ -38,7 +38,7 @@ import type {
 } from "../contracts.js";
 import { RunnerExecutionError } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
-import { threadIdentityInstruction } from "../agent-instructions.js";
+import { agentInstructionsBlock, threadIdentityInstruction } from "../agent-instructions.js";
 import { convoyMcpHeaders, ENV_THREAD_CONTEXT, ENV_THREAD_ID, type ConvoyMcpServer } from "../../../lib/constants.js";
 import { readClaudeUsage } from "./usage/index.js";
 import { claudeModelKey } from "./models.js";
@@ -548,7 +548,7 @@ function buildQueryOptions(params: {
   // not survive --resume. The agent prompt comes first; plan-mode
   // instructions follow so run-mode rules take precedence over the persona.
   const systemPromptAppend = [
-    options.agentPrompt,
+    agentInstructionsBlock(options, "raw"),
     isPlanMode ? PLAN_MODE_SYSTEM_PROMPT : undefined,
     // Thread identity (OS-1223): appended every run so resumes keep it too.
     threadIdentityInstruction(options.threadId),

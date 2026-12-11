@@ -81,14 +81,19 @@ export async function patchAgentIfChanged(
     return false;
   }
 
+  await bumpAgentVersion(ctx, agent, userId, patch);
+
+  return true;
+}
+
+/** Bumps `version` so installed copies see an update; a file save calls it with no patch. */
+export async function bumpAgentVersion(ctx: MutationCtx, agent: Doc<"agents">, userId: Id<"users">, patch: AgentUpdatePatch = {}): Promise<void> {
   await ctx.db.patch("agents", agent._id, {
     ...patch,
     version: agentVersion(agent) + 1,
     updatedBy: userId,
     updatedAt: Date.now(),
   });
-
-  return true;
 }
 
 /** Rows written before `version` existed count as version 1. */
