@@ -184,6 +184,19 @@ describe("tasks.artifactSync", () => {
     expect(stored!.content).toBe("1\n\ntwo\n\nthree\n\nfour\n\nfive");
   });
 
+  // Not in the replace test above: its five paragraphs and their asserted texts have no code block.
+  test("a replace elsewhere keeps a fenced block with its language byte for byte", async () => {
+    const fences = "```ts\nconst a = `x`;\n\nlet b;\n```\n\n```mermaid\nflowchart LR\n  A -->|go| B\n```";
+    const { asUser, artifactId, t } = await setup(`Intro\n\n${fences}\n\nOutro`);
+    await asUser.mutation(api.tasks.artifactSync.open, { id: artifactId });
+
+    expect(await asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Outro", newString: "End" })).toEqual({ ok: true });
+
+    expect((await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId }))!.content).toBe(`Intro\n\n${fences}\n\nEnd`);
+    const stored = await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+    expect(stored!.content).toBe(`Intro\n\n${fences}\n\nEnd`);
+  });
+
   test("an agent read and comment anchor see typing no snapshot has covered yet; the web's read copy does not", async () => {
     const { asUser, artifactId } = await setup("hello");
     await asUser.mutation(api.tasks.artifactSync.open, { id: artifactId });

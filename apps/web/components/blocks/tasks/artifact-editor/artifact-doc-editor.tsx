@@ -13,9 +13,9 @@ import { tocHeadingsFromTitles, type MdxTocHeading } from "@/components/mdx-edit
 import { MdxMobileTableOfContents } from "@/components/mdx-editor/mobile-table-of-contents";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useNavigationLocation } from "@/lib/navigation";
-import { ARTIFACT_SCHEMA_EXTENSIONS } from "@/lib/tasks/task-description-markdown";
 import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
 import { cn } from "@/lib/utils";
+import { ARTIFACT_EDITOR_EXTENSIONS } from "./code-block-view";
 
 /** `?editor=tiptap` opens Markdown artifacts in the live editor until it becomes the default (OS-2894). */
 export function useLiveArtifactEditorOptIn(): boolean {
@@ -105,7 +105,7 @@ export function ArtifactDocEditor(props: {
             sync={sync}
             value={sync ? null : readCopyDoc()}
             disabled={readOnly || !sync}
-            schemaExtensions={ARTIFACT_SCHEMA_EXTENSIONS}
+            schemaExtensions={ARTIFACT_EDITOR_EXTENSIONS}
             ariaLabel="Artifact editor"
             placeholder="Start writing…"
             borderless

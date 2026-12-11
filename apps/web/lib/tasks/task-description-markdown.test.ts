@@ -102,7 +102,8 @@ const NODE_CASES: Record<string, JSONContent> = {
   ),
   codeBlock: doc(
     { type: "codeBlock", attrs: { language: "ts" }, content: [text("const a = 1;\n\nconst b = `x`;")] },
-    { type: "codeBlock", attrs: { language: null }, content: [text("```\nnested *fence*\n```")] }
+    { type: "codeBlock", attrs: { language: null }, content: [text("```\nnested *fence*\n```")] },
+    { type: "codeBlock", attrs: { language: "mermaid" }, content: [text("flowchart LR\n  A[Start] -->|go| B{Done?}")] }
   ),
   hardBreak: doc(
     paragraph(text("Line one"), hardBreak, text("Line two")),

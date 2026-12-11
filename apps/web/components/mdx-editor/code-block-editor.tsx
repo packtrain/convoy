@@ -12,25 +12,12 @@ import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 
+import { codeBlockLanguages } from "./lib/code-block-languages";
 import { MermaidDiagram } from "./mermaid-diagram";
 import { Button } from "./ui/button";
 import { Select, SelectContent, SelectItem, SelectItemText, SelectTrigger } from "./ui/select";
 
-export const codeBlockLanguages = {
-  txt: "Plain text",
-  ts: "TypeScript",
-  typescript: "TypeScript",
-  tsx: "TypeScript React",
-  js: "JavaScript",
-  jsx: "JavaScript React",
-  json: "JSON",
-  css: "CSS",
-  bash: "Bash",
-  sh: "Shell",
-  shell: "Shell",
-  md: "Markdown",
-  mermaid: "Mermaid",
-} as const;
+export { codeBlockLanguages };
 
 export function createCodeBlockEditorDescriptor(): CodeBlockEditorDescriptor {
   return {

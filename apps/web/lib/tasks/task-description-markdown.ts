@@ -23,7 +23,7 @@ function escapeLineStarts(markdown: string): string {
 }
 
 // A fence one backtick longer than any run inside, so code holding ``` stays one block.
-const FencedCodeBlock = CodeBlock.extend({
+export const FencedCodeBlock = CodeBlock.extend({
   renderMarkdown(node) {
     const code = (node.content ?? []).map((child) => child.text ?? "").join("");
     const longestRun = Math.max(2, ...(code.match(/`+/g) ?? []).map((run) => run.length));
@@ -100,7 +100,7 @@ export const TASK_DESCRIPTION_SCHEMA_EXTENSIONS = [
   TableKit.configure({ table: { resizable: false } }),
 ];
 
-/** Markdown artifacts' schema: the description list until artifacts need their own nodes (OS-2891). */
+/** Markdown artifacts' schema: the description list, until artifacts need a node of their own. */
 export const ARTIFACT_SCHEMA_EXTENSIONS = TASK_DESCRIPTION_SCHEMA_EXTENSIONS;
 
 /** Reads inline `<tag>` HTML as the marked token it stands for; with no DOM on the server it would stay literal text. */

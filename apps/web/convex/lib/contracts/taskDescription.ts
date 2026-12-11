@@ -120,5 +120,5 @@ export function storedTaskDescription(doc: JSONContent): string | null {
   return empty ? null : JSON.stringify(doc);
 }
 
-/** A Markdown artifact's codec, for the editor and the server. ARTIFACT_SCHEMA_EXTENSIONS is the description list until OS-2891, so it is the same. */
+/** A Markdown artifact's codec, for the editor and the server. ARTIFACT_SCHEMA_EXTENSIONS is the description list, so it is the same. */
 export const artifactContentCodec = taskDescriptionCodec;

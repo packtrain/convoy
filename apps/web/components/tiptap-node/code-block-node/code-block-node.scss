@@ -52,3 +52,13 @@
     }
   }
 }
+
+// Artifact code blocks carry Shiki's dark color as a variable (artifact-editor/code-highlight.ts).
+.dark .tiptap.ProseMirror pre span[style*="--shiki-dark"] {
+  color: var(--shiki-dark) !important;
+}
+
+// A read-only diagram keeps its viewer controls but not its edit button.
+.tiptap.ProseMirror[contenteditable="false"] .mdx-editor-kit__mermaid-edit {
+  display: none;
+}

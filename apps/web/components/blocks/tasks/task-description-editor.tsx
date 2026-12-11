@@ -724,6 +724,8 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
             if (disabled) return;
             const target = e.target as HTMLElement | null;
             if (target?.closest(".ProseMirror")) return;
+            // React bubbles events from portals (a node view's menu) that sit outside this DOM.
+            if (!e.currentTarget.contains(target)) return;
             e.preventDefault();
             editor.chain().focus("end").run();
           }}

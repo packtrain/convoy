@@ -178,7 +178,8 @@ decides how artifact images work.
   `artifact_updated`. A snapshot that leaves the Markdown unchanged writes
   nothing. The catch-up in `open` writes `content` only.
 - The codec is `ARTIFACT_SCHEMA_EXTENSIONS` and its Markdown form. That list is
-  the description list for now. Markdown it can't hold (footnotes, front
+  the description list for now: code blocks and Mermaid diagrams add editor
+  behavior, not nodes ([Code blocks](#code-blocks)). Markdown it can't hold (footnotes, front
   matter, raw HTML, `:::note`) changes the first time the doc is created; OS-2893
   measures that before the switch.
 
@@ -224,6 +225,37 @@ permanently deleting its task removes it. A move keeps it, since the ID stays.
 ([Collaborative documents → Costs](collaborative-documents.md#costs)). Each
 markdown content write and each `getTaskArtifact` call reads the newest
 snapshot and its steps; HTML artifacts skip that read.
+
+### Code Blocks
+
+A fenced block is the schema's `codeBlock`, and its `language` attribute is
+the fence's info string, both ways. An unlabeled fence
+has no language. The editor adds a node view and highlighting only, so its
+schema matches the server's (`ARTIFACT_EDITOR_EXTENSIONS` in
+`components/blocks/tasks/artifact-editor/code-block-view.tsx`).
+
+- While the caret is in a block and focus is in the editor or on the picker, a
+  language picker shows at its top right. Its menu opens beside it on the
+  current language; a choice returns focus to the editor. Tab in a block moves
+  focus to its picker, ahead of any diagram controls in the doc. The list is MDXEditor's (`codeBlockLanguages`); a language
+  outside it reads "Plain text", and its fence keeps the language it has until
+  someone picks another.
+- The picker's languages are highlighted with Shiki in the user's code theme,
+  the pair chat's code blocks use (`resolveMarkdownCodeThemes`); a theme change
+  re-highlights open editors. Shiki loads on the first highlighted block.
+  Typing maps the current colors; a block re-tokenizes once typing pauses for
+  150 ms. A block over 20,000 characters, plain text, Mermaid and other
+  languages stay unhighlighted.
+- A `mermaid` block renders with MDXEditor's `MermaidDiagram`, so the viewer,
+  download and error behave as
+  [Mermaid code blocks](ui-playground-mdx-editor.md#mermaid-code-blocks) says.
+  Its source shows while the focused caret is in the block, and folds away when
+  the caret or focus leaves. **Edit diagram source** puts the caret at the
+  source's end.
+  Edits from other browsers redraw the diagram, since it renders from the node.
+- Read-only, diagrams render with their viewer, without the edit button, the
+  picker or the source editor. A diagram that never parsed still shows its raw
+  source with the error, as in MDXEditor.
 
 ## URL Deep-Linking
 
