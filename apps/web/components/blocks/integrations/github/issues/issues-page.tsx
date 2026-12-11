@@ -42,6 +42,9 @@ import type { useIssueSearch } from "./use-issue-search";
 
 type Connection = IntegrationStatus["connections"][number];
 
+// ponytail: a restored `?page=` loads as one Convex page; cap it so a hand-edited link can't ask for thousands of rows.
+const MAX_PAGES = 20;
+
 const TABS = ["open", "closed"] as const;
 type Tab = (typeof TABS)[number];
 
@@ -53,7 +56,21 @@ export function IssuesPage() {
   const project = useQuery(api.projects.core.getByAlias, isAuthenticated ? { organizationId, alias: projectAlias } : "skip");
   const status = useIntegrationStatus(project?._id);
   const [filters, setFilters] = useState<IssueFilters>(DEFAULT_ISSUE_FILTERS);
-  const onFiltersChange = (change: Partial<IssueFilters>) => setFilters((current) => ({ ...current, ...change }));
+  const navigation = useNavigation();
+  const params = new URLSearchParams(navigation.location.search);
+  const readerRepository = params.get("repo");
+  const number = Number(params.get("issue"));
+  // How many list pages Load more has shown, kept in the URL so Back, a reload or a link reopens it that deep.
+  const page = Math.min(Math.max(Math.trunc(Number(params.get("page"))) || 1, 1), MAX_PAGES);
+  const issueHref = (repository: string, issue: number, at = page) => appRoute.projectIssue(organizationSlug, projectAlias, repository, issue, at);
+  const listHref = appRoute.projectIssues(organizationSlug, projectAlias, page);
+  const onPageChange = (next: number) =>
+    navigation.replace(readerRepository ? issueHref(readerRepository, number, next) : appRoute.projectIssues(organizationSlug, projectAlias, next));
+  // Another tab, filter or sort is another list, so it starts at its first page.
+  const onFiltersChange = (change: Partial<IssueFilters>) => {
+    setFilters((current) => ({ ...current, ...change }));
+    if (page > 1) onPageChange(1);
+  };
   // Live GitHub search, shared by the list and the reader pane.
   const [query, setQuery] = useState("");
   const accounts = useLinkedGithubAccounts();
@@ -62,17 +79,13 @@ export function IssuesPage() {
   if (accounts !== undefined && you === undefined && filters.involves) {
     setFilters((current) => ({ ...current, involves: undefined }));
   }
-  const params = new URLSearchParams(useNavigation().location.search);
-  const readerRepositoryId = resolveRepository(params.get("repo"), status);
-  const number = Number(params.get("issue"));
+  const readerRepositoryId = resolveRepository(readerRepository, status);
 
   if (project === null) {
     return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this project." />;
   }
   const active = status?.connections.filter((connection) => connection.status === "active") ?? [];
   const integrationHref = appRoute.projectGithubIntegration(organizationSlug, projectAlias);
-  const issueHref = (repository: string, issue: number) => appRoute.projectIssue(organizationSlug, projectAlias, repository, issue);
-  const listHref = appRoute.projectIssues(organizationSlug, projectAlias);
   // A direct link still lands here while Issues are off (docs/specs/github-issues.md#turning-issues-on).
   const off = project !== undefined && !project.showIssues;
 
@@ -109,6 +122,7 @@ export function IssuesPage() {
               status={status}
               organizationSlug={organizationSlug}
               projectAlias={projectAlias}
+              listHref={listHref}
             />
           </>
         )}
@@ -156,6 +170,8 @@ export function IssuesPage() {
               query={query}
               onQueryChange={setQuery}
               hrefFor={issueHref}
+              page={page}
+              onPageChange={onPageChange}
             />
           ) : (
             <EmptyState
@@ -193,6 +209,8 @@ function IssueList({
   query,
   onQueryChange,
   hrefFor,
+  page,
+  onPageChange,
 }: {
   projectId: Id<"projects">;
   organizationSlug: string;
@@ -205,8 +223,11 @@ function IssueList({
   query: string;
   onQueryChange: (query: string) => void;
   hrefFor: (repositoryId: string, number: number) => RouteTarget;
+  /** How many pages the list shows; Load more adds one. */
+  page: number;
+  onPageChange: (page: number) => void;
 }) {
-  const { repository: filtered, scope, resolved, tab, narrowed, list, search, searchNotices: notices } = useIssueResults(projectId, active, filters, query, you);
+  const { repository: filtered, scope, resolved, tab, narrowed, list, search, searchNotices: notices } = useIssueResults(projectId, active, filters, query, you, page);
   const listKey = JSON.stringify(resolved);
   const { results, status } = list;
   const names = new Map(active.map((connection) => [connection.repositoryId as string, repositoryName(connection)]));
@@ -458,7 +479,16 @@ function IssueList({
         />
       )}
       {list.hasMore && !search.active ? (
-        <Button variant="outline" size="sm" className="self-start" disabled={list.isLoadingMore} onClick={list.loadMore}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="self-start"
+          disabled={list.isLoadingMore}
+          onClick={() => {
+            list.loadMore();
+            onPageChange(page + 1);
+          }}
+        >
           {list.isLoadingMore ? "Loading…" : "Load more"}
         </Button>
       ) : null}

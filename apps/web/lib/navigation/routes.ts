@@ -232,12 +232,12 @@ export const appRoute = {
     withQuery(`/o/${organizationSlug}/${projectAlias}/settings/integrations/github`, { setup: setupId }),
   projectPullRequests: (organizationSlug: string, projectAlias: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/pull-requests`),
-  /** The project's GitHub issues (docs/specs/github-issues.md). */
-  projectIssues: (organizationSlug: string, projectAlias: string) =>
-    routeTarget(`/o/${organizationSlug}/${projectAlias}/issues`),
-  /** The issue reader; `repository` is its ID or `owner/name`. */
-  projectIssue: (organizationSlug: string, projectAlias: string, repository: string, number: number) =>
-    withQuery(`/o/${organizationSlug}/${projectAlias}/issues`, { repo: repository, issue: String(number) }),
+  /** The project's GitHub issues; `page` is how many list pages are shown (docs/specs/github-issues.md#page). */
+  projectIssues: (organizationSlug: string, projectAlias: string, page?: number) =>
+    withQuery(`/o/${organizationSlug}/${projectAlias}/issues`, { page: page && page > 1 ? String(page) : undefined }),
+  /** The issue reader; `repository` is its ID or `owner/name`, and `page` the list's, for its way back. */
+  projectIssue: (organizationSlug: string, projectAlias: string, repository: string, number: number, page?: number) =>
+    withQuery(`/o/${organizationSlug}/${projectAlias}/issues`, { repo: repository, issue: String(number), page: page && page > 1 ? String(page) : undefined }),
   /** `repository` is its ID or `owner/name`; `tab` reopens a reader tab (docs/specs/github-integration.md). */
   projectPullRequest: (
     organizationSlug: string,

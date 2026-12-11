@@ -30,6 +30,14 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
   involvement ("Involves: Everyone") and labels, and the sort menu.
   The filters, the sort and the search live in page state, as on the PR
   page: they survive opening an issue and reset on reload.
+- How deep the list goes is in the URL, the way GitHub numbers its pages:
+  `?page=N` means Load more has shown N pages of 30. Load more replaces
+  the URL instead of adding a history entry. Reader URLs carry the same
+  `page`, so Back, Back to issues, a reload or a shared link reopens the
+  list that deep, loaded as one first page of N × 30 rows, at most 20
+  pages. Changing the tab, a filter or the sort drops it. Search's Load
+  more and the browser pane's lists don't use it, and scroll position is
+  not kept.
 - Involves offers Everyone, Opened by you and Assigned to you, and shows
   only with a Linked GitHub account. Stored rows match by GitHub user ID
   (`authorId`, `assigneeIds`); search adds `author:` or `assignee:` with

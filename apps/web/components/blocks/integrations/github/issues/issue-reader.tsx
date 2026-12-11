@@ -10,7 +10,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { EmptyState } from "@/components/custom/empty-state";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
-import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
+import { AppLink, appRoute, useNavigation, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { GithubReferencesContext } from "../github-markdown";
 import { useGithubCommenting } from "../pull-request-comments";
@@ -33,6 +33,7 @@ export function IssueReader({
   status,
   organizationSlug,
   projectAlias,
+  listHref,
 }: {
   projectId: Id<"projects">;
   repositoryId: string;
@@ -40,6 +41,8 @@ export function IssueReader({
   status: IntegrationStatus | null;
   organizationSlug: string;
   projectAlias: string;
+  /** The list this was opened from, as deep as it was. */
+  listHref: RouteTarget;
 }) {
   const result = useQuery(api.integrations.github.issues.get, { projectId, repositoryId, number });
   const readOverview = useAction(api.integrations.github.issues.readOverview);
@@ -71,7 +74,6 @@ export function IssueReader({
   };
   const load = () => setRequest((value) => value + 1);
   const selfHref = appRoute.projectIssue(organizationSlug, projectAlias, repositoryId, number);
-  const listHref = appRoute.projectIssues(organizationSlug, projectAlias);
   const commenting = useGithubCommenting({
     projectId,
     repositoryId,

@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { errors } from "@/convex/integrations/github/errors";
-import { href } from "@/lib/navigation";
+import { appRoute, href } from "@/lib/navigation";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { IssueReader } from "./issue-reader";
@@ -149,6 +149,7 @@ function renderReader(number = 7) {
       status={status as never}
       organizationSlug="org"
       projectAlias="WEB"
+      listHref={appRoute.projectIssues("org", "WEB")}
     />
   );
 }

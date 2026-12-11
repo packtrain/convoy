@@ -37,12 +37,12 @@ export function issueLabelOptions(selected: string[], rows: { labels: LabelOptio
  * What the list and the reader's pane show for the page's filters: the stored tab and the live search.
  * A repository filter naming one disconnected meanwhile falls back to all.
  */
-export function useIssueResults(projectId: Id<"projects">, active: Connection[], filters: IssueFilters, query: string, you: number | undefined) {
+export function useIssueResults(projectId: Id<"projects">, active: Connection[], filters: IssueFilters, query: string, you: number | undefined, pages = 1) {
   const repository = active.find((connection) => connection.repositoryId === filters.repositoryId);
   const scope = repository ? [repository] : active;
   const resolved = { ...filters, repositoryId: repository?.repositoryId };
   const { tab, ...searchFilters } = resolved;
-  const list = useIssueList(projectId, resolved, scope);
+  const list = useIssueList(projectId, resolved, scope, pages);
   const search = useIssueSearch(projectId, query, { ...searchFilters, viewer: you });
   return {
     repository,
@@ -62,9 +62,12 @@ export function useIssueResults(projectId: Id<"projects">, active: Connection[],
   };
 }
 
-/** Stored issues for one tab and filter set, with Closed's history paging. `scope` is the connections the filter covers. */
-export function useIssueList(projectId: Id<"projects">, filters: IssueFilters, scope: Connection[]) {
-  const list = usePaginatedQuery(api.integrations.github.issues.list, { projectId, ...filters }, { initialNumItems: PAGE_SIZE });
+/**
+ * Stored issues for one tab and filter set, with Closed's history paging. `scope` is the connections the filter covers.
+ * `pages` sizes the first page only, so a restored `?page=` loads that deep at once.
+ */
+export function useIssueList(projectId: Id<"projects">, filters: IssueFilters, scope: Connection[], pages = 1) {
+  const list = usePaginatedQuery(api.integrations.github.issues.list, { projectId, ...filters }, { initialNumItems: PAGE_SIZE * pages });
   const paging = useClosedHistory(list, {
     projectId,
     repositoryId: filters.repositoryId,

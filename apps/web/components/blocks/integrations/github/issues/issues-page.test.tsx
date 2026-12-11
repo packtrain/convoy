@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { api } from "@/convex/_generated/api";
+import { appRoute, href, type RouteTarget } from "@/lib/navigation";
 import { IssuesPage } from "./issues-page";
 
 // Closest: pull-requests-page.test.tsx, which renders the PR page; this is a separate page.
 let status: unknown;
 let results: unknown[] = [];
 const paginatedArgs = vi.fn();
+const initialItems = vi.fn();
+const replace = vi.fn();
 const loadHistory = vi.fn();
 const updateIssue = vi.fn();
 const readPermission = vi.fn();
@@ -52,9 +55,10 @@ vi.mock("convex/react", () => ({
     if (getFunctionName(fn) === getFunctionName(api.integrations.github.issues.threads)) return issueThreads(args as Parameters<typeof issueThreads>[0]);
     return args === "skip" ? undefined : status;
   },
-  usePaginatedQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
+  usePaginatedQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown, options: { initialNumItems: number }) => {
     if (getFunctionName(fn) === getFunctionName(api.tasks.lists.list)) return { results: taskLists, status: "Exhausted", loadMore: vi.fn() };
     paginatedArgs(args);
+    initialItems(options.initialNumItems);
     return { results, status: pageStatus, loadMore: vi.fn() };
   },
   useMutation: () => loadHistory,
@@ -75,7 +79,7 @@ let search = "";
 vi.mock("@/lib/navigation", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/navigation")>()),
   useRouteParams: () => ({ organizationSlug: "org", projectAlias: "WEB" }),
-  useNavigation: () => ({ location: { pathname: "/o/org/WEB/issues", search, hash: "" } }),
+  useNavigation: () => ({ location: { pathname: "/o/org/WEB/issues", search, hash: "" }, replace }),
 }));
 vi.mock("@/components/blocks/thread/thread-task-selector-dialog", () => ({
   ThreadTaskSelectorDialog: ({ open, title, onSelectTask }: { open: boolean; title: string; onSelectTask: (task: { _id: string; refId: string }) => void }) =>
@@ -310,6 +314,31 @@ describe("IssuesPage", () => {
     view.rerender(<IssuesPage />);
     const browser = screen.getByRole("complementary", { name: "Issue browser" });
     expect(within(browser).getByText("No matches in the newest issues")).toBeTruthy();
+  });
+
+  // Closest: "a page cut short by the row cap…", which checks Load more shows, not where it leads.
+  test("?page= reopens the list that deep; Load more and the reader's links carry it, and a filter drops it", () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
+    results = [issue(1)];
+    pageStatus = "CanLoadMore";
+    search = "?page=3";
+    const view = render(<IssuesPage />);
+    expect(initialItems).toHaveBeenLastCalledWith(90);
+    const lastReplace = () => href(replace.mock.lastCall![0] as RouteTarget);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(lastReplace()).toBe(href(appRoute.projectIssues("org", "WEB", 4)));
+    expect(screen.getByRole("link", { name: /Issue 1/ }).getAttribute("href")).toBe(href(appRoute.projectIssue("org", "WEB", "repo_2", 1, 3)));
+    fireEvent.click(screen.getByRole("button", { name: /^Closed/ }));
+    expect(lastReplace()).toBe(href(appRoute.projectIssues("org", "WEB")));
+
+    search = "?repo=repo_2&issue=1&page=3";
+    view.rerender(<IssuesPage />);
+    expect(screen.getByRole("link", { name: "Back to issues" }).getAttribute("href")).toBe(href(appRoute.projectIssues("org", "WEB", 3)));
+
+    cleanup();
+    search = "?page=999";
+    render(<IssuesPage />);
+    expect(initialItems).toHaveBeenLastCalledWith(600);
   });
 
   test("the labels menu stops at ten picks and says why", () => {
