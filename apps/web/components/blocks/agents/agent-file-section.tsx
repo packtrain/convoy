@@ -184,7 +184,7 @@ export function AgentMemorySection({
   }
 
   return (
-    <SettingsTwoColumnSection title={title} description={description}>
+    <SettingsTwoColumnSection title={title} description={description} className="border-b-0">
       {file === undefined ? (
         <div className="flex flex-col gap-2" aria-label={`Loading ${noun}`}>
           <div className="flex h-7 items-center">

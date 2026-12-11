@@ -125,7 +125,11 @@ export function AgentForm({
 
         {extraSettingsPageSection}
 
-        <SettingsTwoColumnSection title="Prompt" description="Write the working prompt that will be copied into project agents.">
+        <SettingsTwoColumnSection
+          title="Prompt"
+          description="Write the working prompt that will be copied into project agents."
+          className={filesSection ? "border-b-0" : undefined}
+        >
           <AgentPromptField
             form={form}
             disabled={disabled}
