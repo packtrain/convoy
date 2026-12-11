@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactElement, type ReactNode, type Ref } from "react";
 
 import dynamic from "next/dynamic";
 import { Maximize2 } from "lucide-react";
@@ -41,10 +41,12 @@ interface PromptContentEditorProps {
   editorClassName?: string;
   ariaLabel?: string;
   placeholder?: string;
+  ref?: Ref<HTMLDivElement>;
   onChange: (value: string) => void;
 }
 
 export function PromptContentEditor({
+  ref,
   value,
   disabled = false,
   className,
@@ -55,6 +57,7 @@ export function PromptContentEditor({
 }: PromptContentEditorProps) {
   return (
     <div
+      ref={ref}
       className={cn(
         "flex flex-col overflow-hidden rounded-lg border border-border bg-background",
         disabled && "opacity-80",
@@ -76,27 +79,41 @@ export function PromptContentEditor({
   );
 }
 
-interface SettingsPromptEditorProps {
-  label: string;
-  dialogTitle?: string;
-  wideViewAriaLabel?: string;
+interface ExpandablePromptEditorProps {
+  /** Left of the expand button, e.g. a form label. */
+  label: ReactNode;
+  ariaLabel: string;
+  dialogTitle: string;
+  wideViewAriaLabel: string;
   value: string;
   disabled: boolean;
+  placeholder?: string;
   className?: string;
   editorClassName?: string;
+  /** Under the editor, inline and in the wide view, so its actions work from both. */
+  footer?: ReactNode;
+  /** The box of whichever editor is mounted, inline or wide. */
+  editorRef?: Ref<HTMLDivElement>;
+  wrapInline?: (editor: ReactElement) => ReactNode;
   onChange: (value: string) => void;
 }
 
-export function SettingsPromptEditor({
+/** A prompt editor with a wide view. Read-only editors still expand, so long files can be read. */
+export function ExpandablePromptEditor({
   label,
-  dialogTitle = "Prompt",
-  wideViewAriaLabel = "Open prompt editor wide view",
+  ariaLabel,
+  dialogTitle,
+  wideViewAriaLabel,
   value,
   disabled,
+  placeholder,
   className,
   editorClassName,
+  footer,
+  editorRef,
+  wrapInline = (editor) => editor,
   onChange,
-}: SettingsPromptEditorProps) {
+}: ExpandablePromptEditorProps) {
   // Render a single MDX editor instance at a time: inline while collapsed, in the
   // dialog while expanded. Avoids mounting two editors and syncing them by ref.
   const [open, setOpen] = useState(false);
@@ -104,14 +121,13 @@ export function SettingsPromptEditor({
   return (
     <>
       <div className="flex items-center justify-between gap-3">
-        <FormLabel>{label}</FormLabel>
+        {label}
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              disabled={disabled}
               aria-label={wideViewAriaLabel}
               className="size-7 text-muted-foreground"
             >
@@ -124,19 +140,26 @@ export function SettingsPromptEditor({
             </DialogHeader>
             <div className="flex min-h-0 flex-1">
               <PromptContentEditor
+                ref={editorRef}
                 value={value}
                 disabled={disabled}
-                ariaLabel={label}
+                ariaLabel={ariaLabel}
+                placeholder={placeholder}
                 onChange={onChange}
                 className="min-h-0 flex-1 rounded-none border-0"
                 editorClassName={boundedPromptEditorClassName}
               />
             </div>
+            {footer ? (
+              <div className="flex flex-col gap-2 border-t border-border px-4 py-3">
+                {footer}
+              </div>
+            ) : null}
           </DialogContent>
         </Dialog>
       </div>
-      <FormControl>
-        {open ? (
+      {wrapInline(
+        open ? (
           // Placeholder keeps layout stable while the single editor instance lives
           // in the wide dialog.
           <div
@@ -148,15 +171,48 @@ export function SettingsPromptEditor({
           />
         ) : (
           <PromptContentEditor
+            ref={editorRef}
             value={value}
             disabled={disabled}
-            ariaLabel={label}
+            ariaLabel={ariaLabel}
+            placeholder={placeholder}
             onChange={onChange}
             className={className}
             editorClassName={editorClassName}
           />
-        )}
-      </FormControl>
+        )
+      )}
+      {open ? null : footer}
     </>
+  );
+}
+
+interface SettingsPromptEditorProps {
+  label: string;
+  dialogTitle?: string;
+  wideViewAriaLabel?: string;
+  value: string;
+  disabled: boolean;
+  className?: string;
+  editorClassName?: string;
+  onChange: (value: string) => void;
+}
+
+/** `ExpandablePromptEditor` as a react-hook-form field. */
+export function SettingsPromptEditor({
+  label,
+  dialogTitle = "Prompt",
+  wideViewAriaLabel = "Open prompt editor wide view",
+  ...props
+}: SettingsPromptEditorProps) {
+  return (
+    <ExpandablePromptEditor
+      {...props}
+      label={<FormLabel>{label}</FormLabel>}
+      ariaLabel={label}
+      dialogTitle={dialogTitle}
+      wideViewAriaLabel={wideViewAriaLabel}
+      wrapInline={(editor) => <FormControl>{editor}</FormControl>}
+    />
   );
 }

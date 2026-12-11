@@ -742,12 +742,15 @@ describe("ProjectAgentsSection", () => {
     expect(oneShotQueryMock).toHaveBeenCalledWith("agents.agentFiles.previewRefresh", { projectAgentId: "project_agent_1" });
     resolvePlan({ replaced: ["SOUL.md"], added: ["checklists/review.md"], local: [] });
 
-    expect(await screen.findByRole("list", { name: "Files this overwrites" })).toBeDefined();
+    expect(await screen.findByRole("list", { name: "Overwrites" })).toBeDefined();
     const items = (name: string) => [...screen.getByRole("list", { name }).querySelectorAll("li")].map((item) => item.textContent);
     // Settings call it Soul; the path is kept for people who use the CLI.
-    expect(items("Files this overwrites")).toEqual(["Soul (SOUL.md)"]);
-    expect(items("Files this adds")).toEqual(["checklists/review.md"]);
+    expect(items("Overwrites")).toEqual(["Soul (SOUL.md)"]);
+    expect(items("Adds")).toEqual(["checklists/review.md"]);
     expect(screen.getByRole("heading", { name: "Update to v2?" })).toBeDefined();
+    // Only what a person needs to decide: what is replaced, and that it is final.
+    expect(screen.getByText("Replaces this project's copy with template v2. Can't be undone.")).toBeDefined();
+    expect(screen.queryByText(/kept/)).toBeNull();
     expect(screen.getByRole("button", { name: "Update" })).toHaveProperty("disabled", false);
     expect(replaceFromAgentMock).not.toHaveBeenCalled();
 
@@ -775,7 +778,8 @@ describe("ProjectAgentsSection", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Update" }));
 
     expect(await screen.findByRole("heading", { name: "Overwrite local changes?" })).toBeDefined();
-    expect(screen.getByRole("list", { name: "Files this overwrites" }).textContent).toBe("runbooks/release.md (changed in this project)");
+    expect(screen.getByRole("list", { name: "Overwrites" }).textContent).toBe("runbooks/release.md (changed in this project)");
+    expect(screen.getByText("Replaces this project's edits with template v2. Can't be undone.")).toBeDefined();
   });
 
   test("a locally edited copy whose template is current can be reset to it", async () => {
@@ -796,6 +800,7 @@ describe("ProjectAgentsSection", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Reset" }));
 
     expect(screen.getByRole("heading", { name: "Reset to the organization version?" })).toBeDefined();
+    expect(screen.getByText("Replaces this project's edits with the organization template. Can't be undone.")).toBeDefined();
     await waitFor(() => expect(screen.getByRole("button", { name: "Reset" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
 
@@ -858,6 +863,7 @@ describe("ProjectAgentsSection", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Update" }));
     expect(screen.getByRole("heading", { name: "Overwrite local changes?" })).toBeDefined();
+    expect(screen.getByText("Replaces any edits made in this project with template v2. Can't be undone.")).toBeDefined();
     expect(replaceFromAgentMock).not.toHaveBeenCalled();
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Update" })).toHaveProperty("disabled", false));

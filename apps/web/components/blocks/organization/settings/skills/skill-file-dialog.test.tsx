@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SkillFileDialog } from "./skill-file-dialog";
 
 vi.mock("next/dynamic", () => ({
@@ -123,9 +123,16 @@ describe("SkillFileDialog", () => {
     expect((screen.getByLabelText("File content") as HTMLTextAreaElement).value).toBe("# Fields");
 
     fireEvent.change(screen.getByLabelText("Path"), { target: { value: "references/renamed.md" } });
+    // Content edited in the wide view stays in the draft once that view closes.
+    fireEvent.click(screen.getByRole("button", { name: "Open file editor wide view" }));
+    const wide = screen.getByRole("dialog", { name: "references/renamed.md" });
+    fireEvent.change(within(wide).getByLabelText("File content"), { target: { value: "# Fields\n\nMore" } });
+    fireEvent.keyDown(within(wide).getByLabelText("File content"), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "references/renamed.md" })).toBeNull();
+    expect(screen.queryByText("Discard changes?")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
-    expect(onSave).toHaveBeenCalledWith({ path: "references/renamed.md", content: "# Fields" });
+    expect(onSave).toHaveBeenCalledWith({ path: "references/renamed.md", content: "# Fields\n\nMore" });
   });
 
   test("while a save is pending, Done and the fields are disabled", () => {
@@ -141,5 +148,7 @@ describe("SkillFileDialog", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     expect(screen.getByLabelText("Path")).toHaveProperty("disabled", true);
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open file editor wide view" }));
+    expect(within(screen.getByRole("dialog", { name: "notes.md" })).getByLabelText("File content")).toHaveProperty("value", "x");
   });
 });

@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 
-import { PromptContentEditor, boundedPromptEditorClassName } from "@/components/blocks/settings-catalog/settings-prompt-editor";
+import { ExpandablePromptEditor, boundedPromptEditorClassName } from "@/components/blocks/settings-catalog/settings-prompt-editor";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -125,19 +125,22 @@ export function SkillFileDialog({
         </div>
 
         <div className="grid grid-cols-1 gap-2">
-          <span id="skill-file-content-label" className="text-sm font-medium leading-none">
-            Content
-          </span>
-          <div aria-labelledby="skill-file-content-label">
-            <PromptContentEditor
-              value={draft.content}
-              disabled={pending || readOnly}
-              ariaLabel="Content"
-              onChange={(value) => setDraft((current) => ({ ...current, content: value }))}
-              className="h-[45vh] sm:h-[60vh]"
-              editorClassName={boundedPromptEditorClassName}
-            />
-          </div>
+          <ExpandablePromptEditor
+            label={
+              <span id="skill-file-content-label" className="text-sm font-medium leading-none">
+                Content
+              </span>
+            }
+            ariaLabel="Content"
+            dialogTitle={draft.path.trim() || "New file"}
+            wideViewAriaLabel="Open file editor wide view"
+            value={draft.content}
+            disabled={pending || readOnly}
+            onChange={(value) => setDraft((current) => ({ ...current, content: value }))}
+            className="h-[45vh] sm:h-[60vh]"
+            editorClassName={boundedPromptEditorClassName}
+            wrapInline={(editor) => <div aria-labelledby="skill-file-content-label">{editor}</div>}
+          />
         </div>
       </div>
 

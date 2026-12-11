@@ -133,11 +133,14 @@ The canonical glossary is `CONTEXT.md`.
     and unknown provenance counts as edited because the guarantee is about not
     losing text.
 - Refresh always confirms first, clean copy or not (OS-1805): it replaces the
-  copy's content wholesale and cannot be undone. The confirmation names the
-  fields the template replaces, lists the Agent files it overwrites and adds,
-  the target version when the template is ahead, and the loss of local edits
-  when the copy is `locallyEdited`, predates versioning, or holds a file the
-  project wrote at a path the template ships. The dialog is the consent, so the mutation is always called with
+  copy's content wholesale and cannot be undone. The confirmation is one
+  sentence plus the file lists: "Replaces this project's edits with template
+  v17. Can't be undone." It says "this project's edits" when the copy is
+  `locallyEdited` or holds a file the project wrote at a path the template
+  ships, "any edits made in this project" when it predates versioning, and
+  "this project's copy" otherwise; a reset says "the organization template"
+  in place of the version. The **Overwrites** and **Adds** lists name the
+  Agent files. The dialog is the consent, so the mutation is always called with
   `overwriteLocalEdits`.
 - The same mutation is the way back for a copy the project edited: a copy that
   may hold local work whose template is **not** ahead offers a reset, which

@@ -3,7 +3,7 @@
  */
 import { useEffect } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { SkillFile } from "@/convex/lib/contracts/skills";
 import { AgentFileSection, AgentFilesSections, AgentOtherFilesSection } from "./agent-file-section";
@@ -151,6 +151,28 @@ describe("AgentFileSection", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("File content")));
   });
 
+  test("the wide view keeps the byte count, Discard and Save, and focus returns to its editor", async () => {
+    useQueryMock.mockReturnValue({ path: "SOUL.md", content: "Speak plainly.", bytes: 14 });
+    editMock.mockResolvedValue({ ok: true });
+    render(<AgentFileSection path="SOUL.md" owner={{ projectAgentId }} canManage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open soul editor wide view" }));
+    const wide = screen.getByRole("dialog", { name: "Soul" });
+    const editor = () => within(wide).getByLabelText("File content");
+    fireEvent.change(editor(), { target: { value: "Speak like a pirate." } });
+    expect(within(wide).getByText("20 B of 16 KB")).toBeTruthy();
+
+    fireEvent.click(within(wide).getByRole("button", { name: "Discard" }));
+    expect(editor()).toHaveProperty("value", "Speak plainly.");
+
+    fireEvent.change(editor(), { target: { value: "Speak like a pirate." } });
+    fireEvent.click(within(wide).getByRole("button", { name: "Save soul" }));
+    await waitFor(() =>
+      expect(editMock).toHaveBeenCalledWith({ projectAgentId, edits: [{ op: "write", path: "SOUL.md", content: "Speak like a pirate." }] })
+    );
+    await waitFor(() => expect(document.activeElement).toBe(editor()));
+  });
+
   test("over the cap, the section says how much to remove", () => {
     useQueryMock.mockReturnValue({ path: "MEMORY.md", content: "", bytes: 0 });
     render(<AgentFileSection path="MEMORY.md" owner={{ projectAgentId }} canManage />);
@@ -220,6 +242,11 @@ describe("AgentFileSection", () => {
     render(<AgentFileSection path="MEMORY.md" owner={{ projectAgentId }} canManage={false} />);
 
     expect(screen.queryByRole("button", { name: "Save memory" })).toBeNull();
+    // Reading a long file in the wide view needs no write access.
+    fireEvent.click(screen.getByRole("button", { name: "Open memory editor wide view" }));
+    const wide = screen.getByRole("dialog", { name: "Memory" });
+    expect(within(wide).getByLabelText("File content")).toHaveProperty("value", "x");
+    expect(within(wide).queryByRole("button", { name: "Save memory" })).toBeNull();
   });
 });
 

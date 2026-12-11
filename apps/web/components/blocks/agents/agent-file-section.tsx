@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { AuthorName } from "@/components/blocks/attribution";
 import { SkillFileList } from "@/components/blocks/organization/settings/skills/skill-file-list";
-import { PromptContentEditor, boundedPromptEditorClassName } from "@/components/blocks/settings-catalog/settings-prompt-editor";
+import { ExpandablePromptEditor, boundedPromptEditorClassName } from "@/components/blocks/settings-catalog/settings-prompt-editor";
 import { SettingsSectionHeader, SettingsTwoColumnSection } from "@/components/custom/settings-layout";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -216,6 +216,9 @@ export function AgentFileSection({
     <SettingsTwoColumnSection title={title} description={description}>
       {file === undefined ? (
         <div className="flex flex-col gap-2" aria-label={`Loading ${noun}`}>
+          <div className="flex h-7 items-center">
+            <Skeleton className="h-3 w-16 rounded-sm" />
+          </div>
           <Skeleton className="h-74 w-full rounded-lg" />
           <div className="flex items-center justify-between gap-3">
             <Skeleton className="h-4 w-40 rounded-sm" />
@@ -223,55 +226,63 @@ export function AgentFileSection({
           </div>
         </div>
       ) : (
-        <div ref={editorBox} className="flex flex-col gap-2">
-          <PromptContentEditor
+        <div className="flex flex-col gap-2">
+          <ExpandablePromptEditor
+            label={<span className="font-mono text-xs text-muted-foreground">{path}</span>}
+            ariaLabel={title}
+            dialogTitle={title}
+            wideViewAriaLabel={`Open ${noun} editor wide view`}
+            editorRef={editorBox}
             value={value}
             disabled={!canManage || isSaving}
-            ariaLabel={title}
             placeholder={canManage ? placeholder : undefined}
             onChange={edit}
             className="h-74"
             editorClassName={boundedPromptEditorClassName}
-          />
-          {stale ? (
-            <p role="status" className="text-xs text-warning">
-              {title} changed since you started editing. Saving overwrites that change; Discard loads it.
-            </p>
-          ) : null}
-          {overCap ? (
-            <p role="status" className="text-xs text-destructive">
-              {title} is over {formatFileSize(MAX_AGENT_FILE_BYTES)}. Remove {excess.toLocaleString()} {excess === 1 ? "byte" : "bytes"} to save.
-            </p>
-          ) : null}
-          <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-1">
-              <span className={cn(overCap && "text-destructive")}>
-                {formatFileSize(bytes)} of {formatFileSize(MAX_AGENT_FILE_BYTES)}
-              </span>
-              {file.updatedAt !== undefined ? (
-                <>
-                  <span aria-hidden>·</span>
-                  <AuthorName
-                    author={{ attribution: file.updatedAttribution, memberName: file.updatedByName ?? "Unknown", memberAvatarUrl: null }}
-                    className="text-xs text-muted-foreground"
-                  />
-                  <span>· {formatRelativeTime(file.updatedAt)}</span>
-                </>
-              ) : null}
-            </div>
-            {canManage ? (
-              <div className="flex shrink-0 items-center gap-2">
-                {dirty ? (
-                  <Button type="button" size="sm" variant="ghost" disabled={isSaving} onClick={discard}>
-                    Discard
-                  </Button>
+            footer={
+              <>
+                {stale ? (
+                  <p role="status" className="text-xs text-warning">
+                    {title} changed since you started editing. Saving overwrites that change; Discard loads it.
+                  </p>
                 ) : null}
-                <Button type="button" size="sm" disabled={!dirty || overCap || isSaving} onClick={save}>
-                  Save {noun}
-                </Button>
-              </div>
-            ) : null}
-          </div>
+                {overCap ? (
+                  <p role="status" className="text-xs text-destructive">
+                    {title} is over {formatFileSize(MAX_AGENT_FILE_BYTES)}. Remove {excess.toLocaleString()} {excess === 1 ? "byte" : "bytes"} to save.
+                  </p>
+                ) : null}
+                <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+                    <span className={cn(overCap && "text-destructive")}>
+                      {formatFileSize(bytes)} of {formatFileSize(MAX_AGENT_FILE_BYTES)}
+                    </span>
+                    {file.updatedAt !== undefined ? (
+                      <>
+                        <span aria-hidden>·</span>
+                        <AuthorName
+                          author={{ attribution: file.updatedAttribution, memberName: file.updatedByName ?? "Unknown", memberAvatarUrl: null }}
+                          className="text-xs text-muted-foreground"
+                        />
+                        <span>· {formatRelativeTime(file.updatedAt)}</span>
+                      </>
+                    ) : null}
+                  </div>
+                  {canManage ? (
+                    <div className="flex shrink-0 items-center gap-2">
+                      {dirty ? (
+                        <Button type="button" size="sm" variant="ghost" disabled={isSaving} onClick={discard}>
+                          Discard
+                        </Button>
+                      ) : null}
+                      <Button type="button" size="sm" disabled={!dirty || overCap || isSaving} onClick={save}>
+                        Save {noun}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              </>
+            }
+          />
         </div>
       )}
     </SettingsTwoColumnSection>

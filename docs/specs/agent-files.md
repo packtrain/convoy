@@ -136,10 +136,11 @@ Ownership on refresh (`replaceFromAgent`):
 - Saving `SOUL.md` or a doc on a template bumps the template `version`.
   Saving its `MEMORY.md` does not: refresh never delivers it, so a bump would
   advertise an update that changes nothing.
-- The refresh confirmation lists the files whose content it overwrites and
-  the docs it adds, from `previewRefresh`, read once each time the dialog
-  opens (both file sets, at most 2 MB). The action stays disabled until the
-  list loads.
+- The refresh confirmation lists the files whose content it overwrites
+  (**Overwrites**) and the docs it adds (**Adds**), from `previewRefresh`,
+  read once each time the dialog opens (both file sets, at most 2 MB). The
+  action stays disabled until the list loads. It does not list what is kept:
+  anything not listed is left alone.
 - Cross-project import (`copyFromProjectAgent`) copies `SOUL.md` and the docs,
   not `MEMORY.md`. Memory is about the project it was learned in.
 
@@ -373,13 +374,16 @@ Outside a thread they return the same error as the CLI.
 The Project agent edit page and the Agent template edit page gain:
 
 - a **Soul** editor and a **Memory** editor, using the shared MDX editor like
-  `prompt`, each with its byte count against the cap. The editor's accessible
+  `prompt`, each with its byte count against the cap. Each opens in a wide
+  view like the Skill editor's `SKILL.md`, and the byte count, Save and
+  Discard move into it. Viewers can open it too, read-only. The editor's accessible
   name is the section title. Over the cap, Save is disabled and a status line
   says how many bytes to remove. While a draft differs from the saved file,
   **Discard** next to Save puts the saved file back. A save shows a toast; on
   a template, a soul or doc save says projects get it when they update.
 - a **Files** list of the docs with create, edit, rename and delete, using
-  the Skill editor's file list. A change saves when its dialog closes. A
+  the Skill editor's file list. A change saves when its dialog closes. The
+  dialog's Content editor opens in the same wide view. A
   rename saves as a `move`, then a `write` when the content changed too, so
   the server's reserved-path guard applies. The dialog refuses `SOUL.md` and
   `MEMORY.md` in any case, at the Path field: "MEMORY.md has its own section

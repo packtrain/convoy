@@ -405,7 +405,6 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
         canManage={canManage}
       />
       <ProjectAgentRefreshDialog
-        agentName={refreshingAgent?.name ?? ""}
         projectAgentId={refreshingAgent?._id}
         knownEdited={refreshingAgent?.locallyEdited === true}
         preVersioning={refreshingAgent !== null && refreshingAgent.installedVersion === undefined}
@@ -457,7 +456,6 @@ function ProjectAgentRefreshDialog({
 }
 
 type RefreshDialogBodyProps = {
-  agentName: string;
   projectAgentId?: Id<"projectAgents">;
   knownEdited: boolean;
   preVersioning: boolean;
@@ -467,7 +465,6 @@ type RefreshDialogBodyProps = {
 };
 
 function ProjectAgentRefreshDialogBody({
-  agentName,
   projectAgentId,
   knownEdited,
   preVersioning,
@@ -492,6 +489,9 @@ function ProjectAgentRefreshDialogBody({
 
   const localFiles = new Set(plan?.local);
   const action = availableVersion === undefined ? "Reset" : "Update";
+  // Before versioning nobody knows what changed, hence "any edits".
+  const replaced =
+    knownEdited || localFiles.size > 0 ? "this project's edits" : preVersioning ? "any edits made in this project" : "this project's copy";
   const title =
     availableVersion === undefined
       ? "Reset to the organization version?"
@@ -504,13 +504,7 @@ function ProjectAgentRefreshDialogBody({
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription>
-          {knownEdited
-            ? `${agentName} was edited in this project. `
-            : preVersioning
-              ? `${agentName} was installed before this project tracked template versions, so local changes cannot be detected. `
-              : ""}
-          Its name, description, prompt, category and appearance are replaced with the organization template
-          {availableVersion === undefined ? "" : ` v${availableVersion}`}, and this cannot be undone.
+          {`Replaces ${replaced} with ${availableVersion === undefined ? "the organization template" : `template v${availableVersion}`}. Can't be undone.`}
         </AlertDialogDescription>
         <div className="space-y-2 text-sm text-muted-foreground">
           {plan === undefined ? (
@@ -519,9 +513,8 @@ function ProjectAgentRefreshDialogBody({
             <p>The template&apos;s files could not be read.</p>
           ) : (
             <>
-              <RefreshFileList label="Files this overwrites" paths={plan.replaced} localFiles={localFiles} />
-              <RefreshFileList label="Files this adds" paths={plan.added} localFiles={localFiles} />
-              <p>Memory and files only this project has are kept.</p>
+              <RefreshFileList label="Overwrites" paths={plan.replaced} localFiles={localFiles} />
+              <RefreshFileList label="Adds" paths={plan.added} localFiles={localFiles} />
             </>
           )}
         </div>
