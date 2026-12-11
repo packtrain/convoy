@@ -533,7 +533,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
         "tiptap-theme bg-background",
         borderless
           ? "rounded-none border-0 focus-within:border-0"
-          : "rounded-lg border border-border focus-within:border-ring",
+          : "rounded-lg border border-border focus-within:border-foreground/20",
         disabled ? "opacity-80" : "",
         className
       )}
