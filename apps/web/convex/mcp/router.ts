@@ -22,9 +22,9 @@ function taskLinkInstructions(defaultProjectParam: string): string {
   const scoped = parseScopedAliasParam(defaultProjectParam);
   if (!scoped) return "";
   const ref = `${scoped.alias.toUpperCase()}-123`;
-  const taskUrl = `${getTaskUrlBase()}${href(appRoute.projectTask(scoped.orgSlug, scoped.alias, ref))}`;
+  const taskUrl = `${getTaskUrlBase()}${href(appRoute.projectTaskPage(scoped.orgSlug, scoped.alias, ref))}`;
   const prUrl = `${getTaskUrlBase()}${href(appRoute.projectPullRequest(scoped.orgSlug, scoped.alias, "OWNER/REPO", 123))}`;
-  return ` When a reply mentions a task, link it as [Task title](${taskUrl} "type=bug; status=In Progress"), with the task's type key and status from your latest tool result. Link an artifact as [Artifact name](${taskUrl}&artifact=ARTIFACT_ID "type=md"), using md for markdown artifacts and html for HTML ones. Link a GitHub pull request as [PR title](${prUrl} "state=open"), never as a bare github.com URL; state is open, draft, merged, or closed. Convoy shows a link on its own line as a preview block, a list of such links as a table, and a link inside a sentence as a compact chip.`;
+  return ` When a reply mentions a task, link it as [Task title](${taskUrl} "type=bug; status=In Progress"), with the task's type key and status from your latest tool result. Link an artifact as [Artifact name](${taskUrl}?artifact=ARTIFACT_ID "type=md"), using md for markdown artifacts and html for HTML ones. Link a GitHub pull request as [PR title](${prUrl} "state=open"), never as a bare github.com URL; state is open, draft, merged, or closed. Convoy shows a link on its own line as a preview block, a list of such links as a table, and a link inside a sentence as a compact chip.`;
 }
 
 /**

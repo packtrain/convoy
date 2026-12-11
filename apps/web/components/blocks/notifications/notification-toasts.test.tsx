@@ -210,6 +210,21 @@ describe("NotificationToasts sound (OS-1754)", () => {
     expect(playSoundMock).not.toHaveBeenCalled();
   });
 
+  // Extends the task-row test above: the View action's target (docs/specs/task-page.md#entry-points).
+  test("a task toast opens the task page, or the project when the row has no ref", () => {
+    const taskRow = (snapshot: Record<string, unknown>) =>
+      feedRow({ type: "task.created", subject: { kind: "task", id: "k1" }, snapshot: { actorName: "Ada", taskTitle: "Ship it", ...snapshot } });
+    const view = () => (toastMock.mock.lastCall?.[1] as { action: { onClick: () => void } }).action.onClick();
+    deliver(taskRow({ taskRef: "WEB-12" }));
+    view();
+    expect(pushMock).toHaveBeenLastCalledWith(expect.objectContaining({ pathname: "/o/acme/web/tasks/WEB-12" }));
+    cleanup();
+
+    deliver({ ...taskRow({}), _id: "n2" });
+    view();
+    expect(pushMock).toHaveBeenLastCalledWith(expect.objectContaining({ pathname: "/o/acme/web" }));
+  });
+
   test("stays silent for a row the recipient can no longer view", () => {
     deliver(feedRow({ orgSlug: undefined, projectAlias: undefined }));
     expect(toastMock).not.toHaveBeenCalled();

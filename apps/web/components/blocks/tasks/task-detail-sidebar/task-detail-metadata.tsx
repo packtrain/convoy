@@ -38,6 +38,7 @@ import { DateTimePicker } from "@/components/lingua-time/datetime-picker";
 import { DATE_FORMAT } from "@/lib/tasks/constants";
 import { PriorityPicker } from "@/components/blocks/tasks/priority-picker";
 import { cn } from "@/lib/utils";
+import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { isClosedStatus } from "@/lib/tasks/status-policy";
 import { BUILT_IN_TASK_TYPES } from "@/lib/tasks/task-types";
 import {
@@ -69,7 +70,7 @@ function DueDateField({
 
   return (
     <div className="flex items-center gap-4" title={readOnlyReason}>
-      <span className="w-24 text-sm text-muted-foreground -mr-[5px]">Due date</span>
+      <span className="w-24 shrink-0 text-sm text-muted-foreground -mr-[5px]">Due date</span>
       <DateTimePicker
         disabled={readOnlyReason !== undefined}
         dateTime={dateTime}
@@ -314,6 +315,45 @@ interface TaskDetailMetadataProps {
   /** Set when the caller cannot edit: fields render as values with this tooltip. */
   readOnlyReason?: string | null;
   canUseThreads?: boolean;
+  /** The task page shows the title in its main column instead. */
+  hideTitle?: boolean;
+  /** The task page: the Parent row becomes a link to this URL. */
+  getTaskHref?: (task: Task) => RouteTarget;
+}
+
+/** The ref, then the editable title, then a repeat icon on a Recurring task. */
+export function TaskDetailTitle({
+  task,
+  onUpdate,
+  readOnlyReason = null,
+  showRef = true,
+}: Pick<TaskDetailMetadataProps, "task" | "onUpdate" | "readOnlyReason"> & {
+  /** Off on the task page, whose breadcrumb ends in the ref. */
+  showRef?: boolean;
+}) {
+  return (
+    <>
+      {showRef ? (
+        <TaskRef
+          refId={task.refId}
+          className="text-xs text-muted-foreground mb-2 block"
+        />
+      ) : null}
+      <div className="flex items-start gap-2">
+        <TaskTitleEditor
+          value={task.name}
+          onCommit={(name) => onUpdate(task._id, { name })}
+          readOnly={readOnlyReason !== null}
+          title={readOnlyReason ?? undefined}
+          className="min-w-0 flex-1 text-xl font-semibold"
+          isClosed={isClosedStatus(task.status)}
+        />
+        {task.recurrence ? (
+          <Repeat role="img" aria-label="Recurring task" className="mt-1.5 size-4 shrink-0 text-muted-foreground" />
+        ) : null}
+      </div>
+    </>
+  );
 }
 
 export function TaskDetailMetadata({
@@ -333,6 +373,8 @@ export function TaskDetailMetadata({
   onAddAgentClick,
   readOnlyReason = null,
   canUseThreads = true,
+  hideTitle = false,
+  getTaskHref,
 }: TaskDetailMetadataProps) {
   const { labels, labelsById } = useProjectLabels(projectId);
   // docs/specs/read-only-viewer-ux.md: editors become plain values, each row explains why.
@@ -362,26 +404,7 @@ export function TaskDetailMetadata({
 
   return (
     <>
-      {/* Ref ID */}
-      <TaskRef
-        refId={task.refId}
-        className="text-xs text-muted-foreground mb-2 block"
-      />
-
-      {/* Title, then a repeat icon on a Recurring task */}
-      <div className="flex items-start gap-2">
-        <TaskTitleEditor
-          value={task.name}
-          onCommit={(name) => onUpdate(task._id, { name })}
-          readOnly={readOnly}
-          title={rowTitle}
-          className="min-w-0 flex-1 text-xl font-semibold"
-          isClosed={isClosedStatus(task.status)}
-        />
-        {task.recurrence ? (
-          <Repeat role="img" aria-label="Recurring task" className="mt-1.5 size-4 shrink-0 text-muted-foreground" />
-        ) : null}
-      </div>
+      {hideTitle ? null : <TaskDetailTitle task={task} onUpdate={onUpdate} readOnlyReason={readOnlyReason} />}
 
       {/* Fields */}
       <div className="space-y-4 pt-2 pb-0.5">
@@ -391,6 +414,19 @@ export function TaskDetailMetadata({
             <span className="w-24 shrink-0 whitespace-nowrap text-sm text-muted-foreground">
               {parentTask._id === task.occurrenceOf?.taskId ? "Recurring task" : "Parent"}
             </span>
+            {getTaskHref ? (
+              <AppLink href={getTaskHref(parentTask)} className="cursor-pointer flex min-w-0 items-center gap-1.5 text-sm text-foreground transition-opacity hover:opacity-80">
+              <TaskRefWithType
+                refId={parentTask.refId}
+                taskType={parentTask.taskType}
+                refInteractive={false}
+                className="shrink-0 gap-1.5"
+                refClassName="text-muted-foreground"
+                typeClassName="shrink-0"
+              />
+              <span className="truncate max-w-[200px]">{parentTask.name}</span>
+            </AppLink>
+            ) : (
             <button
               type="button"
               onClick={() => onOpenSubtask(parentTask.clientId)}
@@ -406,6 +442,7 @@ export function TaskDetailMetadata({
               />
               <span className="truncate max-w-[200px]">{parentTask.name}</span>
             </button>
+            )}
           </div>
         )}
 
@@ -415,7 +452,7 @@ export function TaskDetailMetadata({
 
         {/* List */}
         <div className="flex items-center gap-4" title={rowTitle}>
-          <span className="w-24 text-sm text-muted-foreground">List</span>
+          <span className="w-24 shrink-0 text-sm text-muted-foreground">List</span>
           <TaskListValue
             task={task}
             projectId={projectId}
@@ -426,7 +463,7 @@ export function TaskDetailMetadata({
 
         {/* Type */}
         <div className="flex items-center gap-4" title={rowTitle}>
-          <span className="w-24 text-sm text-muted-foreground">Type</span>
+          <span className="w-24 shrink-0 text-sm text-muted-foreground">Type</span>
           {readOnly ? (
             <span className="flex items-center text-sm">
               <TaskType taskType={task.taskType} variant="badge" />
@@ -445,7 +482,7 @@ export function TaskDetailMetadata({
 
         {/* Status */}
         <div className="flex items-center gap-4" title={rowTitle}>
-          <span className="w-24 text-sm text-muted-foreground">Status</span>
+          <span className="w-24 shrink-0 text-sm text-muted-foreground">Status</span>
           {readOnly ? (
             <span className="flex items-center gap-2 text-sm">
               <StatusBadge status={task.status} />
@@ -467,7 +504,7 @@ export function TaskDetailMetadata({
 
         {/* Priority */}
         <div className="flex items-center gap-4" title={rowTitle}>
-          <span className="w-24 text-sm text-muted-foreground">Priority</span>
+          <span className="w-24 shrink-0 text-sm text-muted-foreground">Priority</span>
           {readOnly ? (
             <span className="flex items-center gap-2 text-sm">{priorityValue}</span>
           ) : (
@@ -486,7 +523,7 @@ export function TaskDetailMetadata({
 
         {/* Label */}
         <div className="flex items-center gap-4" title={rowTitle}>
-          <span className="w-24 text-sm text-muted-foreground">Label</span>
+          <span className="w-24 shrink-0 text-sm text-muted-foreground">Label</span>
           {readOnly ? (
             <span className="flex items-center gap-2 text-sm">
               {taskLabel ? (
@@ -517,7 +554,7 @@ export function TaskDetailMetadata({
 
         {/* Assignee */}
         <div className="flex items-center gap-4" title={rowTitle}>
-          <span className="w-24 text-sm text-muted-foreground -mr-[4px]">Assignee</span>
+          <span className="w-24 shrink-0 text-sm text-muted-foreground -mr-[4px]">Assignee</span>
           <AssigneeSelector
             assignee={task.assignee}
             delegatedToAgent={task.delegatedToAgent}
@@ -552,7 +589,7 @@ export function TaskDetailMetadata({
         <RecurrenceFields task={task} readOnlyReason={readOnlyReason} listTasks={allTasks} onOpenTask={onOpenSubtask} projectId={projectId} />
 
         <div className="flex items-start gap-4" title={rowTitle}>
-          <span className="w-24 text-sm text-muted-foreground">Tags</span>
+          <span className="w-24 shrink-0 text-sm text-muted-foreground">Tags</span>
           <TaskTagsEditor
             tags={task.tags}
             onTagsChange={(tags) => onUpdate(task._id, { tags })}
@@ -564,7 +601,7 @@ export function TaskDetailMetadata({
         {/* External links (read-only; created via MCP/CLI) */}
         {task.externalLinks && task.externalLinks.length > 0 && (
           <div className="flex items-start gap-4">
-            <span className="w-24 text-sm text-muted-foreground">Links</span>
+            <span className="w-24 shrink-0 text-sm text-muted-foreground">Links</span>
             <TaskDetailLinks links={task.externalLinks} />
           </div>
         )}
@@ -573,7 +610,7 @@ export function TaskDetailMetadata({
 
         {/* Created */}
         <div className="flex items-center gap-4">
-          <span className="w-24 text-sm text-muted-foreground">Created</span>
+          <span className="w-24 shrink-0 text-sm text-muted-foreground">Created</span>
           <span className="text-sm text-muted-foreground">
             by{" "}
             <AuthorName

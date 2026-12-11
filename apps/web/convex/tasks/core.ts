@@ -305,6 +305,36 @@ export const listByParent = query({
   },
 });
 
+/** The task page's rows: the parent, the task, then descendants in its archive state (docs/specs/task-page.md#data). */
+export const getSubtree = query({
+  args: { projectId: v.id("projects"), ref: v.string() },
+  returns: v.array(taskReturnValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx);
+    const access = auth && (await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW));
+    const match = args.ref.trim().toUpperCase().match(REF_QUERY_REGEX);
+    if (!access || !match || match[1] !== access.project.alias.toUpperCase()) {
+      return [];
+    }
+    const refNumber = Number.parseInt(match[2], 10);
+    const task =
+      (await findTaskByRefNumber(ctx, args.projectId, false, refNumber)) ??
+      (await findTaskByRefNumber(ctx, args.projectId, true, refNumber));
+    if (!task) {
+      return [];
+    }
+    const parent = task.parentId ? await getTaskById(ctx, task.parentId) : null;
+    const rows = parent && !parent.isDeleted ? [parent, task] : [task];
+    // ponytail: one index read per task in the subtree; fine for dozens of subtasks.
+    for (let level = [task]; level.length > 0; ) {
+      const children = (await Promise.all(level.map((row) => listChildTasks(ctx, row._id)))).flat();
+      level = children.filter((child) => child.isArchived === task.isArchived);
+      rows.push(...level);
+    }
+    return enrichTasksWithUserDetails(ctx, rows, access.project);
+  },
+});
+
 /**
  * Batch-count direct children for multiple parent task IDs.
  * Skips per-parent permission checks — the caller must have already verified access.

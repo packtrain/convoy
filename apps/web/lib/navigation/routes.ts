@@ -152,6 +152,10 @@ function withQuery(
   return routeTarget(pathname, { query });
 }
 
+function projectTaskPage(organizationSlug: string, projectAlias: string, taskRef: string, artifactId?: string | null) {
+  return withQuery(`/o/${organizationSlug}/${projectAlias}/tasks/${taskRef}`, { artifact: artifactId });
+}
+
 export const appRoute = {
   home: () => routeTarget("/"),
   organizations: () => routeTarget("/o/"),
@@ -186,11 +190,13 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/watch-tower`),
   project: (organizationSlug: string, projectAlias: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}`),
-  projectTask: (organizationSlug: string, projectAlias: string, taskRef: string) =>
+  /** The List with the task's side panel open; direct links use `task` instead. */
+  projectTaskPanel: (organizationSlug: string, projectAlias: string, taskRef: string) =>
     withQuery(`/o/${organizationSlug}/${projectAlias}`, { task: taskRef }),
-  /** Task page for a `<project alias>-<number>` ref; the alias comes from the ref. */
-  task: (organizationSlug: string, taskRef: string) =>
-    withQuery(`/o/${organizationSlug}/${taskRef.slice(0, taskRef.lastIndexOf("-"))}`, { task: taskRef }),
+  /** The task page for a `<project alias>-<number>` ref, for direct links; the alias comes from the ref (docs/specs/task-page.md). */
+  task: (organizationSlug: string, taskRef: string, artifactId?: string | null) =>
+    projectTaskPage(organizationSlug, taskRef.slice(0, taskRef.lastIndexOf("-")), taskRef, artifactId),
+  projectTaskPage,
   projectBoard: (organizationSlug: string, projectAlias: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/kanban`),
   projectSettings: (

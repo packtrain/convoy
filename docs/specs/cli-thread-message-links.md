@@ -10,12 +10,14 @@ The href is a real task URL, so the link still works when copied anywhere
 else. The markdown link title carries a snapshot of the task:
 
 ```md
-[Add board rows](https://app.convoy.build/o/acme/WEB?task=WEB-12 "type=feature; status=In Review")
-[Implementation plan](https://app.convoy.build/o/acme/WEB?task=WEB-12&artifact=<artifactId> "type=md")
+[Add board rows](https://app.convoy.build/o/acme/WEB/tasks/WEB-12 "type=feature; status=In Review")
+[Implementation plan](https://app.convoy.build/o/acme/WEB/tasks/WEB-12?artifact=<artifactId> "type=md")
 ```
 
-- A task link is `/o/:org/:alias?task=<REF>` (optionally with `/kanban` and
-  other query params). An `artifact` param makes it an artifact link.
+- A task link is the task page, `/o/:org/:alias/tasks/<REF>`
+  ([task-page.md](task-page.md)). The older panel link,
+  `/o/:org/:alias?task=<REF>` (optionally with `/kanban` and other query
+  params), still qualifies. An `artifact` param makes either an artifact link.
 - The title is `key=value` pairs split by `;`. Tasks use `type` (a task type
   key) and `status` (a task status). Artifacts use `type`, either `md` or
   `html`. Unknown keys and values are ignored.

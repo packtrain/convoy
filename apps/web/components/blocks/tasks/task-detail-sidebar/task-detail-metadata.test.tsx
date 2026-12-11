@@ -372,6 +372,11 @@ describe("TaskDetailMetadata", () => {
     fireEvent.click(parentRowButton!);
 
     expect(onOpenSubtask).toHaveBeenCalledWith(parentTask.clientId);
+
+    // On the task page the row is a real link to the parent's page (docs/specs/task-page.md#layout).
+    cleanup();
+    render(<TaskDetailMetadata task={task} parentTask={parentTask} onUpdate={vi.fn()} onOpenSubtask={onOpenSubtask} getTaskHref={(target) => ({ pathname: `/o/acme/OS/tasks/${target.refId}` })} />);
+    expect(screen.getByText("Parent task").closest("a")?.getAttribute("href")).toBe("/o/acme/OS/tasks/OS-42");
   });
 
   test("labels the parent row Recurring task on an Occurrence under its Recurring task (OS-2635)", () => {

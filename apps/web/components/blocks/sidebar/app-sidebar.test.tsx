@@ -385,7 +385,7 @@ describe("AppSidebar", () => {
     await click(screen.getByRole("button", { name: "Notifications" }));
     expect(screen.getByRole("heading", { name: "Notifications" })).toBeDefined();
     await click(screen.getByRole("link", { name: /Example task/ }));
-    expect(window.location.search).toBe("?task=ABC-1");
+    expect(routerPushMock).toHaveBeenCalledExactlyOnceWith("/o/org/ABC/tasks/ABC-1", { scroll: false });
     expect(screen.queryByRole("heading", { name: "Notifications" })).toBeNull();
     expect(mutationMock).not.toHaveBeenCalled();
   });

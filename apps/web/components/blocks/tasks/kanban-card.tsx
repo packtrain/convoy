@@ -2,6 +2,7 @@
 
 import { memo, type MouseEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { AppLink, href as toHref, type RouteTarget } from "@/lib/navigation";
 import { CircularProgress } from "@/components/ui/circular-progress";
 import { StatusDropdownMenu } from "@/components/blocks/tasks/status-dropdown-menu";
 import { PriorityCell } from "@/components/blocks/tasks/task-table/cells/priority-cell";
@@ -51,6 +52,8 @@ export interface KanbanCardItem {
 
 export interface KanbanCardProps {
   task: Task;
+  /** Makes the title a real link (task page subtasks); plain clicks still go through `onClick`'s host. */
+  href?: RouteTarget;
   subtaskProgress?: SubtaskProgress;
   presentation?: KanbanCardPresentation;
   recurringTask?: Task;
@@ -131,6 +134,7 @@ function getDescriptionPreview(description: string | null): string | null {
 // bulk of it (docs/specs/task-kanban-status-columns.md, Board Ordering And Drag).
 export const KanbanCard = memo(function KanbanCard({
   task,
+  href,
   subtaskProgress,
   presentation,
   recurringTask,
@@ -164,7 +168,13 @@ export const KanbanCard = memo(function KanbanCard({
   // The title button is the one focusable trigger; clicks anywhere else on the
   // card bubble here too, while footer controls stop propagation.
   const handleCardClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!onClick || event.defaultPrevented) {
+    // The title link navigates itself, and a Mod-click on it must not also open in place.
+    if (!onClick || event.defaultPrevented || (event.target instanceof Element && event.target.closest("a"))) {
+      return;
+    }
+    // The link covers only the title; a Mod-click elsewhere on a linked card still opens a new tab.
+    if (href && (event.metaKey || event.ctrlKey)) {
+      window.open(toHref(href), "_blank");
       return;
     }
     onClick(task);
@@ -230,12 +240,23 @@ export const KanbanCard = memo(function KanbanCard({
           {onClick ? (
             <>
               {/* Covers the title instead of wrapping it: a button cannot hold the icon's button or wrap inline. */}
-              <button
-                type="button"
-                data-task-card-body
-                aria-label={`Open task details for ${task.name}`}
-                className="absolute inset-0 cursor-pointer focus-visible:outline-none"
-              />
+              {href ? (
+                <AppLink
+                  href={href}
+                  data-task-card-body
+                  aria-label={`Open ${task.name}`}
+                  className="absolute inset-0 cursor-pointer focus-visible:outline-none"
+                >
+                  {null}
+                </AppLink>
+              ) : (
+                <button
+                  type="button"
+                  data-task-card-body
+                  aria-label={`Open task details for ${task.name}`}
+                  className="absolute inset-0 cursor-pointer focus-visible:outline-none"
+                />
+              )}
               <span aria-hidden="true">{task.name}</span>
             </>
           ) : (

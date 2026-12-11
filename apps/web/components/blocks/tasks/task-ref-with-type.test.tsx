@@ -53,7 +53,7 @@ describe("TaskRefWithType", () => {
     render(<TaskRefWithType refId="WEB-7" taskType={getDefaultTaskTypeSummary()} />);
     fireEvent.click(screen.getByRole("button", { name: "WEB-7" }), { metaKey: true });
 
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/WEB?task=WEB-7`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/WEB/tasks/WEB-7`);
   });
 });
 

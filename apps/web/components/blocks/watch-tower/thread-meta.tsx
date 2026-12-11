@@ -43,7 +43,7 @@ function WatchTowerTaskChip({
 
   return (
     <AppLink
-      href={appRoute.projectTask(
+      href={appRoute.projectTaskPanel(
         organizationSlug,
         thread.location.projectAlias,
         task.refId

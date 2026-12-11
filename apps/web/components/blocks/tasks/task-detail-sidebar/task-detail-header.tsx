@@ -11,6 +11,8 @@ import {
   Bot,
   MoreHorizontal,
   ListTree,
+  Maximize2,
+  ChevronRight,
 } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -29,7 +31,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { AppLink, appRoute, href } from "@/lib/navigation";
+import { AppLink, appRoute, href, withTaskList } from "@/lib/navigation";
 import { Status, type Task } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
 import {
@@ -57,7 +59,8 @@ interface TaskDetailHeaderProps {
   taskListResultsController?: TaskListResultsController;
   selectedListRef?: string | null;
   onMoveToList?: (listRef: string) => void;
-  variant?: "default" | "thread-workspace";
+  /** `page`: the task page, with a breadcrumb instead of the close and parent buttons. */
+  variant?: "default" | "thread-workspace" | "page";
   organizationSlug?: string;
   projectAlias?: string;
   /** Set for read-only callers (docs/specs/read-only-viewer-ux.md). */
@@ -91,7 +94,11 @@ export function TaskDetailHeader({
   const isCompleted = task.status === Status.DONE;
   const isArchived = task.isArchived;
   const isThreadWorkspace = variant === "thread-workspace";
+  const isPage = variant === "page";
   const readOnly = readOnlyReason !== null;
+  // Placeholder refs ("...") have no page yet.
+  const fullPageHref =
+    !isPage && organizationSlug && /-\d+$/.test(task.refId) ? appRoute.task(organizationSlug, task.refId) : null;
   const threadPageHref =
     canUseThreads && organizationSlug && projectAlias
       ? href(appRoute.projectThreadsWithPreselection(organizationSlug, projectAlias, {
@@ -163,8 +170,11 @@ export function TaskDetailHeader({
             : "flex min-h-[41px] items-center justify-between border-b border-border px-4 py-1"
         }
       >
-        <div className="flex items-center gap-2">
-          {parentTask && onNavigateToParent && (
+        {isPage && organizationSlug && projectAlias ? (
+          <TaskPageBreadcrumb task={task} parentTask={parentTask} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+        ) : null}
+        <div className={cn("flex items-center gap-2", isPage && "ml-auto")}>
+          {parentTask && onNavigateToParent && !isPage && (
             <Button
               variant="ghost"
               size="icon-sm"
@@ -247,7 +257,19 @@ export function TaskDetailHeader({
             </Tooltip>
           )}
         </div>
-        <div className="flex items-center gap-1">
+        <div className={cn("flex items-center gap-1", isPage && "ml-1")}>
+          {fullPageHref ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon-sm" asChild>
+                  <AppLink href={fullPageHref} aria-label="Open full page">
+                    <Maximize2 />
+                  </AppLink>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Open full page</TooltipContent>
+            </Tooltip>
+          ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -276,14 +298,16 @@ export function TaskDetailHeader({
           {task.recurrence && projectId ? (
             <RunOnMachineDialog taskId={task._id} projectId={projectId} open={pickingRunMachine} onOpenChange={setPickingRunMachine} />
           ) : null}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={handleCloseClick}
-            aria-label="Close task details"
-          >
-            <X />
-          </Button>
+          {isPage ? null : (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={handleCloseClick}
+              aria-label="Close task details"
+            >
+              <X />
+            </Button>
+          )}
         </div>
       </div>
 
@@ -295,5 +319,40 @@ export function TaskDetailHeader({
         </div>
       )}
     </>
+  );
+}
+
+/** The task page's way back: its List, then the parent, then this task's ref (docs/specs/task-page.md#layout). */
+function TaskPageBreadcrumb({
+  task,
+  parentTask,
+  organizationSlug,
+  projectAlias,
+}: {
+  task: Task;
+  parentTask?: Task;
+  organizationSlug: string;
+  projectAlias: string;
+}) {
+  const listName = task.isArchived ? "Archived" : task.list?.ref ? task.list.name : projectAlias;
+  const crumbClass = "truncate text-muted-foreground transition-colors hover:text-foreground";
+  return (
+    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
+      <AppLink href={withTaskList(appRoute.project(organizationSlug, projectAlias).pathname, task)} className={cn(crumbClass, "max-w-48")}>
+        {listName}
+      </AppLink>
+      {parentTask ? (
+        <>
+          <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <AppLink href={appRoute.task(organizationSlug, parentTask.refId)} title={parentTask.name} className={cn(crumbClass, "shrink-0 font-mono text-xs")}>
+            {parentTask.refId}
+          </AppLink>
+        </>
+      ) : null}
+      <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <span aria-current="page" className="shrink-0 font-mono text-xs text-foreground">
+        {task.refId}
+      </span>
+    </nav>
   );
 }

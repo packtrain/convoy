@@ -426,3 +426,13 @@ export function withProjectTaskArtifact(
     })
   );
 }
+
+/** The List view holding a task, Archived for an archived one (docs/specs/task-page.md#layout). */
+export function withTaskList(
+  pathname: string,
+  task: { isArchived: boolean; list?: { ref?: string } | null }
+): RouteTarget {
+  return task.isArchived
+    ? withProjectTaskAndArchive(pathname, {}, null, true)
+    : withProjectList(pathname, {}, task.list?.ref ?? null);
+}

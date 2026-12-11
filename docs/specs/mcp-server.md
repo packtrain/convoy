@@ -1071,8 +1071,8 @@ Returns a structured object:
 {
   "taskId": "<taskId>",
   "refId": "ABC-123",
-  "taskPath": "/o/<orgSlug>/<projectAlias>?task=ABC-123",
-  "taskUrl": "https://<app-base>/o/<orgSlug>/<projectAlias>?task=ABC-123"
+  "taskPath": "/o/<orgSlug>/<projectAlias>/tasks/ABC-123",
+  "taskUrl": "https://<app-base>/o/<orgSlug>/<projectAlias>/tasks/ABC-123"
 }
 ```
 
