@@ -7,7 +7,8 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-import { CommentOverlay, type OverlayComment } from "@/components/blocks/tasks/artifact-comments/comment-overlay";
+import { CommentOverlay } from "@/components/blocks/tasks/artifact-comments/comment-overlay";
+import type { OverlayComment } from "@/components/blocks/tasks/artifact-comments/lib/locate-anchor";
 import { captureSelection, caretOffset, getEditable, textOf } from "@/components/blocks/tasks/artifact-comments/lib/dom-anchor";
 import { locateAnchor, type CommentAnchor } from "@/components/blocks/tasks/artifact-comments/lib/locate-anchor";
 

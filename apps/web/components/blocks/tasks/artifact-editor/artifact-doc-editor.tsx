@@ -37,7 +37,7 @@ const sameHeadings = (a: MdxTocHeading[], b: MdxTocHeading[]) =>
 
 /**
  * A Markdown artifact in the live Tiptap editor (docs/specs/task-artifacts.md#live-editing).
- * `markdownRef` reads the editor's current doc as Markdown, for Download.
+ * `markdownRef` reads the editor's current doc as Markdown, for Download. `onEditor` gets the editor, live or read copy.
  */
 export function ArtifactDocEditor(props: {
   artifactId: Id<"taskArtifacts">;
@@ -47,18 +47,26 @@ export function ArtifactDocEditor(props: {
   fullWidth: boolean;
   scrollContainerRef: RefObject<HTMLDivElement | null>;
   markdownRef: MutableRefObject<(() => string) | null>;
+  onEditor?: (editor: Editor | null) => void;
 }) {
-  const { artifactId, content, title, readOnly, fullWidth, scrollContainerRef, markdownRef } = props;
+  const { artifactId, content, title, readOnly, fullWidth, scrollContainerRef, markdownRef, onEditor } = props;
   const isMobile = useIsMobile();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [editor, setEditor] = useState<Editor | null>(null);
+  const [editor, setEditorState] = useState<Editor | null>(null);
+  const setEditor = useCallback(
+    (next: Editor | null) => {
+      setEditorState(next);
+      onEditor?.(next);
+    },
+    [onEditor]
+  );
   // Download reads the live doc; the read-only copy downloads the stored string instead (the panel's fallback).
   const onLiveEditor = useCallback(
     (next: Editor | null) => {
       setEditor(next);
       markdownRef.current = next ? () => artifactContentCodec().serialize(next.getJSON()) : null;
     },
-    [markdownRef]
+    [markdownRef, setEditor]
   );
   const [headings, setHeadings] = useState<MdxTocHeading[]>([]);
   useEffect(() => {

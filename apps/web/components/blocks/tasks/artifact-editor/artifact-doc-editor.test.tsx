@@ -30,8 +30,9 @@ beforeAll(() => {
 afterEach(cleanup);
 
 describe("ArtifactDocEditor", () => {
-  test("shows the read copy with a table of contents from its non-empty headings, and leaves Download to the stored string", async () => {
+  test("shows the read copy, hands its editor to the host, with a table of contents from its non-empty headings, and leaves Download to the stored string", async () => {
     const markdownRef = { current: null as (() => string) | null };
+    const onEditor = vi.fn();
     render(
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"taskArtifacts">}
@@ -41,6 +42,7 @@ describe("ArtifactDocEditor", () => {
         fullWidth={false}
         scrollContainerRef={{ current: null }}
         markdownRef={markdownRef}
+        onEditor={onEditor}
       />
     );
 
@@ -54,6 +56,8 @@ describe("ArtifactDocEditor", () => {
     // The blank heading has no entry and no id, so "Steps" still points at its own heading.
     await waitFor(() => expect(document.getElementById("mdx-heading-steps")?.textContent).toBe("Steps"));
     expect(document.getElementById("mdx-heading-goals")?.textContent).toBe("Goals");
+    // The read copy's editor still reaches the host, so comment highlights work read-only.
+    expect(onEditor).toHaveBeenCalledWith(expect.objectContaining({ isEditable: false }));
     // No live doc: Download falls back to the stored string, not a re-serialized read copy.
     expect(markdownRef.current).toBeNull();
   });

@@ -80,24 +80,52 @@ Reuse permission enums from `lib/authz/permissions.ts:52` (`COMMENT_CREATE`,
 
 ## Anchoring
 
-Client-side, against the live `@mdxeditor/editor` (Lexical) instance in
-`components/mdx-editor/editor.tsx` (used by `task-artifact-panel.tsx`).
+Client-side. Anchors live in **doc-text space**: the editor's text nodes joined
+with no block separators, which is what the MDX editor's DOM `textContent`
+gives. Comments created in either editor therefore place in the other.
 
-- **Create**: from the current Lexical selection, capture `anchorText`, the
-  ~40-char `anchorPrefix`/`anchorSuffix` from the surrounding text content, and
-  the text-content offsets as `startOffset`/`endOffset`.
-- **Place highlight**: find `anchorPrefix + anchorText + anchorSuffix` in the
-  current text content, using `startOffset` as a search hint (search near it
-  first, then fall back to a global search). The prefix/suffix disambiguate
-  near-duplicate snippets. If not found → **Detached comment**.
-- **Live remap**: on Lexical editor-state changes, recompute highlight positions.
-  Highlights are a decoration/overlay layer, never persisted into the document
-  (per ADR 0005) so autosave and MCP string edits stay clean.
-- **Reload / agent rewrite**: re-run placement from stored anchor fields; comments
-  naturally re-attach when their text is present and detach when it is not.
+**Tiptap editor** (`?editor=tiptap`, `components/blocks/tasks/artifact-comments/comment-decorations.ts`):
+highlights are ProseMirror inline decorations held by one plugin, one per
+anchored comment. The editor never stores them (ADR 0005), so snapshots and
+agent writes stay clean, and they render in a read-only editor too.
+
+- **Create**: from the DOM selection mapped to doc positions (ProseMirror reads
+  a drag selection only after mouseup). Capture `anchorText`, ~40 characters of
+  `anchorPrefix`/`anchorSuffix` and the doc-text offsets
+  (`lib/doc-anchor.ts`). The stored fields are the same as before, so there is
+  no comment migration.
+- **Place**: when a comment first reaches the editor, `lib/locate-anchor.ts`
+  finds it once in the doc text (context needle near `startOffset`, then
+  anywhere, then the bare text). Not found → **Detached comment**.
+- **Map**: every transaction maps each range, whatever its source: local
+  typing, remote steps from other browsers, agent edits, a read copy replaced
+  by a newer snapshot.
+- **Check**: a mapped range must still hold exactly `anchorText`, as a reload
+  would find it. Otherwise it is searched again in the same transaction (a
+  newer read copy replaces the whole doc and usually keeps the text). Not found
+  → detached. So an agent `replace` of the quoted text, or a typo fixed inside
+  it, detaches the comment, and the live view matches what a reload shows.
+- **Re-attach**: detached comments are searched again 300 ms after the last
+  doc change, so retyped text re-attaches.
+- **Hidden** comments (resolved, with the filter hiding resolved) stay in the
+  plugin and keep mapping; only their decorations are left out, so showing
+  them again doesn't move them.
+- The plugin reports detached ids and each located comment's doc-text offset
+  to the rail, for the Detached group and document order. It reports at once
+  when the groups or the order change, and otherwise with the 300 ms pause, so
+  typing doesn't re-render the panel on every keystroke.
+- Clicking a highlight activates its comment through the decoration's
+  `data-comment-id`.
+
+**MDX editor** (default until OS-2894, `comment-overlay.tsx`,
+`lib/dom-anchor.ts`): an overlay layer of absolutely positioned boxes over the
+`contenteditable`. Every DOM mutation re-runs placement for every comment
+against the rendered text, so a comment detaches as soon as its exact text is
+gone. It needs a `[contenteditable="true"]` element.
 
 Known limitation (accepted v1): if prefix+snippet+suffix still matches multiple
-locations after a large edit, placement may pick the wrong one.
+locations after a large edit, placement may pick the wrong one. A bare-text
+search can also re-attach a deleted snippet to another copy of it elsewhere.
 
 ## UI
 
@@ -246,6 +274,9 @@ Reply: <reply>              ← one line per reply, if any
 ```
 
 Resolved comments are never included, regardless of the rail's filter state.
+The message is composed when a destination is picked. In the Tiptap editor,
+lines come from the live doc serialized as Markdown, which is what
+`get_task_artifact` returns; the read copy can lag it by a snapshot.
 
 Frontend hook `lib/tasks/hooks/comments/use-artifact-comments.ts` paralleling
 `use-task-comments.ts` (`usePaginatedQuery`, `PAGE_SIZE`, create/update/delete +
@@ -290,11 +321,19 @@ Agents read, write, reply to, and resolve artifact comments through MCP tools
 
 ## Manual Verification
 
+Run the list in both editors: the default MDX panel and `?editor=tiptap`.
+With `?editor=tiptap`, also check:
+
+- A second browser types before a highlight → the highlight moves with its text.
+- An archived task's artifact (read-only) still shows its highlights.
+- A comment created in MDX lands on the same text in Tiptap.
+
 1. Open a task with a markdown Artifact; select text → "Comment" appears →
    create a comment. Highlight shows; panel item appears; snippet is copied in.
 2. Reply to the comment; confirm flat replies and reply count.
 3. Edit the Artifact around the comment (type before it) → highlight tracks the
-   text live via autosave.
+   text live (MDX: on each change; Tiptap: mapped, including typing from
+   another browser).
 4. Delete the anchored text → comment detaches (kept, shows snippet, no
    highlight). Re-type the exact text → it re-attaches.
 5. Create two comments on identical snippets in different paragraphs; edit
@@ -302,8 +341,9 @@ Agents read, write, reply to, and resolve artifact comments through MCP tools
 6. Resolve a comment → dimmed; toggle the filter → hidden; un-resolve → back.
 7. As a non-author member: can resolve/un-resolve; cannot edit; cannot delete
    others'. As admin: can delete others'.
-8. Trigger an agent `replace_in_task_artifact` that removes commented text →
-   comment detaches without being lost.
+8. Trigger an agent `replace_in_task_artifact` that removes commented text,
+   and one whose `oldString` is exactly the quoted text → the comment detaches
+   without being lost.
 9. Click the "+" in the rail header → composer opens focused, no quoted
    snippet → submit → a general comment appears with no highlight and no
    quote; it never shows in the Detached group.

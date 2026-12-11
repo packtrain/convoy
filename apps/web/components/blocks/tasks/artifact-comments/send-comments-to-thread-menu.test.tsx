@@ -112,7 +112,7 @@ function renderMenu(props?: { onNavigateToThread?: (threadId: string) => void })
       organizationSlug="acme"
       projectAlias="OS"
       artifactId="artifact_1"
-      message={MESSAGE}
+      composeMessage={() => MESSAGE}
       onNavigateToThread={props?.onNavigateToThread}
     />
   );
@@ -349,7 +349,7 @@ describe("SendCommentsToThreadMenu", () => {
           organizationSlug="acme"
           projectAlias="OS"
           artifactId="artifact_1"
-          message={MESSAGE}
+          composeMessage={() => MESSAGE}
         />
       </ThreadDraftProvider>
     );

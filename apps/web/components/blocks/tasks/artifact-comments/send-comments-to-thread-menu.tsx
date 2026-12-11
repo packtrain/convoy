@@ -39,8 +39,8 @@ interface SendCommentsToThreadMenuProps {
   projectAlias: string;
   /** Artifact the message was composed for; re-sends replace its block. */
   artifactId: string;
-  /** Composed handoff message for the artifact's open comments. */
-  message: string;
+  /** Composes the handoff message for the artifact's open comments, at send time. */
+  composeMessage: () => string;
   /**
    * Host-owned switch to an existing thread (the thread workspace, OS-1716):
    * keeps the query and selects a group sibling's tab. Omitted elsewhere,
@@ -61,7 +61,7 @@ export function SendCommentsToThreadMenu({
   organizationSlug,
   projectAlias,
   artifactId,
-  message,
+  composeMessage,
   onNavigateToThread,
 }: SendCommentsToThreadMenuProps) {
   const navigation = useNavigation();
@@ -88,6 +88,7 @@ export function SendCommentsToThreadMenu({
    * (task and artifact routes) storage is the only channel.
    */
   const seedDraft = (threadKey: string) => {
+    const message = composeMessage();
     if (draftProvider) {
       draftProvider.seedDraft(threadKey, (previousText) =>
         buildArtifactCommentsDraftText(previousText, { artifactId, message })

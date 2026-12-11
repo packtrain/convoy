@@ -11,13 +11,7 @@ import {
   textOf,
   type OverlayRect,
 } from "./lib/dom-anchor";
-import { locateAnchor, type CommentAnchor } from "./lib/locate-anchor";
-
-export interface OverlayComment {
-  id: string;
-  anchor: CommentAnchor;
-  resolved: boolean;
-}
+import { locateAnchor, type DetachedChange, type OverlayComment } from "./lib/locate-anchor";
 
 interface Box extends OverlayRect {
   id: string;
@@ -33,10 +27,7 @@ interface CommentOverlayProps {
    * Reports which comment ids currently have no home in the content, plus the
    * document start offset of every located comment (for natural sorting).
    */
-  onDetachedChange: (
-    detachedIds: string[],
-    positions: ReadonlyMap<string, number>
-  ) => void;
+  onDetachedChange: DetachedChange;
 }
 
 /**

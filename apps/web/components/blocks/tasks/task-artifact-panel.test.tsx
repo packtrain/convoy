@@ -51,9 +51,10 @@ vi.mock("@/lib/tasks/download-artifact", () => ({
 // Artifact comments need a Convex provider; the panel's comment wiring is
 // exercised in the browser and by convex/tasks/artifactComments.test.ts.
 const createCommentMock = vi.hoisted(() => vi.fn());
+const commentMocks = vi.hoisted(() => ({ threads: [] as unknown[], composeMessage: null as (() => string) | null }));
 vi.mock("@/lib/tasks/hooks/comments/use-artifact-comments", () => ({
   useArtifactComments: () => ({
-    threads: [],
+    threads: commentMocks.threads,
     isLoading: false,
     createComment: createCommentMock,
     createReply: vi.fn(),
@@ -63,6 +64,17 @@ vi.mock("@/lib/tasks/hooks/comments/use-artifact-comments", () => ({
   }),
 }));
 
+vi.mock("@/lib/auth/hooks", () => ({ useAppUser: () => ({ user: null }) }));
+vi.mock("@/lib/navigation/use-route-params", () => ({
+  useRouteParams: () => ({ organizationSlug: "acme", projectAlias: "OS" }),
+}));
+vi.mock("@/components/blocks/tasks/artifact-comments/send-comments-to-thread-menu", () => ({
+  SendCommentsToThreadMenu: (props: { composeMessage: () => string }) => {
+    commentMocks.composeMessage = props.composeMessage;
+    return null;
+  },
+}));
+
 vi.mock("@/hooks/browser/use-mobile", () => ({
   useIsMobile: useIsMobileMock,
 }));
@@ -70,19 +82,62 @@ vi.mock("@/hooks/browser/use-mobile", () => ({
 const liveEditorMocks = vi.hoisted(() => ({
   optIn: vi.fn(() => false),
   editor: vi.fn(),
+  // Markdown for a real Tiptap editor handed to the panel through `onEditor`.
+  realDoc: null as string | null,
 }));
-vi.mock("@/components/blocks/tasks/artifact-editor", () => ({
-  useLiveArtifactEditorOptIn: liveEditorMocks.optIn,
-  ArtifactDocEditor: (props: { readOnly: boolean; markdownRef: { current: (() => string) | null } }) => {
-    liveEditorMocks.editor(props);
-    props.markdownRef.current = () => "# Live doc";
-    return <div data-testid="live-artifact-editor" />;
-  },
-}));
+vi.mock("@/components/blocks/tasks/artifact-editor", async () => {
+  const { useEffect, useRef } = await import("react");
+  const { Editor } = await import("@tiptap/react");
+  const { ARTIFACT_SCHEMA_EXTENSIONS } = await import("@/lib/tasks/task-description-markdown");
+  const { artifactContentCodec } = await import("@/convex/lib/contracts/taskDescription");
+  return {
+    useLiveArtifactEditorOptIn: liveEditorMocks.optIn,
+    ArtifactDocEditor: (props: {
+      readOnly: boolean;
+      markdownRef: { current: (() => string) | null };
+      onEditor?: (editor: InstanceType<typeof Editor> | null) => void;
+    }) => {
+      liveEditorMocks.editor(props);
+      props.markdownRef.current = () => "# Live doc";
+      const ref = useRef<HTMLDivElement>(null);
+      const { onEditor } = props;
+      useEffect(() => {
+        if (liveEditorMocks.realDoc === null || !ref.current) return;
+        const editor = new Editor({
+          element: ref.current,
+          extensions: ARTIFACT_SCHEMA_EXTENSIONS,
+          content: artifactContentCodec().parse(liveEditorMocks.realDoc),
+        });
+        onEditor?.(editor);
+        return () => {
+          onEditor?.(null);
+          editor.destroy();
+        };
+      }, [onEditor]);
+      return <div ref={ref} data-testid="live-artifact-editor" />;
+    },
+  };
+});
 
 vi.mock("@/components/ui/drawer", () =>
   import("@/test-utils/mocks/drawer")
 );
+
+const OPEN_THREAD = {
+  root: {
+    _id: "comment_1",
+    authorName: "Ada",
+    authorAvatarUrl: null,
+    content: "Why?",
+    createdAt: 1,
+    isEdited: false,
+    status: "open",
+    canEdit: false,
+    canDelete: false,
+    anchor: { text: "Live doc", prefix: "", suffix: "", startOffset: 0, endOffset: 8 },
+  },
+  replies: [],
+};
 
 describe("TaskArtifactPanel", () => {
   beforeEach(() => {
@@ -90,9 +145,12 @@ describe("TaskArtifactPanel", () => {
     mdxEditorMock.mockReset();
     downloadArtifactMock.mockClear();
     createCommentMock.mockReset();
+    commentMocks.threads = [];
+    commentMocks.composeMessage = null;
     useIsMobileMock.mockReturnValue(false);
     liveEditorMocks.optIn.mockReturnValue(false);
     liveEditorMocks.editor.mockReset();
+    liveEditorMocks.realDoc = null;
     // Comment prefs (rail open state) persist in localStorage between tests.
     localStorage.clear();
   });
@@ -256,9 +314,10 @@ describe("TaskArtifactPanel", () => {
     );
   });
 
-  test("with ?editor=tiptap, a markdown artifact opens the live editor without comments and downloads the live doc", () => {
+  test("with ?editor=tiptap, a markdown artifact opens the live editor with its comments rail and downloads the live doc", () => {
     liveEditorMocks.optIn.mockReturnValue(true);
     localStorage.setItem("task-artifact-comment-prefs", JSON.stringify({ isOpen: true }));
+    commentMocks.threads = [OPEN_THREAD];
     useTaskArtifactMock.mockReturnValue({
       _id: "artifact_live",
       name: "Plan",
@@ -280,11 +339,78 @@ describe("TaskArtifactPanel", () => {
     expect(screen.getByTestId("live-artifact-editor")).toBeDefined();
     expect(liveEditorMocks.editor).toHaveBeenCalledWith(expect.objectContaining({ readOnly: true }));
     expect(mdxEditorMock).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: /comments/i })).toBeNull();
-    expect(screen.queryByText("Comments")).toBeNull();
+    expect(screen.getByRole("button", { name: "Hide comments" })).toBeDefined();
+    expect(screen.getByText("Comments")).toBeDefined();
+    expect(screen.getByText("Why?")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
     expect(downloadArtifactMock).toHaveBeenCalledWith("# Live doc", "plan.md", "markdown");
+  });
+
+  // Not the read-only live test: the Comment button needs edit rights.
+  test("with ?editor=tiptap, a highlight shows, clicking it opens its card, and selecting text then Comment sends a doc anchor", async () => {
+    liveEditorMocks.optIn.mockReturnValue(true);
+    liveEditorMocks.realDoc = "Intro.\n\nLive doc text here.";
+    commentMocks.threads = [OPEN_THREAD];
+    createCommentMock.mockResolvedValue("comment_2");
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "Read copy", contentType: "markdown" });
+    Range.prototype.getClientRects = () => [new DOMRect(10, 20, 30, 16)] as unknown as DOMRectList;
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    const highlight = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-comment-id="comment_1"]');
+      expect(element?.textContent).toBe("Live doc");
+      return element!;
+    });
+    fireEvent.mouseUp(highlight);
+    expect(screen.getByRole("button", { name: "Hide comments" })).toBeDefined();
+
+    const text = document.querySelector("[data-comment-id]")!.nextSibling!;
+    window.getSelection()!.setBaseAndExtent(text, 1, text, 5);
+    fireEvent.mouseUp(text.parentElement!);
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    fireEvent.change(screen.getByPlaceholderText("Add a comment…"), { target: { value: "Why here?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(createCommentMock).toHaveBeenCalledWith("Why here?", {
+        text: "text",
+        prefix: "Intro.Live doc ",
+        suffix: " here.",
+        startOffset: 15,
+        endOffset: 19,
+      })
+    );
+  });
+
+  test("with ?editor=tiptap, Send to thread points at lines of the live doc's Markdown, not the stale read copy", () => {
+    liveEditorMocks.optIn.mockReturnValue(true);
+    localStorage.setItem("task-artifact-comment-prefs", JSON.stringify({ isOpen: true }));
+    commentMocks.threads = [OPEN_THREAD];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "Read copy", contentType: "markdown" });
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        projectId={"project_1" as never}
+        taskId={"task_1" as never}
+        taskRefId="OS-1"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    // The mocked live editor serializes to "# Live doc"; the read copy doesn't hold the snippet.
+    expect(commentMocks.composeMessage?.()).toContain("# lines: 1\n> Live doc\nWhy?");
   });
 
   test("with ?editor=tiptap, a rename saves only the name, so the live doc never gets the mount-time content back", async () => {

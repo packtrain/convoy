@@ -159,8 +159,9 @@ panel's layout: sticky toolbar, the narrow/full width toggle, the inline table
 of contents on desktop and the toolbar's table-of-contents drawer on mobile,
 built from the doc's headings (no pinned table of contents yet). Download
 serializes the live doc. Archived tasks and viewers without `TASK_UPDATE` see
-the read copy, read-only, and create no doc. The comments rail and its toggle
-are hidden under the opt-in until OS-2890. Image paste and the image button
+the read copy, read-only, and create no doc. Comments work in both, with
+highlights drawn as editor decorations
+([Anchoring](artifact-comments.md#anchoring)). Image paste and the image button
 upload as they do in descriptions, and put the URL in the Markdown; OS-2257
 decides how artifact images work.
 

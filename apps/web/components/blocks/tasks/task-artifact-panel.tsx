@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import type { Editor } from "@tiptap/react";
 import dynamic from "next/dynamic";
 import {
   Download,
@@ -29,6 +30,12 @@ import {
   writeCommentPrefs,
 } from "@/components/blocks/tasks/artifact-comments/lib/comment-prefs";
 import { CommentOverlay } from "@/components/blocks/tasks/artifact-comments/comment-overlay";
+import {
+  captureDocSelection,
+  commentAtTarget,
+  scrollToComment,
+  useCommentDecorations,
+} from "@/components/blocks/tasks/artifact-comments/comment-decorations";
 import { SendCommentsToThreadMenu } from "@/components/blocks/tasks/artifact-comments/send-comments-to-thread-menu";
 import {
   composeArtifactCommentsMessage,
@@ -221,9 +228,9 @@ function TaskArtifactPanelContent({
   const params = useRouteParams<{ organizationSlug?: string; projectAlias?: string }>();
   const artifactContentType = artifact.contentType ?? "markdown";
   const isHtml = artifactContentType === "html";
-  // Comments join the live editor in OS-2890; until then it shows none.
   const isLive = useLiveArtifactEditorOptIn() && !isHtml;
   const liveMarkdownRef = useRef<(() => string) | null>(null);
+  const [liveEditor, setLiveEditor] = useState<Editor | null>(null);
   const fullPageHref =
     params.organizationSlug && params.projectAlias
       ? href(appRoute.projectArtifact(params.organizationSlug, params.projectAlias, artifact._id))
@@ -246,9 +253,11 @@ function TaskArtifactPanelContent({
     writeLocalString(FULL_WIDTH_STORAGE_KEY, String(next));
   };
 
+  // The live doc as Markdown, else the MDX editor's content.
+  const currentMarkdown = () => (isLive ? (liveMarkdownRef.current?.() ?? artifact.content) : content);
+
   const handleDownload = () => {
-    const source = isLive ? (liveMarkdownRef.current?.() ?? artifact.content) : content;
-    const success = downloadArtifact(source, artifact.fileName, artifactContentType);
+    const success = downloadArtifact(currentMarkdown(), artifact.fileName, artifactContentType);
     if (!success) {
       toast.error("Could not download artifact");
     }
@@ -267,7 +276,7 @@ function TaskArtifactPanelContent({
     updateComment,
     deleteComment,
     setStatus,
-  } = useArtifactComments(isHtml || isLive ? null : artifact._id);
+  } = useArtifactComments(isHtml ? null : artifact._id);
   const [isCommentsOpen, setIsCommentsOpen] = useState(
     () => readCommentPrefs().isOpen
   );
@@ -317,9 +326,13 @@ function TaskArtifactPanelContent({
   // Enrich anchors with their line range in the markdown source so the
   // handoff message can point the agent at the right lines; anchors capture
   // rendered text, so unlocatable (formatted/detached) snippets just omit it.
-  const handoffThreads = useMemo(
-    () =>
-      openThreads.map((t) =>
+  // Composed on send, so the live doc is serialized only then.
+  const composeHandoffMessage = () => {
+    const source = currentMarkdown();
+    return composeArtifactCommentsMessage({
+      artifactName: artifact.name,
+      artifactId: artifact._id,
+      threads: openThreads.map((t) =>
         t.root.anchor
           ? {
               ...t,
@@ -327,14 +340,14 @@ function TaskArtifactPanelContent({
                 ...t.root,
                 anchor: {
                   ...t.root.anchor,
-                  lines: locateAnchorLines(content, t.root.anchor) ?? undefined,
+                  lines: locateAnchorLines(source, t.root.anchor) ?? undefined,
                 },
               },
             }
           : t
       ),
-    [openThreads, content]
-  );
+    });
+  };
   const sendToThreadAction =
     !disabled &&
     openThreads.length > 0 &&
@@ -350,25 +363,27 @@ function TaskArtifactPanelContent({
         organizationSlug={params.organizationSlug}
         projectAlias={params.projectAlias}
         artifactId={artifact._id}
-        message={composeArtifactCommentsMessage({
-          artifactName: artifact.name,
-          artifactId: artifact._id,
-          threads: handoffThreads,
-        })}
+        composeMessage={composeHandoffMessage}
         onNavigateToThread={onNavigateToThread}
       />
     ) : undefined;
 
-  const overlayComments = useMemo(
+  // Every anchored comment: the Tiptap plugin keeps mapping hidden ones, so showing them again keeps their place.
+  const anchoredComments = useMemo(
     () =>
-      visibleThreads
+      threads
         .filter((t) => t.root.anchor)
         .map((t) => ({
           id: t.root._id as string,
           anchor: t.root.anchor as CommentAnchor,
           resolved: t.root.status === "resolved",
+          hidden: !showResolved && t.root.status === "resolved",
         })),
-    [visibleThreads]
+    [threads, showResolved]
+  );
+  const overlayComments = useMemo(
+    () => anchoredComments.filter((comment) => !comment.hidden),
+    [anchoredComments]
   );
 
   const handleDetachedChange = useCallback(
@@ -390,8 +405,18 @@ function TaskArtifactPanelContent({
     []
   );
 
+  useCommentDecorations(isLive ? liveEditor : null, {
+    comments: anchoredComments,
+    activeId: activeCommentId,
+    onDetachedChange: handleDetachedChange,
+  });
+
   const scrollToHighlight = useCallback(
     (commentId: Id<"artifactComments">) => {
+      if (isLive) {
+        if (liveEditor) scrollToComment(liveEditor.view, commentId);
+        return;
+      }
       const editable = getEditable(editorWrapperRef.current);
       const anchor = threads.find((t) => t.root._id === commentId)?.root.anchor;
       if (!editable || !anchor) return;
@@ -400,7 +425,7 @@ function TaskArtifactPanelContent({
       const target = range?.startContainer.parentElement;
       target?.scrollIntoView({ block: "center", behavior: "smooth" });
     },
-    [threads]
+    [threads, isLive, liveEditor]
   );
 
   const activateComment = useCallback(
@@ -410,6 +435,24 @@ function TaskArtifactPanelContent({
     },
     [setCommentsOpen]
   );
+
+  const handleLiveEditorMouseUp = useCallback((event: MouseEvent) => {
+    const wrapper = editorWrapperRef.current;
+    if (!wrapper || !liveEditor) return;
+    const selected = captureDocSelection(liveEditor.view);
+    if (selected) {
+      const base = wrapper.getBoundingClientRect();
+      setSelectionButton({
+        anchor: selected.anchor,
+        top: selected.rect.bottom - base.top + 6,
+        left: Math.max(0, selected.rect.right - base.left - 40),
+      });
+      return;
+    }
+    setSelectionButton(null);
+    const hit = commentAtTarget(liveEditor.view, event.target);
+    if (hit) activateComment(hit as Id<"artifactComments">);
+  }, [liveEditor, activateComment]);
 
   const handleEditorMouseUp = useCallback(() => {
     const wrapper = editorWrapperRef.current;
@@ -474,7 +517,7 @@ function TaskArtifactPanelContent({
   );
 
   const rootCommentCount = threads.length;
-  const showCommentsToggle = !isHtml && !isLive && (rootCommentCount > 0 || !disabled);
+  const showCommentsToggle = !isHtml && (rootCommentCount > 0 || !disabled);
 
   // Keep the comments-rail header exactly as tall as the editor toolbar so
   // their bottom borders form one continuous line. The toolbar renders
@@ -487,7 +530,7 @@ function TaskArtifactPanelContent({
 
     let resizeObserver: ResizeObserver | null = null;
     const observeToolbar = () => {
-      const toolbar = wrapper.querySelector(".mdx-editor-kit__toolbar");
+      const toolbar = wrapper.querySelector(".mdx-editor-kit__toolbar, .tiptap-toolbar");
       if (!toolbar) return false;
       const sync = () => setToolbarHeight(Math.round(toolbar.getBoundingClientRect().height));
       sync();
@@ -642,63 +685,66 @@ function TaskArtifactPanelContent({
             ref={editorScrollContainerRef}
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden"
           >
-            {isLive ? (
-              <ArtifactDocEditor
-                artifactId={artifact._id}
-                content={artifact.content}
-                title={artifact.name}
-                readOnly={disabled}
-                fullWidth={isFullWidth}
-                scrollContainerRef={editorScrollContainerRef}
-                markdownRef={liveMarkdownRef}
-              />
-            ) : (
-              <div
-                ref={editorWrapperRef}
-                className="relative flex flex-1 flex-col"
-                onMouseUp={handleEditorMouseUp}
-              >
-                <MdxEditor
-                  value={content}
-                  onChange={setContent}
-                  showDiffMode={false}
-                  stickyToolbar={true}
-                  density="compact"
-                  contentPadding="spacious"
-                  contentWidth={isFullWidth ? "default" : "narrow"}
-                  disabled={disabled}
-                  inlineTableOfContents={{
-                    scrollContainerRef: editorScrollContainerRef,
-                    title: artifact.name,
-                  }}
-                  className="flex-1"
+            <div
+              ref={editorWrapperRef}
+              className="relative flex flex-1 flex-col"
+              onMouseUp={isLive ? handleLiveEditorMouseUp : handleEditorMouseUp}
+            >
+              {isLive ? (
+                <ArtifactDocEditor
+                  artifactId={artifact._id}
+                  content={artifact.content}
+                  title={artifact.name}
+                  readOnly={disabled}
+                  fullWidth={isFullWidth}
+                  scrollContainerRef={editorScrollContainerRef}
+                  markdownRef={liveMarkdownRef}
+                  onEditor={setLiveEditor}
                 />
-                <CommentOverlay
-                  rootRef={editorWrapperRef}
-                  comments={overlayComments}
-                  activeId={activeCommentId}
-                  onDetachedChange={handleDetachedChange}
-                />
-                {selectionButton && !disabled && (
-                  <div
-                    // Below the sticky toolbar (z-10) so it scrolls under it.
-                    className="absolute z-[5]"
-                    style={{ top: selectionButton.top, left: selectionButton.left }}
+              ) : (
+                <>
+                  <MdxEditor
+                    value={content}
+                    onChange={setContent}
+                    showDiffMode={false}
+                    stickyToolbar={true}
+                    density="compact"
+                    contentPadding="spacious"
+                    contentWidth={isFullWidth ? "default" : "narrow"}
+                    disabled={disabled}
+                    inlineTableOfContents={{
+                      scrollContainerRef: editorScrollContainerRef,
+                      title: artifact.name,
+                    }}
+                    className="flex-1"
+                  />
+                  <CommentOverlay
+                    rootRef={editorWrapperRef}
+                    comments={overlayComments}
+                    activeId={activeCommentId}
+                    onDetachedChange={handleDetachedChange}
+                  />
+                </>
+              )}
+              {selectionButton && !disabled && (
+                <div
+                  // Below the sticky toolbar (z-10) so it scrolls under it.
+                  className="absolute z-[5]"
+                  style={{ top: selectionButton.top, left: selectionButton.left }}
+                >
+                  <Button
+                    size="sm"
+                    className="h-7 cursor-pointer gap-1 shadow-md"
+                    onClick={startPendingComment}
                   >
-                    <Button
-                      size="sm"
-                      className="h-7 cursor-pointer gap-1 shadow-md"
-                      onClick={startPendingComment}
-                    >
-                      <MessageSquarePlus className="size-3.5" />
-                      Comment
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )}
+                    <MessageSquarePlus className="size-3.5" />
+                    Comment
+                  </Button>
+                </div>
+              )}
+            </div>
           </div>
-          {isCommentsOpen && !isLive && (
+          {isCommentsOpen && (
             <>
               {!isMobile && !compact && (
                 <SidebarResizeHandle

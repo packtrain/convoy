@@ -3,9 +3,7 @@
 // Range: we work in rendered-text offset space (against `editable.textContent`) and rebuild one
 // on demand. Capture slices the same textContent so re-finding stays consistent.
 
-import type { CommentAnchor } from "./locate-anchor";
-
-const CONTEXT_LEN = 40;
+import { ANCHOR_CONTEXT_LENGTH, type CommentAnchor } from "./locate-anchor";
 
 /** The MDXEditor contenteditable inside the kit root. */
 export function getEditable(root: HTMLElement | null): HTMLElement | null {
@@ -83,8 +81,8 @@ export function captureSelection(editable: HTMLElement): CommentAnchor | null {
 
   return {
     text,
-    prefix: content.slice(Math.max(0, start - CONTEXT_LEN), start),
-    suffix: content.slice(end, end + CONTEXT_LEN),
+    prefix: content.slice(Math.max(0, start - ANCHOR_CONTEXT_LENGTH), start),
+    suffix: content.slice(end, end + ANCHOR_CONTEXT_LENGTH),
     startOffset: start,
   };
 }
