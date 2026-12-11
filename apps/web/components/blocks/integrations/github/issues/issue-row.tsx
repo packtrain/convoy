@@ -2,6 +2,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { UserRound } from "lucide-react";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import {
   AgentThreadWorkBadges,
@@ -11,34 +12,30 @@ import {
 } from "@/components/blocks/tasks/agent-thread-work/agent-thread-work-cell";
 import { ISSUE_THREADS_MAX, toAttachedIssue, type AttachedIssue } from "@/convex/lib/contracts/github";
 import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
-import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AppLink, useRouteParams, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { StartThreadButton } from "../start-thread-button";
 import { TrackedRef, type TrackedTaskRef } from "./import-dialog";
 import { IssueStateIcon } from "./issue-overview";
 import { LinkedPullRequestLink, rowLinkedPullRequest } from "./linked-pull-requests";
 import type { IssueSearchHit } from "./use-issue-search";
 
 const LABELS_SHOWN = 3;
-/** The row width at which each chip shows, and the matching "+N" for the labels left over. */
-const CHIP_SHOWN = ["@xl/issue-row:inline-flex", "@2xl/issue-row:inline-flex", "@3xl/issue-row:inline-flex"] as const;
-const MORE_SHOWN = ["@xl/issue-row:inline @2xl/issue-row:hidden", "@2xl/issue-row:inline @3xl/issue-row:hidden", "@3xl/issue-row:inline"] as const;
-/** "2h ago", short enough to keep beside the labels. */
+/** "2h ago"; the row has room for little more. */
 const updatedAgo = (at: number) => {
   const ago = formatCompactRelativeTime(at);
   return ago === "now" ? "just now" : `${ago} ago`;
 };
 
 export type IssueSummary = FunctionReturnType<typeof api.integrations.github.issues.list>["page"][number];
-/** Two lines of GitHub's data, assignees on the right; the title link opens the reader (docs/specs/github-issues.md#page). */
+/** Title, then one muted line of ref, age and labels; runs, PR and assignees on the right (docs/specs/github-issues.md#page). */
 export function IssueRow({
   projectId,
   canUseThreads,
   issue,
   repository,
+  showRepository,
   href,
   selectionDisabled = false,
   selected,
@@ -53,106 +50,113 @@ export function IssueRow({
   issue: IssueSummary | IssueSearchHit;
   /** `owner/name`. */
   repository: string;
+  /** The project has several repositories, so the ref names this one. */
+  showRepository: boolean;
   href: RouteTarget;
   selectionDisabled?: boolean;
   /** Stored rows only: search hits take no bulk actions. */
   selected?: boolean;
   onSelectedChange?: (selected: boolean) => void;
   task?: TrackedTaskRef;
-  /** Shows Start thread: the new-thread composer with this issue attached. */
+  /** The Runs popover's new-thread composer, with this issue attached. */
   threadHref?: RouteTarget;
 }) {
   const { organizationSlug, projectAlias } = useRouteParams<{ organizationSlug: string; projectAlias: string }>();
   // Search hits carry no links; a stored row shows its newest open PR.
   const pullRequest = "linkedPullRequests" in issue ? rowLinkedPullRequest(issue.linkedPullRequests) : undefined;
+  const hiddenLabels = issue.labels.slice(LABELS_SHOWN).map((label) => label.name);
   return (
     // The title link covers the row, leaving the checkbox clickable on top.
-    <div className={cn("@container/issue-row relative flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
-      {onSelectedChange ? (
-        <Checkbox
-          className="relative z-10 mt-0.5 self-start"
-          aria-label={`Select issue #${issue.number}`}
-          disabled={selectionDisabled}
-          checked={selected}
-          onCheckedChange={(checked) => onSelectedChange(checked === true)}
+    <div className={cn("group/issue-row relative flex items-center gap-3 p-4 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50", selected && "bg-accent/60")}>
+      {/* On the title line. A selectable row swaps the glyph for its checkbox on hover, focus or selection; touch always shows it. */}
+      <span className="relative z-10 mt-0.5 grid size-4 shrink-0 place-items-center self-start">
+        <IssueStateIcon
+          state={issue.state}
+          className={cn(
+            "col-start-1 row-start-1",
+            onSelectedChange && "group-hover/issue-row:invisible group-focus-within/issue-row:invisible pointer-coarse:invisible",
+            onSelectedChange && selected && "invisible"
+          )}
         />
-      ) : null}
+        {onSelectedChange ? (
+          <Checkbox
+            className={cn(
+              "col-start-1 row-start-1 opacity-0 group-hover/issue-row:opacity-100 group-focus-within/issue-row:opacity-100 pointer-coarse:opacity-100",
+              selected && "opacity-100"
+            )}
+            aria-label={`Select issue #${issue.number}`}
+            disabled={selectionDisabled}
+            checked={selected}
+            onCheckedChange={(checked) => onSelectedChange(checked === true)}
+          />
+        ) : null}
+      </span>
       <span className="min-w-0 flex-1 space-y-1">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <IssueStateIcon state={issue.state} className="self-start mt-0.5 sm:self-auto sm:mt-0" />
-          <span className="flex min-w-0 items-baseline gap-1.5">
-            <AppLink
-              href={href}
-              title={issue.title}
-              // Two lines on a phone, where the actions leave the title little room.
-              className="line-clamp-2 min-w-0 break-words text-sm font-medium sm:block sm:truncate after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-            >
-              {issue.title}
-            </AppLink>
-            {task ? <TrackedRef task={task} /> : null}
-          </span>
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <AppLink
+            href={href}
+            title={issue.title}
+            // Two lines on a phone, where the right side leaves the title little room.
+            className="line-clamp-2 min-w-0 break-words text-sm font-medium sm:block sm:truncate after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+          >
+            {issue.title}
+          </AppLink>
+          {task ? <TrackedRef task={task} /> : null}
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          {/* Gives way first (repository, then author), down to room for the number, time and comments; then the labels do. */}
-          <span className="flex min-w-72 shrink-[100] items-center gap-1 overflow-hidden">
-            <span className="min-w-16 truncate">{repository}</span>
-            <span className="shrink-0 whitespace-nowrap">#{issue.number}</span>
-            <span className="shrink-0 whitespace-nowrap">· updated {updatedAgo(issue.providerUpdatedAt)}</span>
-            <span className="min-w-0 truncate">· {issue.author}</span>
-            {issue.commentCount ? (
-              <span className="shrink-0 whitespace-nowrap">
-                · {issue.commentCount} {issue.commentCount === 1 ? "comment" : "comments"}
-              </span>
-            ) : null}
+        <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 truncate">
+            {showRepository ? repository.slice(repository.indexOf("/") + 1) : ""}#{issue.number} · {updatedAgo(issue.providerUpdatedAt)}
           </span>
-          {/* Whole chips, more as the row widens; "+N" names the rest at each step. */}
           {issue.labels.length ? (
-            <span className="flex min-w-0 items-center gap-1 overflow-hidden">
-              {issue.labels.slice(0, LABELS_SHOWN).map((label, at) => (
-                <TaskLabelChip
-                  key={label.name}
-                  className={cn("hidden max-w-32 shrink-0", CHIP_SHOWN[at])}
-                  label={{ name: label.name, color: label.color ? `#${label.color}` : undefined }}
-                />
-              ))}
-              {CHIP_SHOWN.map((_, at) => {
-                const rest = issue.labels.slice(at + 1);
-                return rest.length ? (
-                  <span
-                    key={at}
-                    title={rest.map((label) => label.name).join(", ")}
-                    aria-label={`${rest.length} more: ${rest.map((label) => label.name).join(", ")}`}
-                    className={cn("hidden shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-medium", MORE_SHOWN[at])}
-                  >
-                    +{rest.length}
+            <>
+              <span aria-hidden className="shrink-0 text-muted-foreground/40">
+                |
+              </span>
+              {/* A label that doesn't fit wraps out of sight. */}
+              <span className="flex h-4 min-w-0 flex-wrap items-center gap-x-2.5 overflow-hidden">
+                {issue.labels.slice(0, LABELS_SHOWN).map((label) => (
+                  <span key={label.name} className="flex max-w-32 items-center gap-1">
+                    <span className="size-2 shrink-0 rounded-full bg-muted-foreground" style={label.color ? { backgroundColor: `#${label.color}` } : undefined} />
+                    <span className="truncate">{label.name}</span>
                   </span>
-                ) : null;
-              })}
-            </span>
+                ))}
+                {hiddenLabels.length ? (
+                  <span title={hiddenLabels.join(", ")} aria-label={`${hiddenLabels.length} more: ${hiddenLabels.join(", ")}`}>
+                    +{hiddenLabels.length}
+                  </span>
+                ) : null}
+              </span>
+            </>
           ) : null}
         </span>
       </span>
-      <IssueRunsBadges projectId={projectId} repository={repository} number={issue.number} threadHref={threadHref} canUseThreads={canUseThreads} />
-      {pullRequest && "repositoryId" in issue ? (
-        <LinkedPullRequestLink
-          organizationSlug={organizationSlug}
-          projectAlias={projectAlias}
-          repositoryId={issue.repositoryId}
-          pullRequest={pullRequest}
-          className="relative z-10 hidden shrink-0 text-muted-foreground hover:text-foreground sm:flex"
-        />
-      ) : null}
-      {issue.assignees.length ? (
-        <span className="hidden shrink-0 -space-x-1 sm:flex" title={issue.assignees.map((person) => person.login).join(", ")}>
-          {issue.assignees.slice(0, 3).map((person) => (
-            <Avatar key={person.login} className="size-5 ring-1 ring-background">
-              <AvatarImage src={person.avatarUrl ?? undefined} alt={person.login} />
-              <AvatarFallback className="text-[10px]">{person.login.slice(0, 2).toUpperCase()}</AvatarFallback>
-            </Avatar>
-          ))}
-        </span>
-      ) : null}
-      {threadHref ? <StartThreadButton href={threadHref} className="relative z-10 text-muted-foreground max-sm:hidden" /> : null}
+      {/* Packed against the edge; the assignee placeholder keeps the PR and runs in place. */}
+      <span className="flex shrink-0 items-center gap-3">
+        <IssueRunsBadges projectId={projectId} repository={repository} number={issue.number} threadHref={threadHref} canUseThreads={canUseThreads} />
+        {pullRequest && "repositoryId" in issue ? (
+          <LinkedPullRequestLink
+            organizationSlug={organizationSlug}
+            projectAlias={projectAlias}
+            repositoryId={issue.repositoryId}
+            pullRequest={pullRequest}
+            className="relative z-10 hidden shrink-0 text-muted-foreground hover:text-foreground sm:flex"
+          />
+        ) : null}
+        {issue.assignees.length ? (
+          <span className="hidden shrink-0 -space-x-1.5 sm:flex" title={`Assigned to ${issue.assignees.map((person) => person.login).join(", ")}`}>
+            {issue.assignees.slice(0, 3).map((person) => (
+              <Avatar key={person.login} className="size-6 ring-2 ring-background">
+                <AvatarImage src={person.avatarUrl ?? undefined} alt={person.login} />
+                <AvatarFallback className="text-[10px]">{person.login.slice(0, 2).toUpperCase()}</AvatarFallback>
+              </Avatar>
+            ))}
+          </span>
+        ) : (
+          <span title="No assignees" className="hidden size-6 shrink-0 items-center justify-center rounded-full border border-dashed border-muted-foreground/40 text-muted-foreground/60 sm:flex">
+            <UserRound aria-hidden className="size-3.5" />
+          </span>
+        )}
+      </span>
     </div>
   );
 }

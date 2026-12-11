@@ -136,7 +136,7 @@ const issue = (number: number, overrides: Record<string, unknown> = {}) => ({
 });
 
 describe("IssuesPage", () => {
-  test("lists open issues under an always-shown header, with their repository, labels, comments, and assignees", () => {
+  test("lists open issues under an always-shown header, with their repository, labels, and assignees", () => {
     status = { configured: true, installUrl: null, canManage: true, setup: null, connections: [link(1, "web"), link(2, "api")] };
     results = [
       issue(412, { labels: [{ name: "bug", color: "d73a4a" }, { name: "ui", color: "" }, { name: "p1", color: "000000" }, { name: "extra", color: "ffffff" }], commentCount: 3, assignees: [{ login: "maya", avatarUrl: null }] }),
@@ -151,16 +151,17 @@ describe("IssuesPage", () => {
     render(<IssuesPage />);
     expect(screen.getByRole("heading", { name: "Issues" })).toBeTruthy();
     expect(screen.getByText("2 issues")).toBeTruthy();
-    // The number and the time hold their place; the repository and author truncate.
-    expect(screen.getByText("#412").parentElement?.textContent).toBe("acme/api#412· updated 2h ago· octocat· 3 comments");
-    expect(screen.getByText("· 3 comments")).toBeTruthy();
+    // Two repositories: the ref names the repository, without the owner. No author or comment count.
+    expect(screen.getByText("api#412 · 2h ago")).toBeTruthy();
+    expect(screen.queryByText(/comment/)).toBeNull();
     // Up to three labels, then a count naming the rest.
     expect(screen.getByText("p1")).toBeTruthy();
     expect(screen.queryByText("extra")).toBeNull();
     expect(screen.getByText("+1").getAttribute("title")).toBe("extra");
     // Each row's state, as on the PR list; the third glyph is the PR chip's.
     expect(screen.getAllByRole("img", { name: "Open" })).toHaveLength(3);
-    expect(screen.getByTitle("maya")).toBeTruthy();
+    expect(screen.getByTitle("Assigned to maya")).toBeTruthy();
+    expect(screen.getByTitle("No assignees")).toBeTruthy();
     // The runs badges of the threads on each issue.
     expect(screen.getByRole("button", { name: "2 threads: Working, Done" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /threads?:/ })).toHaveLength(1);
@@ -171,8 +172,8 @@ describe("IssuesPage", () => {
     expect(screen.queryByTitle(/#4[06] /)).toBeNull();
     // The title opens the reader.
     expect(screen.getByRole("link", { name: "Issue 412" }).getAttribute("href")).toBe("/o/org/WEB/issues?repo=repo_2&issue=412");
-    // Start thread opens the new-thread composer with the issue attached.
-    expect(screen.getAllByRole("link", { name: "Start thread" })[0].getAttribute("href")).toBe("/o/org/WEB/threads?attachedIssue=acme%2Fapi%23412");
+    // Start thread lives in the reader, not on the row.
+    expect(screen.queryByRole("link", { name: "Start thread" })).toBeNull();
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible issues" }));
     expect(screen.getByText("2 of 2 selected")).toBeTruthy();
@@ -206,6 +207,8 @@ describe("IssuesPage", () => {
     results = [issue(412)];
     issueThreadRows = Array.from({ length: 100 }, (_, index) => run(`thread_${index}`, "failed"));
     render(<IssuesPage />);
+    // One repository: the ref is just the number.
+    expect(screen.getByText("#412 · 2h ago")).toBeTruthy();
     expect(screen.getByRole("button", { name: "100+ threads: Failed" })).toBeTruthy();
   });
 

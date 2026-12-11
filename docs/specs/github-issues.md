@@ -69,17 +69,22 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
   actions: Import and Link live in the reader's Task row.
 - Row, line 1: the title, then the Tracked issue's task ref behind a
   chevron, on the title's baseline, without the task type (it can change).
-  Every row starts with its state glyph, as PR rows do. On a phone the
-  title takes two lines and Start thread hides (the reader has it).
-- Row, line 2: `owner/repo #n · updated 2h ago · author · N comments`,
-  then up to three labels as whole `TaskLabelChip`s and "+N" naming the
-  rest. The repository and author truncate first; the number, time and
-  count don't. A label that doesn't fit wraps out of sight, and a row too
-  narrow for chips drops them.
-- Row, right side, packed against Start thread with no fixed columns: the
-  runs badges (`AgentThreadWorkBadges`, the task table's Runs cell), the
-  linked PR (the newest open one, else the newest; see
-  [Linked pull requests](#linked-pull-requests)), and assignee avatars.
+  Every row starts with its state glyph on the title line, as PR rows do.
+  On a selectable row the glyph turns into the checkbox on hover, focus or
+  selection, and on touch screens it always shows the checkbox. On a phone
+  the title takes two lines.
+- Row, line 2, muted: `#n · 2h ago`, then a divider and up to three labels
+  as a color dot and name, with "+N" naming the rest. With several
+  repositories the ref names the repository without the owner
+  (`api#12`). The row shows no author and no comment count; the reader
+  has both. A label that doesn't fit wraps out of sight.
+- Row, right side, packed against the edge with no fixed columns: the runs
+  badges (`AgentThreadWorkBadges`, the task table's Runs cell), the linked
+  PR (the newest open one, else the newest; see
+  [Linked pull requests](#linked-pull-requests)), and the assignees'
+  avatars, or a dashed placeholder when there are none, so the PR and runs
+  stay in place. Start thread is in the reader and the Runs popover, not
+  on the row.
 
 ## Turning Issues on
 
@@ -459,8 +464,8 @@ Threads attach Issues the way they attach Pull requests
 - The CLI adds `issue(github): owner/repo#412 <url>` before the message
   body. The prompt carries the reference, not the body; the agent reads
   the Issue with `gh issue view`.
-- Start thread on a row, and the reader's composer in thread mode, open
-  the composer with the issue pill in place.
+- The Runs popover's new thread, and the reader's composer in thread
+  mode, open the composer with the issue pill in place.
 
 How it's built:
 
@@ -479,7 +484,7 @@ How it's built:
   update while the selected profile runs an older one. A message with an Issue
   is never sent as a native runtime command: a raw command skips the
   message envelope, so the agent would not see the `issue(github):` line.
-- Start thread on a row opens `/threads?attachedIssue=owner/name%23412`. The
+- The Runs popover's new thread opens `/threads?attachedIssue=owner/name%23412`. The
   reader's Activity composer starts threads with the pill locked, and its
   Threads property and Activity list the viewer's own and teammates' shared
   threads, like the PR reader.

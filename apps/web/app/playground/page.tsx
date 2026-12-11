@@ -23,6 +23,11 @@ const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
     description: "The real /usage card on fixtures: the fallback to the thread's last seen limits when the runner has no Claude login (warning callout, age badge), next to a live report.",
   },
   {
+    href: "/playground/issue-row-layouts",
+    title: "Issue row",
+    description: "Proposed Issues list row: title, one muted line of ref, age and labels, and threads, PR and assignees on the right.",
+  },
+  {
     href: "/playground/github-issues",
     title: "GitHub issues",
     description: "Issues page, issue reader and Start thread from an issue, shaped like the Pull requests page, on fixtures (OS-1853).",

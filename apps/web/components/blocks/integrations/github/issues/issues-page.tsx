@@ -416,6 +416,7 @@ function IssueList({
               canUseThreads={canUseThreads}
               issue={issue}
               repository={names.get(issue.repositoryId) ?? ""}
+              showRepository={names.size > 1}
               href={hrefFor(issue.repositoryId, issue.number)}
               selectionDisabled={busy}
               selected={selectedIds.includes(issue._id)}
@@ -505,6 +506,7 @@ function SearchResults({
               canUseThreads={canUseThreads}
               issue={issue}
               repository={names.get(issue.repositoryId) ?? ""}
+              showRepository={names.size > 1}
               href={hrefFor(issue.repositoryId, issue.number)}
               threadHref={threadHrefFor(issue.repositoryId, issue.number)}
             />
