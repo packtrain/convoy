@@ -240,12 +240,16 @@ A Slash command behavior where selecting or typing the command key inserts the S
 _Avoid_: Auto-run, execute
 
 **Agent file**:
-A file an Agent or Project agent carries besides its Agent prompt: its Memory or an Agent doc. The agent edits its own files from a thread. `SOUL.md`, `AGENTS.md`, `USER.md` and `IDENTITY.md` are reserved for later; no Agent file takes those names.
+A text file in an Agent's or Project agent's own file set, stored in Convoy and addressed by relative path, like a Skill file: its Memory or an Agent doc. The agent edits its own files from a thread. `SOUL.md`, `AGENTS.md`, `USER.md` and `IDENTITY.md` are reserved for later; no Agent file takes those names.
 _Avoid_: Agent attachment, agent artifact
 
 **Memory**:
 The `MEMORY.md` Agent file: facts and preferences a Project agent picks up while working. It belongs to the Project agent, never to the Agent it was copied from.
 _Avoid_: Knowledge base, notes
+
+**Starting memory**:
+The Memory an Agent carries. A Project agent takes it when the Agent is installed and owns it from then on.
+_Avoid_: Default memory, template memory
 
 **Agent doc**:
 Any Agent file other than `MEMORY.md`, such as `runbooks/release.md`, read by the agent when its work needs it.
@@ -626,11 +630,11 @@ _Avoid_: Run detail page, full run view
 - Editing an **Agent** does not automatically change existing **Project agents** copied from it.
 - Deleted **Agents** and **Project agents** may leave historical references that display as deleted agent placeholders.
 - Removing a **Project agent** from future selection does not clear existing **Task** assignments to that Project agent.
-- A **Project agent** has one **Soul**, one **Memory**, and other **Agent files** up to a cap.
-- An **Agent** has one **Soul**, one **Starting memory**, and other **Agent files**; installing it copies all of them.
-- Refreshing a **Project agent** replaces its **Soul** and the **Agent files** its Agent ships, keeps the files only the copy has, and never touches its **Memory**.
+- A **Project agent** has one **Memory** and **Agent docs** up to a cap.
+- An **Agent** has one **Starting memory** and **Agent docs**; installing it copies all of them.
+- Refreshing a **Project agent** replaces the **Agent docs** its Agent ships, keeps the docs only the copy has, and never touches its **Memory**.
 - An agent edits only its own **Agent files**, from a **CLI thread** bound to its **Project agent**.
-- A **CLI thread** starts with its **Project agent**'s **Soul**, **Memory**, and list of other **Agent files** as they were when the thread was created; later edits reach the next thread.
+- A **CLI thread** starts with its **Project agent**'s **Memory** and list of **Agent docs** as they were when the thread was created; later edits reach the next thread.
 - A **Project agent**'s **Memory** is shared by every member whose threads run as that agent.
 - An **Agent execution** runs work for exactly one **Agent**.
 - An **Agent execution** has one **Agent trigger**.

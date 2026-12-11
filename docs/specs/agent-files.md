@@ -6,7 +6,7 @@ Tracking task: OS-2833. The soul was removed in OS-2895.
 
 An Agent or Project agent has its own set of files besides its `prompt`: a
 small file system stored in Convoy, like a Skill's files, never in a repository
-or on a machine. Two paths are reserved:
+or on a machine:
 
 - `MEMORY.md`: facts and preferences the agent picks up while working
   ("deploys go through #releases", "Ana owns billing").
@@ -342,10 +342,9 @@ Stdin is never read from a terminal, and empty stdin is an error, so a closed
 stdin cannot clear a file; `--text ""` clears it on purpose.
 
 Outside a thread (no `CONVOY_THREAD_CONTEXT`) these fail with a message saying
-they work only in a thread bound to an agent. In a thread with no agent they
-fail with: "This thread runs without an agent; pick one in the composer to give
-it memory." Memory belongs to a Project agent, never to a project, so a thread
-with no agent has no files.
+they work only in a thread bound to an agent. A thread with no agent gets the
+same message: memory belongs to a Project agent, never to a project, so a
+thread with no agent has no files.
 
 For people, with `AGENTS_MANAGE`: the same subcommands under
 `convoy project-agents files`, with the Project agent ID as the first argument
