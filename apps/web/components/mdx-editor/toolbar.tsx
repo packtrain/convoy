@@ -548,7 +548,7 @@ function MdxEditorToolbar({
           size="icon-sm"
           aria-label={`Editor mode: ${currentViewMode.label}`}
           title={`Editor mode: ${currentViewMode.label}. Click to switch to ${nextViewMode.label}.`}
-          className="mr-[10px] size-7 rounded-[8px] text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="size-7 rounded-[8px] text-muted-foreground hover:bg-muted hover:text-foreground"
           onClick={() => {
             const normalizedSourceMarkdown = normalizeMarkdownForViewModeTransition({
               currentViewMode: viewMode,

@@ -10,8 +10,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
   DialogTitle,
+  DialogTitleBar,
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormControl, FormLabel } from "@/components/ui/form";
@@ -135,10 +135,10 @@ export function ExpandablePromptEditor({
             </Button>
           </DialogTrigger>
           <DialogContent className="flex h-[90vh] w-[min(1200px,calc(100vw-2rem))] max-w-[min(1200px,calc(100vw-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(1200px,calc(100vw-2rem))]">
-            <DialogHeader className="border-b border-border px-4 py-3 pr-12">
+            <DialogTitleBar className="h-11 pb-3">
               <DialogTitle>{dialogTitle}</DialogTitle>
-            </DialogHeader>
-            <div className="flex min-h-0 flex-1">
+            </DialogTitleBar>
+            <div className="flex min-h-0 flex-1 border-t border-border">
               <PromptContentEditor
                 ref={editorRef}
                 value={value}
