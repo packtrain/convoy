@@ -183,9 +183,8 @@ export function CliTypeSelector({
   const isLockedToCurrent =
     allowedCliTypes?.length === 1 && allowedCliTypes[0] === value;
 
-  // Star toggle for "Last used" and favorite rows (OS-1208). Same
-  // swallow-the-event pattern as the model info tooltip so toggling never
-  // selects the row or closes the menu.
+  // Star toggle for "Last used" and favorite rows (OS-1208). Swallows pointerup
+  // too: Radix clicks the row on a pointerup it saw no pointerdown for.
   const renderFavoriteStar = (combo: CliFavoriteCombo, starDisabled: boolean) => {
     if (!onToggleFavoriteCombo) {
       return null;
@@ -202,6 +201,7 @@ export function CliTypeSelector({
           event.preventDefault();
           event.stopPropagation();
         }}
+        onPointerUp={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
