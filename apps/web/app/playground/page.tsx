@@ -8,6 +8,11 @@ interface PlaygroundLink {
 
 const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
   {
+    href: "/playground/agent-editor-layouts",
+    title: "Agent editor layouts",
+    description: "Prompt, Memory and Files on the agent edit page folded into one place: side tabs, file tabs, a file explorer, or page tabs, next to today's stacked sections.",
+  },
+  {
     href: "/playground/thread-quote",
     title: "Quote thread text",
     description: "Select text in a thread (assistant prose, plan card, tool output), Add to chat or ⌘L, and it lands as a quote block at the composer cursor, with your text typed around it (OS-2874).",

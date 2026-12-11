@@ -5,8 +5,7 @@ import { useEffect } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { SkillFile } from "@/convex/lib/contracts/skills";
-import { AgentFilesSections, AgentMemorySection, AgentOtherFilesSection } from "./agent-file-section";
+import { AgentFilesSections, AgentMemorySection } from "./agent-file-section";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const editMock = vi.hoisted(() => vi.fn());
@@ -24,33 +23,6 @@ vi.mock("@/convex/_generated/api", () => ({
 vi.mock("@/lib/errors", () => ({ showConvexErrorToast: vi.fn() }));
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { success: toastSuccess } }));
-// The dialog hands back the file the person typed, `saved.md` unless the test sets another path.
-const dialogResult = vi.hoisted(() => ({ file: { path: "saved.md", content: "saved" } }));
-vi.mock("@/components/blocks/organization/settings/skills/skill-file-dialog", () => ({
-  SkillFileDialog: ({
-    file,
-    takenPaths,
-    sectionPaths = [],
-    reservedPaths = [],
-    readOnly,
-    onSave,
-  }: {
-    file: SkillFile | null;
-    takenPaths: string[];
-    sectionPaths?: string[];
-    reservedPaths?: string[];
-    readOnly?: boolean;
-    onSave: (file: SkillFile) => void;
-  }) => (
-    <div data-testid="file-dialog" data-taken={takenPaths.join(",")} data-section={sectionPaths.join(",")} data-reserved={reservedPaths.join(",")} data-read-only={String(Boolean(readOnly))}>
-      {file?.content}
-      <button type="button" onClick={() => onSave(dialogResult.file)}>
-        Save from dialog
-      </button>
-    </div>
-  ),
-}));
-
 vi.mock("next/dynamic", () => ({
   default: () =>
     function MockMdxEditor({ value, onChange, ariaLabel }: { value: string; onChange: (value: string) => void; ariaLabel?: string }) {
@@ -217,7 +189,7 @@ describe("AgentMemorySection", () => {
 
     expect(useQueryMock).toHaveBeenCalledWith("readTemplate", { agentId, path: "MEMORY.md" });
     expect(useQueryMock).toHaveBeenCalledWith("read", "skip");
-    expect(screen.getByText("Starting memory")).toBeTruthy();
+    expect(screen.getByText(/Facts a copy starts with/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("File content"), { target: { value: "- Deploys go through #releases" } });
     fireEvent.click(screen.getByRole("button", { name: "Save starting memory" }));
 
@@ -237,174 +209,295 @@ describe("AgentMemorySection", () => {
   });
 });
 
-describe("AgentOtherFilesSection", () => {
+describe("AgentFilesSections", () => {
+  const summaries = [
+    { path: "MEMORY.md", bytes: 0 },
+    { path: "notes.md", bytes: 4 },
+    { path: "runbooks/release.md", bytes: 9, heading: "Release" },
+  ];
+  const memory = { path: "MEMORY.md", content: "", bytes: 0 };
+  const prompt = { editor: <textarea aria-label="Prompt" />, dirty: false };
+
+  /** Memory and the list answer by query name; the skipped twin of each answers `undefined`. */
+  function serve(files: unknown = summaries, memoryFile: unknown = memory) {
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (args === "skip") return undefined;
+      return name === "list" || name === "listTemplate" ? files : memoryFile;
+    });
+  }
+
+  const content = () => screen.getByRole("textbox", { name: "File content" });
+  const row = (name: RegExp) => screen.getByRole("button", { name });
+
   afterEach(() => {
     cleanup();
     useQueryMock.mockReset();
     editMock.mockReset();
     oneShotQueryMock.mockReset();
     toastSuccess.mockReset();
-    dialogResult.file = { path: "saved.md", content: "saved" };
   });
 
-  test("a template's files say what projects get, and each save or delete confirms with a toast", async () => {
-    useQueryMock.mockReturnValue(summaries);
-    editMock.mockResolvedValue({ ok: true });
-    render(<AgentOtherFilesSection owner={{ agentId: "agent_1" as Id<"agents"> }} canManage />);
+  test("lists Prompt, Memory and the other files in one column, and opens on the prompt", () => {
+    serve();
+    render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />);
 
-    expect(screen.getByText("Files every project gets on install. Updating a copy overwrites them; files only the project has are kept.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Add file" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save from dialog" }));
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("File saved. Projects get it when they update."));
-
-    fireEvent.click(screen.getByRole("button", { name: "Delete notes.md" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith("File deleted"));
+    const list = screen.getByRole("navigation", { name: "Agent files" });
+    expect(within(list).getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "PromptAGENTS.md",
+      "MemoryMEMORY.md",
+      "New file",
+      "notes.md",
+      "Delete notes.md",
+      "runbooks/release.md",
+      "Delete runbooks/release.md",
+    ]);
+    expect(row(/^Prompt/).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("textbox", { name: "Prompt" })).toBeTruthy();
+    // Memory stays mounted, so its draft survives a switch, but only the open file shows.
+    expect(screen.queryByRole("textbox", { name: "File content" })).toBeNull();
+    fireEvent.click(row(/^Memory/));
+    expect(content()).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Prompt" })).toBeNull();
   });
 
-  const summaries = [
-    { path: "MEMORY.md", bytes: 0 },
-    { path: "notes.md", bytes: 4 },
-    { path: "runbooks/release.md", bytes: 9, heading: "Release" },
-  ];
+  test("a dot marks the prompt, the memory and an open file while each has unsaved edits", async () => {
+    serve();
+    oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "keep" });
+    const { rerender } = render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />);
+    expect(screen.queryAllByText("Unsaved changes")).toHaveLength(0);
 
-  test("a template's empty state does not promise agent-written files, since agents write only to copies", () => {
-    useQueryMock.mockReturnValue([]);
-    render(<AgentOtherFilesSection owner={{ agentId: "agent_1" as Id<"agents"> }} canManage />);
+    rerender(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={{ ...prompt, dirty: true }} />);
+    expect(within(row(/^Prompt/)).getByText("Unsaved changes")).toBeTruthy();
 
+    fireEvent.click(row(/^Memory/));
+    fireEvent.change(content(), { target: { value: "- Ana owns billing" } });
+    expect(within(row(/^Memory/)).getByText("Unsaved changes")).toBeTruthy();
+
+    fireEvent.click(row(/^notes\.md/));
+    await waitFor(() => expect(content()).toHaveProperty("value", "keep"));
+    fireEvent.change(content(), { target: { value: "changed" } });
+    expect(within(row(/^notes\.md/)).getByText("Unsaved changes")).toBeTruthy();
+  });
+
+  test("a template names its memory Starting memory, and its files say what projects get", () => {
+    serve([]);
+    render(<AgentFilesSections owner={{ agentId: "agent_1" as Id<"agents"> }} canManage prompt={prompt} />);
+
+    expect(row(/^Starting memory/)).toBeTruthy();
+    // With no files, the list says what one is for; agents write only to copies, so it promises no agent-written files.
     expect(screen.getByText("Runbooks and checklists every copy starts with.")).toBeTruthy();
   });
 
-  test("lists the other files from the summaries and reads one only when it opens", async () => {
-    useQueryMock.mockReturnValue(summaries);
+  test("reads a file once, when it opens, and shows it with its path in place of a dialog", async () => {
+    serve();
     oneShotQueryMock.mockResolvedValue({ path: "runbooks/release.md", content: "# Release", bytes: 9 });
-    render(<AgentOtherFilesSection owner={{ projectAgentId }} canManage />);
+    render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />);
 
     expect(useQueryMock).toHaveBeenCalledWith("list", { projectAgentId });
-    expect(screen.queryByRole("button", { name: "MEMORY.md" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "runbooks/release.md" }));
+    expect(oneShotQueryMock).not.toHaveBeenCalled();
+    fireEvent.click(row(/^runbooks\/release\.md/));
 
-    expect((await screen.findByTestId("file-dialog")).textContent).toContain("# Release");
+    await waitFor(() => expect(content()).toHaveProperty("value", "# Release"));
     expect(oneShotQueryMock).toHaveBeenCalledWith("read", { projectAgentId, path: "runbooks/release.md" });
-    // Memory has its own section and four names are reserved, so the dialog cannot create or rename onto them.
-    expect(screen.getByTestId("file-dialog").dataset.taken).toBe("notes.md");
-    expect(screen.getByTestId("file-dialog").dataset.section).toBe("MEMORY.md");
-    expect(screen.getByTestId("file-dialog").dataset.reserved).toBe("SOUL.md,AGENTS.md,USER.md,IDENTITY.md");
+    expect(screen.getByRole("textbox", { name: "Path" })).toHaveProperty("value", "runbooks/release.md");
+    expect(screen.getByText("Files the agent reads on demand. Use / to put a file in a folder, like runbooks/release.md.")).toBeTruthy();
   });
 
-  test("a rename saves as a move, so the server's reserved-path guard applies, then writes the content", async () => {
-    useQueryMock.mockReturnValue(summaries);
-    oneShotQueryMock.mockResolvedValue({ path: "runbooks/release.md", content: "# Release", bytes: 9 });
+  test("a path cannot take Memory's, a reserved name or another file's, in any case", async () => {
+    serve();
+    render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />);
+    fireEvent.click(screen.getByRole("button", { name: "New file" }));
+    const path = await screen.findByRole("textbox", { name: "Path" });
+
+    for (const [typed, message] of [
+      ["memory.md", "MEMORY.md has its own section on this page. Choose another path."],
+      ["agents.md", "AGENTS.md is reserved. Choose another path."],
+      ["notes.md", "A file with this path already exists"],
+      ["runbooks/", "Include a file name in the path, like runbooks/release.md"],
+    ]) {
+      fireEvent.change(path, { target: { value: typed } });
+      fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+      expect(screen.getByText(message)).toBeTruthy();
+    }
+    expect(editMock).not.toHaveBeenCalled();
+  });
+
+  test("a new file saves as a write, confirms with the owner's toast, and stays open under its path", async () => {
+    serve();
     editMock.mockResolvedValue({ ok: true });
-    render(<AgentOtherFilesSection owner={{ projectAgentId }} canManage />);
+    render(<AgentFilesSections owner={{ agentId: "agent_1" as Id<"agents"> }} canManage prompt={prompt} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "runbooks/release.md" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save from dialog" }));
+    fireEvent.click(screen.getByRole("button", { name: "New file" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Path" }), { target: { value: "new.md" } });
+    fireEvent.change(content(), { target: { value: "fresh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
 
+    await waitFor(() => expect(editMock).toHaveBeenCalledWith({ agentId: "agent_1", edits: [{ op: "write", path: "new.md", content: "fresh" }] }));
+    expect(toastSuccess).toHaveBeenCalledWith("File saved. Projects get it when they update.");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save file" })).toHaveProperty("disabled", true));
+    expect(content()).toHaveProperty("value", "fresh");
+  });
+
+  test("a rename saves as a move, so the server's reserved-path guard applies, then writes changed content", async () => {
+    serve();
+    oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "keep" });
+    editMock.mockResolvedValue({ ok: true });
+    render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />);
+    fireEvent.click(row(/^notes\.md/));
+    await waitFor(() => expect(content()).toHaveProperty("value", "keep"));
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Path" }), { target: { value: "kept.md" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+    await waitFor(() => expect(editMock).toHaveBeenLastCalledWith({ projectAgentId, edits: [{ op: "move", path: "notes.md", newPath: "kept.md" }] }));
+
+    // The saved file is the new starting point: an edit now writes kept.md in place.
+    fireEvent.change(content(), { target: { value: "changed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+    await waitFor(() => expect(editMock).toHaveBeenLastCalledWith({ projectAgentId, edits: [{ op: "write", path: "kept.md", content: "changed" }] }));
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Path" }), { target: { value: "moved.md" } });
+    fireEvent.change(content(), { target: { value: "moved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
     await waitFor(() =>
-      expect(editMock).toHaveBeenCalledWith({
+      expect(editMock).toHaveBeenLastCalledWith({
         projectAgentId,
         edits: [
-          { op: "move", path: "runbooks/release.md", newPath: "saved.md" },
-          { op: "write", path: "saved.md", content: "saved" },
+          { op: "move", path: "kept.md", newPath: "moved.md" },
+          { op: "write", path: "moved.md", content: "moved" },
         ],
       })
     );
   });
 
-  test("an unchanged rename is only a move; an edit in place is only a write; a new file is a write", async () => {
-    useQueryMock.mockReturnValue(summaries);
-    oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "keep", bytes: 4 });
-    editMock.mockResolvedValue({ ok: true });
-    render(<AgentOtherFilesSection owner={{ projectAgentId }} canManage />);
+  test("a failed save keeps the draft open", async () => {
+    serve();
+    oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "keep" });
+    editMock.mockRejectedValue(new Error("nope"));
+    render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />);
+    fireEvent.click(row(/^notes\.md/));
+    await waitFor(() => expect(content()).toHaveProperty("value", "keep"));
 
-    dialogResult.file = { path: "kept.md", content: "keep" };
-    fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save from dialog" }));
-    await waitFor(() => expect(editMock).toHaveBeenLastCalledWith({ projectAgentId, edits: [{ op: "move", path: "notes.md", newPath: "kept.md" }] }));
+    fireEvent.change(content(), { target: { value: "draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
 
-    dialogResult.file = { path: "notes.md", content: "changed" };
-    fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save from dialog" }));
-    await waitFor(() => expect(editMock).toHaveBeenLastCalledWith({ projectAgentId, edits: [{ op: "write", path: "notes.md", content: "changed" }] }));
-
-    dialogResult.file = { path: "new.md", content: "fresh" };
-    fireEvent.click(screen.getByRole("button", { name: "Add file" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save from dialog" }));
-    await waitFor(() => expect(editMock).toHaveBeenLastCalledWith({ projectAgentId, edits: [{ op: "write", path: "new.md", content: "fresh" }] }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save file" })).toHaveProperty("disabled", false));
+    expect(content()).toHaveProperty("value", "draft");
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 
-  test("delete removes the file", async () => {
-    useQueryMock.mockReturnValue(summaries);
+  test("each file's row deletes it after asking; deleting the open file goes back to the prompt", async () => {
+    serve();
+    oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "keep" });
     editMock.mockResolvedValue({ ok: true });
-    render(<AgentOtherFilesSection owner={{ projectAgentId }} canManage />);
+    render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />);
 
+    // No need to open a file to delete it.
+    fireEvent.click(screen.getByRole("button", { name: "Delete runbooks/release.md" }));
+    expect(await screen.findByText("Delete runbooks/release.md?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(editMock).toHaveBeenCalledWith({ projectAgentId, edits: [{ op: "delete", path: "runbooks/release.md" }] }));
+    expect(toastSuccess).toHaveBeenCalledWith("File deleted");
+    expect(row(/^Prompt/).getAttribute("aria-current")).toBe("true");
+
+    fireEvent.click(row(/^notes\.md/));
+    await waitFor(() => expect(content()).toHaveProperty("value", "keep"));
+    // The open file's header has no delete of its own.
+    expect(within(screen.getByRole("navigation", { name: "Agent files" })).getByRole("button", { name: "Delete notes.md" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Delete notes.md" })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Delete notes.md" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(editMock).toHaveBeenCalledWith({ projectAgentId, edits: [{ op: "delete", path: "notes.md" }] }));
+    await waitFor(() => expect(editMock).toHaveBeenLastCalledWith({ projectAgentId, edits: [{ op: "delete", path: "notes.md" }] }));
+    await waitFor(() => expect(row(/^Prompt/).getAttribute("aria-current")).toBe("true"));
   });
 
-  test("viewers open a file read-only and get no add or delete", async () => {
-    useQueryMock.mockReturnValue(summaries);
-    oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "keep", bytes: 4 });
-    render(<AgentOtherFilesSection owner={{ projectAgentId }} canManage={false} />);
+  test("leaving a file with unsaved edits asks first; Keep editing stays, Discard moves on", async () => {
+    serve();
+    oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "keep" });
+    render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />);
+    fireEvent.click(row(/^notes\.md/));
+    await waitFor(() => expect(content()).toHaveProperty("value", "keep"));
+    fireEvent.change(content(), { target: { value: "draft" } });
 
-    expect(screen.queryByRole("button", { name: "Add file" })).toBeNull();
+    fireEvent.click(row(/^Prompt/));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    expect(content()).toHaveProperty("value", "draft");
+
+    fireEvent.click(row(/^Prompt/));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(row(/^Prompt/).getAttribute("aria-current")).toBe("true"));
+  });
+
+  test("viewers open files read-only, with no new file, rename, save or delete", async () => {
+    serve();
+    oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "keep" });
+    render(<AgentFilesSections owner={{ projectAgentId }} canManage={false} />);
+
+    // A viewer's page shows the prompt above, so the list starts at Memory.
+    expect(row(/^Memory/).getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByRole("button", { name: "New file" })).toBeNull();
+    fireEvent.click(row(/^notes\.md/));
+    await waitFor(() => expect(content()).toHaveProperty("value", "keep"));
+    expect(screen.getByRole("textbox", { name: "Path" })).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete notes.md" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
-    expect((await screen.findByTestId("file-dialog")).dataset.readOnly).toBe("true");
   });
 
-  test("shows a list-shaped skeleton while loading, and nothing without access", () => {
-    useQueryMock.mockReturnValue(undefined);
-    const { rerender } = render(<AgentOtherFilesSection owner={{ projectAgentId }} canManage />);
+  test("shows skeleton rows for the files while they load, and no Files group without access", () => {
+    // `undefined` while loading; `serve` would read it as "use the default".
+    useQueryMock.mockImplementation((name: string, args: unknown) => (args === "skip" || name === "list" ? undefined : memory));
+    const { rerender } = render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />);
     expect(screen.getByLabelText("Loading files")).toBeTruthy();
 
-    useQueryMock.mockReturnValue(null);
-    rerender(<AgentOtherFilesSection owner={{ projectAgentId }} canManage />);
+    serve(null);
+    rerender(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />);
     expect(screen.queryByLabelText("Loading files")).toBeNull();
     expect(screen.queryByText("Files")).toBeNull();
   });
-});
 
-describe("AgentFilesSections", () => {
-  afterEach(() => {
-    cleanup();
-    useQueryMock.mockReset();
-  });
-
-  test("reports an unsaved memory edit to the page, and shows the page's leave confirm", () => {
-    useQueryMock.mockImplementation((name: string) => (name === "list" ? [] : { path: "MEMORY.md", content: "", bytes: 0 }));
+  test("reports an unsaved memory or file edit to the page, and shows the page's leave confirm", async () => {
+    serve();
+    oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "keep" });
     const onDirtyChange = vi.fn();
     const leaveGuard = { blockedHref: null as string | null, push: vi.fn(), stay: vi.fn(), leave: vi.fn() };
-    const { rerender } = render(<AgentFilesSections owner={{ projectAgentId }} canManage onDirtyChange={onDirtyChange} leaveGuard={leaveGuard} />);
+    const { rerender } = render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} onDirtyChange={onDirtyChange} leaveGuard={leaveGuard} />);
 
     expect(screen.getByText("Agent files")).toBeTruthy();
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
-    fireEvent.change(screen.getByLabelText("File content"), { target: { value: "- Ana owns billing" } });
+    fireEvent.click(row(/^Memory/));
+    fireEvent.change(content(), { target: { value: "- Ana owns billing" } });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+    fireEvent.click(row(/^notes\.md/));
+    await waitFor(() => expect(content()).toHaveProperty("value", "keep"));
+    fireEvent.change(content(), { target: { value: "draft" } });
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
 
-    rerender(<AgentFilesSections owner={{ projectAgentId }} canManage onDirtyChange={onDirtyChange} leaveGuard={{ ...leaveGuard, blockedHref: "/o/acme/OS/settings/agents" }} />);
+    rerender(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} onDirtyChange={onDirtyChange} leaveGuard={{ ...leaveGuard, blockedHref: "/o/acme/OS/settings/agents" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Leave without saving" }));
     expect(leaveGuard.leave).toHaveBeenCalled();
   });
 
   // The pages mock these sections, so this is where the real Save buttons sit inside an agent form.
   test("inside the agent form, saving the memory or a file never submits the form", async () => {
-    useQueryMock.mockImplementation((name: string) => (name === "list" ? [{ path: "notes.md", bytes: 5 }] : { path: "MEMORY.md", content: "", bytes: 0 }));
+    serve([{ path: "notes.md", bytes: 5 }]);
     oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "notes" });
     editMock.mockResolvedValue({ ok: true });
     const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
     render(
       <form onSubmit={onSubmit}>
-        <AgentFilesSections owner={{ projectAgentId }} canManage />
+        <AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} />
       </form>
     );
 
-    fireEvent.change(screen.getByLabelText("File content"), { target: { value: "- Ana owns billing" } });
+    fireEvent.click(row(/^Memory/));
+    fireEvent.change(content(), { target: { value: "- Ana owns billing" } });
     fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
-    fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save from dialog" }));
+    fireEvent.click(row(/^notes\.md/));
+    await waitFor(() => expect(content()).toHaveProperty("value", "notes"));
+    fireEvent.change(content(), { target: { value: "more notes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
     await waitFor(() => expect(editMock).toHaveBeenCalledTimes(2));
 
     expect(onSubmit).not.toHaveBeenCalled();

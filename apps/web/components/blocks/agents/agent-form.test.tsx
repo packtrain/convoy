@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { AgentForm, EMPTY_AGENT_FORM_VALUES } from "./agent-form";
 
 vi.mock("next/dynamic", () => ({
@@ -58,5 +58,28 @@ describe("AgentForm", () => {
 
     render(<AgentForm {...props} layout="compact" />);
     expect(screen.queryByText("AGENTS.md")).toBeNull();
+  });
+
+  test("with a files section, the prompt editor moves into it, and the section hears when the prompt has unsaved edits", () => {
+    const filesSection = vi.fn((prompt: { editor: React.ReactNode; dirty: boolean }) => <div data-testid="files">{prompt.editor}</div>);
+    render(
+      <AgentForm
+        mode="edit"
+        layout="settings-page"
+        initialValues={{ ...EMPTY_AGENT_FORM_VALUES, name: "Reviewer", prompt: "Review" }}
+        canManage
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+        filesSection={filesSection}
+      />
+    );
+
+    // No Prompt section of its own: the files section shows it as AGENTS.md.
+    expect(screen.queryByRole("heading", { name: "Prompt" })).toBeNull();
+    const editor = within(screen.getByTestId("files")).getByRole("textbox", { name: "Prompt" });
+    expect(filesSection).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: false }));
+
+    fireEvent.change(editor, { target: { value: "Review carefully" } });
+    expect(filesSection).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: true }));
   });
 });

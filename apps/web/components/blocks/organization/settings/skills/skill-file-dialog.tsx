@@ -23,6 +23,21 @@ function fileNameOf(path: string): string {
   return path.trim().split("/").pop() ?? "";
 }
 
+/** Why a trimmed file path cannot be saved, or null. Section and reserved paths match in any case, as the server does. */
+export function filePathError(
+  path: string,
+  { takenPaths, sectionPaths = [], reservedPaths = [], pathPlaceholder }: { takenPaths: string[]; sectionPaths?: string[]; reservedPaths?: string[]; pathPlaceholder: string }
+): string | null {
+  if (fileNameOf(path) === "") return `Include a file name in the path, like ${pathPlaceholder}`;
+  const matching = (paths: string[]) => paths.find((candidate) => candidate.toLowerCase() === path.toLowerCase());
+  const sectionPath = matching(sectionPaths);
+  if (sectionPath) return `${sectionPath} has its own section on this page. Choose another path.`;
+  const reserved = matching(reservedPaths);
+  if (reserved) return `${reserved} is reserved. Choose another path.`;
+  if (takenPaths.includes(path)) return "A file with this path already exists";
+  return null;
+}
+
 /**
  * Editor for one file of a `SkillFileList` — `file: null` adds a new one. Nothing
  * is written here: saving hands the file back to the list's owner.
@@ -75,24 +90,9 @@ export function SkillFileDialog({
 
   function handleSave() {
     const path = draft.path.trim();
-
-    if (fileNameOf(path) === "") {
-      fail(`Include a file name in the path, like ${pathPlaceholder}`);
-      return;
-    }
-    const matching = (paths: string[]) => paths.find((candidate) => candidate.toLowerCase() === path.toLowerCase());
-    const sectionPath = matching(sectionPaths);
-    if (sectionPath) {
-      fail(`${sectionPath} has its own section on this page. Choose another path.`);
-      return;
-    }
-    const reserved = matching(reservedPaths);
-    if (reserved) {
-      fail(`${reserved} is reserved. Choose another path.`);
-      return;
-    }
-    if (takenPaths.includes(path)) {
-      fail("A file with this path already exists");
+    const problem = filePathError(path, { takenPaths, sectionPaths, reservedPaths, pathPlaceholder });
+    if (problem) {
+      fail(problem);
       return;
     }
 

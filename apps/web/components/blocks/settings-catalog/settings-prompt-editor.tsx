@@ -3,8 +3,9 @@
 import { useState, type ReactElement, type ReactNode, type Ref } from "react";
 
 import dynamic from "next/dynamic";
-import { Maximize2 } from "lucide-react";
+import { Info, Maximize2 } from "lucide-react";
 
+import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -79,9 +80,31 @@ export function PromptContentEditor({
   );
 }
 
-/** A mono file name over an editor, like Memory's `MEMORY.md`. */
-export function FileTag({ name }: { name: string }) {
-  return <span className="font-mono text-xs text-muted-foreground">{name}</span>;
+/** A mono file name over an editor, like Memory's `MEMORY.md`, with an optional note behind an info icon. */
+export function FileTag({ name, note }: { name: string; note?: string }) {
+  const tag = <span className="font-mono text-xs text-muted-foreground">{name}</span>;
+  if (!note) return tag;
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      {tag}
+      <FileNote note={note} />
+    </span>
+  );
+}
+
+/** What a file is for, in a tooltip on an info icon; screen readers get the note as the button's name. */
+export function FileNote({ note }: { note: string }) {
+  return (
+    <TooltipExt content={note}>
+      <button
+        type="button"
+        className="inline-flex size-5 cursor-help items-center justify-center rounded text-muted-foreground/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Info aria-hidden className="size-3.5" />
+        <span className="sr-only">{note}</span>
+      </button>
+    </TooltipExt>
+  );
 }
 
 interface ExpandablePromptEditorProps {
@@ -196,6 +219,7 @@ interface SettingsPromptEditorProps {
   label: string;
   /** A `FileTag` in place of the label; the editor is then named `dialogTitle`, like the section. */
   tag?: string;
+  tagNote?: string;
   dialogTitle?: string;
   wideViewAriaLabel?: string;
   value: string;
@@ -211,12 +235,13 @@ export function SettingsPromptEditor({
   dialogTitle = "Prompt",
   wideViewAriaLabel = "Open prompt editor wide view",
   tag,
+  tagNote,
   ...props
 }: SettingsPromptEditorProps) {
   return (
     <ExpandablePromptEditor
       {...props}
-      label={tag ? <FileTag name={tag} /> : <FormLabel>{label}</FormLabel>}
+      label={tag ? <FileTag name={tag} note={tagNote} /> : <FormLabel>{label}</FormLabel>}
       ariaLabel={tag ? dialogTitle : label}
       dialogTitle={dialogTitle}
       wideViewAriaLabel={wideViewAriaLabel}

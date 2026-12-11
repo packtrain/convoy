@@ -15,6 +15,7 @@ import { DialogFooter } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import type { AgentPromptPane } from "@/components/blocks/agents/agent-file-section";
 import { AGENT_COLOR_PALETTE } from "@/lib/colors/palette";
 import { stripTrailingSpaces } from "@/lib/editor/authored-markdown";
 
@@ -46,8 +47,8 @@ interface AgentFormProps {
   extraCompactFields?: ReactNode;
   /** Extra section rendered between Details and Prompt in the settings-page layout (e.g. project-agent automation). */
   extraSettingsPageSection?: ReactNode;
-  /** Agent files, rendered after Prompt and above Save/Delete in the settings-page layout. They save on their own, never with the form. */
-  filesSection?: ReactNode;
+  /** Agent files above Save/Delete in the settings-page layout, given the prompt editor to list as AGENTS.md. Files save on their own. */
+  filesSection?: (prompt: AgentPromptPane) => ReactNode;
 }
 
 export const EMPTY_AGENT_FORM_VALUES: AgentFormValues = {
@@ -83,6 +84,7 @@ export function AgentForm({
   }, [form, initialValues]);
 
   const disabled = !canManage || isSubmitting || form.formState.isSubmitting;
+  const promptFieldProps = { form, disabled, containerClassName: "h-[min(60vh,560px)]", editorClassName: boundedPromptEditorClassName, tag: "AGENTS.md" };
 
   if (layout === "compact") {
     return (
@@ -125,21 +127,16 @@ export function AgentForm({
 
         {extraSettingsPageSection}
 
-        <SettingsTwoColumnSection
-          title="Prompt"
-          description="Write the working prompt that will be copied into project agents."
-          className={filesSection ? "border-b-0" : undefined}
-        >
-          <AgentPromptField
-            form={form}
-            disabled={disabled}
-            containerClassName="h-[min(60vh,560px)]"
-            editorClassName={boundedPromptEditorClassName}
-            tag="AGENTS.md"
-          />
-        </SettingsTwoColumnSection>
-
-        {filesSection}
+        {filesSection ? (
+          filesSection({
+            editor: <AgentPromptField {...promptFieldProps} tagNote="The working prompt. Saves with the agent's Save below." />,
+            dirty: form.formState.dirtyFields.prompt === true,
+          })
+        ) : (
+          <SettingsTwoColumnSection title="Prompt" description="Write the working prompt that will be copied into project agents.">
+            <AgentPromptField {...promptFieldProps} />
+          </SettingsTwoColumnSection>
+        )}
 
         <SettingsActions
           start={
@@ -237,12 +234,14 @@ function AgentPromptField({
   containerClassName,
   editorClassName,
   tag,
+  tagNote,
 }: {
   form: AgentFormHandle;
   disabled: boolean;
   containerClassName?: string;
   editorClassName?: string;
   tag?: string;
+  tagNote?: string;
 }) {
   return (
     <FormField
@@ -253,6 +252,7 @@ function AgentPromptField({
           <SettingsPromptEditor
             label="Content"
             tag={tag}
+            tagNote={tagNote}
             value={field.value}
             disabled={disabled}
             onChange={(value) =>

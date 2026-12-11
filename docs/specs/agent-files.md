@@ -368,54 +368,71 @@ Outside a thread they return the same error as the CLI.
 
 ## Settings UI
 
-The Project agent edit page and the Agent template edit page gain:
+The Project agent edit page and the Agent template edit page show the
+prompt, the memory and the other files as one **Agent files** section, above
+the form's Save and Delete. The settings grid's left column, where other
+sections put their title, holds the heading and a list of the files. The
+right two-thirds holds one editor for the selected file, at the same height
+for every file, so switching files does not move the page. No file opens in
+a dialog.
 
-- a mono `AGENTS.md` tag above the **Prompt** editor, where Memory shows
-  `MEMORY.md`. The section keeps its Prompt title, which also names the
-  editor. The compact form in dialogs shows no tag.
-- a **Memory** editor, using the shared MDX editor like `prompt`, with its
-  byte count against the cap. It opens in a wide view like the Skill
-  editor's `SKILL.md`, and the byte count, Save and Discard move into it.
-  Viewers can open it too, read-only. The editor's accessible name is the
-  section title. Over the cap, Save is disabled and a status line says how
-  many bytes to remove. While a draft differs from the saved file,
-  **Discard** next to Save puts the saved file back. A save shows a toast;
-  on a template, a doc save says projects get it when they update.
-- a **Files** list of the docs with create, edit, rename and delete, using
-  the Skill editor's file list. A change saves when its dialog closes. The
-  dialog's Content editor opens in the same wide view. A rename saves as a
+- **The list.** Every row is one line: an icon, then **Prompt** with
+  `AGENTS.md` muted on the right, **Memory** with `MEMORY.md`, then a
+  **Files** label with a New file button and one row per doc, by path, sorted.
+  A doc's row shows a Delete button on hover or focus (always on touch
+  screens); Delete asks first, and deleting the open doc goes back to Prompt.
+  The page opens on Prompt. A dot (named "Unsaved changes") marks the prompt,
+  the memory or the open doc while it has unsaved edits. While the summaries
+  load, the Files group shows skeleton rows; with no docs it shows a line
+  saying what one is for. On the template page memory is titled **Starting
+  memory**, and the doc text says what install and refresh do with them.
+- **Prompt** is the form's `prompt` field, not an agent file: it saves with
+  the form's Save, and the info icon next to its tag says so. The create page has no
+  files yet, so it keeps the prompt as its own **Prompt** section. The
+  compact form in dialogs shows no tag.
+- **Memory** uses the shared MDX editor like `prompt`, with its byte count
+  against the cap. An info icon next to its tag gives its description. It opens in a wide view
+  like the Skill editor's `SKILL.md`, and the byte count, Save and Discard
+  move into it. Viewers can open it too, read-only. The editor's accessible
+  name is the memory's title. Over the cap, Save is disabled and a status
+  line says how many bytes to remove. While a draft differs from the saved
+  file, **Discard** next to Save puts the saved file back. Under it, who
+  last changed it and when, with the attribution label ("Claude for Ana ·
+  2h ago"). A save shows a toast.
+- **A doc** opens in place: its Path field and an info icon with the
+  description over the editor, and Discard and **Save file** under it. New file
+  opens an empty doc with the Path field focused. Save refuses `MEMORY.md`
+  and the reserved names in any case, at the Path field: "MEMORY.md has its
+  own section on this page", "AGENTS.md is reserved". A rename saves as a
   `move`, then a `write` when the content changed too, so the server's
-  reserved-path guard applies. The dialog refuses `MEMORY.md` and the
-  reserved names in any case, at the Path field: "MEMORY.md has its own
-  section on this page", "AGENTS.md is reserved". Closing the dialog with
-  unsaved edits asks before it discards them, and focus goes back to the row
-  or button that opened it. While a save runs the dialog is read-only and
-  cannot be dismissed, and nothing else opens while a doc loads, so a late
-  result never lands on another dialog. A failed save keeps the dialog open
-  with the draft. Members without `AGENTS_MANAGE` open docs read-only.
-- on the template page, memory is titled **Starting memory**, and its
-  description says what install and refresh do with it
-- under the memory, who last changed it and when, with the
-  attribution label ("Claude for Ana · 2h ago"). The Files list shows no
-  author; `convoy agent files show --json` does.
+  reserved-path guard applies. A saved doc stays open, and its next save
+  starts from what was saved. While a save runs the doc is read-only; a
+  failed save keeps the draft. A save or delete shows a toast; on a template, a doc save says projects
+  get it when they update. Members without `AGENTS_MANAGE` open docs
+  read-only, with no New file, Save or Delete. The doc's editor opens in
+  the same wide view.
+- **Switching files.** Prompt and memory stay mounted while hidden, so their
+  drafts survive a switch. A doc does not: leaving a doc with unsaved edits
+  asks "Discard changes?" first.
 
 The list subscribes to the file summaries (`listForProjectAgent`: paths,
-headings, sizes), never content. Opening a doc reads it once, so the dialog
-starts from the current content. A save from the dialog overwrites, as a
-settings save of the memory does; a doc another thread deleted
-meanwhile comes back on a plain save, and a rename of it fails with the
-dialog kept open.
+headings, sizes), never content. Opening a doc reads it once, so it starts
+from the current content, and a read that lands after another switch is
+dropped. A doc save overwrites, as a memory save does; a doc another thread
+deleted meanwhile comes back on a plain save, and a rename of it fails with
+the draft kept.
 
-The files sit inside the agent form, after Prompt and above its Save and
-Delete, under an **Agent files** heading, the way the Skill editor puts its
-file list before its footer. They are not form state: each file saves on its
-own button, because agents write `MEMORY.md` live and a batched form save
-would overwrite those writes. No button in these sections submits the form.
-The form's Save leaves the page, which would drop an unsaved file draft. An
-unsaved memory draft guards leaving the page the way the workflow editor
-does: the browser prompt on reload, and a confirm on in-app links and on the
-form's own Save and Cancel, which navigate back to the list. Deleting the
-agent leaves at once.
+Memory and docs are not form state: each saves on its own button, because
+agents write `MEMORY.md` live and a batched form save would overwrite those
+writes. No button in the section submits the form. The form's Save leaves
+the page, which would drop an unsaved file draft. An unsaved memory or doc
+draft guards leaving the page the way the workflow editor does: the browser
+prompt on reload, and a confirm on in-app links and on the form's own Save
+and Cancel, which navigate back to the list. Deleting the agent leaves at
+once.
+
+The read-only page shows the prompt above, so its list starts at Memory and
+has no Prompt row.
 
 ## Deferred
 

@@ -20,9 +20,8 @@ import { Button } from "@/components/ui/button";
 import type { SkillFile } from "@/convex/lib/contracts/skills";
 
 /**
- * A file list with an editor dialog, shared by the Skill form (a local draft) and
- * the Project agent page (each save is a mutation). A save that returns a promise
- * holds the dialog pending, and a rejected one keeps it open.
+ * A file list with an editor dialog, used by the Skill form. A save that returns
+ * a promise holds the dialog pending, and a rejected one keeps it open.
  */
 export function SkillFileList({
   files,

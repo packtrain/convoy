@@ -97,7 +97,7 @@ export function ProjectAgentEditorPage({
   const resolvedAutomationDraft =
     automationDraft ?? automationToDraft(agent?.automation);
 
-  // An unsaved memory draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
+  // An unsaved memory or file draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
   const [filesDirty, setFilesDirty] = useState(false);
   const leaveGuard = useUnsavedChangesGuard(canManage && filesDirty);
 
@@ -251,11 +251,13 @@ export function ProjectAgentEditorPage({
               </SettingsTwoColumnSection>
             ) : null
           }
-          // Above the form's Save but saved on their own: agents write MEMORY.md live (docs/specs/agent-files.md#settings-ui).
+          // Lists the prompt with memory and files; those two save on their own, as agents write MEMORY.md live (docs/specs/agent-files.md#settings-ui).
           filesSection={
-            projectAgentId ? (
-              <AgentFilesSections owner={{ projectAgentId }} canManage={canManage} onDirtyChange={setFilesDirty} leaveGuard={leaveGuard} />
-            ) : null
+            projectAgentId
+              ? (prompt) => (
+                  <AgentFilesSections owner={{ projectAgentId }} canManage={canManage} prompt={prompt} onDirtyChange={setFilesDirty} leaveGuard={leaveGuard} />
+                )
+              : undefined
           }
         />
       </SettingsPageContainer>

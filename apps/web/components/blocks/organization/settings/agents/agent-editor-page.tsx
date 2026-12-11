@@ -58,7 +58,7 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
   const pageTitle = props.mode === "create" ? "New agent" : "Edit agent";
   const initialValues = useAgentFormInitialValues(props.mode === "create" ? null : agent, EMPTY_AGENT_FORM_VALUES);
 
-  // An unsaved memory draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
+  // An unsaved memory or file draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
   const [filesDirty, setFilesDirty] = useState(false);
   const leaveGuard = useUnsavedChangesGuard(canManage && filesDirty);
 
@@ -190,11 +190,13 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
           onDelete={
             props.mode === "detail" ? () => setDeleteOpen(true) : undefined
           }
-          // Above the form's Save but saved on their own: agents write MEMORY.md live (docs/specs/agent-files.md#settings-ui).
+          // Lists the prompt with memory and files; those two save on their own, as agents write MEMORY.md live (docs/specs/agent-files.md#settings-ui).
           filesSection={
-            agentId ? (
-              <AgentFilesSections owner={{ agentId }} canManage={canManage} onDirtyChange={setFilesDirty} leaveGuard={leaveGuard} />
-            ) : null
+            agentId
+              ? (prompt) => (
+                  <AgentFilesSections owner={{ agentId }} canManage={canManage} prompt={prompt} onDirtyChange={setFilesDirty} leaveGuard={leaveGuard} />
+                )
+              : undefined
           }
         />
       </SettingsPageContainer>
