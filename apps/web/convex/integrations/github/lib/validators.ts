@@ -500,6 +500,10 @@ export const mergeabilityValidator = v.object({
 });
 export type Mergeability = Infer<typeof mergeabilityValidator>;
 
+/** Mergeability and the head's checks, re-read while either is unsettled. */
+export const mergeReadinessValidator = v.object({ ...mergeabilityValidator.fields, checks: pullRequestOverviewValidator.fields.checks });
+export type MergeReadiness = Infer<typeof mergeReadinessValidator>;
+
 /** A Guide in the PR's Guide menu; the steps come from `guides.get`. */
 export const guideSummaryValidator = v.object({
   _id: v.id("integrationPullRequestGuides"),

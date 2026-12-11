@@ -36,8 +36,13 @@ import type { IntegrationStatus } from "./use-integration-status";
 type Revision = { baseSha: string; headSha: string };
 type Held = { request: number; diff: DiffState; overview: OverviewState; seen?: Revision };
 
-/** Waits between mergeability re-reads; after the last, Refresh is left. */
-const MERGEABILITY_RETRIES_MS = [2_000, 4_000, 8_000, 16_000, 30_000];
+/** Waits between merge status re-reads, then every 30 seconds; after `MERGE_STATUS_MAX_READS`, Refresh is left. */
+const MERGE_STATUS_RETRIES_MS = [2_000, 4_000, 8_000, 16_000, 30_000];
+const MERGE_STATUS_MAX_READS = 60;
+
+function unsettled(overview: Pick<PullRequestOverview, "mergeable" | "checks">): boolean {
+  return overview.mergeable === "unknown" || overview.checks.some((check) => check.state === "pending");
+}
 
 function sameRevision(a: Revision, b: Revision): boolean {
   return a.baseSha === b.baseSha && a.headSha === b.headSha;
@@ -87,7 +92,7 @@ export function PullRequestReader({
   const tasks = useQuery(api.integrations.github.pullRequests.referencedTasks, args);
   const readDiff = useAction(api.integrations.github.pullRequests.readDiff);
   const readOverview = useAction(api.integrations.github.pullRequests.readOverview);
-  const readMergeability = useAction(api.integrations.github.pullRequests.readMergeability);
+  const readMergeStatus = useAction(api.integrations.github.pullRequests.readMergeStatus);
   const readable = Boolean(result);
   const stored = result?.pullRequest ?? null;
   const marks = useReviewedMarks(repositoryId, number);
@@ -196,9 +201,9 @@ export function PullRequestReader({
     };
   }, [number, projectId, readDiff, readOverview, readable, repositoryId, request]);
 
-  // GitHub computes mergeability after a push and sends no event, so an unknown answer is re-read alone until it settles.
+  // GitHub sends the reader no event when mergeability settles or a check finishes, so either unsettled is re-read alone.
   const settling =
-    current?.overview.kind === "loaded" && current.overview.overview.mergeable === "unknown" && current.diff.kind === "loaded"
+    current?.overview.kind === "loaded" && unsettled(current.overview.overview) && current.diff.kind === "loaded"
       ? { baseSha: current.diff.diff.baseSha, headSha: current.diff.diff.headSha }
       : null;
   const { baseSha: settlingBase, headSha: settlingHead } = settling ?? {};
@@ -209,27 +214,26 @@ export function PullRequestReader({
     let live = true;
     const next = () => {
       timer = setTimeout(() => {
-        readMergeability({ projectId, repositoryId, number, baseSha: settlingBase, headSha: settlingHead })
+        readMergeStatus({ projectId, repositoryId, number, baseSha: settlingBase, headSha: settlingHead })
           .then((answer) => {
             if (!live || !answer) return;
-            if (answer.mergeable !== "unknown") {
-              setHeld((previous) =>
-                previous?.request === request && previous.overview.kind === "loaded"
-                  ? { ...previous, overview: { kind: "loaded", overview: { ...previous.overview.overview, ...answer } } }
-                  : previous
-              );
-            } else if (++attempt < MERGEABILITY_RETRIES_MS.length) next();
+            setHeld((previous) =>
+              previous?.request === request && previous.overview.kind === "loaded"
+                ? { ...previous, overview: { kind: "loaded", overview: { ...previous.overview.overview, ...answer } } }
+                : previous
+            );
+            if (unsettled(answer) && ++attempt < MERGE_STATUS_MAX_READS) next();
           })
           // A failed re-read leaves Refresh.
           .catch(() => {});
-      }, MERGEABILITY_RETRIES_MS[attempt]);
+      }, MERGE_STATUS_RETRIES_MS[Math.min(attempt, MERGE_STATUS_RETRIES_MS.length - 1)]);
     };
     next();
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [number, projectId, readMergeability, repositoryId, request, settlingBase, settlingHead]);
+  }, [number, projectId, readMergeStatus, repositoryId, request, settlingBase, settlingHead]);
 
   // GitHub's stack shortcuts: Shift+K opens the Layer above, Shift+J the one below.
   const at = layers.findIndex((layer) => layer.number === number);
@@ -300,6 +304,7 @@ export function PullRequestReader({
                   : undefined
               }
               onBranchUpdated={() => updateOverview((overview) => ({ ...overview, behindBy: 0, mergeBlock: null, mergeable: "unknown" }))}
+              onRefresh={load}
             />
           ) : null}
           <ReviewButton

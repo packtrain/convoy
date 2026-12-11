@@ -33,7 +33,7 @@ const generateUploadUrl = vi.fn();
 const registerUpload = vi.fn();
 const discardUpload = vi.fn();
 const readOverview = vi.fn();
-const readMergeability = vi.fn();
+const readMergeStatus = vi.fn();
 const readFile = vi.fn();
 const readCommit = vi.fn();
 const push = vi.fn();
@@ -73,7 +73,7 @@ vi.mock("convex/react", () => ({
     ({
       [name(api.integrations.github.pullRequests.readDiff)]: readDiff,
       [name(api.integrations.github.pullRequests.readOverview)]: readOverview,
-      [name(api.integrations.github.pullRequests.readMergeability)]: readMergeability,
+      [name(api.integrations.github.pullRequests.readMergeStatus)]: readMergeStatus,
       [name(api.integrations.github.pullRequests.readFile)]: readFile,
       [name(api.integrations.github.pullRequests.readCommit)]: readCommit,
       [name(api.integrations.github.accounts.readRepositoryPermission)]: readPermission,
@@ -1576,23 +1576,35 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     expect(mergeButton("Squash and merge").disabled).toBe(true);
   });
 
-  test("Checking mergeability… re-reads GitHub's answer until it settles, without a Refresh", async () => {
+  test("Checking mergeability… and running checks re-read GitHub's answer until both settle; the popover's Refresh re-reads everything", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     linkedAs({ login: "maya", githubUserId: 42, status: "active" });
     readPermission.mockResolvedValue("write");
-    readOverview.mockResolvedValue({ ...overview, mergeable: "unknown" });
-    readMergeability.mockResolvedValueOnce({ mergeable: "unknown", mergeBlock: null }).mockResolvedValueOnce({ mergeable: "clean", mergeBlock: null });
+    const checks = (lint: "pending" | "success") => [overview.checks[0], { ...overview.checks[1], state: lint, summary: lint === "pending" ? "In Progress" : "Success" }];
+    readOverview.mockResolvedValue({ ...overview, mergeable: "unknown", checks: checks("pending") });
+    readMergeStatus
+      .mockResolvedValueOnce({ mergeable: "unknown", mergeBlock: null, checks: checks("pending") })
+      .mockResolvedValueOnce({ mergeable: "clean", mergeBlock: null, checks: checks("pending") })
+      .mockResolvedValueOnce({ mergeable: "clean", mergeBlock: null, checks: checks("success") });
     render(connected());
     const popover = await openMergeStatus();
     expect(within(popover).getByText("Checking mergeability…")).toBeTruthy();
+    expect(within(popover).getByText("Some checks haven't completed yet")).toBeTruthy();
     expect(mergeButton("Squash and merge").closest("[title]")?.getAttribute("title")).toBe("GitHub is checking mergeability");
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(within(popover).getByText("No conflicts with base branch")).toBeTruthy();
+    expect(within(popover).getByText("Some checks haven't completed yet")).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(within(popover).getByText("All checks have passed")).toBeTruthy();
     expect(mergeButton("Squash and merge").disabled).toBe(false);
-    expect(readMergeability).toHaveBeenCalledTimes(2);
-    expect(readMergeability).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, baseSha: diff.baseSha, headSha: diff.headSha });
+    expect(readMergeStatus).toHaveBeenCalledTimes(3);
+    expect(readMergeStatus).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, baseSha: diff.baseSha, headSha: diff.headSha });
     expect(readOverview).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
+
+    fireEvent.click(within(popover).getByRole("button", { name: "Refresh from GitHub" }));
+    await waitFor(() => expect(readOverview).toHaveBeenCalledTimes(2));
+    expect(readDiff).toHaveBeenCalledTimes(2);
   });
 });
 

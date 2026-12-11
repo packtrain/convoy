@@ -1353,12 +1353,16 @@ compact), and the reader's header, tab row, and Overview.
   conflicts with base branch" while Rebase and merge is the picked method,
   with a Fix button that drafts the same rebase thread as Resolve locally. Its
   button's icon is red for conflicts or failing checks, the pending circle
-  while either is unsettled, and green otherwise. GitHub sends no event
-  when mergeability settles, so while it reads `null` the reader re-reads it
-  alone with `readMergeability`: one PR read at the displayed revision,
-  after 2, 4, 8, 16, and 30 seconds, stopping once it settles, the PR moves
-  past that revision (`null`), or a read fails. Refresh still re-reads
-  everything. No CLI command: this only keeps the popover current.
+  while either is unsettled, and green otherwise. The reader gets no event
+  when mergeability settles or a check finishes, so while mergeability reads
+  `null` or a check is pending, the reader re-reads both alone with
+  `readMergeStatus`: the PR and the head's checks at the displayed revision,
+  after 2, 4, 8, 16, and 30 seconds, then every 30 seconds for at most 60
+  reads (about 28 minutes). It stops once both settle, the PR moves past that
+  revision (`null`), or a read fails. The popover's header has Refresh from
+  GitHub, the same as the reader header's, since the popover covers the New
+  changes prompt. Refresh re-reads everything. No CLI command: this only
+  keeps the popover current.
 - **Diff.** The file tree in the split pane (closable), a bar with "4 files
   +14 -0 · 1 / 4 reviewed", collapse-all, split/unified, and wrap. Each file
   has a Reviewed checkbox; reviewing folds the file and un-reviewing unfolds

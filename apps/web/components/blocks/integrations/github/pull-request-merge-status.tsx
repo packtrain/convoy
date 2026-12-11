@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ArrowUpRight, CircleCheck, CircleDashed, CircleX, Loader2 } from "lucide-react";
+import { ArrowUpRight, CircleCheck, CircleDashed, CircleX, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { RouteTarget } from "@/lib/navigation";
@@ -82,6 +82,7 @@ export function MergeStatus({
   commenting,
   onResolveLocally,
   onBranchUpdated,
+  onRefresh,
 }: {
   overview: PullRequestOverview | null;
   layers: PullRequestSummary[];
@@ -93,6 +94,8 @@ export function MergeStatus({
   /** Drafts the conflicts Fix thread, also for a branch that can't be rebased; absent when the repository isn't connected here. */
   onResolveLocally?: () => void;
   onBranchUpdated: () => void;
+  /** The header's Refresh from GitHub, kept in reach while the popover covers the New changes prompt. */
+  onRefresh: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useMergeMethod(commenting);
@@ -116,7 +119,12 @@ export function MergeStatus({
       </PopoverTrigger>
       {overview && rollup && target && plan ? (
         <PopoverContent align="end" aria-label="Merge status" className="max-h-[70vh] w-96 max-w-[calc(100vw-2rem)] gap-0 overflow-y-auto p-0">
-          <p className="border-b px-4 py-3 text-sm font-medium">Merge status</p>
+          <div className="flex items-center justify-between border-b py-2 pr-2 pl-4">
+            <p className="text-sm font-medium">Merge status</p>
+            <Button variant="ghost" size="icon-sm" aria-label="Refresh from GitHub" title="Refresh from GitHub" onClick={onRefresh}>
+              <RefreshCw />
+            </Button>
+          </div>
           {current.stack && layers.length ? (
             <div className="border-b p-2">
               <p className="px-2 py-1 text-xs text-muted-foreground">Stack #{current.stack.number}</p>

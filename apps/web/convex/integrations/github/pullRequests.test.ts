@@ -400,18 +400,22 @@ describe("reading the overview", () => {
     expect(pr.page[0].conflicts).toBe(true);
   });
 
-  test("readMergeability re-reads only the PR, and answers null once the revision moved", async () => {
+  test("readMergeStatus re-reads the PR and the head's checks, and answers null once the revision moved", async () => {
     const { project, asUser, repositoryId, github } = await connectedProject();
     const read = (headSha: string) =>
-      asUser.action(api.integrations.github.pullRequests.readMergeability, { projectId: project._id, repositoryId, number: 1, baseSha: "base", headSha });
+      asUser.action(api.integrations.github.pullRequests.readMergeStatus, { projectId: project._id, repositoryId, number: 1, baseSha: "base", headSha });
     const pr = github.state.pulls.get(1)![0];
-    Object.assign(pr, { mergeable: null });
-    expect(await read("head-1")).toEqual({ mergeable: "unknown", mergeBlock: null, rebaseConflicts: false });
-    Object.assign(pr, { mergeable: true, mergeableState: "behind", rebaseable: false });
+    Object.assign(pr, { mergeable: null, checkRuns: [{ id: 4, name: "e2e", status: "in_progress", conclusion: null }] });
+    expect(await read("head-1")).toMatchObject({ mergeable: "unknown", mergeBlock: null, rebaseConflicts: false, checks: [{ name: "e2e", state: "pending" }] });
+    Object.assign(pr, { mergeable: true, mergeableState: "behind", rebaseable: false, checkRuns: [{ id: 4, name: "e2e", status: "completed", conclusion: "success" }] });
     const before = github.state.requests.length;
     // A merge commit applies cleanly while replaying the commits conflicts.
-    expect(await read("head-1")).toEqual({ mergeable: "clean", mergeBlock: "behind", rebaseConflicts: true });
-    expect(github.state.requests.slice(before).filter((request) => request.includes("/repositories/"))).toEqual(["GET /repositories/1/pulls/1"]);
+    expect(await read("head-1")).toMatchObject({ mergeable: "clean", mergeBlock: "behind", rebaseConflicts: true, checks: [{ name: "e2e", state: "success" }] });
+    expect(github.state.requests.slice(before).filter((request) => request.includes("/repositories/")).sort()).toEqual([
+      "GET /repositories/1/commits/head-1/check-runs",
+      "GET /repositories/1/commits/head-1/status",
+      "GET /repositories/1/pulls/1",
+    ]);
     expect(await read("head-0")).toBeNull();
   });
 

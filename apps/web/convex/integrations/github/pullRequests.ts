@@ -17,6 +17,7 @@ import {
   DIFF_MAX_FILES,
   list as asList,
   normalizeDiffFiles,
+  normalizeChecks,
   normalizeMergeability,
   normalizeOverview,
   normalizePullRequest,
@@ -34,7 +35,7 @@ import {
   livePullRequestValidator,
   numberKindValidator,
   type NumberKind,
-  mergeabilityValidator,
+  mergeReadinessValidator,
   pullRequestDetailValidator,
   pullRequestOverviewValidator,
   pullRequestSearchHitValidator,
@@ -47,6 +48,7 @@ import {
   type ListSort,
   type SearchPage,
   type Mergeability,
+  type MergeReadiness,
   type PullRequestOverview,
   type SyncContext,
   toLivePullRequest,
@@ -407,21 +409,27 @@ export const readOverview = action({
   },
 });
 
-/** The displayed revision's mergeability, from one PR read; null once the PR moved past that revision. */
-export const readMergeability = action({
+/** The displayed revision's mergeability and checks; null once the PR moved past that revision. */
+export const readMergeStatus = action({
   args: { projectId: v.id("projects"), repositoryId: v.string(), number: v.number(), baseSha: v.string(), headSha: v.string() },
-  returns: v.union(mergeabilityValidator, v.null()),
-  handler: async (ctx, { baseSha, headSha, ...args }): Promise<Mergeability | null> => {
-    const { result: pr, live } = await readLive(
+  returns: v.union(mergeReadinessValidator, v.null()),
+  handler: async (ctx, { baseSha, headSha, ...args }): Promise<MergeReadiness | null> => {
+    const { result, live } = await readLive(
       ctx,
       args,
-      async (token, context) => record(await githubFetch(`${repoPath(context)}/pulls/${args.number}`, { token })),
+      async (token, context) => {
+        const [pr, { checkRuns, status }] = await Promise.all([
+          githubFetch(`${repoPath(context)}/pulls/${args.number}`, { token }).then(record),
+          fetchHeadChecks(token, context, headSha),
+        ]);
+        return { pr, checks: normalizeChecks(requireConfig().appId, checkRuns, status) };
+      },
       errors.PULL_REQUEST_NOT_FOUND
     );
-    if (str(record(pr.head).sha) !== headSha || str(record(pr.base).sha) !== baseSha) return null;
-    const mergeability = normalizeMergeability(pr);
+    if (str(record(result.pr.head).sha) !== headSha || str(record(result.pr.base).sha) !== baseSha) return null;
+    const mergeability = normalizeMergeability(result.pr);
     await repairConflictsMark(ctx, live, args.number, mergeability);
-    return mergeability;
+    return { ...mergeability, checks: result.checks };
   },
 });
 
