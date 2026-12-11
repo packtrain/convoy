@@ -202,13 +202,12 @@ export function MemoryWrite() {
   </div>;
 }
 
-// The Soul section's editor: people write it, and the agent edits it only when asked.
-export function SoulEditor() {
-  return <div className={`${styles.settings} ${styles.fileList}`}>
-    <AgentFile title="Soul" size="179 B" by="Maya Chen" when="3d ago">
-      <p>You are Reviewer, Northstar&apos;s code reviewer. Be direct and calm.</p>
-      <p>Lead with the finding that blocks the merge, then the rest by severity. Praise once, briefly, when it is earned.</p>
-    </AgentFile>
+// The agent keeping a procedure as one of its files, the runbook MemoryStage lists.
+export function RunbookWrite() {
+  return <div className={`${styles.fragment} ${styles.messages}`}>
+    <User>Write down how we cut a release, so you don&apos;t have to ask next time.</User>
+    <div className={styles.tool}><SquareTerminal /><span>convoy agent files write runbooks/release.md --file release.md</span></div>
+    <p>Saved runbooks/release.md. My next threads will see it in my file list.</p>
   </div>;
 }
 

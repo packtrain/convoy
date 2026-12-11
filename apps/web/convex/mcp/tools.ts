@@ -297,7 +297,7 @@ export function getToolDefinitions(
   };
   const agentFilePathProperty = {
     type: "string",
-    description: "SOUL.md: who you are and how you behave. MEMORY.md: facts you keep between threads. Any other relative path (runbooks/release.md) is a file you keep for yourself.",
+    description: "MEMORY.md: facts you keep between threads. Any other relative path (runbooks/release.md) is a file you keep for yourself. SOUL.md, AGENTS.md, USER.md and IDENTITY.md are reserved.",
   };
   const agentAppearanceSchema = {
     type: "object",
@@ -1031,12 +1031,12 @@ export function getToolDefinitions(
     {
       name: "list_agent_files",
       description:
-        "List your own Agent files (SOUL.md, MEMORY.md, then every other file) with their first heading and size. Works only in a thread bound to an agent; the agent comes from the thread, never from an argument.",
+        "List your own Agent files (MEMORY.md, then every other file) with their first heading and size. Works only in a thread bound to an agent; the agent comes from the thread, never from an argument.",
       inputSchema: { type: "object", properties: {} },
     },
     {
       name: "read_agent_file",
-      description: "Read one of your own Agent files. SOUL.md and MEMORY.md read as empty when never written; any other missing path is an error. Works only in a thread bound to an agent.",
+      description: "Read one of your own Agent files. MEMORY.md reads as empty when never written; any other missing path is an error. Works only in a thread bound to an agent.",
       inputSchema: {
         type: "object",
         properties: { path: agentFilePathProperty },
@@ -1047,7 +1047,7 @@ export function getToolDefinitions(
       name: "edit_agent_files",
       description:
         "Edit your own Agent files in one ordered batch, saved whole or not at all. Prefer append and replace over write: another thread of yours may have changed the file since you read it. " +
-        "A replace that cannot be placed returns ok: false and saves nothing; re-read the file and retry. Change SOUL.md only when a person asks you to change who you are or how you behave. SOUL.md and MEMORY.md are capped at 16 KB each and cannot be moved or deleted. " +
+        "A replace that cannot be placed returns ok: false and saves nothing; re-read the file and retry. MEMORY.md is capped at 16 KB and cannot be moved or deleted. " +
         "Other files are capped at 256 KB each, with 50 files and 1 MB in total. Works only in a thread bound to an agent.",
       inputSchema: {
         type: "object",

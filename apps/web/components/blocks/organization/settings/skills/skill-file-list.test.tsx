@@ -12,6 +12,7 @@ vi.mock("./skill-file-dialog", () => ({
   SkillFileDialog: ({
     file,
     takenPaths,
+    sectionPaths = [],
     reservedPaths = [],
     pending,
     readOnly,
@@ -21,12 +22,13 @@ vi.mock("./skill-file-dialog", () => ({
     onClose: () => void;
     file: SkillFile | null;
     takenPaths: string[];
+    sectionPaths?: string[];
     reservedPaths?: string[];
     pending?: boolean;
     readOnly?: boolean;
     onSave: (file: SkillFile) => void;
   }) => (
-    <div data-testid="skill-file-dialog" data-pending={String(Boolean(pending))} data-read-only={String(Boolean(readOnly))} data-taken={takenPaths.join(",")} data-reserved={reservedPaths.join(",")}>
+    <div data-testid="skill-file-dialog" data-pending={String(Boolean(pending))} data-read-only={String(Boolean(readOnly))} data-taken={takenPaths.join(",")} data-section={sectionPaths.join(",")} data-reserved={reservedPaths.join(",")}>
       {file ? `${file.path}:${file.content}` : "new-file"}
       <button type="button" onClick={() => onSave({ path: "saved.md", content: "saved" })}>
         Save from dialog
@@ -128,10 +130,11 @@ describe("SkillFileList", () => {
   test("editing a file hands back its original path, so a rename is not an add", () => {
     const onSave = vi.fn();
 
-    render(<SkillFileList files={[fields, { path: "notes.md", content: "keep" }]} reservedPaths={["SOUL.md"]} onSave={onSave} onDelete={noop} />);
+    render(<SkillFileList files={[fields, { path: "notes.md", content: "keep" }]} sectionPaths={["MEMORY.md"]} reservedPaths={["SOUL.md"]} onSave={onSave} onDelete={noop} />);
 
     fireEvent.click(screen.getByRole("button", { name: "references/fields.md" }));
     expect(screen.getByTestId("skill-file-dialog").dataset.taken).toBe("notes.md");
+    expect(screen.getByTestId("skill-file-dialog").dataset.section).toBe("MEMORY.md");
     expect(screen.getByTestId("skill-file-dialog").dataset.reserved).toBe("SOUL.md");
     fireEvent.click(screen.getByRole("button", { name: "Save from dialog" }));
 

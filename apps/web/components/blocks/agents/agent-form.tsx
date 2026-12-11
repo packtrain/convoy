@@ -131,6 +131,7 @@ export function AgentForm({
             disabled={disabled}
             containerClassName="h-[min(60vh,560px)]"
             editorClassName={boundedPromptEditorClassName}
+            tag="AGENTS.md"
           />
         </SettingsTwoColumnSection>
 
@@ -231,11 +232,13 @@ function AgentPromptField({
   disabled,
   containerClassName,
   editorClassName,
+  tag,
 }: {
   form: AgentFormHandle;
   disabled: boolean;
   containerClassName?: string;
   editorClassName?: string;
+  tag?: string;
 }) {
   return (
     <FormField
@@ -245,6 +248,7 @@ function AgentPromptField({
         <FormItem>
           <SettingsPromptEditor
             label="Content"
+            tag={tag}
             value={field.value}
             disabled={disabled}
             onChange={(value) =>

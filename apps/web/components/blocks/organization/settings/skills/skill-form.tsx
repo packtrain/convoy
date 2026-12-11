@@ -201,7 +201,7 @@ export function SkillForm({
 
         <SkillFileList
           files={files ?? []}
-          reservedPaths={[SKILL_MAIN_FILE_PATH]}
+          sectionPaths={[SKILL_MAIN_FILE_PATH]}
           disabled={disabled}
           onSave={(saved, previousPath) =>
             setFiles(previousPath === null ? [...(files ?? []), saved] : (files ?? []).map((file) => (file.path === previousPath ? saved : file)))

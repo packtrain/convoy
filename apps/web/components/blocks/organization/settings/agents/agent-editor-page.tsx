@@ -58,7 +58,7 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
   const pageTitle = props.mode === "create" ? "New agent" : "Edit agent";
   const initialValues = useAgentFormInitialValues(props.mode === "create" ? null : agent, EMPTY_AGENT_FORM_VALUES);
 
-  // An unsaved soul or memory draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
+  // An unsaved memory draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
   const [filesDirty, setFilesDirty] = useState(false);
   const leaveGuard = useUnsavedChangesGuard(canManage && filesDirty);
 

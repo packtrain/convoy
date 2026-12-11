@@ -1,19 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 
 import { AuthorName } from "@/components/blocks/attribution";
 import { SkillFileList } from "@/components/blocks/organization/settings/skills/skill-file-list";
-import { ExpandablePromptEditor, boundedPromptEditorClassName } from "@/components/blocks/settings-catalog/settings-prompt-editor";
+import { ExpandablePromptEditor, FileTag, boundedPromptEditorClassName } from "@/components/blocks/settings-catalog/settings-prompt-editor";
 import { SettingsSectionHeader, SettingsTwoColumnSection } from "@/components/custom/settings-layout";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { SkillFile } from "@/convex/lib/contracts/skills";
-import { AGENT_FILE_PATHS, MAX_AGENT_FILE_BYTES, agentFileByteLength, isReservedAgentFilePath, type AgentFilePath } from "@/convex/agents/lib/normalize";
+import { AGENT_MEMORY_PATH, MAX_AGENT_MEMORY_BYTES, RESERVED_AGENT_FILE_NAMES, agentFileByteLength } from "@/convex/agents/lib/normalize";
 import type { AgentFileEdit, AgentFileOwner } from "@/convex/agents/lib/validators";
 import { showConvexErrorToast } from "@/lib/errors";
 import { formatRelativeTime } from "@/lib/format-relative-time";
@@ -23,34 +23,16 @@ import { cn } from "@/lib/utils";
 
 type AgentFileKind = "template" | "copy";
 
-const sections: Record<AgentFileKind, Record<AgentFilePath, { title: string; description: string; placeholder: string; saved: string }>> = {
+const memorySection: Record<AgentFileKind, { title: string; description: string; saved: string }> = {
   copy: {
-    "SOUL.md": {
-      title: "Soul",
-      description: "Who the agent is: its voice and how it behaves. Every new thread starts with it. The agent changes it only when someone asks.",
-      placeholder: "Be direct. Lead with the blocking finding, then the rest.",
-      saved: "Soul saved",
-    },
-    "MEMORY.md": {
-      title: "Memory",
-      description: "Facts the agent keeps between threads. It edits this itself, and every new thread starts with it.",
-      placeholder: "Deploy notes go to #releases",
-      saved: "Memory saved",
-    },
+    title: "Memory",
+    description: "Facts the agent keeps between threads. It edits this itself, and every new thread starts with it.",
+    saved: "Memory saved",
   },
   template: {
-    "SOUL.md": {
-      title: "Soul",
-      description: "Who the agent is: its voice and how it behaves. Projects get it on install, and updating a copy overwrites its soul.",
-      placeholder: "Be direct. Lead with the blocking finding, then the rest.",
-      saved: "Soul saved. Projects get it when they update.",
-    },
-    "MEMORY.md": {
-      title: "Starting memory",
-      description: "Facts a copy starts with. Each project then keeps its own memory, and updating a copy never touches it.",
-      placeholder: "Deploy notes go to #releases",
-      saved: "Starting memory saved",
-    },
+    title: "Starting memory",
+    description: "Facts a copy starts with. Each project then keeps its own memory, and updating a copy never touches it.",
+    saved: "Starting memory saved",
   },
 };
 
@@ -99,8 +81,8 @@ function useAgentFileActions(owner: AgentFileOwner) {
 }
 
 /**
- * Soul, memory and the other files, inside the agent form above its Save; each saves on its own. The page owns the leave
- * guard: an unsaved soul or memory draft holds its links and its own Save/Cancel (docs/specs/agent-files.md#settings-ui).
+ * Memory and the other files, inside the agent form above its Save; each saves on its own. The page owns the leave
+ * guard: an unsaved memory draft holds its links and its own Save/Cancel (docs/specs/agent-files.md#settings-ui).
  */
 export function AgentFilesSections({
   owner,
@@ -113,29 +95,20 @@ export function AgentFilesSections({
   onDirtyChange?: (dirty: boolean) => void;
   leaveGuard?: ReturnType<typeof useUnsavedChangesGuard>;
 }) {
-  const [dirtyPaths, setDirtyPaths] = useState<Partial<Record<AgentFilePath, boolean>>>({});
-  const onPathDirtyChange = useCallback(
-    (path: AgentFilePath, dirty: boolean) => setDirtyPaths((current) => (current[path] === dirty ? current : { ...current, [path]: dirty })),
-    []
-  );
-  const dirty = Object.values(dirtyPaths).some(Boolean);
-  useEffect(() => onDirtyChange?.(dirty), [onDirtyChange, dirty]);
-
   return (
     <>
       <SettingsSectionHeader
         title="Agent files"
         description={canManage ? "Each part saves on its own, separate from the agent's Save below." : undefined}
       />
-      <AgentFileSection path="SOUL.md" owner={owner} canManage={canManage} onDirtyChange={onPathDirtyChange} />
-      <AgentFileSection path="MEMORY.md" owner={owner} canManage={canManage} onDirtyChange={onPathDirtyChange} />
+      <AgentMemorySection owner={owner} canManage={canManage} onDirtyChange={onDirtyChange} />
       <AgentOtherFilesSection owner={owner} canManage={canManage} />
       {leaveGuard?.blockedHref ? (
         <ConfirmDialog
           open
           size="md"
           title="Unsaved changes"
-          description="The agent's soul or memory has changes that are not saved yet. Save them first, or leave and lose them."
+          description="The agent's memory has changes that are not saved yet. Save them first, or leave and lose them."
           cancel={{ label: "Stay" }}
           // `leave` clears the block itself, so the dialog must not also "stay".
           confirm={{ label: "Leave without saving", variant: "destructive", autoCloseOnClick: false, onClick: leaveGuard.leave }}
@@ -146,19 +119,18 @@ export function AgentFilesSections({
   );
 }
 
-/** One of an agent's files, saved on its own (docs/specs/agent-files.md#settings-ui). */
-export function AgentFileSection({
-  path,
+/** The agent's MEMORY.md, saved on its own (docs/specs/agent-files.md#settings-ui). */
+export function AgentMemorySection({
   owner,
   canManage,
   onDirtyChange,
 }: {
-  path: AgentFilePath;
   owner: AgentFileOwner;
   canManage: boolean;
-  onDirtyChange?: (path: AgentFilePath, dirty: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const { title, description, placeholder, saved: savedMessage } = sections[ownerKind(owner)][path];
+  const path = AGENT_MEMORY_PATH;
+  const { title, description, saved: savedMessage } = memorySection[ownerKind(owner)];
   const noun = title.toLowerCase();
   const file = useAgentFile(owner, path);
   const { edit: editFiles } = useAgentFileActions(owner);
@@ -167,7 +139,7 @@ export function AgentFileSection({
   const [isSaving, setIsSaving] = useState(false);
   const editorBox = useRef<HTMLDivElement>(null);
   const dirty = draft !== null && draft.value !== draft.base;
-  useEffect(() => onDirtyChange?.(path, dirty), [onDirtyChange, path, dirty]);
+  useEffect(() => onDirtyChange?.(dirty), [onDirtyChange, dirty]);
   // Discard unmounts itself and Save disables itself, so focus goes back to the editor once it is editable again.
   const [focusRequest, setFocusRequest] = useState(0);
   useEffect(() => {
@@ -183,8 +155,8 @@ export function AgentFileSection({
   const value = dirty ? draft.value : saved;
   const stale = dirty && draft.base !== saved;
   const bytes = agentFileByteLength(value);
-  const overCap = bytes > MAX_AGENT_FILE_BYTES;
-  const excess = bytes - MAX_AGENT_FILE_BYTES;
+  const overCap = bytes > MAX_AGENT_MEMORY_BYTES;
+  const excess = bytes - MAX_AGENT_MEMORY_BYTES;
 
   function discard() {
     setDraft(null);
@@ -227,14 +199,14 @@ export function AgentFileSection({
       ) : (
         <div className="flex flex-col gap-2">
           <ExpandablePromptEditor
-            label={<span className="font-mono text-xs text-muted-foreground">{path}</span>}
+            label={<FileTag name={path} />}
             ariaLabel={title}
             dialogTitle={title}
             wideViewAriaLabel={`Open ${noun} editor wide view`}
             editorRef={editorBox}
             value={value}
             disabled={!canManage || isSaving}
-            placeholder={canManage ? placeholder : undefined}
+            placeholder={canManage ? "Deploy notes go to #releases" : undefined}
             onChange={edit}
             className="h-74"
             editorClassName={boundedPromptEditorClassName}
@@ -247,13 +219,13 @@ export function AgentFileSection({
                 ) : null}
                 {overCap ? (
                   <p role="status" className="text-xs text-destructive">
-                    {title} is over {formatFileSize(MAX_AGENT_FILE_BYTES)}. Remove {excess.toLocaleString()} {excess === 1 ? "byte" : "bytes"} to save.
+                    {title} is over {formatFileSize(MAX_AGENT_MEMORY_BYTES)}. Remove {excess.toLocaleString()} {excess === 1 ? "byte" : "bytes"} to save.
                   </p>
                 ) : null}
                 <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
                   <div className="flex min-w-0 flex-wrap items-center gap-x-1">
                     <span className={cn(overCap && "text-destructive")}>
-                      {formatFileSize(bytes)} of {formatFileSize(MAX_AGENT_FILE_BYTES)}
+                      {formatFileSize(bytes)} of {formatFileSize(MAX_AGENT_MEMORY_BYTES)}
                     </span>
                     {file.updatedAt !== undefined ? (
                       <>
@@ -288,7 +260,7 @@ export function AgentFileSection({
   );
 }
 
-/** Every file but soul and memory, in the Skill editor's file list; each save is one batch (docs/specs/agent-files.md#settings-ui). */
+/** Every file but memory, in the Skill editor's file list; each save is one batch (docs/specs/agent-files.md#settings-ui). */
 export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileOwner; canManage: boolean }) {
   const copy = otherFiles[ownerKind(owner)];
   const summaries = useAgentFileSummaries(owner);
@@ -337,7 +309,7 @@ export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileO
     }
   }
 
-  // A rename is a `move`, so the server refuses one onto SOUL.md or MEMORY.md.
+  // A rename is a `move`, so the server refuses one onto MEMORY.md or a reserved name.
   function save(file: SkillFile, previousPath: string | null) {
     const loaded = previousPath === null ? undefined : openedContent.get(previousPath);
     const edits: AgentFileEdit[] = [];
@@ -346,11 +318,12 @@ export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileO
     return edits.length > 0 ? run(edits, copy.saved) : undefined;
   }
 
-  const files = summaries.filter((file) => !isReservedAgentFilePath(file.path));
+  const files = summaries.filter((file) => file.path !== AGENT_MEMORY_PATH);
   return (
     <SkillFileList
       files={files}
-      reservedPaths={[...AGENT_FILE_PATHS]}
+      sectionPaths={[AGENT_MEMORY_PATH]}
+      reservedPaths={[...RESERVED_AGENT_FILE_NAMES]}
       readOnly={!canManage}
       description={copy.description}
       emptyDescription={copy.empty}

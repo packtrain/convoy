@@ -8,25 +8,23 @@ import { errors } from "../errors";
 import { deleteAgentFile, listAgentFiles, upsertAgentFile } from "./agentFilesRepo";
 import {
   AGENT_MEMORY_PATH,
-  AGENT_SOUL_PATH,
   agentFileByteLength,
   ensureAgentFileContent,
   ensureAgentFileFits,
   ensureAgentFileSetFits,
-  isReservedAgentFilePath,
   normalizeAgentFilePath,
 } from "./normalize";
 import type { AgentFileEdit, AgentFileEditResult, AgentFileOwner, AgentRefreshPlan } from "./validators";
 
 type EditFailure = Extract<AgentFileEditResult, { ok: false }>;
-/** `content: null` is a file that does not exist; soul and memory never do, they read as empty. */
+/** `content: null` is a file that does not exist; memory never does, it reads as empty. */
 type FileState = { row: Doc<"agentFiles"> | null; content: string | null };
 export type Author = { userId: Id<"users">; attribution: Attribution | undefined };
 
 /** Applies one edit to the in-memory set, so a later edit sees an earlier one's result. */
 function applyEdit(files: Map<string, FileState>, edit: AgentFileEdit, index: number): EditFailure | null {
   const path = normalizeAgentFilePath(edit.path);
-  const file = files.get(path) ?? { row: null, content: isReservedAgentFilePath(path) ? "" : null };
+  const file = files.get(path) ?? { row: null, content: path === AGENT_MEMORY_PATH ? "" : null };
   files.set(path, file);
 
   if (edit.op === "write") {
@@ -50,11 +48,11 @@ function applyEdit(files: Map<string, FileState>, edit: AgentFileEdit, index: nu
     return null;
   }
 
-  ensure(isReservedAgentFilePath(path)).eq(false, errors.AGENT_FILE_RESERVED);
+  ensure(path).notEq(AGENT_MEMORY_PATH, errors.AGENT_MEMORY_PATH_FIXED);
   if (edit.op === "move") {
     const newPath = normalizeAgentFilePath(edit.newPath);
     if (newPath === path) return null;
-    ensure(isReservedAgentFilePath(newPath)).eq(false, errors.AGENT_FILE_RESERVED);
+    ensure(newPath).notEq(AGENT_MEMORY_PATH, errors.AGENT_MEMORY_PATH_FIXED);
     // Every stored row is in the set, so an absent path is free; one deleted earlier in the batch keeps its row.
     const target = files.get(newPath);
     ensure(target?.content == null).isTrue(errors.AGENT_FILE_PATH_TAKEN);
@@ -94,7 +92,7 @@ export async function saveAgentFileEdits(
       }
       continue;
     }
-    if (file.content === (file.row?.content ?? (isReservedAgentFilePath(path) ? "" : null))) continue;
+    if (file.content === (file.row?.content ?? (path === AGENT_MEMORY_PATH ? "" : null))) continue;
     await upsertAgentFile(ctx, file.row, owner, {
       path,
       content: file.content,
@@ -108,8 +106,7 @@ export async function saveAgentFileEdits(
 
 /**
  * Copies `source`'s files onto a Project agent through the same set check
- * (docs/specs/agent-files.md#install-and-refresh). Memory only on install; `SOUL.md` is always
- * written, so a refresh clears a soul the template dropped. Docs only the copy has are kept.
+ * (docs/specs/agent-files.md#install-and-refresh). Memory only on install; docs only the copy has are kept.
  */
 export async function copyAgentFiles(
   ctx: MutationCtx,
@@ -122,15 +119,12 @@ export async function copyAgentFiles(
   const sourceByPath = new Map(rows.map((row) => [row.path, row]));
   // Rows refresh adopts are recreated, so `planAgentFileRefresh` no longer reads them as local work.
   for (const row of await listAgentFiles(ctx, { projectAgentId })) {
-    const owned = row.path === AGENT_SOUL_PATH || (sourceByPath.has(row.path) && row.path !== AGENT_MEMORY_PATH);
-    if (owned && isUnbacked(row, sourceByPath.get(row.path))) await deleteAgentFile(ctx, row);
+    const shipped = sourceByPath.get(row.path);
+    if (shipped && row.path !== AGENT_MEMORY_PATH && isUnbacked(row, shipped)) await deleteAgentFile(ctx, row);
   }
-  const edits: AgentFileEdit[] = [
-    { op: "write", path: AGENT_SOUL_PATH, content: rows.find((row) => row.path === AGENT_SOUL_PATH)?.content ?? "" },
-    ...rows
-      .filter((row) => row.path !== AGENT_SOUL_PATH && (withMemory || row.path !== AGENT_MEMORY_PATH))
-      .map((row): AgentFileEdit => ({ op: "write", path: row.path, content: row.content })),
-  ];
+  const edits = rows
+    .filter((row) => withMemory || row.path !== AGENT_MEMORY_PATH)
+    .map((row): AgentFileEdit => ({ op: "write", path: row.path, content: row.content }));
   await saveAgentFileEdits(ctx, { projectAgentId }, edits, { userId, attribution: undefined });
 }
 
@@ -144,26 +138,21 @@ export async function planAgentFileRefresh(
   projectAgentId: Id<"projectAgents">
 ): Promise<AgentRefreshPlan> {
   const [template, copy] = await Promise.all([listAgentFiles(ctx, { agentId }), listAgentFiles(ctx, { projectAgentId })]);
-  const templateByPath = new Map(template.map((row) => [row.path, row]));
   const copyByPath = new Map(copy.map((row) => [row.path, row]));
-  const paths = [AGENT_SOUL_PATH, ...template.filter((row) => !isReservedAgentFilePath(row.path)).map((row) => row.path)];
   const plan: AgentRefreshPlan = { replaced: [], added: [], local: [] };
-  for (const path of paths) {
-    const shipped = templateByPath.get(path);
-    const existing = copyByPath.get(path);
-    if (!existing) {
-      if (shipped && path !== AGENT_SOUL_PATH) plan.added.push(path);
-      else if (shipped?.content) plan.replaced.push(path);
-      continue;
+  for (const shipped of template) {
+    if (shipped.path === AGENT_MEMORY_PATH) continue;
+    const existing = copyByPath.get(shipped.path);
+    if (!existing) plan.added.push(shipped.path);
+    else if (existing.content !== shipped.content) {
+      plan.replaced.push(shipped.path);
+      if (isUnbacked(existing, shipped)) plan.local.push(shipped.path);
     }
-    if (existing.content === (shipped?.content ?? "")) continue;
-    plan.replaced.push(path);
-    if (isUnbacked(existing, shipped)) plan.local.push(path);
   }
   return plan;
 }
 
-/** A copy row older than the template's, or with none behind it, was not copied from it: the project wrote it. */
-function isUnbacked(copyRow: Doc<"agentFiles">, templateRow: Doc<"agentFiles"> | undefined): boolean {
-  return !templateRow || copyRow._creationTime < templateRow._creationTime;
+/** A copy row older than the template's was not copied from it: the project wrote it. */
+function isUnbacked(copyRow: Doc<"agentFiles">, templateRow: Doc<"agentFiles">): boolean {
+  return copyRow._creationTime < templateRow._creationTime;
 }

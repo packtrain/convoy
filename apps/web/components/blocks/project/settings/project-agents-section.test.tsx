@@ -606,7 +606,7 @@ describe("ProjectAgentsSection", () => {
     expect(screen.getByRole("radio", { name: /Create with new name/ })).toBeDefined();
     expect(screen.getByText("Import only templates without conflicts.")).toBeDefined();
     expect(screen.getByText("Copy conflicts with a timestamp suffix.")).toBeDefined();
-    expect(screen.getByText("Overwrite their fields, soul and files with the template's. Memory and files only the project has are kept.")).toBeDefined();
+    expect(screen.getByText("Overwrite their fields and files with the template's. Memory and files only the project has are kept.")).toBeDefined();
 
     fireEvent.click(screen.getByRole("radio", { name: /Create with new name/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -740,12 +740,11 @@ describe("ProjectAgentsSection", () => {
     // Until the files load, the person has not seen what is overwritten, so the action waits.
     expect(screen.getByRole("button", { name: "Update" })).toHaveProperty("disabled", true);
     expect(oneShotQueryMock).toHaveBeenCalledWith("agents.agentFiles.previewRefresh", { projectAgentId: "project_agent_1" });
-    resolvePlan({ replaced: ["SOUL.md"], added: ["checklists/review.md"], local: [] });
+    resolvePlan({ replaced: ["runbooks/release.md"], added: ["checklists/review.md"], local: [] });
 
     expect(await screen.findByRole("list", { name: "Overwrites" })).toBeDefined();
     const items = (name: string) => [...screen.getByRole("list", { name }).querySelectorAll("li")].map((item) => item.textContent);
-    // Settings call it Soul; the path is kept for people who use the CLI.
-    expect(items("Overwrites")).toEqual(["Soul (SOUL.md)"]);
+    expect(items("Overwrites")).toEqual(["runbooks/release.md"]);
     expect(items("Adds")).toEqual(["checklists/review.md"]);
     expect(screen.getByRole("heading", { name: "Update to v2?" })).toBeDefined();
     // Only what a person needs to decide: what is replaced, and that it is final.

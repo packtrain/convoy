@@ -2,7 +2,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { ThreadAgentFiles } from "../../lib/contracts/agentFiles";
 import type { AgentFileOwner } from "./validators";
-import { AGENT_MEMORY_PATH, AGENT_SOUL_PATH, MAX_AGENT_FILES, isReservedAgentFilePath, withHeading } from "./normalize";
+import { AGENT_MEMORY_PATH, MAX_AGENT_FILES, withHeading } from "./normalize";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -31,15 +31,12 @@ export async function listAgentFiles(ctx: Ctx, owner: AgentFileOwner): Promise<D
   return queryOwnerFiles(ctx, owner).take(MAX_AGENT_FILES + 1);
 }
 
-/** Soul and memory in full, other files as a list; empty parts are left out (docs/specs/agent-files.md#snapshot). */
+/** Memory in full, other files as a list; empty parts are left out (docs/specs/agent-files.md#snapshot). */
 export async function getProjectAgentPromptFiles(ctx: Ctx, projectAgentId: Id<"projectAgents">): Promise<Omit<ThreadAgentFiles, "agentName">> {
   const rows = await listAgentFiles(ctx, { projectAgentId });
-  const nonEmpty = (path: string) => {
-    const content = rows.find((row) => row.path === path)?.content;
-    return content?.trim() ? content : undefined;
-  };
-  const files = rows.filter((row) => !isReservedAgentFilePath(row.path)).map((row) => withHeading(row.path, row.content));
-  return { soul: nonEmpty(AGENT_SOUL_PATH), memory: nonEmpty(AGENT_MEMORY_PATH), ...(files.length > 0 && { files }) };
+  const memory = rows.find((row) => row.path === AGENT_MEMORY_PATH)?.content;
+  const files = rows.filter((row) => row.path !== AGENT_MEMORY_PATH).map((row) => withHeading(row.path, row.content));
+  return { memory: memory?.trim() ? memory : undefined, ...(files.length > 0 && { files }) };
 }
 
 export async function upsertAgentFile(

@@ -26,7 +26,8 @@ import type { SkillFile } from "@/convex/lib/contracts/skills";
  */
 export function SkillFileList({
   files,
-  reservedPaths = [],
+  sectionPaths = [],
+  reservedPaths,
   disabled = false,
   readOnly = false,
   description = "Additional files an agent can read on demand. Folders live in the path.",
@@ -38,7 +39,9 @@ export function SkillFileList({
 }: {
   /** Content may be left out when `loadFile` reads it on open. */
   files: { path: string; content?: string }[];
-  /** Paths no file in the list may take. */
+  /** Paths another section of the page owns; no file in the list may take them. */
+  sectionPaths?: string[];
+  /** Paths no file may take yet; see `SkillFileDialog`. */
   reservedPaths?: string[];
   disabled?: boolean;
   /** Files open to read, with no add, save or delete. */
@@ -219,6 +222,7 @@ export function SkillFileList({
           key={editingPath ?? "new-file"}
           file={editing.file}
           takenPaths={files.filter((file) => file.path !== editingPath).map((file) => file.path)}
+          sectionPaths={sectionPaths}
           reservedPaths={reservedPaths}
           pathPlaceholder={pathPlaceholder}
           pending={pending}

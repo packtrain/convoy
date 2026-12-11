@@ -40,13 +40,13 @@ export const agentsAndSkills: FeaturePageContent = {
     },
     {
       kind: "stage",
-      label: "Soul and memory",
+      label: "Memory and files",
       title: "Correct an agent once, not in every thread",
       body: "An agent writes what it learns to its memory, such as who owns billing. Every new thread with that agent starts with that memory, plus a list of the runbooks and checklists it keeps as files.",
       mock: <crops.MemoryStage />,
       cells: [
         { title: "Tell it in the thread", body: "When you correct it, the agent adds the fact to its memory with `convoy agent files`. Settings show who changed the memory last, such as Reviewer for Maya Chen.", mock: <crops.MemoryWrite /> },
-        { title: "Give it a voice", body: "SOUL.md says who the agent is and how it talks. People write it, and the agent changes it only when someone asks.", mock: <crops.SoulEditor /> },
+        { title: "Keep a procedure as a file", body: "Ask the agent to write down a procedure, and it saves a runbook with `convoy agent files`. Later threads see it in the file list and read it when the work needs it.", mock: <crops.RunbookWrite /> },
       ],
     },
     {
@@ -93,7 +93,7 @@ export const agentsAndSkills: FeaturePageContent = {
   details: [
     { label: "Runs on", items: ["Claude Code", "Codex", "Cursor", "OpenCode", "Antigravity"] },
     { label: "Skill limits", items: ["50 files", "256 KB per file", "1 MB per skill"] },
-    { label: "Agent file limits", items: ["16 KB soul", "16 KB memory", "50 files", "256 KB per file", "1 MB per agent"] },
+    { label: "Agent file limits", items: ["16 KB memory", "50 files", "256 KB per file", "1 MB per agent"] },
     { label: "Prompt options", items: ["Auto expand", "Autosubmit"] },
     { label: "Slash menu filters", items: ["`project:`", "`org:`", "`skill:`"] },
   ],

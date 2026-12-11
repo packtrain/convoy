@@ -305,11 +305,11 @@ both steps.
 | `project-agents list` | List Project agents |
 | `project-agents create` | Create a Project agent |
 | `project-agents update <projectAgentId>` | Update a Project agent |
-| `project-agents files list <projectAgentId>` | List a Project agent's files: `SOUL.md`, `MEMORY.md`, then any others with their first heading |
+| `project-agents files list <projectAgentId>` | List a Project agent's files: `MEMORY.md`, then any others with their first heading |
 | `project-agents files show <projectAgentId> <path>` | Print a Project agent's file |
 | `project-agents files write\|append\|replace <projectAgentId> <path>` | Edit a Project agent's file. Needs permission to manage agents |
-| `project-agents files move <projectAgentId> <path> <newPath>` | Rename a Project agent's file. Never `SOUL.md` or `MEMORY.md` |
-| `project-agents files delete <projectAgentId> <path>` | Delete a Project agent's file. Never `SOUL.md` or `MEMORY.md` |
+| `project-agents files move <projectAgentId> <path> <newPath>` | Rename a Project agent's file. Never `MEMORY.md`, and never onto a reserved name (`SOUL.md`, `AGENTS.md`, `USER.md`, `IDENTITY.md`) |
+| `project-agents files delete <projectAgentId> <path>` | Delete a Project agent's file. Never `MEMORY.md` |
 | `agent files list\|show\|write\|append\|replace\|move\|delete` | The same, for the agent the current thread runs as. Works only inside a thread bound to an agent |
 | `worktree-setups list` | List the project's worktree setup scripts and your approval of each |
 | `worktree-setups get [repo]` | Print a repo's worktree setup script |

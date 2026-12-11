@@ -89,7 +89,7 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
   );
 
   const show = subcommand("show", "Print a file")
-    .argument("<path>", "SOUL.md, MEMORY.md or another file's path")
+    .argument("<path>", "MEMORY.md or another file's path")
     .action(
       action(withAgentId, async (calls, [path], options: OutputOptions) => {
         const file = await calls.read(path);
@@ -103,14 +103,14 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
       .option("--file <file>", "Read the content from a local file")
       .addHelpText("after", "\nWithout --text or --file, the content is read from piped stdin.");
 
-  const write = withContent(subcommand("write", "Overwrite a file; --text \"\" clears it").argument("<path>", "SOUL.md, MEMORY.md or another file's path")).action(
+  const write = withContent(subcommand("write", "Overwrite a file; --text \"\" clears it").argument("<path>", "MEMORY.md or another file's path")).action(
     action(withAgentId, async (calls, [path], options: ContentOptions) => {
       await saveEdit(calls, { op: "write", path, content: await readContent(options) }, options);
     })
   );
 
   const replace = subcommand("replace", "Replace one exact string in a file")
-    .argument("<path>", "SOUL.md, MEMORY.md or another file's path")
+    .argument("<path>", "MEMORY.md or another file's path")
     .requiredOption("--old <text>", "Exact existing text")
     .requiredOption("--new <text>", "Replacement text")
     .option("--all", "Replace every occurrence")
@@ -120,13 +120,13 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
       })
     );
 
-  const append = withContent(subcommand("append", "Add text to the end of a file, on a new line").argument("<path>", "SOUL.md, MEMORY.md or another file's path")).action(
+  const append = withContent(subcommand("append", "Add text to the end of a file, on a new line").argument("<path>", "MEMORY.md or another file's path")).action(
     action(withAgentId, async (calls, [path], options: ContentOptions) => {
       await saveEdit(calls, { op: "append", path, content: await readContent(options) }, options);
     })
   );
 
-  const move = subcommand("move", "Rename a file; never SOUL.md or MEMORY.md")
+  const move = subcommand("move", "Rename a file; never MEMORY.md")
     .argument("<path>", "The file's path")
     .argument("<newPath>", "Its new path")
     .action(
@@ -135,7 +135,7 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
       })
     );
 
-  const remove = subcommand("delete", "Delete a file; never SOUL.md or MEMORY.md")
+  const remove = subcommand("delete", "Delete a file; never MEMORY.md")
     .argument("<path>", "The file's path")
     .action(
       action(withAgentId, async (calls, [path], options: OutputOptions) => {
@@ -144,7 +144,7 @@ export function buildAgentFilesCommand(withAgentId: boolean): Command {
     );
 
   return new Command("files")
-    .description(withAgentId ? "A Project agent's soul, memory and files" : "Your soul, memory and files, in a thread bound to an agent")
+    .description(withAgentId ? "A Project agent's memory and files" : "Your memory and files, in a thread bound to an agent")
     .addCommand(list)
     .addCommand(show)
     .addCommand(write)

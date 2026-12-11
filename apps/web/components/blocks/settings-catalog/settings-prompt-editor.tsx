@@ -79,6 +79,11 @@ export function PromptContentEditor({
   );
 }
 
+/** A mono file name over an editor, like Memory's `MEMORY.md`. */
+export function FileTag({ name }: { name: string }) {
+  return <span className="font-mono text-xs text-muted-foreground">{name}</span>;
+}
+
 interface ExpandablePromptEditorProps {
   /** Left of the expand button, e.g. a form label. */
   label: ReactNode;
@@ -189,6 +194,8 @@ export function ExpandablePromptEditor({
 
 interface SettingsPromptEditorProps {
   label: string;
+  /** A `FileTag` in place of the label; the editor is then named `dialogTitle`, like the section. */
+  tag?: string;
   dialogTitle?: string;
   wideViewAriaLabel?: string;
   value: string;
@@ -203,13 +210,14 @@ export function SettingsPromptEditor({
   label,
   dialogTitle = "Prompt",
   wideViewAriaLabel = "Open prompt editor wide view",
+  tag,
   ...props
 }: SettingsPromptEditorProps) {
   return (
     <ExpandablePromptEditor
       {...props}
-      label={<FormLabel>{label}</FormLabel>}
-      ariaLabel={label}
+      label={tag ? <FileTag name={tag} /> : <FormLabel>{label}</FormLabel>}
+      ariaLabel={tag ? dialogTitle : label}
       dialogTitle={dialogTitle}
       wideViewAriaLabel={wideViewAriaLabel}
       wrapInline={(editor) => <FormControl>{editor}</FormControl>}

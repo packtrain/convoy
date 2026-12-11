@@ -240,19 +240,15 @@ A Slash command behavior where selecting or typing the command key inserts the S
 _Avoid_: Auto-run, execute
 
 **Agent file**:
-A text file in an Agent's or Project agent's own file set, stored in Convoy and addressed by relative path, like a Skill file. Soul and Memory are two reserved Agent files; the rest are runbooks, checklists or anything else the agent keeps. The agent edits its own files from a thread.
-_Avoid_: Agent doc, reference doc, agent attachment, agent artifact
-
-**Soul**:
-The `SOUL.md` Agent file: the agent's voice and how it behaves. Its name and Agent appearance are not part of it. Separate from the Agent prompt, which says how it works.
-_Avoid_: Persona, identity file
+A file an Agent or Project agent carries besides its Agent prompt: its Memory or an Agent doc. The agent edits its own files from a thread. `SOUL.md`, `AGENTS.md`, `USER.md` and `IDENTITY.md` are reserved for later; no Agent file takes those names.
+_Avoid_: Agent attachment, agent artifact
 
 **Memory**:
 The `MEMORY.md` Agent file: facts and preferences a Project agent picks up while working. It belongs to the Project agent, never to the Agent it was copied from.
 _Avoid_: Knowledge base, notes
 
 **Agent doc**:
-Any Agent file other than `SOUL.md` and `MEMORY.md`, such as `runbooks/release.md`, read by the agent when its work needs it.
+Any Agent file other than `MEMORY.md`, such as `runbooks/release.md`, read by the agent when its work needs it.
 _Avoid_: Reference file, skill file
 
 **Agent appearance**:

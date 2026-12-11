@@ -97,7 +97,7 @@ export function ProjectAgentEditorPage({
   const resolvedAutomationDraft =
     automationDraft ?? automationToDraft(agent?.automation);
 
-  // An unsaved soul or memory draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
+  // An unsaved memory draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
   const [filesDirty, setFilesDirty] = useState(false);
   const leaveGuard = useUnsavedChangesGuard(canManage && filesDirty);
 

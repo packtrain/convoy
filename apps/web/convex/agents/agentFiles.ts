@@ -12,15 +12,7 @@ import { errors } from "./errors";
 import { getAgentFileByPath, listAgentFiles } from "./lib/agentFilesRepo";
 import { bumpAgentVersion, getAgentById } from "./lib/agentsRepo";
 import { planAgentFileRefresh, saveAgentFileEdits, type Author } from "./lib/lifecycle";
-import {
-  AGENT_FILE_PATHS,
-  AGENT_MEMORY_PATH,
-  AGENT_SOUL_PATH,
-  agentFileByteLength,
-  isReservedAgentFilePath,
-  normalizeAgentFilePath,
-  withHeading,
-} from "./lib/normalize";
+import { AGENT_MEMORY_PATH, agentFileByteLength, normalizeAgentFilePath, withHeading } from "./lib/normalize";
 import { getReadableAgent, requireActiveOrganization } from "./lib/permissions";
 import { getProjectAgentById, patchProjectAgent } from "./lib/projectAgentsRepo";
 import {
@@ -58,7 +50,7 @@ async function requireViewableProjectAgent(ctx: Ctx, args: { projectAgentId: Id<
   return (await authorizeProjectAccess(ctx, access.principal, projectAgent.projectId, ProjectPermission.PROJECT_VIEW)) ? projectAgent : null;
 }
 
-/** Soul and memory always list first; a missing row reads as empty. */
+/** Memory always lists first; a missing row reads as empty. */
 async function listFiles(ctx: Ctx, owner: AgentFileOwner): Promise<AgentFileSummary[]> {
   const rows = await listAgentFiles(ctx, owner);
   const summary = (path: string, row: Doc<"agentFiles"> | undefined) => ({
@@ -67,8 +59,8 @@ async function listFiles(ctx: Ctx, owner: AgentFileOwner): Promise<AgentFileSumm
     updatedAt: row?.updatedAt,
   });
   return [
-    ...AGENT_FILE_PATHS.map((path) => summary(path, rows.find((row) => row.path === path))),
-    ...rows.filter((row) => !isReservedAgentFilePath(row.path)).map((row) => summary(row.path, row)),
+    summary(AGENT_MEMORY_PATH, rows.find((row) => row.path === AGENT_MEMORY_PATH)),
+    ...rows.filter((row) => row.path !== AGENT_MEMORY_PATH).map((row) => summary(row.path, row)),
   ];
 }
 
@@ -76,7 +68,7 @@ async function readFile(ctx: Ctx, owner: AgentFileOwner, input: string): Promise
   const path = normalizeAgentFilePath(input);
   const row = await getAgentFileByPath(ctx, owner, path);
   if (!row) {
-    ensure(isReservedAgentFilePath(path)).isTrue(errors.AGENT_FILE_NOT_FOUND);
+    ensure(path).eq(AGENT_MEMORY_PATH, errors.AGENT_FILE_NOT_FOUND);
     return { path, content: "", bytes: 0 };
   }
   const author = await getUserById(ctx, row.updatedBy);
@@ -91,8 +83,8 @@ async function readFile(ctx: Ctx, owner: AgentFileOwner, input: string): Promise
 }
 
 /**
- * Edits a Project agent's files. Changing a template-owned one (the soul, or a doc the template
- * ships) marks the copy edited, as editing `prompt` does (docs/specs/agent-files.md#install-and-refresh).
+ * Edits a Project agent's files. Changing a doc the template ships marks the copy edited, as
+ * editing `prompt` does (docs/specs/agent-files.md#install-and-refresh).
  */
 async function editProjectAgentFiles(
   ctx: MutationCtx,
@@ -111,7 +103,6 @@ async function editProjectAgentFiles(
 // ponytail: one indexed read per changed path, full rows; a per-file summary table would make it a key lookup.
 async function anyTemplateOwned(ctx: MutationCtx, agentId: Id<"agents">, paths: string[]): Promise<boolean> {
   for (const path of paths) {
-    if (path === AGENT_SOUL_PATH) return true;
     if (path !== AGENT_MEMORY_PATH && (await getAgentFileByPath(ctx, { agentId }, path))) return true;
   }
   return false;
@@ -140,7 +131,7 @@ export const readForAgent = query({
   },
 });
 
-/** Saving the soul or a doc bumps `version`; starting memory never reaches a copy on refresh, so it does not. */
+/** Saving a doc bumps `version`; starting memory never reaches a copy on refresh, so it does not. */
 export const editForAgent = mutation({
   args: { agentId: v.id("agents"), edits: v.array(agentFileEditValidator) },
   returns: agentFileEditResultValidator,

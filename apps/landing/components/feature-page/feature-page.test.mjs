@@ -368,7 +368,7 @@ test('Environments page: overview, first use, three steps, checkouts, changes, m
   } finally { await browser.close(); }
 });
 
-test('Agents and skills page: the shared playbook, three nouns, agents, soul and memory, skills, prompts, templates and the CLI', async () => {
+test('Agents and skills page: the shared playbook, three nouns, agents, memory and files, skills, prompts, templates and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -419,7 +419,8 @@ test('Agents and skills page: the shared playbook, three nouns, agents, soul and
     assert.ok(await memory.getByText('Reviewer for Maya Chen', { exact: false }).first().isVisible(), 'the memory credits the agent that wrote it');
     for (const path of ['checklists/review.md', 'runbooks/release.md']) assert.equal(await memory.locator('li').filter({ hasText: new RegExp(`^${path.replace('.', '\\.')}$`) }).count(), 1, `the agent keeps ${path} as a file`);
     assert.ok(await memory.getByText(/^convoy agent files append MEMORY\.md/).isVisible(), 'the agent saves a correction with convoy agent files');
-    assert.equal(await memory.getByText('Save soul', { exact: true }).count(), 1, 'a cell shows the soul editor');
+    assert.ok(await memory.getByText(/^convoy agent files write runbooks\/release\.md/).isVisible(), 'the agent keeps a runbook with convoy agent files');
+    assert.ok(!/soul/i.test(await memory.innerText()), 'agents have no soul');
     assert.equal(await memory.locator('h3').count(), 2, 'two memory cells');
     const memoryStage = memory.locator('[inert]').first();
     const memoryFade = async entry => { const [frame, box] = await Promise.all([memoryStage.locator('..').boundingBox(), memoryStage.getByText(entry).boundingBox()]); return box.y + box.height < frame.y + frame.height * 0.58; };

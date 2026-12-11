@@ -30,6 +30,7 @@ function fileNameOf(path: string): string {
 export function SkillFileDialog({
   file,
   takenPaths,
+  sectionPaths = [],
   reservedPaths = [],
   pathPlaceholder = "references/fields.md",
   pending = false,
@@ -41,6 +42,8 @@ export function SkillFileDialog({
   /** Paths of the other files, so a collision is caught before saving. */
   takenPaths: string[];
   /** Paths another section of the page owns; matched in any case, as the server does. */
+  sectionPaths?: string[];
+  /** Paths no file may take yet, matched in any case: "AGENTS.md is reserved". */
   reservedPaths?: string[];
   pathPlaceholder?: string;
   /** A save is running: nothing can change until it settles. */
@@ -77,9 +80,15 @@ export function SkillFileDialog({
       fail(`Include a file name in the path, like ${pathPlaceholder}`);
       return;
     }
-    const reserved = reservedPaths.find((reservedPath) => reservedPath.toLowerCase() === path.toLowerCase());
+    const matching = (paths: string[]) => paths.find((candidate) => candidate.toLowerCase() === path.toLowerCase());
+    const sectionPath = matching(sectionPaths);
+    if (sectionPath) {
+      fail(`${sectionPath} has its own section on this page. Choose another path.`);
+      return;
+    }
+    const reserved = matching(reservedPaths);
     if (reserved) {
-      fail(`${reserved} has its own section on this page. Choose another path.`);
+      fail(`${reserved} is reserved. Choose another path.`);
       return;
     }
     if (takenPaths.includes(path)) {

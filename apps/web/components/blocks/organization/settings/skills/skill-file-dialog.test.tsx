@@ -54,10 +54,10 @@ describe("SkillFileDialog", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  test("a reserved path, in any case, is named at Path and the message clears once the path changes", () => {
+  test("a path another section owns, in any case, is named at Path and the message clears once the path changes", () => {
     const onSave = vi.fn();
 
-    render(<SkillFileDialog file={null} takenPaths={[]} reservedPaths={["MEMORY.md"]} onSave={onSave} onClose={vi.fn()} />);
+    render(<SkillFileDialog file={null} takenPaths={[]} sectionPaths={["MEMORY.md"]} onSave={onSave} onClose={vi.fn()} />);
 
     fireEvent.change(screen.getByLabelText("Path"), { target: { value: "memory.md" } });
     screen.getByRole("button", { name: "Done" }).focus();
@@ -73,6 +73,18 @@ describe("SkillFileDialog", () => {
     fireEvent.change(screen.getByLabelText("Path"), { target: { value: "runbooks/deploy.md" } });
     expect(screen.queryByText("MEMORY.md has its own section on this page. Choose another path.")).toBeNull();
     expect(screen.getByLabelText("Path").getAttribute("aria-invalid")).toBeNull();
+  });
+
+  test("a reserved path, in any case, is refused at Path", () => {
+    const onSave = vi.fn();
+
+    render(<SkillFileDialog file={null} takenPaths={[]} reservedPaths={["SOUL.md", "AGENTS.md"]} onSave={onSave} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Path"), { target: { value: "agents.md" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    expect(screen.getByText("AGENTS.md is reserved. Choose another path.")).toBeDefined();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   test("closing with unsaved edits asks first, and Keep editing keeps the draft", async () => {

@@ -574,7 +574,7 @@ Copy follows the product where a draft did not:
 ### Agents and skills
 
 Eight sections. The page sells shared instructions at the top and turns into
-a guide: the three nouns, then agents, their soul and memory, skills, prompts,
+a guide: the three nouns, then agents, their memory and files, skills, prompts,
 templates and the CLI.
 The page owner ruled out separate Use cases and Best practices sections, so
 each practice is a caption beside its capability. One story runs through it:
@@ -634,7 +634,7 @@ shifts left on a phone.
    thread ready to send. The caption carries the practice from the docs: the
    instructions say how the agent works on any task, and each task's request
    goes in the first message. The section links to Tasks and lists.
-4. **Soul and memory** (stage plus two cells, OS-2856): "Correct an agent
+4. **Memory and files** (stage plus two cells, OS-2856, OS-2895): "Correct an agent
    once, not in every thread". The body sells memory the agent writes itself
    and says every new thread starts with it, plus the list of its other
    files ([agent-files.md](agent-files.md)). The stage is Reviewer's Memory
@@ -648,9 +648,9 @@ shifts left on a phone.
    sits above the fade. Cells: the
    thread saving a correction with one shell row, `convoy agent files append
    MEMORY.md`, since the files instructions point the agent at that command;
-   then the Soul editor with Reviewer's voice, "Maya Chen" as its author, for
-   the rule that people write the soul and the agent changes it only when
-   asked.
+   then the thread keeping a procedure as a file, `convoy agent files write
+   runbooks/release.md`, the runbook the stage lists. Agents have no soul
+   (OS-2895), so the page never mentions one.
 5. **Skills** (stage plus two cells): "Stop pasting long procedures into
    threads". `skill-form.tsx` for `council` from its Details section (the
    name's `/` addon and the category), then SKILL.md with the opening and
