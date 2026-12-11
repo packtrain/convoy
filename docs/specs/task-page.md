@@ -52,9 +52,8 @@ Modeled on the PR reader, without its PR list on the left:
   "Open threads page", and the task menu. There is no close button.
 - **Main column**: the title (an sr-only `h1` carries the name, since the
   title is an editor; the ref is only in the breadcrumb), then Description,
-  then Subtasks
-  (Occurrences on a Recurring task), then artifacts, attachments and Checks,
-  then the activity timeline with its composer.
+  then artifacts, attachments and Checks (Resources), then Subtasks
+  (Occurrences on a Recurring task), as in the panel, then the activity timeline with its composer.
 - **Subtasks** use the panel's rule: cards below a 768px section, the table
   from 768px. Beside the properties the column is at most 720px, so the page
   shows cards: direct subtasks with their progress (`1/3`). A card opens that
@@ -80,7 +79,7 @@ Modeled on the PR reader, without its PR list on the left:
   (Back skips the gone task) and shows the skeleton until the List commits;
   the undo toast stays. Deleting several subtasks at once deletes their subtasks too, with
   the same undo toast (the panel asks first).
-- While loading, the skeleton keeps the header, title, Description, Subtasks
+- While loading, the skeleton keeps the header, title, Description, Resources, Subtasks
   rows and properties column in place.
 
 ## Data

@@ -3,7 +3,7 @@ import { TaskDescriptionEditorLoadingSkeleton } from "@/components/blocks/tasks/
 
 const PROPERTY_ROWS = ["List", "Type", "Status", "Priority", "Label", "Assignee", "Threads", "Due date", "Repeat", "Tags", "Created"];
 
-/** The loaded page's shape: breadcrumb header, title, Description and Subtasks, then the properties (right column from 56rem). */
+/** The loaded page's shape: breadcrumb header, title, Description, Resources and Subtasks, then the properties (right column from 56rem). */
 export function TaskPageSkeleton() {
   return (
     <main aria-label="Loading task" className="@container flex h-svh min-h-0 flex-col bg-background">
@@ -25,6 +25,8 @@ export function TaskPageSkeleton() {
         <div className="@4xl:col-start-1">
           <h3 className="mb-2 text-sm font-medium text-foreground">Description</h3>
           <TaskDescriptionEditorLoadingSkeleton />
+          <h3 className="mt-6 mb-2 text-sm font-medium text-foreground">Resources</h3>
+          <Skeleton className="h-4 w-56" />
           <h3 className="mt-6 mb-4 text-sm font-medium text-foreground">Subtasks</h3>
           {/* Subtasks are a table from a 768px main column (task-detail-subtasks.tsx): one-column containers of 832–895px only. */}
           <div className="space-y-2 @min-[832px]:hidden @min-[896px]:block">
@@ -54,9 +56,7 @@ export function TaskPageSkeleton() {
           ))}
         </div>
         <div className="@4xl:col-start-1">
-          <h3 className="mb-2 text-sm font-medium text-foreground">Resources</h3>
-          <Skeleton className="h-4 w-56" />
-          <div className="mt-6 space-y-3 border-t border-border pt-5">
+          <div className="-mt-2 space-y-3 border-t border-border pt-5">
             <h3 className="text-sm font-medium text-foreground">Activity</h3>
             <Skeleton className="h-4 w-64" />
           </div>

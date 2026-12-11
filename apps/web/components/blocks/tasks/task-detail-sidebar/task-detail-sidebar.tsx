@@ -648,11 +648,12 @@ export function TaskDetailSidebar({
     composer is inside it, at the end — in-stream rather than pinned
     (docs/specs/task-timeline.md). `mt-6` and the rule set the stream apart
     from the task's fields; `pt-3` keeps the open thread composer's tray clear
-    of the rule.
+    of the rule. On the page the grid gap spaces it, and `-mt-2` matches the
+    20px below the rule.
   */
   const timeline =
     isFullContentReady && !isRoleLoading ? (
-      <div ref={timelineSectionRef} className="mt-6 border-t border-border pt-3">
+      <div ref={timelineSectionRef} className={cn("border-t border-border pt-3", isPage ? "-mt-2" : "mt-6")}>
         {/* The rule stays on the column; the timeline's own padding is pulled back to its edge. */}
         <div className={cn(isPage && "-mx-4")}>
           <TaskTimeline
@@ -750,6 +751,7 @@ export function TaskDetailSidebar({
                   {isFullContentReady ? (
                     <>
                       {description}
+                      {artifactsAndChecks}
                       {subtasks}
                     </>
                   ) : (
@@ -765,10 +767,7 @@ export function TaskDetailSidebar({
                   <h3 className="mb-2 text-sm font-medium text-foreground @4xl:hidden">Properties</h3>
                   {metadata}
                 </aside>
-                <div className="min-w-0 @4xl:col-start-1">
-                  {isFullContentReady ? artifactsAndChecks : null}
-                  {timeline}
-                </div>
+                <div className="min-w-0 @4xl:col-start-1">{timeline}</div>
               </div>
             </AttachmentDropZone>
           ) : (
