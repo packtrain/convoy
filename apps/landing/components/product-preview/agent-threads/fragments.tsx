@@ -125,7 +125,7 @@ export const AttachAndSend = () => <div className={styles.fragment}><PreviewComp
 type Runtime = { runtime: PreviewRuntime; name: string; efforts?: string[]; models: (string | [group: string, icon: PreviewRuntime])[]; model: string; effort?: string; mode: string };
 const runtimes: Runtime[] = [
   { runtime: "claude-code", name: "Claude Code", efforts: ["Default", "Low", "Medium", "High", "Extra high", "Ultracode"], models: ["Default", "Sonnet 5.5", "Opus 5.5", "Fable 5.2", "Haiku 5.5"], model: "Opus 5.5", effort: "High", mode: "Plan" },
-  { runtime: "codex", name: "Codex", efforts: ["Default", "Low", "Medium", "High", "Extra high", "Max", "Ultra"], models: ["Default", "GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6 Luna", "GPT-5.6 Terra"], model: "GPT-6.2 Astra", effort: "Extra high", mode: "Ask to approve" },
+  { runtime: "codex", name: "Codex", efforts: ["Default", "Low", "Medium", "High", "Extra high", "Max", "Ultra"], models: ["Default", "GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6 Luna", "GPT-5.6 Terra"], model: "GPT-6.3 Astra", effort: "Extra high", mode: "Ask to approve" },
   { runtime: "opencode", name: "OpenCode", models: ["Default", ["Anthropic", "claude-code"], ["OpenAI", "codex"]], model: "Default", mode: "Plan" },
   { runtime: "cursor", name: "Cursor", models: ["Default", "Auto", "Composer 2.5", ["Anthropic", "claude-code"], ["OpenAI", "codex"]], model: "Composer 2.5", mode: "Guarded" },
   { runtime: "antigravity", name: "Antigravity", efforts: ["Default", "Low", "High"], models: ["Default", "Gemini 3.8 Flash", "Gemini 3.1 Pro"], model: "Gemini 3.1 Pro", effort: "High", mode: "Ask to approve" },

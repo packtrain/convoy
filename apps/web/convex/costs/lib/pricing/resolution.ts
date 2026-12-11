@@ -5,6 +5,7 @@ export const pricingCatalog = snapshot as PricingCatalog;
 
 // Reviewed spellings only. Bedrock geo and Mantle IDs are catalog rows with AWS rates.
 export const modelAliases: Readonly<Record<string, string>> = {
+  "openai/gpt-6.3-astra": "gpt-6.3-astra",
   "openai/gpt-6.2-astra": "gpt-6.2-astra",
   "openai/gpt-6.2-sol": "gpt-6.2-sol",
   "openai/gpt-6-astra": "gpt-6-astra",

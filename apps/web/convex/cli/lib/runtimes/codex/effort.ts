@@ -41,6 +41,7 @@ function catalogForModel(context?: CliRuntimeEffortContext) {
     return isAwsCodexModelSlot(slot) ? maxEffortCatalog : baseEffortCatalog;
   }
   switch (slot) {
+    case "gpt-6.3-astra":
     case "gpt-6.2-astra":
     case "gpt-6.2-sol":
     case "gpt-6-astra":

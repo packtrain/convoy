@@ -49,6 +49,8 @@ describe("model pricing resolution", () => {
   });
 
   it.each([
+    ["gpt-6.3-astra", 0.000008, 0.00004],
+    ["openai/gpt-6.3-astra", 0.000008, 0.00004],
     ["gpt-6.2-astra", 0.000008, 0.00004],
     ["openai/gpt-6.2-astra", 0.000008, 0.00004],
     ["gpt-6.2-sol", 0.000002, 0.00001],
@@ -99,7 +101,9 @@ describe("model pricing resolution", () => {
     });
     expect(options.length).toBeGreaterThan(0);
     for (const option of options) {
-      expect(resolveModelPricing(option.runModel!)).toMatchObject({ status: "resolved", match, modelKey: key(option.value) });
+      // LiteLLM e0fd666 has no AWS row for GPT-6.3 Astra yet (OS-2905); flip this when a refresh adds one.
+      const expected = option.value === "gpt-6.3-astra" ? { status: "unpriced" } : { status: "resolved", match, modelKey: key(option.value) };
+      expect(resolveModelPricing(option.runModel!)).toMatchObject(expected);
     }
   });
 

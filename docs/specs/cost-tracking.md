@@ -236,10 +236,17 @@ attribution together with pricing and source/completeness metadata.
 
 `convex/costs/lib/pricing/catalog.json` is a checked-in, pruned LiteLLM
 snapshot. Convex never fetches prices at runtime. The current snapshot uses
-[upstream revision 1b101e8](https://github.com/BerriAI/litellm/blob/1b101e8a61c2fb9e3477f15bf2cb5872d68dbd6d/model_prices_and_context_window.json),
-retrieved on 2026-11-21. It contains 112 direct OpenAI and Anthropic model
-entries, 144 AWS Bedrock entries and 17 direct Gemini API entries. This
-revision (OS-2481) adds the Gemini rows for Antigravity. Upstream also cut
+[upstream revision e0fd666](https://github.com/BerriAI/litellm/blob/e0fd6662c5160ef8df3c990c7e19b9041f07574b/model_prices_and_context_window.json),
+retrieved on 2026-12-11. It contains 117 direct OpenAI and Anthropic model
+entries, 147 AWS Bedrock entries and 17 direct Gemini API entries. This
+revision (OS-2905) adds direct GPT-6.3 Astra, the `-healthcare` variants of
+GPT-6 Astra, 6.1 Sol, 6.2 Astra and 6.2 Sol, and Bedrock GPT-6 Cyber. It has
+no AWS rows for GPT-6.3 Astra, so Codex runs on Mantle or Bedrock Runtime stay
+unpriced for that model. Upstream also raised GPT-5.6 Sol (and `gpt-5.6`) from
+$4 input and $20 output to $5 and $30 per million tokens, on its AWS rows too,
+and doubled Gemini 4 Argon and Carbon to $4 input and $20 output; every other
+prior rate is unchanged. The previous revision (1b101e8, 2026-11-21, OS-2481)
+added the Gemini rows for Antigravity. Upstream also cut
 `gpt-6-rosalind` from $15 input and $75 output to $10 and $50 per million
 tokens, with its cache rates scaled the same way; every other prior rate is
 unchanged. The previous revision (5231680, 2026-11-17, OS-2420) added GPT-6.2
@@ -301,7 +308,7 @@ long-context tariff from tokens aggregated across calls or runs.
 `resolveModelPricing` checks exact catalog keys before the explicit
 `modelAliases` map in `resolution.ts`. The initial aliases cover:
 
-- `openai/gpt-6.2-astra`, `openai/gpt-6.2-sol`, `openai/gpt-6-astra`,
+- `openai/gpt-6.3-astra`, `openai/gpt-6.2-astra`, `openai/gpt-6.2-sol`, `openai/gpt-6-astra`,
   `openai/gpt-6.1-sol`, `openai/gpt-6-sol`,
   `openai/gpt-6-luna`, and `openai/gpt-5.3-codex`.
 - Codex's Mantle model IDs `openai.gpt-6.2-astra`, `openai.gpt-6.2-sol`,
@@ -313,7 +320,7 @@ long-context tariff from tokens aggregated across calls or runs.
   catalog can send resolves to an AWS row. GPT-6.1 Sol uses $2
   input, $10 output, $0.10 cache read, and $2.50 base cache write per
   million tokens. These match the [official rates](https://developers.openai.com/api/docs/models/gpt-6.1-sol).
-  GPT-6.2 Sol has the same rates. GPT-6.2 Astra uses $8 input, $40 output,
+  GPT-6.2 Sol has the same rates. GPT-6.2 and 6.3 Astra use $8 input, $40 output,
   $0.40 cache read, and $10 base cache write per million tokens (LiteLLM).
 - `anthropic/claude-fable-5-2` and `anthropic.claude-fable-5-2`. Fable 5.2 uses $8 input,
   $40 output, $0.20 cache read, and $10 base cache write per million tokens.
@@ -347,7 +354,7 @@ Other aliases identify the direct API baseline and do not apply a vendor's
 billable tariff. Bare `anthropic.` IDs are in-region Bedrock spellings; they
 keep the direct rate. There is no general prefix, region, or date stripping.
 Unknown IDs and `default` remain unpriced. Every current Codex model slot has
-an explicit coverage assertion. GPT-6.2 Astra/Sol, GPT-6 Astra/Sol/Luna, GPT-6.1 Sol, GPT-5.6 Sol/Terra/Luna, GPT-5.5,
+an explicit coverage assertion. GPT-6.3 Astra, GPT-6.2 Astra/Sol, GPT-6 Astra/Sol/Luna, GPT-6.1 Sol, GPT-5.6 Sol/Terra/Luna, GPT-5.5,
 GPT-5.4, and GPT-5.4 Mini have prices. Spark has no direct priced entry in
 this snapshot. Its `chatgpt/` entry has no token rates, so it remains unpriced.
 

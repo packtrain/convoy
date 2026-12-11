@@ -60,6 +60,7 @@ describe("cli runtime ui registry", () => {
     expect(isSupportedCliModel("claude-code", "invalid")).toBe(false);
     expect(isSupportedCliModel("codex", "opus")).toBe(false);
     expect(isSupportedCliModel("codex", "default")).toBe(true);
+    expect(isSupportedCliModel("codex", "gpt-6.3-astra")).toBe(true);
     expect(isSupportedCliModel("codex", "gpt-6.2-astra")).toBe(true);
     expect(isSupportedCliModel("codex", "gpt-6.2-sol")).toBe(true);
     expect(isSupportedCliModel("codex", "gpt-6-astra")).toBe(true);
@@ -166,9 +167,8 @@ describe("cli runtime ui registry", () => {
   test("codex exposes its model catalog and trigger labels", () => {
     expect(getCliModelOptions("codex").map((option) => option.value)).toEqual([
       "default",
-      "gpt-6.2-astra",
+      "gpt-6.3-astra",
       "gpt-6.2-sol",
-      "gpt-6-astra",
       "gpt-6.1-sol",
       "gpt-6-sol",
       "gpt-6-luna",
@@ -177,6 +177,7 @@ describe("cli runtime ui registry", () => {
       "gpt-5.6-luna",
     ]);
     expect(getCliTriggerLabel("codex", "default")).toBe("Codex");
+    expect(getCliTriggerLabel("codex", "gpt-6.3-astra")).toBe("GPT-6.3 Astra");
     expect(getCliTriggerLabel("codex", "gpt-6.2-astra")).toBe("GPT-6.2 Astra");
     expect(getCliTriggerLabel("codex", "gpt-6.2-sol")).toBe("GPT-6.2 Sol");
     expect(getCliTriggerLabel("codex", "gpt-6-astra")).toBe("GPT-6 Astra");
@@ -250,7 +251,7 @@ describe("cli runtime ui registry", () => {
     expect(multiple?.map((group) => group.label)).toEqual([undefined, "OpenCode", "Amazon Bedrock"]);
   });
 
-  test.each(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra"])("codex forwards %s model context to the reasoning picker", (cliModel) => {
+  test.each(["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra"])("codex forwards %s model context to the reasoning picker", (cliModel) => {
     const context = { cliModel };
     expect(getCliEffortOptions("codex", context).map((option) => option.value))
       .toEqual(["default", "low", "medium", "high", "xhigh", "max", "ultra"]);

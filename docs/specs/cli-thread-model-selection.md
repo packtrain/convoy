@@ -103,11 +103,15 @@ machine, not only the profile's assigned key
 When the profile's Codex runtime reports `provider: "mantle"` or `"bedrock"`
 (see `cli-provider-keys.md` → Codex on AWS Bedrock and Mantle):
 
-- The Codex menu offers only GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Astra, GPT-6 Sol,
+- The Codex menu offers only GPT-6.3 Astra, GPT-6.2 Sol, GPT-6 Sol,
   GPT-6 Luna and the GPT-5.6 family (Sol, Terra, Luna), all served by Mantle and Bedrock
   Runtime. Codex 0.156.1's own Bedrock catalog lists the GPT-5.6 models and
   GPT-6 Astra. On 2026-11-17 (OS-2420), Bedrock Runtime answered for
   `global.openai.gpt-6.2-astra` and `-sol`, and Mantle recognized both IDs.
+  On 2026-12-11 (OS-2905), Bedrock Runtime answered for
+  `global.openai.gpt-6.3-astra` and Mantle's `/v1/models` listed
+  `openai.gpt-6.3-astra`. The retired GPT-6.2 Astra and GPT-6 Astra leave the
+  menu, but a stored selection still resolves to its AWS ID.
   `Default` is hidden because a machine default could be a model the provider
   does not have.
 - Stored slots stay the same. Mantle resolves `gpt-6-sol` to
