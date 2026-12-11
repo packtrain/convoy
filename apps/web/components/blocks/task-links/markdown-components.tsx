@@ -52,6 +52,8 @@ function ExternalLink({ href, className, children }: { href?: string; className?
         type="button"
         data-streamdown="link"
         data-incomplete={incomplete}
+        // Read when the link is quoted into the composer (docs/specs/thread-selection-quote.md).
+        data-href={incomplete ? undefined : href}
         onClick={() => href && !incomplete && setIsOpen(true)}
         className={cn("wrap-anywhere appearance-none text-left font-medium text-primary underline", className)}
       >

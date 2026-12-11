@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { RemoveScroll } from "react-remove-scroll";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
+import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { StarterKit } from "@tiptap/starter-kit";
@@ -53,6 +54,7 @@ import { PullRequestMentionNode, PullRequestMentionRows, type PullRequestMention
 import { PromptInputSlashCommand } from "./prompt-input-slash-command-extension";
 import { AttachmentFileMention, AttachmentReferenceProvider, AttachmentReferencePreview } from "./attachment-references";
 import { SlashCommandPreview, useSlashCommandPreview } from "./slash-command-preview";
+import { QuoteBlockNode, quoteBlockMarkdown } from "./thread-quotes";
 
 const NO_FILES: string[] = [];
 
@@ -77,6 +79,8 @@ interface SuggestionState {
 export interface PromptInputMentionApi {
   /** Append an `@path` mention pill to the end of the draft and focus. */
   insertFileMention: (path: string) => void;
+  /** Insert a quote block at the cursor, with an empty line under it (OS-2874). */
+  insertQuote: (markdown: string) => void;
   focus: () => void;
 }
 
@@ -163,10 +167,17 @@ function serializeNode(node: JSONContent, refs: ThreadComposerCommandRef[]): str
       const mention = toPullRequestMention(node.attrs);
       return mention ? attachedPullRequestName(mention) : "";
     }
+    case "quoteBlock":
+      return quoteBlockMarkdown(isRecord(node.attrs) && typeof node.attrs.text === "string" ? node.attrs.text : "");
     case "paragraph":
       return (node.content ?? []).map((child) => serializeNode(child, refs)).join("");
-    case "doc":
-      return (node.content ?? []).map((child) => serializeNode(child, refs)).join("\n");
+    case "doc": {
+      // A quote gets a blank line on each side; empty lines next to it add nothing (docs/specs/thread-selection-quote.md#sending).
+      const isQuote = (block?: JSONContent) => block?.type === "quoteBlock";
+      const blocks = node.content ?? [];
+      const kept = blocks.filter((block, index) => block.content?.length || isQuote(block) || !(isQuote(blocks[index - 1]) || isQuote(blocks[index + 1])));
+      return kept.map((block, index) => (index === 0 ? "" : isQuote(block) || isQuote(kept[index - 1]) ? "\n\n" : "\n") + serializeNode(block, refs)).join("");
+    }
     default:
       return (node.content ?? []).map((child) => serializeNode(child, refs)).join("");
   }
@@ -551,6 +562,7 @@ export function PromptInputTiptapTextarea({
       AttachmentFileMention,
       ModelMentionNode,
       PullRequestMentionNode.configure({ projectId: pullRequestMentions?.projectId }),
+      QuoteBlockNode,
     ],
     content: typeof initialContent === "object" ? initialContent : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", attachments.files, pullRequestMentions?.repos, slashCommands),
     editorProps: {
@@ -710,6 +722,18 @@ export function PromptInputTiptapTextarea({
           chain.insertContent(" ");
         }
         chain.insertFileMention({ type: "file-mention", path }).insertContent(" ").run();
+      },
+      insertQuote: (markdown: string) => {
+        const currentEditor = editorRef.current;
+        if (!currentEditor?.isEditable) return;
+        currentEditor
+          .chain()
+          .focus()
+          // A selected quote block would be replaced; insert after it instead.
+          .command(({ tr }) => (tr.selection instanceof NodeSelection && tr.setSelection(TextSelection.near(tr.doc.resolve(tr.selection.to))), true))
+          .insertContent([{ type: "quoteBlock", attrs: { text: markdown } }, { type: "paragraph" }])
+          .scrollIntoView()
+          .run();
       },
       focus: () => editorRef.current?.commands.focus("end"),
     };
