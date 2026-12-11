@@ -5,13 +5,15 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MessageResponse } from "./message";
 
-const { useThemeMock, createCodePluginSpy, streamdownPropsSpy } = vi.hoisted(() => ({
+const { useThemeMock, createCodePluginSpy, streamdownPropsSpy, toastError } = vi.hoisted(() => ({
+  toastError: vi.fn(),
   useThemeMock: vi.fn((): { resolvedTheme?: string } => ({ resolvedTheme: "dark" })),
   createCodePluginSpy: vi.fn(),
   streamdownPropsSpy: vi.fn(),
 }));
 
 vi.mock("next-themes", () => ({ useTheme: useThemeMock }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: toastError } }));
 vi.mock("@streamdown/code", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@streamdown/code")>();
   return {
@@ -121,5 +123,48 @@ describe("MessageResponse components", () => {
 
     expect(screen.getByTestId("caller-img").title).toBe("Ready");
     expect(container.querySelector('[data-streamdown="image-wrapper"]')).toBeNull();
+  });
+});
+
+describe("MessageResponse table copy (OS-2885)", () => {
+  test("copies a table as aligned text from its copy menu", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("ClipboardItem", class { constructor(readonly items: Record<string, Blob>) {} });
+    Object.defineProperty(navigator, "clipboard", { value: { write }, configurable: true });
+    render(<MessageResponse>{"| Name | Status |\n| --- | --- |\n| OS-1 | Done |"}</MessageResponse>);
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Copy table" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy as aligned text" }));
+
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    const blob = (write.mock.calls[0][0][0] as { items: Record<string, Blob> }).items["text/plain"];
+    const text = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsText(blob);
+    });
+    expect(text).toBe("Name  Status\n----  ------\nOS-1  Done");
+    vi.unstubAllGlobals();
+  });
+
+  test("names the size limit when a table is too large for an image", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("ClipboardItem", class { constructor(readonly items: Record<string, unknown>) {} });
+    Object.defineProperty(navigator, "clipboard", { value: { write }, configurable: true });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      measureText: () => ({ width: 40 }),
+    } as never);
+    const rows = Array.from({ length: 1100 }, (_, i) => `| OS-${i} | Done |`).join("\n");
+    render(<MessageResponse>{`| Task | Status |\n| --- | --- |\n${rows}`}</MessageResponse>);
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Copy table" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy as image" }));
+
+    await vi.waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("Table is too large for an image. Copy it as HTML or aligned text.")
+    );
+    expect(write).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 });
