@@ -199,7 +199,7 @@ export function ProjectAgentEditorPage({
       >
         <AgentReadonlyDetail agent={agent} onBack={goBack} />
         {projectAgentId ? (
-          <div className="mx-auto mt-6 flex w-full max-w-4xl flex-col gap-8">
+          <div className="mx-auto mt-8 flex w-full max-w-4xl flex-col gap-8 border-t border-border pt-8">
             <AgentFilesSections owner={{ projectAgentId }} canManage={false} />
           </div>
         ) : null}

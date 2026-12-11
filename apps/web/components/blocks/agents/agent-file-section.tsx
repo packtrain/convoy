@@ -141,7 +141,6 @@ export function AgentFilesSections({
       <SettingsSectionHeader
         title="Agent files"
         description={canManage ? "Each part saves on its own, separate from the agent's Save below." : undefined}
-        className="border-t border-border pt-8"
       />
       <Tabs
         orientation="vertical"
