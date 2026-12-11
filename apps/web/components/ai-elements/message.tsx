@@ -11,7 +11,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { CardBlock } from "@/components/custom/card-block";
+import { CopyableTable } from "@/components/blocks/table-copy";
 import { taskLinkComponents } from "@/components/blocks/task-links";
 import { useCodeTheme } from "@/lib/threads/hooks/use-diff-theme";
 import { cn } from "@/lib/utils";
@@ -309,15 +309,7 @@ export const MessageBranchPage = ({
 
 const markdownComponents: NonNullable<StreamdownProps["components"]> = {
   ...taskLinkComponents,
-  table: ({ children, className }) => (
-    <CardBlock className="my-3 overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className={cn("w-full border-collapse", className)}>
-          {children}
-        </table>
-      </div>
-    </CardBlock>
-  ),
+  table: ({ children, className }) => <CopyableTable className={className}>{children}</CopyableTable>,
   thead: ({ children, className }) => (
     <thead className={cn("border-b border-border bg-muted/60", className)}>
       {children}
