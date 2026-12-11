@@ -144,7 +144,9 @@ export function defaultCommitMessage(
     title = `${title} (#${pr.number})`;
   }
   // The Overview holds GitHub's first 100 commits; a partial list leaves GitHub's own body.
-  return subjects.length && commits.length >= commitCount ? `${title}\n\n${subjects.map((subject) => `- ${subject}`).join("\n")}` : title;
+  // A one-commit squash needs no list: its title already says it.
+  const listed = method === "squash" ? subjects.length > 1 : subjects.length > 0;
+  return listed && commits.length >= commitCount ? `${title}\n\n${subjects.map((subject) => `- ${subject}`).join("\n")}` : title;
 }
 
 /** What a merge would do with the member's `picked` method: the method, the Layers it takes along, and what blocks it. */
