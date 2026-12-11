@@ -143,12 +143,16 @@ test("status changes update every reference without changing text, selection, or
   fireEvent.keyDown(textbox, { key: "Tab" });
   await renderNodeViews();
   expect(textbox.querySelectorAll('[data-attachment-state="uploading"]')).toHaveLength(2);
+  // The spinner stands in for the file icon so the label never shifts.
+  expect(textbox.querySelectorAll('[data-attachment-state="uploading"] [role="status"]')).toHaveLength(2);
+  expect(textbox.querySelector('[data-attachment-state="uploading"] svg')).toBeNull();
   const json = editor.getJSON();
   const selection = editor.state.selection.toJSON();
   onChange.mockClear();
   update({ pendingAttachments: [{ filePartId: id, status: "uploaded" }] });
   expect(textbox.querySelectorAll('[data-attachment-state="uploaded"]')).toHaveLength(2);
   expect(textbox.querySelector('[role="status"]')).toBeNull();
+  expect(textbox.querySelectorAll('[data-attachment-state="uploaded"] svg')).toHaveLength(2);
   update({ pendingAttachments: [{ filePartId: id, status: "error", error: "Network failed" }] });
   expect(textbox.querySelectorAll('[title="Network failed"]')).toHaveLength(2);
   expect(editor.getJSON()).toEqual(json);

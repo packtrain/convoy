@@ -149,8 +149,9 @@ message editing through the shared thread composer.
   as a pull request. A queued row knows only the file names, so its labels are
   static.
 - Each reference stores the file-part ID separately from its filename. Pending
-  references show a spinner, even before the upload queue registers them.
-  Completion clears it; failure shows an error explanation and preserves submit
+  references show a spinner in place of the file icon, even before the upload
+  queue registers them. Completion swaps the icon back in, so the name never
+  moves; failure shows an error explanation and preserves submit
   blocking. Removing an attachment grays out every corresponding reference and
   marks it unavailable. A late upload completion cannot restore that reference.
 - Deleting or undoing references leaves attachments intact. Upload state changes

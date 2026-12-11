@@ -12,12 +12,16 @@ import { serializeAttachmentReference } from "@/lib/threads/message-attachments"
 import { getFileIcon, isPreviewableImageAttachment } from "@/lib/tasks/files";
 import { AttachmentReferencePreview } from "./preview";
 
-/** `#` opens the PR menu, so the pill shows a file icon; the text still carries `#name`. A plain helper keeps the icon lookup out of render. */
-function renderLabel(mediaType: string, name: string) {
+/** `#` opens the PR menu, so the pill shows a file icon; the text still carries `#name`. While uploading, a spinner takes the icon's slot so the name never shifts. */
+function renderLabel(mediaType: string, name: string, uploading: boolean) {
   const Icon = getFileIcon(mediaType);
   return (
     <>
-      <Icon className="mr-0.5 inline-block size-3.5 align-[-0.125em]" aria-hidden />
+      {uploading ? (
+        <Spinner className="mr-0.5 size-3.5 align-[-0.125em]" />
+      ) : (
+        <Icon className="mr-0.5 inline-block size-3.5 align-[-0.125em]" aria-hidden />
+      )}
       {name}
     </>
   );
@@ -45,7 +49,7 @@ function Reference({ node }: NodeViewProps) {
           ? "Uploading attachment"
           : "Attachment uploaded";
   const canPreview = !!file?.url && isPreviewableImageAttachment(file.mediaType, file.url);
-  const label = renderLabel(file?.mediaType ?? "", node.attrs.path);
+  const label = renderLabel(file?.mediaType ?? "", node.attrs.path, state === "uploading");
   return (
     <NodeViewWrapper
       as="span"
@@ -59,7 +63,6 @@ function Reference({ node }: NodeViewProps) {
         state === "unavailable" ? "text-muted-foreground opacity-60" : state === "error" ? "text-destructive" : "text-info"
       )}
     >
-      {state === "uploading" ? <Spinner /> : null}
       <AttachmentReferencePreview file={file} openOnClick>
         {canPreview ? (
           <button
