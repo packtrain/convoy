@@ -630,6 +630,13 @@ describe("MCP tools", () => {
     expect(runId?.type).toEqual(["string", "null"]);
   });
 
+  it("should have correct required fields for replace_in_task_description", () => {
+    const tool = getToolDefinitions().find((t) => t.name === "replace_in_task_description");
+
+    expect(tool?.inputSchema.required).toEqual(["taskId", "oldString", "newString"]);
+    expect(tool?.inputSchema.properties).toHaveProperty("replaceAll");
+  });
+
   it("should have correct required fields for replace_in_task_artifact", () => {
     const tools = getToolDefinitions();
     const tool = tools.find((t) => t.name === "replace_in_task_artifact");

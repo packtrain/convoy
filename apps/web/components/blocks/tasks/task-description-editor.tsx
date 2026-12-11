@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { EditorContent, EditorContext, useEditor, type JSONContent } from "@tiptap/react";
 import { useMutation } from "convex/react";
 import { toast } from "@/lib/toast";
@@ -63,6 +63,7 @@ import { useElementWidth } from "@/hooks/browser/use-element-width";
 
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/errors";
+import { CollaborativeDoc, type SyncedContent } from "@/components/blocks/collaboration";
 
 // Content height above which a collapsible description is clipped. See docs/specs/task-description-editor.md.
 const COLLAPSED_DESCRIPTION_HEIGHT_PX = 240;
@@ -160,9 +161,13 @@ function serializeEditorContent(editor: { getJSON: () => JSONContent; isEmpty: b
   return JSON.stringify(editor.getJSON());
 }
 
-export function TaskDescriptionEditor(props: {
+/** Either joins a live doc through `sync`, or saves the whole document, debounced, through `onSave`. */
+type TaskDescriptionEditorMode =
+  | { sync: SyncedContent | null; onSave?: never }
+  | { onSave: (value: string | null) => void; sync?: never };
+
+export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   value: string | null | undefined;
-  onSave: (value: string | null) => void;
   disabled?: boolean;
   debounceMs?: number;
   placeholder?: string;
@@ -176,6 +181,7 @@ export function TaskDescriptionEditor(props: {
   const {
     value,
     onSave,
+    sync,
     disabled = false,
     // Long enough to sit through a normal typing pause; blur and unmount still
     // flush, so nothing waits on it. See docs/specs/task-activity-log.md#coalescing.
@@ -206,7 +212,7 @@ export function TaskDescriptionEditor(props: {
   const lastSentValueRef = useRef<string | null>(value ?? null);
 
   // Only used for editor initialization. External changes are handled via the sync effect below.
-  const [initialContent] = useState<JSONContent>(() => parseDescriptionToDoc(value));
+  const [initialContent] = useState<JSONContent>(() => sync?.content ?? parseDescriptionToDoc(value));
   const contentRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(!collapsible);
   const [isOverflowing, setIsOverflowing] = useState(false);
@@ -226,14 +232,14 @@ export function TaskDescriptionEditor(props: {
     if (pending === null) {
       if (lastSentValueRef.current !== null) {
         lastSentValueRef.current = null;
-        onSave(null);
+        onSave?.(null);
       }
       return;
     }
 
     if (pending !== lastSentValueRef.current) {
       lastSentValueRef.current = pending;
-      onSave(pending);
+      onSave?.(pending);
     }
   }, [onSave]);
 
@@ -420,10 +426,12 @@ export function TaskDescriptionEditor(props: {
       }),
       Selection,
       Placeholder.configure({ placeholder }),
+      ...(sync?.extensions ?? []),
     ],
     content: initialContent,
     onUpdate: ({ editor: ed }) => {
-      if (isSettingContentRef.current) return;
+      // A synced doc sends its own steps (docs/specs/task-description-editor.md#live-editing).
+      if (isSettingContentRef.current || sync) return;
       const serialized = serializeEditorContent(ed);
       scheduleSave(serialized);
     },
@@ -486,7 +494,7 @@ export function TaskDescriptionEditor(props: {
 
   // If the server value changes externally while not focused, reflect it in the editor.
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || sync) return;
     if (isFocusedRef.current) return;
 
     const nextDoc = parseDescriptionToDoc(value);
@@ -494,7 +502,7 @@ export function TaskDescriptionEditor(props: {
     isSettingContentRef.current = true;
     editor.commands.setContent(nextDoc, { emitUpdate: false });
     isSettingContentRef.current = false;
-  }, [editor, value]);
+  }, [editor, sync, value]);
 
   useLayoutEffect(() => {
     const content = contentRef.current;
@@ -723,5 +731,21 @@ export function TaskDescriptionEditor(props: {
         </div>
       </EditorContext.Provider>
     </div>
+  );
+}
+
+/** The description on an existing task, live-synced with everyone who has it open. */
+export function SyncedTaskDescriptionEditor(props: {
+  taskId: Id<"tasks">;
+  value: string | null | undefined;
+  disabled: boolean;
+  loading: ReactNode;
+}) {
+  const { taskId, value, disabled, loading } = props;
+  return (
+    <CollaborativeDoc key={taskId} syncApi={api.tasks.sync} docId={taskId} readOnly={disabled} loading={loading}>
+      {/* No live doc (a viewer, or `open` failed): the read copy, read-only, since nothing would save edits. */}
+      {(sync) => <TaskDescriptionEditor sync={sync} value={value} disabled={disabled || !sync} collapsible />}
+    </CollaborativeDoc>
   );
 }

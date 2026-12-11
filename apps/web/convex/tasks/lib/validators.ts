@@ -175,3 +175,14 @@ export type TaskSection = Infer<typeof taskSectionValidator>;
 export function toTaskSection(section: Doc<"taskSections">): TaskSection {
   return { _id: section._id, name: section.name, color: section.color ?? null, rank: section.rank };
 }
+
+/** An exact-string replace in an artifact or a task description: exactly one match unless replaceAll. */
+export const exactReplaceResultValidator = v.union(
+  v.object({ ok: v.literal(true) }),
+  v.object({
+    ok: v.literal(false),
+    code: v.union(v.literal("old_string_not_found"), v.literal("multiple_matches")),
+    message: v.string(),
+  })
+);
+export type ExactReplaceResult = Infer<typeof exactReplaceResultValidator>;

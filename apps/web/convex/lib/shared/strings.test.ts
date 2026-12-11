@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { clampChars, countStringOccurrences, isSafeFileName } from "./strings";
+import { clampChars, countStringOccurrences, exactReplace, isSafeFileName } from "./strings";
 
 describe("isSafeFileName", () => {
   test.each(["note.txt", "screen shot.png", ".env", "résumé.pdf"])("accepts %j", (name) => {
@@ -45,5 +45,24 @@ describe("countStringOccurrences", () => {
     expect(countStringOccurrences("same same", "same")).toBe(2);
     expect(countStringOccurrences("aaaa", "aa")).toBe(2);
     expect(countStringOccurrences("artifact", "missing")).toBe(0);
+  });
+});
+
+describe("exactReplace", () => {
+  test("replaces a single match", () => {
+    expect(exactReplace("a b c", "b", "x", false, "the doc")).toEqual({ ok: true, content: "a x c" });
+  });
+
+  test("reports a missing match against the subject", () => {
+    expect(exactReplace("a b c", "z", "x", false, "the doc")).toEqual({
+      ok: false,
+      code: "old_string_not_found",
+      message: "oldString was not found in the doc",
+    });
+  });
+
+  test("refuses several matches unless replaceAll", () => {
+    expect(exactReplace("b b", "b", "x", false, "the doc")).toMatchObject({ ok: false, code: "multiple_matches" });
+    expect(exactReplace("b b", "b", "x", true, "the doc")).toEqual({ ok: true, content: "x x" });
   });
 });

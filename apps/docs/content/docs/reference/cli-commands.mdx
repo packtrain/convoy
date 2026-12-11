@@ -390,7 +390,8 @@ comments (`--comments <n>`, 1–50). Text output prints `Assignee:` (the human
 owner) and, when the task is delegated, `Delegated to:` (the executing
 agent). The description prints as Markdown under `Description:`, and
 `--json` returns it as Markdown too. Write it back with
-`convoy tasks update <taskId> --description "<markdown>"`.
+`convoy tasks update <taskId> --description "<markdown>"`, or change one part
+with [`convoy tasks replace-description`](#convoy-tasks-replace-description-taskid).
 
 A `Runs:` section lists the CLI threads that have worked the task — status,
 title, thread ID, runtime, and who ran it — newest first. This includes your
@@ -438,6 +439,26 @@ Same field flags as `create`, plus clearing variants:
 `--clear-delegation` clears the delegated agent (the owner is kept) and is
 mutually exclusive with `--delegate-to-agent`. Delegating a task with no
 owner auto-sets you as owner.
+
+A `--description` merges into the live document: only the blocks that differ
+from the current description change, so people editing it in the web app keep
+what they type in the other blocks. A block someone changed after you read
+the description goes back to your copy, so use `replace-description` to change
+part of it.
+
+### `convoy tasks replace-description <taskId>`
+
+Replace an exact string in a task's Markdown description (ID or ref). The
+edit merges into the live document, like `update --description`.
+
+| Flag | Purpose |
+|---|---|
+| `--old-string <text>` / `--old-string-file <path>` | Exact existing Markdown (**required**, non-empty) |
+| `--new-string <text>` / `--new-string-file <path>` | Replacement Markdown (**required**, may be empty) |
+| `--replace-all` | Replace every match; without it, exactly one match is required |
+
+No match, or several matches without `--replace-all`, exits with an error and
+leaves the description unchanged.
 
 ### `convoy tasks move <task>`
 

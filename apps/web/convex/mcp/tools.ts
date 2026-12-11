@@ -58,6 +58,7 @@ export type ToolName =
   | "create_task_comment"
   | "update_task"
   | "update_task_link"
+  | "replace_in_task_description"
   | "move_task"
   | "move_tasks_to_list"
   | "delete_task"
@@ -1311,7 +1312,9 @@ export function getToolDefinitions(
             type: ["string", "null"],
             description:
               "New description as Markdown, the same form get_task returns (null to clear). " +
-              "Task lists, tables, ==highlight== and <u>underline</u> are kept; a serialized ProseMirror JSON doc is also accepted.",
+              "Task lists, tables, ==highlight== and <u>underline</u> are kept; a serialized ProseMirror JSON doc is also accepted. " +
+              "This replaces the whole description: a block someone edited since you read it goes back to your copy. " +
+              "To change part of it, use replace_in_task_description.",
           },
           taskTypeKey: {
             type: ["string", "null"],
@@ -1357,6 +1360,40 @@ export function getToolDefinitions(
           },
         },
         required: ["taskId"],
+      },
+    },
+    {
+      name: "replace_in_task_description",
+      description:
+        "Replace an exact string in a task's description, matched against the Markdown get_task returns. " +
+        "Merges into the live document, so people editing the description keep their typing.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          taskId: {
+            type: "string",
+            description: "Task ID or ref (e.g. 'ABC-5').",
+          },
+          projectId: {
+            type: "string",
+            description: "Project ID. Optional if configured via ?project= URL parameter.",
+          },
+          oldString: {
+            type: "string",
+            description:
+              "Exact existing Markdown to replace. Whitespace, newlines, and casing must match.",
+          },
+          newString: {
+            type: "string",
+            description: "Replacement Markdown. Empty deletes the matched text.",
+          },
+          replaceAll: {
+            type: "boolean",
+            description:
+              "Replace every occurrence. Defaults to false, which requires exactly one match.",
+          },
+        },
+        required: ["taskId", "oldString", "newString"],
       },
     },
     {

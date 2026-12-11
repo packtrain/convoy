@@ -87,6 +87,10 @@ const eslintConfig = defineConfig([
               message: "Import the integrations module through @/components/blocks/integrations.",
             },
             {
+              group: ["@/components/blocks/collaboration/*"],
+              message: "Import the collaboration module through @/components/blocks/collaboration.",
+            },
+            {
               group: ["@/components/blocks/evidence/*"],
               message: "Import the evidence module through @/components/blocks/evidence.",
             },

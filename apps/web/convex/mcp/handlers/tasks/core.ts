@@ -33,7 +33,7 @@ import {
 } from "../../lib/tasks/resources";
 import { resolveProjectLabelId } from "./labels";
 import { resolveChecklistId } from "../checks";
-import type { ToolHandler } from "../context";
+import type { ToolHandler, ToolResult } from "../context";
 import { buildRecurrenceWrite, getRecurrenceDetail, recurrenceWriteError, writeRecurrence } from "./recurrences";
 
 const VALID_PRIORITIES = Object.values(PriorityValues) as Array<
@@ -359,6 +359,27 @@ export const handleUpdateTask: ToolHandler = async ({
     await writeRecurrence(ctx, apiKey, taskId, recurrence).catch((error: unknown) => {
       throw updatedOther ? recurrenceWriteError(error, `Updated ${task.refId}`) : error;
     });
+  }
+  return result;
+};
+
+export const handleReplaceInTaskDescription: ToolHandler = async ({ ctx, apiKey, attributionToken, args, getProjectId }) => {
+  const taskId = await resolveTaskIdOrRef(ctx, apiKey, should.beString(args, "taskId"), "taskId", getProjectId);
+  const oldString = should.beString(args, "oldString");
+  const newString = args.newString;
+  if (typeof newString !== "string") {
+    throwInvalidParams("newString is required and must be a string");
+  }
+  const result = await ctx.runMutation(api.tasks.core.replaceInDescription, {
+    id: taskId,
+    oldString,
+    newString,
+    replaceAll: should.beOptionalBoolean(args, "replaceAll") ?? false,
+    apiKey,
+    attributionToken,
+  });
+  if (result.ok === false) {
+    return { isError: true, content: [{ type: "text", text: JSON.stringify(result, null, 2) }] } satisfies ToolResult;
   }
   return result;
 };

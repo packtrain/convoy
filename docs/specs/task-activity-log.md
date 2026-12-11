@@ -152,6 +152,15 @@ The `{ type: "description" }` member stays in `changeDetailsValidator` and in th
 `ActivityChangeDetails` union: historical rows carry it and must keep validating
 on read. Both fields are already `v.optional`, so nothing needs a migration.
 
+A live description (OS-2851) logs the row from the editing client's snapshot,
+attributed to whoever sent it, since steps carry no author. Agent writes log
+it from their own mutation, with thread attribution. When `open` catches up a
+snapshot that the last editor never sent, nothing is logged
+([Collaborative documents](collaborative-documents.md#the-read-copy)). So if
+someone opens the task while an editor's 3 s snapshot is still pending, that
+edit gets no row: the catch-up writes the read copy first, and the editor's
+snapshot then finds nothing changed.
+
 ### Comments (`comment_added`) — retired
 
 **No longer emitted.** The merged timeline renders the comment itself, so an

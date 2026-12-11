@@ -6,6 +6,7 @@ import { getTaskCommand } from "./get.js";
 import { refsTasksCommand } from "./refs.js";
 import { createTaskCommand } from "./create.js";
 import { updateTaskCommand } from "./update.js";
+import { replaceDescriptionCommand } from "./replace-description.js";
 import { moveTaskCommand } from "./move.js";
 import { deleteTaskCommand } from "./delete.js";
 import { taskArtifactsCommand } from "./artifacts/index.js";
@@ -32,6 +33,7 @@ export const tasksCommand = new Command("tasks")
   .addCommand(taskLinksCommand)
   .addCommand(createTaskCommand)
   .addCommand(updateTaskCommand)
+  .addCommand(replaceDescriptionCommand)
   .addCommand(moveTaskCommand)
   .addCommand(moveTasksToListCommand)
   .addCommand(taskRecurrenceCommand)

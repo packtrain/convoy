@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { normalizeTaskDescription, taskDescriptionToMarkdown } from "./taskDescription";
+import { normalizeTaskDescription, parseStoredTaskDescription, taskDescriptionToMarkdown } from "./taskDescription";
 
 type DocNode = {
   type?: string;
@@ -238,5 +238,20 @@ describe("taskDescriptionToMarkdown", () => {
   test("passes legacy plain text and non-doc JSON through", () => {
     expect(taskDescriptionToMarkdown("legacy *plain* text")).toBe("legacy *plain* text");
     expect(taskDescriptionToMarkdown("[1,2,3]")).toBe("[1,2,3]");
+  });
+});
+
+// New block: nothing else covers seeding a synced doc from the stored read copy.
+describe("parseStoredTaskDescription", () => {
+  test("salvages a stored doc that does not fit the schema through its Markdown, never as JSON text", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const emptyDoc = { type: "doc", content: [{ type: "paragraph" }] };
+    expect(parseStoredTaskDescription('{"type":"doc"}')).toEqual(emptyDoc);
+    expect(parseStoredTaskDescription('{"type":"doc","content":[]}')).toEqual(emptyDoc);
+    expect(
+      parseStoredTaskDescription(JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "kept" }, { type: "text", text: "" }] }] }))
+    ).toEqual({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "kept" }] }] });
+    expect(parseStoredTaskDescription("plain old text")).toEqual({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "plain old text" }] }] });
+    warn.mockRestore();
   });
 });

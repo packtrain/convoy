@@ -24,6 +24,22 @@ export function countStringOccurrences(content: string, searchString: string): n
   return count;
 }
 
+/** Replaces an exact string: one match, or every match with `replaceAll`. `subject` names the content in errors. */
+export function exactReplace(
+  content: string,
+  oldString: string,
+  newString: string,
+  replaceAll: boolean | undefined,
+  subject: string
+): { ok: true; content: string } | { ok: false; code: "old_string_not_found" | "multiple_matches"; message: string } {
+  const count = countStringOccurrences(content, oldString);
+  if (count === 0) return { ok: false, code: "old_string_not_found", message: `oldString was not found in ${subject}` };
+  if (count > 1 && replaceAll !== true) {
+    return { ok: false, code: "multiple_matches", message: "oldString matches multiple locations; pass replaceAll to replace every occurrence" };
+  }
+  return { ok: true, content: content.split(oldString).join(newString) };
+}
+
 /**
  * True for a single path segment: no separators, control characters, `.`/`..`,
  * and at most 255 characters. Attachment file names must pass this (OS-1902).

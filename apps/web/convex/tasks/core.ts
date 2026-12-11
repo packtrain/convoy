@@ -6,7 +6,14 @@ import { paginationOptsValidator } from "convex/server";
 import { v, ConvexError } from "convex/values";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
 import { statusValidator, priorityValidator } from "../lib/contracts/validators";
-import { normalizeTaskDescription, taskDescriptionToMarkdown } from "../lib/contracts/taskDescription";
+import {
+  normalizeTaskDescription,
+  storedTaskDescription,
+  taskDescriptionCodec,
+  taskDescriptionToMarkdown,
+} from "../lib/contracts/taskDescription";
+import { deleteSyncedDoc, editSyncedDocMarkdown, readSyncedDoc } from "../lib/collaboration/sync";
+import { exactReplace } from "../lib/shared/strings";
 import {
   getAuthenticatedAccess,
   getAuthenticatedUser,
@@ -47,6 +54,8 @@ import {
   type GetByRefLookupResult,
   type TaskUpdateFields,
   assigneeIdInputValidator,
+  exactReplaceResultValidator,
+  type ExactReplaceResult,
 } from "./lib/validators";
 import { buildTaskSearchText } from "./lib/searchText";
 import { assertProjectAllowsStatus } from "./lib/invariants";
@@ -65,7 +74,7 @@ import {
 } from "./lib/assignees";
 import { getDescendants } from "./lib/tree";
 import { deleteRecurrenceByTaskId, getRecurrenceByTaskId, insertRecurrence, listRecurrencesByProject, trackDuplicatedOccurrence } from "./recurrences/lib/recurrencesRepo";
-import { archiveTasksByIds, copyTaskTree, unarchiveTasksByIds } from "./lib/lifecycle";
+import { archiveTasksByIds, copyTaskTree, unarchiveTasksByIds, writeTaskDescription } from "./lib/lifecycle";
 import type { Priority } from "../../lib/tasks/priority";
 import { ensure } from "../lib/shared/ensure";
 import { buildPatch, clearable, mapDefined } from "../lib/shared/patch";
@@ -316,9 +325,17 @@ export const countChildrenBatch = internalQuery({
 /** `markdown` returns the description as agents read it; omitted, the stored doc JSON. */
 const descriptionFormatValidator = v.optional(v.literal("markdown"));
 
-function withDescriptionFormat<T extends { description?: string | null }>(task: T, format: "markdown" | undefined): T {
-  if (format !== "markdown" || typeof task.description !== "string") return task;
-  return { ...task, description: taskDescriptionToMarkdown(task.description) };
+/** Markdown comes from the live doc when there is one, since the read copy trails it until the next snapshot. */
+async function withDescriptionFormat<T extends { _id: Id<"tasks">; description?: string | null }>(
+  ctx: QueryCtx,
+  task: T,
+  format: "markdown" | undefined
+): Promise<T> {
+  if (format !== "markdown") return task;
+  const codec = taskDescriptionCodec();
+  const live = await readSyncedDoc(ctx, task._id, codec.schema);
+  if (live) return { ...task, description: codec.serialize(live) };
+  return typeof task.description === "string" ? { ...task, description: taskDescriptionToMarkdown(task.description) } : task;
 }
 
 export const getById = query({
@@ -343,7 +360,7 @@ export const getById = query({
     const project = access.project;
 
     const [enriched] = await withAgentThreadWork(ctx, await enrichTasksWithUserDetails(ctx, [task], project));
-    return enriched ? withDescriptionFormat(enriched, args.descriptionFormat) : null;
+    return enriched ? await withDescriptionFormat(ctx, enriched, args.descriptionFormat) : null;
   },
 });
 
@@ -465,14 +482,9 @@ export const getByRefs = query({
     const enrichedTasks = await withAgentThreadWork(ctx, await enrichTasksWithUserDetails(ctx, resolvedTasks, project));
     const enrichedTaskMap = new Map(enrichedTasks.map((task) => [task._id, task]));
 
-    const results = lookupResults.map(
-      (
-        result
-      ): {
-        ref: string;
-        task: (typeof taskReturnValidator)["type"] | null;
-        error?: string;
-      } => {
+    type RefResult = { ref: string; task: (typeof taskReturnValidator)["type"] | null; error?: string };
+    const results = await Promise.all(
+      lookupResults.map(async (result): Promise<RefResult> => {
         if (!result.taskDoc) {
           if (result.error) {
             return { ref: result.ref, task: null, error: result.error };
@@ -481,8 +493,8 @@ export const getByRefs = query({
         }
 
         const enrichedTask = enrichedTaskMap.get(result.taskDoc._id);
-        return { ref: result.ref, task: enrichedTask ? withDescriptionFormat(enrichedTask, args.descriptionFormat) : null };
-      }
+        return { ref: result.ref, task: enrichedTask ? await withDescriptionFormat(ctx, enrichedTask, args.descriptionFormat) : null };
+      })
     );
 
     return { results };
@@ -843,6 +855,14 @@ async function logTaskUpdateChanges(
   await emitEvents(ctx, events);
 }
 
+/** A description write as the stored read copy. A live synced doc takes it as steps, so open editors keep their typing. */
+async function resolveDescriptionWrite(ctx: MutationCtx, taskId: Id<"tasks">, description: string | null | undefined) {
+  if (description === undefined) return undefined;
+  const markdown = description === null ? "" : taskDescriptionToMarkdown(description);
+  const synced = await editSyncedDocMarkdown(ctx, taskId, taskDescriptionCodec(), () => markdown);
+  return synced ? storedTaskDescription(synced) : normalizeTaskDescription(description);
+}
+
 export const update = mutation({
   args: {
     id: v.id("tasks"),
@@ -871,7 +891,7 @@ export const update = mutation({
 
     const updateArgs = {
       ...args,
-      description: normalizeTaskDescription(args.description),
+      description: await resolveDescriptionWrite(ctx, task._id, args.description),
       assigneeId: resolveMeAssignee(args.assigneeId, user._id),
     };
     const currentSplit = getTaskAssigneeSplit(task);
@@ -910,6 +930,42 @@ export const update = mutation({
     }
 
     return null;
+  },
+});
+
+/** Replaces an exact string in the description's Markdown, as artifacts do: one match unless replaceAll. */
+export const replaceInDescription = mutation({
+  args: {
+    id: v.id("tasks"),
+    oldString: v.string(),
+    newString: v.string(),
+    replaceAll: v.optional(v.boolean()),
+    apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
+  },
+  returns: exactReplaceResultValidator,
+  handler: async (ctx, args): Promise<ExactReplaceResult> => {
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const task = await ensure(getActiveTaskById(ctx, args.id)).notNull(errors.TASK_NOT_FOUND);
+    await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
+    ensure(args.oldString).notEq("", errors.OLD_STRING_REQUIRED);
+
+    let failure: ExactReplaceResult | undefined;
+    const edit = (markdown: string) => {
+      const replaced = exactReplace(markdown, args.oldString, args.newString, args.replaceAll, "the task description");
+      if (replaced.ok) return replaced.content;
+      failure = replaced;
+      return markdown;
+    };
+    const codec = taskDescriptionCodec();
+    const doc =
+      (await editSyncedDocMarkdown(ctx, task._id, codec, edit)) ??
+      codec.parse(edit(task.description ? taskDescriptionToMarkdown(task.description) : ""));
+    if (failure) return failure;
+
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    await writeTaskDescription(ctx, task, storedTaskDescription(doc), { userId: user._id, attribution });
+    return { ok: true };
   },
 });
 
@@ -1152,6 +1208,7 @@ export const permanentlyDelete = internalMutation({
 
     await deleteAgentThreadWorkByTask(ctx, task.projectId, args.taskId);
     await deleteRecurrenceByTaskId(ctx, args.taskId);
+    await deleteSyncedDoc(ctx, args.taskId);
     await deleteTask(ctx, args.taskId);
   },
 });

@@ -1,6 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import { is } from "@/lib/type-guards";
 import {
+  getTaskDescriptionSchema,
   parseTaskDescriptionMarkdown,
   serializeTaskDescriptionDocAsMarkdown,
 } from "@/lib/tasks/task-description-markdown";
@@ -45,17 +46,21 @@ function createPlainTextTaskDescriptionDoc(text: string) {
   };
 }
 
+/** Markdown as a doc. Markdown that cannot be made to fit the schema becomes one plain-text paragraph. */
+function parseTaskDescriptionMarkdownOrText(markdown: string): JSONContent {
+  try {
+    return parseTaskDescriptionMarkdown(markdown);
+  } catch (error) {
+    console.warn("[tasks] Failed to parse markdown task description; falling back to plain-text doc.", error);
+    return createPlainTextTaskDescriptionDoc(markdown);
+  }
+}
+
 function normalizeTaskDescriptionString(value: string): string {
   if (parseStoredDoc(value)) {
     return value;
   }
-
-  try {
-    return JSON.stringify(parseTaskDescriptionMarkdown(value));
-  } catch (error) {
-    console.warn("[tasks] Failed to parse markdown task description; falling back to plain-text doc.", error);
-    return JSON.stringify(createPlainTextTaskDescriptionDoc(value));
-  }
+  return JSON.stringify(parseTaskDescriptionMarkdownOrText(value));
 }
 
 /** Turns a written description (doc JSON, or Markdown from an agent) into stored doc JSON. */
@@ -81,4 +86,36 @@ export function taskDescriptionToMarkdown(value: string): string {
     console.warn("[tasks] Failed to serialize task description as markdown; returning stored JSON.", error);
     return value;
   }
+}
+
+/** The stored read copy as a schema-valid doc, for a synced doc's first version. A doc outside the schema goes through Markdown; legacy plain text becomes a paragraph. */
+export function parseStoredTaskDescription(value: string | undefined): JSONContent {
+  const stored = value ? parseStoredDoc(value) : null;
+  if (stored) {
+    try {
+      const doc = getTaskDescriptionSchema().nodeFromJSON(stored);
+      doc.check();
+      return doc.toJSON() as JSONContent;
+    } catch (error) {
+      console.warn("[tasks] Stored task description does not fit the schema; syncing it through Markdown.", error);
+      return parseTaskDescriptionMarkdownOrText(taskDescriptionToMarkdown(value!));
+    }
+  }
+  return createPlainTextTaskDescriptionDoc(value?.trim() ?? "");
+}
+
+/** The description's schema and Markdown form, for the synced doc (convex/lib/collaboration/sync.ts). */
+export function taskDescriptionCodec() {
+  return {
+    schema: getTaskDescriptionSchema(),
+    serialize: serializeTaskDescriptionDocAsMarkdown,
+    parse: parseTaskDescriptionMarkdownOrText,
+  };
+}
+
+/** A doc as the stored read copy: null when it holds only an empty paragraph, as the editor saved it. */
+export function storedTaskDescription(doc: JSONContent): string | null {
+  const blocks = doc.content ?? [];
+  const empty = blocks.length === 0 || (blocks.length === 1 && blocks[0].type === "paragraph" && !blocks[0].content?.length);
+  return empty ? null : JSON.stringify(doc);
 }

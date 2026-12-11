@@ -70,6 +70,7 @@ const CONVOY_TOOL_NAMES = {
   create_task_comment: true,
   update_task: true,
   update_task_link: true,
+  replace_in_task_description: true,
   move_task: true,
   move_tasks_to_list: true,
   delete_task: true,

@@ -71,7 +71,7 @@ export const skillEditValidator = v.union(
 /**
  * A partial edit reports failure instead of throwing, so an agent recovers
  * without a failed tool call (docs/specs/skills.md#authoring). Mirrors
- * `replaceInTaskArtifactResultValidator`, plus the occurrence count the agent
+ * `exactReplaceResultValidator`, plus the occurrence count the agent
  * needs to decide between a longer `oldString` and `replaceAll`, and the batch
  * position of the edit that stopped the save — the save is atomic, so every
  * other edit was rolled back too. `version` is the saved drift signal.

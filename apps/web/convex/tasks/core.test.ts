@@ -2505,6 +2505,66 @@ describe("update", () => {
   });
 });
 
+// Same rules as replaceInTaskArtifact; the synced-doc path is in sync.test.ts (OS-2851).
+describe("replaceInDescription", () => {
+  const doc = (text: string) => JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+
+  test("replaces one match in the Markdown and logs description_edited", async () => {
+    const ctx = createTestContext();
+    const { project, user, asUser, t } = await ctx.setupProject();
+    const task = await ctx.task(project._id, user._id, { description: doc("alpha beta gamma") });
+
+    vi.useFakeTimers();
+    try {
+      const result = await asUser.mutation(api.tasks.core.replaceInDescription, { id: task._id, oldString: "beta", newString: "**delta**" });
+      expect(result).toEqual({ ok: true });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const updated = await asUser.query(api.tasks.core.getById, { id: task._id, descriptionFormat: "markdown" });
+    expect(updated?.description).toBe("alpha **delta** gamma");
+    const logs = await asUser.query(api.tasks.activity.listByTask, { taskId: task._id, paginationOpts: { numItems: 10, cursor: null } });
+    expect(logs.page.some((log) => log.eventType === "description_edited")).toBe(true);
+  });
+
+  test("returns an error result for no match or several matches without replaceAll", async () => {
+    const ctx = createTestContext();
+    const { project, user, asUser } = await ctx.setupProject();
+    const task = await ctx.task(project._id, user._id, { description: doc("a b a") });
+
+    expect(await asUser.mutation(api.tasks.core.replaceInDescription, { id: task._id, oldString: "z", newString: "y" })).toMatchObject({
+      ok: false,
+      code: "old_string_not_found",
+    });
+    expect(await asUser.mutation(api.tasks.core.replaceInDescription, { id: task._id, oldString: "a", newString: "y" })).toMatchObject({
+      ok: false,
+      code: "multiple_matches",
+    });
+    await expect(asUser.mutation(api.tasks.core.replaceInDescription, { id: task._id, oldString: "", newString: "y" })).rejects.toThrow(
+      "oldString must be non-empty"
+    );
+    expect((await asUser.query(api.tasks.core.getById, { id: task._id }))?.description).toBe(doc("a b a"));
+
+    expect(await asUser.mutation(api.tasks.core.replaceInDescription, { id: task._id, oldString: "a", newString: "y", replaceAll: true })).toEqual({ ok: true });
+    expect((await asUser.query(api.tasks.core.getById, { id: task._id, descriptionFormat: "markdown" }))?.description).toBe("y b y");
+  });
+
+  test("requires task:update", async () => {
+    const ctx = createTestContext();
+    const { project, user, org } = await ctx.setupProject();
+    const task = await ctx.task(project._id, user._id, { description: doc("a") });
+    const { user: viewerUser, asUser: viewer } = await ctx.setupUser();
+    await ctx.orgMember(org._id, viewerUser._id, "member");
+    await ctx.projectMember(project._id, viewerUser._id, "viewer");
+
+    await expect(viewer.mutation(api.tasks.core.replaceInDescription, { id: task._id, oldString: "a", newString: "b" })).rejects.toThrow(
+      "Permission denied"
+    );
+  });
+});
+
 describe("restore", () => {
   test("should restore deleted task", async () => {
     const ctx = createTestContext();

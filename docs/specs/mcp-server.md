@@ -245,6 +245,9 @@ approval_mode = "approve"
 [mcp_servers.convoy.tools.update_task]
 approval_mode = "approve"
 
+[mcp_servers.convoy.tools.replace_in_task_description]
+approval_mode = "approve"
+
 [mcp_servers.convoy.tools.move_tasks_to_list]
 approval_mode = "approve"
 
@@ -416,6 +419,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `create_task_comment` | Create a new comment on a task | Sometimes** |
 | `update_task` | Update task fields | Sometimes** |
 | `update_task_link` | Upsert or delete one external link (commit/branch/PR/URL) on a task | Sometimes** |
+| `replace_in_task_description` | Replace an exact string in a task description's Markdown, merged into the live document | Sometimes** |
 | `move_task` | Move a task to a new parent or to top-level | Sometimes** |
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
 | `delete_task` | Soft-delete a task | Sometimes** |
@@ -964,7 +968,7 @@ Returns the task plus:
 Detailed task responses keep user-relevant fields such as `description`, `createdAt`, `updatedAt`, and `tags`, and include both `assignee` (hydrated human owner) and `delegatedToAgent` (hydrated executing agent) projections, but omit backend and UI-only fields such as raw rank, client IDs, deletion internals, creator IDs, avatars, and task type icon/color metadata.
 Artifact and file summaries omit redundant `taskId`; artifact summaries also omit storage-oriented `fileName`. Comment summaries omit redundant `taskId`, author avatar URLs, and UI permissions such as `canEdit` / `canDelete`.
 
-Identifier rules for `get_task`, `get_tasks`, `create_task.parentId`, `create_task_comment.taskId`, `update_task.taskId`, `update_task_link.taskId`, `move_task.taskId`, `move_task.parentId`, `delete_task.taskId`, `list_task_artifacts.taskId`, and `create_task_artifact.taskId`:
+Identifier rules for `get_task`, `get_tasks`, `create_task.parentId`, `create_task_comment.taskId`, `update_task.taskId`, `replace_in_task_description.taskId`, `update_task_link.taskId`, `move_task.taskId`, `move_task.parentId`, `delete_task.taskId`, `list_task_artifacts.taskId`, and `create_task_artifact.taskId`:
 
 - Raw task document IDs are accepted directly.
 - Bare refs like `ABC-5` require project context from either:
@@ -1119,8 +1123,29 @@ For project-scoped MCP connections, the advertised `status` enum is narrowed to 
 For project-scoped MCP connections, the advertised `taskTypeKey` enum is narrowed to the project's active task type keys.
 `description` normalization rules (applied in `tasks.core.update`):
 - `null` clears description.
-- A serialized ProseMirror doc JSON string is stored unchanged.
+- A serialized ProseMirror doc JSON string is stored unchanged, unless the
+  task has a live doc: then it goes through Markdown like any other string.
 - Any other string is parsed as Markdown, as in `create_task`.
+- Once the task has a live synced doc (someone opened the description in the
+  web app), the write merges into it as per-block steps instead of replacing
+  the stored copy ([Agent edits](collaborative-documents.md#agent-edits)).
+
+#### replace_in_task_description
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `taskId` | string | Yes | Task ID or ref (e.g. `ABC-5`) |
+| `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
+| `oldString` | string | Yes | Exact existing Markdown; non-empty |
+| `newString` | string | Yes | Replacement Markdown; may be empty |
+| `replaceAll` | boolean | No | Default `false`: exactly one match is required |
+
+Calls `tasks.core.replaceInDescription` (`task:update`). Matching runs on the
+current description's Markdown (the live doc when there is one, as `get_task`
+returns it), with the artifact rules: zero matches, or several
+without `replaceAll`, return `{ ok: false, code, message }` as an MCP tool
+error (`isError: true`) and change nothing. Success returns `{ ok: true }` and
+logs `description_edited`. The CLI twin is `convoy tasks replace-description`.
 
 #### update_task_link
 

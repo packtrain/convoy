@@ -162,6 +162,11 @@ pnpm --filter @useconvoy/cli run dev -- tasks get <taskId>   # expect "Runs: <n>
 pnpm --filter @useconvoy/cli run dev -- tasks get <taskId>   # expect "Description:" with that Markdown, indented
 pnpm --filter @useconvoy/cli run dev -- tasks update <taskId> --description "$(pnpm --filter @useconvoy/cli run dev -- tasks get <taskId> --json | jq -r .description)"
 # expect the description to look unchanged in the web editor
+# Live merge (OS-2851): keep the description open in the web app and type in its third paragraph
+pnpm --filter @useconvoy/cli run dev -- tasks replace-description <taskId> --old-string "first" --new-string "1st"
+# expect "1st" to appear live in the browser, and the typing in paragraph 3 to stay
+pnpm --filter @useconvoy/cli run dev -- tasks replace-description <taskId> --old-string "nope" --new-string "x"
+# expect an error: oldString was not found in the task description
 ```
 
 ---

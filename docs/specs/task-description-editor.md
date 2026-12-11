@@ -4,11 +4,26 @@
 
 Defines rich-text editing behavior for the task description editor in the task details sidebar.
 
-## Editor Sync
+## Live Editing
 
-- The editor saves on update with the existing debounce policy and flushes pending changes on blur/unmount.
-- While unfocused, external server updates sync back into the editor content.
-- While focused, external updates must not clobber the local draft.
+The description of an existing task is a live collaborative document
+([Collaborative documents](collaborative-documents.md), OS-2851).
+
+- Several people can edit it at once. Each keystroke goes to the server as a
+  step, others see it within a round trip, and nobody's cursor jumps.
+- Agent writes (`update_task` with a description, `replace_in_task_description`,
+  `convoy tasks update --description`, `convoy tasks replace-description`)
+  merge in as steps that touch only the blocks they change. Typing in another
+  block survives.
+- There is no whole-document save and no debounce. `tasks.description` is a
+  read copy that the editing client refreshes about 3 s after its last edit
+  and when the editor closes.
+- Undo undoes only your own edits.
+- A viewer without `task:update` sees the description read-only and live. If
+  nobody has opened it for editing yet, the viewer sees the stored copy.
+- While the live doc loads, the sidebar shows the editor skeleton.
+- The create-task dialog and the mobile create panel have no task yet. They
+  keep the old local editor, and the description is saved with the task.
 
 ## Long Descriptions
 
@@ -143,7 +158,13 @@ built outside the editor.
 
 - Writes: `tasks.core.create` and `tasks.core.update` normalize any
   non-JSON string, so MCP `create_task` / `update_task` and
-  `convoy tasks update --description` all store doc JSON.
+  `convoy tasks update --description` all store doc JSON. Once the task has a
+  live doc, `update` merges the write into it instead
+  ([Agent edits](collaborative-documents.md#agent-edits)).
+- Replace: `tasks.core.replaceInDescription` (MCP
+  `replace_in_task_description`, `convoy tasks replace-description`) matches
+  an exact string in the Markdown, with the artifact rules: one match unless
+  `replaceAll`, and zero matches is an error.
 - Reads: MCP `get_task` / `get_tasks` return Markdown. `tasks.core.getById`
   and `tasks.core.getByRefs` take `descriptionFormat: "markdown"`, which
   `convoy tasks get` and `convoy tasks refs` pass. Without it they return the

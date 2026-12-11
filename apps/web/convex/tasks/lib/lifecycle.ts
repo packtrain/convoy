@@ -16,6 +16,7 @@ import {
   patchTask,
 } from "./tasksRepo";
 import { reserveTaskRefNumbers } from "./taskRefCountersRepo";
+import { getProjectById } from "../../projects/lib/projectsRepo";
 import { buildTaskSearchText } from "./searchText";
 import { getTaskAssigneeSplit } from "./assignees";
 import { resolveTaskTypeKey } from "@/lib/tasks/task-types";
@@ -360,4 +361,21 @@ export async function copyTaskTree(
 
   const taskId = await copy(tree, args.parentId, args.clientId, args.rank);
   return { taskId, refNumber: rootRefNumber };
+}
+
+/** Stores a new description read copy with its search text; logs the edit unless `logAs` is null. */
+export async function writeTaskDescription(
+  ctx: MutationCtx,
+  task: Doc<"tasks">,
+  description: string | null,
+  logAs: { userId: Id<"users">; attribution: Attribution | undefined } | null
+): Promise<void> {
+  if ((description ?? undefined) === task.description) return;
+  const project = await getProjectById(ctx, task.projectId);
+  if (!project) throw new ConvexError("Project not found");
+  await patchTask(ctx, task._id, {
+    description: description ?? undefined,
+    searchText: buildTaskSearchText(project.alias, { ...task, description: description ?? undefined }),
+  });
+  if (logAs) await logTaskActivity.descriptionEdited(ctx, { taskId: task._id, ...logAs });
 }

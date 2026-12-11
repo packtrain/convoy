@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { TaskDescriptionEditor } from "@/components/blocks/tasks/task-description-editor";
+import { SyncedTaskDescriptionEditor, TaskDescriptionEditor } from "@/components/blocks/tasks/task-description-editor";
 
 const toastMocks = vi.hoisted(() => ({
   error: vi.fn(),
@@ -28,7 +28,9 @@ const editorMocks = vi.hoisted(() => {
     focus,
     chain,
     doc,
-    options: null as null | { onFocus?: () => void },
+    /** Real Tiptap with `immediatelyRender: false` returns null on the first render. */
+    nullOnFirstRender: false,
+    options: null as null | { onFocus?: () => void; onBlur?: () => void; onUpdate?: (args: { editor: unknown }) => void; content?: unknown; extensions?: unknown[] },
     editor: {
       chain,
       can: vi.fn(() => ({
@@ -83,8 +85,12 @@ vi.mock("@tiptap/react", () => ({
     </div>
   ),
   useCurrentEditor: () => ({ editor: editorMocks.editor }),
-  useEditor: (options: { onFocus?: () => void }) => {
+  useEditor: (options: NonNullable<typeof editorMocks.options>) => {
     editorMocks.options = options;
+    if (editorMocks.nullOnFirstRender) {
+      editorMocks.nullOnFirstRender = false;
+      return null;
+    }
     return editorMocks.editor;
   },
   useEditorState: () => ({
@@ -95,6 +101,10 @@ vi.mock("@tiptap/react", () => ({
 }));
 
 vi.mock("@/lib/tasks/task-description-markdown", () => markdownMocks);
+// No live doc: CollaborativeDoc hands the editor null, as for a viewer or after a failed open.
+vi.mock("@/components/blocks/collaboration", () => ({
+  CollaborativeDoc: ({ children }: { children: (synced: null) => ReactNode }) => children(null),
+}));
 
 vi.mock("@/components/tiptap-ui/undo-redo-button", () => ({
   UndoRedoButton: ({ action }: { action: string }) => (
@@ -165,6 +175,15 @@ describe("TaskDescriptionEditor", () => {
     expect(screen.getByRole("button", { name: "bold" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "strike" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Copy as markdown" })).toBeNull();
+  });
+
+  test("measures the toolbar once the editor exists, after a first render without it", () => {
+    mockToolbarWidth(360);
+    editorMocks.nullOnFirstRender = true;
+    const { rerender } = render(<TaskDescriptionEditor value={null} onSave={vi.fn()} />);
+    rerender(<TaskDescriptionEditor value={null} onSave={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "More formatting" })).toBeTruthy();
   });
 
   test("shows every action inline when the toolbar is wide", () => {
@@ -262,5 +281,33 @@ describe("TaskDescriptionEditor", () => {
       expect(screen.getByTestId("description-content").style.maxHeight).toBe("");
       expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
     });
+  });
+
+  // Own test: the live-doc test above renders TaskDescriptionEditor with a doc; this is the wrapper without one.
+  test("shows the read copy read-only while there is no live doc to edit", () => {
+    render(<SyncedTaskDescriptionEditor taskId={"task_1" as never} value={null} disabled={false} loading={null} />);
+
+    expect(editorMocks.options).toMatchObject({ editable: false });
+  });
+
+  // The props type rules out onSave beside sync, so this only checks the editor never overwrites the live doc.
+  test("joins a live doc: starts from its content, adds its extensions, and never sets content", () => {
+    vi.useFakeTimers();
+    editorMocks.editor.isEmpty = false;
+    try {
+      const extension = { name: "convex-sync" };
+      const content = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "live" }] }] };
+      render(<TaskDescriptionEditor value={null} sync={{ extensions: [extension as never], content }} />);
+
+      expect(editorMocks.options?.content).toBe(content);
+      expect(editorMocks.options?.extensions).toContain(extension);
+      act(() => editorMocks.options?.onUpdate?.({ editor: editorMocks.editor }));
+      act(() => editorMocks.options?.onBlur?.());
+      act(() => vi.runAllTimers());
+      expect(editorMocks.editor.commands.setContent).not.toHaveBeenCalled();
+    } finally {
+      editorMocks.editor.isEmpty = true;
+      vi.useRealTimers();
+    }
   });
 });
