@@ -12,6 +12,10 @@ import { syncNextFireAt } from "../recurrences/lib/recurrencesRepo";
 
 type Ctx = QueryCtx | MutationCtx;
 
+export function normalizeTaskId(ctx: Ctx, id: string): Id<"tasks"> | null {
+  return ctx.db.normalizeId("tasks", id);
+}
+
 export async function getTaskById(ctx: Ctx, taskId: Id<"tasks">): Promise<Doc<"tasks"> | null> {
   return ctx.db.get("tasks", taskId);
 }

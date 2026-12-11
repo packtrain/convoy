@@ -5,7 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
-import { countStringOccurrences } from "../lib/shared/strings";
+import { exactReplace } from "../lib/shared/strings";
 import { ensure } from "../lib/shared/ensure";
 import { buildPatch, mapClearable, mapDefined } from "../lib/shared/patch";
 import { logTaskActivity } from "./lib/activity/logger";
@@ -29,12 +29,12 @@ import {
 } from "./lib/artifacts/normalize";
 import {
   artifactContentTypeValidator,
-  replaceInTaskArtifactResultValidator,
   taskArtifactSummaryValidator,
   taskArtifactValidator,
   toTaskArtifact,
   toTaskArtifactSummary,
 } from "./lib/artifacts/validators";
+import { exactReplaceResultValidator } from "./lib/validators";
 import { errors } from "./errors";
 
 /**
@@ -257,31 +257,16 @@ export const replaceInTaskArtifact = mutation({
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
   },
-  returns: replaceInTaskArtifactResultValidator,
+  returns: exactReplaceResultValidator,
   handler: async (ctx, args) => {
     const { user, artifact } = await requireEditableArtifact(ctx, args.artifactId, args.apiKey);
 
     ensure(args.oldString).notEq("", errors.OLD_STRING_REQUIRED);
-    const occurrenceCount = countStringOccurrences(artifact.content, args.oldString);
-    if (occurrenceCount === 0) {
-      return {
-        ok: false as const,
-        code: "old_string_not_found" as const,
-        message: "oldString was not found in artifact content",
-      };
-    }
-    if (occurrenceCount > 1 && args.replaceAll !== true) {
-      return {
-        ok: false as const,
-        code: "multiple_matches" as const,
-        message: "oldString matches multiple locations; pass replaceAll to replace every occurrence",
-      };
-    }
-
-    const content = artifact.content.split(args.oldString).join(args.newString);
+    const replaced = exactReplace(artifact.content, args.oldString, args.newString, args.replaceAll, "artifact content");
+    if (!replaced.ok) return replaced;
 
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    await updateArtifact(ctx, args.artifactId, { content: normalizeArtifactContent(content) }, user._id, attribution);
+    await updateArtifact(ctx, args.artifactId, { content: normalizeArtifactContent(replaced.content) }, user._id, attribution);
 
     await logTaskActivity.artifactUpdated(ctx, {
       taskId: artifact.taskId,

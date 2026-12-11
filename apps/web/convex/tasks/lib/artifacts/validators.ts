@@ -45,15 +45,6 @@ export const taskArtifactValidator = v.object({
   updatedAt: v.number(),
 });
 
-export const replaceInTaskArtifactResultValidator = v.union(
-  v.object({ ok: v.literal(true) }),
-  v.object({
-    ok: v.literal(false),
-    code: v.union(v.literal("old_string_not_found"), v.literal("multiple_matches")),
-    message: v.string(),
-  })
-);
-
 /** The artifact as reads return it: attribution is recorded, not shown (docs/specs/agent-attribution.md). */
 export function toTaskArtifact(artifact: Doc<"taskArtifacts">) {
   const { createdAttribution: _created, updatedAttribution: _updated, ...shown } = artifact;

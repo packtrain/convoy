@@ -5057,6 +5057,30 @@ describe("handleMcpRequest artifact tools", () => {
     });
   });
 
+  test("replace_in_task_description calls replaceInDescription and reports a failed match as a tool error", async () => {
+    const failure = { ok: false, code: "old_string_not_found", message: "oldString was not found in the task description" };
+    const { ctx, runMutation } = createActionCtx(failure);
+
+    const response = await handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0",
+      id: 23.55,
+      method: "tools/call",
+      params: {
+        name: "replace_in_task_description",
+        arguments: { taskId: "jd7000000000000000000000000000000", oldString: "old", newString: "new" },
+      },
+    });
+
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.replaceInDescription, {
+      id: "jd7000000000000000000000000000000",
+      oldString: "old",
+      newString: "new",
+      replaceAll: false,
+      apiKey: "sk_user_test",
+    });
+    expect(response?.result).toMatchObject({ isError: true });
+  });
+
   test("replace_in_task_artifact returns MCP tool error for expected content failures", async () => {
     const mockResult = {
       ok: false,

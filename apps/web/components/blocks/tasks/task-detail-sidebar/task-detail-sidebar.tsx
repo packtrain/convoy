@@ -72,6 +72,17 @@ const TaskDescriptionEditor = dynamic(
   }
 );
 
+const SyncedTaskDescriptionEditor = dynamic(
+  () =>
+    import("@/components/blocks/tasks/task-description-editor").then(
+      (mod) => mod.SyncedTaskDescriptionEditor
+    ),
+  {
+    ssr: false,
+    loading: () => <TaskDescriptionEditorLoadingSkeleton />,
+  }
+);
+
 function TaskDescriptionEditorLoadingSkeleton() {
   return (
     <div className="tiptap-theme h-[144px] overflow-hidden rounded-lg border border-border bg-background">
@@ -623,15 +634,23 @@ export function TaskDetailSidebar({
                         <h3 className="mb-2 text-sm font-medium text-foreground">
                           Description
                         </h3>
-                        {isDescriptionEditorReady ? (
+                        {!isDescriptionEditorReady ? (
+                          <TaskDescriptionEditorLoadingSkeleton />
+                        ) : projectId ? (
+                          <SyncedTaskDescriptionEditor
+                            taskId={task._id}
+                            value={task.description}
+                            disabled={isReadOnly}
+                            loading={<TaskDescriptionEditorLoadingSkeleton />}
+                          />
+                        ) : (
+                          // The playground's local tasks have no server doc to join.
                           <TaskDescriptionEditor
                             value={task.description}
                             disabled={isReadOnly}
                             onSave={(description) => onUpdate(task._id, { description })}
                             collapsible
                           />
-                        ) : (
-                          <TaskDescriptionEditorLoadingSkeleton />
                         )}
                       </div>
 

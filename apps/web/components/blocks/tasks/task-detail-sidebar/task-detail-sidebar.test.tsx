@@ -121,10 +121,15 @@ vi.mock("@/components/blocks/attachment-drop-zone", () => ({
 }));
 
 vi.mock("@/components/blocks/tasks/task-description-editor", () => ({
-  TaskDescriptionEditor: ({ disabled }: { disabled?: boolean }) => (
-    <div data-task-description-editor="true" data-disabled={String(Boolean(disabled))}>
+  SyncedTaskDescriptionEditor: ({ disabled }: { disabled?: boolean }) => (
+    <div data-task-description-editor="true" data-mode="synced" data-disabled={String(Boolean(disabled))}>
       Description editor
     </div>
+  ),
+  TaskDescriptionEditor: ({ disabled, onSave }: { disabled?: boolean; onSave?: (description: string) => void }) => (
+    <button type="button" data-task-description-editor="true" data-mode="saving" data-disabled={String(Boolean(disabled))} onClick={() => onSave?.("edited")}>
+      Description editor
+    </button>
   ),
 }));
 
@@ -415,6 +420,21 @@ describe("TaskDetailSidebar", () => {
     render(<TaskDetailSidebar task={task} onClose={vi.fn()} onUpdate={vi.fn()} />);
 
     expect(await screen.findByText("Timeline content")).toBeTruthy();
+  });
+
+  // Own test: the timeline test above without a project asserts nothing about the editor.
+  test("mounts the live description editor in a project, and the saving one without (playground)", async () => {
+    const task = createPasteTestTask({ _id: "task_editor_1" as Task["_id"], clientId: "task_editor_1", refNumber: 15, refId: "ABC-15" });
+    const onUpdate = vi.fn();
+    const { unmount } = render(<TaskDetailSidebar task={task} onClose={vi.fn()} onUpdate={onUpdate} />);
+
+    fireEvent.click(await screen.findByText("Description editor"));
+    expect(onUpdate).toHaveBeenCalledWith(task._id, { description: "edited" });
+    unmount();
+
+    useQueryMock.mockImplementation(withProjectRole("member", () => []));
+    render(<TaskDetailSidebar task={task} onClose={vi.fn()} onUpdate={vi.fn()} projectId={"project_1" as Id<"projects">} />);
+    expect((await screen.findByText("Description editor")).getAttribute("data-mode")).toBe("synced");
   });
 
   test("pastes image in sidebar fallback area and uploads task attachment", async () => {

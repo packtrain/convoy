@@ -204,6 +204,7 @@ import type * as lib_access_mintApiKey from "../lib/access/mintApiKey.js";
 import type * as lib_access_permissions from "../lib/access/permissions.js";
 import type * as lib_access_threadContext from "../lib/access/threadContext.js";
 import type * as lib_accessRepo from "../lib/accessRepo.js";
+import type * as lib_collaboration_sync from "../lib/collaboration/sync.js";
 import type * as lib_constants from "../lib/constants.js";
 import type * as lib_contracts_agentThreadWork from "../lib/contracts/agentThreadWork.js";
 import type * as lib_contracts_appEvents from "../lib/contracts/appEvents.js";
@@ -385,6 +386,7 @@ import type * as tasks_recurrences_lib_lifecycle from "../tasks/recurrences/lib/
 import type * as tasks_recurrences_lib_recurrencesRepo from "../tasks/recurrences/lib/recurrencesRepo.js";
 import type * as tasks_recurrences_lib_validators from "../tasks/recurrences/lib/validators.js";
 import type * as tasks_sections from "../tasks/sections.js";
+import type * as tasks_sync from "../tasks/sync.js";
 import type * as tasks_timeline from "../tasks/timeline.js";
 import type * as users_core from "../users/core.js";
 import type * as users_errors from "../users/errors.js";
@@ -614,6 +616,7 @@ declare const fullApi: ApiFromModules<{
   "lib/access/permissions": typeof lib_access_permissions;
   "lib/access/threadContext": typeof lib_access_threadContext;
   "lib/accessRepo": typeof lib_accessRepo;
+  "lib/collaboration/sync": typeof lib_collaboration_sync;
   "lib/constants": typeof lib_constants;
   "lib/contracts/agentThreadWork": typeof lib_contracts_agentThreadWork;
   "lib/contracts/appEvents": typeof lib_contracts_appEvents;
@@ -795,6 +798,7 @@ declare const fullApi: ApiFromModules<{
   "tasks/recurrences/lib/recurrencesRepo": typeof tasks_recurrences_lib_recurrencesRepo;
   "tasks/recurrences/lib/validators": typeof tasks_recurrences_lib_validators;
   "tasks/sections": typeof tasks_sections;
+  "tasks/sync": typeof tasks_sync;
   "tasks/timeline": typeof tasks_timeline;
   "users/core": typeof users_core;
   "users/errors": typeof users_errors;
@@ -855,4 +859,5 @@ export declare const components: {
   authGoogle: import("@convex-dev/auth/components/google/_generated/component.js").ComponentApi<"authGoogle">;
   migrations: import("@convex-dev/migrations/_generated/component.js").ComponentApi<"migrations">;
   resend: import("@convex-dev/resend/_generated/component.js").ComponentApi<"resend">;
+  prosemirrorSync: import("@convex-dev/prosemirror-sync/_generated/component.js").ComponentApi<"prosemirrorSync">;
 };

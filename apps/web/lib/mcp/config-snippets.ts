@@ -41,6 +41,7 @@ export const CODEX_APPROVAL_TOOLS = [
   "create_task",
   "create_task_comment",
   "update_task",
+  "replace_in_task_description",
   "update_task_link",
   "move_task",
   "move_tasks_to_list",

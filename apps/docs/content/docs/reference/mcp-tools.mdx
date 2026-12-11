@@ -589,6 +589,29 @@ the owner keeps the delegation, and delegating a task with no owner
 auto-sets the caller as owner unless `assigneeId` is passed explicitly
 (`assigneeId: null` keeps it ownerless).
 
+A `description` merges into the live document: only the blocks that differ
+from the current description change, so people editing it in the web app keep
+what they type in the other blocks. A block someone changed after you read
+the description goes back to your copy, so use `replace_in_task_description`
+to change part of it.
+
+### `replace_in_task_description`
+
+Replace an exact string in a task's description. Matching runs against the
+Markdown `get_task` returns, and the edit merges into the live document the
+same way an `update_task` description does.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `taskId` | `string` | Yes | Task ID or ref (e.g. `ABC-5`). |
+| `projectId` | `string` | No | Required to resolve a ref on a connection with no `?project=` default. |
+| `oldString` | `string` | Yes | Exact existing Markdown. Must be non-empty. |
+| `newString` | `string` | Yes | Replacement Markdown. May be empty. |
+| `replaceAll` | `boolean` | No | Defaults to `false`; when false, exactly one match is required. |
+
+Zero-match and multiple-match failures return an MCP tool error (`isError: true`)
+inside a successful JSON-RPC response.
+
 ### `create_task_label`
 
 Create a project label. Requires project admin permissions; max 20 labels
