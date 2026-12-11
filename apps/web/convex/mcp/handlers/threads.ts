@@ -261,3 +261,15 @@ export const handleMarkThreadDone: ToolHandler = async ({ ctx, apiKey, args }) =
   await ctx.runMutation(done ? api.cli.threads.core.markDone : api.cli.threads.core.markNotDone, { threadId, apiKey });
   return { threadId };
 };
+
+/** Stop an owned thread's run with the Stop button's treatment (OS-2875). */
+export const handleStopThread: ToolHandler = async ({ ctx, apiKey, args }) => {
+  const threadId = should.beId<"cliThreads">(args, "threadId");
+  const stoppedByThreadId = should.beOptionalId<"cliThreads">(args, "sourceThreadId");
+  await ctx.runMutation(api.cli.threads.runControl.cancelProcessing, {
+    threadId,
+    apiKey,
+    ...(stoppedByThreadId ? { stoppedBy: { kind: "thread" as const, threadId: stoppedByThreadId } } : {}),
+  });
+  return { threadId };
+};

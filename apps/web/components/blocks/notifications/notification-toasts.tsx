@@ -63,7 +63,8 @@ function toastVerb(item: ToastFeedItem): string {
     case "thread.completed":
       return "finished a run";
     case "thread.failed":
-      return "failed";
+      // An agent's stop is deliberate, not a crash (OS-2875).
+      return item.snapshot.threadStoppedByAgent ? "was stopped by another agent" : "failed";
     case "thread.waiting_input":
       return "is waiting for your input";
     default:

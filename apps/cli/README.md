@@ -285,6 +285,7 @@ convoy threads send <threadId> "Ship it"
 convoy threads send <threadId> --attach ./screenshot.png
 convoy threads done <threadId>
 convoy threads done <threadId> --json
+convoy threads stop <threadId> --source-thread "$CONVOY_THREAD_ID"
 ```
 
 `threads messages` takes `--limit` 1-20 (default 10) and prints oldest first.
@@ -302,6 +303,15 @@ before the send; a failed send discards the uploads.
 current attention. It rejects running threads or groups with running members;
 wait for them to finish. New activity makes the thread not done again.
 JSON output is `{ "threadId": "..." }`.
+
+`threads stop` stops a thread's run like the Stop button. A streaming or
+waiting run fails as "Response stopped by user" and can be retried; queued
+messages wait for the next send. A run parked on a prompt with nothing queued
+ends without an error and the thread stays `waiting_input`. Stopping a workflow
+run's step thread fails that step. Groups and workflow runs are rejected; use
+`convoy workflows runs cancel` for a run. `--source-thread` names your own
+thread on the stopped run and notifies the owner. JSON output is
+`{ "threadId": "..." }`.
 
 
 ### `project-agents`

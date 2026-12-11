@@ -102,7 +102,13 @@ in the ingest mutation; failures are isolated per handler by the bus.
    so the owner is notified. Browser-driven wind-downs (cancel run, delete
    thread) set the acting user — the owner — and are suppressed here. The
    same coalescing and `inApp` preference rules as task events apply
-   (preference key = the notification type).
+   (preference key = the notification type). An agent's stop through
+   `stop_thread` / `convoy threads stop` with a source thread (OS-2875) has no
+   actor, so it notifies. Its payload sets `stoppedByAgent`, which becomes the
+   snapshot's `threadStoppedByAgent`. The inbox row and toast then read "was
+   stopped by another agent" in muted text, short enough for one line, with no failure wash,
+   because the stop was deliberate. An agent stopping its own thread is muted
+   like the owner's Stop.
 3. **Snapshot**: `threadTitle`, `threadCliType`, plus `actorName` = the
    thread's acting-agent label (`getThreadActorLabel` in
    `cli/threads/lib/cliThreadsRepo.ts`: bound Project agent name, else the runtime

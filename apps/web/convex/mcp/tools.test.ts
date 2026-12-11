@@ -75,6 +75,7 @@ describe("MCP tools", () => {
     expect(toolNames).toContain("create_thread");
     expect(toolNames).toContain("send_thread_message");
     expect(toolNames).toContain("mark_thread_done");
+    expect(toolNames).toContain("stop_thread");
     expect(toolNames).toContain("attach_task_to_thread");
     expect(toolNames).toContain("attach_pull_request_to_thread");
     expect(toolNames).toContain("attach_issue_to_thread");

@@ -11,6 +11,7 @@ import {
   assertThreadOwnedByUser,
   requireSessionOwnership,
   requireThreadOwnership,
+  requireThreadSender,
 } from "../lib/permissions";
 import {
   cancelPendingInteractionRequestsForThread,
@@ -21,7 +22,13 @@ import { settleAssistantStreamHead } from "../lib/chunks/lifecycle";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { ProjectPermission } from "../../../lib/authz/permissions";
-import { cliThreadPullRequestValidator, cliThreadRepoBranchValidator, type CliThreadPullRequest } from "../../lib/contracts/validators";
+import {
+  cliMessageThreadSenderValidator,
+  cliThreadPullRequestValidator,
+  cliThreadRepoBranchValidator,
+  type CliMessageThreadSender,
+  type CliThreadPullRequest,
+} from "../../lib/contracts/validators";
 import { isThreadClaimExpired } from "../lib/claims";
 import {
   STREAM_CANCELLED_BY_USER_REASON,
@@ -443,8 +450,8 @@ export const releaseClaim = mutation({
 });
 
 /**
- * Cancel active or queued thread processing.
- * Stops streaming responses and marks queued user messages as cancelled in a retryable run.
+ * Cancel active or queued thread processing: the Stop button, `convoy threads stop`, and MCP `stop_thread`.
+ * `expectedRunId` limits the stop to that run (the service sends it).
  */
 export const cancelProcessing = mutation({
   args: {
@@ -458,6 +465,8 @@ export const cancelProcessing = mutation({
      * leaves behind reads as finished instead of as a stopped/errored one.
      */
     superseded: v.optional(v.boolean()),
+    /** The agent thread asking for the stop (OS-2875); it is shown on the stopped run and notifies the owner. */
+    stoppedBy: v.optional(cliMessageThreadSenderValidator),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -465,15 +474,17 @@ export const cancelProcessing = mutation({
     const chat = await requireThreadOwnership(ctx, user._id, args.threadId);
 
     await requireAuthorizedProject(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD);
+    // A container has no run, so a stop there would report a no-op as success (OS-2875).
+    ensure(isContainerThread(chat)).isFalse(errors.STOP_CONTAINER);
+    if (args.stoppedBy) await requireThreadSender(ctx, user._id, chat, args.stoppedBy.threadId);
 
-    if (args.apiKey !== undefined) ensure(args.expectedRunId).notNull(errors.SELECTED_RUN_REQUIRED);
     if (args.expectedRunId !== undefined) {
       const active = chat.activeAssistantMessageId ? await getMessageById(ctx, chat.activeAssistantMessageId) : null;
       ensure(active?.runId).eq(args.expectedRunId, errors.SELECTED_RUN_CHANGED);
       ensure(active?.status).eq("streaming", errors.SELECTED_RUN_CHANGED);
     }
 
-    await cancelThreadProcessing(ctx, chat, user._id, args.superseded === true);
+    await cancelThreadProcessing(ctx, chat, user._id, args.superseded === true, args.stoppedBy);
     return null;
   },
 });
@@ -502,7 +513,8 @@ async function cancelThreadProcessing(
   ctx: MutationCtx,
   chat: Doc<"cliThreads">,
   actorUserId: Id<"users">,
-  superseded: boolean
+  superseded: boolean,
+  stoppedBy?: CliMessageThreadSender
 ): Promise<void> {
   const now = Date.now();
   const pendingUserMessages = await listUnprocessedUserMessages(ctx, chat._id);
@@ -570,6 +582,7 @@ async function cancelThreadProcessing(
       {
         status: endsAsFinishedTurn ? "completed" : "failed",
         errorMessage: endsAsFinishedTurn ? undefined : STREAM_CANCELLED_BY_USER_REASON,
+        stoppedBy,
         claimedBySessionId: undefined,
         claimedAt: undefined,
         runId,
@@ -579,6 +592,7 @@ async function cancelThreadProcessing(
     await settleAssistantStreamHead(ctx, activeAssistant._id);
   }
 
+  let stoppedMessageId = activeAssistant?._id;
   if (stoppedActiveRun) {
     // Messages queued behind the stopped run survive (OS-1374) until the user's next
     // send/retry. Only stale steer intent is cleared — no run left to steer into.
@@ -605,7 +619,7 @@ async function cancelThreadProcessing(
     const latestMessage = pendingUserMessages.reduce((latest, message) =>
       message.createdAt > latest.createdAt ? message : latest
     );
-    await insertCliMessage(ctx, {
+    stoppedMessageId = await insertCliMessage(ctx, {
       threadId: chat._id,
       role: "assistant",
       profileId: chat.profileId,
@@ -617,6 +631,7 @@ async function cancelThreadProcessing(
       content: [],
       status: "failed",
       errorMessage: STREAM_CANCELLED_BY_USER_REASON,
+      stoppedBy,
       runId,
       createdAt: now,
       updatedAt: now,
@@ -639,15 +654,13 @@ async function cancelThreadProcessing(
   // Neither a superseded nor a parked run is a failure, and each is already announced
   // elsewhere (the replacing turn's events; the request that parked it, OS-1463).
   if (!endsAsFinishedTurn) {
-    // Lifecycle event with the cancelling user as actor: the owner cancelled
-    // their own run, so the notifications fan-out self-suppresses it (OS-1243).
-    await emitEvent(ctx, {
-      type: "thread.failed",
-      actorUserId,
-      projectId: chat.projectId,
-      subject: { kind: "thread", id: chat._id },
-      payload: {},
-    });
+    // The owner's own stop sets them as actor, so fan-out self-suppresses it (OS-1243).
+    // Another thread's agent stop has no actor, like a CLI failure, so the owner hears of it (OS-2875).
+    // An agent stopping its own thread ends its own turn, so it stays muted like the owner's.
+    await emitEvent(ctx, stoppedBy && stoppedBy.threadId !== chat._id
+      ? { type: "thread.failed", projectId: chat.projectId, subject: { kind: "thread", id: chat._id },
+        payload: { stoppedByAgent: true, ...(stoppedMessageId ? { messageId: stoppedMessageId } : {}) } }
+      : { type: "thread.failed", actorUserId, projectId: chat.projectId, subject: { kind: "thread", id: chat._id }, payload: {} });
   }
 }
 

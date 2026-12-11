@@ -87,5 +87,7 @@ export const notificationSnapshotValidator = v.object({
   threadMessage: v.optional(v.string()),
   actorName: v.optional(v.string()),
   newStatus: v.optional(statusValidator),
+  /** `thread.failed` from an agent's stop (OS-2875): rendered as a stop, not a failure. */
+  threadStoppedByAgent: v.optional(v.literal(true)),
 });
 export type NotificationSnapshot = Infer<typeof notificationSnapshotValidator>;

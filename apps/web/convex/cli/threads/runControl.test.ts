@@ -2287,6 +2287,83 @@ describe("service cancellation", () => {
     await t.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: thread._id, apiKey: key.key, expectedRunId: "current" });
     expect((await t.run(c => c.db.get("cliMessages", message._id)))?.status).toBe("failed");
   });
+
+  async function agentKeySetup() {
+    const ctx = createTestContext();
+    const { user, project, asUser, t } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const key = await asUser.mutation(api.apiKeys.core.create, { name: "agent", expiresAt: Date.now() + 86400000 });
+    return { ctx, user, project, profile, t, apiKey: key.key };
+  }
+
+  test("an API key without a selected run stops the whole thread, like the Stop button (OS-2875)", async () => {
+    const { ctx, user, project, profile, t, apiKey } = await agentKeySetup();
+    const thread = await ctx.cliThread(user._id, project._id, profile._id);
+    const message = await ctx.cliMessage(thread._id, profile._id, { role: "assistant", status: "streaming", runId: "current" });
+    await t.run(async c => { await c.db.patch("cliThreads", thread._id, { activeAssistantMessageId: message._id, processingState: "streaming" }); });
+    await t.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: thread._id, apiKey });
+    const stopped = await t.run(c => c.db.get("cliMessages", message._id));
+    expect(stopped).toMatchObject({ status: "failed", errorMessage: "Response stopped by user" });
+    expect((await t.run(c => c.db.get("cliThreads", thread._id)))?.status).toBe("failed");
+  });
+
+  async function readEvents(t: Awaited<ReturnType<typeof agentKeySetup>>["t"]) {
+    vi.advanceTimersByTime(1);
+    await t.finishInProgressScheduledFunctions();
+    return t.run(async (runCtx) => runCtx.db.query("events").collect());
+  }
+
+  test("an agent's stop records the stopping thread and notifies the owner (OS-2875)", async () => {
+    const { ctx, user, project, profile, t, apiKey } = await agentKeySetup();
+    const thread = await ctx.cliThread(user._id, project._id, profile._id);
+    const source = await ctx.cliThread(user._id, project._id, profile._id);
+    const message = await ctx.cliMessage(thread._id, profile._id, { role: "assistant", status: "streaming", runId: "current" });
+    await t.run(async c => { await c.db.patch("cliThreads", thread._id, { activeAssistantMessageId: message._id, processingState: "streaming" }); });
+    const stoppedBy = { kind: "thread" as const, threadId: source._id };
+    await t.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: thread._id, apiKey, stoppedBy });
+    // The reason stays the user-stop constant: retry and interrupted-history rules match on it.
+    expect(await t.run(c => c.db.get("cliMessages", message._id))).toMatchObject({ status: "failed", errorMessage: "Response stopped by user", stoppedBy });
+    const failed = (await readEvents(t)).filter(event => event.type === "thread.failed");
+    expect(failed).toHaveLength(1);
+    // No actor: an actor equal to the owner would mute the owner's notification.
+    expect(failed[0]?.actorUserId).toBeUndefined();
+    expect(failed[0]?.payload).toEqual({ messageId: message._id, stoppedByAgent: true });
+  });
+
+  test("an agent's stop of a run still waiting for pickup records the stopping thread on the synthetic reply (OS-2875)", async () => {
+    const { ctx, user, project, profile, t, apiKey } = await agentKeySetup();
+    const thread = await ctx.cliThread(user._id, project._id, profile._id, { status: "pending", hasPendingUserMessages: true });
+    const source = await ctx.cliThread(user._id, project._id, profile._id);
+    await ctx.cliMessage(thread._id, profile._id, { role: "user", status: "completed" });
+    const stoppedBy = { kind: "thread" as const, threadId: source._id };
+    await t.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: thread._id, apiKey, stoppedBy });
+    const assistants = await t.run(c => c.db.query("cliMessages").withIndex("by_thread_and_role_and_createdAt", q => q.eq("threadId", thread._id).eq("role", "assistant")).collect());
+    expect(assistants).toEqual([expect.objectContaining({ status: "failed", errorMessage: "Response stopped by user", stoppedBy })]);
+    const failed = (await readEvents(t)).filter(event => event.type === "thread.failed");
+    expect(failed[0]?.actorUserId).toBeUndefined();
+    expect(failed[0]?.payload).toEqual({ messageId: assistants[0]?._id, stoppedByAgent: true });
+  });
+
+  test("refuses a stopping thread from another project before stopping anything (OS-2875)", async () => {
+    const { ctx, user, project, profile, t, apiKey } = await agentKeySetup();
+    const thread = await ctx.cliThread(user._id, project._id, profile._id);
+    const message = await ctx.cliMessage(thread._id, profile._id, { role: "assistant", status: "streaming", runId: "current" });
+    await t.run(async c => { await c.db.patch("cliThreads", thread._id, { activeAssistantMessageId: message._id, processingState: "streaming" }); });
+    const otherProject = await ctx.project(project.organizationId, user._id);
+    const otherProfile = await ctx.cliProfile(user._id, otherProject._id);
+    const source = await ctx.cliThread(user._id, otherProject._id, otherProfile._id);
+    await expect(t.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: thread._id, apiKey, stoppedBy: { kind: "thread", threadId: source._id } }))
+      .rejects.toThrow("The source thread is in another project");
+    expect((await t.run(c => c.db.get("cliMessages", message._id)))?.status).toBe("streaming");
+  });
+
+  test.each([false, true])("refuses a container instead of reporting a no-op stop, workflow run: %s (OS-2875)", async (isWorkflowRun) => {
+    const { ctx, user, project, profile, t, apiKey } = await agentKeySetup();
+    const workflowRunId = isWorkflowRun ? (await ctx.workflowRun(user._id, project._id, profile._id)).runId : undefined;
+    const container = await ctx.cliThread(user._id, project._id, profile._id, { kind: "group", title: "Group", workflowRunId });
+    await expect(t.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: container._id, apiKey }))
+      .rejects.toThrow("Groups and workflow runs cannot be stopped");
+  });
 });
 
 describe.each(["claude-code", "codex"] as const)("%s stop confirmation", (cliType) => {

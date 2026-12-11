@@ -296,6 +296,9 @@ approval_mode = "approve"
 [mcp_servers.convoy.tools.mark_thread_done]
 approval_mode = "approve"
 
+[mcp_servers.convoy.tools.stop_thread]
+approval_mode = "approve"
+
 [mcp_servers.convoy.tools.attach_task_to_thread]
 approval_mode = "approve"
 
@@ -448,6 +451,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `create_thread` | Start a CLI thread, optionally adding it to a Thread group | No |
 | `send_thread_message` | Queue a user message in another CLI thread, never its own | No |
 | `mark_thread_done` | Mark an owned thread or container done and read, or not done | No |
+| `stop_thread` | Stop an owned thread's run like the Stop button | No |
 | `attach_task_to_thread` | Attach a task to an owned thread started without one | No |
 | `attach_pull_request_to_thread` | Attach a GitHub PR to an owned thread that has none | No |
 | `attach_issue_to_thread` | Attach a GitHub issue to an owned thread that has none | No |
@@ -2150,6 +2154,21 @@ Running threads are accepted (OS-2176), so an agent can mark its own thread
 done mid-run. This does not stop execution. The mark is sticky: later agent
 activity leaves it, and only `done: false`, mark as unread, or a new user turn
 clears it. See `docs/specs/cli-thread-read-state.md` for the rules.
+
+#### stop_thread
+
+Stop an owned thread's run (OS-2875). Requires `threadId`, a string. Calls
+`runControl.cancelProcessing` with the API key and no run selection, so it is
+the Stop button: a streaming or waiting run fails with `Response stopped by
+user` and stays retryable, and queued messages are held. A run parked on a
+prompt with nothing queued ends without an error and stays `waiting_input`; a
+workflow lane thread's stop fails its Step. Idle and held threads are a no-op. Returns `{ threadId }`. Ownership, `CLI_THREAD` permission and key
+scope apply; no default project is required. Group and workflow run containers
+are rejected. Optional `sourceThreadId` names the caller's own thread: it is
+validated like `send_thread_message`'s, stored as `stoppedBy` on the stopped
+message, shown on its failure card, and makes the `thread.failed` notification
+reach the owner. One mutation; a `sourceThreadId` adds one thread point read.
+Rules: `cli-thread-cancel-processing.md` → Stopping from the CLI and MCP.
 
 #### attach_task_to_thread
 

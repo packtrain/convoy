@@ -68,6 +68,7 @@ export const CODEX_APPROVAL_TOOLS = [
   "create_thread",
   "send_thread_message",
   "mark_thread_done",
+  "stop_thread",
   "attach_task_to_thread",
   "attach_pull_request_to_thread",
   "attach_issue_to_thread",

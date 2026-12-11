@@ -37,6 +37,7 @@ import {
   automatedSenderKind,
   MessageScheduledBySelfBadge,
   MessageSentByBadge,
+  StoppedByThreadLink,
 } from "@/components/blocks/thread/message-sent-by-badge";
 import { UserMessageText } from "@/components/blocks/thread/message-parts/components/user-message-text";
 import { QuoteSelectionButton } from "@/components/blocks/thread/thread-quotes";
@@ -135,6 +136,12 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>) {
     };
   }, [hostRef]);
 }
+
+/** The stopping thread is this one or another (OS-2875). */
+const AGENT_STOP_TITLES = {
+  self: "Response stopped by this thread's agent",
+  other: "Response stopped by another thread's agent",
+} as const;
 
 /**
  * Failure copy reads as headline + detail: the first line titles the card, the
@@ -590,6 +597,9 @@ export const ThreadMessageList = memo(function ThreadMessageList({
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null;
+        // An agent's stop keeps the user-stop errorMessage, so the callout names the agent (OS-2875).
+        const stoppedByThreadId = message.stoppedBy?.threadId;
+        const stoppedBySelf = stoppedByThreadId === message.threadId;
 
         return (
           <Fragment key={message._id}>
@@ -694,8 +704,22 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                       />
                     ) : showFailedActions && (
                       <DangerCallout
-                        title={failure.title}
-                        description={failure.detail || undefined}
+                        title={
+                          stoppedByThreadId === undefined
+                            ? failure.title
+                            : AGENT_STOP_TITLES[stoppedBySelf ? "self" : "other"]
+                        }
+                        description={
+                          stoppedByThreadId && !stoppedBySelf && organizationSlug && projectAlias ? (
+                            <StoppedByThreadLink
+                              threadId={stoppedByThreadId}
+                              organizationSlug={organizationSlug}
+                              projectAlias={projectAlias}
+                            />
+                          ) : (
+                            failure.detail || undefined
+                          )
+                        }
                         actions={
                           <>
                             {message.cliType === "claude-code" &&

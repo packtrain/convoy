@@ -92,14 +92,6 @@ test.each([-2, 0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGE
   await expect(t.query(api.cli.messages.getServiceRunLogs, { threadId: thread._id, projectId: project._id, apiKey: key.key, messageId: message._id, after })).rejects.toThrow("Invalid stored run log cursor");
 });
 
-test("API-key cancellation requires an explicit run selection and preserves active work", async () => {
-  const { ctx, profile, thread, key, t } = await fixture();
-  const message = await ctx.cliMessage(thread._id, profile._id, { role: "assistant", status: "streaming", runId: "active" });
-  await t.run(c => c.db.patch("cliThreads", thread._id, { activeAssistantMessageId: message._id, processingState: "streaming" }));
-  await expect(t.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: thread._id, apiKey: key.key })).rejects.toThrow("Select a run ID before cancelling from the service");
-  expect((await t.run(c => c.db.get("cliMessages", message._id)))?.status).toBe("streaming");
-});
-
 test("service pages expose task references only for active tasks in the selected project", async () => {
   const { ctx, user, project, profile, thread, key, t } = await fixture();
   const task = await ctx.task(project._id, user._id);

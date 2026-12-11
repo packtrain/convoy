@@ -952,6 +952,17 @@ project lookup. Running targets or containers with running children are rejected
 before any writes. Errors return a nonzero exit without a success message.
 See `cli-thread-read-state.md` for ownership, scope, cascade and activity rules.
 
+### `threads stop`
+
+`convoy threads stop <threadId> [--source-thread <threadId>] [--json]` calls
+`api.cli.threads.runControl.cancelProcessing` with no `expectedRunId`, the
+Stop button's whole-thread stop (OS-2875). `--source-thread` is sent as
+`stoppedBy: { kind: "thread", threadId }`. JSON output is `{ threadId }`; text
+output prints `✓ Stop requested` (an idle thread is a no-op, so it does not claim a stop). It requires no project lookup. Errors
+(container, not the owner, outside the key's scope) exit nonzero without a
+success message. Rules: `cli-thread-cancel-processing.md` → Stopping from the
+CLI and MCP.
+
 ### `threads attach-task`
 
 `convoy threads attach-task <threadId> <task> [--json]` attaches a task to a

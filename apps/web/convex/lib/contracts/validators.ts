@@ -591,6 +591,7 @@ export const cliMessageThreadSenderValidator = v.object({
   kind: v.literal("thread"),
   threadId: v.id("cliThreads"),
 });
+export type CliMessageThreadSender = Infer<typeof cliMessageThreadSenderValidator>;
 /** Convoy queued it after a run stopped at a usage limit (OS-2662). */
 export const cliMessageUsageLimitSenderValidator = v.object({ kind: v.literal("usageLimit") });
 /** Convoy queued it after a run failed on a transient API error (OS-2798). */

@@ -28,6 +28,7 @@ import {
   checkResultStatusValidator,
   cliMessageRoleValidator,
   cliMessageSentByValidator,
+  cliMessageThreadSenderValidator,
   cliScheduledMessageSenderValidator,
   cliRunDiffSummaryValidator,
   cliScriptRequestValidator,
@@ -1370,6 +1371,8 @@ export default defineSchema({
     // which is what absence already meant, so existing rows need no backfill.
     // Not `origin*` — that prefix means something else on `cliThreads`.
     sentBy: v.optional(cliMessageSentByValidator),
+    // The agent thread whose `convoy threads stop` / `stop_thread` ended this assistant run (OS-2875).
+    stoppedBy: v.optional(cliMessageThreadSenderValidator),
     status: cliMessageStatusValidator,
     // Claim mechanism for preventing race conditions
     claimedBySessionId: v.optional(v.id("cliSessions")),

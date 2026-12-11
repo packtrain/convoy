@@ -84,6 +84,7 @@ export type ToolName =
   | "create_thread"
   | "send_thread_message"
   | "mark_thread_done"
+  | "stop_thread"
   | "attach_task_to_thread"
   | "attach_pull_request_to_thread"
   | "attach_issue_to_thread"
@@ -2208,6 +2209,30 @@ export function getToolDefinitions(
         properties: {
           threadId: { type: "string", description: "Thread ID to mark" },
           done: { type: "boolean", description: "false marks the thread not done (default true)" },
+        },
+        required: ["threadId"],
+      },
+    },
+    {
+      name: "stop_thread",
+      description:
+        "Stop an owned thread's run, like the Stop button. A streaming run or a run still waiting for its CLI ends as " +
+        "failed with 'Response stopped by user' and stays retryable; messages queued behind it are held until the next send. " +
+        "A run parked on a prompt with nothing queued ends without an error and the thread stays waiting_input. " +
+        "Stopping a workflow run's step thread fails that step. Stopping an idle or already-stopped thread changes nothing. " +
+        "Stopping your own thread ends your run. Returns { threadId }; call get_thread for the new state. " +
+        "Groups and workflow runs are rejected: stop a member thread, or cancel the workflow run with `convoy workflows runs cancel`.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string", description: "CLI thread ID. Not a thread group / workflow run container ID." },
+          sourceThreadId: {
+            type: "string",
+            description:
+              "Your own thread ID, given to you at the start of your session (in CONVOY_THREAD_ID on most runtimes). " +
+              "The stopped run then names your thread instead of reading as the user's stop, and the owner is notified. " +
+              "Must be a live thread of yours in the same project.",
+          },
         },
         required: ["threadId"],
       },

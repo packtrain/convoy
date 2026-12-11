@@ -1362,6 +1362,29 @@ thread not done, marks it unread, or sends it a new message.
 
 ---
 
+### `stop_thread`
+
+Stop an owned thread's run, the way the Stop button does. Requires `threadId`,
+a string. A streaming run, or one still waiting for its CLI, ends as failed with
+"Response stopped by user" and can be retried. Messages queued behind it wait
+for the next send. A run parked on a prompt, with nothing queued, ends without
+an error and the thread stays `waiting_input`. Stopping a workflow run's step
+thread fails that step. Stopping an idle or already-stopped thread changes
+nothing. Returns `{ threadId }`; call `get_thread` for its new state.
+
+Pass `sourceThreadId`, your own thread ID, to sign the stop. The stopped run
+then says "Response stopped by another thread's agent" with a link to your
+thread, and the thread's owner gets a notification. Without it the stop reads
+as the owner's own and sends none. It must be a live thread of yours in the
+same project.
+
+You can stop only your own threads, in projects your API key can reach. A
+thread group or workflow run is rejected: stop a member thread, or cancel the
+workflow run with `convoy workflows runs cancel`. Stopping your own thread ends
+your run.
+
+---
+
 ### `attach_task_to_thread`
 
 Attach a task to an owned thread that was started without one — the

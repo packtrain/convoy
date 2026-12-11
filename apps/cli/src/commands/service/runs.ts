@@ -7,7 +7,7 @@ import type { ServiceProfile, ServiceRequest } from "./validators.js";
 
 const clients = new WeakMap<ServiceProfile, { url: string; key: string; client: ReturnType<typeof createConvexHttpClient> }>();
 const safeMessages = new Set([
-  "Selected run is no longer active", "Select a run ID before cancelling from the service",
+  "Selected run is no longer active",
   "Thread not found", "Message not found", "Thread does not belong to the selected project",
   "Invalid stored run log cursor",
 ]);
