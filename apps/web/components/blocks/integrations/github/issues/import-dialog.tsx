@@ -2,17 +2,21 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { useAction } from "convex/react";
-import { ChevronRight, Link2, ListChecks, SquarePlus } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleDashed, Link2, ListChecks, SquarePlus } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { MoveToListMenuContent } from "@/components/blocks/project/task-lists/move-to-list-menu-content";
+import { TaskListIdentity, type TaskListIdentityInput } from "@/components/blocks/project/task-lists/task-list-identity";
+import { resolveDefaultTaskList } from "@/components/blocks/project/task-lists/task-list-menu-model";
 import { useActiveTaskListResults } from "@/components/blocks/project/task-lists/use-task-list-results";
+import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ThreadTaskSelectorDialog } from "@/components/blocks/thread/thread-task-selector-dialog";
 import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, href, type RouteTarget } from "@/lib/navigation";
+import { BACKLOG_SYSTEM_LIST, isBacklogListRef } from "@/lib/task-lists/system-lists";
 import type { TaskSelectorOption } from "@/lib/tasks/task-selector";
 
 /** An issue to import, as the list and the reader know it. */
@@ -118,40 +122,41 @@ export function LinkTaskDialog({
 }
 
 /** Asks only for the List, the default preselected (docs/specs/github-issues.md#import-as-task); everything else comes from the issue. */
-export function ImportIssuesDialog({
+export function ImportIssueDialog({
   projectId,
-  issues,
+  issue,
   onClose,
-  onImported,
 }: {
   projectId: Id<"projects">;
   /** Open while set. */
-  issues: ImportTarget[] | null;
+  issue: ImportTarget | null;
   onClose: () => void;
-  onImported?: () => void;
 }) {
-  const lists = useActiveTaskListResults(issues ? projectId : undefined).results;
+  const lists = useActiveTaskListResults(issue ? projectId : undefined);
   const importAsTasks = useAction(api.integrations.github.trackedIssues.importAsTasks);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ ref: string; list: TaskListIdentityInput } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const listId = picked ?? lists.find((list) => list.isDefault)?._id ?? lists[0]?._id;
-  const count = issues?.length ?? 0;
+  const defaultList = resolveDefaultTaskList(lists.results);
+  const selected = picked ?? (defaultList ? { ref: defaultList.ref, list: defaultList } : null);
+  const listId = selected?.ref;
+  // The ref is read while the picked row is still in the results.
+  const pick = (ref: string) => {
+    const list = isBacklogListRef(ref) ? { type: "system" as const, name: BACKLOG_SYSTEM_LIST.name } : lists.results.find((row) => row.ref === ref);
+    if (list) setPicked({ ref, list });
+  };
   const close = () => {
     setPicked(null);
     onClose();
   };
 
   const run = async () => {
-    if (!issues || !listId) return;
+    if (!issue || !listId) return;
     setBusy(true);
     try {
-      const { imported, tracked } = await importAsTasks({ projectId, listId, issues });
-      const into = lists.find((list) => list._id === listId)?.name ?? "the List";
-      const skipped = tracked.map((issue) => `#${issue.number} is already tracked as ${issue.refId}`).join(", ");
-      const message =
-        imported.length === 1 ? `Imported #${imported[0].number} as ${imported[0].refId}` : imported.length ? `Imported ${imported.length} issues into ${into}` : "Nothing to import";
-      toast.success(message, skipped ? { description: skipped } : undefined);
-      onImported?.();
+      const { imported, tracked } = await importAsTasks({ projectId, listId, issues: [issue] });
+      if (imported[0]) toast.success(`Imported #${imported[0].number} as ${imported[0].refId}`);
+      else if (tracked[0]) toast(`#${tracked[0].number} is already tracked as ${tracked[0].refId}`);
       close();
     } catch (error) {
       toast.error("Could not import", { description: getErrorMessage(error, "Try again.") });
@@ -162,10 +167,10 @@ export function ImportIssuesDialog({
 
   return (
     <ConfirmDialog
-      open={issues !== null}
+      open={issue !== null}
       onClose={() => !busy && close()}
       size="sm"
-      title={count === 1 && issues ? `Import #${issues[0].number} as a task` : `Import ${count} issues as tasks`}
+      title={issue ? `Import #${issue.number} as a task` : "Import as a task"}
       // Lists still loading: nothing to import into yet.
       busy={busy || !listId}
       // Cancel waits for the import.
@@ -173,22 +178,41 @@ export function ImportIssuesDialog({
       confirm={{ label: "Import", onClick: () => void run(), autoCloseOnClick: false }}
     >
       <div className="grid gap-1.5">
-        <label className="text-xs font-medium text-muted-foreground" htmlFor="import-issues-list">
-          List
-        </label>
-        <Select value={listId ?? ""} onValueChange={setPicked}>
-          <SelectTrigger id="import-issues-list" className="w-full">
-            <SelectValue placeholder="Loading Lists…" />
-          </SelectTrigger>
-          <SelectContent>
-            {lists.map((list) => (
-              <SelectItem key={list._id} value={list._id}>
-                {list.name}
-                {list.isDefault ? <span className="text-muted-foreground">Default</span> : null}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <span className="text-xs font-medium text-muted-foreground">List</span>
+        <DropdownMenu
+          open={menuOpen}
+          onOpenChange={(open) => {
+            setMenuOpen(open);
+            if (!open) lists.resetQuery();
+          }}
+        >
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" disabled={!selected} aria-label={selected ? `List: ${selected.list.name}` : "Loading Lists…"} className="w-full justify-between font-normal">
+              {!selected ? (
+                <span className="text-muted-foreground">Loading Lists…</span>
+              ) : selected.list.type === "system" ? (
+                <span className="flex min-w-0 items-center gap-2">
+                  <CircleDashed className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{selected.list.name}</span>
+                </span>
+              ) : (
+                <TaskListIdentity list={selected.list} size="compact" />
+              )}
+              <ChevronDown className="text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-auto p-0">
+            <MoveToListMenuContent
+              projectId={projectId}
+              resultsController={lists}
+              selectedListRef={listId}
+              autoFocusSearch
+              showArchived={false}
+              onMoveToList={pick}
+              onAfterSelect={() => setMenuOpen(false)}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </ConfirmDialog>
   );

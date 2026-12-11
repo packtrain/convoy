@@ -62,8 +62,9 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
   browser), `#n`, the title and a short age. The filters and search are
   the page's, so a change in the pane carries back to the list.
 - An always-shown list header, the PR list's `BulkActionsBar`: a select-all
-  checkbox and the row count, then "N of M selected" with Import as tasks,
-  Close (completed or not planned, behind a confirm dialog) and Clear.
+  checkbox and the row count, then "N of M selected" with Close (completed
+  or not planned, behind a confirm dialog) and Clear. The list has no task
+  actions: Import and Link live in the reader's Task row.
 - Row, line 1: the title, then the Tracked issue's task ref behind a
   chevron, on the title's baseline, without the task type (it can change).
   Every row starts with its state glyph, as PR rows do. On a phone the
@@ -85,7 +86,9 @@ page is at least 48rem wide, so the reader keeps a column to read in), a breadcr
 header with Close issue (split, completed or not planned; a Close issue button
 alone closes as completed) or Reopen,
 Refresh and Open on GitHub, the title with `#n` and the state chip, the
-description, Activity with the composer (Start a thread or Add comment),
+description (at least as tall as task detail's, and 15rem once the
+sidebar shows, so a short body still pushes Activity down), Activity
+with the composer (Start a thread or Add comment),
 and a right sidebar of properties: Assignees, Labels, Milestone in
 GitHub's order, then Convoy's Task, Threads and Pull requests. The sidebar
 shows once the reader column is 48rem wide, so it fits at 1440 beside the
@@ -276,8 +279,10 @@ titles.
 ### Import as task
 
 Import opens a popup that asks only for the List, with the project's
-default List preselected. Bulk import uses the same popup, and every
-selected Issue goes to that one List. The new Task gets:
+default List preselected. The List field opens the task's Move to picker
+(search, the default List, Backlog, then the project's Lists, each with
+its color), without Archived. It is reached from the reader's Task row (or
+`convoy tasks import-issue`), one Issue at a time. The new Task gets:
 
 - Name: the Issue title.
 - Description: the Issue body, with a link back to the Issue at the top.
@@ -298,11 +303,9 @@ with no priority, created by the member who imported it.
   dropped from the description; inside fenced or inline code they stay,
   since GitHub shows them there.
 - The CLI imports with its API key; the web uses the session.
-- The Tasks menu, the reader's Add and bulk Import show only to members who
-  can create Tasks.
+- The reader's Add shows only to members who can create Tasks.
 - An Issue the project already tracks is skipped, and the answer names its
-  Task; bulk import skips those and imports the rest. The row's Tasks menu
-  shows "Open OS-123", a link to the Task, instead of Import.
+  Task.
 - The dialog names the issue ("Import #12 as a task") and asks only for
   the List, with no description. The Link picker keeps a line under its
   list saying Convoy posts a "Tracked in Convoy" comment on GitHub. Every
@@ -311,16 +314,14 @@ with no priority, created by the member who imported it.
   body never pushes a batch past Convex's write limits. One call takes up
   to 10 issues ([Back-link on GitHub](#back-link-on-github)).
 - A search hit, or an issue Convoy never stored, imports the same way. The
-  reader's Task row reads its link, since there is no row to carry it. A
-  search hit carries no task, so its menu offers Import even when the
-  project tracks the issue; the import then names the existing Task.
+  reader's Task row reads its link, since there is no row to carry it.
 - A Task in the trash still tracks its issue until it is permanently
   deleted, so the issue can't be imported again meanwhile. Unlink frees
   it sooner.
 
 ### Link existing task
 
-Link existing task, in the row's Tasks menu and the reader's Task row, opens
+Link existing task, in the reader's Task row, opens
 the task picker the thread composer uses (active Tasks of the project) and
 links the Issue to the Task picked. It copies nothing onto the Task: no Tags,
 no type, no description.
@@ -331,7 +332,6 @@ no type, no description.
   the most its Issues row lists, so a permanent delete reaches every link
   in one read.
 - An Issue the project already tracks keeps its Task; the answer names it.
-  The Tasks menu of a tracked row shows "Open OS-123", with no Link.
 - The CLI links with `convoy tasks link-issue <task> <owner/repo#n>`.
 
 ### Unlink

@@ -65,7 +65,7 @@ export type IssueState = Infer<typeof issueStateValidator>;
 
 /** Labels an issue filter may name: GitHub ANDs them, so more rarely match anything. */
 export const ISSUE_FILTER_MAX_LABELS = 10;
-/** Issues one Import as task call takes; the bulk bar sends more in batches. */
+/** Issues one Import as task call takes. */
 export const IMPORT_MAX_ISSUES = 10;
 /** Threads one issue's runs badges read; at the cap the row says "100+". */
 export const ISSUE_THREADS_MAX = 100;

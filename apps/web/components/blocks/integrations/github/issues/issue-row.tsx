@@ -2,7 +2,6 @@ import type { FunctionReturnType } from "convex/server";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { ListChecks } from "lucide-react";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import {
   AgentThreadWorkBadges,
@@ -14,12 +13,11 @@ import { ISSUE_THREADS_MAX, toAttachedIssue, type AttachedIssue } from "@/convex
 import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
 import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AppLink, useRouteParams, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { StartThreadButton } from "../start-thread-button";
-import { IssueTasksMenu, TrackedRef, type TaskAction, type TrackedTaskRef } from "./import-dialog";
+import { TrackedRef, type TrackedTaskRef } from "./import-dialog";
 import { IssueStateIcon } from "./issue-overview";
 import { LinkedPullRequestLink, rowLinkedPullRequest } from "./linked-pull-requests";
 import type { IssueSearchHit } from "./use-issue-search";
@@ -46,7 +44,6 @@ export function IssueRow({
   selected,
   onSelectedChange,
   task,
-  onTaskAction,
   threadHref,
 }: {
   projectId: Id<"projects">;
@@ -62,8 +59,6 @@ export function IssueRow({
   selected?: boolean;
   onSelectedChange?: (selected: boolean) => void;
   task?: TrackedTaskRef;
-  /** Shows the Tasks menu. */
-  onTaskAction?: (action: TaskAction) => void;
   /** Shows Start thread: the new-thread composer with this issue attached. */
   threadHref?: RouteTarget;
 }) {
@@ -158,17 +153,6 @@ export function IssueRow({
         </span>
       ) : null}
       {threadHref ? <StartThreadButton href={threadHref} className="relative z-10 text-muted-foreground max-sm:hidden" /> : null}
-      {onTaskAction ? (
-        <IssueTasksMenu
-          task={task}
-          onPick={onTaskAction}
-          trigger={
-            <Button variant="ghost" size="icon-sm" aria-label="Tasks" title="Tasks" className="relative z-10 shrink-0 text-muted-foreground">
-              <ListChecks />
-            </Button>
-          }
-        />
-      ) : null}
     </div>
   );
 }

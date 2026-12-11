@@ -28,7 +28,7 @@ import { writeBlocker } from "../pull-request-state-actions";
 import { AttachedThreadsComposeButton, AttachedThreadsProperty, toTimelineThreadRow } from "../pull-request-threads";
 import { IssueLabelsButton } from "./issue-labels";
 import { LinkedPullRequestLink, newestLinkedPullRequests } from "./linked-pull-requests";
-import { ImportIssuesDialog, IssueTasksMenu, LinkTaskDialog, type TaskAction, type TrackedTaskRef } from "./import-dialog";
+import { ImportIssueDialog, IssueTasksMenu, LinkTaskDialog, type TaskAction, type TrackedTaskRef } from "./import-dialog";
 import { DescriptionSkeleton } from "./issue-reader-skeleton";
 
 export type IssueOverview = FunctionReturnType<typeof api.integrations.github.issues.readOverview>;
@@ -404,7 +404,8 @@ export function IssueOverviewPane({
         </Property>
       </aside>
       <div className="min-w-0">
-        <section aria-label="Description" className={cn("group/description relative", QUIET_HEADINGS)}>
+        {/* A floor like the task description's, taller beside the sidebar, so a short body still pushes Activity down. */}
+        <section aria-label="Description" className={cn("group/description relative min-h-30.25 @3xl:min-h-60", QUIET_HEADINGS)}>
           {state.kind === "loading" && editingBody === null ? <DescriptionSkeleton /> : null}
           {state.kind === "error" ? (
             <div className="flex items-center gap-3 rounded-lg border bg-card edge-quiet px-3 py-2 text-sm text-destructive">
@@ -455,7 +456,7 @@ export function IssueOverviewPane({
           placeholder={overview ? undefined : state.kind === "loading" ? <LoadingRows /> : null}
         />
       </div>
-      <ImportIssuesDialog projectId={commenting.projectId} issues={picked === "import" ? [{ repositoryId, number: issue.number }] : null} onClose={() => setPicked(null)} />
+      <ImportIssueDialog projectId={commenting.projectId} issue={picked === "import" ? { repositoryId, number: issue.number } : null} onClose={() => setPicked(null)} />
       <LinkTaskDialog
         projectId={commenting.projectId}
         organizationSlug={organizationSlug}

@@ -47,6 +47,8 @@ interface MoveToListMenuContentProps {
   onAfterSelect?: () => void;
   Item?: MenuItemComponent;
   itemClassName?: string;
+  /** A picker for a new task has no Archived row. */
+  showArchived?: boolean;
 }
 
 function ListRowButton({
@@ -115,6 +117,7 @@ export function MoveToListMenuContent({
   onAfterSelect,
   Item,
   itemClassName,
+  showArchived = true,
 }: MoveToListMenuContentProps) {
   const localResults = useActiveTaskListResults(
     resultsController ? undefined : projectId
@@ -133,11 +136,15 @@ export function MoveToListMenuContent({
       label: BACKLOG_SYSTEM_LIST.name,
       icon: <CircleDashed className="size-3.5 shrink-0 text-muted-foreground" />,
     },
-    {
-      key: "archived",
-      label: "Archived",
-      icon: <Archive className="size-3.5 shrink-0 text-muted-foreground" />,
-    },
+    ...(showArchived
+      ? [
+          {
+            key: "archived",
+            label: "Archived",
+            icon: <Archive className="size-3.5 shrink-0 text-muted-foreground" />,
+          },
+        ]
+      : []),
   ];
   const filteredSystemLists = filterSystemRows(systemLists, normalizedQuery);
   const emptyMessage = data.query.trim()

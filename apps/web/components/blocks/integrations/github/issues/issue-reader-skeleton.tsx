@@ -5,7 +5,7 @@ import { ActivitySkeleton, Property, PropertySkeleton } from "../pull-request-ov
 /** The description's lines while GitHub's read is on its way. */
 export function DescriptionSkeleton() {
   return (
-    <div aria-label="Loading description" className="space-y-2">
+    <div aria-label="Loading description" className="min-h-30.25 @3xl:min-h-60 space-y-2">
       <Skeleton className="h-4 w-full" />
       <Skeleton className="h-4 w-4/5" />
       <Skeleton className="h-4 w-3/5" />

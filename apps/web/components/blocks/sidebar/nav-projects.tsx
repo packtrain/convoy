@@ -44,7 +44,7 @@ import {
   BotMessageSquare,
   TowerControl,
   GitPullRequest,
-  CircleDot,
+  Github,
   ChevronDown,
   ChevronRight,
   Hash,
@@ -382,7 +382,7 @@ function ProjectPinnedListsDropdown({
         </DropdownMenuItem>
         <DropdownMenuItem asChild className="cursor-pointer gap-2">
           <AppLink href={issuesHref}>
-            <CircleDot className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <Github className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate">Issues</span>
           </AppLink>
         </DropdownMenuItem>
@@ -652,7 +652,7 @@ const ProjectItem = memo(
               <SidebarMenuSubItem className={isIssuesActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}>
                 <SidebarMenuSubButton asChild isActive={isIssuesActive} className={SUB_ITEM_BUTTON_CLASS}>
                   <AppLink href={issuesHref} aria-current={isIssuesActive ? "page" : undefined} className="cursor-pointer">
-                    <CircleDot className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <Github className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate">Issues</span>
                   </AppLink>
                 </SidebarMenuSubButton>

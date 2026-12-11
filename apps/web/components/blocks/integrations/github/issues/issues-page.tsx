@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useQuery } from "convex/react";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, CircleDot, Github, SquarePlus } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, CircleDot, Github } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
@@ -27,13 +27,13 @@ import { AppLink, appRoute, useNavigation, useRouteParams, type RouteTarget } fr
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { repositoryName } from "../pull-request-browser";
 import { resolveRepository, syncErrorText, useIntegrationStatus, type IntegrationStatus } from "../use-integration-status";
-import { attachedIssueName, IMPORT_MAX_ISSUES } from "@/convex/lib/contracts/github";
+import { attachedIssueName } from "@/convex/lib/contracts/github";
 import { useLinkedGithubAccounts } from "../linked-github-account";
 import { coverageNotice } from "../use-pull-request-list";
 import { IssueBrowser, IssueBrowserSkeleton } from "./issue-browser";
 import { IssueReader } from "./issue-reader";
 import { IssueReaderSkeleton } from "./issue-reader-skeleton";
-import { ImportIssuesDialog, LinkTaskDialog, type ImportTarget, type TaskAction, type TrackedTaskRef } from "./import-dialog";
+import type { TrackedTaskRef } from "./import-dialog";
 import { IssueRow, type IssueSummary } from "./issue-row";
 import { CloseSelectedIssues, useIssueBatch } from "./issue-state-actions";
 import { IssueLabelFilterItems } from "./issue-labels";
@@ -233,15 +233,7 @@ function IssueList({
   const select = (ids: Id<"integrationIssues">[]) => setSelection({ key: listKey, ids });
   const batch = useIssueBatch(projectId);
   const busy = batch.running !== null;
-  // The Import popup's issues; a bulk import clears the selection once it lands.
-  const [importing, setImporting] = useState<{ issues: ImportTarget[]; bulk: boolean } | null>(null);
-  const { canCreateTask, canUseThreads } = useProjectPermissions(projectId);
-  const [linking, setLinking] = useState<ImportTarget | null>(null);
-  const taskAction = (issue: ImportTarget) => {
-    const target = { repositoryId: issue.repositoryId, number: issue.number };
-    const run: Record<TaskAction, () => void> = { import: () => setImporting({ issues: [target], bulk: false }), link: () => setLinking(target) };
-    return canCreateTask ? (action: TaskAction) => run[action]() : undefined;
-  };
+  const { canUseThreads } = useProjectPermissions(projectId);
   const taskRef = (issue: { trackedTask?: IssueSummary["trackedTask"] }): TrackedTaskRef | undefined => {
     if (!issue.trackedTask) return undefined;
     const refId = `${projectAlias}-${issue.trackedTask.refNumber}`;
@@ -378,7 +370,6 @@ function IssueList({
           hrefFor={hrefFor}
           threadHrefFor={threadHrefFor}
           notices={notices}
-          onTaskAction={taskAction}
           onClear={clearSearch}
         />
       ) : status === "LoadingFirstPage" ? (
@@ -386,21 +377,6 @@ function IssueList({
       ) : results.length ? (
         <SettingsCatalogListFrame>
           <ListHeader rows={results} selectedIds={selectedIds} onSelectionChange={select} busy={busy}>
-            {canCreateTask ? (
-              <Button
-                variant="outline"
-                size="sm"
-                // One import posts its back-links a second apart, so it stays small.
-                disabled={busy || selectedIds.length > IMPORT_MAX_ISSUES}
-                title={selectedIds.length > IMPORT_MAX_ISSUES ? `Import up to ${IMPORT_MAX_ISSUES} issues at a time` : undefined}
-                onClick={() =>
-                  setImporting({ issues: results.flatMap((issue) => (selectedIds.includes(issue._id) ? [{ repositoryId: issue.repositoryId, number: issue.number }] : [])), bulk: true })
-                }
-              >
-                <SquarePlus />
-                Import as tasks
-              </Button>
-            ) : null}
             {tab === "open" ? (
               <CloseSelectedIssues
                 projectId={projectId}
@@ -429,7 +405,6 @@ function IssueList({
               selected={selectedIds.includes(issue._id)}
               onSelectedChange={(checked) => select(checked ? [...selectedIds, issue._id] : selectedIds.filter((id) => id !== issue._id))}
               task={taskRef(issue)}
-              onTaskAction={taskAction(issue)}
               threadHref={threadHrefFor(issue.repositoryId, issue.number)}
             />
           ))}
@@ -465,13 +440,6 @@ function IssueList({
           }
         />
       )}
-      <ImportIssuesDialog
-        projectId={projectId}
-        issues={importing?.issues ?? null}
-        onClose={() => setImporting(null)}
-        onImported={() => importing?.bulk && select([])}
-      />
-      <LinkTaskDialog projectId={projectId} organizationSlug={organizationSlug} issue={linking} onClose={() => setLinking(null)} />
       {list.hasMore && !search.active ? (
         <Button variant="outline" size="sm" className="self-start" disabled={list.isLoadingMore} onClick={list.loadMore}>
           {list.isLoadingMore ? "Loading…" : "Load more"}
@@ -490,7 +458,6 @@ function SearchResults({
   hrefFor,
   threadHrefFor,
   notices,
-  onTaskAction,
   onClear,
 }: {
   projectId: Id<"projects">;
@@ -501,8 +468,6 @@ function SearchResults({
   hrefFor: (repositoryId: string, number: number) => RouteTarget;
   threadHrefFor: (repositoryId: string, number: number) => RouteTarget | undefined;
   notices: string[];
-  /** A hit carries no task: an import or link skips one the project tracks and says so. */
-  onTaskAction: (issue: ImportTarget) => ((action: TaskAction) => void) | undefined;
 }) {
   return (
     <>
@@ -525,7 +490,6 @@ function SearchResults({
               issue={issue}
               repository={names.get(issue.repositoryId) ?? ""}
               href={hrefFor(issue.repositoryId, issue.number)}
-              onTaskAction={onTaskAction(issue)}
               threadHref={threadHrefFor(issue.repositoryId, issue.number)}
             />
           ))}

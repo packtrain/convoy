@@ -26,6 +26,7 @@ const updateLabels = vi.fn();
 const listAssignable = vi.fn();
 const updateAssignees = vi.fn();
 const linkIssue = vi.fn();
+const importIssues = vi.fn();
 const replace = vi.fn();
 const unlinkIssue = vi.fn();
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), loading: vi.fn(() => "toast_1") }));
@@ -48,7 +49,14 @@ vi.mock("convex/react", () => ({
     }[name(fn)];
   },
   useMutation: (fn: Parameters<typeof getFunctionName>[0]) => (name(fn) === name(api.integrations.github.trackedIssues.unlink) ? unlinkIssue : vi.fn()),
-  usePaginatedQuery: () => ({ results: [{ _id: "list_inbox", name: "Inbox", ref: "INBOX", isDefault: true }], status: "Exhausted", loadMore: vi.fn() }),
+  usePaginatedQuery: () => ({
+    results: [
+      { _id: "list_inbox", type: "list", name: "Inbox", ref: "INBOX", isDefault: true },
+      { _id: "list_sprint", type: "list", name: "Sprint 1", ref: "SPRINT", isDefault: false },
+    ],
+    status: "Exhausted",
+    loadMore: vi.fn(),
+  }),
   useAction: (fn: Parameters<typeof getFunctionName>[0]) =>
     ({
       [name(api.integrations.github.issues.readOverview)]: readOverview,
@@ -61,6 +69,7 @@ vi.mock("convex/react", () => ({
       [name(api.integrations.github.assignees.list)]: listAssignable,
       [name(api.integrations.github.assignees.update)]: updateAssignees,
       [name(api.integrations.github.trackedIssues.link)]: linkIssue,
+      [name(api.integrations.github.trackedIssues.importAsTasks)]: importIssues,
     })[name(fn)] ?? vi.fn(),
 }));
 vi.mock("@/lib/navigation", async (importActual) => ({
@@ -518,7 +527,18 @@ describe("IssueReader", () => {
     expect(summaryReads.every((args) => args === "skip")).toBe(true);
     fireEvent.pointerDown(within(screen.getByRole("complementary", { name: "Issue properties" })).getByRole("button", { name: "Add task" }), { button: 0, pointerType: "mouse" });
     fireEvent.click(screen.getByRole("menuitem", { name: /Import as task/ }));
-    expect(await screen.findByRole("dialog", { name: "Import #7 as a task" })).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "Import #7 as a task" });
+    // The List picker is the task's: default first, Backlog, then the rest; no Archived.
+    const listTrigger = within(dialog).getByRole("button", { name: /List: Inbox/ });
+    fireEvent.pointerDown(listTrigger, { button: 0, pointerType: "mouse" });
+    expect(screen.getByPlaceholderText("Search lists...")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Backlog" })).toBeTruthy();
+    expect(screen.queryByText("Archived")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sprint 1" }));
+    expect(within(dialog).getByRole("button", { name: /List: Sprint 1/ })).toBeTruthy();
+    importIssues.mockResolvedValue({ imported: [{ repositoryId: "repo_1", number: 7, taskId: "task_8", refId: "WEB-8" }], tracked: [] });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(importIssues).toHaveBeenCalledWith({ projectId: "project_1", listId: "SPRINT", issues: [{ repositoryId: "repo_1", number: 7 }] }));
     cleanup();
 
     linkIssue.mockResolvedValue({ status: "linked", repositoryId: "repo_1", number: 7, taskId: "task_5", refId: "WEB-5" });

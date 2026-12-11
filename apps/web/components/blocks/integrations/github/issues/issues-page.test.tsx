@@ -408,91 +408,14 @@ describe("IssuesPage", () => {
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Select issue #2" }).hasAttribute("disabled")).toBe(false));
   });
 
-  test("a tracked issue's row shows its task ref after the title; its Tasks menu offers Import only while untracked", async () => {
+  test("a tracked issue's row shows its task ref after the title; the list offers no task actions", () => {
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
     results = [issue(1, { trackedTask: { taskId: "task_1", refNumber: 12 } }), issue(2)];
     render(<IssuesPage />);
     expect(screen.getByRole("link", { name: "WEB-12" }).getAttribute("href")).toBe("/o/org/WEB/tasks/WEB-12");
-
-    const menus = screen.getAllByRole("button", { name: "Tasks" });
-    fireEvent.pointerDown(menus[0], { button: 0, pointerType: "mouse" });
-    // The tracked task opens from the menu.
-    expect(screen.getByRole("menuitem", { name: /Open WEB-12/ }).getAttribute("href")).toBe("/o/org/WEB/tasks/WEB-12");
-    expect(screen.queryByRole("menuitem", { name: /Import as task/ })).toBeNull();
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    const trigger = screen.getAllByRole("button", { name: "Tasks" })[1];
-    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
-    fireEvent.click(screen.getByRole("menuitem", { name: /Import as task/ }));
-    // It names the issue, with no description under the title.
-    const dialog = await screen.findByRole("dialog", { name: "Import #2 as a task" });
-    expect(within(dialog).queryByText(/Tracked in Convoy/)).toBeNull();
-    // Closing hands focus back to the menu's button.
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
-  });
-
-  test("Link existing task on a row links the picked task and says when another task tracks the issue", async () => {
-    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
-    results = [issue(1)];
-    linkIssue
-      .mockResolvedValueOnce({ status: "linked", repositoryId: "repo_2", number: 1, taskId: "task_5", refId: "WEB-5" })
-      .mockResolvedValueOnce({ status: "tracked", repositoryId: "repo_2", number: 1, taskId: "task_9", refId: "WEB-9" });
-    render(<IssuesPage />);
-    const pick = async () => {
-      fireEvent.pointerDown(screen.getByRole("button", { name: "Tasks" }), { button: 0, pointerType: "mouse" });
-      fireEvent.click(screen.getByRole("menuitem", { name: /Link existing task/ }));
-      fireEvent.click(within(await screen.findByRole("dialog", { name: "Link #1 to a task" })).getByRole("button", { name: "WEB-5" }));
-    };
-    await pick();
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Linked #1 to WEB-5", { id: "toast_1" }));
-    await pick();
-    await waitFor(() => expect(toast).toHaveBeenCalledWith("#1 is already tracked as WEB-9", { id: "toast_1" }));
-    expect(linkIssue).toHaveBeenCalledWith({ taskId: "task_5", issue: { repositoryId: "repo_2", number: 1 } });
-  });
-
-  test("a member who can't create tasks gets no Tasks menu and no Import as tasks", () => {
-    projectRole = "viewer";
-    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
-    results = [issue(1)];
-    render(<IssuesPage />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible issues" }));
     expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Import as tasks" })).toBeNull();
-  });
-
-  test("Import as tasks on the selection imports into the default List, says what was skipped, and clears the selection", async () => {
-    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
-    results = [issue(1), issue(2), issue(3)];
-    importIssues.mockResolvedValue({
-      imported: [{ repositoryId: "repo_2", number: 1, taskId: "t1", refId: "WEB-1" }, { repositoryId: "repo_2", number: 2, taskId: "t2", refId: "WEB-2" }],
-      tracked: [{ repositoryId: "repo_2", number: 3, taskId: "t0", refId: "WEB-9" }],
-    });
-    render(<IssuesPage />);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible issues" }));
-    fireEvent.click(screen.getByRole("button", { name: "Import as tasks" }));
-    const dialog = screen.getByRole("dialog", { name: "Import 3 issues as tasks" });
-    expect(within(dialog).getByRole("combobox", { name: "List" }).textContent).toContain("Inbox");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
-    await waitFor(() =>
-      expect(importIssues).toHaveBeenCalledWith({
-        projectId: "project_1",
-        listId: "list_inbox",
-        issues: [1, 2, 3].map((number) => ({ repositoryId: "repo_2", number })),
-      })
-    );
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Imported 2 issues into Inbox", { description: "#3 is already tracked as WEB-9" }));
-    expect(screen.getByText("3 issues")).toBeTruthy();
-  });
-
-  test("Import as tasks takes up to 10 issues at a time", () => {
-    // Closest: the selection import above, whose three issues sit under the cap.
-    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(2, "api")] };
-    results = Array.from({ length: 11 }, (_, at) => issue(at + 1));
-    render(<IssuesPage />);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible issues" }));
-    const button = screen.getByRole("button", { name: "Import as tasks" }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    expect(button.title).toBe("Import up to 10 issues at a time");
   });
 
   test("the reader's browser pane lists Open, and a collapsed Closed that pages history when opened", () => {
