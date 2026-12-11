@@ -18,6 +18,7 @@ const searchIssues = vi.fn();
 const importIssues = vi.fn();
 const linkIssue = vi.fn();
 let projectRole = "member";
+let project: Record<string, unknown> = { _id: "project_1", showIssues: true };
 const taskLists = [
   { _id: "list_now", name: "Now", ref: "NOW", isDefault: false },
   { _id: "list_inbox", name: "Inbox", ref: "INBOX", isDefault: true },
@@ -44,7 +45,7 @@ const issueThreads = vi.hoisted(() =>
 );
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
-    if (getFunctionName(fn) === getFunctionName(api.projects.core.getByAlias)) return { _id: "project_1" };
+    if (getFunctionName(fn) === getFunctionName(api.projects.core.getByAlias)) return project;
     if (getFunctionName(fn) === getFunctionName(api.integrations.github.accounts.listMine)) return linkedAccounts;
     if (getFunctionName(fn) === getFunctionName(api.projects.members.getMyRole)) return projectRole;
     if (getFunctionName(fn) === getFunctionName(api.cli.threads.lists.listByAttachedIssue)) return [];
@@ -103,6 +104,7 @@ afterEach(() => {
   results = [];
   pageStatus = "Exhausted";
   projectRole = "member";
+  project = { _id: "project_1", showIssues: true };
   issueThreadRows = undefined;
   vi.clearAllMocks();
 });
@@ -176,6 +178,26 @@ describe("IssuesPage", () => {
     expect(screen.getByText("2 of 2 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.getByText("2 issues")).toBeTruthy();
+  });
+
+  // Closest: the no-repositories state below the list, but this one needs a connected repository to stay hidden.
+  test("with Issues off, the page and a reader link say so; an admin gets a link to GitHub settings", () => {
+    project = { _id: "project_1" };
+    status = { configured: true, installUrl: null, canManage: true, setup: null, connections: [link(1, "web")] };
+    results = [issue(412)];
+    render(<IssuesPage />);
+    expect(screen.getByText("Issues are off for this project")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Issue 412" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Manage repositories" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open GitHub settings" }).getAttribute("href")).toBe("/o/org/WEB/settings/integrations/github");
+    cleanup();
+
+    search = "?repo=repo_1&issue=412";
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(1, "web")] };
+    render(<IssuesPage />);
+    expect(screen.getByText("Issues are off for this project")).toBeTruthy();
+    expect(screen.queryByLabelText("Issue reader")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open GitHub settings" })).toBeNull();
   });
 
   // Closest: the test above, whose fixture has two threads; this one needs the 100-row cap.

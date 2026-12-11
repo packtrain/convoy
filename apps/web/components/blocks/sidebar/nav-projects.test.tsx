@@ -286,7 +286,7 @@ describe("NavProjects", () => {
       switch (getFunctionName(fn)) {
         case getFunctionName(api.projects.core.listByOrganization):
           return [
-            { _id: "project_abc", name: "Alpha", alias: "ABC", myRole: "member" },
+            { _id: "project_abc", name: "Alpha", alias: "ABC", myRole: "member", showIssues: true },
             { _id: "project_xyz", name: "Beta", alias: "XYZ", myRole: "member" },
           ];
         case getFunctionName(api.tasks.lists.listPinnedForOrganization):
@@ -311,9 +311,9 @@ describe("NavProjects", () => {
     expect(prLinks.map((link) => link.getAttribute("href"))).toEqual(["/o/org/ABC/pull-requests", "/o/org/XYZ/pull-requests"]);
     // A provider-neutral pull request icon: GitHub is one possible source.
     expect(prLinks[0].querySelector(".lucide-git-pull-request")).not.toBeNull();
-    // Issues sit right under Pull requests, for every member like the PR link.
+    // Issues sit right under Pull requests, for every member, in projects that turned them on.
     const issueLinks = screen.getAllByRole("link", { name: "Issues" });
-    expect(issueLinks.map((link) => link.getAttribute("href"))).toEqual(["/o/org/ABC/issues", "/o/org/XYZ/issues"]);
+    expect(issueLinks.map((link) => link.getAttribute("href"))).toEqual(["/o/org/ABC/issues"]);
     expect(prLinks[0].compareDocumentPosition(issueLinks[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       screen.getAllByRole("link", { name: "Watch Tower" })[0].compareDocumentPosition(prLinks[0]) &

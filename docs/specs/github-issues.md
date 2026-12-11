@@ -15,15 +15,17 @@ GitHub only. There is no tracker abstraction for Linear or Jira until a
 second provider is real ([ADR 0013](../adr/0013-one-folder-per-integration-provider.md)).
 Anything this spec doesn't decide works the way it does for Pull requests
 in [github-integration.md](github-integration.md): the reader URL
-(`?repo=&issue=`), when the nav link shows, permissions, and the loading,
-error, connect and no-access states.
+(`?repo=&issue=`), permissions, and the loading, error, connect and
+no-access states. When the nav link shows is decided below, in
+[Turning Issues on](#turning-issues-on).
 
 Out of scope for now: matching an issue to a Task from a ref in its labels
 or title (v2), creating issues, sub-issue lists, and two-way state sync.
 
 ## Page
 
-- Its own page, linked under Pull requests in the project sidebar.
+- Its own page, linked under Pull requests in the project sidebar once
+  Issues are on.
 - Open and Closed tabs with counts, search, filters for repository,
   involvement ("Involves: Everyone") and labels, and the sort menu.
   The filters, the sort and the search live in page state, as on the PR
@@ -78,6 +80,26 @@ or title (v2), creating issues, sub-issue lists, and two-way state sync.
   runs badges (`AgentThreadWorkBadges`, the task table's Runs cell), the
   linked PR (the newest open one, else the newest; see
   [Linked pull requests](#linked-pull-requests)), and assignee avatars.
+
+## Turning Issues on
+
+Issues are off in every project until a project admin turns them on with
+the Show Issues switch on Settings → Integrations → GitHub, above the
+connected organizations. The switch sits there because Issues need a
+Connected repository, and that page connects one. Members who can't manage
+the integration see it disabled.
+
+- The setting is project-wide: `projects.showIssues`, where absent means
+  off.
+- While Issues are off, the sidebar has no Issues link, and the Issues page
+  (a reader link too) says "Issues are off for this project". For an admin
+  it links to the GitHub settings page.
+- Turning Issues off deletes nothing. Stored issues keep syncing, and
+  Tracked issues and Attached issues keep working on Tasks and threads.
+- The switch can be on with no repository connected. The page then shows
+  its connect state.
+- There is no CLI command. This is a display setting, like the project's
+  other display switches, and agents have no reason to flip it.
 
 ## Reader
 

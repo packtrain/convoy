@@ -296,6 +296,8 @@ export default defineSchema({
     showArtifactsCount: v.optional(v.boolean()),
     // Whether Pull request check results go to the Git host (OS-2406). Absent means on.
     publishPullRequestChecks: v.optional(v.boolean()),
+    // Whether the Issues page and sidebar link are on (docs/specs/github-issues.md#turning-issues-on). Absent means off.
+    showIssues: v.optional(v.boolean()),
     // Project-wide default List (the persisted "Inbox"). Optional during the
     // OS-842 widen/backfill window; OS-844 narrows it to required once
     // Backlog/Archived also become system Lists.

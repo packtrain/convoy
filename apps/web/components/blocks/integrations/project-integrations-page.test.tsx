@@ -15,6 +15,7 @@ const replaceMock = vi.fn();
 const toastErrorMock = vi.fn();
 const deleteRetainedMock = vi.fn(() => Promise.resolve(null));
 const disconnectMock = vi.fn(() => Promise.resolve(null));
+const updateProjectMock = vi.fn((_args: unknown) => Promise.resolve(null));
 const disconnectAccountMock = vi.fn(() => Promise.resolve(null));
 let linkedAccount: unknown = null;
 const beginLinkMock = vi.fn(() => Promise.resolve({ authorizeUrl: "https://github.com/login/oauth/authorize?state=x" }));
@@ -36,7 +37,9 @@ vi.mock("convex/react", () => ({
           ? beginLinkMock
           : getFunctionName(fn) === getFunctionName(api.integrations.github.setup.beginSetup)
             ? beginSetupMock
-            : vi.fn(),
+            : getFunctionName(fn) === getFunctionName(api.projects.core.update)
+              ? updateProjectMock
+              : vi.fn(),
   useAction: (fn: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(fn) === getFunctionName(api.integrations.github.setup.listSetupRepositories)
       ? listRepositoriesMock
@@ -202,6 +205,16 @@ describe("ProjectIntegrationsPage", () => {
     expect(screen.queryByRole("button", { name: "acme actions" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add organization" })).toBeNull();
     expect(screen.getByText(/Ask a project admin to manage this connection/)).toBeTruthy();
+    expect((screen.getByRole("switch", { name: "Show Issues" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // Closest: the viewer test above, which checks the switch is read-only; this one flips it.
+  test("an admin turns Issues on from the GitHub page; it starts off", async () => {
+    renderPage(status({ connections: [activeConnection] }));
+    const toggle = screen.getByRole("switch", { name: "Show Issues" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(updateProjectMock).toHaveBeenCalledWith({ id: "project_1", showIssues: true }));
   });
 
   test("a private repository shows only the lock, and the organization menu manages or disconnects", async () => {

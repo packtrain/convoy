@@ -331,7 +331,7 @@ function ProjectPinnedListsDropdown({
   threadsHref: string | null;
   watchTowerHref: string | null;
   pullRequestsHref: string;
-  issuesHref: string;
+  issuesHref: string | null;
   getListEntryHref: (list: PinnedSidebarList) => string;
   pinnedLists: PinnedSidebarList[];
   open: boolean;
@@ -380,12 +380,14 @@ function ProjectPinnedListsDropdown({
             <span className="min-w-0 flex-1 truncate">Pull Requests</span>
           </AppLink>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild className="cursor-pointer gap-2">
-          <AppLink href={issuesHref}>
-            <Github className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate">Issues</span>
-          </AppLink>
-        </DropdownMenuItem>
+        {issuesHref ? (
+          <DropdownMenuItem asChild className="cursor-pointer gap-2">
+            <AppLink href={issuesHref}>
+              <Github className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate">Issues</span>
+            </AppLink>
+          </DropdownMenuItem>
+        ) : null}
         {pinnedLists.map((list) => (
           <DropdownMenuItem
             key={pinnedListKey(list)}
@@ -416,6 +418,7 @@ interface ProjectItemProps {
     defaultBoardGroupBy?: BoardGroupBy;
     defaultBoardRowGroupBy?: BoardRowGroupBy;
     defaultListGroupBy?: ListGroupBy;
+    showIssues?: boolean;
     /** The project default List's own default-view override, if it has one. */
     defaultListView?: DefaultViewSettings;
   };
@@ -494,7 +497,8 @@ const ProjectItem = memo(
       : null;
     // Every member reads PRs, viewers included (docs/specs/github-integration.md).
     const pullRequestsHref = href(appRoute.projectPullRequests(organizationSlug, project.alias));
-    const issuesHref = href(appRoute.projectIssues(organizationSlug, project.alias));
+    // Off until an admin turns Issues on (docs/specs/github-issues.md#turning-issues-on).
+    const issuesHref = project.showIssues ? href(appRoute.projectIssues(organizationSlug, project.alias)) : null;
     const getListEntryHref = (list: PinnedSidebarList) =>
       href(
         projectEntryTarget(projectPath, project, {
@@ -649,14 +653,16 @@ const ProjectItem = memo(
                   </AppLink>
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>
-              <SidebarMenuSubItem className={isIssuesActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}>
-                <SidebarMenuSubButton asChild isActive={isIssuesActive} className={SUB_ITEM_BUTTON_CLASS}>
-                  <AppLink href={issuesHref} aria-current={isIssuesActive ? "page" : undefined} className="cursor-pointer">
-                    <Github className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate">Issues</span>
-                  </AppLink>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
+              {issuesHref ? (
+                <SidebarMenuSubItem className={isIssuesActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}>
+                  <SidebarMenuSubButton asChild isActive={isIssuesActive} className={SUB_ITEM_BUTTON_CLASS}>
+                    <AppLink href={issuesHref} aria-current={isIssuesActive ? "page" : undefined} className="cursor-pointer">
+                      <Github className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate">Issues</span>
+                    </AppLink>
+                  </SidebarMenuSubButton>
+                </SidebarMenuSubItem>
+              ) : null}
               {pinnedLists.length > 0 ? (
                 <ProjectPinnedLists
                   projectId={project._id}
@@ -683,6 +689,7 @@ const ProjectItem = memo(
     prevProps.project.defaultBoardGroupBy === nextProps.project.defaultBoardGroupBy &&
     prevProps.project.defaultBoardRowGroupBy === nextProps.project.defaultBoardRowGroupBy &&
     prevProps.project.defaultListGroupBy === nextProps.project.defaultListGroupBy &&
+    prevProps.project.showIssues === nextProps.project.showIssues &&
     prevProps.project.defaultListView?.defaultViewMode ===
       nextProps.project.defaultListView?.defaultViewMode &&
     prevProps.project.defaultListView?.defaultBoardGroupBy ===

@@ -322,6 +322,7 @@ export const update = mutation({
     defaultBoardRowGroupBy: v.optional(boardRowGroupByValidator),
     showArtifactsCount: v.optional(v.boolean()),
     publishPullRequestChecks: v.optional(v.boolean()),
+    showIssues: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -347,6 +348,7 @@ export const update = mutation({
       defaultBoardRowGroupBy: args.defaultBoardRowGroupBy,
       showArtifactsCount: args.showArtifactsCount,
       publishPullRequestChecks: args.publishPullRequestChecks,
+      showIssues: args.showIssues,
     });
 
     await updateProject(ctx, args.id, patch);

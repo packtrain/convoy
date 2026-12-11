@@ -935,28 +935,32 @@ describe("projects", () => {
       });
     });
 
-    test("should update showArtifactsCount", async () => {
+    test("should update the showArtifactsCount and showIssues display toggles", async () => {
       const ctx = createTestContext();
       const { project, asUser, t } = await ctx.setupProject();
 
       await asUser.mutation(api.projects.core.update, {
         id: project._id,
         showArtifactsCount: false,
+        showIssues: true,
       });
 
       await t.run(async (runCtx) => {
         const updatedProject = await runCtx.db.get("projects", project._id);
         expect(updatedProject?.showArtifactsCount).toBe(false);
+        expect(updatedProject?.showIssues).toBe(true);
       });
 
       await asUser.mutation(api.projects.core.update, {
         id: project._id,
         showArtifactsCount: true,
+        showIssues: false,
       });
 
       await t.run(async (runCtx) => {
         const updatedProject = await runCtx.db.get("projects", project._id);
         expect(updatedProject?.showArtifactsCount).toBe(true);
+        expect(updatedProject?.showIssues).toBe(false);
       });
     });
 

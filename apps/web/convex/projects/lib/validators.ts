@@ -27,6 +27,7 @@ export const projectValidator = v.object({
   defaultBoardRowGroupBy: v.optional(boardRowGroupByValidator),
   showArtifactsCount: v.optional(v.boolean()),
   publishPullRequestChecks: v.optional(v.boolean()),
+  showIssues: v.optional(v.boolean()),
   defaultListId: v.optional(v.id("taskLists")),
   pinnedSystemLists: v.optional(v.array(pinnedSystemTaskListValidator)),
   lastOpenedAt: v.optional(v.number()),

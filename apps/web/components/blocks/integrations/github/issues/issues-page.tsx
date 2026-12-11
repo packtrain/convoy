@@ -73,8 +73,10 @@ export function IssuesPage() {
   const integrationHref = appRoute.projectGithubIntegration(organizationSlug, projectAlias);
   const issueHref = (repository: string, issue: number) => appRoute.projectIssue(organizationSlug, projectAlias, repository, issue);
   const listHref = appRoute.projectIssues(organizationSlug, projectAlias);
+  // A direct link still lands here while Issues are off (docs/specs/github-issues.md#turning-issues-on).
+  const off = project !== undefined && !project.showIssues;
 
-  if (readerRepositoryId && Number.isInteger(number) && number > 0) {
+  if (!off && readerRepositoryId && Number.isInteger(number) && number > 0) {
     return (
       // The browser pane shows only beside a reader column wide enough to read in.
       <main className="@container/issues flex h-svh min-h-0 flex-col bg-background text-foreground md:flex-row">
@@ -118,7 +120,7 @@ export function IssuesPage() {
     <main className="flex min-h-screen flex-col bg-background text-foreground">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium">Issues</h1>
-        {status?.canManage && active.length ? (
+        {!off && status?.canManage && active.length ? (
           <Button variant="outline" size="sm" asChild>
             <AppLink href={integrationHref}>Manage repositories</AppLink>
           </Button>
@@ -128,6 +130,20 @@ export function IssuesPage() {
         <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 px-5 py-6 md:px-8">
           {project === undefined || status === undefined ? (
             <ListSkeleton toolbar />
+          ) : off ? (
+            <EmptyState
+              fill
+              icon={Github}
+              title="Issues are off for this project"
+              description={status?.canManage ? "Turn them on in GitHub settings." : "A project admin can turn them on in GitHub settings."}
+              action={
+                status?.canManage ? (
+                  <Button variant="secondary" asChild>
+                    <AppLink href={integrationHref}>Open GitHub settings</AppLink>
+                  </Button>
+                ) : null
+              }
+            />
           ) : status && active.length ? (
             <IssueList
               projectId={project._id}

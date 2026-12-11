@@ -1,13 +1,17 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useState } from "react";
+import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, Github } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
 import { SettingsPageHeader } from "@/components/custom/settings-layout";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { useAppConvexAuth } from "@/lib/auth/hooks";
+import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { GithubCallbackPage } from "./github/github-callback-page";
@@ -32,7 +36,7 @@ function ProjectIntegrations({ organizationSlug, projectAlias, provider }: Setti
   const project = useQuery(api.projects.core.getByAlias, isAuthenticated ? { organizationId, alias: projectAlias } : "skip");
   if (project === null) return null;
   return provider ? (
-    <GithubIntegration projectId={project?._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+    <GithubIntegration projectId={project?._id} organizationSlug={organizationSlug} projectAlias={projectAlias} showIssues={project?.showIssues === true} />
   ) : (
     <IntegrationsIndex projectId={project?._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
   );
@@ -62,7 +66,7 @@ function IntegrationsIndex({ projectId, organizationSlug, projectAlias }: PagePr
   );
 }
 
-function GithubIntegration({ projectId, organizationSlug, projectAlias }: PageProps) {
+function GithubIntegration({ projectId, organizationSlug, projectAlias, showIssues }: PageProps & { showIssues: boolean }) {
   return (
     <div className="flex flex-1 flex-col gap-8">
       <SettingsPageHeader
@@ -73,7 +77,41 @@ function GithubIntegration({ projectId, organizationSlug, projectAlias }: PagePr
           label: "Back to integrations",
         }}
       />
+      <IssuesSwitch projectId={projectId} checked={showIssues} />
       <GithubConnection projectId={projectId} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+    </div>
+  );
+}
+
+/** Turns the Issues page and sidebar link on for the project (docs/specs/github-issues.md#turning-issues-on). */
+function IssuesSwitch({ projectId, checked }: { projectId: Id<"projects"> | undefined; checked: boolean }) {
+  const canManage = useIntegrationStatus(projectId)?.canManage === true;
+  const update = useMutation(api.projects.core.update);
+  const [isSaving, setIsSaving] = useState(false);
+  const handleChange = async (showIssues: boolean) => {
+    if (!projectId) return;
+    setIsSaving(true);
+    try {
+      await update({ id: projectId, showIssues });
+    } catch (error) {
+      showConvexErrorToast(error, "Failed to save");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div className="space-y-1">
+        <Label>Show Issues</Label>
+        <p className="text-sm text-muted-foreground">Adds an Issues page to the project sidebar for the connected repositories&apos; GitHub issues.</p>
+      </div>
+      <Switch
+        aria-label="Show Issues"
+        checked={checked}
+        onCheckedChange={(value) => void handleChange(value)}
+        disabled={!canManage || isSaving}
+        className="shrink-0 cursor-pointer"
+      />
     </div>
   );
 }
