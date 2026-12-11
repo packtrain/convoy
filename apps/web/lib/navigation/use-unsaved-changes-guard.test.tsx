@@ -24,6 +24,9 @@ function Harness({ enabled }: { enabled: boolean }) {
       <button type="button" onClick={guard.leave}>
         Leave
       </button>
+      <button type="button" onClick={() => guard.push({ pathname: "/guarded/after-save" })}>
+        Push
+      </button>
     </div>
   );
 }
@@ -70,6 +73,21 @@ describe("useUnsavedChangesGuard", () => {
     expect(pushMock).toHaveBeenCalledWith(
       expect.objectContaining({ pathname: "/guarded/next-page" })
     );
+  });
+
+  test("a programmatic push navigates at once when disabled, and waits for Leave when enabled", () => {
+    const { rerender } = render(<Harness enabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Push" }));
+    expect(pushMock).toHaveBeenCalledWith({ pathname: "/guarded/after-save" });
+
+    pushMock.mockClear();
+    rerender(<Harness enabled />);
+    fireEvent.click(screen.getByRole("button", { name: "Push" }));
+    expect(screen.getByText("/guarded/after-save")).toBeTruthy();
+    expect(pushMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/guarded/after-save" }));
   });
 
   test("leaves clicks alone when disabled, and external links always", () => {

@@ -22,10 +22,20 @@ vi.mock("@/convex/_generated/api", () => ({
   },
 }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1", organizationSlug: "acme" }) }));
-vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: vi.fn() }) }));
+const pushMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: pushMock }) }));
 vi.mock("@/components/blocks/agents/agent-file-section", () => ({
-  AgentFileSection: ({ path }: { path: string }) => <section data-testid={path} />,
-  AgentOtherFilesSection: () => <section data-testid="agent-other-files" />,
+  AgentFilesSections: ({ onDirtyChange, leaveGuard }: { onDirtyChange?: (dirty: boolean) => void; leaveGuard?: { blockedHref: string | null } }) => (
+    <>
+      <button type="button" onClick={() => onDirtyChange?.(true)}>
+        Edit soul
+      </button>
+      <span data-testid="blocked">{leaveGuard?.blockedHref ?? ""}</span>
+      <section data-testid="SOUL.md" />
+      <section data-testid="MEMORY.md" />
+      <section data-testid="agent-other-files" />
+    </>
+  ),
 }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 
@@ -40,7 +50,10 @@ describe("AgentEditorPage", () => {
       }
     );
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    pushMock.mockReset();
+  });
 
   const page = () => <AgentEditorPage mode="detail" agentId="agent_1" />;
 
@@ -51,6 +64,16 @@ describe("AgentEditorPage", () => {
     for (const path of ["SOUL.md", "MEMORY.md", "agent-other-files"]) {
       expect(screen.getByTestId(path).closest("form")).toBeNull();
     }
+  });
+
+  test("with an unsaved soul or starting memory draft, the form's Cancel waits for the leave confirm", () => {
+    render(page());
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit soul" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("blocked").textContent).toMatch(/\/settings\/agents$/);
   });
 
   test("a version bump from a file save keeps the form's unsaved draft", () => {

@@ -39,6 +39,8 @@ interface PromptContentEditorProps {
   disabled?: boolean;
   className?: string;
   editorClassName?: string;
+  ariaLabel?: string;
+  placeholder?: string;
   onChange: (value: string) => void;
 }
 
@@ -47,6 +49,8 @@ export function PromptContentEditor({
   disabled = false,
   className,
   editorClassName,
+  ariaLabel,
+  placeholder,
   onChange,
 }: PromptContentEditorProps) {
   return (
@@ -64,6 +68,8 @@ export function PromptContentEditor({
         stickyToolbar
         density="compact"
         disabled={disabled}
+        ariaLabel={ariaLabel}
+        placeholder={placeholder}
         className={cn("flex-1", editorClassName)}
       />
     </div>
@@ -120,6 +126,7 @@ export function SettingsPromptEditor({
               <PromptContentEditor
                 value={value}
                 disabled={disabled}
+                ariaLabel={label}
                 onChange={onChange}
                 className="min-h-0 flex-1 rounded-none border-0"
                 editorClassName={boundedPromptEditorClassName}
@@ -143,6 +150,7 @@ export function SettingsPromptEditor({
           <PromptContentEditor
             value={value}
             disabled={disabled}
+            ariaLabel={label}
             onChange={onChange}
             className={className}
             editorClassName={editorClassName}

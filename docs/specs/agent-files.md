@@ -373,12 +373,18 @@ Outside a thread they return the same error as the CLI.
 The Project agent edit page and the Agent template edit page gain:
 
 - a **Soul** editor and a **Memory** editor, using the shared MDX editor like
-  `prompt`, each with its byte count against the cap
+  `prompt`, each with its byte count against the cap. The editor's accessible
+  name is the section title. Over the cap, Save is disabled and a status line
+  says how many bytes to remove. While a draft differs from the saved file,
+  **Discard** next to Save puts the saved file back. A save shows a toast; on
+  a template, a soul or doc save says projects get it when they update.
 - a **Files** list of the docs with create, edit, rename and delete, using
   the Skill editor's file list. A change saves when its dialog closes. A
   rename saves as a `move`, then a `write` when the content changed too, so
-  the server's reserved-path guard applies; the dialog also counts `SOUL.md`
-  and `MEMORY.md` as taken. While a save runs the dialog is read-only and
+  the server's reserved-path guard applies. The dialog refuses `SOUL.md` and
+  `MEMORY.md` in any case, at the Path field: "MEMORY.md has its own section
+  on this page". Closing the dialog with unsaved edits asks before it
+  discards them, and focus goes back to the row or button that opened it. While a save runs the dialog is read-only and
   cannot be dismissed, and nothing else opens while a doc loads, so a late
   result never lands on another dialog. A failed save keeps the dialog open
   with the draft. Members without
@@ -397,8 +403,11 @@ meanwhile comes back on a plain save, and a rename of it fails with the
 dialog kept open.
 
 Each file saves on its own, so its editor sits below the form and its Save
-button. The form's Save leaves the page, which would drop an unsaved file
-draft.
+button, under an **Agent files** heading. The form's Save leaves the page,
+which would drop an unsaved file draft. An unsaved soul or memory draft
+guards leaving the page the way the workflow editor does: the browser prompt
+on reload, and a confirm on in-app links and on the form's own Save and
+Cancel, which navigate back to the list. Deleting the agent leaves at once.
 
 ## Deferred
 

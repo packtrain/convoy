@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useNavigation } from "./core";
-import { targetFromHref } from "./target";
+import { href, targetFromHref, type RouteTarget } from "./target";
 
 function currentHref() {
   return `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -11,7 +11,7 @@ function currentHref() {
 /**
  * Blocks leaving a page that holds unsaved edits: the browser's own prompt for
  * reload, close, and off-site navigation, plus `blockedHref` for in-app link
- * clicks, which the host answers with a confirm dialog wired to `stay`/`leave`.
+ * clicks and `push`, which the host answers with a confirm dialog wired to `stay`/`leave`.
  * Browser Back inside the app is not covered — App Router gives no hook for it.
  */
 export function useUnsavedChangesGuard(enabled: boolean) {
@@ -66,6 +66,8 @@ export function useUnsavedChangesGuard(enabled: boolean) {
   return {
     /** The in-app href a click asked for while edits were unsaved, or null. */
     blockedHref,
+    /** The host's own navigation (a form's Save or Cancel), held like a link click while edits are unsaved. */
+    push: (target: RouteTarget) => (enabled ? setBlockedHref(href(target)) : navigation.push(target)),
     stay: () => setBlockedHref(null),
     leave: () => {
       setBlockedHref(null);

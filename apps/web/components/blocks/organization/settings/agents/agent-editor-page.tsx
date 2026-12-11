@@ -10,7 +10,7 @@ import {
   type AgentFormValues,
 } from "@/components/blocks/agents/agent-form";
 import { useAgentFormSubmission } from "@/components/blocks/agents/agent-form-submission";
-import { AgentFileSection, AgentOtherFilesSection } from "@/components/blocks/agents/agent-file-section";
+import { AgentFilesSections } from "@/components/blocks/agents/agent-file-section";
 import { AgentReadonlyDetail } from "./agent-readonly-detail";
 import {
   SettingsPageContainer,
@@ -28,7 +28,7 @@ import {
   useAgentFormInitialValues,
 } from "@/components/blocks/agents/agent-form-values";
 import { showConvexErrorToast } from "@/lib/errors";
-import { appRoute, useNavigation } from "@/lib/navigation";
+import { appRoute, useNavigation, useUnsavedChangesGuard } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 
 type AgentEditorPageProps =
@@ -58,8 +58,12 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
   const pageTitle = props.mode === "create" ? "New agent" : "Edit agent";
   const initialValues = useAgentFormInitialValues(props.mode === "create" ? null : agent, EMPTY_AGENT_FORM_VALUES);
 
+  // An unsaved soul or memory draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
+  const [filesDirty, setFilesDirty] = useState(false);
+  const leaveGuard = useUnsavedChangesGuard(canManage && filesDirty);
+
   function goBack() {
-    navigation.push(backTarget);
+    leaveGuard.push(backTarget);
   }
 
   async function handleCreate(values: AgentFormValues) {
@@ -94,7 +98,8 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
     setIsDeleting(true);
     try {
       await deleteAgent({ agentId });
-      goBack();
+      // The drafts went with the agent, so nothing is left to guard.
+      navigation.push(backTarget);
     } catch (error) {
       showConvexErrorToast(error, "Could not delete agent");
     } finally {
@@ -155,9 +160,7 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
         <AgentReadonlyDetail agent={agent} onBack={goBack} />
         {agentId ? (
           <div className="mx-auto mt-6 flex w-full max-w-4xl flex-col gap-8">
-            <AgentFileSection path="SOUL.md" owner={{ agentId }} canManage={false} />
-            <AgentFileSection path="MEMORY.md" owner={{ agentId }} canManage={false} />
-            <AgentOtherFilesSection owner={{ agentId }} canManage={false} />
+            <AgentFilesSections owner={{ agentId }} canManage={false} />
           </div>
         ) : null}
       </main>
@@ -190,11 +193,7 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
         />
         {/* Saved on their own, outside the form: its Save navigates away (docs/specs/agent-files.md#settings-ui). */}
         {agentId ? (
-          <>
-            <AgentFileSection path="SOUL.md" owner={{ agentId }} canManage={canManage} />
-            <AgentFileSection path="MEMORY.md" owner={{ agentId }} canManage={canManage} />
-            <AgentOtherFilesSection owner={{ agentId }} canManage={canManage} />
-          </>
+          <AgentFilesSections owner={{ agentId }} canManage={canManage} onDirtyChange={setFilesDirty} leaveGuard={leaveGuard} />
         ) : null}
       </SettingsPageContainer>
       {props.mode === "detail" && agent ? (

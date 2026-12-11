@@ -1,8 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { PromptContentEditor, boundedPromptEditorClassName } from "@/components/blocks/settings-catalog/settings-prompt-editor";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { DialogFooter, TitledDialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,32 +30,60 @@ function fileNameOf(path: string): string {
 export function SkillFileDialog({
   file,
   takenPaths,
+  reservedPaths = [],
+  pathPlaceholder = "references/fields.md",
   pending = false,
   readOnly = false,
   onSave,
   onClose,
 }: {
   file: SkillFile | null;
-  /** Paths of the other files, plus reserved ones, so a collision is caught before saving. */
+  /** Paths of the other files, so a collision is caught before saving. */
   takenPaths: string[];
+  /** Paths another section of the page owns; matched in any case, as the server does. */
+  reservedPaths?: string[];
+  pathPlaceholder?: string;
   /** A save is running: nothing can change until it settles. */
   pending?: boolean;
   readOnly?: boolean;
   onSave: (file: SkillFile) => void;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<SkillFile>(file ?? { path: "", content: "" });
+  const initial = file ?? { path: "", content: "" };
+  const [draft, setDraft] = useState<SkillFile>(initial);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const errorId = useId();
+  const pathInput = useRef<HTMLInputElement>(null);
+  // The nested confirm has no trigger, so Keep editing returns focus here by hand.
+  const focusBeforeConfirm = useRef<HTMLElement | null>(null);
+  const dirty = !readOnly && (draft.path !== initial.path || draft.content !== initial.content);
+
+  function close() {
+    if (!dirty) return onClose();
+    focusBeforeConfirm.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setConfirmDiscard(true);
+  }
+
+  function fail(message: string) {
+    setError(message);
+    pathInput.current?.focus();
+  }
 
   function handleSave() {
     const path = draft.path.trim();
 
     if (fileNameOf(path) === "") {
-      setError("Include a file name in the path, like references/fields.md");
+      fail(`Include a file name in the path, like ${pathPlaceholder}`);
+      return;
+    }
+    const reserved = reservedPaths.find((reservedPath) => reservedPath.toLowerCase() === path.toLowerCase());
+    if (reserved) {
+      fail(`${reserved} has its own section on this page. Choose another path.`);
       return;
     }
     if (takenPaths.includes(path)) {
-      setError("A file with this path already exists");
+      fail("A file with this path already exists");
       return;
     }
 
@@ -59,23 +97,34 @@ export function SkillFileDialog({
       description="Path and content for one file."
       descriptionClassName="sr-only"
       size="5xl"
-      onClose={onClose}
+      onClose={close}
     >
-      <div className="grid gap-4">
-        <div className="grid gap-2">
+      <div className="grid grid-cols-1 gap-4">
+        <div className="grid grid-cols-1 gap-2">
           <label htmlFor="skill-file-path" className="text-sm font-medium leading-none">
             Path
           </label>
           <Input
+            ref={pathInput}
             id="skill-file-path"
             value={draft.path}
             disabled={pending || readOnly}
-            onChange={(event) => setDraft((current) => ({ ...current, path: event.target.value }))}
-            placeholder="references/fields.md"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => {
+              setError(null);
+              setDraft((current) => ({ ...current, path: event.target.value }));
+            }}
+            placeholder={pathPlaceholder}
           />
+          {error ? (
+            <p id={errorId} className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
         </div>
 
-        <div className="grid gap-2">
+        <div className="grid grid-cols-1 gap-2">
           <span id="skill-file-content-label" className="text-sm font-medium leading-none">
             Content
           </span>
@@ -83,18 +132,17 @@ export function SkillFileDialog({
             <PromptContentEditor
               value={draft.content}
               disabled={pending || readOnly}
+              ariaLabel="Content"
               onChange={(value) => setDraft((current) => ({ ...current, content: value }))}
-              className="h-[60vh]"
+              className="h-[45vh] sm:h-[60vh]"
               editorClassName={boundedPromptEditorClassName}
             />
           </div>
         </div>
-
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
       </div>
 
       <DialogFooter className="mt-0">
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button type="button" variant="outline" onClick={close}>
           {readOnly ? "Close" : "Cancel"}
         </Button>
         {readOnly ? null : (
@@ -103,6 +151,26 @@ export function SkillFileDialog({
           </Button>
         )}
       </DialogFooter>
+
+      <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (focusBeforeConfirm.current?.isConnected) focusBeforeConfirm.current.focus();
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard changes?</AlertDialogTitle>
+            <AlertDialogDescription>Your edits to this file will be lost.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={onClose}>
+              Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </TitledDialog>
   );
 }

@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SkillFile } from "@/convex/lib/contracts/skills";
@@ -11,6 +12,7 @@ vi.mock("./skill-file-dialog", () => ({
   SkillFileDialog: ({
     file,
     takenPaths,
+    reservedPaths = [],
     pending,
     readOnly,
     onSave,
@@ -19,11 +21,12 @@ vi.mock("./skill-file-dialog", () => ({
     onClose: () => void;
     file: SkillFile | null;
     takenPaths: string[];
+    reservedPaths?: string[];
     pending?: boolean;
     readOnly?: boolean;
     onSave: (file: SkillFile) => void;
   }) => (
-    <div data-testid="skill-file-dialog" data-pending={String(Boolean(pending))} data-read-only={String(Boolean(readOnly))} data-taken={takenPaths.join(",")}>
+    <div data-testid="skill-file-dialog" data-pending={String(Boolean(pending))} data-read-only={String(Boolean(readOnly))} data-taken={takenPaths.join(",")} data-reserved={reservedPaths.join(",")}>
       {file ? `${file.path}:${file.content}` : "new-file"}
       <button type="button" onClick={() => onSave({ path: "saved.md", content: "saved" })}>
         Save from dialog
@@ -57,6 +60,53 @@ describe("SkillFileList", () => {
     expect(onDelete).toHaveBeenCalledWith("references/fields.md");
   });
 
+  test("closing the dialog returns focus to the row that opened it, and a delete moves it to Add file", async () => {
+    render(<SkillFileList files={[fields]} onSave={noop} onDelete={noop} />);
+
+    const row = screen.getByRole("button", { name: "references/fields.md" });
+    row.focus();
+    fireEvent.click(row);
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+    await waitFor(() => expect(document.activeElement).toBe(row));
+
+    screen.getByRole("button", { name: "Delete references/fields.md" }).focus();
+    fireEvent.click(screen.getByRole("button", { name: "Delete references/fields.md" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add file" })));
+  });
+
+  test("an opener that never took focus (Safari) hands it to Add file on close", async () => {
+    render(<SkillFileList files={[fields]} onSave={noop} onDelete={noop} />);
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.click(screen.getByRole("button", { name: "Add file" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add file" })));
+  });
+
+  test("deleting the last file focuses the empty state's Add file", async () => {
+    function Owner() {
+      const [files, setFiles] = useState([fields]);
+      // A real delete is a mutation: the list empties after the confirm has closed.
+      return <SkillFileList files={files} onSave={noop} onDelete={() => Promise.resolve().then(() => setFiles([]))} />;
+    }
+    render(<Owner />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete references/fields.md" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(screen.getByText("No additional files")).toBeDefined());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add file" })));
+  });
+
+  test("the owner sets the section and empty-state copy", () => {
+    render(<SkillFileList files={[]} description="Files every project gets." emptyDescription="Runbooks the agent reads." onSave={noop} onDelete={noop} />);
+
+    expect(screen.getByText("Files every project gets.")).toBeDefined();
+    expect(screen.getByText("Runbooks the agent reads.")).toBeDefined();
+  });
+
   test("an empty file set offers the add dialog from the empty state", () => {
     const onSave = vi.fn();
 
@@ -81,7 +131,8 @@ describe("SkillFileList", () => {
     render(<SkillFileList files={[fields, { path: "notes.md", content: "keep" }]} reservedPaths={["SOUL.md"]} onSave={onSave} onDelete={noop} />);
 
     fireEvent.click(screen.getByRole("button", { name: "references/fields.md" }));
-    expect(screen.getByTestId("skill-file-dialog").dataset.taken).toBe("notes.md,SOUL.md");
+    expect(screen.getByTestId("skill-file-dialog").dataset.taken).toBe("notes.md");
+    expect(screen.getByTestId("skill-file-dialog").dataset.reserved).toBe("SOUL.md");
     fireEvent.click(screen.getByRole("button", { name: "Save from dialog" }));
 
     expect(onSave).toHaveBeenCalledWith({ path: "saved.md", content: "saved" }, "references/fields.md");

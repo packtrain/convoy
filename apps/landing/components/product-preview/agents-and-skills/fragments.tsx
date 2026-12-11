@@ -184,10 +184,10 @@ const reviewerMemory = <ul>
 // Reviewer's Memory and Files sections, in the edit page's order. The agent wrote the last memory entry, so it is credited "Reviewer for Maya Chen".
 export function MemoryStage() {
   return <div className={`${styles.settings} ${styles.memoryStage}`} data-shrink>
-    <Section title="Memory" description="Facts the agent keeps between threads. It edits this itself, and every new thread starts with it. Saved on its own, not with the form.">
+    <Section title="Memory" description="Facts the agent keeps between threads. It edits this itself, and every new thread starts with it.">
       <AgentFile title="Memory" size="242 B" by="Reviewer for Maya Chen" when="2h ago">{reviewerMemory}</AgentFile>
     </Section>
-    <Section title="Files" description={filesDescription}>
+    <Section title="Files" description="Files the agent reads on demand. Folders live in the path.">
       <div className={styles.fileList}><FileRows paths={["checklists/review.md", "runbooks/release.md"]} /></div>
     </Section>
   </div>;
@@ -340,7 +340,7 @@ const groups: [group: string, commands: [string, string][]][] = [
   ["project-agents", [["list", "List Project agents"], ["create", "Create a Project agent"], ["update", "Update a Project agent"]]],
   ["skills", [["list", "List Skills for a project or an organization"], ["show", "Show a Skill with its SKILL.md and file list"], ["create", "Create a Skill in a project or an organization"], ["install", "Install an organization Skill into the project as an independent copy"], ["update", "Edit a Skill's name, description, category, or SKILL.md"], ["remove", "Delete a Skill"]]],
   ["prompts", [["list", "List prompts for a project or an organization"], ["create", "Create a prompt in a project or an organization"], ["update", "Edit a prompt"]]],
-  ["agent files", [["list", "List the agent's files"], ["show", "Print a file"], ["append", "Add text to the end of a file, on a new line"], ["replace", "Replace one exact string in a file"]]],
+  ["agent files", [["list", "List the agent's files"], ["show", "Print a file"], ["write", "Overwrite a file"], ["append", "Add text to the end of a file, on a new line"], ["replace", "Replace one exact string in a file"]]],
 ];
 const tools = ["load_skill", "read_skill_file", "install_skill", "create_skill", "update_skill", "create_project_agent", "update_project_agent", "create_prompt", "update_prompt", "list_agent_files", "read_agent_file", "edit_agent_files"];
 export const CliCommands = () => <div className={styles.help} aria-hidden inert>

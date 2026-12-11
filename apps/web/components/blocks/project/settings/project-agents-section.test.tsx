@@ -744,7 +744,8 @@ describe("ProjectAgentsSection", () => {
 
     expect(await screen.findByRole("list", { name: "Files this overwrites" })).toBeDefined();
     const items = (name: string) => [...screen.getByRole("list", { name }).querySelectorAll("li")].map((item) => item.textContent);
-    expect(items("Files this overwrites")).toEqual(["SOUL.md"]);
+    // Settings call it Soul; the path is kept for people who use the CLI.
+    expect(items("Files this overwrites")).toEqual(["Soul (SOUL.md)"]);
     expect(items("Files this adds")).toEqual(["checklists/review.md"]);
     expect(screen.getByRole("heading", { name: "Update to v2?" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Update" })).toHaveProperty("disabled", false);

@@ -550,7 +550,7 @@ function RefreshFileList({ label, paths, localFiles }: { label: string; paths: s
       <ul aria-label={label} className="max-h-32 list-inside list-disc overflow-y-auto font-mono text-xs">
         {paths.map((path) => (
           <li key={path} className="break-all">
-            {path}
+            {path === "SOUL.md" ? <span className="font-sans">Soul (SOUL.md)</span> : path}
             {localFiles.has(path) ? <span className="font-sans"> (changed in this project)</span> : null}
           </li>
         ))}

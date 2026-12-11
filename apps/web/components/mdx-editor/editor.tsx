@@ -86,6 +86,9 @@ export type MdxEditorKitProps = {
   // (source mode always stays full width); "default" fills the host.
   contentWidth?: "default" | "narrow";
   disabled?: boolean;
+  /** Accessible name of the editable area; MDXEditor's own is "editable markdown". */
+  ariaLabel?: string;
+  placeholder?: string;
 };
 
 const tocPinnedStorageKey = "convoy.mdx-editor.toc-pinned";
@@ -148,6 +151,8 @@ export function MdxEditor({
   contentPadding = "default",
   contentWidth = "default",
   disabled = false,
+  ariaLabel,
+  placeholder,
 }: MdxEditorKitProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
@@ -371,6 +376,12 @@ export function MdxEditor({
             "mdx-editor-kit__content text-base leading-[1.7] text-foreground [&_p]:my-0 [&_p+*]:mt-4 [&_h1]:mt-0 [&_h1]:text-[2rem] [&_h1]:font-semibold [&_h1]:leading-[1.08] [&_h1]:tracking-[-0.03em] [&_h1+*]:mt-4 [&_h1+p]:mt-4 [&_h2]:text-[1.5rem] [&_h2]:font-semibold [&_h2]:leading-[1.12] [&_h2]:tracking-[-0.03em] [&_h2+*]:mt-3 [&_h2+p]:mt-3 [&_h3]:text-[1.2rem] [&_h3]:font-semibold [&_h3]:leading-[1.18] [&_h3]:tracking-[-0.03em] [&_h3+*]:mt-3 [&_h3+p]:mt-3 [&_h4]:text-[1.05rem] [&_h4]:font-semibold [&_h4]:leading-[1.24] [&_h4]:tracking-[-0.01em] [&_h4+*]:mt-2 [&_h4+p]:mt-2 [&_ul]:my-4 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:my-1 [&_blockquote]:my-4 [&_blockquote]:border-l-4 [&_blockquote]:border-l-accent [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground [&_blockquote_p]:m-0 [&_mark]:rounded-[0.2em] [&_mark]:bg-highlight [&_mark]:px-[0.12em] [&_mark]:text-inherit"
           )}
           iconComponentFor={renderMdxIcon}
+          placeholder={placeholder}
+          translation={(key, defaultValue, interpolations = {}) =>
+            key === "contentArea.editableMarkdown" && ariaLabel
+              ? ariaLabel
+              : Object.entries(interpolations).reduce((text, [name, part]) => text.replaceAll(`{{${name}}}`, String(part)), defaultValue)
+          }
           markdown={normalizedValue}
           onChange={(markdown, initialMarkdownNormalize) => {
             const publishedMarkdown = initialMarkdownNormalize

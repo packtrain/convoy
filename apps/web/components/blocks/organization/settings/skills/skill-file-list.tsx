@@ -1,7 +1,7 @@
 "use client";
 
 import { FileText, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { SkillFileDialog } from "./skill-file-dialog";
 import {
@@ -29,6 +29,9 @@ export function SkillFileList({
   reservedPaths = [],
   disabled = false,
   readOnly = false,
+  description = "Additional files an agent can read on demand. Folders live in the path.",
+  emptyDescription = "Additional files an agent reads on demand.",
+  pathPlaceholder,
   loadFile,
   onSave,
   onDelete,
@@ -40,6 +43,9 @@ export function SkillFileList({
   disabled?: boolean;
   /** Files open to read, with no add, save or delete. */
   readOnly?: boolean;
+  description?: string;
+  emptyDescription?: string;
+  pathPlaceholder?: string;
   loadFile?: (path: string) => Promise<SkillFile>;
   /** `previousPath` is the opened file's path, null for a new one. */
   onSave: (file: SkillFile, previousPath: string | null) => void | Promise<void>;
@@ -49,11 +55,39 @@ export function SkillFileList({
   const [editing, setEditing] = useState<{ file: SkillFile | null } | null>(null);
   const [pathToDelete, setPathToDelete] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // Radix has no trigger to return focus to: the opener gets it back, or Add file once its row is gone.
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const isOpen = editing !== null || pathToDelete !== null;
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const closed = wasOpen.current && !isOpen;
+    wasOpen.current = isOpen;
+    if (!closed) return;
+    const target = returnFocus.current?.isConnected ? returnFocus.current : addButton.current;
+    returnFocus.current = null;
+    target?.focus();
+  }, [isOpen]);
+
+  // A delete settles after the confirm closes; when the list empties, the empty state's Add file is a new button.
+  const focusAddAfterDelete = useRef(false);
+  useEffect(() => {
+    if (!focusAddAfterDelete.current) return;
+    focusAddAfterDelete.current = false;
+    addButton.current?.focus();
+  }, [files.length]);
+
+  function rememberOpener() {
+    // Safari never focuses a clicked button, so the body is no opener.
+    const active = document.activeElement;
+    returnFocus.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  }
 
   const sorted = [...files].sort((left, right) => left.path.localeCompare(right.path));
   const editingPath = editing?.file?.path ?? null;
 
   async function open(file: { path: string; content?: string }) {
+    rememberOpener();
     if (!loadFile) return setEditing({ file: { path: file.path, content: file.content ?? "" } });
     setPending(true);
     try {
@@ -77,7 +111,7 @@ export function SkillFileList({
   }
 
   return (
-    <SettingsTwoColumnSection title="Files" description="Additional files an agent can read on demand. Folders live in the path.">
+    <SettingsTwoColumnSection title="Files" description={description}>
       <div className="grid gap-3" data-testid="skill-file-list">
         {sorted.length > 0 ? (
           <>
@@ -100,7 +134,10 @@ export function SkillFileList({
                       size="icon-sm"
                       aria-label={`Delete ${file.path}`}
                       disabled={disabled}
-                      onClick={() => setPathToDelete(file.path)}
+                      onClick={() => {
+                        rememberOpener();
+                        setPathToDelete(file.path);
+                      }}
                     >
                       <Trash2 className="size-4" />
                     </Button>
@@ -110,12 +147,16 @@ export function SkillFileList({
             </ul>
             {readOnly ? null : (
               <Button
+                ref={addButton}
                 type="button"
                 variant="outline"
                 size="settings"
                 className="justify-self-start"
                 disabled={disabled || pending}
-                onClick={() => setEditing({ file: null })}
+                onClick={() => {
+                  rememberOpener();
+                  setEditing({ file: null });
+                }}
               >
                 <Plus className="size-4" />
                 Add file
@@ -126,10 +167,19 @@ export function SkillFileList({
           <EmptyState
             icon={FileText}
             title="No additional files"
-            description="Additional files an agent reads on demand."
+            description={emptyDescription}
             action={
               readOnly ? undefined : (
-                <Button type="button" variant="secondary" disabled={disabled || pending} onClick={() => setEditing({ file: null })}>
+                <Button
+                  ref={addButton}
+                  type="button"
+                  variant="secondary"
+                  disabled={disabled || pending}
+                  onClick={() => {
+                    rememberOpener();
+                    setEditing({ file: null });
+                  }}
+                >
                   <Plus className="size-4" />
                   Add file
                 </Button>
@@ -150,7 +200,11 @@ export function SkillFileList({
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
-                if (pathToDelete) void Promise.resolve(onDelete(pathToDelete)).catch(() => undefined);
+                if (pathToDelete) {
+                  focusAddAfterDelete.current = true;
+                  void Promise.resolve(onDelete(pathToDelete)).catch(() => (focusAddAfterDelete.current = false));
+                }
+                returnFocus.current = null;
                 setPathToDelete(null);
               }}
             >
@@ -164,7 +218,9 @@ export function SkillFileList({
         <SkillFileDialog
           key={editingPath ?? "new-file"}
           file={editing.file}
-          takenPaths={[...files.filter((file) => file.path !== editingPath).map((file) => file.path), ...reservedPaths]}
+          takenPaths={files.filter((file) => file.path !== editingPath).map((file) => file.path)}
+          reservedPaths={reservedPaths}
+          pathPlaceholder={pathPlaceholder}
           pending={pending}
           readOnly={readOnly}
           onSave={handleSave}

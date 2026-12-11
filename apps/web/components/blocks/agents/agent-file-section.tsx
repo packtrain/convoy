@@ -1,13 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
+import { toast } from "sonner";
 
 import { AuthorName } from "@/components/blocks/attribution";
 import { SkillFileList } from "@/components/blocks/organization/settings/skills/skill-file-list";
 import { PromptContentEditor, boundedPromptEditorClassName } from "@/components/blocks/settings-catalog/settings-prompt-editor";
-import { SettingsTwoColumnSection } from "@/components/custom/settings-layout";
+import { SettingsSectionHeader, SettingsTwoColumnSection } from "@/components/custom/settings-layout";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { SkillFile } from "@/convex/lib/contracts/skills";
@@ -15,33 +17,57 @@ import { AGENT_FILE_PATHS, MAX_AGENT_FILE_BYTES, agentFileByteLength, isReserved
 import type { AgentFileEdit, AgentFileOwner } from "@/convex/agents/lib/validators";
 import { showConvexErrorToast } from "@/lib/errors";
 import { formatRelativeTime } from "@/lib/format-relative-time";
+import type { useUnsavedChangesGuard } from "@/lib/navigation";
 import { formatFileSize } from "@/lib/tasks/files";
 import { cn } from "@/lib/utils";
 
-const sections: Record<"template" | "copy", Record<AgentFilePath, { title: string; description: string }>> = {
+type AgentFileKind = "template" | "copy";
+
+const sections: Record<AgentFileKind, Record<AgentFilePath, { title: string; description: string; placeholder: string; saved: string }>> = {
   copy: {
     "SOUL.md": {
       title: "Soul",
-      description: "Who the agent is: its voice and how it behaves. Every new thread starts with it. The agent changes it only when someone asks. Saved on its own, not with the form.",
+      description: "Who the agent is: its voice and how it behaves. Every new thread starts with it. The agent changes it only when someone asks.",
+      placeholder: "Be direct. Lead with the blocking finding, then the rest.",
+      saved: "Soul saved",
     },
     "MEMORY.md": {
       title: "Memory",
-      description: "Facts the agent keeps between threads. It edits this itself, and every new thread starts with it. Saved on its own, not with the form.",
+      description: "Facts the agent keeps between threads. It edits this itself, and every new thread starts with it.",
+      placeholder: "Deploy notes go to #releases",
+      saved: "Memory saved",
     },
   },
   template: {
     "SOUL.md": {
       title: "Soul",
-      description: "Who the agent is: its voice and how it behaves. Projects get it on install, and updating a copy overwrites its soul. Saved on its own, not with the form.",
+      description: "Who the agent is: its voice and how it behaves. Projects get it on install, and updating a copy overwrites its soul.",
+      placeholder: "Be direct. Lead with the blocking finding, then the rest.",
+      saved: "Soul saved. Projects get it when they update.",
     },
     "MEMORY.md": {
       title: "Starting memory",
-      description: "Facts a copy starts with. Each project then keeps its own memory, and updating a copy never touches it. Saved on its own, not with the form.",
+      description: "Facts a copy starts with. Each project then keeps its own memory, and updating a copy never touches it.",
+      placeholder: "Deploy notes go to #releases",
+      saved: "Starting memory saved",
     },
   },
 };
 
-function ownerKind(owner: AgentFileOwner) {
+const otherFiles: Record<AgentFileKind, { description: string; empty: string; saved: string }> = {
+  copy: {
+    description: "Files the agent reads on demand. Folders live in the path.",
+    empty: "Runbooks and checklists the agent reads when it needs them. The agent can add its own.",
+    saved: "File saved",
+  },
+  template: {
+    description: "Files every project gets on install. Updating a copy overwrites them; files only the project has are kept.",
+    empty: "Runbooks and checklists every copy starts with.",
+    saved: "File saved. Projects get it when they update.",
+  },
+};
+
+function ownerKind(owner: AgentFileOwner): AgentFileKind {
   return "agentId" in owner ? "template" : "copy";
 }
 
@@ -72,24 +98,99 @@ function useAgentFileActions(owner: AgentFileOwner) {
   };
 }
 
+/**
+ * Soul, memory and the other files below the agent form. The page owns the leave
+ * guard: an unsaved soul or memory draft holds its links and its own Save/Cancel (docs/specs/agent-files.md#settings-ui).
+ */
+export function AgentFilesSections({
+  owner,
+  canManage,
+  onDirtyChange,
+  leaveGuard,
+}: {
+  owner: AgentFileOwner;
+  canManage: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+  leaveGuard?: ReturnType<typeof useUnsavedChangesGuard>;
+}) {
+  const [dirtyPaths, setDirtyPaths] = useState<Partial<Record<AgentFilePath, boolean>>>({});
+  const onPathDirtyChange = useCallback(
+    (path: AgentFilePath, dirty: boolean) => setDirtyPaths((current) => (current[path] === dirty ? current : { ...current, [path]: dirty })),
+    []
+  );
+  const dirty = Object.values(dirtyPaths).some(Boolean);
+  useEffect(() => onDirtyChange?.(dirty), [onDirtyChange, dirty]);
+
+  return (
+    <>
+      <SettingsSectionHeader
+        title="Agent files"
+        description={canManage ? "Each part below saves on its own, separate from the form above." : undefined}
+        className="border-t border-border pt-8"
+      />
+      <AgentFileSection path="SOUL.md" owner={owner} canManage={canManage} onDirtyChange={onPathDirtyChange} />
+      <AgentFileSection path="MEMORY.md" owner={owner} canManage={canManage} onDirtyChange={onPathDirtyChange} />
+      <AgentOtherFilesSection owner={owner} canManage={canManage} />
+      {leaveGuard?.blockedHref ? (
+        <ConfirmDialog
+          open
+          size="md"
+          title="Unsaved changes"
+          description="The agent's soul or memory has changes that are not saved yet. Save them first, or leave and lose them."
+          cancel={{ label: "Stay" }}
+          // `leave` clears the block itself, so the dialog must not also "stay".
+          confirm={{ label: "Leave without saving", variant: "destructive", autoCloseOnClick: false, onClick: leaveGuard.leave }}
+          onClose={leaveGuard.stay}
+        />
+      ) : null}
+    </>
+  );
+}
+
 /** One of an agent's files, saved on its own (docs/specs/agent-files.md#settings-ui). */
-export function AgentFileSection({ path, owner, canManage }: { path: AgentFilePath; owner: AgentFileOwner; canManage: boolean }) {
-  const { title, description } = sections[ownerKind(owner)][path];
+export function AgentFileSection({
+  path,
+  owner,
+  canManage,
+  onDirtyChange,
+}: {
+  path: AgentFilePath;
+  owner: AgentFileOwner;
+  canManage: boolean;
+  onDirtyChange?: (path: AgentFilePath, dirty: boolean) => void;
+}) {
+  const { title, description, placeholder, saved: savedMessage } = sections[ownerKind(owner)][path];
   const noun = title.toLowerCase();
   const file = useAgentFile(owner, path);
   const { edit: editFiles } = useAgentFileActions(owner);
   // `base` is the saved content the edit started from; an edit equal to it is no edit, so live writes show.
   const [draft, setDraft] = useState<{ base: string; value: string } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const editorBox = useRef<HTMLDivElement>(null);
+  const dirty = draft !== null && draft.value !== draft.base;
+  useEffect(() => onDirtyChange?.(path, dirty), [onDirtyChange, path, dirty]);
+  // Discard unmounts itself and Save disables itself, so focus goes back to the editor once it is editable again.
+  const [focusRequest, setFocusRequest] = useState(0);
+  useEffect(() => {
+    if (focusRequest === 0) return;
+    const frame = requestAnimationFrame(() => editorBox.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [focusRequest]);
+  const focusEditor = () => setFocusRequest((request) => request + 1);
 
   if (file === null) return null;
 
   const saved = file?.content ?? "";
-  const dirty = draft !== null && draft.value !== draft.base;
   const value = dirty ? draft.value : saved;
   const stale = dirty && draft.base !== saved;
   const bytes = agentFileByteLength(value);
   const overCap = bytes > MAX_AGENT_FILE_BYTES;
+  const excess = bytes - MAX_AGENT_FILE_BYTES;
+
+  function discard() {
+    setDraft(null);
+    focusEditor();
+  }
 
   function edit(next: string) {
     // The editor echoes the content it was given; that echo is not an edit.
@@ -102,10 +203,12 @@ export function AgentFileSection({ path, owner, canManage }: { path: AgentFilePa
     try {
       await editFiles([{ op: "write", path, content: value }]);
       setDraft(null);
+      toast.success(savedMessage);
     } catch (error) {
       showConvexErrorToast(error, `Could not save ${noun}`);
     } finally {
       setIsSaving(false);
+      focusEditor();
     }
   }
 
@@ -120,21 +223,25 @@ export function AgentFileSection({ path, owner, canManage }: { path: AgentFilePa
           </div>
         </div>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div ref={editorBox} className="flex flex-col gap-2">
           <PromptContentEditor
             value={value}
             disabled={!canManage || isSaving}
+            ariaLabel={title}
+            placeholder={canManage ? placeholder : undefined}
             onChange={edit}
             className="h-74"
             editorClassName={boundedPromptEditorClassName}
           />
           {stale ? (
-            <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-              <span>{title} changed since you started editing. Saving overwrites that change.</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => setDraft(null)}>
-                Reload
-              </Button>
-            </div>
+            <p role="status" className="text-xs text-warning">
+              {title} changed since you started editing. Saving overwrites that change; Discard loads it.
+            </p>
+          ) : null}
+          {overCap ? (
+            <p role="status" className="text-xs text-destructive">
+              {title} is over {formatFileSize(MAX_AGENT_FILE_BYTES)}. Remove {excess.toLocaleString()} {excess === 1 ? "byte" : "bytes"} to save.
+            </p>
           ) : null}
           <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
             <div className="flex min-w-0 flex-wrap items-center gap-x-1">
@@ -153,9 +260,16 @@ export function AgentFileSection({ path, owner, canManage }: { path: AgentFilePa
               ) : null}
             </div>
             {canManage ? (
-              <Button type="button" size="sm" disabled={!dirty || overCap || isSaving} onClick={save}>
-                Save {noun}
-              </Button>
+              <div className="flex shrink-0 items-center gap-2">
+                {dirty ? (
+                  <Button type="button" size="sm" variant="ghost" disabled={isSaving} onClick={discard}>
+                    Discard
+                  </Button>
+                ) : null}
+                <Button type="button" size="sm" disabled={!dirty || overCap || isSaving} onClick={save}>
+                  Save {noun}
+                </Button>
+              </div>
             ) : null}
           </div>
         </div>
@@ -166,6 +280,7 @@ export function AgentFileSection({ path, owner, canManage }: { path: AgentFilePa
 
 /** Every file but soul and memory, in the Skill editor's file list; each save is one batch (docs/specs/agent-files.md#settings-ui). */
 export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileOwner; canManage: boolean }) {
+  const copy = otherFiles[ownerKind(owner)];
   const summaries = useAgentFileSummaries(owner);
   const { edit: editFiles, read: readFile } = useAgentFileActions(owner);
   // Content each file opened with, so a rename with no edit is a move alone.
@@ -174,7 +289,7 @@ export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileO
   if (summaries === null) return null;
   if (summaries === undefined) {
     return (
-      <SettingsTwoColumnSection title="Files" description="Additional files an agent can read on demand. Folders live in the path.">
+      <SettingsTwoColumnSection title="Files" description={copy.description}>
         <div className="grid gap-3" aria-label="Loading files">
           <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background">
             {[0, 1].map((row) => (
@@ -190,9 +305,10 @@ export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileO
     );
   }
 
-  async function run(edits: AgentFileEdit[]) {
+  async function run(edits: AgentFileEdit[], savedMessage: string) {
     try {
       await editFiles(edits);
+      toast.success(savedMessage);
     } catch (error) {
       showConvexErrorToast(error, "Could not save the file");
       throw error;
@@ -217,7 +333,7 @@ export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileO
     const edits: AgentFileEdit[] = [];
     if (previousPath !== null && previousPath !== file.path) edits.push({ op: "move", path: previousPath, newPath: file.path });
     if (previousPath === null || file.content !== loaded) edits.push({ op: "write", path: file.path, content: file.content });
-    return edits.length > 0 ? run(edits) : undefined;
+    return edits.length > 0 ? run(edits, copy.saved) : undefined;
   }
 
   const files = summaries.filter((file) => !isReservedAgentFilePath(file.path));
@@ -226,13 +342,16 @@ export function AgentOtherFilesSection({ owner, canManage }: { owner: AgentFileO
       files={files}
       reservedPaths={[...AGENT_FILE_PATHS]}
       readOnly={!canManage}
+      description={copy.description}
+      emptyDescription={copy.empty}
+      pathPlaceholder="runbooks/release.md"
       loadFile={async (path) => {
         const file = await loadFile(path);
         openedContent.set(path, file.content);
         return file;
       }}
       onSave={save}
-      onDelete={(path) => run([{ op: "delete", path }])}
+      onDelete={(path) => run([{ op: "delete", path }], "File deleted")}
     />
   );
 }
