@@ -8,6 +8,11 @@ interface PlaygroundLink {
 
 const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
   {
+    href: "/playground/thread-quote",
+    title: "Quote thread text",
+    description: "Select text in a thread (assistant prose, plan card, tool output), Add to chat or ⌘L, and it lands as a quote block at the composer cursor, with your text typed around it (OS-2874).",
+  },
+  {
     href: "/playground/project-artifacts",
     title: "Project artifacts",
     description: "Project-level artifacts page, your sidebar pins, move or link by dragging between a task and the project, version history, and @-mentions in the thread composer.",
