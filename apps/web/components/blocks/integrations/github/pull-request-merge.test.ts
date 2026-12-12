@@ -28,7 +28,12 @@ describe("defaultCommitMessage", () => {
   });
 
   it("squash: adds no prefix when the commits aren't conventional", () => {
-    expect(defaultCommitMessage("squash", pr, [{ message: "Add setup scripts" }], [], 1)).toBe("Worktree setup scripts (#8)\n\n- Add setup scripts");
+    expect(defaultCommitMessage("squash", pr, [{ message: "Add setup scripts" }, { message: "Fix typo" }], [], 2).split("\n")[0]).toBe("Worktree setup scripts (#8)");
+  });
+
+  it("squash: a single commit gets only the title", () => {
+    const single = [{ message: "chore: remove dead code (OS-2908)" }, { message: "Merge branch 'main' into os-2908" }];
+    expect(defaultCommitMessage("squash", pr, single, [], 2)).toBe("chore: Worktree setup scripts (#8)");
   });
 
   it("leaves the body to GitHub when the Overview holds only part of the commits", () => {

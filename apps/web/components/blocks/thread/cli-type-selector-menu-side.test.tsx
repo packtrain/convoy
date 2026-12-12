@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { CliTypeSelector } from "./cli-type-selector";
 
 // The rest of the selector's behavior is covered against a stubbed menu in
@@ -21,7 +21,7 @@ describe("CliTypeSelector menu side", () => {
     window.localStorage.clear();
   });
 
-  const openMenu = () => {
+  const openMenu = (props: Partial<ComponentProps<typeof CliTypeSelector>> = {}) => {
     window.localStorage.setItem(
       "convoy.remembered-new-thread-cli-models",
       JSON.stringify({
@@ -42,6 +42,7 @@ describe("CliTypeSelector menu side", () => {
         favoriteCombos={[
           { cliType: "codex", cliModel: "gpt-5.4", isAvailable: true },
         ]}
+        {...props}
       />
     );
 
@@ -86,5 +87,24 @@ describe("CliTypeSelector menu side", () => {
 
     expectOrder(screen.getByText("Reasoning"), screen.getByText("Last used"));
     expectOrder(screen.getByText("Last used"), screen.getByText("Favorites"));
+  });
+
+  // Radix clicks the item itself on pointerup when it saw no pointerdown.
+  test("clicking a favorite's star toggles it without selecting the row", () => {
+    const onChange = vi.fn();
+    const onCliModelChange = vi.fn();
+    const onCliEffortChange = vi.fn();
+    const onToggleFavoriteCombo = vi.fn();
+    openMenu({ onChange, onCliModelChange, onCliEffortChange, onToggleFavoriteCombo });
+
+    const star = screen.getByRole("button", { name: "Remove from favorites" });
+    fireEvent.pointerDown(star, { button: 0 });
+    fireEvent.pointerUp(star, { button: 0 });
+    fireEvent.click(star);
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onCliModelChange).not.toHaveBeenCalled();
+    expect(onCliEffortChange).not.toHaveBeenCalled();
+    expect(onToggleFavoriteCombo).toHaveBeenCalledTimes(1);
   });
 });

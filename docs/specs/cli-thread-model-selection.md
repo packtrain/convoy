@@ -80,9 +80,12 @@ machine, not only the profile's assigned key
   section has **Default** (the connection's own key) and one row per key
   name (announced as `Default key` and `<name> key`, as radio items with the
   key's type as their description). The selected key has a check. Picking a key keeps the selected model and runs it on that key;
-  a key row is disabled when that key has no such model. Picking a model or
-  a Last used row keeps the selected key when the key has the model, else it
-  falls back to Default. Last used rows name the model only, so a model run
+  a key row is disabled when that key has no such model. Picking a model, a
+  Last used row or a favorite keeps the runtime's key when the key has the
+  model, else it falls back to Default. The runtime's key is the selected one
+  on the active runtime; on another runtime it is the key of that runtime's
+  remembered last-used model, so a new thread also starts on the last key sent.
+  Favorites store no key and read as selected on any key. Last used rows name the model only, so a model run
   on two keys shows once. Search covers the model list only. The trigger names
   the model only. The user message's details and the reply's run details
   show the key in a **Key** row under the model. Without keys the section is hidden.

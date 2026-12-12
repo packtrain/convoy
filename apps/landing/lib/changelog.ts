@@ -16,6 +16,47 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-11",
+    title: "GitHub Issues in Convoy",
+    summary:
+      "Each project gets an Issues page for its connected repositories. Triage an issue, turn it into a task and start an agent thread on it without leaving Convoy.",
+    image: {
+      src: "/images/changelog/2026-12-11-github-issues.png",
+      alt: "The Issues page of the Lumen Web project with nine open issues, each with its labels, tracked task, linked pull request and assignees, and Issues selected in the sidebar",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Turn on Show Issues in Settings, Integrations, GitHub. The Issues page has search, filters, and Open and Closed tabs.",
+          "Open an issue to comment, edit it, and close or reopen it as your Linked GitHub account.",
+          "Import an issue as a task, link it to an existing task, or start a thread with the issue attached. The CLI has `convoy tasks import-issue`, `convoy tasks link-issue` and `convoy threads attach-issue`.",
+          "Task descriptions sync live. Everyone with the task open sees the others typing, and an agent's edit keeps yours.",
+          "Every task has its own page. Copy link, notifications and the side panel's Open full page button open it.",
+          "Agents keep a memory and their own files. Edit them under Agent files on the agent's page, or with `convoy agent files`.",
+          "Select text in a thread and click Add to chat, or press Cmd/Ctrl+L, to quote it in the composer.",
+          "Tables in a reply have a copy menu: aligned text, HTML or an image.",
+          "`convoy threads stop` and the MCP `stop_thread` tool stop a thread's run.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "In issue and pull request text, `#123` opens that issue or pull request, and task refs show as task chips.",
+          "The pull request Merge status popup has Refresh from GitHub.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed Merge status staying on \"Checking mergeability…\" after a push and never showing finished checks.",
+          "Fixed pull request checks showing raw values like `in_progress`.",
+          "Fixed the slash menu jumping back to the highlighted row when you scrolled it with a preview open.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-10",
     title: "Markdown task descriptions for agents",
     summary:

@@ -31,10 +31,7 @@ import {
   type CliModel,
   type CliTypeSlug,
 } from "@/lib/cli-runtime-ui/registry";
-import {
-  loadRememberedNewThreadCliSelection,
-  type RememberedNewThreadCliCombos,
-} from "@/lib/threads/remembered-new-thread-cli-models";
+import { loadRememberedNewThreadCliSelection } from "@/lib/threads/remembered-new-thread-cli-models";
 import {
   isSameCliFavoriteCombo,
   type CliFavoriteCombo,
@@ -148,13 +145,10 @@ export function CliTypeSelector({
     sideObserver.current = new MutationObserver(() => flushSync(read));
     sideObserver.current.observe(content, { attributeFilter: ["data-side"] });
   }, []);
-  // Last-used model+effort combos per runtime (OS-1200). Loaded from the
-  // remembered-selection store lazily and refreshed on every open so combos
-  // recorded by other composers in the same tab show up without a remount.
-  const [rememberedCombos, setRememberedCombos] =
-    useState<RememberedNewThreadCliCombos>(
-      () => loadRememberedNewThreadCliSelection().combosByCliType,
-    );
+  // Last-used combos (OS-1200) and models per runtime, reloaded on every open
+  // so sends from other composers in the same tab show up without a remount.
+  const [remembered, setRemembered] = useState(loadRememberedNewThreadCliSelection);
+  const rememberedCombos = remembered.combosByCliType;
   // Selection checks compare against `value` (undefined matches nothing);
   // everything that needs a concrete runtime scopes to this instead.
   const scopeCliType = value ?? DEFAULT_FALLBACK_CLI_TYPE;
@@ -172,6 +166,17 @@ export function CliTypeSelector({
         )?.label
       : undefined;
 
+  // A runtime's key: the selected one on the active runtime, else the last one sent on it.
+  const keyFor = (slug: CliTypeSlug) => {
+    const model = value === slug ? cliModel : remembered.modelsByCliType[slug];
+    return model === undefined ? undefined : splitCliModelKey(slug, model).key;
+  };
+  const keyedValueOf = (slug: CliTypeSlug, model: CliModel | undefined, key: string | undefined) =>
+    getCliModelOptions(slug, availableClis).find((option) => {
+      const split = splitCliModelKey(slug, option.value);
+      return split.model === model && split.key === key;
+    })?.value;
+
   const isAllowedCliType = (slug: CliTypeSlug) =>
     !allowedCliTypes || allowedCliTypes.includes(slug);
   // An older CLI leaves a runtime it doesn't know pending forever; an empty list means unknown.
@@ -183,9 +188,8 @@ export function CliTypeSelector({
   const isLockedToCurrent =
     allowedCliTypes?.length === 1 && allowedCliTypes[0] === value;
 
-  // Star toggle for "Last used" and favorite rows (OS-1208). Same
-  // swallow-the-event pattern as the model info tooltip so toggling never
-  // selects the row or closes the menu.
+  // Star toggle for "Last used" and favorite rows (OS-1208). Swallows pointerup
+  // too: Radix clicks the row on a pointerup it saw no pointerdown for.
   const renderFavoriteStar = (combo: CliFavoriteCombo, starDisabled: boolean) => {
     if (!onToggleFavoriteCombo) {
       return null;
@@ -202,6 +206,7 @@ export function CliTypeSelector({
           event.preventDefault();
           event.stopPropagation();
         }}
+        onPointerUp={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -234,11 +239,8 @@ export function CliTypeSelector({
     const keyNames = [...new Set(allModelOptions.flatMap((option) => keyOf(option.value).key ?? []))];
     const modelOptions = allModelOptions.filter((option) => keyOf(option.value).key === undefined);
     const selectedModel = value === slug && cliModel !== undefined ? keyOf(cliModel) : undefined;
-    const keyedValue = (model: CliModel | undefined, key: string | undefined) =>
-      allModelOptions.find((option) => {
-        const split = keyOf(option.value);
-        return split.model === model && split.key === key;
-      })?.value;
+    const keyedValue = (model: CliModel | undefined, key: string | undefined) => keyedValueOf(slug, model, key);
+    const activeKey = keyFor(slug);
     // Per-model efforts (OpenCode variants) only apply to the active
     // runtime's selected model; other runtimes see their static catalog.
     const effortOptions = getCliEffortOptions(slug, {
@@ -322,8 +324,8 @@ export function CliTypeSelector({
             if (value !== slug) {
               onChange(slug);
             }
-            // The selected key stays when it has this model, else the connection runs it.
-            onCliModelChange?.(keyedValue(model, selectedModel?.key) ?? model);
+            // The runtime's key stays when it has this model, else the connection runs it.
+            onCliModelChange?.(keyedValue(model, activeKey) ?? model);
           }}
         >
           <div className="flex items-center gap-1.5">
@@ -456,7 +458,7 @@ export function CliTypeSelector({
                   if (value !== slug) {
                     onChange(slug);
                   }
-                  onCliModelChange?.(keyedValue(combo.cliModel, selectedModel?.key) ?? combo.cliModel);
+                  onCliModelChange?.(keyedValue(combo.cliModel, activeKey) ?? combo.cliModel);
                   onCliEffortChange?.(comboEffort);
                 }}
               >
@@ -682,9 +684,12 @@ export function CliTypeSelector({
                 }).find((option) => option.value === comboEffort)?.label ??
                 comboEffort)
               : undefined;
+          // Favorites store no key (OS-2802): they match, and run on, the runtime's key.
+          const comboModel = splitCliModelKey(combo.cliType, combo.cliModel).model;
           const comboSelected =
             value === combo.cliType &&
-            cliModel === combo.cliModel &&
+            cliModel !== undefined &&
+            splitCliModelKey(combo.cliType, cliModel).model === comboModel &&
             (cliEffort ?? "default") === comboEffort;
           // Unavailable favorites (model dropped from the registry) render
           // disabled but keep the star, so the list never grows stale rows
@@ -711,7 +716,7 @@ export function CliTypeSelector({
                 if (value !== combo.cliType) {
                   onChange(combo.cliType);
                 }
-                onCliModelChange?.(combo.cliModel);
+                onCliModelChange?.(keyedValueOf(combo.cliType, comboModel, keyFor(combo.cliType)) ?? combo.cliModel);
                 onCliEffortChange?.(comboEffort);
                 closeOnSelect();
               }}
@@ -749,9 +754,7 @@ export function CliTypeSelector({
         if (disabled || (isLockedToCurrent && !lockedRuntimeHasOptions)) return;
         setOpen(nextOpen);
         if (nextOpen) {
-          setRememberedCombos(
-            loadRememberedNewThreadCliSelection().combosByCliType,
-          );
+          setRemembered(loadRememberedNewThreadCliSelection());
         } else {
           setModelSearch("");
         }
