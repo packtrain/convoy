@@ -16,7 +16,7 @@ import { setTaskDragPayload } from "@/lib/tasks/task-drag";
 import type { Status, Task } from "@/lib/tasks/types";
 import type { RouteTarget } from "@/lib/navigation";
 import type { Status as TaskStatus } from "@/lib/tasks/status";
-import type { TaskTableColumnId } from "@/lib/tasks/task-table-columns";
+import { normalizeHiddenTaskTableColumns, type TaskTableColumnId } from "@/lib/tasks/task-table-columns";
 import { useTaskTableController } from "@/components/blocks/tasks/task-table/hooks/use-task-table-controller";
 import type { TaskOperations } from "./task-detail-sidebar";
 
@@ -83,9 +83,15 @@ export function TaskDetailSubtasks({
       tracked ? !tracked.has(candidate._id) : candidate.parentId !== task._id || candidate.occurrenceOf?.taskId !== task._id
     );
   }, [listTasks, task._id, task.recurrence, recurrence]);
+  // Subtask rows never show the due date column (docs/specs/task-page.md).
+  const subtaskTableHiddenColumns = useMemo(
+    () => normalizeHiddenTaskTableColumns([...(hiddenTaskTableColumns ?? []), "dueDate"]),
+    [hiddenTaskTableColumns]
+  );
   const subtaskContainerRef = useRef<HTMLDivElement>(null);
   const sectionWidth = useElementWidth(subtaskContainerRef);
-  const useCards = sectionWidth === null || sectionWidth < 768;
+  // The compact table needs ~380px (docs/specs/task-page.md); phones keep cards.
+  const useCards = sectionWidth === null || sectionWidth < 448;
 
   const subtaskTable = useTaskTableController({
     allTasks,
@@ -208,7 +214,9 @@ export function TaskDetailSubtasks({
             )}
           </div>
         ) : (
-          <div className="border-t border-border -mx-4">
+          // Own container: the table's @4xl columns follow the section, not the page.
+          // The divider that follows replaces the add row's bottom border.
+          <div className="@container border-t border-border [&_[data-task-add-row-id=add-root]]:border-b-0">
             <TaskTable
               tasks={subtaskTable.flattenedTasks}
               taskTree={subtaskTable.taskTree}
@@ -223,7 +231,7 @@ export function TaskDetailSubtasks({
               currentUserId={currentUserId}
               projectId={projectId}
               allowedStatuses={allowedStatuses}
-              hiddenTaskTableColumns={hiddenTaskTableColumns}
+              hiddenTaskTableColumns={subtaskTableHiddenColumns}
               selectedIds={subtaskTable.selectedIds}
               onRowClick={subtaskTable.handleRowClick}
               onSelectRow={subtaskTable.handleSelectRow}

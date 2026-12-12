@@ -28,8 +28,8 @@ export function TaskPageSkeleton() {
           <h3 className="mt-6 mb-2 text-sm font-medium text-foreground">Resources</h3>
           <Skeleton className="h-4 w-56" />
           <h3 className="mt-6 mb-4 text-sm font-medium text-foreground">Subtasks</h3>
-          {/* Subtasks are a table from a 768px main column (task-detail-subtasks.tsx): one-column containers of 832–895px only. */}
-          <div className="space-y-2 @min-[832px]:hidden @min-[896px]:block">
+          {/* Subtasks are a table from a 448px main column (task-detail-subtasks.tsx): containers from 480px. */}
+          <div className="space-y-2 @min-[480px]:hidden">
             {Array.from({ length: 3 }).map((_, index) => (
               <div key={index} className="space-y-2 rounded-lg border px-3 py-2.5">
                 <Skeleton className="h-4 w-1/2" />
@@ -37,7 +37,7 @@ export function TaskPageSkeleton() {
               </div>
             ))}
           </div>
-          <div className="-mx-4 hidden divide-y border-t @min-[832px]:block @min-[896px]:hidden">
+          <div className="hidden divide-y border-t @min-[480px]:block">
             {Array.from({ length: 3 }).map((_, index) => (
               <div key={index} className="flex h-9 items-center gap-3 px-4">
                 <Skeleton className="size-4 rounded-full" />
