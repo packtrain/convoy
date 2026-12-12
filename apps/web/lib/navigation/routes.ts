@@ -293,4 +293,5 @@ export const appRoute = {
   authResetPassword: () => routeTarget("/auth/reset-password"),
   authInvite: (token: string) => routeTarget(`/auth/invite/${token}`),
   playground: () => routeTarget("/playground"),
+  playgroundOnboarding: () => routeTarget("/playground/onboarding"),
 } as const;
