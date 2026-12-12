@@ -5,6 +5,7 @@ import { afterEach, describe, test, expect, vi, beforeEach } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { TaskArtifactPanel } from "./task-artifact-panel";
+import { toast } from "@/lib/toast";
 
 const useTaskArtifactMock = vi.fn();
 const mdxEditorMock = vi.hoisted(() => vi.fn());
@@ -44,8 +45,11 @@ vi.mock("@/lib/tasks/hooks/use-task-artifacts", () => ({
   useTaskArtifact: (...args: unknown[]) => useTaskArtifactMock(...args),
 }));
 
+const downloadMarkdownArtifactMock = vi.hoisted(() => vi.fn<(markdown: string, fileName: string) => Promise<boolean>>(async () => true));
+
 vi.mock("@/lib/tasks/download-artifact", () => ({
   downloadArtifact: downloadArtifactMock,
+  downloadMarkdownArtifact: downloadMarkdownArtifactMock,
 }));
 
 // Artifact comments need a Convex provider; the panel's comment wiring is
@@ -144,6 +148,7 @@ describe("TaskArtifactPanel", () => {
     useTaskArtifactMock.mockReset();
     mdxEditorMock.mockReset();
     downloadArtifactMock.mockClear();
+    downloadMarkdownArtifactMock.mockClear();
     createCommentMock.mockReset();
     commentMocks.threads = [];
     commentMocks.composeMessage = null;
@@ -280,10 +285,27 @@ describe("TaskArtifactPanel", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
 
-    expect(downloadArtifactMock).toHaveBeenCalledWith(
-      "# Updated plan",
-      "implementation-plan.md",
-      "markdown"
+    // Markdown goes through the image-aware download, which zips when it has images.
+    expect(downloadMarkdownArtifactMock).toHaveBeenCalledWith("# Updated plan", "implementation-plan.md");
+  });
+
+  test("a markdown download that fails says so", async () => {
+    const errorToast = vi.spyOn(toast, "error");
+    downloadMarkdownArtifactMock.mockRejectedValueOnce(new Error("Network error"));
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_markdown", name: "Plan", fileName: "plan.md", content: "![a](/files/a)", contentType: "markdown" });
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_markdown"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
+
+    await waitFor(() =>
+      expect(errorToast).toHaveBeenCalledWith("Could not download artifact", expect.objectContaining({ description: "Network error" }))
     );
   });
 
@@ -344,7 +366,7 @@ describe("TaskArtifactPanel", () => {
     expect(screen.getByText("Why?")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
-    expect(downloadArtifactMock).toHaveBeenCalledWith("# Live doc", "plan.md", "markdown");
+    expect(downloadMarkdownArtifactMock).toHaveBeenCalledWith("# Live doc", "plan.md");
   });
 
   // Not the read-only live test: the Comment button needs edit rights.
@@ -411,6 +433,13 @@ describe("TaskArtifactPanel", () => {
 
     // The mocked live editor serializes to "# Live doc"; the read copy doesn't hold the snippet.
     expect(commentMocks.composeMessage?.()).toContain("# lines: 1\n> Live doc\nWhy?");
+
+    // A source draft refused for a data: image: the comments still go, placed against the read copy.
+    const { markdownRef } = liveEditorMocks.editor.mock.lastCall![0] as { markdownRef: { current: () => string } };
+    markdownRef.current = () => {
+      throw new Error("Markdown artifacts can't hold data: image URLs.");
+    };
+    expect(commentMocks.composeMessage?.()).toContain("Why?");
   });
 
   test("with ?editor=tiptap, a rename saves only the name, so the live doc never gets the mount-time content back", async () => {
@@ -463,6 +492,17 @@ describe("TaskArtifactPanel", () => {
     fireEvent.click(screen.getByText("Overall?"));
     expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: true }));
     fireEvent.click(screen.getByText("Why?"));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: false }));
+
+    // A source draft refused for a data: image keeps source mode, from the toggle and from a comment.
+    fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+    const { flushSourceRef } = liveEditorMocks.editor.mock.lastCall![0] as { flushSourceRef: { current: (() => boolean) | null } };
+    flushSourceRef.current = () => false;
+    fireEvent.click(screen.getByRole("button", { name: "Rich text" }));
+    fireEvent.click(screen.getByText("Why?"));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: true }));
+    flushSourceRef.current = () => true;
+    fireEvent.click(screen.getByRole("button", { name: "Rich text" }));
     expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: false }));
   });
 

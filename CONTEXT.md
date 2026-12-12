@@ -311,6 +311,10 @@ _Avoid_: Nested comment, sub-thread
 Marking an Artifact comment (root and its replies) as addressed. Resolved comments are dimmed and can be filtered out, and can be un-resolved.
 _Avoid_: Close, archive, delete
 
+**Project file**:
+A file stored for a project behind a public `/files/<id>` link, today an image in a Markdown Artifact. It belongs to the project, not to the Artifact or its task, and is never deleted.
+_Avoid_: Attachment (a task's file, listed on the task), upload
+
 **Skill**:
 A named bundle of instruction files an agent loads on demand: one required `SKILL.md` entry point plus optional additional files addressed by relative path.
 _Avoid_: Slash command, Agent prompt, prompt

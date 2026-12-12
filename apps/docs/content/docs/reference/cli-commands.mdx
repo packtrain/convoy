@@ -952,6 +952,7 @@ upserts update instead of duplicating. The link URL flag is `--link-url`
 | `artifacts replace <artifactId>` | Replace an exact string (`--old-string` / `--old-string-file`, `--new-string` / `--new-string-file`, `--replace-all`) |
 | `artifacts move <artifactId> --to-task <taskId>` | Move an artifact to another task (ID or ref) in the same project |
 | `artifacts delete <artifactId>` | Delete an artifact |
+| `artifacts upload-image <taskId> <file>` | Upload an image to the task's project and print the Markdown that shows it, `![name](/files/<id>)`. Images up to 50 MB. Anyone with the link can view the image, and deleting the artifact doesn't revoke it |
 
 ## CLI profiles
 

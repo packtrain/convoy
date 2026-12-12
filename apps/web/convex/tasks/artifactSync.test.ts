@@ -1,16 +1,18 @@
 /// <reference types="vite/client" />
 import { describe, expect, test, vi } from "vitest";
 import { Fragment, Slice } from "@tiptap/pm/model";
-import { Mapping, ReplaceStep, Step } from "@tiptap/pm/transform";
+import { AttrStep, Mapping, ReplaceStep, Step } from "@tiptap/pm/transform";
 import { api, components, internal } from "../_generated/api";
 import { createTestContext } from "../../convex-testing";
 import { getSchema } from "@tiptap/core";
 import { ARTIFACT_SCHEMA_EXTENSIONS, getTaskDescriptionSchema } from "@/lib/tasks/task-description-markdown";
 import { artifactContentCodec } from "../lib/contracts/taskDescription";
 import type { Id } from "../_generated/dataModel";
+import { errors } from "./errors";
 
 const schema = getTaskDescriptionSchema();
 const insertText = (pos: number, text: string) => new ReplaceStep(pos, pos, new Slice(Fragment.from(schema.text(text)), 0, 0));
+const codecOf = (doc: { toJSON(): unknown }) => artifactContentCodec().serialize(doc.toJSON() as Parameters<ReturnType<typeof artifactContentCodec>["serialize"]>[0]);
 const FIVE = "one\n\ntwo\n\nthree\n\nfour\n\nfive";
 
 async function setup(content = FIVE, taskOverrides: { isArchived?: boolean } = {}) {
@@ -116,6 +118,54 @@ describe("tasks.artifactSync", () => {
     await expect(
       asUser.mutation(api.tasks.artifactSync.submitSteps, { id: artifactId, version: 1, clientId: "c", steps: [JSON.stringify(insertText(1, "x").toJSON())] })
     ).rejects.toThrow("Artifacts on an archived task are read-only");
+  });
+
+  test("steps that put a data: image in the doc are refused, however the JSON spells it; a /files/ image goes through and replays", async () => {
+    const { asUser, artifactId } = await setup();
+    await asUser.mutation(api.tasks.artifactSync.open, { id: artifactId });
+    // Position 0: before the first paragraph, where a block image fits.
+    const image = (src: string) => new ReplaceStep(0, 0, new Slice(Fragment.from(schema.nodes.image.create({ src })), 0, 0));
+    const submitJson = (json: unknown, version: number) =>
+      asUser.mutation(api.tasks.artifactSync.submitSteps, { id: artifactId, version, clientId: "c", steps: [JSON.stringify(json)] });
+    const submit = (step: Step, version: number) => submitJson(step.toJSON(), version);
+
+    await expect(submit(image("data:image/png;base64,AA=="), 1)).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
+    expect(await submit(image("/files/k17abc"), 1)).toEqual({ status: "synced" });
+    const { doc } = await loadDoc(asUser, artifactId);
+    expect(doc.firstChild?.attrs.src).toBe("/files/k17abc");
+
+    const refused: unknown[] = [
+      new AttrStep(0, "src", " DATA:image/png;base64,AA==").toJSON(),
+      // URL parsing drops a tab inside the scheme.
+      image("da\tta:image/png;base64,AA==").toJSON(),
+      // A src that isn't a string.
+      { ...image("x").toJSON(), slice: { content: [{ type: "image", attrs: { src: ["data:image/png;base64,AA=="] } }] } },
+      { stepType: "attr", pos: 0, attr: "src", value: ["data:x"] },
+      // Discriminators ProseMirror reads as a key: ["image"] is "image".
+      { ...image("x").toJSON(), slice: { content: [{ type: ["image"], attrs: { src: "data:image/png;base64,AA==" } }] } },
+      { stepType: ["attr"], pos: 0, attr: "src", value: "data:image/png;base64,AA==" },
+    ];
+    for (const json of refused) await expect(submitJson(json, 2)).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
+    expect((await loadDoc(asUser, artifactId)).version).toBe(2);
+  });
+
+  test("a snapshot holding a data: image is refused, current or stale, and changes neither the doc nor the read copy", async () => {
+    const { asUser, t, artifactId } = await setup("Hi");
+    await asUser.mutation(api.tasks.artifactSync.open, { id: artifactId });
+    await submitTyping(asUser, artifactId, 1, insertText(1, "x"));
+    const forged = schema.node("doc", null, [schema.node("paragraph", null, [schema.text("xHi")]), schema.nodes.image.create({ src: "data:image/png;base64,AA==" })]).toJSON();
+    // The same image with a discriminator ProseMirror reads as a key.
+    const keyed = { ...forged, content: [forged.content[0], { ...forged.content[1], type: ["image"] }] };
+
+    for (const content of [forged, keyed]) {
+      for (const version of [2, 1]) {
+        await expect(asUser.mutation(api.tasks.artifactSync.submitSnapshot, { id: artifactId, version, content: JSON.stringify(content) })).rejects.toThrow(
+          errors.ARTIFACT_DATA_IMAGE
+        );
+      }
+    }
+    expect(codecOf((await loadDoc(asUser, artifactId)).doc)).toBe("xHi");
+    expect((await t.run((run) => run.db.get("taskArtifacts", artifactId)))?.content).toBe("Hi");
   });
 
   test("the server codec's schema is the one ARTIFACT_SCHEMA_EXTENSIONS builds, so editor steps parse", () => {

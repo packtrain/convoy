@@ -12,6 +12,9 @@ import {
   type Editor,
   type NodeWithPos,
 } from "@tiptap/react"
+import { getErrorMessage } from "@/lib/errors"
+import { toast } from "@/lib/toast"
+import { IMAGE_EXTENSIONS_BY_CONTENT_TYPE, MAX_ATTACHMENT_SIZE_MB, MAX_ATTACHMENT_SIZE } from "@/convex/lib/constants"
 
 export const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
 
@@ -630,4 +633,59 @@ export function getSelectedBlockNodes(editor: Editor): PMNode[] {
   })
 
   return blocks
+}
+
+// Each editor's pending inserts, in paste order, so two quick pastes at one caret keep theirs.
+const insertQueues = new WeakMap<Editor, Promise<void>>()
+const UPLOAD_INSERT = "uploadedImagesInsert"
+
+/**
+ * Replaces `range` at once, as any paste does, uploads the image files, then inserts them in order
+ * where that point has moved to: after earlier pastes there, before text typed there meanwhile,
+ * without moving the selection. A failed file is named in the error toast; the rest still go in.
+ * Files of no supported image type, or over the cap, are skipped before anything changes.
+ */
+export async function insertUploadedImages(
+  editor: Editor,
+  range: { from: number; to: number },
+  files: File[],
+  upload: (file: File) => Promise<string>
+): Promise<void> {
+  const images = files.filter((file) => IMAGE_EXTENSIONS_BY_CONTENT_TYPE.has(file.type) && file.size <= MAX_ATTACHMENT_SIZE)
+  if (images.length < files.length) {
+    toast.error("Only images can be added here", {
+      description: `PNG, JPEG, GIF, WebP, AVIF or SVG, up to ${MAX_ATTACHMENT_SIZE_MB} MB. Other files were skipped.`,
+    })
+  }
+  if (images.length === 0) return
+  if (range.to > range.from) editor.commands.deleteRange(range)
+  let at = range.from
+  // Text typed at the point goes after the images; an earlier paste's images go before them.
+  const follow = ({ transaction }: { transaction: Transaction }) => {
+    at = transaction.mapping.map(at, transaction.getMeta(UPLOAD_INSERT) ? 1 : -1)
+  }
+  editor.on("transaction", follow)
+  const previous = insertQueues.get(editor) ?? Promise.resolve()
+  let release!: () => void
+  const turn = new Promise<void>((resolve) => (release = resolve))
+  insertQueues.set(editor, previous.then(() => turn))
+  try {
+    await toast.busy(images.length > 1 ? `Uploading ${images.length} images…` : "Uploading image…", { errorMessage: "Image upload failed" }).then(async () => {
+      const results = await Promise.allSettled(images.map((file) => upload(file)))
+      await previous
+      const urls = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []))
+      if (urls.length > 0 && !editor.isDestroyed) {
+        editor
+          .chain()
+          .setMeta(UPLOAD_INSERT, true)
+          .insertContentAt(at, urls.map((src) => ({ type: "image", attrs: { src } })), { updateSelection: false })
+          .run()
+      }
+      const failures = results.flatMap((result, i) => (result.status === "rejected" ? [`${images[i].name}: ${getErrorMessage(result.reason, String(result.reason))}`] : []))
+      if (failures.length > 0) throw new Error(failures.join("\n"))
+    })
+  } finally {
+    release()
+    editor.off("transaction", follow)
+  }
 }

@@ -122,7 +122,9 @@ const NODE_CASES: Record<string, JSONContent> = {
     { type: "image", attrs: { src: "https://example.com/a.png", alt: "Alt text", title: "Title" } },
     { type: "image", attrs: { src: "https://example.com/b.png" } },
     { type: "image", attrs: { src: "https://example.com/a)b c.png", alt: "x [y] *z*", title: 'say "hi"' } },
-    { type: "bulletList", content: [listItem(paragraph(text("a")), { type: "image", attrs: { src: "https://example.com/c.png" } })] }
+    { type: "bulletList", content: [listItem(paragraph(text("a")), { type: "image", attrs: { src: "https://example.com/c.png" } })] },
+    // A project file link, as artifact images store it (docs/specs/project-files.md).
+    { type: "image", attrs: { src: "/files/k17abc123", alt: "screenshot.png" } }
   ),
   table: doc({
     type: "table",

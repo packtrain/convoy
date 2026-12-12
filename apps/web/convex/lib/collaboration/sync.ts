@@ -28,6 +28,8 @@ export type SyncedDocHandler<T extends TableNames> = {
   codec: () => MarkdownCodec;
   /** Content of a doc created on first open, from the row's read copy. */
   initialContent: (ctx: MutationCtx, id: Id<T>) => Promise<JSONContent>;
+  /** Throws for a step or snapshot the table refuses, given its parsed `toJSON()`; runs before anything is stored. */
+  checkContent?: (json: unknown) => void;
   /** Stores the read copy. `edited` is false when the server only caught up a missed snapshot. */
   onSnapshot: (ctx: MutationCtx, id: Id<T>, doc: JSONContent, opts: { edited: boolean }) => Promise<void>;
 };
@@ -78,6 +80,8 @@ export function defineSyncApi<T extends TableNames>(handler: SyncedDocHandler<T>
         node.check();
         return node.toJSON() as JSONContent;
       }, "Invalid snapshot");
+      // The doc as ProseMirror read it, before the stale-version return: the component stores the snapshot either way.
+      handler.checkContent?.(doc);
       const latest = await ctx.runQuery(component.latestVersion, { id });
       if (latest === null || version > latest) throw new ConvexError("Snapshot is ahead of the document");
       // A snapshot can arrive after an agent edit moved the doc on; it must not roll the read copy back.
@@ -97,7 +101,11 @@ export function defineSyncApi<T extends TableNames>(handler: SyncedDocHandler<T>
     handler: async (ctx, args) => {
       await handler.checkWrite(ctx, rowId(ctx, args.id));
       const { schema } = handler.codec();
-      for (const step of args.steps) parseOrThrow(() => Step.fromJSON(schema, JSON.parse(step)), "Invalid step");
+      for (const step of args.steps) {
+        const parsed = parseOrThrow(() => Step.fromJSON(schema, JSON.parse(step)), "Invalid step");
+        // As ProseMirror read it: raw JSON can spell a type so a check misses it but `fromJSON` doesn't.
+        handler.checkContent?.(parsed.toJSON());
+      }
       // The component stores a version past its latest as a gap that no load can replay.
       const latest = await ctx.runQuery(component.latestVersion, { id: args.id });
       if (latest === null || !Number.isInteger(args.version) || args.version < 1 || args.version > latest) {

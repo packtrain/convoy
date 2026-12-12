@@ -1683,7 +1683,8 @@ export function getToolDefinitions(
           },
           content: {
             type: "string",
-            description: "Artifact content (default: empty string)",
+            description:
+              "Artifact content (default: empty string). In Markdown, show an image with `![alt](/files/<id>)` from `convoy tasks artifacts upload-image`; data: image URLs are rejected.",
           },
           contentType: {
             type: "string",

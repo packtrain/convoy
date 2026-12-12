@@ -323,8 +323,10 @@ import type * as organizations_lib_validators from "../organizations/lib/validat
 import type * as organizations_members from "../organizations/members.js";
 import type * as projects_core from "../projects/core.js";
 import type * as projects_errors from "../projects/errors.js";
+import type * as projects_files from "../projects/files.js";
 import type * as projects_lib_membersRepo from "../projects/lib/membersRepo.js";
 import type * as projects_lib_permissions from "../projects/lib/permissions.js";
+import type * as projects_lib_projectFilesRepo from "../projects/lib/projectFilesRepo.js";
 import type * as projects_lib_projectsRepo from "../projects/lib/projectsRepo.js";
 import type * as projects_lib_validators from "../projects/lib/validators.js";
 import type * as projects_members from "../projects/members.js";
@@ -750,8 +752,10 @@ declare const fullApi: ApiFromModules<{
   "organizations/members": typeof organizations_members;
   "projects/core": typeof projects_core;
   "projects/errors": typeof projects_errors;
+  "projects/files": typeof projects_files;
   "projects/lib/membersRepo": typeof projects_lib_membersRepo;
   "projects/lib/permissions": typeof projects_lib_permissions;
+  "projects/lib/projectFilesRepo": typeof projects_lib_projectFilesRepo;
   "projects/lib/projectsRepo": typeof projects_lib_projectsRepo;
   "projects/lib/validators": typeof projects_lib_validators;
   "projects/members": typeof projects_members;

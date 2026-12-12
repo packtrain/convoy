@@ -5,7 +5,9 @@ import type { Editor } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/core";
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Mapping, type Transform } from "@tiptap/pm/transform";
-import { artifactContentCodec, matchKeys } from "@/convex/lib/contracts/taskDescription";
+import { toast } from "@/lib/toast";
+import { artifactContentCodec, dataImageSources, matchKeys } from "@/convex/lib/contracts/taskDescription";
+import { errors } from "@/convex/tasks/errors";
 import { AUTO_SAVE_DELAY_MS } from "@/lib/tasks/hooks/detail/use-artifact-autosave";
 
 const codec = artifactContentCodec();
@@ -115,7 +117,7 @@ export function applySourceEdit(tr: Transform, base: ProseMirrorNode, sinceBase:
  * Keeps source text and the live doc in step (docs/specs/task-artifacts.md#source-mode).
  * After a pause, the text's block changes merge into the doc as local steps; an idle text follows the doc.
  */
-export function startSourceSync(opts: { editor: Editor; onText: (markdown: string) => void }) {
+export function startSourceSync(opts: { editor: Editor; onText: (markdown: string) => void; onRefused?: () => void }) {
   const { editor, onText } = opts;
   // The doc the text was last synced with, and every change to the doc since.
   let base = editor.state.doc;
@@ -138,13 +140,22 @@ export function startSourceSync(opts: { editor: Editor; onText: (markdown: strin
     onText(next);
   };
 
-  const flush = () => {
+  /** Applies a pending edit; false when it was refused and stays pending. */
+  const flush = (): boolean => {
     clearTimeout(timer);
     const markdown = pending;
-    if (markdown === null) return;
+    if (markdown === null) return true;
     pending = null;
     if (markdown !== shown) {
-      const edited = editor.schema.nodeFromJSON(codec.parse(markdown));
+      const parsed = codec.parse(markdown);
+      // The server refuses a new data: image (#images); the text stays pending, so the doc doesn't replace it.
+      const known = new Set(dataImageSources(base.toJSON()));
+      if (dataImageSources(parsed).some((src) => !known.has(src))) {
+        pending = markdown;
+        opts.onRefused?.();
+        return false;
+      }
+      const edited = editor.schema.nodeFromJSON(parsed);
       const tr = editor.state.tr;
       applySourceEdit(tr, base, sinceBase, edited);
       if (tr.docChanged) {
@@ -156,6 +167,7 @@ export function startSourceSync(opts: { editor: Editor; onText: (markdown: strin
       shown = markdown;
     }
     resync();
+    return true;
   };
 
   const onTransaction = ({ transaction }: { transaction: { docChanged: boolean; mapping: Mapping } }) => {
@@ -222,7 +234,7 @@ function mapCaret(offset: number, before: string, after: string) {
 }
 
 /** The artifact as Markdown in a plain-text editor, for the panel's source mode. `flushRef` applies a pending edit now. */
-export function ArtifactSourceEditor(props: { editor: Editor; readOnly: boolean; flushRef: MutableRefObject<(() => void) | null> }) {
+export function ArtifactSourceEditor(props: { editor: Editor; readOnly: boolean; flushRef: MutableRefObject<(() => boolean) | null> }) {
   const { editor, readOnly, flushRef } = props;
   const [text, setText] = useState(() => toMarkdown(editor.state.doc));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -239,6 +251,7 @@ export function ArtifactSourceEditor(props: { editor: Editor; readOnly: boolean;
           : null;
         setText(markdown);
       },
+      onRefused: () => toast.error("Images can't be data: URLs", { description: errors.ARTIFACT_DATA_IMAGE }),
     });
     sessionRef.current = session;
     flushRef.current = session.flush;

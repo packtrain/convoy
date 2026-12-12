@@ -26,6 +26,7 @@ import {
 } from "./lib/taskArtifactsRepo";
 import { artifactContentCodec } from "../lib/contracts/taskDescription";
 import {
+  ensureNoNewDataImage,
   normalizeArtifactName,
   normalizeArtifactRunId,
 } from "./lib/artifacts/normalize";
@@ -176,6 +177,7 @@ export const createTaskArtifact = mutation({
     const name = normalizeArtifactName(args.name);
     // No length cap: Convex's 1 MB document limit bounds the row, and the sync component's bounds a live doc.
     const content = args.content ?? "";
+    ensureNoNewDataImage(content, "", args.contentType);
     const runId = normalizeArtifactRunId(args.runId);
     const fileName = await generateUniqueArtifactFileName(ctx, args.taskId, name, args.contentType);
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
@@ -218,7 +220,11 @@ export const createTaskArtifact = mutation({
 /** A whole-content write. A live doc takes it as steps on the changed blocks, so open editors keep their typing. */
 async function resolveContentWrite(ctx: MutationCtx, artifact: Doc<"taskArtifacts">, content: string | undefined) {
   if (content === undefined) return undefined;
-  return (await editLiveContent(ctx, artifact, () => content)) ?? content;
+  const edit = (current: string) => {
+    ensureNoNewDataImage(content, current, artifact.contentType);
+    return content;
+  };
+  return (await editLiveContent(ctx, artifact, edit)) ?? edit(artifact.content);
 }
 
 export const updateTaskArtifact = mutation({
@@ -285,9 +291,12 @@ export const replaceInTaskArtifact = mutation({
     let failure: ExactReplaceResult | undefined;
     const edit = (markdown: string) => {
       const replaced = exactReplace(markdown, args.oldString, args.newString, args.replaceAll, "artifact content");
-      if (replaced.ok) return replaced.content;
-      failure = replaced;
-      return markdown;
+      if (!replaced.ok) {
+        failure = replaced;
+        return markdown;
+      }
+      ensureNoNewDataImage(replaced.content, markdown, artifact.contentType);
+      return replaced.content;
     };
     // With a live doc the match runs against its Markdown, not the trailing read copy.
     const content = (await editLiveContent(ctx, artifact, edit)) ?? edit(artifact.content);

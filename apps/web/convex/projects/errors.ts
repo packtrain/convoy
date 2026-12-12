@@ -16,5 +16,9 @@ export const errors = {
   TARGET_IS_ORG_LEADER: "Only organization owners and admins can manage the project membership of organization owners and admins.",
   ALREADY_PROJECT_MEMBER: "User is already a member of this project.",
   NOT_PROJECT_MEMBER: "User is not a member of this project.",
+  PROJECT_FILE_NOT_UPLOADED: "Upload the file before registering it, and register each upload once",
+  PROJECT_FILE_NAME_INVALID: "File name is invalid",
+  PROJECT_FILE_IMAGE_ONLY: "Only image files can be uploaded",
+  projectFileTooLarge: (maxMb: number) => `Files are limited to ${maxMb} MB`,
   requiredStatusesCannotBeDisabled: (statuses: string[]) => `Required statuses cannot be disabled: ${statuses.join(", ")}`,
 } as const;

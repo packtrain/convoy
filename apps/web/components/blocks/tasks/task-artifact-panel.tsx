@@ -16,7 +16,7 @@ import {
   UnfoldHorizontal,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { ArtifactEditorSkeleton, TaskArtifactPanelSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
 import { Spinner } from "@/components/custom/spinner";
 import { Button } from "@/components/ui/button";
@@ -73,7 +73,7 @@ import {
   UNTITLED_ARTIFACT_NAME,
   useArtifactAutosave,
 } from "@/lib/tasks/hooks/detail/use-artifact-autosave";
-import { downloadArtifact } from "@/lib/tasks/download-artifact";
+import { downloadArtifact, downloadMarkdownArtifact } from "@/lib/tasks/download-artifact";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
@@ -234,6 +234,13 @@ function TaskArtifactPanelContent({
   const liveMarkdownRef = useRef<(() => string) | null>(null);
   const [liveEditor, setLiveEditor] = useState<Editor | null>(null);
   const [isSourceMode, setIsSourceMode] = useState(false);
+  const flushSourceRef = useRef<(() => boolean) | null>(null);
+  // A source draft refused for a data: image keeps source mode, so switching doesn't drop it.
+  const leaveSourceMode = () => {
+    if (flushSourceRef.current?.() === false) return false;
+    setIsSourceMode(false);
+    return true;
+  };
   const fullPageHref =
     params.organizationSlug && params.projectAlias
       ? href(appRoute.projectArtifact(params.organizationSlug, params.projectAlias, artifact._id))
@@ -259,11 +266,19 @@ function TaskArtifactPanelContent({
   // The live doc as Markdown, else the MDX editor's content.
   const currentMarkdown = () => (isLive ? (liveMarkdownRef.current?.() ?? artifact.content) : content);
 
-  const handleDownload = () => {
-    const success = downloadArtifact(currentMarkdown(), artifact.fileName, artifactContentType);
-    if (!success) {
-      toast.error("Could not download artifact");
+  const isDownloadingRef = useRef(false);
+  const handleDownload = async () => {
+    if (isHtml) {
+      if (!downloadArtifact(currentMarkdown(), artifact.fileName, artifactContentType)) toast.error("Could not download artifact");
+      return;
     }
+    // Markdown with images downloads as a zip, after fetching them (docs/specs/task-artifacts.md#images).
+    if (isDownloadingRef.current) return;
+    isDownloadingRef.current = true;
+    await toast.busy("Preparing download…", { errorMessage: "Could not download artifact" }).then(async () => {
+      if (!(await downloadMarkdownArtifact(currentMarkdown(), artifact.fileName))) throw new Error("The browser couldn't save the file.");
+    });
+    isDownloadingRef.current = false;
   };
 
   // --- Artifact comments (markdown artifacts only; see docs/specs/artifact-comments.md)
@@ -331,7 +346,13 @@ function TaskArtifactPanelContent({
   // rendered text, so unlocatable (formatted/detached) snippets just omit it.
   // Composed on send, so the live doc is serialized only then.
   const composeHandoffMessage = () => {
-    const source = currentMarkdown();
+    // A source draft refused for a data: image throws; its line hints then come from the read copy.
+    let source: string;
+    try {
+      source = currentMarkdown();
+    } catch {
+      source = artifact.content;
+    }
     return composeArtifactCommentsMessage({
       artifactName: artifact.name,
       artifactId: artifact._id,
@@ -599,7 +620,8 @@ function TaskArtifactPanelContent({
               className="cursor-pointer"
               onClick={() => {
                 setSelectionButton(null);
-                setIsSourceMode(!isSourceMode);
+                if (isSourceMode) leaveSourceMode();
+                else setIsSourceMode(true);
               }}
               aria-label={isSourceMode ? "Rich text" : "Markdown source"}
               title={isSourceMode ? "Rich text" : "Markdown source"}
@@ -713,6 +735,7 @@ function TaskArtifactPanelContent({
               {isLive ? (
                 <ArtifactDocEditor
                   artifactId={artifact._id}
+                  taskId={artifact.taskId}
                   content={artifact.content}
                   title={artifact.name}
                   readOnly={disabled}
@@ -721,6 +744,7 @@ function TaskArtifactPanelContent({
                   markdownRef={liveMarkdownRef}
                   onEditor={setLiveEditor}
                   sourceMode={isSourceMode}
+                  flushSourceRef={flushSourceRef}
                 />
               ) : (
                 <>
@@ -791,8 +815,7 @@ function TaskArtifactPanelContent({
                   setActiveCommentId(id);
                   if (!isSourceMode) return scrollToHighlight(id);
                   // Highlights live in the rich-text editor: show it, then scroll once it's laid out.
-                  if (!anchorPositions.has(id)) return;
-                  setIsSourceMode(false);
+                  if (!anchorPositions.has(id) || !leaveSourceMode()) return;
                   requestAnimationFrame(() => scrollToHighlight(id));
                 }}
                 pending={pendingComment}

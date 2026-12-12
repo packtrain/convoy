@@ -87,6 +87,28 @@ describe("startSourceSync", () => {
     session.stop();
   });
 
+  test("an edit that adds a data: image isn't applied; the text stays and a remote change doesn't replace it", () => {
+    const editor = liveEditor("# Plan\n\nOne.");
+    const onText = vi.fn();
+    const onRefused = vi.fn();
+    const session = startSourceSync({ editor, onText, onRefused });
+
+    session.edit("# Plan\n\nOne.\n\n![dot](data:image/png;base64,AA==)");
+    vi.advanceTimersByTime(800);
+
+    expect(markdownOf(editor)).toBe("# Plan\n\nOne.");
+    expect(sendableSteps(editor.state)).toBeNull();
+    expect(onRefused).toHaveBeenCalledOnce();
+    receiveRemote(editor, "# Plan\n\nTheirs.");
+    expect(onText).not.toHaveBeenCalled();
+
+    // Taking the image out applies the rest.
+    session.edit("# Plan v2\n\nOne.");
+    vi.advanceTimersByTime(800);
+    expect(markdownOf(editor)).toBe("# Plan v2\n\nTheirs.");
+    session.stop();
+  });
+
   test("a paragraph another browser adds during the pause survives the edit, and the text then shows it", () => {
     const editor = liveEditor("# Plan\n\nOne.");
     const onText = vi.fn();
@@ -312,7 +334,7 @@ describe("startSourceSync", () => {
 describe("ArtifactSourceEditor", () => {
   test("shows the doc as Markdown, keeps the caret on its text through a remote change above it, and can be read-only", () => {
     const editor = liveEditor("# Plan\n\nOne.");
-    const flushRef = { current: null as (() => void) | null };
+    const flushRef = { current: null as (() => boolean) | null };
     const { rerender } = render(<ArtifactSourceEditor editor={editor} readOnly={false} flushRef={flushRef} />);
     const textarea = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Markdown source" });
     expect(textarea.value).toBe("# Plan\n\nOne.");

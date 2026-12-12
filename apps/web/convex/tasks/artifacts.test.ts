@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
+import { errors } from "./errors";
 
 
 describe("taskArtifacts", () => {
@@ -574,6 +575,70 @@ describe("taskArtifacts", () => {
       ).rejects.toThrow();
     });
   });
+  describe("data: images (docs/specs/task-artifacts.md#images)", () => {
+    test("create, update and replace reject a data: image in Markdown; HTML and plain text mentioning data: pass", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      const dataImage = "![dot](data:image/png;base64,iVBORw0KGgo=)";
+
+      await expect(
+        asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "A", content: `Intro\n\n${dataImage}` })
+      ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
+      await expect(
+        asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "Ref", content: "![dot][d]\n\n[d]: data:image/png;base64,AA==" })
+      ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
+
+      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+        taskId: task._id,
+        name: "Notes",
+        content: "The `data:` scheme. ![ok](/files/k17abc)",
+      });
+      await expect(asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, content: dataImage })).rejects.toThrow(
+        errors.ARTIFACT_DATA_IMAGE
+      );
+      await expect(
+        asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "/files/k17abc", newString: "data:image/png;base64,AA==" })
+      ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
+      expect((await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId }))?.content).toBe("The `data:` scheme. ![ok](/files/k17abc)");
+
+      await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+        taskId: task._id,
+        name: "Page",
+        contentType: "html",
+        content: '<img src="data:image/png;base64,AA==">',
+      });
+    });
+
+    test("an escaped data\\: destination is a data: image too", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      await expect(
+        asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "A", content: "![x](data\\:image/png;base64,AA==)" })
+      ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
+      // URL parsing drops a tab inside the scheme.
+      await expect(
+        asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "B", content: "![x](<da\tta:image/png;base64,AA==>)" })
+      ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
+    });
+
+    test("a data: image already stored doesn't block edits that keep it; adding another is refused", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "Old", content: "Typo here" });
+      const stored = "Typo here\n\n![old](data:image/png;base64,AA==)";
+      await t.run((run) => run.db.patch("taskArtifacts", artifactId, { content: stored }));
+
+      expect(await asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Typo", newString: "Fixed" })).toEqual({ ok: true });
+      await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, content: `Intro\n\n${stored.replace("Typo", "Fixed")}` });
+      await expect(
+        asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Intro", newString: "![new](data:image/gif;base64,R0==)" })
+      ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
+    });
+  });
+
   describe("artifactCount (OS-882)", () => {
     test("create increments the counter and delete decrements it clamped at zero", async () => {
       const ctx = createTestContext();

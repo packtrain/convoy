@@ -25,7 +25,7 @@ Convoy is a project management platform exposed to agents through an MCP server 
 
 ## Artifact Model
 
-Artifacts are durable documents attached to a task. They are the persistent execution context shared between sessions and agents — chat history disappears, artifacts don't. Tasks separately carry file attachments (binary files with download URLs on task fetch); artifacts are documents, not file storage.
+Artifacts are durable documents attached to a task. They are the persistent execution context shared between sessions and agents — chat history disappears, artifacts don't. Tasks separately carry file attachments (binary files with download URLs on task fetch); artifacts are documents, not file storage. To show an image in a Markdown artifact, upload it with `convoy tasks artifacts upload-image <taskId> <file>` and paste the `![name](/files/<id>)` line it prints; `data:` image URLs are rejected. Anyone with the link can view the image, and deleting the artifact doesn't revoke it, so don't upload anything secret.
 
 Two content types, chosen at creation and immutable afterwards:
 

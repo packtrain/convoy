@@ -7,7 +7,7 @@ import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { errors } from "./errors";
 import { logTaskActivity } from "./lib/activity/logger";
-import { artifactContentCodec } from "../lib/contracts/taskDescription";
+import { artifactContentCodec, dataImageSources } from "../lib/contracts/taskDescription";
 import { canHaveLiveDoc } from "./lib/artifacts/validators";
 import { getArtifactById, normalizeTaskArtifactId, patchArtifactContentCopy, updateArtifact } from "./lib/taskArtifactsRepo";
 import { getActiveTaskById } from "./lib/tasksRepo";
@@ -40,6 +40,10 @@ export const { getSnapshot, submitSnapshot, latestVersion, getSteps, submitSteps
     await requireLiveEditable(ctx, id);
   },
   codec: artifactContentCodec,
+  // Editors reach the doc through steps and snapshots, so the data: rule holds here too.
+  checkContent: (json) => {
+    if (dataImageSources(json).length > 0) throw new ConvexError(errors.ARTIFACT_DATA_IMAGE);
+  },
   initialContent: async (ctx, id) => {
     const { artifact } = await requireLiveEditable(ctx, id);
     return artifactContentCodec().parse(artifact.content);

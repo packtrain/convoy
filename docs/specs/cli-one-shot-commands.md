@@ -47,6 +47,7 @@ Commands covered:
 - `convoy tasks artifacts update <artifactId> ...`
 - `convoy tasks artifacts move <artifactId> --to-task <taskId|ref>`
 - `convoy tasks artifacts delete <artifactId>`
+- `convoy tasks artifacts upload-image <taskId|ref> <file>`
 - `convoy tasks create ...`
 - `convoy tasks update <taskId> ...`
 - `convoy tasks move <taskId> ...`

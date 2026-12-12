@@ -161,9 +161,8 @@ built from the doc's headings (no pinned table of contents yet). Download
 serializes the live doc. Archived tasks and viewers without `TASK_UPDATE` see
 the read copy, read-only, and create no doc. Comments work in both, with
 highlights drawn as editor decorations
-([Anchoring](artifact-comments.md#anchoring)). Image paste and the image button
-upload as they do in descriptions, and put the URL in the Markdown; OS-2257
-decides how artifact images work.
+([Anchoring](artifact-comments.md#anchoring)). Images upload as project files
+([Images](#images)).
 
 **The doc.** `convex/tasks/artifactSync.ts` calls `defineSyncApi` with
 `normalizeTaskArtifactId`. Its client API is `api.tasks.artifactSync.*`.
@@ -371,6 +370,122 @@ comment stays in source mode.
 - No CLI command: `convoy tasks artifacts get` and `update` already read and
   write the Markdown.
 
+## Images
+
+Markdown artifacts show images written as `![alt](url)`, in the live editor on
+the panel and the full page. The schema node is the description list's
+`image`, with the per-node round-trip test in
+`lib/tasks/task-description-markdown.test.ts`, which includes a `/files/` link.
+
+**Upload.** In the live editor, a pasted image, a picked one (the image
+button) and one dropped onto the editor upload as
+[project files](project-files.md) of the artifact's task's project. The editor
+inserts the `/files/<id>` link, so the Markdown stores
+`![](/files/<id>)`. The description editor keeps uploading task attachments
+and takes no drops, since the task sidebar owns file drops; the uploader is
+`TaskDescriptionEditor`'s `uploadImage` prop.
+
+- `insertUploadedImages` (`lib/editor/tiptap-utils.ts`) runs every upload,
+  for artifacts and descriptions. Files of a type project files don't take, or
+  over 50 MB, are skipped with "Only images can be added here" before anything
+  changes, so a refused file never deletes the selection. Otherwise a selected
+  range is deleted at once, as any paste does. The insertion point is then
+  mapped through every transaction until the uploads finish, so a peer's or an
+  agent's edit meanwhile doesn't misplace the images: text typed at that point
+  goes after them, and so do the images of an earlier paste there, which
+  inserts first whichever upload finishes first. It inserts without moving the
+  user's selection. One failed file is named in the error toast; the others
+  still go in, in order.
+- Paste: when the clipboard HTML is nothing but one `<img>` (a browser's "Copy
+  image"), its image file uploads, or the `<img>` itself when it is a `data:`
+  one, decoded by the browser (`fetch` on the URL) byte for byte, MIME
+  parameters included, and the HTML isn't pasted too. Any other HTML
+  (spreadsheet cells, a page with text and images) pastes as content, keeping
+  web images. `transformPastedHTML` first removes the images whose `src`
+  `isForbiddenImageSrc` refuses, since Tiptap's own filter misses ` data:` and
+  a tab in the scheme, and the transaction filter would then drop the whole
+  paste. Image files with no HTML upload.
+
+Agents upload with `convoy tasks artifacts upload-image <taskId> <file>` and put
+the line it prints in the Markdown they write.
+
+**Moves.** Images belong to the project. A move to another task changes
+nothing in the Markdown, and the links keep working.
+
+**`data:` URLs are rejected.** A write fails with "Markdown artifacts can't
+hold data: image URLs. Upload the image with
+`convoy tasks artifacts upload-image <taskId> <file>` and link the /files/ URL
+it prints." when it adds an image with a refused `src`. HTML artifacts are not
+checked. `dataImageSources` (`convex/lib/contracts/taskDescription.ts`) finds
+them for every check below: a `src` that isn't a string, or one a browser
+reads as `data:`, since URL parsing drops tabs and newlines anywhere and
+controls and spaces in front.
+
+- `createTaskArtifact`, `updateTaskArtifact` and `replaceInTaskArtifact` parse
+  Markdown that has a `![` with the artifact codec, so escapes like `data\:`
+  count. A write is refused only for a `data:` source the content before it
+  didn't hold: an image already stored doesn't block a typo fix elsewhere.
+  That covers the MCP tools, the CLI and the MDX autosave.
+- `submitSteps` refuses a step that puts one in the doc, as a node or as an
+  image's new `src`, and `submitSnapshot` a snapshot that holds one, current or
+  stale, before the component stores it (the sync handler's `checkContent`).
+  The check runs on the step or doc as ProseMirror parsed it (`toJSON()` after
+  `Step.fromJSON` / `nodeFromJSON`), not the raw JSON, which can spell a type as
+  `["image"]` and still load as one.
+  These have no "already held" exception, so moving an old `data:` image in
+  the live editor is refused.
+- The live editor refuses the local transaction first (a `filterTransaction`
+  plugin in `artifact-doc-editor.tsx`), whatever made it: the `![](…)` input
+  rule, paste, drop or source mode. A refused step would stay in the sync
+  queue and block every later save, so it must never get there. The toast
+  shows the message.
+- Source mode checks before it applies an edit: one that adds a `data:` image
+  isn't applied, and the text stays. Leaving source mode (the toggle, or a
+  comment that jumps to its highlight) is blocked until the image is taken
+  out, and Download fails with the message instead of saving older content.
+  Send to thread still sends the comments, with line hints from the read copy.
+  Closing the panel drops the draft; a reload asks first.
+
+The 2026-12-11 prod export had no Markdown artifact with a `data:` image, so no
+existing artifact is locked out.
+
+**Download.** With images, Download saves `<name>.zip`: the `.md`, with each
+fetched image's `src` set to `./images/<name>` in the parsed doc and the doc
+serialized again, and the image files. Links, code and text that mention the
+URL keep it.
+
+- A name is the URL's last path segment without its extension (at most 80
+  characters), plus the extension for the response's content type, with `-2`,
+  `-3` for repeats. Repeats are matched ignoring case, since `Foo.png` and
+  `foo.png` are one file on macOS and Windows.
+- Only the project-file image types count. A response of another type (a
+  login page, `image/x-exe`), a failure, a 404, a foreign host without CORS, or
+  no answer within 30 s leaves the image out, and the `.md` keeps its URL.
+- Images are fetched one at a time without credentials. Each body is read in
+  chunks and cancelled past 50 MB, or past what is left of a 200 MB total,
+  whatever its length header said; that image keeps its URL. A response
+  refused on its headers is aborted too, and no fetch starts once the budget is
+  spent.
+- A linked image, `[![alt](src)](href)`, loses its link in the zip. The live
+  editor's image node can't hold a link either, so the zip matches what the
+  editor shows; the plain `.md` download keeps it.
+- With no image fetched, or none in the Markdown, Download saves the plain
+  `.md`. Images are stored in the zip without compression (`fflate`, level 0).
+- The panel shows "Preparing download…" while it fetches, ignores a second
+  click meanwhile, and toasts "Could not download artifact" with the reason on
+  failure.
+
+**Release order.** The default MDXEditor has no image plugin, so an artifact
+with an image fails to open in it. The skill, MCP and CLI lines that tell
+agents to add images must not reach `main` before OS-2894 makes the live
+editor the default. Every slice of epic OS-2888 lands on the epic branch, which
+merges after OS-2894.
+
+**Known limitation:** an image removed from an artifact, or an artifact that is
+deleted, leaves its project file in place, counting toward the project's
+storage. Nothing cleans them up until OS-2259
+([Project files → Lifecycle](project-files.md#lifecycle)).
+
 ## URL Deep-Linking
 
 - Query key: `artifact`
@@ -410,6 +525,7 @@ Artifacts are also exposed via one-shot CLI commands under `convoy tasks artifac
 - `replace <artifactId>`
 - `move <artifactId> --to-task <taskId>`
 - `delete <artifactId>`
+- `upload-image <taskId> <file>` — upload an image as a [project file](project-files.md) and print `![<name>](/files/<id>)` ([Images](#images))
 
 Rules:
 - Commands that take a task (`list`, `create`, `move --to-task`) accept a task ID or ref. Commands that take an artifact use its document ID.

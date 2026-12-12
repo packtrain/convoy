@@ -63,6 +63,8 @@ import { useElementWidth } from "@/hooks/browser/use-element-width";
 
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/errors";
+import { insertUploadedImages } from "@/lib/editor/tiptap-utils";
+import { isForbiddenImageSrc } from "@/convex/lib/contracts/taskDescription";
 import { CollaborativeDoc, type SyncedContent } from "@/components/blocks/collaboration";
 
 // Content height above which a collapsible description is clipped. See docs/specs/task-description-editor.md.
@@ -161,6 +163,22 @@ function serializeEditorContent(editor: { getJSON: () => JSONContent; isEmpty: b
   return JSON.stringify(editor.getJSON());
 }
 
+/** A pasted `data:` image as a file, decoded by the browser byte for byte; null when it isn't an image. */
+async function dataUrlToFile(dataUrl: string): Promise<File | null> {
+  const blob = await (await fetch(dataUrl)).blob();
+  const type = blob.type.split(";")[0].trim().toLowerCase();
+  return type.startsWith("image/") ? new File([await blob.arrayBuffer()], `pasted-image.${type.split("/")[1].split("+")[0]}`, { type }) : null;
+}
+
+/** Pasted HTML without the images a browser would read as `data:`: Tiptap's own filter misses ` data:` and a tab in the scheme. */
+function withoutDataImages(html: string): string {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const refused = [...doc.querySelectorAll("img")].filter((img) => isForbiddenImageSrc(img.getAttribute("src")));
+  if (refused.length === 0) return html;
+  refused.forEach((img) => img.remove());
+  return doc.body.innerHTML;
+}
+
 /** Either joins a live doc through `sync`, or saves the whole document, debounced, through `onSave`. */
 type TaskDescriptionEditorMode =
   | { sync: SyncedContent | null; onSave?: never }
@@ -183,6 +201,8 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   /** Rendered at the toolbar's end. */
   toolbarEnd?: ReactNode;
   onEditor?: (editor: Editor | null) => void;
+  /** Uploads a pasted, picked or dropped image and returns its URL; given, the editor also takes image drops. Default: a task attachment, no drops. */
+  uploadImage?: (file: File) => Promise<string>;
 }) {
   const {
     value,
@@ -202,6 +222,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
     ariaLabel = "Task description editor",
     toolbarEnd,
     onEditor,
+    uploadImage,
   } = props;
 
   const generateUploadUrl = useMutation(api.tasks.attachments.generateTaskAttachmentUploadUrl);
@@ -266,6 +287,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
 
   const uploadImageAndGetUrl = useCallback(
     async (file: File): Promise<string> => {
+      if (uploadImage) return uploadImage(file);
       const contentType = getContentType(file);
       const uploadUrl = await generateUploadUrl({});
 
@@ -288,32 +310,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
       }
       return url;
     },
-    [generateUploadUrl, registerPendingUpload]
-  );
-
-  const uploadDataUrlAndGetUrl = useCallback(
-    async (dataUrl: string): Promise<string> => {
-      // data:[<mime>][;base64],<data>
-      const match = /^data:([^;,]+)(;base64)?,(.*)$/i.exec(dataUrl);
-      const mime = match?.[1];
-      const data = match?.[3];
-      if (!mime || !data) {
-        throw new Error("Unsupported clipboard image format");
-      }
-      if (!mime.startsWith("image/")) {
-        throw new Error("Clipboard data URL is not an image");
-      }
-
-      const base64 = dataUrl.includes(";base64,");
-      const raw = base64 ? atob(data) : decodeURIComponent(data);
-      const bytes = new Uint8Array(raw.length);
-      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-
-      const ext = mime.split("/")[1] ?? "png";
-      const file = new File([bytes], `pasted-image.${ext}`, { type: mime });
-      return uploadImageAndGetUrl(file);
-    },
-    [uploadImageAndGetUrl]
+    [generateUploadUrl, registerPendingUpload, uploadImage]
   );
 
   const handlePickImage = useCallback(() => {
@@ -327,6 +324,8 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
     imageInputRef.current?.click();
   }, []);
 
+  // The paste handler is fixed at creation; it reaches the editor through this.
+  const editorRef = useRef<Editor | null>(null);
   const editor = useEditor({
     immediatelyRender: false,
     editable: !disabled,
@@ -340,6 +339,33 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
         // Keep `tiptap` so the template's `.tiptap.ProseMirror` styles apply (incl. dropcursor positioning)
         class: "tiptap task-description-editor",
       },
+      // An image paste uploads (docs/specs/task-artifacts.md#images). Other HTML, like spreadsheet cells or a page with text, pastes as content.
+      handlePaste: (view, event) => {
+        const data = event.clipboardData;
+        const current = editorRef.current;
+        if (!data || !current) return false;
+        const html = data.getData("text/html");
+        const body = html ? new DOMParser().parseFromString(html, "text/html").body : null;
+        const onlyImage = body && !body.textContent?.trim() && body.querySelectorAll("img").length === 1 ? body.querySelector("img") : null;
+        if (html && !onlyImage) return false;
+        const src = onlyImage?.getAttribute("src");
+        const files = Array.from(data.files).filter((file) => file.type.startsWith("image/"));
+        const { from, to } = view.state.selection;
+        if (files.length > 0) {
+          void insertUploadedImages(current, { from, to }, files, uploadImageAndGetUrl);
+          return true;
+        }
+        // Tiptap's image refuses data: sources, so a browser's data: <img> is uploaded instead.
+        if (!src || !isForbiddenImageSrc(src)) return false;
+        void dataUrlToFile(src.replace(/[\t\n\r]/g, "").trim())
+          .then(async (file) => {
+            if (file) return insertUploadedImages(current, { from, to }, [file], uploadImageAndGetUrl);
+            toast.error("Image paste failed", { description: "The pasted data isn't an image." });
+          })
+          .catch((error) => toast.error("Image paste failed", { description: getErrorMessage(error, String(error)) }));
+        return true;
+      },
+      transformPastedHTML: withoutDataImages,
       handleClick: (view, _pos, event) => {
         // Fallback path: if ProseMirror doesn't report the clicked node as "image",
         // still try to select based on the DOM target.
@@ -383,57 +409,10 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
         width: 2,
         class: "prosemirror-dropcursor",
       }),
-      FileHandler.configure({
-        // Don't enable drop handling here; the sidebar already owns file DnD.
-        onPaste: async (ed, files, htmlContent) => {
-          const imageFiles = files.filter((f) => f.type.startsWith("image/"));
-
-          // 1) If the browser provides real File objects (e.g. screenshot paste), upload them.
-          if (imageFiles.length > 0) {
-            for (const file of imageFiles) {
-              await toast.busy("Uploading image…", {
-                description: file.name,
-                errorMessage: "Image upload failed",
-              }).then(async () => {
-                const url = await uploadImageAndGetUrl(file);
-                ed.chain().focus().setImage({ src: url }).run();
-              });
-            }
-            return;
-          }
-
-          // 2) If paste comes as HTML <img src="data:..."> (common when copying images from browsers),
-          // extract the data URL and upload it.
-          const html = typeof htmlContent === "string" ? htmlContent : "";
-          if (!html) return;
-
-          try {
-            const doc = new DOMParser().parseFromString(html, "text/html");
-            const img = doc.querySelector("img");
-            const src = img?.getAttribute("src");
-            if (!src) return;
-
-            if (src.startsWith("data:image/")) {
-              await toast.busy("Uploading image…", {
-                errorMessage: "Image paste failed",
-              }).then(async () => {
-                const url = await uploadDataUrlAndGetUrl(src);
-                ed.chain().focus().setImage({ src: url }).run();
-              });
-              return;
-            }
-
-            // As a fallback, if we only have an http(s) URL, insert it directly.
-            // (Fetching + re-uploading can fail due to CORS.)
-            if (src.startsWith("http://") || src.startsWith("https://")) {
-              ed.chain().focus().setImage({ src }).run();
-            }
-          } catch (err) {
-            const message = getErrorMessage(err, String(err));
-            toast.error("Image paste failed", { description: message });
-          }
-        },
-      }),
+      // Drops only with an own uploader: the task sidebar already owns file DnD.
+      ...(uploadImage
+        ? [FileHandler.configure({ onDrop: (ed, files, pos) => void insertUploadedImages(ed, { from: pos, to: pos }, files, uploadImage) })]
+        : []),
       Selection,
       Placeholder.configure({ placeholder }),
       ...(sync?.extensions ?? []),
@@ -527,6 +506,10 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   }, [editor, isExpanded, value]);
 
   useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+
+  useEffect(() => {
     if (!editor || !onEditor) return;
     onEditor(editor);
     return () => onEditor(null);
@@ -567,14 +550,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
           e.target.value = "";
           setIsPickingImage(false);
           if (!file) return;
-
-          await toast.busy("Uploading image…", {
-            description: file.name,
-            errorMessage: "Image upload failed",
-          }).then(async () => {
-            const url = await uploadImageAndGetUrl(file);
-            editor.chain().focus().setImage({ src: url }).run();
-          });
+          await insertUploadedImages(editor, editor.state.selection, [file], uploadImageAndGetUrl);
         }}
       />
 

@@ -915,7 +915,7 @@ Create a document artifact on a task.
 |---|---|---|---|
 | `taskId` | `string` | Yes | |
 | `name` | `string` | Yes | Artifact title. |
-| `content` | `string` | No | Artifact body. Default empty string. |
+| `content` | `string` | No | Artifact body. Default empty string. Markdown shows an image as `![alt](/files/<id>)`, from `convoy tasks artifacts upload-image`. A `data:` image URL in Markdown is rejected, here and in every artifact write. |
 | `contentType` | `string` | No | `markdown` (default) or `html`. Immutable after creation. `html` artifacts render read-only in the UI. |
 | `runId` | `string` | No | Optional provenance identifier. |
 

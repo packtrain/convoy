@@ -83,6 +83,7 @@
     "convex-helpers": "^0.1.118",
     "date-fns": "^4.1.0",
     "embla-carousel-react": "^8.6.0",
+    "fflate": "^0.8.4",
     "input-otp": "^1.4.2",
     "lexical": "0.35.0",
     "lexorank": "^1.0.5",

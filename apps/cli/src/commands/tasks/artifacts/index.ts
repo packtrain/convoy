@@ -7,6 +7,7 @@ import { replaceTaskArtifactCommand } from "./replace.js";
 import { moveTaskArtifactCommand } from "./move.js";
 import { deleteTaskArtifactCommand } from "./delete.js";
 import { artifactCommentsCommand } from "./comments/index.js";
+import { uploadArtifactImageCommand } from "./upload-image.js";
 
 export const taskArtifactsCommand = new Command("artifacts")
   .description("Task artifact commands")
@@ -17,4 +18,5 @@ export const taskArtifactsCommand = new Command("artifacts")
   .addCommand(replaceTaskArtifactCommand)
   .addCommand(moveTaskArtifactCommand)
   .addCommand(deleteTaskArtifactCommand)
+  .addCommand(uploadArtifactImageCommand)
   .addCommand(artifactCommentsCommand);
