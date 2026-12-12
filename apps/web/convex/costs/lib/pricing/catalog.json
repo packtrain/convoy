@@ -1,9 +1,9 @@
 {
-  "snapshotVersion": "litellm-v4-e0fd6662c5160ef8df3c990c7e19b9041f07574b",
-  "sourceUrl": "https://raw.githubusercontent.com/BerriAI/litellm/e0fd6662c5160ef8df3c990c7e19b9041f07574b/model_prices_and_context_window.json",
-  "sourceRevision": "e0fd6662c5160ef8df3c990c7e19b9041f07574b",
-  "sourceSha256": "4b9d09f90e22de8c6f1e1649aef6c7ae94c2ed7f9eca765d2724dd6262d7917e",
-  "retrievedOn": "2026-12-11",
+  "snapshotVersion": "litellm-v4-ed0f2fefce9a948341d1ddd634dfdc6378e0c19f",
+  "sourceUrl": "https://raw.githubusercontent.com/BerriAI/litellm/ed0f2fefce9a948341d1ddd634dfdc6378e0c19f/model_prices_and_context_window.json",
+  "sourceRevision": "ed0f2fefce9a948341d1ddd634dfdc6378e0c19f",
+  "sourceSha256": "ae1b20c0f6f22861ee7e70c33f6ddcd5e3d8bf2ad2548a639e08637ced93fe1a",
+  "retrievedOn": "2026-12-12",
   "units": "USD/token",
   "tariffBasis": "standard-short-context-api-equivalent",
   "models": {
@@ -922,6 +922,12 @@
       "cacheWrite": 0.0000025,
       "output": 0.00001
     },
+    "global.openai.gpt-6.3-astra": {
+      "input": 0.000008,
+      "cacheRead": 4e-7,
+      "cacheWrite": 0.00001,
+      "output": 0.00004
+    },
     "gpt-3.5-turbo": {
       "input": 5e-7,
       "output": 0.0000015
@@ -1691,6 +1697,12 @@
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.00000275,
       "output": 0.000011
+    },
+    "us.openai.gpt-6.3-astra": {
+      "input": 0.0000088,
+      "cacheRead": 4.4e-7,
+      "cacheWrite": 0.000011,
+      "output": 0.000044
     }
   }
 }

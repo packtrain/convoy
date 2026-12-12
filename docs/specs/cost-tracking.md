@@ -236,13 +236,15 @@ attribution together with pricing and source/completeness metadata.
 
 `convex/costs/lib/pricing/catalog.json` is a checked-in, pruned LiteLLM
 snapshot. Convex never fetches prices at runtime. The current snapshot uses
-[upstream revision e0fd666](https://github.com/BerriAI/litellm/blob/e0fd6662c5160ef8df3c990c7e19b9041f07574b/model_prices_and_context_window.json),
-retrieved on 2026-12-11. It contains 117 direct OpenAI and Anthropic model
-entries, 147 AWS Bedrock entries and 17 direct Gemini API entries. This
-revision (OS-2905) adds direct GPT-6.3 Astra, the `-healthcare` variants of
-GPT-6 Astra, 6.1 Sol, 6.2 Astra and 6.2 Sol, and Bedrock GPT-6 Cyber. It has
-no AWS rows for GPT-6.3 Astra, so Codex runs on Mantle or Bedrock Runtime stay
-unpriced for that model. Upstream also raised GPT-5.6 Sol (and `gpt-5.6`) from
+[upstream revision ed0f2fe](https://github.com/BerriAI/litellm/blob/ed0f2fefce9a948341d1ddd634dfdc6378e0c19f/model_prices_and_context_window.json),
+retrieved on 2026-12-12. It contains 117 direct OpenAI and Anthropic model
+entries, 149 AWS Bedrock entries and 17 direct Gemini API entries. This
+revision adds the `global.` and `us.` Bedrock rows for GPT-6.3 Astra, so Codex
+runs on Bedrock Runtime are priced for that model. Upstream has no Mantle row
+for it yet, so Mantle runs stay unpriced. Every prior rate is unchanged. The
+previous revision (e0fd666, 2026-12-11, OS-2905) added direct GPT-6.3 Astra,
+the `-healthcare` variants of GPT-6 Astra, 6.1 Sol, 6.2 Astra and 6.2 Sol, and
+Bedrock GPT-6 Cyber. Upstream also raised GPT-5.6 Sol (and `gpt-5.6`) from
 $4 input and $20 output to $5 and $30 per million tokens, on its AWS rows too,
 and doubled Gemini 4 Argon and Carbon to $4 input and $20 output; every other
 prior rate is unchanged. The previous revision (1b101e8, 2026-11-21, OS-2481)

@@ -101,8 +101,9 @@ describe("model pricing resolution", () => {
     });
     expect(options.length).toBeGreaterThan(0);
     for (const option of options) {
-      // LiteLLM e0fd666 has no AWS row for GPT-6.3 Astra yet (OS-2905); flip this when a refresh adds one.
-      const expected = option.value === "gpt-6.3-astra" ? { status: "unpriced" } : { status: "resolved", match, modelKey: key(option.value) };
+      // LiteLLM ed0f2fe has no Mantle row for GPT-6.3 Astra yet; flip this when a refresh adds one.
+      const unpriced = provider === "mantle" && option.value === "gpt-6.3-astra";
+      const expected = unpriced ? { status: "unpriced" } : { status: "resolved", match, modelKey: key(option.value) };
       expect(resolveModelPricing(option.runModel!)).toMatchObject(expected);
     }
   });
