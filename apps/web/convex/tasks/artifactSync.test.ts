@@ -186,7 +186,8 @@ describe("tasks.artifactSync", () => {
 
   // Not in the replace test above: its five paragraphs and their asserted texts have no code block.
   test("a replace elsewhere keeps a fenced block with its language byte for byte", async () => {
-    const fences = "```ts\nconst a = `x`;\n\nlet b;\n```\n\n```mermaid\nflowchart LR\n  A -->|go| B\n```";
+    // The ordered-list fence gained a space per write (OS-2916).
+    const fences = "```ts\nconst a = `x`;\n\nlet b;\n```\n\n```mermaid\nflowchart LR\n  A -->|go| B\n```\n\n1. Run:\n   ```bash\n   a\n   ```";
     const { asUser, artifactId, t } = await setup(`Intro\n\n${fences}\n\nOutro`);
     await asUser.mutation(api.tasks.artifactSync.open, { id: artifactId });
 

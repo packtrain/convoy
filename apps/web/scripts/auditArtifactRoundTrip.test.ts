@@ -15,12 +15,15 @@ describe("auditArtifactRoundTrip", () => {
     expect(changed("  :::note\n  Hi\n  :::")).toEqual(["`:::` admonitions"]);
     // Tiptap's ordered-list tokenizer moves `- c` under `1. x`.
     expect(changed("1. a\n   - b\n     1. x\n   - c")).toEqual(["lists (nesting, start, checkboxes)"]);
-    expect(changed("1. a\n\n   b\n\n   ```py\n   print(1)\n   ```")).toEqual(["code block text"]);
+    // Tiptap keeps the under-indented `  b` in the fence; marked ends the item before it.
+    expect(changed("1. a\n   ```\n  b\n   ```")).toEqual(["code block text"]);
   });
 
   test("ignores a construct quoted as code, and one that round-trips", () => {
     expect(changed("Use `:::note` and `[^1]`.\n\n| a | b |\n|:--|--:|\n| x | y |\n\n- a\n  - **b** `c`\n\n1. a\n   - b")).toEqual([]);
     expect(constructs("```\nx\n:::note\n```", "present")).not.toContain("`:::` admonitions");
+    // Dropped before the ordered-list patch (OS-2916).
+    expect(changed("1. a\n\n   b\n\n   ```py\n   print(1)\n   ```")).toEqual([]);
   });
 
   // CR OS-2893 round 3 #4: the codec writes `a\n\n- [x] foo`.

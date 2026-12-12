@@ -246,6 +246,17 @@ describe("parseTaskDescriptionMarkdown", () => {
     );
   });
 
+  // The test above parses once; this one checks the ordered-list indent stays put across round trips (OS-2916).
+  test.each([
+    ["a code block", "1. Run:\n   ```bash\n   a\n   ```", { type: "codeBlock", attrs: { language: "bash" }, content: [text("a")] }],
+    ["a code block after a two-digit marker", "10. Run:\n    ```\n    a\n    ```", { type: "codeBlock", attrs: { language: null }, content: [text("a")] }],
+    ["a code block after a ) marker", "1) Run:\n   ```\n   a\n   ```", { type: "codeBlock", attrs: { language: null }, content: [text("a")] }],
+  ])("%s in an ordered list item keeps its indent on every round trip", (_name, markdown, block) => {
+    const parsed = parseTaskDescriptionMarkdown(markdown);
+    expect(parsed.content?.[0]?.content?.[0]?.content?.[1]).toEqual(block);
+    expect(parseTaskDescriptionMarkdown(serializeTaskDescriptionDocAsMarkdown(parsed))).toEqual(parsed);
+  });
+
   test("lifts an inline image out of its paragraph", () => {
     const image = { type: "image", attrs: { src: "https://x/a.png", alt: "a", title: null, width: null, height: null } };
     expect(parseTaskDescriptionMarkdown("See ![a](https://x/a.png) here\n\n- item ![a](https://x/a.png)")).toEqual(

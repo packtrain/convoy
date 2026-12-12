@@ -244,6 +244,13 @@ start, checkboxes), tables and breaks. Constructs inside code don't count.
 The prod export of 2026-12-11 had 1,846 Markdown artifacts. OS-2893 fixed one
 loss: 6 artifacts didn't parse and became one plain-text paragraph (a tight
 list item with text after a nested list or code block). They parse now.
+OS-2916 fixed another: Tiptap's ordered-list tokenizer stripped one space too
+few from the lines after an item's first line, so a code block in an item
+gained a leading space on every parse (4 artifacts, one of them lost the block)
+and 9 more rendered differently. `patches/@tiptap__extension-list@3.35.2.patch`
+strips up to where the item's text starts, as upstream's fix does
+(ueberdosis/tiptap#8405, merged after 3.35.2). Drop the patch on the first
+release that has it.
 
 No prod artifact has front matter, footnotes or `:::` admonitions, so the
 schema has no node for them. What still changes on the first edit (an artifact
@@ -251,18 +258,17 @@ can be in several rows):
 
 | Change | Prod artifacts | Effect |
 |---|---|---|
-| Whitespace at the ends, soft line breaks, `*`→`-`, `_`→`*`, padded table columns, added escapes | most of the 1,498 that change | none: 1,204 of them give the same GFM HTML once whitespace outside code is folded |
+| Whitespace at the ends, soft line breaks, `*`→`-`, `_`→`*`, padded table columns, added escapes | most of the 1,498 that change | none: 1,215 of them give the same GFM HTML once whitespace outside code is folded |
 | Inline code inside bold or italic | 154 | the code loses the bold or italic. Code excludes every mark but a link |
 | Loose lists become tight | 75 | the blank lines between items go |
 | `<key>`-style placeholders (41) and `\<` (4) become `&lt;` | 45 | none: the MDX editor shows them as text too. The script's placeholder row also counts JSX tags in one raw JSON artifact |
 | A code span with a space at one end (`` `# ` ``) | 24 | the space moves outside the code. `@tiptap/markdown` moves edge whitespace out of every mark |
 | Two spaces in code in a table cell | 2 | they become one |
 | A tight list becomes loose | 6 | its items get paragraph wrappers, mostly from a blank line after a code block inside an item |
-| A code block in an ordered list item | 3 | each line after the fence gains a leading space, on the first edit and again on every Markdown write (OS-2916) |
 | Raw HTML (`<details>`, JSX outside a fence) | 3 | the tags show as literal text |
 | An artifact that is raw JSON, unfenced | 2 | `\"` reads as a Markdown escape, so the JSON breaks. In one of them, template literals stop being code spans |
-| Ordered lists | 3 | a code block after two paragraphs in an item is dropped (1), a nested list moves to another parent (1), a list starting at 0 starts at 1 (1). Tiptap's ordered-list tokenizer |
-| Other HTML differences | 12 | mark nesting order (`**[a](u)**` becomes `[**a**](u)`), an extra empty paragraph, a leading space kept as `&#32;` |
+| Ordered lists | 2 | a nested list moves to another parent (1), a list starting at 0 starts at 1 (1). Tiptap's ordered-list tokenizer |
+| Other HTML differences | 3 | mark nesting order (`**[a](u)**` becomes `[**a**](u)`), an extra empty paragraph, a leading space kept as `&#32;` |
 | Footnotes, front matter, `:::note` | 0 | would become text: front matter turns into a rule and a heading, a footnote definition into a link |
 
 The largest artifact (92,403 characters) is 155,759 bytes of ProseMirror JSON,
