@@ -51,7 +51,8 @@ Modeled on the PR reader, without its PR list on the left:
   ref, then this ref), then Mark complete (Unarchive on an archived task),
   "Open threads page", and the task menu. There is no close button.
 - **Main column**: the title (an sr-only `h1` carries the name, since the
-  title is an editor; the ref is only in the breadcrumb), then Description,
+  title is an editor; the ref is only in the breadcrumb), then the description
+  without the panel's “Description” heading (also omitted while loading),
   then artifacts, attachments and Checks (Resources), then Subtasks
   (Occurrences on a Recurring task), as in the panel, then the activity timeline with its composer.
 - **Subtasks** use the panel's rule: cards below a 448px section, the table

@@ -23,7 +23,6 @@ export function TaskPageSkeleton() {
           <Skeleton className="h-7 w-2/3" />
         </div>
         <div className="@4xl:col-start-1">
-          <h3 className="mb-2 text-sm font-medium text-foreground">Description</h3>
           <TaskDescriptionEditorLoadingSkeleton />
           <h3 className="mt-6 mb-2 text-sm font-medium text-foreground">Resources</h3>
           <Skeleton className="h-4 w-56" />

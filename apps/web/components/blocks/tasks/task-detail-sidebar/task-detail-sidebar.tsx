@@ -561,9 +561,7 @@ export function TaskDetailSidebar({
 
   const description = (
     <div className="mb-6">
-      <h3 className="mb-2 text-sm font-medium text-foreground">
-        Description
-      </h3>
+      {!isPage && <h3 className="mb-2 text-sm font-medium text-foreground">Description</h3>}
       {!isDescriptionEditorReady ? (
         <TaskDescriptionEditorLoadingSkeleton />
       ) : projectId ? (
@@ -758,7 +756,6 @@ export function TaskDetailSidebar({
                   ) : (
                     // Keeps the route skeleton's Description shape through the idle handoff.
                     <div className="mb-6">
-                      <h3 className="mb-2 text-sm font-medium text-foreground">Description</h3>
                       <TaskDescriptionEditorLoadingSkeleton />
                     </div>
                   )}
