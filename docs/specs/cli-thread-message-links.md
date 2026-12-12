@@ -72,6 +72,7 @@ rendering free of per-link reads. To see the current state, open the task.
   glyph, ref, title, and a status icon (label for screen readers). An artifact
   chip shows the file icon, name, and badge. A PR chip shows the state icon
   (label for screen readers), `#number`, and title.
+- When inline chips wrap, leave 4px between rows so their borders stay separate.
 
 ## Navigation
 

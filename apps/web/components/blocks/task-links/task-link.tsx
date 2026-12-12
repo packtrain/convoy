@@ -31,7 +31,7 @@ const blockClassName = (row: boolean) =>
   );
 // Lifted 1.5px so the chip centers on the surrounding text line.
 const chipClassName =
-  "relative -top-[1.5px] mx-0.5 inline-flex h-6 max-w-[320px] items-center gap-1.5 rounded-md border border-border bg-muted/50 px-1.5 align-middle text-sm text-foreground no-underline transition-colors hover:bg-muted";
+  "relative -top-[1.5px] m-0.5 inline-flex h-6 max-w-[320px] items-center gap-1.5 rounded-md border border-border bg-muted/50 px-1.5 align-middle text-sm text-foreground no-underline transition-colors hover:bg-muted";
 
 /** The link text, unless it only repeats the URL or the ref. */
 function linkName(children: ReactNode, link: { path: string }, ref: string) {
