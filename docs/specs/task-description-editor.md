@@ -124,6 +124,9 @@ as Markdown (OS-2850, [ADR 0019](../adr/0019-task-descriptions-stay-on-tiptap-wi
     next to it is trimmed.
   - Conflicting marks resolve to the innermost one: ``**`x`**`` is code, and
     `*a *b* c*` is one italic. Code and a link can share text.
+  - In a tight list item, text after a nested list or code block is a
+    paragraph. Tiptap's list parser would leave it as raw Markdown text, and
+    the item would not fit the schema (OS-2893).
   - A soft line break becomes a space, outside code.
   - A link whose href Tiptap's `isAllowedUri` rejects (`javascript:`) becomes
     plain text.

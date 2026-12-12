@@ -232,6 +232,20 @@ describe("parseTaskDescriptionMarkdown", () => {
     );
   });
 
+  // Tiptap returned raw Markdown text for these; the item didn't fit its schema and the whole doc became plain text (OS-2893).
+  test("a paragraph after a nested list or code block in a list item stays a paragraph", () => {
+    const markdown = "- a:\n  1. one\n\n  After.\n- b\n  ```\n  x\n  ```\n  Before **c**.";
+    expect(parseTaskDescriptionMarkdown(markdown)).toEqual(
+      doc({
+        type: "bulletList",
+        content: [
+          listItem(paragraph(text("a:")), { type: "orderedList", attrs: { start: 1, type: null }, content: [listItem(paragraph(text("one")))] }, paragraph(text("After."))),
+          listItem(paragraph(text("b")), { type: "codeBlock", attrs: { language: null }, content: [text("x")] }, paragraph(text("Before "), text("c", [{ type: "bold" }]), text("."))),
+        ],
+      })
+    );
+  });
+
   test("lifts an inline image out of its paragraph", () => {
     const image = { type: "image", attrs: { src: "https://x/a.png", alt: "a", title: null, width: null, height: null } };
     expect(parseTaskDescriptionMarkdown("See ![a](https://x/a.png) here\n\n- item ![a](https://x/a.png)")).toEqual(

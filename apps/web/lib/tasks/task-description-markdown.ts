@@ -1,4 +1,4 @@
-import { Extension, getSchema, type JSONContent } from "@tiptap/core";
+import { Extension, getSchema, type JSONContent, type MarkdownToken } from "@tiptap/core";
 import { Fragment, Mark, type Node as ProseMirrorNode, type Schema } from "@tiptap/pm/model";
 import { Code } from "@tiptap/extension-code";
 import { CodeBlock } from "@tiptap/extension-code-block";
@@ -160,6 +160,10 @@ function createMarkdownManager() {
       .map((part, index) => escape(part) + (urls[index]?.replace(/&amp;/g, "&") ?? ""))
       .join("");
   };
+  // A tight list item's text after a nested list or code block reaches the block parser as a `text` token, which it keeps as raw Markdown.
+  const parseTokens = manager["parseTokens"].bind(manager);
+  manager["parseTokens"] = (tokens: MarkdownToken[], block = false) =>
+    parseTokens(block ? tokens.map((token) => (token.type === "text" && token.tokens ? { ...token, type: "paragraph" } : token)) : tokens, block);
   return manager;
 }
 
