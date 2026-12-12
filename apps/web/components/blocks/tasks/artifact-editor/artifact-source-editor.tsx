@@ -7,7 +7,6 @@ import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Mapping, type Transform } from "@tiptap/pm/transform";
 import { toast } from "@/lib/toast";
 import { artifactContentCodec, dataImageSources, matchKeys } from "@/convex/lib/contracts/taskDescription";
-import { errors } from "@/convex/tasks/errors";
 import { AUTO_SAVE_DELAY_MS } from "@/lib/tasks/hooks/detail/use-artifact-name-autosave";
 
 const codec = artifactContentCodec();
@@ -251,7 +250,10 @@ export function ArtifactSourceEditor(props: { editor: Editor; readOnly: boolean;
           : null;
         setText(markdown);
       },
-      onRefused: () => toast.error("Images can't be data: URLs", { description: errors.ARTIFACT_DATA_IMAGE }),
+      onRefused: () =>
+        toast.error("Images can't be data: URLs", {
+          description: "Remove the data: URL here, then switch to rich text and add the image with Insert image.",
+        }),
     });
     sessionRef.current = session;
     flushRef.current = session.flush;

@@ -9,6 +9,7 @@ import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { useRouteParams } from "@/lib/navigation";
 import {
   ARCHIVE_COMPLETED_TASKS_HOTKEY,
+  ARTIFACT_COMMENT_SELECTION_SHORTCUT,
   CREATE_TASK_DIALOG_HOTKEY,
   CREATE_TASK_AT_TOP_HOTKEY,
   GO_TO_HOTKEYS,
@@ -161,6 +162,12 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
         label: "Next / previous task",
         hotkeys: [TASK_PANEL_HOTKEYS.next, TASK_PANEL_HOTKEYS.previous],
       },
+    ],
+  },
+  {
+    title: "Artifacts",
+    shortcuts: [
+      { label: "Comment on selected text", write: true, hotkeys: [ARTIFACT_COMMENT_SELECTION_SHORTCUT] },
     ],
   },
   {

@@ -207,6 +207,28 @@ describe("TaskArtifactPanel", () => {
     expect(localStorage.getItem("task-artifact-full-width")).toBe("true");
   });
 
+  // Extends the width test: where the measure can't bind, the toggle would do nothing.
+  test("hides the width toggle in source mode and when the editor is narrower than the measure", () => {
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_width", name: "Plan", content: "# Plan" });
+    const renderPanel = () => (
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_width"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const { unmount } = render(renderPanel());
+    fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+    expect(screen.queryByRole("button", { name: "Full width" })).toBeNull();
+    unmount();
+
+    // The editor reports a column too narrow for the measure.
+    render(renderPanel());
+    act(() => liveEditorMocks.editor.mock.lastCall![0].onCanNarrowChange(false));
+    expect(screen.queryByRole("button", { name: "Full width" })).toBeNull();
+  });
+
   test("uses Untitled as placeholder in header input", () => {
     useTaskArtifactMock.mockReturnValue({
       _id: "artifact_untitled",
@@ -427,6 +449,50 @@ describe("TaskArtifactPanel", () => {
     fireEvent.mouseUp(comment);
     fireEvent.click(comment);
     expect(screen.getByText("doc")).toBeDefined();
+  });
+
+  // Not the mouse or touch test: Shift+arrow selects with neither mouseup nor a touch pointer.
+  test("a keyboard selection shows the Comment button, Mod+Alt+M opens the composer on it, and collapsing it hides the button", async () => {
+    liveEditorMocks.realDoc = "Live doc text here.";
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "Read copy", contentType: "markdown" });
+    Range.prototype.getClientRects = () => [new DOMRect(10, 20, 30, 16)] as unknown as DOMRectList;
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const paragraph = await waitFor(() => screen.getByTestId("live-artifact-editor").querySelector("p")!);
+    const text = paragraph.firstChild!;
+
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 4);
+    fireEvent.keyUp(paragraph, { key: "ArrowRight", shiftKey: true });
+    expect(await screen.findByRole("button", { name: "Comment" })).toBeDefined();
+
+    // Mod+Alt+M comments on the selection: the composer opens on its quote, focused.
+    expect(screen.getByRole("button", { name: "Comment" }).getAttribute("aria-keyshortcuts")).toBe("Control+Alt+M Meta+Alt+M");
+    fireEvent.keyDown(paragraph, { key: "µ", code: "KeyM", altKey: true, metaKey: true });
+    const composer = await screen.findByPlaceholderText("Add a comment…");
+    expect(document.activeElement).toBe(composer);
+    expect(screen.getByText("Live")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+
+    // A second shortcut with a draft open keeps the draft on its quote and returns focus to it.
+    fireEvent.change(composer, { target: { value: "Draft on Live" } });
+    act(() => paragraph.focus());
+    window.getSelection()!.setBaseAndExtent(text, 5, text, 8);
+    fireEvent.keyDown(paragraph, { key: "µ", code: "KeyM", altKey: true, metaKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(composer));
+    expect(screen.getByText("Live")).toBeDefined();
+    expect(screen.queryByText("doc")).toBeNull();
+    expect((composer as HTMLTextAreaElement).value).toBe("Draft on Live");
+
+    window.getSelection()!.collapse(text, 2);
+    fireEvent.keyUp(paragraph, { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Comment" })).toBeNull());
   });
 
   test("Send to thread points at lines of the live doc's Markdown, not the stale read copy", () => {
@@ -720,6 +786,8 @@ describe("TaskArtifactPanel", () => {
 
     expect(screen.getByText("Comments")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Add comment" })).toBeNull();
+    // The header says why nothing is editable.
+    expect(screen.getByRole("status").textContent).toBe("Read-only");
   });
 
   test("docked mode keeps the comments rail as a resizable column", () => {
@@ -744,6 +812,42 @@ describe("TaskArtifactPanel", () => {
       .parentElement as HTMLDivElement;
     expect(railRoot.className).not.toContain("absolute");
     expect(screen.getByLabelText("Resize comments panel")).toBeDefined();
+  });
+
+  // Extends "docked mode…": the same panel, but too narrow to keep a readable editor beside the rail.
+  test("a panel short of room narrows the docked rail to keep the editor readable, and floats it below the rail's minimum", () => {
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
+    const renderAt = (width: number) => {
+      localStorage.removeItem("task-artifact-comments-width");
+      const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, width, 800));
+      const view = render(
+        <TaskArtifactPanel
+          selectedArtifactId="artifact_1"
+          onClose={vi.fn()}
+          onInvalidSelection={vi.fn()}
+          onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+        />
+      );
+      if (screen.queryByRole("button", { name: "Show comments" })) fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+      const railRoot = screen.getByText("Comments").parentElement!.parentElement as HTMLDivElement;
+      const handle = screen.queryByLabelText("Resize comments panel");
+      const result = {
+        floats: railRoot.className.includes("absolute"),
+        width: railRoot.style.width,
+        handle: !!handle,
+        // The handle's range and steps follow the width shown, not the stored 288 px.
+        max: handle?.getAttribute("aria-valuemax") ?? null,
+        afterShrink: handle ? (fireEvent.keyDown(handle, { key: "ArrowRight" }), railRoot.style.width) : null,
+      };
+      view.unmount();
+      rect.mockRestore();
+      return result;
+    };
+
+    // 590 px: the default 288 px rail would leave 302 px, so it narrows to 230 px and the editor keeps 360 px.
+    expect(renderAt(590)).toEqual({ floats: false, width: "230px", handle: true, max: "230", afterShrink: "220px" });
+    // 500 px: even the 220 px minimum leaves the editor too little, so the rail floats.
+    expect(renderAt(500)).toEqual({ floats: true, width: "288px", handle: false, max: null, afterShrink: null });
   });
 
   test("renders artifact content in a nested drawer on mobile", () => {

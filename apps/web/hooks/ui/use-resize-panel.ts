@@ -13,6 +13,8 @@ export interface ResizeBounds {
   max: number;
   /** Also caps width at this share of the container's width (0–1). */
   maxFraction?: number;
+  /** Also caps width so the rest of the container keeps at least this many px. */
+  minRemaining?: number;
   default: number;
   storageKey: string;
 }
@@ -74,7 +76,7 @@ export function useResizePanel(
   containerRef: RefObject<HTMLDivElement | null>,
   options: UseResizePanelOptions
 ) {
-  const { min, max: staticMax, maxFraction, storageKey } = options.bounds;
+  const { min, max: staticMax, maxFraction, minRemaining, storageKey } = options.bounds;
   const [width, setWidth] = useState<number>(() => getStoredWidth(options.bounds));
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   const [isResizing, setIsResizing] = useState(false);
@@ -108,8 +110,12 @@ export function useResizePanel(
 
   const getMax = useCallback(() => {
     const containerWidth = containerRef.current?.getBoundingClientRect().width;
-    return maxFraction && containerWidth ? Math.min(staticMax, containerWidth * maxFraction) : staticMax;
-  }, [containerRef, maxFraction, staticMax]);
+    if (!containerWidth) return staticMax;
+    let max = staticMax;
+    if (maxFraction) max = Math.min(max, containerWidth * maxFraction);
+    if (minRemaining !== undefined) max = Math.max(min, Math.min(max, containerWidth - minRemaining));
+    return max;
+  }, [containerRef, maxFraction, min, minRemaining, staticMax]);
 
   const setClampedWidth = useCallback(
     (nextWidth: number, opts?: { persist?: boolean }) => {
@@ -128,11 +134,12 @@ export function useResizePanel(
     [getMax, min, storageKey]
   );
 
+  // From the width shown: a stored width the container now caps doesn't absorb the step.
   const adjustWidthBy = useCallback(
     (delta: number, opts?: { persist?: boolean }) => {
-      setClampedWidth(widthRef.current + delta, opts);
+      setClampedWidth(Math.min(widthRef.current, getMax()) + delta, opts);
     },
-    [setClampedWidth]
+    [getMax, setClampedWidth]
   );
 
   const handleMouseDown = useCallback((event?: ReactMouseEvent) => {

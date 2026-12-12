@@ -16,9 +16,11 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { ARTIFACT_COMMENT_SELECTION_SHORTCUT, formatHotkeyForPlatformLabel } from "@/lib/browser/hotkeys";
 import { TaskArtifactPanelSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
 import { Spinner } from "@/components/custom/spinner";
 import { Button } from "@/components/ui/button";
+import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { HtmlArtifactFrame } from "@/components/blocks/tasks/html-artifact-frame";
 import { ArtifactDocEditor } from "@/components/blocks/tasks/artifact-editor";
 import {
@@ -55,6 +57,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
+import { useElementWidth } from "@/hooks/browser/use-element-width";
 import { useResizePanel } from "@/hooks/ui/use-resize-panel";
 import { SidebarResizeHandle } from "@/components/custom/sidebar-resize-handle";
 import { ARTIFACT_COMMENTS_RESIZE_BOUNDS } from "@/lib/tasks/constants";
@@ -225,6 +228,9 @@ function TaskArtifactPanelContent({
     saveStatusText,
   } = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
   const editorScrollContainerRef = useRef<HTMLDivElement>(null);
+  // The toggle only shows where the narrow measure can bind; source mode is always full width.
+  const [canNarrow, setCanNarrow] = useState(true);
+  const showWidthToggle = !isSourceMode && canNarrow;
 
   const [isFullWidth, setIsFullWidth] = useState(readStoredFullWidth);
   const toggleFullWidth = () => {
@@ -258,6 +264,14 @@ function TaskArtifactPanelContent({
   const commentsResize = useResizePanel(commentsContainerRef, {
     bounds: ARTIFACT_COMMENTS_RESIZE_BOUNDS,
   });
+  // Short of room, the docked rail narrows (to its minimum) so the editor keeps a readable width; below that it
+  // floats, as in compact hosts.
+  const commentsContainerWidth = useElementWidth(commentsContainerRef);
+  const { min: minCommentsWidth, max: maxCommentsWidth, minRemaining } = ARTIFACT_COMMENTS_RESIZE_BOUNDS;
+  const commentsWidthCap =
+    commentsContainerWidth === null ? maxCommentsWidth : Math.min(maxCommentsWidth, commentsContainerWidth - minRemaining);
+  const dockedCommentsWidth = Math.min(commentsResize.width, commentsWidthCap);
+  const floatComments = compact || dockedCommentsWidth < minCommentsWidth;
   const {
     threads,
     createComment,
@@ -450,14 +464,23 @@ function TaskArtifactPanelContent({
     return () => document.removeEventListener("selectionchange", onSelectionChange);
   }, [showCommentButton]);
 
+  /** The Comment button's and Mod+Alt+M's action. An open draft keeps its quote; asking again refocuses it. */
+  const openPendingComment = useCallback(
+    (anchor: CommentAnchor) => {
+      setSelectionButton(null);
+      setCommentsOpen(true);
+      if (!pendingComment) return setPendingComment({ anchor });
+      commentsContainerRef.current?.querySelector<HTMLTextAreaElement>("[data-pending-comment] textarea")?.focus();
+    },
+    [pendingComment, setCommentsOpen]
+  );
+
   const startPendingComment = useCallback(() => {
     isPressingCommentRef.current = false;
     if (!selectionButton) return;
-    setPendingComment({ anchor: selectionButton.anchor });
-    setSelectionButton(null);
-    setCommentsOpen(true);
+    openPendingComment(selectionButton.anchor);
     window.getSelection()?.removeAllRanges();
-  }, [selectionButton, setCommentsOpen]);
+  }, [selectionButton, openPendingComment]);
 
   const startGeneralComment = useCallback(() => {
     setPendingComment({ anchor: null });
@@ -541,111 +564,123 @@ function TaskArtifactPanelContent({
             className="w-18 py-2 text-xs text-muted-foreground"
             role="status"
           >
-            <div className="grid grid-cols-[12px_minmax(0,1fr)] items-center gap-1.5">
-              <span className="flex size-3 items-center justify-center">
-                {saveState === "saving" ? (
-                  <Spinner className="size-3" />
-                ) : null}
-              </span>
-              <span className="truncate">{saveStatusText}</span>
-            </div>
+            {/* No spinner slot for the read-only cue, so it gets the whole cell. */}
+            {disabled ? (
+              <span className="block truncate text-right">Read-only</span>
+            ) : (
+              <div className="grid grid-cols-[12px_minmax(0,1fr)] items-center gap-1.5">
+                <span className="flex size-3 items-center justify-center">
+                  {saveState === "saving" ? (
+                    <Spinner className="size-3" />
+                  ) : null}
+                </span>
+                <span className="truncate">{saveStatusText}</span>
+              </div>
+            )}
           </div>
           {!isHtml ? (
             <>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="cursor-pointer"
-                onClick={() => {
-                  setSelectionButton(null);
-                  if (isSourceMode) leaveSourceMode();
-                  else setIsSourceMode(true);
-                }}
-                aria-label={isSourceMode ? "Rich text" : "Markdown source"}
-                title={isSourceMode ? "Rich text" : "Markdown source"}
-              >
-                {isSourceMode ? <FilePenLine /> : <FileCode2 />}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="cursor-pointer"
-                onClick={toggleFullWidth}
-                aria-label={isFullWidth ? "Narrow width" : "Full width"}
-                title={isFullWidth ? "Narrow width" : "Full width"}
-              >
-                {isFullWidth ? <FoldHorizontal /> : <UnfoldHorizontal />}
-              </Button>
+              <TooltipExt content={isSourceMode ? "Rich text" : "Markdown source"}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="cursor-pointer"
+                  onClick={() => {
+                    setSelectionButton(null);
+                    if (isSourceMode) leaveSourceMode();
+                    else setIsSourceMode(true);
+                  }}
+                  aria-label={isSourceMode ? "Rich text" : "Markdown source"}
+                >
+                  {isSourceMode ? <FilePenLine /> : <FileCode2 />}
+                </Button>
+              </TooltipExt>
+              {showWidthToggle && <TooltipExt content={isFullWidth ? "Narrow width" : "Full width"}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="cursor-pointer"
+                  onClick={toggleFullWidth}
+                  aria-label={isFullWidth ? "Narrow width" : "Full width"}
+                >
+                  {isFullWidth ? <FoldHorizontal /> : <UnfoldHorizontal />}
+                </Button>
+              </TooltipExt>}
             </>
           ) : null}
           {!fullPage && fullPageHref ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="cursor-pointer"
-              asChild
-              aria-label="Open full page"
-              title="Open full page"
-            >
-              <a href={fullPageHref} target="_blank" rel="noopener noreferrer">
-                <Maximize2 />
-              </a>
-            </Button>
+            <TooltipExt content="Open full page">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="cursor-pointer"
+                asChild
+                aria-label="Open full page"
+              >
+                <a href={fullPageHref} target="_blank" rel="noopener noreferrer">
+                  <Maximize2 />
+                </a>
+              </Button>
+            </TooltipExt>
           ) : null}
           {fullPage && backTarget ? (
+            <TooltipExt content="Back to task">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="cursor-pointer"
+                asChild
+                aria-label="Back to task"
+              >
+                <AppLink href={backTarget}>
+                  <Minimize2 />
+                </AppLink>
+              </Button>
+            </TooltipExt>
+          ) : null}
+          <TooltipExt content="Download artifact">
             <Button
               variant="ghost"
               size="icon-sm"
               className="cursor-pointer"
-              asChild
-              aria-label="Back to task"
-              title="Back to task"
+              onClick={handleDownload}
+              aria-label="Download artifact"
             >
-              <AppLink href={backTarget}>
-                <Minimize2 />
-              </AppLink>
+              <Download />
             </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="cursor-pointer"
-            onClick={handleDownload}
-            aria-label="Download artifact"
-            title="Download artifact"
-          >
-            <Download />
-          </Button>
+          </TooltipExt>
           {showCommentsToggle ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={cn(
-                "relative cursor-pointer",
-                isCommentsOpen && "bg-accent text-foreground"
-              )}
-              onClick={() => setCommentsOpen(!isCommentsOpen)}
-              aria-label={isCommentsOpen ? "Hide comments" : "Show comments"}
-              title={isCommentsOpen ? "Hide comments" : "Show comments"}
-            >
-              <MessageSquareText />
-              {rootCommentCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full border border-border bg-muted px-1 text-[10px] font-medium leading-none text-muted-foreground">
-                  {rootCommentCount}
-                </span>
-              )}
-            </Button>
+            <TooltipExt content={isCommentsOpen ? "Hide comments" : "Show comments"}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={cn(
+                  "relative cursor-pointer",
+                  isCommentsOpen && "bg-accent text-foreground"
+                )}
+                onClick={() => setCommentsOpen(!isCommentsOpen)}
+                aria-label={isCommentsOpen ? "Hide comments" : "Show comments"}
+              >
+                <MessageSquareText />
+                {rootCommentCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full border border-border bg-muted px-1 text-[10px] font-medium leading-none text-muted-foreground">
+                    {rootCommentCount}
+                  </span>
+                )}
+              </Button>
+            </TooltipExt>
           ) : null}
           {!fullPage && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={onClose}
-              aria-label="Close artifact"
-              title="Close"
-            >
-              <X />
-            </Button>
+            <TooltipExt content="Close">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={onClose}
+                aria-label="Close artifact"
+              >
+                <X />
+              </Button>
+            </TooltipExt>
           )}
         </div>
       </div>
@@ -668,6 +703,21 @@ function TaskArtifactPanelContent({
               ref={editorWrapperRef}
               className="relative flex flex-1 flex-col"
               onMouseUp={handleEditorMouseUp}
+              // ARTIFACT_COMMENT_SELECTION_SHORTCUT (Mod+Alt+M) comments on the selection, the Comment button's keyboard
+              // route. Matched by `code`: on a Mac, Alt+M types "µ".
+              onKeyDown={(event) => {
+                if (!(event.metaKey || event.ctrlKey) || !event.altKey || event.code !== "KeyM") return;
+                if (disabled || !liveEditor || isSourceMode) return;
+                const selected = captureDocSelection(liveEditor.view);
+                if (!selected) return;
+                event.preventDefault();
+                openPendingComment(selected.anchor);
+              }}
+              // Shift+arrows or select-all: a keyboard selection gets the same Comment button.
+              onKeyUp={(event) => {
+                if (event.target instanceof Element && event.target.closest("[data-comment-button]")) return;
+                if (!showCommentButton()) setSelectionButton(null);
+              }}
               onPointerDown={(event) => {
                 lastPointerTypeRef.current = event.pointerType;
                 isPressingCommentRef.current = event.target instanceof Element && !!event.target.closest("[data-comment-button]");
@@ -691,6 +741,7 @@ function TaskArtifactPanelContent({
                 onEditor={setLiveEditor}
                 sourceMode={isSourceMode}
                 flushSourceRef={flushSourceRef}
+                onCanNarrowChange={setCanNarrow}
                 />
               {selectionButton && !disabled && (
                 <div
@@ -699,25 +750,28 @@ function TaskArtifactPanelContent({
                   className="absolute z-[5]"
                   style={{ top: selectionButton.top, left: selectionButton.left }}
                 >
-                  <Button
-                    size="sm"
-                    className="h-7 cursor-pointer gap-1 shadow-md"
-                    onClick={startPendingComment}
-                  >
-                    <MessageSquarePlus className="size-3.5" />
-                    Comment
-                  </Button>
+                  <TooltipExt content={`Comment (${formatHotkeyForPlatformLabel(ARTIFACT_COMMENT_SELECTION_SHORTCUT)})`}>
+                    <Button
+                      size="sm"
+                      className="h-7 cursor-pointer gap-1 shadow-md"
+                      onClick={startPendingComment}
+                      aria-keyshortcuts="Control+Alt+M Meta+Alt+M"
+                    >
+                      <MessageSquarePlus className="size-3.5" />
+                      Comment
+                    </Button>
+                  </TooltipExt>
                 </div>
               )}
             </div>
           </div>
           {isCommentsOpen && (
             <>
-              {!isMobile && !compact && (
+              {!isMobile && !floatComments && (
                 <SidebarResizeHandle
                   ariaLabel="Resize comments panel"
-                  currentWidth={commentsResize.width}
-                  bounds={ARTIFACT_COMMENTS_RESIZE_BOUNDS}
+                  currentWidth={dockedCommentsWidth}
+                  bounds={{ ...ARTIFACT_COMMENTS_RESIZE_BOUNDS, max: commentsWidthCap }}
                   expandDirection="left"
                   onResizeMouseDown={commentsResize.handleMouseDown}
                   onResizeByStep={commentsResize.adjustWidthBy}
@@ -753,15 +807,15 @@ function TaskArtifactPanelContent({
                 readOnly={disabled}
                 headerAction={sendToThreadAction}
                 headerHeight={isMobile ? undefined : toolbarHeight}
-                style={isMobile ? undefined : { width: commentsResize.width }}
+                style={isMobile ? undefined : { width: floatComments ? commentsResize.width : dockedCommentsWidth }}
                 className={cn(
                   "shrink-0",
                   // Mobile stacks the comments as a section under the editor;
-                  // compact hosts float them over the editor's right edge —
+                  // narrow hosts float them over the editor's right edge —
                   // a docked column would squeeze the editor to nothing.
                   isMobile
                     ? "h-2/5 w-full border-t border-border"
-                    : compact
+                    : floatComments
                       ? "absolute inset-y-0 right-0 z-20 max-w-[85%] border-l border-border bg-background shadow-lg"
                       : "border-l border-border"
                 )}
@@ -799,7 +853,8 @@ function ArtifactPanelDrawer({
           <DrawerTitle>Task artifact</DrawerTitle>
           <DrawerDescription>View and edit the selected task artifact.</DrawerDescription>
         </DrawerHeader>
-        <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+        {/* Ends above the floating mobile nav, so it covers neither the outline nor the comments. */}
+        <div className="min-h-0 flex-1 overflow-hidden pb-(--mobile-nav-clearance)">{children}</div>
       </DrawerContent>
     </Drawer>
   );

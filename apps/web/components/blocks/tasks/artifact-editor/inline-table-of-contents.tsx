@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Pin, PinOff } from "lucide-react";
 
@@ -92,6 +92,22 @@ export function InlineTableOfContents({
   }, [scrollContainerRef]);
   const toolbarHeight = useToolbarHeight(editorRootRef, pinned);
 
+  // Escape closes the flyout wherever focus is (it also opens on hover); focus inside it returns to the trigger.
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      // Claimed, so the task panel's Escape (window, bubble phase) doesn't also close the panel.
+      event.preventDefault();
+      if (wrapperRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
+      setIsOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isOpen]);
+
   if (pinned) {
     return (
       <div className="hidden w-60 shrink-0 border-r border-border md:block">
@@ -136,6 +152,7 @@ export function InlineTableOfContents({
         style={{ height: scrollportHeight ?? "100dvh" }}
       >
         <div
+          ref={wrapperRef}
           className={cn(
             "pointer-events-auto relative flex max-h-[min(60vh,420px)] items-start justify-start"
           )}
@@ -149,39 +166,49 @@ export function InlineTableOfContents({
             setIsOpen(false);
           }}
           onClick={() => setIsOpen(true)}
-          onFocus={() => setIsOpen(true)}
           onMouseEnter={() => setIsOpen(true)}
-          onMouseLeave={() => setIsOpen(false)}
+          // Keyboard focus inside keeps it open; it would turn inert under the focused entry.
+          onMouseLeave={(event) => !event.currentTarget.contains(document.activeElement) && setIsOpen(false)}
         >
-          <div
-            aria-hidden="true"
-            className="relative z-10 flex flex-col items-start justify-center rounded-full px-1.5 py-2"
-            // Every heading gets a marker so the rail maps the whole document;
-            // the gap tightens as headings pile up to keep it from overflowing.
-            style={{ gap: markerGap(headings.length) }}
+          {/* The one Tab stop; the closed flyout is inert, so its entries add none. */}
+          <button
+            ref={triggerRef}
+            type="button"
+            aria-label="Table of contents"
+            aria-expanded={isOpen}
+            className="relative z-10 flex cursor-pointer flex-col items-start justify-center rounded-full px-1.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {headings.map((heading) => {
-              const depthOffset = Math.min(heading.depth - 1, 3) * 4;
-              const width = Math.max(8, 18 - depthOffset);
-              const isActive = heading.id === visibleActiveHeadingId;
+            <span
+              aria-hidden="true"
+              className="flex flex-col items-start justify-center"
+              // Every heading gets a marker so the rail maps the whole document;
+              // the gap tightens as headings pile up to keep it from overflowing.
+              style={{ gap: markerGap(headings.length) }}
+            >
+              {headings.map((heading) => {
+                const depthOffset = Math.min(heading.depth - 1, 3) * 4;
+                const width = Math.max(8, 18 - depthOffset);
+                const isActive = heading.id === visibleActiveHeadingId;
 
-              return (
-                <span
-                  key={heading.id}
-                  className={cn(
-                    "h-0.5 rounded-full transition-colors",
-                    isActive ? "bg-primary" : "bg-primary/25"
-                  )}
-                  style={{
-                    width,
-                  }}
-                />
-              );
-            })}
-          </div>
+                return (
+                  <span
+                    key={heading.id}
+                    className={cn(
+                      "h-0.5 rounded-full transition-colors",
+                      isActive ? "bg-primary" : "bg-primary/25"
+                    )}
+                    style={{
+                      width,
+                    }}
+                  />
+                );
+              })}
+            </span>
+          </button>
 
           <nav
             aria-label={title}
+            inert={!isOpen}
             className={cn(
               "absolute left-5 top-[-10px] z-20 w-[248px] px-2.5 transition-all duration-200",
               isOpen

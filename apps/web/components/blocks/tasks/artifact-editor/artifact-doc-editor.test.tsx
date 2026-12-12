@@ -279,6 +279,60 @@ describe("ArtifactDocEditor", () => {
     expect(screen.queryByRole("navigation", { name: "Plan" })).toBeNull();
   });
 
+  // Not "restores the pinned…": that one has room for the sidebar; this one is too narrow for it.
+  test("a stored pin shows the rail while the editor is too narrow for the sidebar, and keeps the preference", async () => {
+    window.localStorage.setItem("convoy.mdx-editor.toc-pinned", "true");
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 800));
+    render(
+      <ArtifactDocEditor
+        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        taskId={"task_1" as Id<"tasks">}
+        content={"# Goals\n\n## Scope"}
+        title="Plan"
+        readOnly
+        fullWidth={false}
+        scrollContainerRef={{ current: null }}
+        markdownRef={{ current: null }}
+      />
+    );
+
+    const flyout = await screen.findByRole("navigation", { name: "Plan" });
+    expect(screen.queryByRole("button", { name: "Unpin table of contents" })).toBeNull();
+    // Pinning can't apply here, so the flyout doesn't offer it.
+    expect(within(flyout).queryByRole("button", { name: "Pin table of contents" })).toBeNull();
+    expect(window.localStorage.getItem("convoy.mdx-editor.toc-pinned")).toBe("true");
+  });
+
+  // Not the pin tests: this one is the narrow/full width measure the panel's toggle depends on.
+  test("reports whether the narrow measure can bind: not when the pinned sidebar leaves the column under it", async () => {
+    window.localStorage.setItem("convoy.mdx-editor.toc-pinned", "true");
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1184, 800));
+    const onCanNarrowChange = vi.fn();
+    const editorAt = () => (
+      <ArtifactDocEditor
+        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        taskId={"task_1" as Id<"tasks">}
+        content={"# Goals\n\n## Scope"}
+        title="Plan"
+        readOnly
+        fullWidth={false}
+        scrollContainerRef={{ current: null }}
+        markdownRef={{ current: null }}
+        onCanNarrowChange={onCanNarrowChange}
+      />
+    );
+    const { unmount } = render(editorAt());
+    await screen.findByRole("button", { name: "Unpin table of contents" });
+    // 1184 px less the 240 px sidebar is under the 960 px measure.
+    await waitFor(() => expect(onCanNarrowChange).toHaveBeenLastCalledWith(false));
+    unmount();
+
+    window.localStorage.setItem("convoy.mdx-editor.toc-pinned", "false");
+    render(editorAt());
+    await waitFor(() => expect(onCanNarrowChange).toHaveBeenLastCalledWith(true));
+    rect.mockRestore();
+  });
+
   test("an image upload goes to project files for the artifact's task and inserts its /files/ link", async () => {
     mutation("projects/files:generateUploadUrl").mockResolvedValue("https://upload.example/u");
     mutation("projects/files:createProjectFile").mockResolvedValue({ ok: true, fileId: "file_1", url: "/files/file_1" });

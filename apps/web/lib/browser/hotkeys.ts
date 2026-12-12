@@ -12,6 +12,8 @@ export const PLAN_MODE_TOGGLE_SHORTCUT = "Shift+Tab";
 export const THREAD_ATTACH_FILES_SHORTCUT = "Mod+U";
 // Quote the transcript selection into the composer (docs/specs/thread-selection-quote.md).
 export const THREAD_QUOTE_SELECTION_SHORTCUT = "Mod+L";
+// Comment on the artifact editor's selection, Google Docs' shortcut (docs/specs/artifact-comments.md#ui).
+export const ARTIFACT_COMMENT_SELECTION_SHORTCUT = "Mod+Alt+M";
 export const THREAD_TASKS_SIDEBAR_HOTKEY = "T";
 export const THREAD_LIST_TOGGLE_HOTKEY = "[";
 export const THREAD_TOGGLE_DONE_HOTKEY = "D";

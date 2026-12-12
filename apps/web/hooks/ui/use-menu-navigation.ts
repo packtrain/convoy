@@ -40,6 +40,11 @@ interface MenuNavigationOptions<T> {
    * @default true
    */
   autoSelectFirstItem?: boolean
+  /**
+   * Whether Tab moves between items. A toolbar passes false, so Tab leaves it.
+   * @default true
+   */
+  tabNavigation?: boolean
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -71,6 +76,7 @@ export function useMenuNavigation<T>({
   onClose,
   orientation = "vertical",
   autoSelectFirstItem = true,
+  tabNavigation = true,
 }: MenuNavigationOptions<T>) {
   const [selectedIndex, setSelectedIndex] = useState<number>(
     autoSelectFirstItem ? 0 : -1
@@ -123,6 +129,7 @@ export function useMenuNavigation<T>({
         }
 
         case "Tab": {
+          if (!tabNavigation) return false
           event.preventDefault()
           if (event.shiftKey) {
             movePrev()
@@ -193,6 +200,7 @@ export function useMenuNavigation<T>({
     onSelect,
     onClose,
     orientation,
+    tabNavigation,
   ])
 
   useEffect(() => {

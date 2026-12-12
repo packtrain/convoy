@@ -114,7 +114,7 @@ copy: the artifact leaves the source task.
 - While an artifact is open there are two resize handles: the artifact panel's left edge resizes the artifact panel, and the artifact/details boundary resizes the task details panel. Drags show a guide line and apply on mouse up; see `docs/specs/task-sidebar-resizing.md`.
 - The artifact panel must not clip behind the app sidebar while selected.
 - Markdown artifacts open editor-first in the live Tiptap editor (`apps/web/components/blocks/tasks/artifact-editor/`, [Live editing](#live-editing)) on every surface: the side panel, the compact panel, the mobile drawer and the full page.
-- Markdown artifact content defaults to a narrow, centered readable measure (capped at 60rem). A header toggle button switches between narrow and full width; it applies to rich text only (source mode stays full width), persists in `localStorage` across artifacts and sessions, and is hidden for html artifacts.
+- Markdown artifact content defaults to a narrow, centered readable measure (capped at 60rem). A header toggle button switches between narrow and full width; it applies to rich text only (source mode stays full width), persists in `localStorage` across artifacts and sessions, and is hidden for html artifacts, in source mode, and while the text column (the editor less a pinned outline) is too narrow for the cap to apply.
 - Html artifacts are render-only in-app: the panel renders the content in a sandboxed iframe (`sandbox="allow-scripts"`, no `allow-same-origin`, via `srcDoc`) instead of the editor. Content edits happen via MCP/CLI; the name remains renamable in the panel header.
 - All artifacts show an "Open full page" button in the panel header that opens `/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>` in a new tab. That page reuses the artifact panel in a full-page mode: html renders in a full-height sandboxed iframe; markdown is editable with the same rename + autosave behavior as the panel (shared `useArtifactNameAutosave` hook), including the comments rail toggle and the "Download artifact" button. Invalid/inaccessible IDs show a not-found state. If the owning task is archived (or its state is still loading), the full page stays read-only, matching the panel's archived-task behavior.
 - In full-page mode the header's "Open full page" and close buttons are replaced by a "Back to task" button (in the same header position) that navigates to the artifact opened over the task details sidebar on the project view — `/o/<orgSlug>/<projectAlias>?task=<taskRef>&artifact=<artifactId>` (plus `archived=true` for archived tasks). The button is hidden until the owning task has loaded. The full page never wraps in the mobile drawer; it is its own viewport.
@@ -127,7 +127,7 @@ copy: the artifact leaves the source task.
 - Fenced code blocks stay editable code blocks, and ` ```mermaid ` fences render as diagrams ([Code blocks](#code-blocks)).
 - When artifact content grows, the artifact editor toolbar remains pinned to the top of the artifact editor scroll region while the document body scrolls underneath it.
 - Markdown artifact surfaces (including read-only ones) have a table of contents ([Table of contents](#table-of-contents)).
-- Content saves through the live doc as you type. The name autosaves 800 ms after typing stops and flushes when the panel closes.
+- Content saves through the live doc as you type. The name autosaves 800 ms after typing stops and flushes when the panel closes. A read-only panel (archived task, viewer) shows "Read-only" where the save status goes.
 - The header's save status covers the name only. It does not show `Saving...` during the debounce window; it appears only once the save request starts, then transitions to `Saved` on success.
 - Markdown artifacts have rich-text and source modes; there is no diff mode.
 - Archived tasks render the same artifact panel in read-only mode. The resource pill stays clickable so the panel is reachable; archiving gates only mutations (attach, create, rename, edit, delete), never opening. The server enforces rename and edit too: `updateTaskArtifact` and `replaceInTaskArtifact` refuse an archived task's artifact with "Artifacts on an archived task are read-only" and write nothing, for the web, CLI and MCP alike (OS-2937). Create, move and delete are gated in the UI only ([OS-1763](/o/opensana/OS?task=OS-1763)).
@@ -283,9 +283,10 @@ schema matches the server's (`ARTIFACT_EDITOR_EXTENSIONS` in
 - While the caret is in a block and focus is in the editor or on the picker, a
   language picker shows at its top right. Its menu opens beside it on the
   current language; a choice returns focus to the editor. Tab in a block moves
-  focus to its picker, ahead of any diagram controls in the doc. The list is `codeBlockLanguages` (`lib/editor/code-block-languages.ts`, shared with MDXEditor); a language
-  outside it reads "Plain text", and its fence keeps the language it has until
-  someone picks another.
+  focus to its picker, ahead of any diagram controls in the doc. The list is `codeBlockLanguages` (`lib/editor/code-block-languages.ts`, shared with MDXEditor), one
+  entry per language: an alias (`typescript`, `py`, `yml`) shows its language's entry. A language
+  outside it shows its own tag ("elixir"; "Plain text" for none), unhighlighted, and its fence
+  keeps that language until someone picks another.
 - The picker's languages are highlighted with Shiki in the user's code theme,
   the pair chat's code blocks use (`resolveMarkdownCodeThemes`); a theme change
   re-highlights open editors. Shiki loads on the first highlighted block.
@@ -313,8 +314,11 @@ MDXEditor's kit in OS-2894.
   holds its place with CSS sticky, vertically centered in the visible editor
   area, and positions inside the editor root, so the panel's transformed
   ancestors don't move it. Markers close up as headings pile up instead of
-  dropping the tail. Hovering or focusing the rail opens a popover with the
-  heading titles, the artifact name as its title on one truncated line.
+  dropping the tail. Hovering the rail, or activating it (Tab focuses the
+  closed rail; Enter or a click opens it), opens a popover with the heading
+  titles, the artifact name as its title on one truncated line. Focus alone
+  doesn't open it, so the closed outline stays one Tab stop. A pointer leaving
+  it doesn't close it while keyboard focus is inside.
 - Mobile: no rail. A toolbar button opens the headings in a bottom drawer;
   picking one scrolls to it and closes the drawer.
 - Each heading gets an id `mdx-heading-<slug>` (the MDXEditor-era prefix, so
@@ -340,6 +344,16 @@ MDXEditor's kit in OS-2894.
   tall as the editor toolbar (measured, 41 px until then) so their bottom
   borders line up. With no headings it says to add some. Unpinning brings the
   rail back. Pinning or unpinning doesn't replay the URL hash.
+- When the editor is under 720 px wide (the sidebar plus a readable text
+  column), a pin shows as the rail instead, and the flyout offers no Pin
+  button. The preference stays, so the sidebar returns when there is room.
+  This differs from MDXEditor, whose sidebar squeezed the text to nothing in a
+  narrow panel (UX review of OS-2888).
+- The rail is one button ("Table of contents", `aria-expanded`), the outline's
+  only Tab stop. Hover, click or Enter opens the flyout, and the closed flyout
+  is `inert`. Escape closes it from anywhere and, when focus was inside it,
+  returns focus to the button. It claims that Escape, so an open task panel
+  stays open; the next Escape closes the panel.
 - The pin is one preference for every artifact, kept in `localStorage` as
   `convoy.mdx-editor.toc-pinned` (`"true"` / `"false"`), MDXEditor's key, so
   a pin set there still applies. Mobile never pins and keeps the drawer.

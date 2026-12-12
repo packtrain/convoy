@@ -139,6 +139,26 @@ describe("artifact code blocks", () => {
     expect(artifactContentCodec().serialize(editor().getJSON())).toContain("```json\nconst a = 1;\n```");
   });
 
+  test("the picker lists each language once, and names a fence it doesn't know by its tag", async () => {
+    renderDiagram.mockResolvedValue({ svg: "<svg></svg>" });
+    const { editor } = renderEditor(true, "```typescript\nconst a = 1;\n```\n\n```elixir\nIO.puts 1\n```\n\n```py\nx = 1\n```");
+    const pickerAt = async (index: number) => {
+      act(() => void editor().chain().focus().setTextSelection(codeBlockStart(editor(), index)).run());
+      return screen.findByRole("combobox", { name: "Code block language" });
+    };
+
+    const picker = await pickerAt(0);
+    expect(picker.textContent).toBe("TypeScript");
+    fireEvent.keyDown(picker, { key: "Enter" });
+    expect(await screen.findAllByRole("option", { name: "TypeScript" })).toHaveLength(1);
+    expect(screen.getAllByRole("option", { name: "Shell" })).toHaveLength(1);
+    expect(screen.getByRole("option", { name: "TypeScript" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+
+    expect((await pickerAt(1)).textContent).toBe("elixir");
+    expect((await pickerAt(2)).textContent).toBe("Python");
+  });
+
   test("on an unlabeled fence, the picker can repeat a choice after undo", async () => {
     renderDiagram.mockResolvedValue({ svg: "<svg></svg>" });
     const { editor } = renderEditor();

@@ -113,7 +113,7 @@ describe("MermaidDiagram viewer", () => {
     );
     expect(renderDiagram).toHaveBeenLastCalledWith(
       expect.any(String),
-      'graph TD; A-->B\n%%{init: {"theme": "dark"}}%%'
+      'graph TD; A-->B\n%%{init: {"theme": "dark", "themeVariables": {"edgeLabelBackground": "#131313"}}}%%'
     );
     expect(downloadedSvg()).toContain('viewBox="0 0 120 40"');
     expect(downloadedSvg()).toContain("background-color: rgb(19, 19, 19)");
@@ -130,7 +130,7 @@ describe("MermaidDiagram viewer", () => {
     await vi.waitFor(() => expect(downloadFile).toHaveBeenCalledWith(expect.any(String), "diagram-light.svg"));
     expect(renderDiagram).toHaveBeenLastCalledWith(
       expect.any(String),
-      expect.stringContaining('%%{init: {"theme": "neutral"}}%%')
+      expect.stringContaining('%%{init: {"theme": "neutral", "themeVariables": {"edgeLabelBackground": "#ffffff"}}}%%')
     );
     expect(downloadedSvg()).not.toContain("background-color");
   });

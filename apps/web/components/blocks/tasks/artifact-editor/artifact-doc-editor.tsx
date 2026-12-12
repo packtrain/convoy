@@ -11,6 +11,7 @@ import { CollaborativeDoc } from "@/components/blocks/collaboration";
 import { TaskDescriptionEditor } from "@/components/blocks/tasks/task-description-editor";
 import { ArtifactEditorSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
+import { useElementWidth } from "@/hooks/browser/use-element-width";
 import { uploadToStorage } from "@/hooks/uploads/use-storage-upload-queue";
 import { getContentType } from "@/lib/tasks/files";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
@@ -56,7 +57,7 @@ const RefuseDataImages = Extension.create({
     new Plugin({
       filterTransaction: (tr) => {
         if (!tr.steps.some((step) => dataImageSources(step.toJSON()).length > 0)) return true;
-        toast.error("Images can't be data: URLs", { id: "artifact-data-image", description: errors.ARTIFACT_DATA_IMAGE });
+        toast.error("Images can't be data: URLs", { id: "artifact-data-image", description: "Add the image with Insert image, or paste the image file itself." });
         return false;
       },
     }),
@@ -66,6 +67,12 @@ const EDITOR_EXTENSIONS = [...ARTIFACT_EDITOR_EXTENSIONS, RefuseDataImages];
 
 // The MDXEditor-era key, so a pin set there still applies.
 const TOC_PINNED_STORAGE_KEY = "convoy.mdx-editor.toc-pinned";
+const PINNED_TOC_WIDTH = 240;
+/** The pinned sidebar plus a readable editor beside it. */
+const MIN_PINNED_EDITOR_WIDTH = 720;
+/** `max-w-240`, the narrow measure below. */
+const NARROW_MEASURE_WIDTH = 960;
+const CRAMPED_EDITOR_WIDTH = 480;
 
 const sameHeadings = (a: TocHeading[], b: TocHeading[]) =>
   a.length === b.length && a.every((heading, i) => heading.id === b[i].id && heading.depth === b[i].depth && heading.title === b[i].title);
@@ -88,6 +95,8 @@ export function ArtifactDocEditor(props: {
   sourceMode?: boolean;
   /** Applies a pending source edit; false when it was refused and stays in the text. */
   flushSourceRef?: MutableRefObject<(() => boolean) | null>;
+  /** Whether the narrow measure can bind, i.e. the text column is wider than it; the width toggle hides when not. */
+  onCanNarrowChange?: (canNarrow: boolean) => void;
 }) {
   const { artifactId, taskId, content, title, readOnly, fullWidth, scrollContainerRef, markdownRef, onEditor, sourceMode = false } = props;
   const isMobile = useIsMobile();
@@ -142,7 +151,16 @@ export function ArtifactDocEditor(props: {
     setTocPinnedState(next);
     writeLocalString(TOC_PINNED_STORAGE_KEY, String(next));
   }, []);
-  const pinned = tocPinned && !isMobile && !sourceMode;
+  // Too narrow for the sidebar and a readable editor beside it: the rail stands in, and the preference stays.
+  const editorWidth = useElementWidth(rootRef);
+  const roomToPin = editorWidth === null || editorWidth >= MIN_PINNED_EDITOR_WIDTH;
+  const pinned = tocPinned && roomToPin && !isMobile && !sourceMode;
+  const textColumnWidth = editorWidth === null ? null : editorWidth - (pinned ? PINNED_TOC_WIDTH : 0);
+  const canNarrow = textColumnWidth === null || textColumnWidth > NARROW_MEASURE_WIDTH;
+  // A narrow editor (beside docked comments) gives the text its side gutters.
+  const cramped = textColumnWidth !== null && textColumnWidth < CRAMPED_EDITOR_WIDTH;
+  const { onCanNarrowChange } = props;
+  useEffect(() => onCanNarrowChange?.(canNarrow), [canNarrow, onCanNarrowChange]);
 
   return (
     <div ref={rootRef} className={cn("relative flex flex-1 flex-col", pinned && "md:flex-row")}>
@@ -150,7 +168,7 @@ export function ArtifactDocEditor(props: {
           unmounted, in source mode, so coming back doesn't apply it a second time. */}
       {!isMobile && (
         <div hidden={sourceMode} className="contents">
-          <InlineTableOfContents key={editor?.instanceId} {...toc} pinned={tocPinned} onPinnedChange={setTocPinned} />
+          <InlineTableOfContents key={editor?.instanceId} {...toc} pinned={tocPinned && roomToPin} onPinnedChange={roomToPin ? setTocPinned : undefined} />
         </div>
       )}
       <CollaborativeDoc
@@ -171,7 +189,12 @@ export function ArtifactDocEditor(props: {
             placeholder="Start writing…"
             borderless
             className={cn("flex min-w-0 flex-1 flex-col", sourceMode && "hidden")}
-            editorContentClassName={cn("px-4 py-6 md:py-10 md:pr-10", pinned ? "md:pl-10" : "md:pl-19", !fullWidth && "mx-auto w-full max-w-240")}
+            editorContentClassName={cn(
+              "px-4 py-6 text-base md:py-10",
+              cramped ? "md:pr-4" : "md:pr-10",
+              pinned || cramped ? "md:pl-10" : "md:pl-19",
+              !fullWidth && "mx-auto w-full max-w-240"
+            )}
             toolbarEnd={isMobile ? <MobileTableOfContents {...toc} /> : null}
             onEditor={sync ? onLiveEditor : setEditor}
             uploadImage={uploadImage}

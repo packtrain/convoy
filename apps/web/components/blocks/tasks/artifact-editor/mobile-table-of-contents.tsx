@@ -64,7 +64,8 @@ export function MobileTableOfContents({
             <DrawerTitle>{title}</DrawerTitle>
             <DrawerDescription>Navigate to a heading in this document.</DrawerDescription>
           </DrawerHeader>
-          <div className="min-h-0 overflow-y-auto px-3 pb-5 pt-3">
+          {/* Clears the floating mobile nav, so the last heading can scroll into view. */}
+          <div className="min-h-0 overflow-y-auto px-3 pt-3 pb-(--mobile-nav-clearance)">
             <TableOfContents
               headings={headings}
               title={title}

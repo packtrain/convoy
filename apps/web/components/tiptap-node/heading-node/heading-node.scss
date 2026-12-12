@@ -7,8 +7,7 @@
     color: inherit;
     font-style: inherit;
 
-    &:first-child,
-    &:first-of-type {
+    &:first-child {
       margin-top: 0;
     }
   }

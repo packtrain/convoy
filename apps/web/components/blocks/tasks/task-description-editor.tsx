@@ -567,6 +567,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
         {showToolbar ? (
           <Toolbar
             ref={toolbarRef}
+            aria-label="Formatting"
             variant="fixed"
             className="!sticky !top-0 !h-auto !border-t-0 !border-b !border-border !bg-background rounded-t-lg"
           >

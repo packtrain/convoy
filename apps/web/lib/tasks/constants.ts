@@ -50,6 +50,8 @@ export const ARTIFACT_RESIZE_BOUNDS = {
 export const ARTIFACT_COMMENTS_RESIZE_BOUNDS = {
   min: 220,
   max: 560,
+  // The editor width a docked rail always leaves (docs/specs/artifact-comments.md#ui).
+  minRemaining: 360,
   default: 288,
   storageKey: "task-artifact-comments-width",
 } as const;

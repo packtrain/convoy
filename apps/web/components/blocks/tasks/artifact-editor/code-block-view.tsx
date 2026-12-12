@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditorState, type NodeViewProps } from "@tiptap/react";
 import type { AnyExtension } from "@tiptap/core";
-import { codeBlockLanguages } from "@/lib/editor/code-block-languages";
+import { codeBlockLanguageOption, codeBlockLanguageOptions } from "@/lib/editor/code-block-languages";
 import { MermaidDiagram } from "@/components/custom/mermaid-diagram";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { ARTIFACT_SCHEMA_EXTENSIONS, FencedCodeBlock } from "@/lib/tasks/task-description-markdown";
@@ -12,7 +12,7 @@ import { codeHighlightPlugin } from "./code-highlight";
 /** A code block with a language picker; a Mermaid fence shows its diagram and folds its source away (docs/specs/task-artifacts.md#code-blocks). */
 function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps) {
   const language = typeof node.attrs.language === "string" ? node.attrs.language : "";
-  const label = Object.hasOwn(codeBlockLanguages, language) ? codeBlockLanguages[language as keyof typeof codeBlockLanguages] : null;
+  const option = codeBlockLanguageOption(language);
   const isMermaid = language === "mermaid";
   const controlsRef = useRef<HTMLDivElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -60,9 +60,9 @@ function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps
             onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setFocused(false)}
           >
             {/* "" keeps it controlled for an unlabeled fence, so a choice undone can be picked again. */}
-            <Select value={label ? language : ""} open={pickerOpen} onOpenChange={setPickerOpen} onValueChange={(next) => editor.isEditable && updateAttributes({ language: next })}>
+            <Select value={option?.value ?? ""} open={pickerOpen} onOpenChange={setPickerOpen} onValueChange={(next) => editor.isEditable && updateAttributes({ language: next })}>
               <SelectTrigger size="sm" aria-label="Code block language" data-code-block-language="" className="bg-background text-xs">
-                {label ?? "Plain text"}
+                {option?.label ?? (language || "Plain text")}
               </SelectTrigger>
               <SelectContent
                 position="popper"
@@ -73,7 +73,7 @@ function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps
                   if (!editor.isDestroyed) editor.commands.focus();
                 }}
               >
-                {Object.entries(codeBlockLanguages).map(([value, label]) => (
+                {codeBlockLanguageOptions.map(([value, label]) => (
                   <SelectItem key={value} value={value}>
                     {label}
                   </SelectItem>
@@ -83,7 +83,7 @@ function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps
           </div>
         )}
         <pre>
-          <NodeViewContent<"code"> as="code" />
+          <NodeViewContent<"code"> as="code" spellCheck={false} />
         </pre>
       </div>
     </NodeViewWrapper>

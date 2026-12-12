@@ -112,6 +112,21 @@
   color: var(--muted-foreground);
 }
 
+.mermaid-diagram-error-summary {
+  color: var(--destructive);
+}
+
+.mermaid-diagram-error-details {
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+  font-size: 0.75rem;
+}
+
+/* A broken diagram has nothing to hover, so its Edit control shows at rest. */
+.mermaid-diagram-placeholder .mermaid-diagram-controls {
+  opacity: 1;
+}
+
 .mermaid-diagram > .mermaid-diagram-error {
   padding: 0 1rem 1rem;
 }

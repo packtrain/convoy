@@ -45,8 +45,11 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
       try {
         // Lazy so documents without diagrams never download mermaid.
         const { mermaid } = await import("@streamdown/mermaid");
+        const theme = resolvedTheme === "light" ? "light" : "dark";
+        // Edge labels sit on the canvas color; the dark theme's default is a light-gray box.
         const renderer = mermaid.getMermaid({
-          theme: MERMAID_THEME[resolvedTheme === "light" ? "light" : "dark"],
+          theme: MERMAID_THEME[theme],
+          themeVariables: { edgeLabelBackground: EXPORT_BACKGROUND[theme] },
         });
         const result = await renderer.render(id, code);
         if (cancelled) return;
@@ -74,7 +77,7 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
         <div className="mermaid-diagram-controls">{editButton}</div>
         {error ? (
           <span className="mermaid-diagram-error">
-            <span>Diagram could not be rendered: {error}</span>
+            <DiagramError error={error} />
             <code className="mermaid-diagram-source">{code}</code>
           </span>
         ) : (
@@ -100,7 +103,11 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
           </>
         }
       />
-      {error && <span className="mermaid-diagram-error">Diagram could not be rendered: {error}</span>}
+      {error && (
+        <span className="mermaid-diagram-error">
+          <DiagramError error={error} />
+        </span>
+      )}
 
       <Dialog open={fullscreen} onOpenChange={setFullscreen}>
         <DialogContent
@@ -113,6 +120,25 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** The parser's first line ("Parse error on line 3:"), with its token dump folded away. */
+function DiagramError({ error }: { error: string }) {
+  const [summary, ...rest] = error.split("\n");
+  const details = rest.join("\n").trim();
+  return (
+    <>
+      <span className="mermaid-diagram-error-summary">
+        Diagram could not be rendered: {summary.replace(/:$/, "")}
+      </span>
+      {details && (
+        <details>
+          <summary className="cursor-pointer">Parser details</summary>
+          <pre className="mermaid-diagram-error-details">{details}</pre>
+        </details>
+      )}
+    </>
   );
 }
 
@@ -285,7 +311,11 @@ async function exportDiagram(code: string, format: ExportFormat, theme: ExportTh
   const { mermaid } = await import("@streamdown/mermaid");
   const { svg } = await mermaid
     .getMermaid()
-    .render(`mermaid-export-${++exportCount}`, `${code}\n%%{init: {"theme": "${MERMAID_THEME[theme]}"}}%%`);
+    .render(
+      `mermaid-export-${++exportCount}`,
+      // The page's edge-label color is in the shared config, so the export sets its own.
+      `${code}\n%%{init: {"theme": "${MERMAID_THEME[theme]}", "themeVariables": {"edgeLabelBackground": "${EXPORT_BACKGROUND[theme]}"}}}%%`
+    );
   const background = transparent ? undefined : EXPORT_BACKGROUND[theme];
   const url =
     format === "svg" ? svgDataUrl(sizeSvgForExport(svg, background).markup) : await svgToPngDataUrl(svg, background);

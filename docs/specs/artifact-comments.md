@@ -130,13 +130,22 @@ search can also re-attach a deleted snippet to another copy of it elsewhere.
   When collapsed the panel is **fully hidden** (no strip) — a comment icon with a
   count badge in the artifact panel header toggles it open. Mobile: the same
   header toggle opens a full-width comments section stacked under the editor
-  inside the existing artifact bottom `Drawer` (no resize handle). Compact
+  inside the existing artifact bottom `Drawer` (no resize handle), and the
+  drawer ends above the floating mobile nav. Compact
   artifact panel (thread-workspace sidebar): the rail floats over the editor's
   right edge as an overlay (no resize handle, capped at 85% of the panel) —
   a docked column would squeeze the editor to nothing in a narrow sidebar.
+  In the side panel and the full page, the docked rail narrows (down to its
+  220 px minimum) whenever its width would leave the editor under 360 px, and
+  the editor's side gutters tighten below 480 px. When even the minimum
+  doesn't fit, the rail floats as in the compact panel.
 - **Add comment**: selecting text shows a floating "Comment" affordance near the
   selection; confirming opens the composer in the panel. A mouse selection
-  shows it on mouseup. A touch selection (long press, dragged handles) shows
+  shows it on mouseup, a keyboard selection (Shift+arrows, select all) on
+  keyup. Mod+Alt+M (Google Docs' shortcut) opens the composer on the
+  selection, focused, as pressing Comment does; the button names it in its
+  tooltip and `aria-keyshortcuts`, and the shortcuts dialog lists it. With a
+  draft already open, either one keeps the draft on its quote and focuses it. A touch selection (long press, dragged handles) shows
   and moves it on `selectionchange`, and hides it when the selection is gone;
   tapping Comment keeps the quote even though the tap clears the selection. A "+" button in the
   rail header (left of the filter button, hidden when the rail is read-only)
@@ -159,7 +168,8 @@ search can also re-attach a deleted snippet to another copy of it elsewhere.
   have no resolve control. Mutation failures surface as error toasts; a failed
   composer submit keeps the draft. When the task is archived (panel disabled)
   the rail is fully read-only: no reply, resolve, edit, or delete controls.
-- **Resolved**: dimmed inline and in panel; a panel filter can additionally hide
+- **Resolved**: dimmed inline and in panel (cards at 60% opacity, full on hover
+  or focus, so they stay readable); a panel filter can additionally hide
   resolved. Default filter shows all (resolved dimmed).
 - **Sorting**: the panel's filter dropdown also selects the thread order —
   **Document order** (default; by the anchor's located position in the content,

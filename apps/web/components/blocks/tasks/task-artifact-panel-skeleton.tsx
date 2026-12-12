@@ -37,9 +37,13 @@ export function TaskArtifactPanelSkeleton() {
           <Skeleton className="size-4 rounded-sm" />
           <Skeleton className="h-4 w-48 max-w-full rounded-sm" />
         </div>
+        {/* The save status slot, then the side panel's usual five: source, full page, download, comments, close.
+            Width shows only where the editor is wide enough. */}
         <div className="flex items-center gap-1">
-          <Skeleton className="size-7 rounded-md" />
-          <Skeleton className="size-7 rounded-md" />
+          <div className="w-18" />
+          {Array.from({ length: 5 }, (_, index) => (
+            <Skeleton key={index} className="size-7 rounded-md" />
+          ))}
         </div>
       </div>
       <ArtifactEditorSkeleton />

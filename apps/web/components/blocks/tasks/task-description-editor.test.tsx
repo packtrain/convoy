@@ -162,7 +162,7 @@ describe("TaskDescriptionEditor", () => {
       />
     );
 
-    const toolbar = screen.getByRole("toolbar", { name: "toolbar" });
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
     expect(toolbar.className).toContain("!sticky");
     expect(toolbar.className).toContain("!border-b");
     expect(toolbar.className).toContain("!border-border");
@@ -172,7 +172,7 @@ describe("TaskDescriptionEditor", () => {
     mockToolbarWidth(360);
     render(<TaskDescriptionEditor value={null} onSave={vi.fn()} />);
 
-    const toolbar = screen.getByRole("toolbar", { name: "toolbar" });
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
     expect(toolbar.className).not.toContain("flex-wrap");
     expect(screen.getByRole("button", { name: "More formatting" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "bold" })).toBeTruthy();

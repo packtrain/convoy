@@ -35,18 +35,51 @@ const useToolbarNavigation = (
 
     updateItems()
     const observer = new MutationObserver(updateItems)
-    observer.observe(toolbar, { childList: true, subtree: true })
+    // `disabled` too: Undo/Redo and permissions toggle it on buttons that stay mounted.
+    observer.observe(toolbar, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] })
 
     return () => observer.disconnect()
   }, [collectItems, toolbarRef])
 
-  const { selectedIndex } = useMenuNavigation<HTMLElement>({
+  const { selectedIndex, setSelectedIndex } = useMenuNavigation<HTMLElement>({
     containerRef: toolbarRef,
     items,
     orientation: "horizontal",
     onSelect: (el) => el.click(),
     autoSelectFirstItem: false,
+    tabNavigation: false,
   })
+
+  // One Tab stop (WAI-ARIA toolbar): the last focused button, else the first; arrows move between them.
+  const [tabStop, setTabStop] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    const current = tabStop && items.includes(tabStop) ? tabStop : items[0]
+    // Disabled buttons too, so one re-enabled later can't become a second stop.
+    toolbarRef.current
+      ?.querySelectorAll<HTMLElement>('button, [role="button"]')
+      .forEach((item) => (item.tabIndex = item === current ? 0 : -1))
+  }, [items, tabStop, toolbarRef])
+
+  useEffect(() => {
+    const toolbar = toolbarRef.current
+    if (!toolbar) return
+    const onFocusIn = (e: FocusEvent) => {
+      const index = items.indexOf(e.target as HTMLElement)
+      if (index === -1) return
+      setSelectedIndex(index)
+      setTabStop(items[index])
+    }
+    // Focus left the toolbar: stop refocusing a button when the toolbar re-renders.
+    const onFocusOut = (e: FocusEvent) => {
+      if (!toolbar.contains(e.relatedTarget as Node | null)) setSelectedIndex(-1)
+    }
+    toolbar.addEventListener("focusin", onFocusIn)
+    toolbar.addEventListener("focusout", onFocusOut)
+    return () => {
+      toolbar.removeEventListener("focusin", onFocusIn)
+      toolbar.removeEventListener("focusout", onFocusOut)
+    }
+  }, [items, setSelectedIndex, toolbarRef])
 
   useEffect(() => {
     const toolbar = toolbarRef.current
