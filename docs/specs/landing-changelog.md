@@ -111,7 +111,10 @@ entry page, not the list page.
 The shared header (`components/header.tsx`) links Product, Agents, Features,
 Changelog and Docs on both pages. The section links are root-relative
 (`/#product`), so they work from the changelog, and on the homepage they only
-scroll. The footer links Changelog beside Documentation and GitHub.
+scroll. The footer links Changelog beside Documentation and GitHub, then the
+community channels: Discord, X (`@convoybuild`) and YouTube (`@useconvoy`).
+GitHub and the channels each show a monochrome brand mark (Simple Icons, CC0)
+in the link's text color.
 
 ## Search
 

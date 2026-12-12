@@ -170,6 +170,14 @@ test('every repository link uses the configured repository URL', async () => {
   assert.match(html, /href="https:\/\/docs\.convoy\.build\/docs\/deployment"[^>]*>How to self-host/, 'self-hosting section links the deployment guide');
 });
 
+test('footer links GitHub and the community channels, each with its icon', async () => {
+  const html = await read('index.html');
+  const footer = html.slice(html.indexOf('<footer'));
+  for (const url of [defaultRepo, 'https://discord.gg/ZQqHPae46S', 'https://x.com/convoybuild', 'https://www.youtube.com/@useconvoy']) {
+    assert.match(footer, new RegExp(`href="${url}"[^>]*><svg`), url);
+  }
+});
+
 test('LANDING_REPO_URL overrides the repository and blank falls back to the default', async () => {
   const load = async value => {
     process.env.LANDING_REPO_URL = value;
