@@ -636,6 +636,7 @@ export function TaskDetailSidebar({
           onAddAgentClick={onAddAgentClick}
           readOnly={readOnlyReason !== null}
           getTaskHref={getTaskHref}
+          isPage={isPage}
         />
       ) : null}
       <RecurrenceOccurrences task={task} listTasks={allTasks} onOpenTask={onOpenSubtask} organizationSlug={organizationSlug} />

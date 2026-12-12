@@ -11,10 +11,10 @@ rendered by `TaskTableSurface` when the caller passes `mobileCardLayout`
 - Main project task view and the thread Tasks panel. The compact table rows
   truncated names to a few characters next to the ref/status/priority columns
   on phone widths (OS-1911).
-- The task-detail subtask section uses the same `KanbanCard` below 448px of
-  section width. At 448px and above it keeps the compact table, which fits
-  from about 380px (docs/specs/task-page.md). Resizing the panel updates the
-  renderer.
+- The task-detail subtask section uses the same `KanbanCard` below 768px of
+  section width in the panel, including narrow desktop side panels, and below
+  448px on the task page (docs/specs/task-page.md). Above that it keeps the
+  compact table. Resizing the panel updates the renderer.
 - The thread panel measures its own width, including narrow panes in a desktop
   workspace, and updates when resized. Until measured, it uses `useIsMobile`.
 - In the thread panel the card list drops the inline "Add task" row and table

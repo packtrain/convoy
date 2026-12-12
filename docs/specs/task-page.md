@@ -55,8 +55,9 @@ Modeled on the PR reader, without its PR list on the left:
   without the panel's “Description” heading (also omitted while loading),
   then artifacts, attachments and Checks (Resources), then Subtasks
   (Occurrences on a Recurring task), as in the panel, then the activity timeline with its composer.
-- **Subtasks** use the panel's rule: cards below a 448px section, the table
-  from 448px. Below the 896px container query the table is compact: its fixed
+- **Subtasks** show cards below a 448px section and the table from 448px
+  (the panel keeps its 768px rule and none of the page-only changes below).
+  Below the 896px container query the table is compact: its fixed
   columns take about 230px and names keep at least 150px, so it fits from
   about 380px. The page's main column is 464px or wider in both layouts once
   the container is 480px, so desktop shows rows that reorder and nest by drag. The subtask table is

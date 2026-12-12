@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "@/lib/utils";
 import { useMemo, useRef, type RefObject } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -38,6 +39,8 @@ interface TaskDetailSubtasksProps {
   readOnly?: boolean;
   /** The task page: cards become links to this URL. */
   getTaskHref?: (task: Task) => RouteTarget;
+  /** The task page layout; the panel keeps its own (docs/specs/task-page.md). */
+  isPage?: boolean;
 }
 
 function TaskDetailSubtaskCard({ readOnly, ...props }: KanbanCardProps & { readOnly: boolean }) {
@@ -74,6 +77,7 @@ export function TaskDetailSubtasks({
   onAddAgentClick,
   readOnly = false,
   getTaskHref,
+  isPage = false,
 }: TaskDetailSubtasksProps) {
   // Hide what the Occurrences section lists (same live query, deduplicated); their subtasks drop out with them.
   const recurrence = useQuery(api.tasks.recurrences.core.get, task.recurrence ? { taskId: task._id } : "skip");
@@ -85,15 +89,15 @@ export function TaskDetailSubtasks({
       tracked ? !tracked.has(candidate._id) : candidate.parentId !== task._id || candidate.occurrenceOf?.taskId !== task._id
     );
   }, [listTasks, task._id, task.recurrence, recurrence]);
-  // Subtask rows never show the due date column (docs/specs/task-page.md).
+  // Page subtask rows never show the due date column (docs/specs/task-page.md).
   const subtaskTableHiddenColumns = useMemo(
-    () => normalizeHiddenTaskTableColumns([...(hiddenTaskTableColumns ?? []), "dueDate"]),
-    [hiddenTaskTableColumns]
+    () => isPage ? normalizeHiddenTaskTableColumns([...(hiddenTaskTableColumns ?? []), "dueDate"]) : hiddenTaskTableColumns,
+    [hiddenTaskTableColumns, isPage]
   );
   const subtaskContainerRef = useRef<HTMLDivElement>(null);
   const sectionWidth = useElementWidth(subtaskContainerRef);
-  // The compact table needs ~380px (docs/specs/task-page.md); phones keep cards.
-  const useCards = sectionWidth === null || sectionWidth < 448;
+  // On the page the compact table needs ~380px (docs/specs/task-page.md); phones keep cards.
+  const useCards = sectionWidth === null || sectionWidth < (isPage ? 448 : 768);
 
   const subtaskTable = useTaskTableController({
     allTasks,
@@ -217,9 +221,9 @@ export function TaskDetailSubtasks({
             )}
           </div>
         ) : (
-          // Own container: the table's @4xl columns follow the section, not the page.
-          // The divider that follows replaces the add row's bottom border.
-          <div className="@container border-t border-border [&_[data-task-add-row-id=add-root]]:border-b-0">
+          // Page: own container so the table's @4xl columns follow the section, and the
+          // Activity divider replaces the add row's bottom border.
+          <div className={cn("border-t border-border", isPage ? "@container [&_[data-task-add-row-id=add-root]]:border-b-0" : "-mx-4")}>
             <TaskTable
               tasks={subtaskTable.flattenedTasks}
               taskTree={subtaskTable.taskTree}

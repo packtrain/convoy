@@ -208,7 +208,7 @@ describe("TaskDetailSubtasks", () => {
     expect(body.closest('[draggable="true"]')).toBeNull();
   });
 
-  test.each([390, 400, 447])("renders direct subtasks as editable cards in a %ipx panel on desktop", (width) => {
+  test.each([390, 400, 767])("renders direct subtasks as editable cards in a %ipx panel on desktop", (width) => {
     panelWidth = width;
     const parent = createTask();
     const child = createTask({
@@ -243,13 +243,28 @@ describe("TaskDetailSubtasks", () => {
       expect.objectContaining({ name: "Another child" }), { parentId: parent._id }
     );
 
-    act(() => { panelWidth = 448; resizePanel(); });
-    expect(screen.queryByTestId("subtask-card")).toBeNull();
-    act(() => { panelWidth = 670; resizePanel(); });
+    act(() => { panelWidth = 900; resizePanel(); });
     expect(screen.queryByTestId("subtask-card")).toBeNull();
     expect(screen.getByTestId("subtask-status-filter")).toBeTruthy();
     act(() => { panelWidth = width; resizePanel(); });
     expect(screen.getAllByTestId("subtask-card")).toHaveLength(1);
+  });
+
+  // The panel test above sets up the same tree; the page's narrower card breakpoint needs `isPage`.
+  test("the task page shows rows from 448px and hides the due date column", () => {
+    panelWidth = 447;
+    const parent = createTask();
+    const child = createTask({ _id: "child" as Task["_id"], clientId: "child-client", parentId: parent._id });
+    render(<TaskDetailSubtasks
+      task={parent} allTasks={[parent, child]}
+      taskOperations={createTaskOperations()} inputRefs={createRef()} focusInput={vi.fn()}
+      hiddenTaskTableColumns={["priority", "tags"]} isPage
+    />);
+
+    expect(screen.getAllByTestId("subtask-card")).toHaveLength(1);
+    act(() => { panelWidth = 448; resizePanel(); });
+    expect(screen.queryByTestId("subtask-card")).toBeNull();
+    expect(screen.getByTestId("subtask-hidden-columns").textContent).toBe("priority,dueDate,tags");
   });
 
   test("renders backlog subtasks when the opened parent task is in backlog", () => {
@@ -292,7 +307,7 @@ describe("TaskDetailSubtasks", () => {
     expect(screen.queryByText("(1)")).toBeNull();
     expect(screen.getByTestId("subtask-status-filter").textContent).toBe("all");
     expect(screen.getByTestId("subtask-hidden-columns").textContent).toBe(
-      "priority,dueDate,tags"
+      "priority,tags"
     );
     expect(screen.getByText("Backlog child")).toBeTruthy();
   });
