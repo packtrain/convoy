@@ -54,11 +54,17 @@ Modeled on the PR reader, without its PR list on the left:
   title is an editor; the ref is only in the breadcrumb), then Description,
   then artifacts, attachments and Checks (Resources), then Subtasks
   (Occurrences on a Recurring task), as in the panel, then the activity timeline with its composer.
-- **Subtasks** use the panel's rule: cards below a 768px section, the table
-  from 768px. Beside the properties the column is at most 720px, so the page
-  shows cards: direct subtasks with their progress (`1/3`). A card opens that
-  subtask's page, which lists its own subtasks. At 720px the table's fixed
-  columns leave about 90px for names, so it is not forced there.
+- **Subtasks** use the panel's rule: cards below a 448px section, the table
+  from 448px. Below the 896px container query the table is compact: its fixed
+  columns take about 230px and names keep at least 150px, so it fits from
+  about 380px. The page's main column is 464px or wider in both layouts once
+  the container is 480px, so desktop shows rows that reorder and nest by drag. The subtask table is
+  its own `@container`, so its compact columns follow the section, not the page.
+  Subtask rows hide the due date column. The table spans the section's width,
+  matching the Activity divider, and the add row has no bottom border since
+  that divider follows.
+  Phones get cards: direct subtasks with their progress (`1/3`). A card opens
+  that subtask's page, which lists its own subtasks.
 - **Right column** (20rem, from a 56rem-wide container): the task's
   properties, the same rows as the panel. Narrower, they follow the subtasks
   under a "Properties" heading, so a direct link opens on the description. On mobile the page leaves room
@@ -68,7 +74,7 @@ Modeled on the PR reader, without its PR list on the left:
 - Subtask cards and the Parent row are links to the task page, so Mod-click
   and "Copy link address" work; a Mod-click anywhere on a card opens a new
   tab. A plain click opens that task's page. Subtask table rows (a section of
-  768px or more) still open in place, as in the List.
+  448px or more) still open in place, as in the List.
   It renders at once from the subtree already loaded, which holds that row,
   and fills in when its own subtree arrives. Each page starts scrolled to the
   top. There are no J/K next and previous keys: the page has no row order.
