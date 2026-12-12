@@ -377,8 +377,10 @@ same entries with `source: "manual_attachment"`.
   actions, selection, and task-ref behavior are supplied around or through the
   shared renderer. The viewer has no access to other users' threads and those
   rows never open the mini preview.
-- The Kanban card footer shows a status dot for the latest run. Hover, focus
-  or click the dot for a read-only popover of runs, newest first. Each title
+- Task cards use the table's stacked Runs badges and open the same Runs
+  overlay. With no runs, [Start thread](task-associated-threads.md) replaces
+  the table's dash. On archived cards or without thread access, hover, focus
+  or click the badges for a read-only popover of runs, newest first. Each title
   wraps above the CLI icon, optional agent name and user name. Names share
   one line and truncate with an ellipsis before the status. Dividers span
   the full width of the popover. Long lists scroll inside the

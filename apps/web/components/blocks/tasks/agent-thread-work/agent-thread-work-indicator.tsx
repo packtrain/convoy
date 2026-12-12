@@ -6,6 +6,7 @@ import { isCliType, renderCliIcon } from "@/lib/cli-runtime-ui/registry";
 import type { TaskAgentThreadWorkEntry } from "@/lib/tasks/types";
 import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
 import { AgentThreadWorkStatusDot } from "./agent-thread-work-status";
+import { AgentThreadWorkBadges } from "./agent-thread-work-cell";
 
 export function AgentThreadWorkIndicator({
   entries,
@@ -26,7 +27,7 @@ export function AgentThreadWorkIndicator({
       <HoverCardTrigger asChild>
         <button
           type="button"
-          className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex h-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={`Agent thread work: ${THREAD_STATUS_META[latest.status].label}`}
           aria-expanded={open}
           onClick={(event) => {
@@ -34,7 +35,7 @@ export function AgentThreadWorkIndicator({
             setOpen(true);
           }}
         >
-          <AgentThreadWorkStatusDot status={latest.status} />
+          <AgentThreadWorkBadges entries={sorted} />
         </button>
       </HoverCardTrigger>
       <HoverCardContent

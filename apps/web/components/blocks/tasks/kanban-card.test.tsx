@@ -12,6 +12,22 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { TaskAssigneeChange } from "@/lib/tasks/assignees";
 import type { Task, TaskAssigneeDetails } from "@/lib/tasks/types";
 
+vi.mock("@/lib/navigation", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/navigation")>(),
+  useRouteParams: () => ({ organizationSlug: "contoso", projectAlias: "OS" }),
+}));
+const { listThreads } = vi.hoisted(() => ({ listThreads: vi.fn((): unknown => []) }));
+vi.mock("convex/react", async (importOriginal) => ({
+  ...await importOriginal<typeof import("convex/react")>(),
+  useQuery: listThreads,
+}));
+vi.mock("@/components/blocks/thread/thread-mini-preview", () => ({
+  ThreadMiniPreview: () => null,
+}));
+vi.mock("@/components/blocks/tasks/task-thread-composer", () => ({
+  TaskThreadComposer: ({ task }: { task: Task }) => <button>Compose for {task.refId}</button>,
+}));
+
 vi.mock("@/components/blocks/tasks/status-dropdown-menu", () => ({
   StatusDropdownMenu: ({
     trigger,
@@ -149,6 +165,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
 describe("KanbanCard", () => {
   afterEach(() => {
     cleanup();
+    listThreads.mockReset();
     vi.unstubAllGlobals();
   });
 
@@ -178,6 +195,8 @@ describe("KanbanCard", () => {
   test("omits optional metadata when values are absent", () => {
     const { container } = render(
       <KanbanCard
+        projectId={"project-1" as Id<"projects">}
+        canUseThreads
         task={makeTask({
           priority: "None",
           assignee: null,
@@ -192,6 +211,8 @@ describe("KanbanCard", () => {
     expect(container.querySelector("[data-kanban-card-due-date]")).toBeNull();
     expect(screen.queryByRole("button", { name: "Select Date" })).toBeNull();
     expect(screen.queryByText("0/0")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start thread" }));
+    expect(screen.getByText("Compose for OS-12")).toBeTruthy();
   });
 
   test("hides card metadata controlled by hidden task table columns", () => {
@@ -416,18 +437,28 @@ describe("KanbanCard", () => {
     const onClick = vi.fn();
     const onTaskUpdate = vi.fn();
 
-    render(
-      <KanbanCard task={task} onClick={onClick} onTaskUpdate={onTaskUpdate} />
-    );
+    const props = { task, onClick, onTaskUpdate, projectId: "project-1" as Id<"projects"> };
+    const { rerender } = render(<KanbanCard {...props} canUseThreads={false} />);
+    expect(screen.queryByRole("button", { name: "Start thread" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Agent thread work: Done" }));
+    fireEvent.click(screen.getByText("Review team environments"));
+    expect(screen.getByText("Done")).toBeTruthy();
+    listThreads.mockReturnValue([{ _id: "thread-1", title: "Existing run", lastActivityAt: 1 }]);
+    rerender(<KanbanCard {...props} canUseThreads />);
 
     fireEvent.click(screen.getByRole("button", { name: "Select Done" }));
     fireEvent.click(screen.getByRole("button", { name: "Select Critical" }));
     fireEvent.click(screen.getByRole("button", { name: "Select Assignee" }));
     fireEvent.click(screen.getByRole("button", { name: "Select Date" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Agent thread work: Done" }));
-    fireEvent.click(screen.getByText("Review team environments"));
-    expect(screen.getByText("Done")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start thread" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Agent thread work: Done" })).toBeNull();
+    const runs = screen.getByRole("button", { name: "Task agent threads" });
+    expect(runs.querySelectorAll("svg")).toHaveLength(2);
+    fireEvent.click(runs);
+    expect(screen.getByText("Existing run")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start new" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compose for OS-12" }));
 
     expect(onClick).not.toHaveBeenCalled();
     expect(onTaskUpdate).toHaveBeenCalled();

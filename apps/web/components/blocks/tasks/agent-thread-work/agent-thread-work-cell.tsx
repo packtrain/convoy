@@ -9,7 +9,7 @@ import {
 } from "react";
 import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
 import { useQuery } from "convex/react";
-import { ArrowUpRight, Bot, ChevronLeft, Plus } from "lucide-react";
+import { ArrowUpRight, Bot, ChevronLeft, MessageSquarePlus, Plus } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AttachedIssue } from "@/convex/lib/contracts/github";
@@ -105,33 +105,40 @@ export function AgentThreadWorkCell({
   task,
   projectId,
   canUseThreads,
+  variant = "table",
 }: {
   task: Task;
   projectId?: Id<"projects">;
   canUseThreads: boolean;
+  variant?: "table" | "card";
 }) {
   const params = useRouteParams<{ organizationSlug?: string; projectAlias?: string }>();
   const organizationSlug = params?.organizationSlug;
   const projectAlias = params?.projectAlias;
 
   const entries = [...(task.agentThreadWork ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
-  const badges = entries.length > 0 ? <AgentThreadWorkBadges entries={entries} /> : <EmptyValue />;
+  const badges = entries.length > 0 ? <AgentThreadWorkBadges entries={entries} /> : null;
+  const isCard = variant === "card";
 
   // Outside a project route (or without a project or threads access) there is nothing to open.
   if (!projectId || !organizationSlug || !projectAlias || !canUseThreads) {
+    if (isCard) return badges;
     return (
       <span className="flex h-9 w-full items-center justify-center">
-        {badges}
+        {badges ?? <EmptyValue />}
       </span>
     );
   }
 
   return (
     <AgentThreadWorkPopover
-      label="Task agent threads"
+      label={isCard && !badges ? "Start thread" : "Task agent threads"}
       description="View active threads or start a new thread for this task."
-      triggerClassName="flex h-9 w-full cursor-pointer items-center justify-center outline-none focus-visible:ring-1 focus-visible:ring-ring"
-      trigger={badges}
+      triggerClassName={cn(
+        "flex cursor-pointer items-center justify-center outline-none focus-visible:ring-1 focus-visible:ring-ring",
+        isCard ? "h-5 min-w-5 shrink-0 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground" : "h-9 w-full"
+      )}
+      trigger={badges ?? (isCard ? <MessageSquarePlus className="size-3.5" /> : <EmptyValue />)}
       overlay={(className) => (
         <TaskRunsOverlay
           projectId={projectId}
@@ -168,6 +175,7 @@ export function AgentThreadWorkPopover({
     <button
       type="button"
       aria-label={label}
+      title={label}
       onClick={(event) => event.stopPropagation()}
       className={triggerClassName}
     >

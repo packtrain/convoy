@@ -28,6 +28,7 @@ interface TaskDetailSubtasksProps {
   focusInput: (id: string, cursorPosition?: "start" | "end") => void;
   currentUserId?: string;
   projectId?: Id<"projects">;
+  canUseThreads?: boolean;
   allowedStatuses?: TaskStatus[];
   hiddenTaskTableColumns?: readonly TaskTableColumnId[];
   onOpenSubtask?: (clientId: string) => void;
@@ -65,6 +66,7 @@ export function TaskDetailSubtasks({
   focusInput,
   currentUserId,
   projectId,
+  canUseThreads,
   allowedStatuses,
   hiddenTaskTableColumns,
   onOpenSubtask,
@@ -180,6 +182,7 @@ export function TaskDetailSubtasks({
           <div className="space-y-2">
             {subtaskTable.taskTree.map((node) => (
               <TaskDetailSubtaskCard
+                canUseThreads={canUseThreads}
                 key={node.clientId}
                 task={node}
                 href={getTaskHref?.(node)}

@@ -56,7 +56,7 @@ export default function KanbanPage() {
   const projectLabels = useProjectLabels(project._id);
   const usesAxis = (dimension: BoardGroupBy) => boardGroupBy === dimension || boardRowGroupBy === dimension;
   const sectionBoard = useSectionBoard(project._id, currentMoveSourceListRef, usesAxis("section"));
-  const { canEditProject, myRole } = useProjectPermissions(project._id);
+  const { canEditProject, canUseThreads, myRole } = useProjectPermissions(project._id);
   const canCreateTask = hasProjectPermission(myRole, ProjectPermission.TASK_CREATE);
   const canUpdateTask = hasProjectPermission(myRole, ProjectPermission.TASK_UPDATE);
   const reorderLabelMutation = useMutation(api.tasks.labels.reorder);
@@ -238,6 +238,7 @@ export default function KanbanPage() {
           <BoardSkeleton />
         ) : (
           <KanbanBoard
+            canUseThreads={canUseThreads}
             tasks={activeTaskResult.tasks}
             taskTree={activeTaskResult.taskTree}
             boardGroupBy={boardGroupBy}

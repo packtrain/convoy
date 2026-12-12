@@ -135,6 +135,7 @@ export function KanbanBoard({
   assigneeFilter,
   currentUserId,
   projectId,
+  canUseThreads,
   hiddenTaskTableColumns,
   onTaskUpdate,
   onInviteClick,
@@ -167,6 +168,7 @@ export function KanbanBoard({
   assigneeFilter?: AssigneeFilter;
   currentUserId?: string;
   projectId?: Id<"projects">;
+  canUseThreads?: boolean;
   hiddenTaskTableColumns?: readonly TaskTableColumnId[];
   onTaskUpdate?: (taskId: Task["_id"], updates: TaskUpdate) => void;
   onInviteClick?: () => void;
@@ -405,6 +407,7 @@ export function KanbanBoard({
             const cardTaskId = String(card.task._id);
             const cardContent = (
               <KanbanCard
+                canUseThreads={canUseThreads}
                 task={card.task}
                 subtaskProgress={card.subtaskProgress}
                 presentation={card.presentation}
@@ -532,6 +535,7 @@ export function KanbanBoard({
           // Mirror the board card's props so the lifted clone renders
           // pixel-identically (editable controls change footer styling).
           <KanbanCard
+            canUseThreads={canUseThreads}
             task={activeItem.task}
             subtaskProgress={activeItem.subtaskProgress}
             presentation={activeItem.presentation}

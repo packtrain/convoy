@@ -10,6 +10,7 @@ import { AssigneeSelector } from "@/components/blocks/tasks/task-table/cells/ass
 import { DateTimePicker } from "@/components/lingua-time/datetime-picker";
 import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { AgentThreadWorkIndicator } from "@/components/blocks/tasks/agent-thread-work/agent-thread-work-indicator";
+import { AgentThreadWorkCell } from "@/components/blocks/tasks/agent-thread-work/agent-thread-work-cell";
 import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
 import { RecurrenceChip } from "@/components/blocks/tasks/recurrence";
 import { BUILT_IN_TASK_TYPES } from "@/lib/tasks/task-types";
@@ -59,6 +60,7 @@ export interface KanbanCardProps {
   recurringTask?: Task;
   occurrenceChip?: boolean;
   projectId?: Id<"projects">;
+  canUseThreads?: boolean;
   allowedStatuses?: TaskStatus[];
   hiddenTaskTableColumns?: readonly TaskTableColumnId[];
   /** The task's label, resolved by the host from the project labels. */
@@ -140,6 +142,7 @@ export const KanbanCard = memo(function KanbanCard({
   recurringTask,
   occurrenceChip,
   projectId,
+  canUseThreads,
   allowedStatuses,
   hiddenTaskTableColumns = [],
   label,
@@ -169,7 +172,10 @@ export const KanbanCard = memo(function KanbanCard({
   // card bubble here too, while footer controls stop propagation.
   const handleCardClick = (event: MouseEvent<HTMLDivElement>) => {
     // The title link navigates itself, and a Mod-click on it must not also open in place.
-    if (!onClick || event.defaultPrevented || (event.target instanceof Element && event.target.closest("a"))) {
+    if (!onClick || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) {
+      return;
+    }
+    if (event.target instanceof Element && event.target.closest("a")) {
       return;
     }
     // The link covers only the title; a Mod-click elsewhere on a linked card still opens a new tab.
@@ -299,7 +305,11 @@ export const KanbanCard = memo(function KanbanCard({
           {visibleLabel ? <TaskLabelChip label={visibleLabel} /> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <AgentThreadWorkIndicator entries={task.agentThreadWork} />
+          {canUseThreads && projectId && !task.isArchived ? (
+            <AgentThreadWorkCell task={task} projectId={projectId} canUseThreads={canUseThreads} variant="card" />
+          ) : (
+            <AgentThreadWorkIndicator entries={task.agentThreadWork} />
+          )}
           {/* Subtasks progress */}
           {shouldShowSubtaskProgress && (
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">

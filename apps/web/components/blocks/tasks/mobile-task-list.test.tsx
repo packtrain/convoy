@@ -16,6 +16,10 @@ const { capturedCardProps } = vi.hoisted(() => ({
   capturedCardProps: [] as KanbanCardProps[],
 }));
 
+vi.mock("@/lib/authz/use-project-permissions", () => ({
+  useProjectPermissions: () => ({ canUseThreads: true }),
+}));
+
 // The card's own rendering is covered by kanban-card.test.tsx; here we assert
 // the wrapper's prop mapping into it.
 vi.mock("@/components/blocks/tasks/kanban-card", () => ({
@@ -284,6 +288,7 @@ describe("MobileTaskList", () => {
     const { controller } = renderList([createTreeNode("a")]);
 
     expect(capturedCardProps[0].onTaskUpdate).toBe(controller.updateTask);
+    expect(capturedCardProps[0].canUseThreads).toBe(true);
   });
 
   test("read-only viewers get cards without field editors", () => {

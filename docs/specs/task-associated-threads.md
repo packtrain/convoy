@@ -62,8 +62,16 @@ composer's task-attachment contract, and the full-page handoff.
 
 ## Task-Attached Thread Composer
 
-The reusable new-thread composer for a known task. Two hosts share it: the task
-timeline's in-stream composer and the task table's Runs popover/drawer.
+The task timeline, the table's Runs column and task cards share the same
+new-thread composer.
+
+Board, list and subtask cards have one Runs control in the footer. With no
+runs, **Start thread** opens the composer. With runs, the table's agent badges
+replace the icon and open the same Runs popover (bottom drawer on mobile).
+Choose **Start new** from a preview to compose another thread. Neither the
+button nor clicks inside the overlay open task details. Starting a thread
+requires thread access, a project route and an unarchived task. This shortcut
+uses existing thread creation, so it needs no new CLI command.
 
 - It uses the shared thread composer surface.
 - Profile/path/CLI/mode selectors stay editable.

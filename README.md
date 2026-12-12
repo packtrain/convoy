@@ -67,7 +67,7 @@ welcome.
 | Shared and isolated environments | Run every project under your own account and logins, or opt in to a Linux account and sandbox per project. | Available |
 | Git worktree isolation | Give agent threads separate working copies and branches, optionally set up by a per-repo setup script. | Available |
 | Thread concurrency limits | Cap simultaneous agent threads per profile. | Available |
-| Quick thread | Press Shift+N on any page to start a thread in the background; Cmd/Ctrl+Enter starts it and opens it. | Available |
+| Quick thread | Click Start thread on a task card, or open its Runs badges and choose Start new. Press Shift+N on any page to start a thread in the background; Cmd/Ctrl+Enter starts it and opens it. | Available |
 | Watch Tower | Track your threads across projects, or view team activity inside a project. | Available |
 | Thread sharing | Give project teammates a read-only link to a conversation. | Available |
 | Checks and evidence | Give tasks checklists, inspect agent-reported results and evidence, and request another check run. Try the interactive preview on the landing page. | Available |

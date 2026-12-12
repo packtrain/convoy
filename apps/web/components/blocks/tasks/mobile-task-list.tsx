@@ -30,6 +30,7 @@ import { areTasksEqual, type DropIndicator } from "@/components/blocks/tasks/tas
 import { isEventInsideCurrentTarget } from "@/lib/tasks/table-interaction";
 import { useShowCardDescription } from "@/lib/tasks/card-view-prefs";
 import { useProjectLabels } from "@/lib/tasks/hooks/use-project-labels";
+import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { TaskTableColumnId } from "@/lib/tasks/task-table-columns";
@@ -67,6 +68,7 @@ interface MobileTaskListProps {
 }
 
 interface MobileTaskCardProps {
+  canUseThreads: boolean;
   node: TaskTreeNode;
   statusOptionsVersion: string;
   visibleColumnsVersion: string;
@@ -99,6 +101,7 @@ function shouldReuseCard(
   return (
     prev.statusOptionsVersion === next.statusOptionsVersion &&
     prev.visibleColumnsVersion === next.visibleColumnsVersion &&
+    prev.canUseThreads === next.canUseThreads &&
     areTasksEqual(prev.node, next.node) &&
     prev.label === next.label &&
     prev.showDescription === next.showDescription &&
@@ -112,6 +115,7 @@ function shouldReuseCard(
 }
 
 const MobileTaskCard = memo(function MobileTaskCard({
+  canUseThreads,
   node,
   isDragging,
   isDndEnabled,
@@ -175,6 +179,7 @@ const MobileTaskCard = memo(function MobileTaskCard({
       )}
     >
       <KanbanCard
+        canUseThreads={canUseThreads}
         task={node}
         subtaskProgress={
           node.childCount > 0
@@ -235,6 +240,7 @@ export function MobileTaskList({
   const isDndEnabled = controller.isDndEnabled && archiveFilter !== "archived" && (!grouping || grouping.canMove);
   const [showDescription] = useShowCardDescription();
   const { labelsById } = useProjectLabels(projectId);
+  const { canUseThreads } = useProjectPermissions(projectId);
 
   const {
     draggedId,
@@ -404,6 +410,7 @@ export function MobileTaskList({
                   style={{ ...grouping?.getRowStyle(node), transform: `translateY(${virtualRow.start}px)` }}
                 >
                   <MobileTaskCard
+                    canUseThreads={canUseThreads}
                     node={node}
                     statusOptionsVersion={statusOptionsVersion}
                     visibleColumnsVersion={visibleColumnsVersion}

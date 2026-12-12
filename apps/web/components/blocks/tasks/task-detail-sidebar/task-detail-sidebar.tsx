@@ -623,6 +623,7 @@ export function TaskDetailSidebar({
     <>
       {hasSubtaskSupport ? (
         <TaskDetailSubtasks
+          canUseThreads={hasThreadComposer}
           task={task}
           allTasks={allTasks}
           taskOperations={taskOperations}
