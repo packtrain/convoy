@@ -1,6 +1,8 @@
 import { ConvexError } from "convex/values";
-import { describe, expect, it } from "vitest";
-import { toUserFacingError } from "./convex-error.js";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "../convex/_generated/api.js";
+import { createConvexHttpClient } from "./config/convex-client.js";
+import { retryOnWriteConflict, toUserFacingError } from "./convex-error.js";
 
 /** How the Convex client rejects: clean text in `data`, transport blob in `message`. */
 function convexQueryError(clean: string): ConvexError<string> {
@@ -59,5 +61,74 @@ describe("toUserFacingError", () => {
 
   it("stringifies a non-Error throw", () => {
     expect(toUserFacingError("boom")).toBe("boom");
+  });
+});
+
+describe("retryOnWriteConflict", () => {
+  const conflict = () =>
+    new Error(
+      '[CONVEX M(tasks/artifacts:replaceInTaskArtifact)] [Request ID: abc] Server Error\nOptimisticConcurrencyControlFailure: Documents read from or written to the "deltas" table changed while this mutation was being run and on every subsequent retry.'
+    );
+
+  it("retries a write conflict until the write goes through", async () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn().mockRejectedValueOnce(conflict()).mockRejectedValueOnce(conflict()).mockResolvedValueOnce("ok");
+      const result = retryOnWriteConflict(run);
+      await vi.runAllTimersAsync();
+
+      await expect(result).resolves.toBe("ok");
+      expect(run).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up with a clear busy error that names no Convex internals", async () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn().mockRejectedValue(conflict());
+      const result = retryOnWriteConflict(run);
+      const settled = expect(result).rejects.toThrow("Document busy");
+      await vi.runAllTimersAsync();
+
+      await settled;
+      await expect(result).rejects.not.toThrow("OptimisticConcurrency");
+      expect(run).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rethrows any other error at once", async () => {
+    const run = vi.fn().mockRejectedValue(new Error("Artifact not found"));
+
+    await expect(retryOnWriteConflict(run)).rejects.toThrow("Artifact not found");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("retryOnWriteConflict over the HTTP client", () => {
+  it("sends one request per attempt and stops at the bound", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ code: "OptimisticConcurrencyControlFailure", message: 'Documents read from or written to the "deltas" table changed while this mutation was being run and on every subsequent retry.' }),
+        { status: 503 }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const http = createConvexHttpClient({ url: "https://example.convex.cloud", apiKey: "sk_user_test" });
+      const result = retryOnWriteConflict(() => http.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId: "a" as never, oldString: "x", newString: "y" }));
+      const settled = expect(result).rejects.toThrow("Document busy");
+      await vi.runAllTimersAsync();
+
+      await settled;
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

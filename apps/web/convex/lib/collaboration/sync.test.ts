@@ -1,9 +1,10 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { JSONContent } from "@tiptap/core";
 import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Mapping, ReplaceStep, type Step } from "@tiptap/pm/transform";
 import { getTaskDescriptionSchema, serializeTaskDescriptionDocAsMarkdown } from "@/lib/tasks/task-description-markdown";
 import { diffTopLevelBlocks } from "../contracts/taskDescription";
+import { DocumentBusyError, retryOnWriteConflict } from "./sync";
 
 const schema = getTaskDescriptionSchema();
 const paragraph = (text: string): JSONContent => (text ? { type: "paragraph", content: [{ type: "text", text }] } : { type: "paragraph" });
@@ -89,5 +90,46 @@ describe("diffTopLevelBlocks", () => {
   test("handles repeated blocks", () => {
     const tr = diffTopLevelBlocks(doc("x", "x", "y", "x"), doc("x", "y", "x", "x"), markdownKey)!;
     expect(texts(tr.doc)).toEqual(["x", "y", "x", "x"]);
+  });
+});
+
+describe("retryOnWriteConflict", () => {
+  const conflict = () => new Error('OptimisticConcurrencyControlFailure: Documents read from or written to the "deltas" table changed while this mutation was being run and on every subsequent retry.');
+
+  test("retries an edit that a collaborator's typing conflicted with (OS-2938)", async () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn().mockRejectedValueOnce(conflict()).mockResolvedValueOnce("ok");
+      const result = retryOnWriteConflict(run);
+      await vi.runAllTimersAsync();
+
+      await expect(result).resolves.toBe("ok");
+      expect(run).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("gives up with a DocumentBusyError", async () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn().mockRejectedValue(conflict());
+      const result = retryOnWriteConflict(run).catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+
+      const error = await result;
+      expect(error).toBeInstanceOf(DocumentBusyError);
+      expect((error as Error).message).toMatch(/^Document busy/);
+      expect(run).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("rethrows any other error at once", async () => {
+    const run = vi.fn().mockRejectedValue(new Error("Artifact not found"));
+
+    await expect(retryOnWriteConflict(run)).rejects.toThrow("Artifact not found");
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

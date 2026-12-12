@@ -28,7 +28,8 @@ describe("tasks replace-description command", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
       await run({
-        client: { query, mutation, subscribe: vi.fn(), close: vi.fn(), client: {} as never },
+        http: { mutation },
+        client: { query, mutation: vi.fn(), subscribe: vi.fn(), close: vi.fn(), client: {} as never },
         config: { convexUrl: "https://example.convex.cloud", apiKey: "sk_user_test", projectId: "proj_default" },
       });
     });

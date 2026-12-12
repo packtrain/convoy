@@ -33,7 +33,7 @@ describe("tasks artifacts replace command", () => {
     vi.clearAllMocks();
     vi.spyOn(console, "log").mockImplementation(() => undefined);
 
-    mutation.mockResolvedValueOnce(null);
+    mutation.mockResolvedValueOnce({ ok: true });
     query.mockResolvedValueOnce({
       _id: "artifact_1",
       _creationTime: 1,
@@ -59,9 +59,10 @@ describe("tasks artifacts replace command", () => {
 
     runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
       await run({
+        http: { mutation },
         client: {
           query,
-          mutation,
+          mutation: vi.fn(),
           subscribe: vi.fn(),
           close: vi.fn(),
           client: {} as never,
@@ -106,6 +107,48 @@ describe("tasks artifacts replace command", () => {
     expect(query).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",
     });
+  });
+
+  it("retries the replace when a collaborator's typing conflicts with it (OS-2938)", async () => {
+    vi.useFakeTimers();
+    try {
+      mutation.mockReset();
+      mutation
+        .mockRejectedValueOnce(new Error("OptimisticConcurrencyControlFailure: Documents read from or written to the \"deltas\" table changed"))
+        .mockResolvedValueOnce({ ok: true });
+      replaceTaskArtifactCommand.setOptionValue("oldString", "old");
+      replaceTaskArtifactCommand.setOptionValue("newString", "new");
+      replaceTaskArtifactCommand.setOptionValue("json", true);
+
+      const run = Reflect.get(replaceTaskArtifactCommand, "_actionHandler").call(replaceTaskArtifactCommand, ["artifact_1"]);
+      await vi.runAllTimersAsync();
+      await run;
+
+      expect(mutation).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails without reporting success when the retried replace no longer matches", async () => {
+    vi.useFakeTimers();
+    try {
+      mutation.mockReset();
+      mutation
+        .mockRejectedValueOnce(new Error("OptimisticConcurrencyControlFailure: Documents read from or written to the \"deltas\" table changed"))
+        .mockResolvedValueOnce({ ok: false, code: "old_string_not_found", message: "oldString was not found in artifact content." });
+      replaceTaskArtifactCommand.setOptionValue("oldString", "old");
+      replaceTaskArtifactCommand.setOptionValue("newString", "new");
+
+      const run = Reflect.get(replaceTaskArtifactCommand, "_actionHandler").call(replaceTaskArtifactCommand, ["artifact_1"]);
+      const settled = expect(run).rejects.toThrow("oldString was not found in artifact content.");
+      await vi.runAllTimersAsync();
+
+      await settled;
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("loads multiline old and new strings from files", async () => {

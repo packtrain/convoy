@@ -7,12 +7,15 @@ import {
   type ConvoyClient,
   type RequiredConfig,
 } from "./config/index.js";
+import { createConvexHttpClient } from "./config/convex-client.js";
 import { toUserFacingError } from "./convex-error.js";
 import { resolveOneShotConfig } from "./one-shot-config.js";
 
 export interface OneShotCommandContext {
   config: RequiredConfig;
   client: ConvoyClient;
+  /** For writes wrapped in `retryOnWriteConflict`: the WebSocket client resends a conflicted mutation itself, unbounded. */
+  http: ReturnType<typeof createConvexHttpClient>;
 }
 
 export async function runOneShotCommand(
@@ -28,7 +31,8 @@ export async function runOneShotCommand(
       apiKey: config.apiKey,
     });
 
-    await run({ config, client });
+    const http = createConvexHttpClient({ url: config.convexUrl, apiKey: config.apiKey });
+    await run({ config, client, http });
   } catch (error) {
     if (error instanceof ConfigError) {
       handleConfigError(error);

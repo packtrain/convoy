@@ -171,6 +171,42 @@ The sync API checks what the library stores unchecked:
 - The mutation stores the read copy itself, because `transform` does not run
   `onSnapshot`.
 
+## Busy documents
+
+An agent edit reads the doc's whole step log, so every step batch a browser
+commits while the edit runs causes an OCC conflict. Convex retries the mutation a
+few times within milliseconds. Steady typing can outlast those retries, and the
+edit then fails with `OptimisticConcurrencyControlFailure` (OS-2938).
+
+- The mutation can't catch that error: Convex raises it at commit. The callers
+  retry instead. `retryOnWriteConflict` runs the write again after 250, 500,
+  1000 and 2000 ms, so a pause in typing lets it through.
+- Each retry reads the doc fresh. A replace (`replace_in_task_artifact`,
+  `replace_in_task_description`) matches against the newest text, so typing
+  anywhere outside the replaced range is kept. A whole write (`update_task`
+  description, `update_task_artifact` content) sends the same content again and
+  keeps only typing in blocks it changes, as any whole write does (see
+  [Known limits](#known-limits)).
+- The MCP tools `update_task_artifact`, `replace_in_task_artifact`,
+  `update_task` and `replace_in_task_description` use the copy in
+  `convex/lib/collaboration/sync.ts`. The CLI commands `tasks artifacts update`,
+  `tasks artifacts replace`, `tasks update` and `tasks replace-description` use
+  the copy in `apps/cli/src/lib/convex-error.ts`; the CLI can't import the web
+  package.
+- The CLI sends these writes over the HTTP client, which rejects once per
+  conflicted attempt. A conflict can close the WebSocket instead; the
+  WebSocket client then reconnects and resends the mutation with no bound, and
+  logs the raw error to the terminal.
+- A failed OCC attempt commits nothing, so running it again can't apply the
+  edit twice. A timeout is not retried: the write may have committed.
+- After the last attempt the CLI fails with `Document busy: … Retry in a few
+  seconds.`, and MCP returns a tool error `{ ok: false, code: "document_busy",
+  message }` rather than invalid params, since the arguments were fine.
+- A replace that no longer matches after a retry (the browser changed the
+  text) fails with the usual not-found or multiple-matches message.
+- The web app writes through `submitSteps`, which the sync client rebases and
+  resends itself, so it needs no retry.
+
 ## Costs
 
 - An open editor holds one subscription, `latestVersion`, which returns one
@@ -185,6 +221,9 @@ The sync API checks what the library stores unchecked:
 - Each agent description write reads the newest snapshot and its steps.
   With a doc it also writes one delta and one snapshot, and prunes the
   previous snapshot.
+- An agent edit that conflicts with typing runs again, up to four more times
+  ([Busy documents](#busy-documents)); each attempt costs the same reads as
+  the first. A failed attempt writes nothing.
 - Each agent Markdown read (`get_task` with `descriptionFormat: "markdown"`)
   reads the newest snapshot and its steps. The web app never asks for
   Markdown, so it pays nothing.

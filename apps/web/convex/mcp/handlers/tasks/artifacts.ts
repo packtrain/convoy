@@ -1,4 +1,5 @@
 import { api } from "../../../_generated/api";
+import { retryOnWriteConflict } from "../../../lib/collaboration/sync";
 import { should, throwInvalidParams } from "../../lib/should";
 import { resolveTaskIdOrRef } from "../../lib/tasks/resolution";
 import type { ToolHandler, ToolResult } from "../context";
@@ -83,14 +84,16 @@ export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attri
   const content = should.beOptionalString(args, "content");
   const runId = should.beNullableString(args, "runId");
 
-  return ctx.runMutation(api.tasks.artifacts.updateTaskArtifact, {
-    artifactId,
-    ...(name !== undefined && { name }),
-    ...(content !== undefined && { content }),
-    ...(runId !== undefined && { runId }),
-    apiKey,
-    attributionToken,
-  });
+  return retryOnWriteConflict(() =>
+    ctx.runMutation(api.tasks.artifacts.updateTaskArtifact, {
+      artifactId,
+      ...(name !== undefined && { name }),
+      ...(content !== undefined && { content }),
+      ...(runId !== undefined && { runId }),
+      apiKey,
+      attributionToken,
+    })
+  );
 };
 
 export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
@@ -103,14 +106,16 @@ export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, at
     throwInvalidParams("newString is required and must be a string");
   }
 
-  const result = await ctx.runMutation(api.tasks.artifacts.replaceInTaskArtifact, {
-    artifactId,
-    oldString,
-    newString,
-    replaceAll: replaceAll ?? false,
-    apiKey,
-    attributionToken,
-  });
+  const result = await retryOnWriteConflict(() =>
+    ctx.runMutation(api.tasks.artifacts.replaceInTaskArtifact, {
+      artifactId,
+      oldString,
+      newString,
+      replaceAll: replaceAll ?? false,
+      apiKey,
+      attributionToken,
+    })
+  );
 
   if (result.ok === false) {
     return {

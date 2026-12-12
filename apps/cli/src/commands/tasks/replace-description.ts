@@ -3,6 +3,7 @@ import chalk from "chalk";
 import { api } from "../../convex/_generated/api.js";
 import { addGlobalOptions } from "../../cli.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
+import { retryOnWriteConflict } from "../../lib/convex-error.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
 import { resolveRequiredStringInput } from "../../lib/text-input.js";
 import { threadAttributionArgs } from "../../lib/constants.js";
@@ -30,7 +31,7 @@ export const replaceDescriptionCommand = addGlobalOptions(
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
   )
 ).action(async (taskId: string, options: ReplaceDescriptionOptions, cmd: Command) => {
-  await runOneShotCommand(cmd, async ({ client, config }) => {
+  await runOneShotCommand(cmd, async ({ client, config, http }) => {
     const outputMode = resolveOutputMode(options);
     const oldString = resolveRequiredStringInput({
       inlineValue: options.oldString,
@@ -51,13 +52,15 @@ export const replaceDescriptionCommand = addGlobalOptions(
     }
 
     const id = await resolveTaskIdForCommand({ client, config, cmd, taskIdOrRef: taskId, org: options.org });
-    const result = await client.mutation(api.tasks.core.replaceInDescription, {
-      id,
-      oldString,
-      newString,
-      replaceAll: options.replaceAll === true,
-      ...threadAttributionArgs(),
-    });
+    const result = await retryOnWriteConflict(() =>
+      http.mutation(api.tasks.core.replaceInDescription, {
+        id,
+        oldString,
+        newString,
+        replaceAll: options.replaceAll === true,
+        ...threadAttributionArgs(),
+      })
+    );
     if (!result.ok) {
       throw new Error(result.message);
     }

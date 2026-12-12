@@ -40,6 +40,7 @@ describe("tasks update command", () => {
 
     runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
       await run({
+        http: { mutation },
         client: {
           query,
           mutation,

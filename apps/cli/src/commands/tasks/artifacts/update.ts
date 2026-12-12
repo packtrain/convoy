@@ -5,6 +5,7 @@ import type { FunctionArgs } from "convex/server";
 import { addGlobalOptions } from "../../../cli.js";
 import { parseId } from "../../../lib/id.js";
 import { runOneShotCommand } from "../../../lib/one-shot-command.js";
+import { retryOnWriteConflict } from "../../../lib/convex-error.js";
 import {
   addOutputOptions,
   printOutput,
@@ -36,7 +37,7 @@ export const updateTaskArtifactCommand = addGlobalOptions(
       .option("--clear-run-id", "Clear run identifier")
   )
 ).action(async (artifactId: string, options: UpdateTaskArtifactOptions, cmd: Command) => {
-  await runOneShotCommand(cmd, async ({ client }) => {
+  await runOneShotCommand(cmd, async ({ client, http }) => {
     const outputMode = resolveOutputMode(options);
     const content = resolveArtifactContent(options, true);
     validateRunIdOptions(options);
@@ -62,7 +63,7 @@ export const updateTaskArtifactCommand = addGlobalOptions(
       ...threadAttributionArgs(),
     };
 
-    await client.mutation(api.tasks.artifacts.updateTaskArtifact, mutationArgs);
+    await retryOnWriteConflict(() => http.mutation(api.tasks.artifacts.updateTaskArtifact, mutationArgs));
 
     const artifact = await client.query(api.tasks.artifacts.getTaskArtifact, {
       artifactId: parsedArtifactId,

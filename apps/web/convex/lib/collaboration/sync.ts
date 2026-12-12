@@ -177,3 +177,35 @@ export async function editSyncedDocMarkdown(
   await ctx.runMutation(component.submitSnapshot, { id, version: version + steps.length, content: JSON.stringify(content), pruneSnapshots: true });
   return content;
 }
+
+/** A synced-doc write that kept conflicting with typing; nothing was applied. MCP returns it as a `document_busy` tool error. */
+export class DocumentBusyError extends Error {
+  constructor() {
+    super("Document busy: people kept editing it during this write, so it was not applied. Retry in a few seconds.");
+  }
+}
+
+// Backoff between attempts; each attempt already carries Convex's own quick retries.
+const CONFLICT_RETRY_DELAYS_MS = [250, 500, 1000, 2000];
+
+/**
+ * Runs a synced-doc write from an action again while concurrent typing makes it fail OCC.
+ * Convex reports that only at commit, so the retry lives in the caller. See docs/specs/collaborative-documents.md#busy-documents.
+ */
+export async function retryOnWriteConflict<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!isWriteConflict(error)) throw error;
+      if (attempt === CONFLICT_RETRY_DELAYS_MS.length) {
+        throw new DocumentBusyError();
+      }
+      await new Promise((resolve) => setTimeout(resolve, CONFLICT_RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
+
+function isWriteConflict(error: unknown) {
+  return error instanceof Error && /OptimisticConcurrencyControlFailure|changed while this mutation was being run/.test(error.message);
+}

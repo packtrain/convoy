@@ -23,6 +23,7 @@ import {
 } from "../../lib/tasks/parsers";
 import { ALL_TASK_STATUSES, CLOSED_TASK_STATUSES } from "@/lib/tasks/status-policy";
 import { MAX_CLOSED_TASKS_LIMIT } from "../../../lib/constants";
+import { retryOnWriteConflict } from "../../../lib/collaboration/sync";
 import {
   resolveTaskIdOrRef,
   resolveTasksByIdentifiers,
@@ -339,20 +340,22 @@ export const handleUpdateTask: ToolHandler = async ({
   if (checklistId !== undefined) {
     await ctx.runMutation(api.tasks.core.setChecklist, { taskId, checklistId, apiKey });
   }
-  const result = await ctx.runMutation(api.tasks.core.update, {
-    id: taskId,
-    ...(taskName !== undefined && { name: taskName }),
-    ...(taskTypeKey !== undefined && { taskTypeKey }),
-    ...(description !== undefined && { description }),
-    ...(priority !== undefined && { priority }),
-    ...(status !== undefined && { status }),
-    ...(dueDate !== undefined && { dueDate }),
-    ...assigneeSplit,
-    ...(tags !== undefined && { tags }),
-    ...(labelId !== undefined ? { labelId } : {}),
-    apiKey,
-    attributionToken,
-  });
+  const result = await retryOnWriteConflict(() =>
+    ctx.runMutation(api.tasks.core.update, {
+      id: taskId,
+      ...(taskName !== undefined && { name: taskName }),
+      ...(taskTypeKey !== undefined && { taskTypeKey }),
+      ...(description !== undefined && { description }),
+      ...(priority !== undefined && { priority }),
+      ...(status !== undefined && { status }),
+      ...(dueDate !== undefined && { dueDate }),
+      ...assigneeSplit,
+      ...(tags !== undefined && { tags }),
+      ...(labelId !== undefined ? { labelId } : {}),
+      apiKey,
+      attributionToken,
+    })
+  );
   // After the update, so a delegated agent set in the same call is the composer's agent.
   if (recurrence) {
     const updatedOther = Object.keys(args).some((key) => !["taskId", "projectId", "recurrence"].includes(key));
@@ -370,14 +373,10 @@ export const handleReplaceInTaskDescription: ToolHandler = async ({ ctx, apiKey,
   if (typeof newString !== "string") {
     throwInvalidParams("newString is required and must be a string");
   }
-  const result = await ctx.runMutation(api.tasks.core.replaceInDescription, {
-    id: taskId,
-    oldString,
-    newString,
-    replaceAll: should.beOptionalBoolean(args, "replaceAll") ?? false,
-    apiKey,
-    attributionToken,
-  });
+  const replaceAll = should.beOptionalBoolean(args, "replaceAll") ?? false;
+  const result = await retryOnWriteConflict(() =>
+    ctx.runMutation(api.tasks.core.replaceInDescription, { id: taskId, oldString, newString, replaceAll, apiKey, attributionToken })
+  );
   if (result.ok === false) {
     return { isError: true, content: [{ type: "text", text: JSON.stringify(result, null, 2) }] } satisfies ToolResult;
   }

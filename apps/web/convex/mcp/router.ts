@@ -3,6 +3,7 @@ import { api } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
 import { JsonRpc, type JsonRpcResponse } from "./jsonrpc";
 import { InvalidParamsError } from "./lib/should";
+import { DocumentBusyError } from "../lib/collaboration/sync";
 import { ALL_TASK_STATUSES } from "../../lib/tasks/status-policy";
 import { getBuiltInTaskTypeKeys } from "../../lib/tasks/task-types";
 import { parseScopedAliasParam, resolveDefaultProjectStatusContext } from "./lib/projects/resolution";
@@ -114,6 +115,11 @@ export async function dispatch(
         } catch (error) {
           if (error instanceof InvalidParamsError) {
             return JsonRpc.invalidParams(id, error.message);
+          }
+          // The arguments are fine; the same call can succeed once typing pauses.
+          if (error instanceof DocumentBusyError) {
+            const busy = { ok: false, code: "document_busy", message: error.message };
+            return JsonRpc.ok(id, { isError: true, content: [{ type: "text", text: JSON.stringify(busy, null, 2) }] });
           }
           // Convex throws when an invalid document ID is passed to a query/mutation.
           // Surface these as invalidParams rather than opaque internal errors.
