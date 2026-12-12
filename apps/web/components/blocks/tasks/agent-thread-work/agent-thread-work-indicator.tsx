@@ -1,23 +1,18 @@
 "use client";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useState } from "react";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { isCliType, renderCliIcon } from "@/lib/cli-runtime-ui/registry";
 import type { TaskAgentThreadWorkEntry } from "@/lib/tasks/types";
-import { cn } from "@/lib/utils";
 import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
 import { AgentThreadWorkStatusDot } from "./agent-thread-work-status";
 
-/**
- * Compact linked-thread-work indicator for task rows (OS-1094): a single
- * status dot for the latest entry, all entries detailed in the tooltip.
- */
 export function AgentThreadWorkIndicator({
   entries,
-  className,
 }: {
   entries: TaskAgentThreadWorkEntry[] | undefined;
-  className?: string;
 }) {
+  const [open, setOpen] = useState(false);
   if (!entries || entries.length === 0) {
     return null;
   }
@@ -27,32 +22,48 @@ export function AgentThreadWorkIndicator({
   const latest = sorted[0];
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          className={cn("inline-flex shrink-0 items-center text-muted-foreground", className)}
+    <HoverCard open={open} onOpenChange={setOpen} openDelay={250} closeDelay={200}>
+      <HoverCardTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={`Agent thread work: ${THREAD_STATUS_META[latest.status].label}`}
+          aria-expanded={open}
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen(true);
+          }}
         >
           <AgentThreadWorkStatusDot status={latest.status} />
-        </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-72">
-        <ul className="grid gap-1">
+        </button>
+      </HoverCardTrigger>
+      <HoverCardContent
+        side="top"
+        collisionPadding={8}
+        className="w-88 max-w-[calc(100vw-16px)] max-h-[min(20rem,var(--radix-hover-card-content-available-height))] overflow-y-auto overscroll-contain p-0"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <ul className="divide-y">
           {sorted.map((entry) => (
-            <li key={entry.threadId} className="flex items-center gap-1.5">
-              <AgentThreadWorkStatusDot status={entry.status} className="shrink-0" />
-              {isCliType(entry.cliType) ? (
-                <span className="shrink-0 [&>svg]:size-3.5">{renderCliIcon(entry.cliType, "size-3.5")}</span>
-              ) : null}
-              <span className="truncate">{entry.threadTitle}</span>
-              <span className="shrink-0 text-muted-foreground">
-                {entry.agentName ? `${entry.agentName} · ` : ""}
-                {entry.userName} · {THREAD_STATUS_META[entry.status].label}
-              </span>
+            <li key={entry.threadId} className="space-y-1 px-3 py-2.5">
+              <p className="font-medium leading-5 wrap-anywhere">{entry.threadTitle}</p>
+              <div className="flex items-start gap-2 text-xs text-muted-foreground">
+                {isCliType(entry.cliType) ? (
+                  <span className="flex h-4 shrink-0 items-center">{renderCliIcon(entry.cliType, "size-3.5")}</span>
+                ) : null}
+                <span className="min-w-0 flex-1 truncate">
+                  {entry.agentName ? `${entry.agentName} · ` : ""}
+                  {entry.userName}
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  <AgentThreadWorkStatusDot status={entry.status} />
+                  {THREAD_STATUS_META[entry.status].label}
+                </span>
+              </div>
             </li>
           ))}
         </ul>
-      </TooltipContent>
-    </Tooltip>
+      </HoverCardContent>
+    </HoverCard>
   );
 }

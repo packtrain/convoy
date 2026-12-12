@@ -400,7 +400,19 @@ describe("KanbanCard", () => {
   });
 
   test("keeps footer metadata controls from opening task details", () => {
-    const task = makeTask();
+    const task = makeTask({
+      agentThreadWork: [{
+        threadId: "thread-1" as Id<"cliThreads">,
+        threadTitle: "Review team environments",
+        userId: "user-1" as Id<"users">,
+        userName: "Sam Chen",
+        cliType: "claude-code",
+        status: "completed",
+        source: "manual_attachment",
+        createdAt: 1,
+        updatedAt: 2,
+      }],
+    });
     const onClick = vi.fn();
     const onTaskUpdate = vi.fn();
 
@@ -412,6 +424,10 @@ describe("KanbanCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select Critical" }));
     fireEvent.click(screen.getByRole("button", { name: "Select Assignee" }));
     fireEvent.click(screen.getByRole("button", { name: "Select Date" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Agent thread work: Done" }));
+    fireEvent.click(screen.getByText("Review team environments"));
+    expect(screen.getByText("Done")).toBeTruthy();
 
     expect(onClick).not.toHaveBeenCalled();
     expect(onTaskUpdate).toHaveBeenCalled();

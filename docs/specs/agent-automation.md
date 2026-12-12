@@ -377,8 +377,13 @@ same entries with `source: "manual_attachment"`.
   actions, selection, and task-ref behavior are supplied around or through the
   shared renderer. The viewer has no access to other users' threads and those
   rows never open the mini preview.
-- Kanban card: a single status dot for the latest entry, with all entries
-  detailed in a tooltip (`AgentThreadWorkIndicator`), in the card footer.
+- The Kanban card footer shows a status dot for the latest run. Hover, focus
+  or click the dot for a read-only popover of runs, newest first. Each title
+  wraps above the CLI icon, optional agent name and user name. Names share
+  one line and truncate with an ellipsis before the status. Dividers span
+  the full width of the popover. Long lists scroll inside the
+  popover. Clicking inside it does not open the task. This display change
+  needs no CLI command.
 - Task sidebar: no dedicated section — the Threads row already lists the
   task's threads.
 

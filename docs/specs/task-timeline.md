@@ -108,7 +108,7 @@ source it:
 | Surface | Was | Now |
 |---|---|---|
 | full thread-list row (`thread-list-item.tsx`) | private `FULL_ROW_STATUS_META` | `THREAD_STATUS_META` |
-| Runs column / agent-work tooltip (`agent-thread-work-status.tsx`) | `AGENT_THREAD_WORK_STATUS_META` (labels + dot colors) | `getAgentThreadWorkStatusLabel`, wrapping the catalog; the file keeps only its dot colors |
+| Runs column / agent-work popover (`agent-thread-work-status.tsx`) | `AGENT_THREAD_WORK_STATUS_META` (labels + dot colors) | `getAgentThreadWorkStatusLabel`, wrapping the catalog; the file keeps only its dot colors |
 | compact row (thread lists, Runs popover, timeline) | glyph only, no words | `showStatusLabel` |
 
 Only the words and their color are shared. A surface still owns its glyph
