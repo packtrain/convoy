@@ -187,6 +187,11 @@ describe("CliTypeSelector", () => {
   });
 
   test("a key row in another runtime's submenu switches to that runtime's default model (OS-2845)", () => {
+    // The last key sent on Codex, remembered with its model.
+    window.localStorage.setItem(
+      "convoy.remembered-new-thread-cli-models",
+      JSON.stringify({ version: 1, modelsByCliType: { codex: "gpt-6-luna@aws-k" } })
+    );
     const onChange = vi.fn();
     const onCliModelChange = vi.fn();
     render(
@@ -195,6 +200,7 @@ describe("CliTypeSelector", () => {
         cliModel="opus-5-5"
         onChange={onChange}
         onCliModelChange={onCliModelChange}
+        favoriteCombos={[{ cliType: "codex", cliModel: "gpt-6-sol", isAvailable: true }]}
         availableClis={[
           { type: "claude-code", version: "2.1.325", provider: "anthropic" },
           { type: "codex", version: "0.169.0", provider: "bedrock", region: "us-east-1", keys: [{ name: "aws-k", provider: "mantle", region: "us-east-1" }] },
@@ -206,6 +212,12 @@ describe("CliTypeSelector", () => {
     expect(screen.getByRole("menuitemradio", { name: "Default key" }).getAttribute("aria-checked")).toBe("false");
     fireEvent.click(screen.getByRole("menuitemradio", { name: "aws-k key" }));
     expect(onChange).toHaveBeenLastCalledWith("codex");
+    expect(onCliModelChange).toHaveBeenLastCalledWith("gpt-6-sol@aws-k");
+
+    // Off Codex, a model or favorite pick runs on Codex's last-used key.
+    fireEvent.click(screen.getByRole("button", { name: /^GPT-6\.3 Astra$/ }));
+    expect(onCliModelChange).toHaveBeenLastCalledWith("gpt-6.3-astra@aws-k");
+    fireEvent.click(within(screen.getByTestId("dropdown-menu-content")).getAllByRole("button", { name: /^GPT-6 Sol$/ })[0]!);
     expect(onCliModelChange).toHaveBeenLastCalledWith("gpt-6-sol@aws-k");
   });
 
@@ -571,6 +583,20 @@ describe("CliTypeSelector", () => {
     // A Last used row keeps the selected key, like a model pick.
     fireEvent.click(screen.getByRole("button", { name: /^Opus 5\.5\s?High$/ }));
     expect(onCliModelChange).toHaveBeenLastCalledWith("opus-5-5@work");
+
+    // So does a favorite, which stores no key; it reads as selected on any key.
+    rerender(
+      <CliTypeSelector
+        {...props}
+        cliModel="sonnet-5-5@work"
+        cliEffort="high"
+        favoriteCombos={[{ cliType: "claude-code", cliModel: "sonnet-5-5", cliEffort: "high", isAvailable: true }]}
+      />
+    );
+    const favorite = within(screen.getByTestId("dropdown-menu-content")).getByRole("button", { name: /^Sonnet 5\.5\s?High$/ });
+    expect(favorite.querySelector(".lucide-check")).not.toBeNull();
+    fireEvent.click(favorite);
+    expect(onCliModelChange).toHaveBeenLastCalledWith("sonnet-5-5@work");
 
     // A retired slot the key has no option for leaves the key disabled.
     rerender(<CliTypeSelector {...props} cliModel="opus" />);

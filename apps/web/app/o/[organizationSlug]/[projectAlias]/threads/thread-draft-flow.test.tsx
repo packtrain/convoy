@@ -204,6 +204,18 @@ describe("resolveNewThreadDraftState", () => {
     });
 
     expect(state.cliModel).toBe("opus");
+
+    // The model carries the last-used key, so a new thread starts on it too.
+    const keyed = resolveNewThreadDraftState({
+      profiles,
+      draft: undefined,
+      preselection: null,
+      fallbackCliType: "claude-code",
+      fallbackProfileId: "profile-1",
+      fallbackPathId: "path-1",
+      rememberedCliModels: { "claude-code": "opus-5-5@work" },
+    });
+    expect(keyed.cliModel).toBe("opus-5-5@work");
   });
 
   test("preserves remembered Opus 4.7 model selections for the selected cli type", () => {
