@@ -41,16 +41,34 @@ export function TocList({ headings, activeHeadingId, onSelect }: TocListProps) {
   );
 }
 
-/** The heading list in a titled card, for the mobile drawer. */
-export function TableOfContents({ title, className, ...list }: TocListProps & { title: string; className?: string }) {
+/** The heading list in a titled card, for the mobile drawer and the pinned sidebar. */
+export function TableOfContents({
+  title,
+  className,
+  action,
+  headerClassName,
+  headerStyle,
+  ...list
+}: TocListProps & {
+  title: string;
+  className?: string;
+  action?: React.ReactNode;
+  headerClassName?: string;
+  headerStyle?: React.CSSProperties;
+}) {
   return (
     <aside className={cn("min-w-0 rounded-[20px] border border-border bg-card shadow-[var(--shadow-soft)]", className)}>
-      <div className="flex items-center gap-2 border-b border-border bg-muted px-4 py-3">
+      <div className={cn("flex items-center gap-2 border-b border-border bg-muted px-4 py-3", headerClassName)} style={headerStyle}>
         <h2 className="m-0 flex-1 truncate text-sm font-semibold">{title}</h2>
+        {action}
       </div>
-      <nav aria-label={title} className="p-2">
-        <TocList {...list} />
-      </nav>
+      {list.headings.length === 0 ? (
+        <p className="m-0 px-4 py-4 text-sm leading-6 text-muted-foreground">Add headings in the editor to populate this outline.</p>
+      ) : (
+        <nav aria-label={title} className="p-2">
+          <TocList {...list} />
+        </nav>
+      )}
     </aside>
   );
 }

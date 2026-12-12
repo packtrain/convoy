@@ -150,7 +150,7 @@ settings prompt and skill editors.
 **The editor.** The description editor's toolbar and extensions, with the
 panel's layout: sticky toolbar, the narrow/full width toggle, the inline table
 of contents on desktop and the toolbar's table-of-contents drawer on mobile,
-built from the doc's headings (no pinned table of contents yet, OS-2932). Download
+built from the doc's headings, pinnable as a sidebar on desktop. Download
 serializes the live doc. Archived tasks and viewers without `TASK_UPDATE` see
 the read copy, read-only, and create no doc. Permission can load or change
 while the editor is open (the full page and thread sidebar start read-only
@@ -324,12 +324,22 @@ MDXEditor's kit in OS-2894.
   replaces the read copy. ProseMirror drops the `id` attribute when it
   redraws a heading, so the outline finds headings by position, not by id.
 - The active entry is the last heading above the viewport threshold of the
-  artifact scroll container. A clicked entry stays active while its smooth
-  scroll settles.
+  artifact scroll container, measured again on scroll and when the text
+  reflows (pinning, the width toggle). A clicked entry stays active while its
+  smooth scroll settles.
 - Long titles truncate with an ellipsis and show the full title as a native
   tooltip. Navigation works when editing is disabled. Source mode shows none.
-- There is no pinned table of contents yet. OS-2932 brings back MDXEditor's
-  pin button and sidebar unchanged.
+- Pinning (OS-2932, as MDXEditor had it): the flyout has a **Pin table of
+  contents** button beside its title. Pinned, the rail and flyout give way to
+  a sidebar at the editor's left (`w-60`, right border, full editor height)
+  and the content drops the padding it kept for the rail. The sidebar's
+  header holds the title and an **Unpin table of contents** button, and is as
+  tall as the editor toolbar (measured, 41 px until then) so their bottom
+  borders line up. With no headings it says to add some. Unpinning brings the
+  rail back. Pinning or unpinning doesn't replay the URL hash.
+- The pin is one preference for every artifact, kept in `localStorage` as
+  `convoy.mdx-editor.toc-pinned` (`"true"` / `"false"`), MDXEditor's key, so
+  a pin set there still applies. Mobile never pins and keeps the drawer.
 
 ### Source Mode
 

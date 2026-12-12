@@ -14,6 +14,7 @@ const topOffset = 96;
 
 let scrollOffset = 0;
 let animationFrames: FrameRequestCallback[] = [];
+let resizeCallbacks: ResizeObserverCallback[] = [];
 
 function flushAnimationFrames() {
   const pending = animationFrames;
@@ -76,6 +77,17 @@ function positionHeadings(container: HTMLElement) {
 beforeEach(() => {
   scrollOffset = 0;
   animationFrames = [];
+  resizeCallbacks = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallbacks.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    }
+  );
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
     animationFrames.push(callback);
     return animationFrames.length;
@@ -86,6 +98,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 test("tracks the active heading while the container scrolls", () => {
@@ -103,6 +116,13 @@ test("tracks the active heading while the container scrolls", () => {
   flushAnimationFrames();
 
   expect(getByTestId("active").textContent).toBe("heading-3");
+
+  // A reflow with no scroll (pinning the outline narrows the text) moves the third heading below the threshold.
+  container.querySelectorAll("h2").forEach((heading, index) => stubRect(heading, index * headingSpacing + 200 - scrollOffset));
+  act(() => resizeCallbacks.forEach((callback) => callback([], {} as ResizeObserver)));
+  flushAnimationFrames();
+
+  expect(getByTestId("active").textContent).toBe("heading-2");
 });
 
 test("resumes scroll tracking when the headings change while a click lock is pending", () => {
@@ -132,4 +152,29 @@ test("resumes scroll tracking when the headings change while a click lock is pen
   flushAnimationFrames();
 
   expect(getByTestId("active").textContent).toBe("heading-1");
+});
+
+// Not the re-render lock test: here the effect stays, and only a reflow arrives mid-lock.
+test("a reflow during a click lock is measured once the lock releases", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { container, getByText, getByTestId } = render(<Harness headings={buildHeadings()} />);
+  positionHeadings(container);
+  flushAnimationFrames();
+
+  act(() => {
+    getByText("jump").click();
+  });
+  scrollOffset = 850;
+  positionHeadings(container);
+  // Pinning mid-lock moves the third heading below the threshold, with no scroll after it.
+  container.querySelectorAll("h2").forEach((heading, index) => stubRect(heading, index * headingSpacing + 200 - scrollOffset));
+  act(() => resizeCallbacks.forEach((callback) => callback([], {} as ResizeObserver)));
+  flushAnimationFrames();
+  expect(getByTestId("active").textContent).toBe("heading-3");
+
+  act(() => vi.advanceTimersByTime(1200));
+  flushAnimationFrames();
+
+  expect(getByTestId("active").textContent).toBe("heading-2");
+  vi.useRealTimers();
 });

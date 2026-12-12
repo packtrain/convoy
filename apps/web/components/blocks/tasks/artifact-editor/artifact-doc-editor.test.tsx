@@ -52,7 +52,9 @@ afterEach(() => {
   mocks.isMobile = false;
   mocks.loading = false;
   window.history.replaceState(null, "", "/");
+  window.localStorage.clear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("ArtifactDocEditor", () => {
@@ -81,7 +83,7 @@ describe("ArtifactDocEditor", () => {
     expect(mocks.collaborativeDoc).toHaveBeenCalledWith(expect.objectContaining({ readOnly: true }));
 
     const toc = await screen.findByRole("navigation", { name: "Plan" });
-    expect(within(toc).getAllByRole("button").map((button) => button.textContent)).toEqual(["Goals", "Steps"]);
+    expect(within(toc).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Goals", "Steps"]);
     // The blank heading has no entry and no id, so "Steps" still points at its own heading.
     await waitFor(() => expect(document.getElementById("mdx-heading-steps")?.textContent).toBe("Steps"));
     expect(document.getElementById("mdx-heading-goals")?.textContent).toBe("Goals");
@@ -101,8 +103,9 @@ describe("ArtifactDocEditor", () => {
   });
 
   // Not the desktop read-copy test: on mobile only the toolbar's drawer button holds the table of contents.
-  test("on mobile, a heading link in the URL lands with the drawer closed", async () => {
+  test("on mobile, a heading link in the URL lands with the drawer closed, and a stored pin is ignored", async () => {
     mocks.isMobile = true;
+    window.localStorage.setItem("convoy.mdx-editor.toc-pinned", "true");
     window.history.replaceState(null, "", "/#mdx-heading-steps");
     const scrollContainer = document.createElement("div");
     const scrollTo = vi.fn();
@@ -123,6 +126,7 @@ describe("ArtifactDocEditor", () => {
     await screen.findByRole("button", { name: "Open table of contents" });
     await waitFor(() => expect(document.getElementById("mdx-heading-steps")?.textContent).toBe("Steps"));
     expect(scrollTo).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Unpin table of contents" })).toBeNull();
   });
 
   // Not the mobile hash test: on desktop the outline sits outside the doc, so it outlives the read copy.
@@ -159,7 +163,7 @@ describe("ArtifactDocEditor", () => {
   });
 
   // Not the read-copy replay test: here the same editor stays, only source mode comes and goes.
-  test("leaving source mode doesn't replay the URL's heading hash over a later scroll", async () => {
+  test("leaving source mode, pinning or unpinning doesn't replay the URL's heading hash over a later scroll", async () => {
     window.history.replaceState(null, "", "/#mdx-heading-steps");
     mocks.sync = { content: artifactContentCodec().parse("# Goals\n\n## Steps"), extensions: [] };
     const scrollContainer = document.createElement("div");
@@ -187,6 +191,92 @@ describe("ArtifactDocEditor", () => {
     expect(await screen.findByRole("navigation", { name: "Plan" })).toBeDefined();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Pin table of contents" }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fireEvent.click(screen.getByRole("button", { name: "Unpin table of contents" }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  // Not the read-copy test: that one covers the flyout's entries; this one the pinned sidebar's layout and preference.
+  test("pins the table of contents into a sidebar beside the editor and unpins back to the flyout", async () => {
+    const view = render(
+      <ArtifactDocEditor
+        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        taskId={"task_1" as Id<"tasks">}
+        content={"# Goals\n\nShip it."}
+        title="Plan"
+        readOnly
+        fullWidth={false}
+        scrollContainerRef={{ current: null }}
+        markdownRef={{ current: null }}
+      />
+    );
+    const content = () => view.container.querySelector(".tiptap")!.parentElement!;
+    await screen.findByRole("textbox", { name: "Artifact editor" });
+    expect(content().className).toContain("md:pl-19");
+
+    const flyout = () => screen.getByRole("navigation", { name: "Plan" });
+    const pin = await screen.findByRole("button", { name: "Pin table of contents" });
+    fireEvent.mouseEnter(pin.closest("nav")!.parentElement!);
+    expect(flyout().className).toContain("opacity-100");
+    fireEvent.click(pin);
+
+    expect(window.localStorage.getItem("convoy.mdx-editor.toc-pinned")).toBe("true");
+    // A row item: without min-w-0 the toolbar's width pushes the text out of a narrow panel.
+    expect(screen.getByRole("textbox", { name: "Artifact editor" }).closest(".tiptap-theme")!.className).toContain("min-w-0");
+    expect(screen.queryByRole("button", { name: "Pin table of contents" })).toBeNull();
+    const sidebar = screen.getByRole("navigation", { name: "Plan" }).closest("aside")!;
+    expect(within(sidebar).getByRole("button", { name: "Goals" })).toBeDefined();
+    expect(within(sidebar).getByRole("button", { name: "Unpin table of contents" })).toBeDefined();
+    // The rail is gone; the content reserves no room for it.
+    expect(view.container.querySelector('[aria-hidden="true"].rounded-full')).toBeNull();
+    expect(content().className).not.toContain("md:pl-19");
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Unpin table of contents" }));
+
+    expect(window.localStorage.getItem("convoy.mdx-editor.toc-pinned")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Unpin table of contents" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Pin table of contents" })).toBeDefined();
+    expect(content().className).toContain("md:pl-19");
+    // The flyout opened by the pin click doesn't come back open over the text.
+    expect(flyout().className).toContain("opacity-0");
+  });
+
+  test("restores the pinned table of contents from localStorage, its header as tall as the toolbar, hidden in source mode", async () => {
+    window.localStorage.setItem("convoy.mdx-editor.toc-pinned", "true");
+    mocks.loading = true;
+    const getRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("role") === "toolbar" ? new DOMRect(0, 0, 600, 48.4) : getRect.call(this);
+    });
+    const renderEditor = (sourceMode: boolean) => (
+      <ArtifactDocEditor
+        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        taskId={"task_1" as Id<"tasks">}
+        content={"# Goals"}
+        title="Plan"
+        readOnly
+        fullWidth={false}
+        scrollContainerRef={{ current: null }}
+        markdownRef={{ current: null }}
+        sourceMode={sourceMode}
+      />
+    );
+    const { rerender } = render(renderEditor(false));
+    // The skeleton keeps the pinned content padding, so the text doesn't jump when the doc loads.
+    const skeletonContent = screen.getByLabelText("Loading editor").lastElementChild!;
+    expect(skeletonContent.className).toContain("md:pl-10");
+    expect(skeletonContent.className).not.toContain("md:pl-19");
+    mocks.loading = false;
+    rerender(renderEditor(false));
+
+    const unpin = await screen.findByRole("button", { name: "Unpin table of contents" });
+    await waitFor(() => expect(unpin.parentElement!.style.height).toBe("48px"));
+
+    rerender(renderEditor(true));
+    expect(screen.queryByRole("navigation", { name: "Plan" })).toBeNull();
   });
 
   test("an image upload goes to project files for the artifact's task and inserts its /files/ link", async () => {

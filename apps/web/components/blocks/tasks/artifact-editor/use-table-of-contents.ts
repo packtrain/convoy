@@ -30,6 +30,8 @@ export function useTableOfContents({
   const hasAppliedInitialHashRef = useRef(false);
   const clickedHeadingIdRef = useRef<string | null>(null);
   const clickedHeadingReleaseTimerRef = useRef<number | null>(null);
+  // Set while the active-heading effect runs: a reflow during a click lock is measured on release.
+  const reflowAfterLockRef = useRef<(() => void) | null>(null);
   const visibleActiveHeadingId = headings.some((heading) => heading.id === activeHeadingId)
     ? activeHeadingId
     : (headings[0]?.id ?? null);
@@ -44,6 +46,9 @@ export function useTableOfContents({
     clickedHeadingReleaseTimerRef.current = window.setTimeout(() => {
       clickedHeadingIdRef.current = null;
       clickedHeadingReleaseTimerRef.current = null;
+      const reflow = reflowAfterLockRef.current;
+      reflowAfterLockRef.current = null;
+      reflow?.();
     }, clickedHeadingLockMs);
   }, []);
 
@@ -186,6 +191,12 @@ export function useTableOfContents({
     scheduleUpdate();
     scrollTarget.addEventListener("scroll", scheduleUpdate, { passive: true });
     window.addEventListener("resize", scheduleUpdate);
+    // Text reflowing without a scroll (pinning the outline, the width toggle) moves headings too.
+    const resizeObserver = new ResizeObserver(() => {
+      if (clickedHeadingIdRef.current !== null) reflowAfterLockRef.current = scheduleUpdate;
+      else scheduleUpdate();
+    });
+    editorRoot.querySelectorAll(".tiptap").forEach((element) => resizeObserver.observe(element));
 
     return () => {
       if (frameId !== null) {
@@ -202,6 +213,8 @@ export function useTableOfContents({
 
       scrollTarget.removeEventListener("scroll", scheduleUpdate);
       window.removeEventListener("resize", scheduleUpdate);
+      resizeObserver.disconnect();
+      reflowAfterLockRef.current = null;
     };
   }, [editorRootRef, headings, scrollContainerRef, topOffset]);
 

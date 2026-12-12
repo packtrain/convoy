@@ -5,9 +5,9 @@ import { cn } from "@/lib/utils";
 const TOOLBAR_GROUPS = [2, 4, 5, 2];
 
 /** Editor placeholder in the live editor's shape: its 44px toolbar, then a heading and text lines at its padding. */
-export function ArtifactEditorSkeleton({ fullWidth = false }: { fullWidth?: boolean }) {
+export function ArtifactEditorSkeleton({ fullWidth = false, tocPinned = false }: { fullWidth?: boolean; tocPinned?: boolean }) {
   return (
-    <div className="flex flex-1 flex-col" aria-label="Loading editor">
+    <div className="flex min-w-0 flex-1 flex-col" aria-label="Loading editor">
       <div className="flex h-11 items-center gap-1 overflow-hidden border-b border-border px-2">
         {TOOLBAR_GROUPS.map((count, group) => (
           <div key={group} className="flex items-center gap-0.5">
@@ -18,7 +18,7 @@ export function ArtifactEditorSkeleton({ fullWidth = false }: { fullWidth?: bool
           </div>
         ))}
       </div>
-      <div className={cn("space-y-3 px-4 py-6 md:py-10 md:pl-19 md:pr-10", !fullWidth && "mx-auto w-full max-w-240")}>
+      <div className={cn("space-y-3 px-4 py-6 md:py-10 md:pr-10", tocPinned ? "md:pl-10" : "md:pl-19", !fullWidth && "mx-auto w-full max-w-240")}>
         <Skeleton className="h-8 w-64 max-w-full rounded-sm" />
         <Skeleton className="h-4 w-full rounded-sm" />
         <Skeleton className="h-4 w-5/6 rounded-sm" />

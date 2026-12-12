@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-import { TocList } from "./table-of-contents";
+import { Pin, PinOff } from "lucide-react";
+
+import { TableOfContents, TocList } from "./table-of-contents";
 import type { TocHeading } from "./toc-headings";
 import { useTableOfContents } from "./use-table-of-contents";
 import { cn } from "@/lib/utils";
@@ -11,6 +13,8 @@ const TOP_OFFSET = 96;
 const defaultInlineInset = 16;
 const markerHeight = 2;
 const maxRailHeight = 360;
+const PIN_BUTTON_CLASS =
+  "inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
 
 function markerGap(markerCount: number) {
   if (markerCount < 2) {
@@ -22,16 +26,42 @@ function markerGap(markerCount: number) {
   return Math.min(10, Math.max(2, gap));
 }
 
+/** Pinned toolbar row height, in px, until the toolbar is measured. */
+const UNMEASURED_TOOLBAR_HEIGHT = 41;
+
+/** The editor toolbar's height, kept current, so the pinned header's bottom border lines up with it. */
+function useToolbarHeight(editorRootRef: React.RefObject<HTMLElement | null>, enabled: boolean) {
+  const [height, setHeight] = useState(UNMEASURED_TOOLBAR_HEIGHT);
+  useEffect(() => {
+    const toolbar = enabled ? editorRootRef.current?.querySelector('[role="toolbar"]') : null;
+    if (!toolbar) return;
+    const sync = () => setHeight(Math.round(toolbar.getBoundingClientRect().height));
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(toolbar);
+    return () => observer.disconnect();
+  }, [editorRootRef, enabled]);
+  return height;
+}
+
+/**
+ * The desktop table of contents: a marker rail with a flyout, or, when `pinned`, a sidebar at the editor's left
+ * (docs/specs/task-artifacts.md#table-of-contents). One component for both, so pinning doesn't replay the URL hash.
+ */
 export function InlineTableOfContents({
   headings,
   editorRootRef,
   scrollContainerRef,
   title = "Table of contents",
+  pinned = false,
+  onPinnedChange,
 }: {
   headings: TocHeading[];
   editorRootRef: React.RefObject<HTMLElement | null>;
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
   title?: string;
+  pinned?: boolean;
+  onPinnedChange?: (pinned: boolean) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [scrollportHeight, setScrollportHeight] = useState<number | null>(null);
@@ -60,6 +90,34 @@ export function InlineTableOfContents({
 
     return () => observer.disconnect();
   }, [scrollContainerRef]);
+  const toolbarHeight = useToolbarHeight(editorRootRef, pinned);
+
+  if (pinned) {
+    return (
+      <div className="hidden w-60 shrink-0 border-r border-border md:block">
+        <TableOfContents
+          headings={headings}
+          title={title}
+          activeHeadingId={visibleActiveHeadingId}
+          onSelect={scrollToHeading}
+          className="rounded-none border-none bg-transparent shadow-none lg:sticky lg:top-0"
+          headerClassName="bg-card px-3 py-0"
+          headerStyle={{ height: toolbarHeight }}
+          action={
+            <button
+              type="button"
+              aria-label="Unpin table of contents"
+              title="Unpin table of contents"
+              className={PIN_BUTTON_CLASS}
+              onClick={() => onPinnedChange?.(false)}
+            >
+              <PinOff className="size-4" />
+            </button>
+          }
+        />
+      </div>
+    );
+  }
 
   if (headings.length === 0) {
     return null;
@@ -136,6 +194,22 @@ export function InlineTableOfContents({
                 <p className="m-0 min-w-0 flex-1 truncate pl-2 text-sm font-semibold" title={title}>
                   {title}
                 </p>
+                {onPinnedChange && (
+                  <button
+                    type="button"
+                    aria-label="Pin table of contents"
+                    title="Pin table of contents"
+                    className={PIN_BUTTON_CLASS}
+                    onClick={(event) => {
+                      // The wrapper's click would reopen the flyout, and it would come back open on unpin.
+                      event.stopPropagation();
+                      setIsOpen(false);
+                      onPinnedChange(true);
+                    }}
+                  >
+                    <Pin className="size-3.5" />
+                  </button>
+                )}
               </div>
               <TocList headings={headings} activeHeadingId={visibleActiveHeadingId} onSelect={scrollToHeading} />
             </div>

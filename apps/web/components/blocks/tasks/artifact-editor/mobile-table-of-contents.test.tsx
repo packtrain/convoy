@@ -3,11 +3,19 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { MobileTableOfContents } from "./mobile-table-of-contents";
 
 vi.mock("@/components/ui/drawer", () => import("@/test-utils/mocks/drawer"));
+
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
 
 describe("MobileTableOfContents", () => {
   afterEach(() => {
