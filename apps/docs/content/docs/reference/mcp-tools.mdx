@@ -935,6 +935,8 @@ When people are editing a Markdown artifact in the web app at the same time,
 change. A block someone changed after you read the artifact goes back to your
 copy, so use `replace_in_task_artifact` to change part of it.
 
+Artifacts on an archived task are read-only: the call fails and changes nothing.
+
 ### `replace_in_task_artifact`
 
 Replace an exact string in artifact content.
@@ -947,7 +949,8 @@ Replace an exact string in artifact content.
 | `replaceAll` | `boolean` | No | Defaults to `false`; when false, exactly one match is required. |
 
 While people are editing the artifact, matching runs against the text they
-see, including their latest typing.
+see, including their latest typing. Like `update_task_artifact`, it fails on
+an archived task.
 Zero-match and multiple-match failures return an MCP tool error (`isError: true`)
 inside a successful JSON-RPC response.
 

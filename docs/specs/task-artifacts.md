@@ -94,8 +94,9 @@ copy: the artifact leaves the source task.
   An attachment move leaves `uploadedAt`/`uploadedBy` alone: those record the
   upload, which did not happen again.
 - **Archived tasks are not gated.** The target is checked for `isDeleted` only,
-  matching `createTaskArtifact` / `saveTaskAttachment` — archiving is enforced in
-  the UI, not the backend. So a resource cannot be dragged *out* of an archived
+  matching `createTaskArtifact` / `saveTaskAttachment` — for these, archiving is
+  enforced in the UI, not the backend (only rename and edit are refused on the
+  server). So a resource cannot be dragged *out* of an archived
   task but can be moved *into* one via drag, CLI, or MCP. Left consistent with
   the other write paths on purpose; OS-1763 decides the invariant for all three.
 
@@ -129,7 +130,7 @@ copy: the artifact leaves the source task.
 - Content saves through the live doc as you type. The name autosaves 800 ms after typing stops and flushes when the panel closes.
 - The header's save status covers the name only. It does not show `Saving...` during the debounce window; it appears only once the save request starts, then transitions to `Saved` on success.
 - Markdown artifacts have rich-text and source modes; there is no diff mode.
-- Archived tasks render the same artifact panel in read-only mode. The resource pill stays clickable so the panel is reachable; archiving gates only mutations (attach, create, rename, edit, delete), never opening.
+- Archived tasks render the same artifact panel in read-only mode. The resource pill stays clickable so the panel is reachable; archiving gates only mutations (attach, create, rename, edit, delete), never opening. The server enforces rename and edit too: `updateTaskArtifact` and `replaceInTaskArtifact` refuse an archived task's artifact with "Artifacts on an archived task are read-only" and write nothing, for the web, CLI and MCP alike (OS-2937). Create, move and delete are gated in the UI only ([OS-1763](/o/opensana/OS?task=OS-1763)).
 - The artifact pill is a real link to the full page route (`/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>`), so middle-click, ⌘/ctrl-click and "copy link address" get native browser behavior; a plain left click opens the sidebar panel instead of navigating. Its right-click context menu (long-press on touch) offers "Open in new page" and "Copy ID" (the artifact document ID). Hosts without project route params fall back to a non-link pill with no context menu.
 - Deleting an artifact from the resource list requires confirmation.
 - Artifact pills are drag sources: dragging one onto a task row (project table
@@ -168,6 +169,8 @@ highlights drawn as editor decorations
   backfill and no schema change.
 - `checkWrite` rejects HTML artifacts ("Only Markdown artifacts can be edited
   live") and archived tasks ("Artifacts on an archived task are read-only").
+  `updateTaskArtifact` and `replaceInTaskArtifact` refuse archived tasks with
+  the same error, with or without a doc.
 - `content` stays the read copy, as Markdown. Each snapshot from an editor
   writes it, stamps `updatedAt` and `updatedBy` with the sender, and logs
   `artifact_updated`. A snapshot that leaves the Markdown unchanged writes

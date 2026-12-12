@@ -117,6 +117,13 @@ async function requireEditableArtifact(ctx: MutationCtx, artifactId: Id<"taskArt
   return { user, artifact, task };
 }
 
+/** Edit access to the artifact itself: an archived task's artifacts are read-only (docs/specs/task-artifacts.md#live-editing). */
+async function requireWritableArtifact(ctx: MutationCtx, artifactId: Id<"taskArtifacts">, apiKey: string | undefined) {
+  const found = await requireEditableArtifact(ctx, artifactId, apiKey);
+  ensure(found.task.isArchived).isFalse(errors.ARTIFACT_ARCHIVED_READ_ONLY);
+  return found;
+}
+
 export const listTaskArtifactsByTask = query({
   args: {
     taskId: v.id("tasks"),
@@ -238,7 +245,7 @@ export const updateTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, artifact } = await requireEditableArtifact(ctx, args.artifactId, args.apiKey);
+    const { user, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
 
     const name = mapDefined(args.name, normalizeArtifactName);
     const fileName =
@@ -285,7 +292,7 @@ export const replaceInTaskArtifact = mutation({
   },
   returns: exactReplaceResultValidator,
   handler: async (ctx, args) => {
-    const { user, artifact } = await requireEditableArtifact(ctx, args.artifactId, args.apiKey);
+    const { user, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
 
     ensure(args.oldString).notEq("", errors.OLD_STRING_REQUIRED);
     let failure: ExactReplaceResult | undefined;

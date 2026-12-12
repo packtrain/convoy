@@ -91,7 +91,7 @@ describe("tasks.artifactSync", () => {
     expect((await loadDoc(asUser, artifactId)).doc.toJSON()).toEqual({ type: "doc", content: [{ type: "paragraph" }] });
   });
 
-  test("checks task permissions; open rejects archived tasks, HTML artifacts and IDs that are no artifact", async () => {
+  test("checks live editing permissions; open rejects HTML artifacts and IDs that are no artifact; live writes, updates and replacements are refused on archived tasks", async () => {
     const { ctx, asUser, artifactId, task, org, project, t } = await setup();
     await asUser.mutation(api.tasks.artifactSync.open, { id: artifactId });
 
@@ -118,6 +118,25 @@ describe("tasks.artifactSync", () => {
     await expect(
       asUser.mutation(api.tasks.artifactSync.submitSteps, { id: artifactId, version: 1, clientId: "c", steps: [JSON.stringify(insertText(1, "x").toJSON())] })
     ).rejects.toThrow("Artifacts on an archived task are read-only");
+
+    // MCP and CLI writes are refused too, with or without a live doc, and nothing is written.
+    const live = { artifactId, asUser, t, hasDoc: true };
+    for (const fixture of [live, { ...archived, hasDoc: false }]) {
+      const { artifactId: id, asUser: client, t: db } = fixture;
+      expect((await client.query(api.tasks.artifactSync.getSnapshot, { id })).content !== null).toBe(fixture.hasDoc);
+      const before = await db.run((runCtx) => runCtx.db.get("taskArtifacts", id));
+      expect(before?.content).toBe(FIVE);
+      for (const args of [{ name: "Renamed" }, { content: "new" }, { runId: "run-1" }]) {
+        await expect(client.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId: id, ...args })).rejects.toThrow(
+          "Artifacts on an archived task are read-only"
+        );
+      }
+      await expect(client.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId: id, oldString: "one", newString: "uno" })).rejects.toThrow(
+        "Artifacts on an archived task are read-only"
+      );
+      expect(await db.run((runCtx) => runCtx.db.get("taskArtifacts", id))).toEqual(before);
+    }
+    expect(codecOf((await loadDoc(asUser, artifactId)).doc)).toBe(FIVE);
   });
 
   test("steps that put a data: image in the doc are refused, however the JSON spells it; a /files/ image goes through and replays", async () => {
