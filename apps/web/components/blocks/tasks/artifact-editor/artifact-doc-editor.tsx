@@ -1,5 +1,6 @@
 "use client";
 
+import { ConvexError } from "convex/values";
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import { Extension, type Editor } from "@tiptap/react";
 import { Plugin } from "@tiptap/pm/state";
@@ -43,7 +44,7 @@ function useProjectImageUpload(taskId: Id<"tasks">) {
     async (file: File) => {
       const storageId = await uploadToStorage(await generateUploadUrl({ taskId }), file, getContentType(file));
       const result = await createProjectFile({ taskId, storageId, fileName: file.name || "image" });
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw new ConvexError(result.error);
       return result.url;
     },
     [createProjectFile, generateUploadUrl, taskId]

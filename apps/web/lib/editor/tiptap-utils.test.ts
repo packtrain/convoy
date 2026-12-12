@@ -3,6 +3,7 @@
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Editor } from "@tiptap/core";
+import { ConvexError } from "convex/values";
 import { ARTIFACT_SCHEMA_EXTENSIONS } from "@/lib/tasks/task-description-markdown";
 import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
 import { insertUploadedImages } from "./tiptap-utils";
@@ -24,6 +25,12 @@ const editorWith = (markdown: string) => {
   return editor;
 };
 const markdownOf = (editor: Editor) => artifactContentCodec().serialize(editor.getJSON());
+const placeholderTexts = (editor: Editor) => [...editor.view.dom.querySelectorAll("[data-image-upload-placeholder]")].map((el) => el.textContent);
+const button = (editor: Editor, name: string) =>
+  [...editor.view.dom.querySelectorAll<HTMLButtonElement>("[data-image-upload-placeholder] button")].find((el) => el.textContent === name);
+// Images (by src) and placeholders (by file name), in document order.
+const layout = (editor: Editor) =>
+  [...editor.view.dom.querySelectorAll<HTMLElement>("img[src], [data-image-upload-placeholder]")].map((el) => el.dataset.imageUploadPlaceholder ?? el.getAttribute("src"));
 const png = (name: string) => new File(["x"], name, { type: "image/png" });
 
 describe("insertUploadedImages", () => {
@@ -87,18 +94,148 @@ describe("insertUploadedImages", () => {
     expect(toastMocks.error).toHaveBeenCalledWith("Only images can be added here", expect.anything());
   });
 
-  test("a failed file doesn't strand the others: successes go in, in order, and the failure is named", async () => {
+  test("each file shows a placeholder where it will go until its image is in", async () => {
     const editor = editorWith("Text");
     const end = editor.state.doc.content.size;
+    const finish: Record<string, (url: string) => void> = {};
+    const done = insertUploadedImages(editor, { from: end, to: end }, [png("a.png"), png("b.png")], (file) => new Promise((resolve) => (finish[file.name] = resolve)));
+
+    expect(placeholderTexts(editor)).toEqual(["Uploading a.png…", "Uploading b.png…"]);
+    finish["b.png"]("/files/b");
+    await vi.waitFor(() => expect(placeholderTexts(editor)).toEqual(["Uploading a.png…"]));
+    finish["a.png"]("/files/a");
+    await done;
+
+    expect(placeholderTexts(editor)).toEqual([]);
+    expect(markdownOf(editor)).toBe("Text\n\n![](/files/a)\n\n![](/files/b)");
+  });
+
+  test("a failed file keeps its placeholder, in place, with Retry and Remove; the others still go in", async () => {
+    const editor = editorWith("Text");
+    const end = editor.state.doc.content.size;
+    let offline = true;
     const upload = vi.fn(async (file: File) => {
-      if (file.name === "big.png") throw new Error("Files are limited to 50 MB");
+      if (file.name === "b.png" && offline) throw new TypeError("Failed to fetch");
       return `/files/${file.name.slice(0, 1)}`;
     });
 
-    await insertUploadedImages(editor, { from: end, to: end }, [png("a.png"), png("big.png"), png("c.png")], upload);
+    await insertUploadedImages(editor, { from: end, to: end }, [png("a.png"), png("b.png"), png("c.png")], upload);
 
     expect(markdownOf(editor)).toBe("Text\n\n![](/files/a)\n\n![](/files/c)");
-    expect(toastMocks.error).toHaveBeenCalledWith("Image upload failed", expect.objectContaining({ description: "big.png: Files are limited to 50 MB" }));
+    expect(placeholderTexts(editor)).toEqual(["b.png: Upload failed. Check your connection.RetryRemove"]);
+    expect(toastMocks.error).not.toHaveBeenCalled();
+
+    offline = false;
+    button(editor, "Retry")!.click();
+    await vi.waitFor(() => expect(placeholderTexts(editor)).toEqual([]));
+    expect(markdownOf(editor)).toBe("Text\n\n![](/files/a)\n\n![](/files/b)\n\n![](/files/c)");
+    expect(upload).toHaveBeenCalledTimes(4);
+  });
+
+  test("Remove drops a failed placeholder and leaves the document alone", async () => {
+    const editor = editorWith("Text");
+    await insertUploadedImages(editor, { from: 1, to: 1 }, [png("a.png")], async () => {
+      throw new ConvexError("Files are limited to 50 MB");
+    });
+    expect(placeholderTexts(editor)).toEqual(["a.png: Upload failed. Files are limited to 50 MB.RetryRemove"]);
+
+    button(editor, "Remove")!.click();
+
+    expect(placeholderTexts(editor)).toEqual([]);
+    expect(markdownOf(editor)).toBe("Text");
+  });
+
+  test("a paste's images keep their order at a paragraph's start and end, whichever finishes first, and on Retry", async () => {
+    for (const at of [1, 5]) {
+      for (const first of ["a.png", "b.png"]) {
+        const editor = editorWith("ABCD");
+        const finish: Record<string, (url: string) => void> = {};
+        const done = insertUploadedImages(editor, { from: at, to: at }, [png("a.png"), png("b.png")], (file) => new Promise((resolve) => (finish[file.name] = resolve)));
+        finish[first](`/files/${first[0]}`);
+        await vi.waitFor(() => expect(layout(editor)).toEqual(first === "a.png" ? ["/files/a", "b.png"] : ["a.png", "/files/b"]));
+        const second = first === "a.png" ? "b.png" : "a.png";
+        finish[second](`/files/${second[0]}`);
+        await done;
+        expect(layout(editor), `at ${at}, ${first} first`).toEqual(["/files/a", "/files/b"]);
+      }
+
+      const editor = editorWith("ABCD");
+      let offline = true;
+      await insertUploadedImages(editor, { from: at, to: at }, [png("a.png"), png("b.png")], async (file) => {
+        if (file.name === "a.png" && offline) throw new TypeError("Failed to fetch");
+        return `/files/${file.name[0]}`;
+      });
+      expect(layout(editor), `failed a at ${at}`).toEqual(["a.png", "/files/b"]);
+      offline = false;
+      button(editor, "Retry")!.click();
+      await vi.waitFor(() => expect(layout(editor), `retried a at ${at}`).toEqual(["/files/a", "/files/b"]));
+    }
+  });
+
+  test("typing between a paste's completions in an empty doc keeps every image, before the text", async () => {
+    for (const first of ["a.png", "b.png"]) {
+      const editor = editorWith("");
+      editor.commands.setTextSelection(1);
+      const finish: Record<string, (url: string) => void> = {};
+      const done = insertUploadedImages(editor, { from: 1, to: 1 }, [png("a.png"), png("b.png")], (file) => new Promise((resolve) => (finish[file.name] = resolve)));
+      finish[first](`/files/${first[0]}`);
+      await vi.waitFor(() => expect(layout(editor)).toHaveLength(2));
+      editor.commands.insertContent("x"); // what a keystroke does at the selection
+      const second = first === "a.png" ? "b.png" : "a.png";
+      finish[second](`/files/${second[0]}`);
+      await done;
+      expect(markdownOf(editor), `${first} first`).toBe("![](/files/a)\n\n![](/files/b)\n\nx");
+    }
+  });
+
+  test("at a list item's start, a paste's images sit together whichever finishes first", async () => {
+    const results = [];
+    for (const first of ["a.png", "b.png"]) {
+      const editor = editorWith("- ABCD");
+      const finish: Record<string, (url: string) => void> = {};
+      const done = insertUploadedImages(editor, { from: 3, to: 3 }, [png("a.png"), png("b.png")], (file) => new Promise((resolve) => (finish[file.name] = resolve)));
+      finish[first](`/files/${first[0]}`);
+      await vi.waitFor(() => expect(layout(editor)).toHaveLength(2));
+      finish[first === "a.png" ? "b.png" : "a.png"](`/files/${first === "a.png" ? "b" : "a"}`);
+      await done;
+      results.push(editor.getJSON());
+    }
+    expect(results[1]).toEqual(results[0]);
+  });
+
+  test("a read-only editor neither retries nor inserts a late upload, and its placeholders can still be removed", async () => {
+    const editor = editorWith("Text");
+    let finish!: (url: string) => void;
+    const upload = vi.fn((file: File) => (file.name === "late.png" ? new Promise<string>((resolve) => (finish = resolve)) : Promise.reject(new TypeError("Failed to fetch"))));
+    const done = insertUploadedImages(editor, { from: 1, to: 1 }, [png("late.png"), png("fail.png")], upload);
+    await vi.waitFor(() => expect(button(editor, "Retry")).toBeDefined());
+
+    editor.setEditable(false, false);
+    editor.view.dispatch(editor.state.tr);
+    expect(button(editor, "Retry")).toBeUndefined();
+    finish("/files/late");
+    await done;
+
+    expect(markdownOf(editor)).toBe("Text");
+    expect(placeholderTexts(editor)).toEqual(["late.png: You can't edit this document now.Remove", "fail.png: Upload failed. Check your connection.Remove"]);
+    button(editor, "Remove")!.click();
+    expect(placeholderTexts(editor)).toHaveLength(1);
+
+    // An upload that starts read-only (a picker closing after the task is archived) touches nothing.
+    const other = editorWith("ABCD");
+    other.setEditable(false, false);
+    await insertUploadedImages(other, { from: 2, to: 4 }, [png("a.png")], upload);
+    expect(markdownOf(other)).toBe("ABCD");
+    expect(placeholderTexts(other)).toEqual([]);
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  test("an HTTP or unknown failure reads as plain copy, not the response", async () => {
+    const editor = editorWith("Text");
+    await insertUploadedImages(editor, { from: 1, to: 1 }, [png("a.png")], async () => {
+      throw new Error("Upload failed: 503 <html>Service Unavailable</html>");
+    });
+    expect(placeholderTexts(editor)).toEqual(["a.png: Upload failed. Try again.RetryRemove"]);
   });
 
   test("files that aren't images are skipped with a message", async () => {

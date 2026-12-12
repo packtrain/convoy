@@ -293,6 +293,21 @@ describe("TaskDescriptionEditor", () => {
     expect(editorMocks.options).toMatchObject({ editable: false });
   });
 
+  // A whole-document setContent would move every upload placeholder to the top.
+  test("an unfocused editor keeps its doc when the value echoes its own save, and takes an outside change", () => {
+    editorMocks.editor.isEmpty = false;
+    try {
+      const own = JSON.stringify(editorMocks.editor.getJSON());
+      const { rerender } = render(<TaskDescriptionEditor value={own} onSave={vi.fn()} />);
+      expect(editorMocks.editor.commands.setContent).not.toHaveBeenCalled();
+
+      rerender(<TaskDescriptionEditor value="Changed elsewhere" onSave={vi.fn()} />);
+      expect(editorMocks.editor.commands.setContent).toHaveBeenCalledTimes(1);
+    } finally {
+      editorMocks.editor.isEmpty = true;
+    }
+  });
+
   // The props type rules out onSave beside sync, so this only checks the editor never overwrites the live doc.
   test("joins a live doc: starts from its content, adds its extensions, and never sets content", () => {
     vi.useFakeTimers();

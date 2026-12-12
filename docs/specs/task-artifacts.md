@@ -442,13 +442,39 @@ and takes no drops, since the task sidebar owns file drops; the uploader is
   for artifacts and descriptions. Files of a type project files don't take, or
   over 50 MB, are skipped with "Only images can be added here" before anything
   changes, so a refused file never deletes the selection. Otherwise a selected
-  range is deleted at once, as any paste does. The insertion point is then
-  mapped through every transaction until the uploads finish, so a peer's or an
-  agent's edit meanwhile doesn't misplace the images: text typed at that point
-  goes after them, and so do the images of an earlier paste there, which
-  inserts first whichever upload finishes first. It inserts without moving the
-  user's selection. One failed file is named in the error toast; the others
-  still go in, in order.
+  range is deleted at once, as any paste does.
+- Each file gets an inline placeholder at the insertion point: a spinner and
+  "Uploading <name>…". It is a decoration, local to the uploader's editor, so
+  peers, agents and the Markdown never see it. Its point is mapped through
+  every transaction, so a peer's or an agent's edit meanwhile doesn't misplace
+  the image: text typed at that point goes after it. Each image replaces its
+  own placeholder as soon as its upload finishes. The placeholders that shared
+  its point move to the edges of the inserted image node, earlier files before
+  it and later ones after, so a paste's images keep their order, and so do two
+  pastes at one caret. Tiptap may fit a block image outside the paragraph or
+  add a paragraph before it in a list item, so neither mapping the old point
+  nor the whole changed range would be enough. It inserts without moving the
+  user's selection. When the caret sits in the empty paragraph at the point,
+  the image goes before that paragraph instead of replacing it, so typing
+  between two files' completions lands after the images and never replaces
+  one.
+- A failed upload keeps its placeholder with Retry and Remove and no toast.
+  A network failure reads "<name>: Upload failed. Check your connection.", a
+  server message (`ConvexError`, such as the size limit) is shown after
+  "Upload failed.", and anything else, an HTTP status included, reads "Upload
+  failed. Try again." The file name truncates; the reason wraps. Retry uploads
+  the file again into the same place; Remove drops the placeholder and
+  changes nothing in the doc. The other files of that paste still go in.
+- When the editor turns read-only (an archived task, lost access), Retry is
+  hidden, an upload that finishes is not inserted, and its placeholder reads
+  "You can't edit this document now." Remove still works. An upload that
+  starts read-only (a file picker closing after the task was archived) changes
+  nothing, not even the selection.
+- The description editor's controlled `value` skips `setContent` when it is
+  the editor's own save echoed back, since replacing the whole document would
+  move every placeholder to the top.
+- Progress is a spinner, not a percentage: uploads go through `fetch`, which
+  reports no upload progress.
 - Paste: when the clipboard HTML is nothing but one `<img>` (a browser's "Copy
   image"), its image file uploads, or the `<img>` itself when it is a `data:`
   one, decoded by the browser (`fetch` on the URL) byte for byte, MIME

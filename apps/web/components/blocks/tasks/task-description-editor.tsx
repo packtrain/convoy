@@ -485,6 +485,8 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   useEffect(() => {
     if (!editor || sync) return;
     if (isFocusedRef.current) return;
+    // Our own save echoed back: setContent would only move upload placeholders to the top.
+    if ((value ?? null) === serializeEditorContent(editor)) return;
 
     const nextDoc = parseDescriptionToDoc(value);
 

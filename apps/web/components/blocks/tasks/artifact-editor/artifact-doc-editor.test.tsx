@@ -334,6 +334,7 @@ describe("ArtifactDocEditor", () => {
   });
 
   test("an image upload goes to project files for the artifact's task and inserts its /files/ link", async () => {
+    mocks.sync = { content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Text" }] }] }, extensions: [] };
     mutation("projects/files:generateUploadUrl").mockResolvedValue("https://upload.example/u");
     mutation("projects/files:createProjectFile").mockResolvedValue({ ok: true, fileId: "file_1", url: "/files/file_1" });
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ storageId: "storage_1" })));
