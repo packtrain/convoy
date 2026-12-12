@@ -95,4 +95,22 @@ describe("CollapsibleToolPart state icon", () => {
     // message for assistive tech either way.
     expect(screen.getByLabelText("Permission denied")).toBeTruthy();
   });
+
+  test("shows only the tail of a long error", () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
+    lines.push("Terminated");
+    render(
+      <CollapsibleToolPart
+        icon={SquarePen}
+        title="bash"
+        state="output-error"
+        errorText={lines.join("\n")}
+        hasBody={false}
+      />
+    );
+    const label = document.querySelector("[aria-label]")?.getAttribute("aria-label") ?? "";
+    expect(label.startsWith("…")).toBe(true);
+    expect(label.endsWith("Terminated")).toBe(true);
+    expect(label).not.toContain("line 1\n");
+  });
 });
