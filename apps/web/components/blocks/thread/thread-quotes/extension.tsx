@@ -20,7 +20,7 @@ function View({ node, deleteNode, selected }: NodeViewProps) {
       >
         <div
           data-quote-preview=""
-          className={cn("line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap text-xs leading-5 text-muted-foreground", CODE_OR_TABLE.test(text) && "font-mono")}
+          className={cn("line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap text-sm leading-6 text-muted-foreground", CODE_OR_TABLE.test(text) && "font-mono")}
         >
           {text.split("\n").filter((line) => !PREVIEW_NOISE.test(line)).join("\n")}
         </div>
