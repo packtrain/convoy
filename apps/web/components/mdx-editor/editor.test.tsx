@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, test, vi, beforeEach } from "vitest";
-import { fireEvent, render, within } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MdxEditor } from "./editor";
 
@@ -29,19 +29,12 @@ const kitToolbarPluginMock = vi.hoisted(() =>
 const diffSourcePluginMock = vi.hoisted(() => vi.fn((config: unknown) => config));
 const thematicBreakPluginMock = vi.hoisted(() => vi.fn(() => ({ type: "thematicBreakPlugin" })));
 const tablePluginMock = vi.hoisted(() => vi.fn(() => ({ type: "tablePlugin" })));
-const { useIsMobileMock } = vi.hoisted(() => ({
-  useIsMobileMock: vi.fn(() => false),
-}));
 const { useThemeMock } = vi.hoisted(() => ({
   useThemeMock: vi.fn((): { resolvedTheme?: string } => ({ resolvedTheme: "dark" })),
 }));
 
 vi.mock("next-themes", () => ({
   useTheme: useThemeMock,
-}));
-
-vi.mock("@/hooks/browser/use-mobile", () => ({
-  useIsMobile: useIsMobileMock,
 }));
 
 vi.mock("@mdxeditor/editor", async () => {
@@ -89,8 +82,6 @@ vi.mock("./toolbar", () => ({
 
 describe("MdxEditor", () => {
   beforeEach(() => {
-    window.localStorage.clear();
-    useIsMobileMock.mockReturnValue(false);
     useThemeMock.mockReturnValue({ resolvedTheme: "dark" });
     mdxEditorMock.mockReset();
     setMarkdownMock.mockClear();
@@ -113,7 +104,6 @@ describe("MdxEditor", () => {
 
     const root = container.firstElementChild as HTMLDivElement;
     expect(root.getAttribute("data-density")).toBe("compact");
-    expect(root.hasAttribute("data-content-padding")).toBe(false);
     expect(root.getAttribute("aria-disabled")).toBe("true");
     expect(root.className).toContain("mdx-editor-kit");
 
@@ -139,21 +129,6 @@ describe("MdxEditor", () => {
     expect(mdxEditorMock).toHaveBeenCalled();
   });
 
-  test("exposes spacious content padding only when requested", () => {
-    const { container } = render(
-      <MdxEditor
-        value="# Heading"
-        onChange={vi.fn()}
-        density="compact"
-        contentPadding="spacious"
-      />
-    );
-
-    const root = container.firstElementChild as HTMLDivElement;
-    expect(root.getAttribute("data-density")).toBe("compact");
-    expect(root.getAttribute("data-content-padding")).toBe("spacious");
-  });
-
   test("keeps spacing between headings and following paragraphs", () => {
     render(<MdxEditor value={"# Heading\n\nParagraph"} onChange={vi.fn()} />);
 
@@ -163,117 +138,6 @@ describe("MdxEditor", () => {
     expect(props.contentEditableClassName).toContain("[&_h2+p]:mt-3");
     expect(props.contentEditableClassName).toContain("[&_h3+p]:mt-3");
     expect(props.contentEditableClassName).toContain("[&_h4+p]:mt-2");
-  });
-
-  test("marks the default inline table of contents as left-positioned", () => {
-    const { container } = render(
-      <MdxEditor
-        value={"# Heading\n\nParagraph"}
-        onChange={vi.fn()}
-        inlineTableOfContents={true}
-      />
-    );
-
-    const root = container.firstElementChild as HTMLDivElement;
-
-    expect(root.getAttribute("data-inline-toc")).toBe("true");
-    expect(root.getAttribute("data-inline-toc-position")).toBe("left");
-  });
-
-  test("can mark the inline table of contents as right-positioned", () => {
-    const { container } = render(
-      <MdxEditor
-        value={"# Heading\n\nParagraph"}
-        onChange={vi.fn()}
-        inlineTableOfContents={{ position: "right" }}
-      />
-    );
-
-    const root = container.firstElementChild as HTMLDivElement;
-
-    expect(root.getAttribute("data-inline-toc")).toBe("true");
-    expect(root.getAttribute("data-inline-toc-position")).toBe("right");
-  });
-
-  test("registers the responsive table of contents action during initial toolbar setup", () => {
-    render(
-      <MdxEditor
-        value={"# Heading\n\nParagraph"}
-        onChange={vi.fn()}
-        inlineTableOfContents={true}
-      />
-    );
-
-    const initialToolbarConfig = kitToolbarPluginMock.mock.calls[0]?.[0] as {
-      mobileTableOfContents?: React.ReactNode;
-    };
-
-    expect(initialToolbarConfig.mobileTableOfContents).toBeTruthy();
-  });
-
-  test("uses a toolbar drawer action instead of rendering the floating table of contents on mobile", () => {
-    useIsMobileMock.mockReturnValue(true);
-
-    const { container } = render(
-      <MdxEditor
-        value={"# Heading\n\nParagraph"}
-        onChange={vi.fn()}
-        inlineTableOfContents={true}
-      />
-    );
-
-    const root = container.firstElementChild as HTMLDivElement;
-    const toolbarConfig = kitToolbarPluginMock.mock.calls[0]?.[0] as {
-      mobileTableOfContents?: React.ReactNode;
-    };
-
-    expect(root.hasAttribute("data-inline-toc")).toBe(false);
-    expect(within(container).queryByRole("button", { name: "Pin table of contents" })).toBeNull();
-    expect(toolbarConfig.mobileTableOfContents).toBeTruthy();
-  });
-
-  test("pins the inline table of contents into a sidebar and unpins back to the flyout", () => {
-    const { container } = render(
-      <MdxEditor
-        value={"# Heading\n\nParagraph"}
-        onChange={vi.fn()}
-        inlineTableOfContents={true}
-      />
-    );
-
-    const root = container.firstElementChild as HTMLDivElement;
-    const view = within(container);
-    expect(root.getAttribute("data-inline-toc")).toBe("true");
-
-    fireEvent.click(view.getByRole("button", { name: "Pin table of contents" }));
-
-    expect(root.hasAttribute("data-inline-toc")).toBe(false);
-    expect(view.queryByRole("button", { name: "Pin table of contents" })).toBeNull();
-    expect(window.localStorage.getItem("convoy.mdx-editor.toc-pinned")).toBe("true");
-
-    fireEvent.click(view.getByRole("button", { name: "Unpin table of contents" }));
-
-    expect(root.getAttribute("data-inline-toc")).toBe("true");
-    expect(view.queryByRole("button", { name: "Unpin table of contents" })).toBeNull();
-    expect(window.localStorage.getItem("convoy.mdx-editor.toc-pinned")).toBe("false");
-  });
-
-  test("restores the pinned table of contents from localStorage", () => {
-    window.localStorage.setItem("convoy.mdx-editor.toc-pinned", "true");
-
-    const { container } = render(
-      <MdxEditor
-        value={"# Heading\n\nParagraph"}
-        onChange={vi.fn()}
-        inlineTableOfContents={true}
-      />
-    );
-
-    const root = container.firstElementChild as HTMLDivElement;
-    expect(root.hasAttribute("data-inline-toc")).toBe(false);
-    expect(
-      within(container).getByRole("button", { name: "Unpin table of contents" })
-    ).toBeTruthy();
   });
 
   test("passes sticky toolbar configuration only when requested", () => {

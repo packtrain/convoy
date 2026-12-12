@@ -12,8 +12,8 @@ import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 
-import { codeBlockLanguages } from "./lib/code-block-languages";
-import { MermaidDiagram } from "./mermaid-diagram";
+import { codeBlockLanguages } from "@/lib/editor/code-block-languages";
+import { MermaidDiagram } from "@/components/custom/mermaid-diagram";
 import { Button } from "./ui/button";
 import { Select, SelectContent, SelectItem, SelectItemText, SelectTrigger } from "./ui/select";
 

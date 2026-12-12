@@ -63,22 +63,22 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
   }, [code, reactId, resolvedTheme]);
 
   const editButton = (
-    <ControlButton label="Edit diagram source" className="mdx-editor-kit__mermaid-edit" onClick={onEdit}>
+    <ControlButton label="Edit diagram source" className="mermaid-diagram-edit" onClick={onEdit}>
       <Pencil />
     </ControlButton>
   );
 
   if (!svg) {
     return (
-      <div className="mdx-editor-kit__mermaid mdx-editor-kit__mermaid-placeholder">
-        <div className="mdx-editor-kit__mermaid-controls">{editButton}</div>
+      <div className="mermaid-diagram mermaid-diagram-placeholder">
+        <div className="mermaid-diagram-controls">{editButton}</div>
         {error ? (
-          <span className="mdx-editor-kit__mermaid-error">
+          <span className="mermaid-diagram-error">
             <span>Diagram could not be rendered: {error}</span>
-            <code className="mdx-editor-kit__mermaid-source">{code}</code>
+            <code className="mermaid-diagram-source">{code}</code>
           </span>
         ) : (
-          <span className="mdx-editor-kit__mermaid-loading">Rendering diagram…</span>
+          <span className="mermaid-diagram-loading">Rendering diagram…</span>
         )}
       </div>
     );
@@ -87,7 +87,7 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
   const downloads = <DownloadPopover code={code} />;
 
   return (
-    <div className="mdx-editor-kit__mermaid">
+    <div className="mermaid-diagram">
       <DiagramViewer
         svg={svg}
         controls={
@@ -100,11 +100,11 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
           </>
         }
       />
-      {error && <span className="mdx-editor-kit__mermaid-error">Diagram could not be rendered: {error}</span>}
+      {error && <span className="mermaid-diagram-error">Diagram could not be rendered: {error}</span>}
 
       <Dialog open={fullscreen} onOpenChange={setFullscreen}>
         <DialogContent
-          className="mdx-editor-kit__mermaid-fullscreen flex h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-2rem)]"
+          className="mermaid-diagram-fullscreen flex h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-2rem)]"
           closeButtonClassName="z-10"
           aria-describedby={undefined}
         >
@@ -147,8 +147,8 @@ function DiagramViewer({
   }, [wheelZooms]);
 
   return (
-    <div className="mdx-editor-kit__mermaid-viewer">
-      <div className="mdx-editor-kit__mermaid-controls">
+    <div className="mermaid-diagram-viewer">
+      <div className="mermaid-diagram-controls">
         {controls}
         <ControlButton label="Zoom out" onClick={() => zoom(1 / ZOOM_STEP)}>
           <ZoomOut />
@@ -162,7 +162,7 @@ function DiagramViewer({
       </div>
       <div
         ref={viewportRef}
-        className="mdx-editor-kit__mermaid-viewport"
+        className="mermaid-diagram-viewport"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.preventDefault();
@@ -178,7 +178,7 @@ function DiagramViewer({
         onPointerCancel={() => (dragRef.current = null)}
       >
         <div
-          className="mdx-editor-kit__mermaid-svg"
+          className="mermaid-diagram-svg"
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
           // securityLevel "strict" (the @streamdown/mermaid default) sanitizes the SVG.
           dangerouslySetInnerHTML={{ __html: svg }}

@@ -10,30 +10,24 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { CollaborativeDoc } from "@/components/blocks/collaboration";
 import { TaskDescriptionEditor } from "@/components/blocks/tasks/task-description-editor";
 import { ArtifactEditorSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
-import { MdxInlineTableOfContents } from "@/components/mdx-editor/inline-table-of-contents";
-import { tocHeadingsFromTitles, type MdxTocHeading } from "@/components/mdx-editor/lib/extract-mdx-headings";
-import { MdxMobileTableOfContents } from "@/components/mdx-editor/mobile-table-of-contents";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { uploadToStorage } from "@/hooks/uploads/use-storage-upload-queue";
 import { getContentType } from "@/lib/tasks/files";
-import { useNavigationLocation } from "@/lib/navigation";
 import { artifactContentCodec, dataImageSources } from "@/convex/lib/contracts/taskDescription";
 import { errors } from "@/convex/tasks/errors";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { ARTIFACT_EDITOR_EXTENSIONS } from "./code-block-view";
 import { ArtifactSourceEditor } from "./artifact-source-editor";
+import { InlineTableOfContents } from "./inline-table-of-contents";
+import { MobileTableOfContents } from "./mobile-table-of-contents";
+import { tocHeadingsFromTitles, type TocHeading } from "./toc-headings";
 
-/** `?editor=tiptap` opens Markdown artifacts in the live editor until it becomes the default (OS-2894). */
-export function useLiveArtifactEditorOptIn(): boolean {
-  return new URLSearchParams(useNavigationLocation().search).get("editor") === "tiptap";
-}
-
-/** The doc's headings in DOM order, with the MDX editor's ids. */
-function docHeadings(doc: ProseMirrorNode): MdxTocHeading[] {
-  const entries: Array<{ depth: MdxTocHeading["depth"]; title: string }> = [];
+/** The doc's headings in DOM order. */
+function docHeadings(doc: ProseMirrorNode): TocHeading[] {
+  const entries: Array<{ depth: TocHeading["depth"]; title: string }> = [];
   doc.descendants((node) => {
-    if (node.type.name === "heading") entries.push({ depth: node.attrs.level as MdxTocHeading["depth"], title: node.textContent });
+    if (node.type.name === "heading") entries.push({ depth: node.attrs.level as TocHeading["depth"], title: node.textContent });
     return !node.isTextblock;
   });
   return tocHeadingsFromTitles(entries);
@@ -69,7 +63,7 @@ const RefuseDataImages = Extension.create({
 });
 const EDITOR_EXTENSIONS = [...ARTIFACT_EDITOR_EXTENSIONS, RefuseDataImages];
 
-const sameHeadings = (a: MdxTocHeading[], b: MdxTocHeading[]) =>
+const sameHeadings = (a: TocHeading[], b: TocHeading[]) =>
   a.length === b.length && a.every((heading, i) => heading.id === b[i].id && heading.depth === b[i].depth && heading.title === b[i].title);
 
 /**
@@ -119,7 +113,7 @@ export function ArtifactDocEditor(props: {
     },
     [flushSourceRef, markdownRef, setEditor]
   );
-  const [headings, setHeadings] = useState<MdxTocHeading[]>([]);
+  const [headings, setHeadings] = useState<TocHeading[]>([]);
   useEffect(() => {
     if (!editor) return;
     const sync = () => setHeadings((current) => {
@@ -142,13 +136,19 @@ export function ArtifactDocEditor(props: {
 
   return (
     <div ref={rootRef} className="relative flex flex-1 flex-col">
-      {!isMobile && !sourceMode && <MdxInlineTableOfContents {...toc} />}
+      {/* Keyed on the editor: the live editor replacing a read copy applies the URL hash again. Hidden, not
+          unmounted, in source mode, so coming back doesn't apply it a second time. */}
+      {!isMobile && (
+        <div hidden={sourceMode}>
+          <InlineTableOfContents key={editor?.instanceId} {...toc} />
+        </div>
+      )}
       <CollaborativeDoc
         key={artifactId}
         syncApi={api.tasks.artifactSync}
         docId={artifactId}
         readOnly={readOnly}
-        loading={<ArtifactEditorSkeleton />}
+        loading={<ArtifactEditorSkeleton fullWidth={fullWidth} />}
       >
         {/* No live doc (a viewer, or `open` failed): the read copy, read-only, since nothing would save edits. */}
         {(sync) => (
@@ -162,7 +162,7 @@ export function ArtifactDocEditor(props: {
             borderless
             className={cn("flex flex-1 flex-col", sourceMode && "hidden")}
             editorContentClassName={cn("px-4 py-6 md:py-10 md:pl-19 md:pr-10", !fullWidth && "mx-auto w-full max-w-240")}
-            toolbarEnd={isMobile ? <MdxMobileTableOfContents {...toc} /> : null}
+            toolbarEnd={isMobile ? <MobileTableOfContents {...toc} /> : null}
             onEditor={sync ? onLiveEditor : setEditor}
             uploadImage={uploadImage}
           />

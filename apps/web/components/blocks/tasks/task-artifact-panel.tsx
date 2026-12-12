@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
-import dynamic from "next/dynamic";
 import {
   Download,
   FileCode2,
@@ -17,11 +16,11 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { ArtifactEditorSkeleton, TaskArtifactPanelSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
+import { TaskArtifactPanelSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
 import { Spinner } from "@/components/custom/spinner";
 import { Button } from "@/components/ui/button";
 import { HtmlArtifactFrame } from "@/components/blocks/tasks/html-artifact-frame";
-import { ArtifactDocEditor, useLiveArtifactEditorOptIn } from "@/components/blocks/tasks/artifact-editor";
+import { ArtifactDocEditor } from "@/components/blocks/tasks/artifact-editor";
 import {
   ArtifactCommentsRail,
   type CommentSort,
@@ -31,7 +30,6 @@ import {
   readCommentPrefs,
   writeCommentPrefs,
 } from "@/components/blocks/tasks/artifact-comments/lib/comment-prefs";
-import { CommentOverlay } from "@/components/blocks/tasks/artifact-comments/comment-overlay";
 import {
   captureDocSelection,
   commentAtTarget,
@@ -44,14 +42,6 @@ import {
   filterOpenCommentThreads,
 } from "@/lib/threads/artifact-comments-handoff";
 import {
-  captureSelection,
-  caretOffset,
-  getEditable,
-  rangeForOffsets,
-  textOf,
-} from "@/components/blocks/tasks/artifact-comments/lib/dom-anchor";
-import {
-  locateAnchor,
   locateAnchorLines,
   type CommentAnchor,
 } from "@/components/blocks/tasks/artifact-comments/lib/locate-anchor";
@@ -71,8 +61,8 @@ import { ARTIFACT_COMMENTS_RESIZE_BOUNDS } from "@/lib/tasks/constants";
 import { useTaskArtifact } from "@/lib/tasks/hooks/use-task-artifacts";
 import {
   UNTITLED_ARTIFACT_NAME,
-  useArtifactAutosave,
-} from "@/lib/tasks/hooks/detail/use-artifact-autosave";
+  useArtifactNameAutosave,
+} from "@/lib/tasks/hooks/detail/use-artifact-name-autosave";
 import { downloadArtifact, downloadMarkdownArtifact } from "@/lib/tasks/download-artifact";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -85,14 +75,6 @@ const FULL_WIDTH_STORAGE_KEY = "task-artifact-full-width";
 function readStoredFullWidth() {
   return readLocalString(FULL_WIDTH_STORAGE_KEY) === "true";
 }
-
-const MdxEditor = dynamic(
-  () => import("@/components/mdx-editor").then((mod) => mod.MdxEditor),
-  {
-    ssr: false,
-    loading: () => <ArtifactEditorSkeleton />,
-  }
-);
 
 interface TaskArtifactPanelProps {
   selectedArtifactId: string;
@@ -107,11 +89,7 @@ interface TaskArtifactPanelProps {
   backTarget?: RouteTarget;
   onClose: () => void;
   onInvalidSelection: () => void;
-  onUpdateArtifact: (args: {
-    artifactId: Id<"taskArtifacts">;
-    name?: string;
-    content?: string;
-  }) => Promise<void>;
+  onUpdateArtifact: (args: { artifactId: Id<"taskArtifacts">; name: string }) => Promise<void>;
   disabled?: boolean;
   // Task context for the send-comments-to-thread action; the menu is hidden
   // when any of these are missing.
@@ -216,11 +194,7 @@ function TaskArtifactPanelContent({
   backTarget?: RouteTarget;
   isMobile: boolean;
   onClose: () => void;
-  onUpdateArtifact: (args: {
-    artifactId: Id<"taskArtifacts">;
-    name?: string;
-    content?: string;
-  }) => Promise<void>;
+  onUpdateArtifact: (args: { artifactId: Id<"taskArtifacts">; name: string }) => Promise<void>;
   disabled: boolean;
   projectId?: Id<"projects">;
   taskId?: Id<"tasks">;
@@ -230,7 +204,6 @@ function TaskArtifactPanelContent({
   const params = useRouteParams<{ organizationSlug?: string; projectAlias?: string }>();
   const artifactContentType = artifact.contentType ?? "markdown";
   const isHtml = artifactContentType === "html";
-  const isLive = useLiveArtifactEditorOptIn() && !isHtml;
   const liveMarkdownRef = useRef<(() => string) | null>(null);
   const [liveEditor, setLiveEditor] = useState<Editor | null>(null);
   const [isSourceMode, setIsSourceMode] = useState(false);
@@ -248,11 +221,9 @@ function TaskArtifactPanelContent({
   const {
     nameInputValue,
     setNameInputValue,
-    content,
-    setContent,
     saveState,
     saveStatusText,
-  } = useArtifactAutosave({ artifact, onUpdateArtifact, disabled });
+  } = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
   const editorScrollContainerRef = useRef<HTMLDivElement>(null);
 
   const [isFullWidth, setIsFullWidth] = useState(readStoredFullWidth);
@@ -263,8 +234,8 @@ function TaskArtifactPanelContent({
     writeLocalString(FULL_WIDTH_STORAGE_KEY, String(next));
   };
 
-  // The live doc as Markdown, else the MDX editor's content.
-  const currentMarkdown = () => (isLive ? (liveMarkdownRef.current?.() ?? artifact.content) : content);
+  // The live doc as Markdown, else the stored copy (HTML, or a read-only copy with no live doc).
+  const currentMarkdown = () => liveMarkdownRef.current?.() ?? artifact.content;
 
   const isDownloadingRef = useRef(false);
   const handleDownload = async () => {
@@ -335,11 +306,6 @@ function TaskArtifactPanelContent({
     left: number;
   } | null>(null);
 
-  const visibleThreads = useMemo(
-    () => (showResolved ? threads : threads.filter((t) => t.root.status !== "resolved")),
-    [threads, showResolved]
-  );
-
   const openThreads = useMemo(() => filterOpenCommentThreads(threads), [threads]);
   // Enrich anchors with their line range in the markdown source so the
   // handoff message can point the agent at the right lines; anchors capture
@@ -405,11 +371,6 @@ function TaskArtifactPanelContent({
         })),
     [threads, showResolved]
   );
-  const overlayComments = useMemo(
-    () => anchoredComments.filter((comment) => !comment.hidden),
-    [anchoredComments]
-  );
-
   const handleDetachedChange = useCallback(
     (ids: string[], positions: ReadonlyMap<string, number>) => {
       setDetachedIds((prev) => {
@@ -429,7 +390,7 @@ function TaskArtifactPanelContent({
     []
   );
 
-  useCommentDecorations(isLive ? liveEditor : null, {
+  useCommentDecorations(liveEditor, {
     comments: anchoredComments,
     activeId: activeCommentId,
     onDetachedChange: handleDetachedChange,
@@ -437,20 +398,10 @@ function TaskArtifactPanelContent({
 
   const scrollToHighlight = useCallback(
     (commentId: Id<"artifactComments">) => {
-      if (isLive) {
-        // Also called a frame later, when the panel may have closed.
-        if (liveEditor && !liveEditor.isDestroyed) scrollToComment(liveEditor.view, commentId);
-        return;
-      }
-      const editable = getEditable(editorWrapperRef.current);
-      const anchor = threads.find((t) => t.root._id === commentId)?.root.anchor;
-      if (!editable || !anchor) return;
-      const located = locateAnchor(textOf(editable), anchor);
-      const range = located && rangeForOffsets(editable, located.start, located.end);
-      const target = range?.startContainer.parentElement;
-      target?.scrollIntoView({ block: "center", behavior: "smooth" });
+      // Also called a frame later, when the panel may have closed.
+      if (liveEditor && !liveEditor.isDestroyed) scrollToComment(liveEditor.view, commentId);
     },
-    [threads, isLive, liveEditor]
+    [liveEditor]
   );
 
   const activateComment = useCallback(
@@ -461,60 +412,46 @@ function TaskArtifactPanelContent({
     [setCommentsOpen]
   );
 
-  const handleLiveEditorMouseUp = useCallback((event: MouseEvent) => {
+  /** Puts the Comment button under the editor's text selection; false when there is none. */
+  const showCommentButton = useCallback(() => {
     const wrapper = editorWrapperRef.current;
     // Source mode hides the editor, so its selection isn't what the user sees.
-    if (!wrapper || !liveEditor || isSourceMode) return;
+    if (!wrapper || !liveEditor || isSourceMode) return false;
     const selected = captureDocSelection(liveEditor.view);
-    if (selected) {
-      const base = wrapper.getBoundingClientRect();
-      setSelectionButton({
-        anchor: selected.anchor,
-        top: selected.rect.bottom - base.top + 6,
-        left: Math.max(0, selected.rect.right - base.left - 40),
-      });
-      return;
-    }
+    if (!selected) return false;
+    const base = wrapper.getBoundingClientRect();
+    setSelectionButton({
+      anchor: selected.anchor,
+      top: selected.rect.bottom - base.top + 6,
+      left: Math.max(0, selected.rect.right - base.left - 40),
+    });
+    return true;
+  }, [liveEditor, isSourceMode]);
+
+  const handleEditorMouseUp = useCallback((event: MouseEvent) => {
+    // Pressing Comment itself keeps the quote it shows.
+    if (event.target instanceof Element && event.target.closest("[data-comment-button]")) return;
+    if (!liveEditor || isSourceMode || showCommentButton()) return;
     setSelectionButton(null);
     const hit = commentAtTarget(liveEditor.view, event.target);
     if (hit) activateComment(hit as Id<"artifactComments">);
-  }, [liveEditor, isSourceMode, activateComment]);
+  }, [liveEditor, isSourceMode, showCommentButton, activateComment]);
 
-  const handleEditorMouseUp = useCallback(() => {
-    const wrapper = editorWrapperRef.current;
-    const editable = getEditable(wrapper);
-    if (!wrapper || !editable) return;
-
-    const anchor = captureSelection(editable);
-    if (anchor) {
-      const rects = window.getSelection()?.getRangeAt(0).getClientRects();
-      const last = rects && rects.length > 0 ? rects[rects.length - 1] : null;
-      const base = wrapper.getBoundingClientRect();
-      if (!last) return;
-      setSelectionButton({
-        anchor,
-        top: last.bottom - base.top + 6,
-        left: Math.max(0, last.right - base.left - 40),
-      });
-      return;
-    }
-
-    setSelectionButton(null);
-
-    // Collapsed click: activate the comment under the caret (the highlight
-    // overlay is pointer-transparent).
-    const offset = caretOffset(editable);
-    if (offset === null) return;
-    const content = textOf(editable);
-    const hit = visibleThreads.find((t) => {
-      if (!t.root.anchor) return false;
-      const range = locateAnchor(content, t.root.anchor);
-      return range !== null && offset >= range.start && offset <= range.end;
-    });
-    if (hit) activateComment(hit.root._id);
-  }, [visibleThreads, activateComment]);
+  // A touch selection (long press, dragged handles) fires no mouseup on the editor; a mouse drag waits for it.
+  const lastPointerTypeRef = useRef<string | null>(null);
+  // From a pointerdown on Comment until its click or the next press: the tap clears the selection first.
+  const isPressingCommentRef = useRef(false);
+  useEffect(() => {
+    const onSelectionChange = () => {
+      if (lastPointerTypeRef.current !== "touch" || isPressingCommentRef.current) return;
+      if (!showCommentButton()) setSelectionButton(null);
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => document.removeEventListener("selectionchange", onSelectionChange);
+  }, [showCommentButton]);
 
   const startPendingComment = useCallback(() => {
+    isPressingCommentRef.current = false;
     if (!selectionButton) return;
     setPendingComment({ anchor: selectionButton.anchor });
     setSelectionButton(null);
@@ -546,8 +483,7 @@ function TaskArtifactPanelContent({
   const showCommentsToggle = !isHtml && (rootCommentCount > 0 || !disabled);
 
   // Keep the comments-rail header exactly as tall as the editor toolbar so
-  // their bottom borders form one continuous line. The toolbar renders
-  // asynchronously (same approach as the pinned ToC sync in mdx-editor).
+  // their bottom borders form one continuous line. The toolbar renders asynchronously.
   const [toolbarHeight, setToolbarHeight] = useState<number | undefined>(undefined);
   useEffect(() => {
     if (isHtml || !isCommentsOpen) return;
@@ -556,7 +492,7 @@ function TaskArtifactPanelContent({
 
     let resizeObserver: ResizeObserver | null = null;
     const observeToolbar = () => {
-      const toolbar = wrapper.querySelector(".mdx-editor-kit__toolbar, .tiptap-toolbar");
+      const toolbar = wrapper.querySelector(".tiptap-toolbar");
       if (!toolbar) return false;
       const sync = () => setToolbarHeight(Math.round(toolbar.getBoundingClientRect().height));
       sync();
@@ -576,7 +512,8 @@ function TaskArtifactPanelContent({
       mutationObserver.disconnect();
       resizeObserver?.disconnect();
     };
-  }, [isHtml, isCommentsOpen]);
+    // A new editor (the live one replacing the read copy) brings a new toolbar.
+  }, [isHtml, isCommentsOpen, liveEditor]);
 
   return (
     <ArtifactPanelFrame
@@ -613,33 +550,33 @@ function TaskArtifactPanelContent({
               <span className="truncate">{saveStatusText}</span>
             </div>
           </div>
-          {isLive ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="cursor-pointer"
-              onClick={() => {
-                setSelectionButton(null);
-                if (isSourceMode) leaveSourceMode();
-                else setIsSourceMode(true);
-              }}
-              aria-label={isSourceMode ? "Rich text" : "Markdown source"}
-              title={isSourceMode ? "Rich text" : "Markdown source"}
-            >
-              {isSourceMode ? <FilePenLine /> : <FileCode2 />}
-            </Button>
-          ) : null}
           {!isHtml ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="cursor-pointer"
-              onClick={toggleFullWidth}
-              aria-label={isFullWidth ? "Narrow width" : "Full width"}
-              title={isFullWidth ? "Narrow width" : "Full width"}
-            >
-              {isFullWidth ? <FoldHorizontal /> : <UnfoldHorizontal />}
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="cursor-pointer"
+                onClick={() => {
+                  setSelectionButton(null);
+                  if (isSourceMode) leaveSourceMode();
+                  else setIsSourceMode(true);
+                }}
+                aria-label={isSourceMode ? "Rich text" : "Markdown source"}
+                title={isSourceMode ? "Rich text" : "Markdown source"}
+              >
+                {isSourceMode ? <FilePenLine /> : <FileCode2 />}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="cursor-pointer"
+                onClick={toggleFullWidth}
+                aria-label={isFullWidth ? "Narrow width" : "Full width"}
+                title={isFullWidth ? "Narrow width" : "Full width"}
+              >
+                {isFullWidth ? <FoldHorizontal /> : <UnfoldHorizontal />}
+              </Button>
+            </>
           ) : null}
           {!fullPage && fullPageHref ? (
             <Button
@@ -730,49 +667,34 @@ function TaskArtifactPanelContent({
             <div
               ref={editorWrapperRef}
               className="relative flex flex-1 flex-col"
-              onMouseUp={isLive ? handleLiveEditorMouseUp : handleEditorMouseUp}
+              onMouseUp={handleEditorMouseUp}
+              onPointerDown={(event) => {
+                lastPointerTypeRef.current = event.pointerType;
+                isPressingCommentRef.current = event.target instanceof Element && !!event.target.closest("[data-comment-button]");
+              }}
+              onPointerCancel={() => {
+                // A press that became a scroll: no click follows, so recheck the selection now.
+                if (!isPressingCommentRef.current) return;
+                isPressingCommentRef.current = false;
+                if (!showCommentButton()) setSelectionButton(null);
+              }}
             >
-              {isLive ? (
-                <ArtifactDocEditor
-                  artifactId={artifact._id}
-                  taskId={artifact.taskId}
-                  content={artifact.content}
-                  title={artifact.name}
-                  readOnly={disabled}
-                  fullWidth={isFullWidth}
-                  scrollContainerRef={editorScrollContainerRef}
-                  markdownRef={liveMarkdownRef}
-                  onEditor={setLiveEditor}
-                  sourceMode={isSourceMode}
-                  flushSourceRef={flushSourceRef}
+              <ArtifactDocEditor
+                artifactId={artifact._id}
+                taskId={artifact.taskId}
+                content={artifact.content}
+                title={artifact.name}
+                readOnly={disabled}
+                fullWidth={isFullWidth}
+                scrollContainerRef={editorScrollContainerRef}
+                markdownRef={liveMarkdownRef}
+                onEditor={setLiveEditor}
+                sourceMode={isSourceMode}
+                flushSourceRef={flushSourceRef}
                 />
-              ) : (
-                <>
-                  <MdxEditor
-                    value={content}
-                    onChange={setContent}
-                    showDiffMode={false}
-                    stickyToolbar={true}
-                    density="compact"
-                    contentPadding="spacious"
-                    contentWidth={isFullWidth ? "default" : "narrow"}
-                    disabled={disabled}
-                    inlineTableOfContents={{
-                      scrollContainerRef: editorScrollContainerRef,
-                      title: artifact.name,
-                    }}
-                    className="flex-1"
-                  />
-                  <CommentOverlay
-                    rootRef={editorWrapperRef}
-                    comments={overlayComments}
-                    activeId={activeCommentId}
-                    onDetachedChange={handleDetachedChange}
-                  />
-                </>
-              )}
               {selectionButton && !disabled && (
                 <div
+                  data-comment-button
                   // Below the sticky toolbar (z-10) so it scrolls under it.
                   className="absolute z-[5]"
                   style={{ top: selectionButton.top, left: selectionButton.left }}

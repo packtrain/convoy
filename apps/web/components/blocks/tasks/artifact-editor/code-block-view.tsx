@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditorState, type NodeViewProps } from "@tiptap/react";
 import type { AnyExtension } from "@tiptap/core";
-import { codeBlockLanguages } from "@/components/mdx-editor/lib/code-block-languages";
-import { MermaidDiagram } from "@/components/mdx-editor/mermaid-diagram";
+import { codeBlockLanguages } from "@/lib/editor/code-block-languages";
+import { MermaidDiagram } from "@/components/custom/mermaid-diagram";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { ARTIFACT_SCHEMA_EXTENSIONS, FencedCodeBlock } from "@/lib/tasks/task-description-markdown";
 import { codeHighlightPlugin } from "./code-highlight";
@@ -34,8 +34,11 @@ function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps
       return from > pos && to < pos + current.state.doc.nodeAt(pos)!.nodeSize;
     },
   });
+  const editable = useEditorState({ editor, selector: ({ editor: current }) => current.isEditable });
+  // Edit access went away: the menu closes and stays closed when access returns.
+  if (!editable && pickerOpen) setPickerOpen(false);
   // The picker shows, and a diagram's source unfolds, while focus and the caret are in this block, or its menu is open.
-  const active = (caretInBlock && focused) || pickerOpen;
+  const active = editable && ((caretInBlock && focused) || pickerOpen);
   const editSource = () => {
     const pos = getPos();
     if (pos !== undefined) editor.chain().focus().setTextSelection(pos + node.nodeSize - 1).run();
@@ -57,7 +60,7 @@ function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps
             onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setFocused(false)}
           >
             {/* "" keeps it controlled for an unlabeled fence, so a choice undone can be picked again. */}
-            <Select value={label ? language : ""} open={pickerOpen} onOpenChange={setPickerOpen} onValueChange={(next) => updateAttributes({ language: next })}>
+            <Select value={label ? language : ""} open={pickerOpen} onOpenChange={setPickerOpen} onValueChange={(next) => editor.isEditable && updateAttributes({ language: next })}>
               <SelectTrigger size="sm" aria-label="Code block language" data-code-block-language="" className="bg-background text-xs">
                 {label ?? "Plain text"}
               </SelectTrigger>

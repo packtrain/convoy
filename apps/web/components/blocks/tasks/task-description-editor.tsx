@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { EditorContent, EditorContext, useEditor, type AnyExtension, type Editor, type JSONContent } from "@tiptap/react";
 import { useMutation } from "convex/react";
 import { toast } from "@/lib/toast";
@@ -509,6 +509,15 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
     editorRef.current = editor;
   }, [editor]);
 
+  // `useEditor` sets `editable` only at creation; permission can load or change after the doc.
+  // A layout effect, so the remounted toolbar buttons (keyed below) read the new value. The empty
+  // transaction re-runs editor-state selectors, such as a code block's language picker.
+  useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed || editor.isEditable === !disabled) return;
+    editor.setEditable(!disabled, false);
+    editor.view.dispatch(editor.state.tr);
+  }, [editor, disabled]);
+
   useEffect(() => {
     if (!editor || !onEditor) return;
     onEditor(editor);
@@ -561,6 +570,8 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
             variant="fixed"
             className="!sticky !top-0 !h-auto !border-t-0 !border-b !border-border !bg-background rounded-t-lg"
           >
+            {/* The buttons read editability on mount and on selection changes only; the toolbar element stays. */}
+            <Fragment key={disabled ? "read-only" : "editable"}>
             {compactToolbar ? null : (
               <>
                 <ToolbarGroup>
@@ -682,6 +693,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
 
             <Spacer />
             {toolbarEnd}
+            </Fragment>
           </Toolbar>
         ) : null}
 

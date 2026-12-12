@@ -22,8 +22,8 @@ export interface CommentAnchor {
   startOffset: number;
 }
 
-/** An anchored comment as a highlight engine sees it. `hidden` (Tiptap only) keeps it mapped but undrawn. */
-export interface OverlayComment {
+/** An anchored comment as the highlight plugin sees it. `hidden` keeps it mapped but undrawn. */
+export interface AnchoredComment {
   id: string;
   anchor: CommentAnchor;
   resolved: boolean;

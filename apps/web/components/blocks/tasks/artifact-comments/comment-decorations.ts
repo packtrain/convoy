@@ -8,14 +8,14 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { cn } from "@/lib/utils";
 
 import { captureAnchor, docText, offsetAt, rangeAt, type DocText } from "./lib/doc-anchor";
-import { locateAnchor, type CommentAnchor, type DetachedChange, type OverlayComment } from "./lib/locate-anchor";
+import { locateAnchor, type CommentAnchor, type DetachedChange, type AnchoredComment } from "./lib/locate-anchor";
 
 // Comment highlights in the Tiptap editor, as ProseMirror decorations (docs/specs/artifact-comments.md#anchoring).
 
 type PosRange = { from: number; to: number };
-type Placed = OverlayComment & { range: PosRange | null };
+type Placed = AnchoredComment & { range: PosRange | null };
 type PluginState = { placed: Placed[]; activeId: string | null; decorations: DecorationSet };
-type Meta = { comments: OverlayComment[]; activeId: string | null } | { relocate: true };
+type Meta = { comments: AnchoredComment[]; activeId: string | null } | { relocate: true };
 
 const commentDecorationsKey = new PluginKey<PluginState>("artifactCommentDecorations");
 
@@ -126,7 +126,7 @@ function commentDecorationsPlugin(onDetachedChange: { current: DetachedChange })
 /** Highlights `comments` in `editor` and reports which have no home in the doc, plus each located one's doc-text offset. */
 export function useCommentDecorations(
   editor: Editor | null,
-  { comments, activeId, onDetachedChange }: { comments: OverlayComment[]; activeId: string | null; onDetachedChange: DetachedChange }
+  { comments, activeId, onDetachedChange }: { comments: AnchoredComment[]; activeId: string | null; onDetachedChange: DetachedChange }
 ) {
   const onDetachedChangeRef = useRef(onDetachedChange);
   useEffect(() => {

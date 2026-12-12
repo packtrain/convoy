@@ -46,8 +46,11 @@ const editorMocks = vi.hoisted(() => {
       isEmpty: true,
       off: vi.fn(),
       on: vi.fn(),
+      setEditable: vi.fn(),
+      view: { dispatch: vi.fn() },
       state: {
         doc,
+        tr: {},
         selection: {
           from: 0,
           to: 0,

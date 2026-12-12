@@ -3,18 +3,21 @@
  */
 
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { ReactNode } from "react";
 import type { JSONContent } from "@tiptap/core";
 import type { Editor } from "@tiptap/react";
 import type { Id } from "@/convex/_generated/dataModel";
+import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
 import { ArtifactDocEditor } from "./index";
 
 const mocks = vi.hoisted(() => ({
   collaborativeDoc: vi.fn(),
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
   sync: null as { content: JSONContent; extensions: [] } | null,
+  isMobile: false,
+  loading: false,
 }));
 const mutation = (name: string) => {
   if (!mocks.mutations.has(name)) mocks.mutations.set(name, vi.fn());
@@ -22,16 +25,21 @@ const mutation = (name: string) => {
 };
 
 vi.mock("convex/react", () => ({ useMutation: (ref: FunctionReference<"mutation">) => mutation(getFunctionName(ref)) }));
-vi.mock("@/hooks/browser/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/hooks/browser/use-mobile", () => ({ useIsMobile: () => mocks.isMobile }));
 // No live doc to join unless a test sets `mocks.sync`: the editor renders the read copy, read-only.
 vi.mock("@/components/blocks/collaboration", () => ({
-  CollaborativeDoc: (props: { readOnly: boolean; children: (synced: typeof mocks.sync) => ReactNode }) => {
+  CollaborativeDoc: (props: { readOnly: boolean; loading: ReactNode; children: (synced: typeof mocks.sync) => ReactNode }) => {
     mocks.collaborativeDoc(props);
-    return <>{props.children(mocks.sync)}</>;
+    return <>{mocks.loading ? props.loading : props.children(mocks.sync)}</>;
   },
 }));
 
 beforeAll(() => {
+  // Radix Select uses pointer capture and scrollIntoView, which jsdom lacks.
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.scrollIntoView ??= () => {};
+  Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
@@ -41,6 +49,9 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   mocks.sync = null;
+  mocks.isMobile = false;
+  mocks.loading = false;
+  window.history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
 });
 
@@ -87,6 +98,95 @@ describe("ArtifactDocEditor", () => {
     // Hidden, not unmounted: it keeps syncing, so the text can follow the doc.
     expect(screen.getByRole("textbox", { name: "Artifact editor" }).closest(".hidden")).not.toBeNull();
     expect(screen.queryByRole("navigation", { name: "Plan" })).toBeNull();
+  });
+
+  // Not the desktop read-copy test: on mobile only the toolbar's drawer button holds the table of contents.
+  test("on mobile, a heading link in the URL lands with the drawer closed", async () => {
+    mocks.isMobile = true;
+    window.history.replaceState(null, "", "/#mdx-heading-steps");
+    const scrollContainer = document.createElement("div");
+    const scrollTo = vi.fn();
+    scrollContainer.scrollTo = scrollTo;
+    render(
+      <ArtifactDocEditor
+        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        taskId={"task_1" as Id<"tasks">}
+        content={"# Goals\n\nShip it.\n\n## Steps\n\n- one"}
+        title="Plan"
+        readOnly
+        fullWidth={false}
+        scrollContainerRef={{ current: scrollContainer }}
+        markdownRef={{ current: null }}
+      />
+    );
+
+    await screen.findByRole("button", { name: "Open table of contents" });
+    await waitFor(() => expect(document.getElementById("mdx-heading-steps")?.textContent).toBe("Steps"));
+    expect(scrollTo).toHaveBeenCalled();
+  });
+
+  // Not the mobile hash test: on desktop the outline sits outside the doc, so it outlives the read copy.
+  test("a heading link in the URL lands again in the live editor that replaces the read copy", async () => {
+    window.history.replaceState(null, "", "/#mdx-heading-steps");
+    const scrollContainer = document.createElement("div");
+    const scrollTo = vi.fn();
+    scrollContainer.scrollTo = scrollTo;
+    const renderEditor = (readOnly: boolean) => (
+      <ArtifactDocEditor
+        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        taskId={"task_1" as Id<"tasks">}
+        content={"# Goals\n\n## Steps"}
+        title="Plan"
+        readOnly={readOnly}
+        fullWidth={false}
+        scrollContainerRef={{ current: scrollContainer }}
+        markdownRef={{ current: null }}
+      />
+    );
+    // The role is still loading: the read copy shows and takes the hash.
+    const { rerender } = render(renderEditor(true));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+
+    // Edit rights arrive: the doc loads, then the live editor mounts.
+    mocks.loading = true;
+    rerender(renderEditor(false));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Artifact editor" })).toBeNull());
+    mocks.loading = false;
+    mocks.sync = { content: artifactContentCodec().parse("# Goals\n\n## Steps"), extensions: [] };
+    rerender(renderEditor(false));
+    await screen.findByRole("textbox", { name: "Artifact editor" });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(2));
+  });
+
+  // Not the read-copy replay test: here the same editor stays, only source mode comes and goes.
+  test("leaving source mode doesn't replay the URL's heading hash over a later scroll", async () => {
+    window.history.replaceState(null, "", "/#mdx-heading-steps");
+    mocks.sync = { content: artifactContentCodec().parse("# Goals\n\n## Steps"), extensions: [] };
+    const scrollContainer = document.createElement("div");
+    const scrollTo = vi.fn();
+    scrollContainer.scrollTo = scrollTo;
+    const renderEditor = (sourceMode: boolean) => (
+      <ArtifactDocEditor
+        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        taskId={"task_1" as Id<"tasks">}
+        content={"# Goals\n\n## Steps"}
+        title="Plan"
+        readOnly={false}
+        fullWidth={false}
+        scrollContainerRef={{ current: scrollContainer }}
+        markdownRef={{ current: null }}
+        sourceMode={sourceMode}
+      />
+    );
+    const { rerender } = render(renderEditor(false));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+
+    rerender(renderEditor(true));
+    expect(screen.queryByRole("navigation", { name: "Plan" })).toBeNull();
+    rerender(renderEditor(false));
+    expect(await screen.findByRole("navigation", { name: "Plan" })).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 
   test("an image upload goes to project files for the artifact's task and inserts its /files/ link", async () => {
@@ -145,6 +245,54 @@ describe("ArtifactDocEditor", () => {
 
     editor.commands.insertContentAt(1, "More ");
     expect(editor.state.doc.textContent).toBe("More Text");
+  });
+
+  // Not the read-copy test: this one needs a joined live doc kept across the permission change.
+  test("a joined live doc follows the edit permission both ways without remounting", async () => {
+    mocks.sync = { content: artifactContentCodec().parse("Text\n\n```ts\nconst a = 1;\n```"), extensions: [] };
+    const onEditor = vi.fn();
+    const renderEditor = (readOnly: boolean) => (
+      <ArtifactDocEditor
+        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        taskId={"task_1" as Id<"tasks">}
+        content="Text"
+        title="Plan"
+        readOnly={readOnly}
+        fullWidth={false}
+        scrollContainerRef={{ current: null }}
+        markdownRef={{ current: null }}
+        onEditor={onEditor}
+      />
+    );
+    const { rerender } = render(renderEditor(true));
+    const editor = await screen.findByRole("textbox", { name: "Artifact editor" });
+    expect(editor.getAttribute("contenteditable")).toBe("false");
+
+    expect(screen.queryByRole("button", { name: "Bold" })).toBeNull();
+
+    // The task's role loaded after the doc: the same editor becomes editable, toolbar included, before any caret move.
+    rerender(renderEditor(false));
+    await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("true"));
+    expect(await screen.findByRole("button", { name: "Bold" })).toBeDefined();
+    // The task was archived while open: back to read-only.
+    rerender(renderEditor(true));
+    await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("false"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Bold" })).toBeNull());
+
+    // A code block's language menu left open when access goes away closes, and the fence keeps its language.
+    rerender(renderEditor(false));
+    await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("true"));
+    const live = onEditor.mock.calls.map(([e]) => e).find(Boolean) as Editor;
+    act(() => {
+      live.chain().focus().setTextSelection(live.state.doc.child(0).nodeSize + 2).run();
+    });
+    fireEvent.keyDown(await screen.findByRole("combobox", { name: "Code block language" }), { key: "Enter" });
+    expect(await screen.findByRole("listbox")).toBeDefined();
+    rerender(renderEditor(true));
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    expect(screen.queryByRole("combobox", { name: "Code block language" })).toBeNull();
+    expect(artifactContentCodec().serialize(live.getJSON())).toContain("```ts");
+    expect(new Set(onEditor.mock.calls.map(([e]) => e).filter(Boolean)).size).toBe(1);
   });
 
   test("a source draft refused for a data: image keeps source mode and fails Download instead of losing it", async () => {

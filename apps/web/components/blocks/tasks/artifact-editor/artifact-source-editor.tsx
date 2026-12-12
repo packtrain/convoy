@@ -8,7 +8,7 @@ import { Mapping, type Transform } from "@tiptap/pm/transform";
 import { toast } from "@/lib/toast";
 import { artifactContentCodec, dataImageSources, matchKeys } from "@/convex/lib/contracts/taskDescription";
 import { errors } from "@/convex/tasks/errors";
-import { AUTO_SAVE_DELAY_MS } from "@/lib/tasks/hooks/detail/use-artifact-autosave";
+import { AUTO_SAVE_DELAY_MS } from "@/lib/tasks/hooks/detail/use-artifact-name-autosave";
 
 const codec = artifactContentCodec();
 const toMarkdown = (doc: ProseMirrorNode) => codec.serialize(doc.toJSON() as JSONContent);

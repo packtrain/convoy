@@ -9,7 +9,7 @@ import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
 
 import { captureDocSelection, commentAtTarget, RELOCATE_DEBOUNCE_MS, useCommentDecorations } from "./comment-decorations";
 import { captureAnchor } from "./lib/doc-anchor";
-import type { CommentAnchor, OverlayComment } from "./lib/locate-anchor";
+import type { CommentAnchor, AnchoredComment } from "./lib/locate-anchor";
 
 const editors: Editor[] = [];
 function editorWith(markdown: string, { editable = true } = {}) {
@@ -46,7 +46,7 @@ function posOf(editor: Editor, text: string, occurrence = 1): number {
   return found;
 }
 
-function comment(id: string, anchor: Partial<CommentAnchor> & { text: string }, resolved = false): OverlayComment {
+function comment(id: string, anchor: Partial<CommentAnchor> & { text: string }, resolved = false): AnchoredComment {
   return { id, anchor: { prefix: "", suffix: "", startOffset: 0, ...anchor }, resolved };
 }
 
@@ -54,9 +54,9 @@ function highlights(editor: Editor) {
   return [...editor.view.dom.querySelectorAll<HTMLElement>("[data-comment-id]")].map((el) => [el.dataset.commentId, el.textContent]);
 }
 
-function mount(editor: Editor, comments: OverlayComment[], activeId: string | null = null) {
+function mount(editor: Editor, comments: AnchoredComment[], activeId: string | null = null) {
   const onDetachedChange = vi.fn();
-  const hook = renderHook((props: { comments: OverlayComment[]; activeId: string | null }) =>
+  const hook = renderHook((props: { comments: AnchoredComment[]; activeId: string | null }) =>
     useCommentDecorations(editor, { ...props, onDetachedChange }),
     { initialProps: { comments, activeId } }
   );

@@ -112,25 +112,23 @@ copy: the artifact leaves the source task.
 - Desktop resize behavior is CSS-driven (not JS-throttled measurement in page render state) so browser window resizing remains smooth while preserving the same width constraints.
 - While an artifact is open there are two resize handles: the artifact panel's left edge resizes the artifact panel, and the artifact/details boundary resizes the task details panel. Drags show a guide line and apply on mouse up; see `docs/specs/task-sidebar-resizing.md`.
 - The artifact panel must not clip behind the app sidebar while selected.
-- Opening behavior for markdown artifacts is editor-first using the shared MDX editor surface in `apps/web/components/mdx-editor/`.
-- Markdown artifact editor surfaces opt into the shared editor's spacious content padding so full-size artifact documents have room around rendered content without changing compact editor defaults elsewhere.
-- Markdown artifact content defaults to a narrow, centered readable measure (shared editor `contentWidth="narrow"`, capped at 60rem). A header toggle button switches between narrow and full width; it applies to rich-text mode only (raw markdown source mode stays full width), persists in `localStorage` across artifacts and sessions, and is hidden for html artifacts.
+- Markdown artifacts open editor-first in the live Tiptap editor (`apps/web/components/blocks/tasks/artifact-editor/`, [Live editing](#live-editing)) on every surface: the side panel, the compact panel, the mobile drawer and the full page.
+- Markdown artifact content defaults to a narrow, centered readable measure (capped at 60rem). A header toggle button switches between narrow and full width; it applies to rich text only (source mode stays full width), persists in `localStorage` across artifacts and sessions, and is hidden for html artifacts.
 - Html artifacts are render-only in-app: the panel renders the content in a sandboxed iframe (`sandbox="allow-scripts"`, no `allow-same-origin`, via `srcDoc`) instead of the editor. Content edits happen via MCP/CLI; the name remains renamable in the panel header.
-- All artifacts show an "Open full page" button in the panel header that opens `/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>` in a new tab. That page reuses the artifact panel in a full-page mode: html renders in a full-height sandboxed iframe; markdown is editable with the same rename + autosave behavior as the panel (shared `useArtifactAutosave` hook), including the comments rail toggle and the "Download artifact" button. Invalid/inaccessible IDs show a not-found state. If the owning task is archived (or its state is still loading), the full page stays read-only, matching the panel's archived-task behavior.
+- All artifacts show an "Open full page" button in the panel header that opens `/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>` in a new tab. That page reuses the artifact panel in a full-page mode: html renders in a full-height sandboxed iframe; markdown is editable with the same rename + autosave behavior as the panel (shared `useArtifactNameAutosave` hook), including the comments rail toggle and the "Download artifact" button. Invalid/inaccessible IDs show a not-found state. If the owning task is archived (or its state is still loading), the full page stays read-only, matching the panel's archived-task behavior.
 - In full-page mode the header's "Open full page" and close buttons are replaced by a "Back to task" button (in the same header position) that navigates to the artifact opened over the task details sidebar on the project view — `/o/<orgSlug>/<projectAlias>?task=<taskRef>&artifact=<artifactId>` (plus `archived=true` for archived tasks). The button is hidden until the owning task has loaded. The full page never wraps in the mobile drawer; it is its own viewport.
 - All artifacts show a "Download artifact" button in the panel header. It downloads the currently loaded source using the artifact's canonical filename (`.md` for Markdown, `.html` for HTML), including in compact, mobile, and read-only panels.
 - On the full-page artifact route, the owning project stays highlighted as active in the app sidebar (the route resolves to the `artifacts` project section in sidebar route state, like `threads`).
 - Raw artifact html is never served on the app origin; rendering always goes through the sandboxed iframe.
 - There is no dedicated document upload control. Markdown and html files go through the normal Resources attach/drop flow: when an attached or dropped file matches `.md`, `.html`, or `.htm` (case-insensitive), it becomes an artifact instead of a binary attachment. The file is read client-side and created with the matching `contentType`; the artifact name derives from the file name. Other files in the same drop become attachments as usual. Agent-created and user-uploaded artifacts render identically.
 - The artifact pill badge shows `md` or `html` based on `contentType`.
-- Artifact markdown opens in rich-text mode after shared editor import normalization, so prose placeholders such as `<project role>` and prose command names such as `web:lint` display as literal text and do not crash MDX/JSX or directive parsing.
-- Artifact fenced code blocks remain visible and editable as code blocks; unsupported or unlabeled no-metadata fences fall back to plain-text code-block editing instead of blocking rich-text mode.
-- Markdown artifacts render ` ```mermaid ` fences as diagrams ([MDX editor → Mermaid code blocks](ui-playground-mdx-editor.md#mermaid-code-blocks)).
+- Prose placeholders such as `<project role>` and command names such as `web:lint` show as literal text ([First edit](#first-edit) lists what the codec changes).
+- Fenced code blocks stay editable code blocks, and ` ```mermaid ` fences render as diagrams ([Code blocks](#code-blocks)).
 - When artifact content grows, the artifact editor toolbar remains pinned to the top of the artifact editor scroll region while the document body scrolls underneath it.
-- Markdown artifact surfaces (panel and full page, including read-only states) enable the shared editor's inline table of contents wired to the artifact scroll container; it shows the artifact name as its title on one truncated line, supports the shared pin/unpin sidebar behavior, and heading navigation stays interactive even when editing is disabled.
-- Artifact editing supports autosave and flushes pending edits when the panel closes.
-- The autosave status does not show `Saving...` during the debounce window; it appears only once the save request starts, then transitions to `Saved` on success.
-- Task artifacts use rich-text and source modes in the sidebar; diff mode is not exposed there.
+- Markdown artifact surfaces (including read-only ones) have a table of contents ([Table of contents](#table-of-contents)).
+- Content saves through the live doc as you type. The name autosaves 800 ms after typing stops and flushes when the panel closes.
+- The header's save status covers the name only. It does not show `Saving...` during the debounce window; it appears only once the save request starts, then transitions to `Saved` on success.
+- Markdown artifacts have rich-text and source modes; there is no diff mode.
 - Archived tasks render the same artifact panel in read-only mode. The resource pill stays clickable so the panel is reachable; archiving gates only mutations (attach, create, rename, edit, delete), never opening.
 - The artifact pill is a real link to the full page route (`/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>`), so middle-click, ⌘/ctrl-click and "copy link address" get native browser behavior; a plain left click opens the sidebar panel instead of navigating. Its right-click context menu (long-press on touch) offers "Open in new page" and "Copy ID" (the artifact document ID). Hosts without project route params fall back to a non-link pill with no context menu.
 - Deleting an artifact from the resource list requires confirmation.
@@ -143,23 +141,21 @@ copy: the artifact leaves the source task.
 
 ## Live Editing
 
-Markdown artifacts are moving from MDXEditor to a live Tiptap editor (epic
-OS-2888). Several people and agents can edit one artifact at once, on the
-synced docs of [Collaborative documents](collaborative-documents.md). HTML
-artifacts never get a doc.
-
-**Opt-in.** Until OS-2894 makes it the default, the live editor shows only
-when the URL has `editor=tiptap`, on the panel
-(`?task=…&artifact=…&editor=tiptap`) and on the full page
-(`/artifacts/<id>?editor=tiptap`). In-app navigation doesn't carry the key
-over. Without it, the panel runs MDXEditor as before.
+Markdown artifacts open in a live Tiptap editor (epic OS-2888). Several
+people and agents can edit one artifact at once, on the synced docs of
+[Collaborative documents](collaborative-documents.md). HTML artifacts never
+get a doc. MDXEditor is gone from artifacts since OS-2894; it stays for the
+settings prompt and skill editors.
 
 **The editor.** The description editor's toolbar and extensions, with the
 panel's layout: sticky toolbar, the narrow/full width toggle, the inline table
 of contents on desktop and the toolbar's table-of-contents drawer on mobile,
-built from the doc's headings (no pinned table of contents yet). Download
+built from the doc's headings (no pinned table of contents yet, OS-2932). Download
 serializes the live doc. Archived tasks and viewers without `TASK_UPDATE` see
-the read copy, read-only, and create no doc. Comments work in both, with
+the read copy, read-only, and create no doc. Permission can load or change
+while the editor is open (the full page and thread sidebar start read-only
+until the task's role loads); the same editor and its toolbar follow it
+without remounting the doc. Comments work in both, with
 highlights drawn as editor decorations
 ([Anchoring](artifact-comments.md#anchoring)). Images upload as project files
 ([Images](#images)).
@@ -167,9 +163,9 @@ highlights drawn as editor decorations
 **The doc.** `convex/tasks/artifactSync.ts` calls `defineSyncApi` with
 `normalizeTaskArtifactId`. Its client API is `api.tasks.artifactSync.*`.
 
-- The doc is created the first time someone who can edit opens the artifact
-  in the live editor, from `content`. Artifacts nobody opened that way have
-  no doc. There is no backfill and no schema change.
+- The doc is created the first time someone who can edit opens the artifact,
+  from `content`. Artifacts nobody opened that way have no doc. There is no
+  backfill and no schema change.
 - `checkWrite` rejects HTML artifacts ("Only Markdown artifacts can be edited
   live") and archived tasks ("Artifacts on an archived task are read-only").
 - `content` stays the read copy, as Markdown. Each snapshot from an editor
@@ -186,11 +182,11 @@ highlights drawn as editor decorations
 through `editSyncedDocMarkdown`, and the mutation stores the resulting
 Markdown as `content`. Without a doc, writes store the string as before.
 
-- `updateTaskArtifact` with `content` (MDX autosave, MCP `update_task_artifact`,
-  CLI `update`) is a whole rewrite merged per top-level block. A block someone
-  changed after the writer read it goes back to the writer's copy. So an MDX
-  editor open beside a live one can revert the live editor's blocks; that
-  lasts until OS-2894 removes MDXEditor.
+- `updateTaskArtifact` with `content` (MCP `update_task_artifact`, CLI
+  `update`) is a whole rewrite merged per top-level block. A block someone
+  changed after the writer read it goes back to the writer's copy. The tool
+  help points at `replace` for part edits. The web panel never sends
+  `content`.
 - `replaceInTaskArtifact` (MCP `replace_in_task_artifact`, CLI `replace`)
   matches against the live doc's Markdown, with the same matching rules.
 - `getTaskArtifact` (MCP `get_task_artifact`, CLI `get`) returns the live doc
@@ -207,10 +203,10 @@ Which side of `content` each caller uses:
 |---|---|
 | `getTaskArtifact` (MCP, CLI), comment `anchorText` | live doc, else `content` |
 | `updateTaskArtifact`, `replaceInTaskArtifact` | live doc as steps, then `content` |
-| `getTaskArtifactSafe` (web panel, full page), the MDX editor | `content` |
-| The live editor's read-only copy and the MDX Download | `content` |
-| The live editor's Download | the editor's doc |
-| Panel autosave | sends `content` only when the MDX draft changed; a rename sends only `name` |
+| `getTaskArtifactSafe` (web panel, full page) | `content` |
+| A read-only copy with no live doc, and its Download | `content` |
+| Download from a live doc | the editor's doc |
+| Panel autosave | `name` only |
 | Live editor's source mode | the editor's doc, both ways: edits apply as the editor's own steps ([Source mode](#source-mode)) |
 
 **Size.** Artifact content has no length cap of its own (the old 200,000
@@ -260,7 +256,7 @@ can be in several rows):
 | Whitespace at the ends, soft line breaks, `*`→`-`, `_`→`*`, padded table columns, added escapes | most of the 1,498 that change | none: 1,215 of them give the same GFM HTML once whitespace outside code is folded |
 | Inline code inside bold or italic | 154 | the code loses the bold or italic. Code excludes every mark but a link |
 | Loose lists become tight | 75 | the blank lines between items go |
-| `<key>`-style placeholders (41) and `\<` (4) become `&lt;` | 45 | none: the MDX editor shows them as text too. The script's placeholder row also counts JSX tags in one raw JSON artifact |
+| `<key>`-style placeholders (41) and `\<` (4) become `&lt;` | 45 | none: the editor shows them as text. The script's placeholder row also counts JSX tags in one raw JSON artifact |
 | A code span with a space at one end (`` `# ` ``) | 24 | the space moves outside the code. `@tiptap/markdown` moves edge whitespace out of every mark |
 | Two spaces in code in a table cell | 2 | they become one |
 | A tight list becomes loose | 6 | its items get paragraph wrappers, mostly from a blank line after a code block inside an item |
@@ -284,7 +280,7 @@ schema matches the server's (`ARTIFACT_EDITOR_EXTENSIONS` in
 - While the caret is in a block and focus is in the editor or on the picker, a
   language picker shows at its top right. Its menu opens beside it on the
   current language; a choice returns focus to the editor. Tab in a block moves
-  focus to its picker, ahead of any diagram controls in the doc. The list is MDXEditor's (`codeBlockLanguages`); a language
+  focus to its picker, ahead of any diagram controls in the doc. The list is `codeBlockLanguages` (`lib/editor/code-block-languages.ts`, shared with MDXEditor); a language
   outside it reads "Plain text", and its fence keeps the language it has until
   someone picks another.
 - The picker's languages are highlighted with Shiki in the user's code theme,
@@ -293,7 +289,7 @@ schema matches the server's (`ARTIFACT_EDITOR_EXTENSIONS` in
   Typing maps the current colors; a block re-tokenizes once typing pauses for
   150 ms. A block over 20,000 characters, plain text, Mermaid and other
   languages stay unhighlighted.
-- A `mermaid` block renders with MDXEditor's `MermaidDiagram`, so the viewer,
+- A `mermaid` block renders with `MermaidDiagram` (`components/custom/`, shared with MDXEditor), so the viewer,
   download and error behave as
   [Mermaid code blocks](ui-playground-mdx-editor.md#mermaid-code-blocks) says.
   Its source shows while the focused caret is in the block, and folds away when
@@ -302,12 +298,42 @@ schema matches the server's (`ARTIFACT_EDITOR_EXTENSIONS` in
   Edits from other browsers redraw the diagram, since it renders from the node.
 - Read-only, diagrams render with their viewer, without the edit button, the
   picker or the source editor. A diagram that never parsed still shows its raw
-  source with the error, as in MDXEditor.
+  source with the error.
+
+### Table of Contents
+
+Built from the doc's headings (`artifact-editor/inline-table-of-contents.tsx`,
+`mobile-table-of-contents.tsx`, `table-of-contents.tsx`). It moved here from
+MDXEditor's kit in OS-2894.
+
+- Desktop: a marker rail at the editor's left, one marker per heading. It
+  holds its place with CSS sticky, vertically centered in the visible editor
+  area, and positions inside the editor root, so the panel's transformed
+  ancestors don't move it. Markers close up as headings pile up instead of
+  dropping the tail. Hovering or focusing the rail opens a popover with the
+  heading titles, the artifact name as its title on one truncated line.
+- Mobile: no rail. A toolbar button opens the headings in a bottom drawer;
+  picking one scrolls to it and closes the drawer.
+- Each heading gets an id `mdx-heading-<slug>` (the MDXEditor-era prefix, so
+  shared links still land), numbered `-2`, `-3` for repeats and skipping an
+  id another heading already has (`Plan`, `Plan`, `Plan 2` give `plan`,
+  `plan-2`, `plan-2-2`). `*`, `_` and `~` drop out of the slug, as in
+  MDXEditor. Empty headings have no entry. Clicking an entry scrolls to the
+  heading and sets the URL hash. Opening a URL with that hash scrolls to it,
+  on mobile with the drawer closed too, and again when the live editor
+  replaces the read copy. ProseMirror drops the `id` attribute when it
+  redraws a heading, so the outline finds headings by position, not by id.
+- The active entry is the last heading above the viewport threshold of the
+  artifact scroll container. A clicked entry stays active while its smooth
+  scroll settles.
+- Long titles truncate with an ellipsis and show the full title as a native
+  tooltip. Navigation works when editing is disabled. Source mode shows none.
+- There is no pinned table of contents yet. OS-2932 brings back MDXEditor's
+  pin button and sidebar unchanged.
 
 ### Source Mode
 
-The live editor's header has a **Markdown source** toggle, the raw-Markdown
-mode MDXEditor has. It swaps the editor for a plain-text editor holding the
+The live editor's header has a **Markdown source** toggle. It swaps the editor for a plain-text editor holding the
 doc as Markdown, and **Rich text** swaps back. The mode isn't saved; each panel
 opens in rich text. Source mode is full width, has no table of contents, and
 offers no Comment button. Picking a comment in the rail whose highlight is
@@ -425,7 +451,7 @@ controls and spaces in front.
   Markdown that has a `![` with the artifact codec, so escapes like `data\:`
   count. A write is refused only for a `data:` source the content before it
   didn't hold: an image already stored doesn't block a typo fix elsewhere.
-  That covers the MCP tools, the CLI and the MDX autosave.
+  That covers the MCP tools and the CLI.
 - `submitSteps` refuses a step that puts one in the doc, as a node or as an
   image's new `src`, and `submitSnapshot` a snapshot that holds one, current or
   stale, before the component stores it (the sync handler's `checkContent`).
@@ -474,12 +500,6 @@ URL keep it.
 - The panel shows "Preparing download…" while it fetches, ignores a second
   click meanwhile, and toasts "Could not download artifact" with the reason on
   failure.
-
-**Release order.** The default MDXEditor has no image plugin, so an artifact
-with an image fails to open in it. The skill, MCP and CLI lines that tell
-agents to add images must not reach `main` before OS-2894 makes the live
-editor the default. Every slice of epic OS-2888 lands on the epic branch, which
-merges after OS-2894.
 
 **Known limitation:** an image removed from an artifact, or an artifact that is
 deleted, leaves its project file in place, counting toward the project's

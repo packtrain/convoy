@@ -123,7 +123,7 @@ describe("artifact code blocks", () => {
     renderEditor();
 
     expect(await screen.findByText(/Parse error on line 2/)).toBeTruthy();
-    expect(screen.getByText(/flowchart LR/, { selector: "code.mdx-editor-kit__mermaid-source" })).toBeTruthy();
+    expect(screen.getByText(/flowchart LR/, { selector: "code.mermaid-diagram-source" })).toBeTruthy();
   });
 
   test("the picker sets the language the fence is written with", async () => {

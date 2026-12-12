@@ -59,6 +59,6 @@
 }
 
 // A read-only diagram keeps its viewer controls but not its edit button.
-.tiptap.ProseMirror[contenteditable="false"] .mdx-editor-kit__mermaid-edit {
+.tiptap.ProseMirror[contenteditable="false"] .mermaid-diagram-edit {
   display: none;
 }

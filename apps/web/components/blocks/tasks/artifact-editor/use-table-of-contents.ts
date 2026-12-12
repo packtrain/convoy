@@ -2,31 +2,28 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { MdxTocHeading } from "./extract-mdx-headings";
+import type { TocHeading } from "./toc-headings";
 
 type ScrollTarget = HTMLElement | Window;
 
-export type UseMdxTableOfContentsOptions = {
-  headings: MdxTocHeading[];
+export type UseTableOfContentsOptions = {
+  headings: TocHeading[];
   editorRootRef: React.RefObject<HTMLElement | null>;
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
   topOffset: number;
   updateHash: boolean;
 };
 
-// MDXEditor content, or a Tiptap editor's (the live artifact editor, docs/specs/task-artifacts.md#live-editing).
-const editorHeadingSelector = [".mdx-editor-kit__content", ".tiptap"]
-  .flatMap((root) => ["h1", "h2", "h3", "h4", "h5", "h6"].map((tag) => `${root} ${tag}`))
-  .join(", ");
+const editorHeadingSelector = ["h1", "h2", "h3", "h4", "h5", "h6"].map((tag) => `.tiptap ${tag}`).join(", ");
 const clickedHeadingLockMs = 1200;
 
-export function useMdxTableOfContents({
+export function useTableOfContents({
   headings,
   editorRootRef,
   scrollContainerRef,
   topOffset,
   updateHash,
-}: UseMdxTableOfContentsOptions) {
+}: UseTableOfContentsOptions) {
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(
     headings[0]?.id ?? null
   );

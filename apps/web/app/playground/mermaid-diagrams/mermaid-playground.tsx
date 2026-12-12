@@ -164,7 +164,7 @@ export function MermaidPlayground() {
         <div>
           <h1 className="text-2xl font-semibold">Mermaid diagrams</h1>
           <p className="text-sm text-muted-foreground">
-            The shared MDX editor with the artifact panel&apos;s settings, seeded with one diagram of each common type.
+            MDXEditor (the settings prompt and skill editors), seeded with one diagram of each common type. Artifacts render the same diagram viewer in their Tiptap editor.
           </p>
         </div>
         <div className="overflow-hidden rounded-xl border border-border">
@@ -174,8 +174,6 @@ export function MermaidPlayground() {
             showDiffMode={false}
             stickyToolbar
             density="compact"
-            contentPadding="spacious"
-            contentWidth="narrow"
           />
         </div>
         <details className="text-sm">

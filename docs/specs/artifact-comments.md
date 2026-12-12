@@ -81,12 +81,12 @@ Reuse permission enums from `lib/authz/permissions.ts:52` (`COMMENT_CREATE`,
 ## Anchoring
 
 Client-side. Anchors live in **doc-text space**: the editor's text nodes joined
-with no block separators, which is what the MDX editor's DOM `textContent`
-gives. Comments created in either editor therefore place in the other.
+with no block separators. That is also what the MDXEditor DOM's `textContent`
+gave, so comments made before OS-2894 place unchanged.
 
-**Tiptap editor** (`?editor=tiptap`, `components/blocks/tasks/artifact-comments/comment-decorations.ts`):
-highlights are ProseMirror inline decorations held by one plugin, one per
-anchored comment. The editor never stores them (ADR 0005), so snapshots and
+Highlights (`components/blocks/tasks/artifact-comments/comment-decorations.ts`)
+are ProseMirror inline decorations held by one plugin, one per anchored
+comment. The editor never stores them (ADR 0005), so snapshots and
 agent writes stay clean, and they render in a read-only editor too.
 
 - **Create**: from the DOM selection mapped to doc positions (ProseMirror reads
@@ -117,12 +117,6 @@ agent writes stay clean, and they render in a read-only editor too.
 - Clicking a highlight activates its comment through the decoration's
   `data-comment-id`.
 
-**MDX editor** (default until OS-2894, `comment-overlay.tsx`,
-`lib/dom-anchor.ts`): an overlay layer of absolutely positioned boxes over the
-`contenteditable`. Every DOM mutation re-runs placement for every comment
-against the rendered text, so a comment detaches as soon as its exact text is
-gone. It needs a `[contenteditable="true"]` element.
-
 Known limitation (accepted v1): if prefix+snippet+suffix still matches multiple
 locations after a large edit, placement may pick the wrong one. A bare-text
 search can also re-attach a deleted snippet to another copy of it elsewhere.
@@ -141,7 +135,10 @@ search can also re-attach a deleted snippet to another copy of it elsewhere.
   right edge as an overlay (no resize handle, capped at 85% of the panel) —
   a docked column would squeeze the editor to nothing in a narrow sidebar.
 - **Add comment**: selecting text shows a floating "Comment" affordance near the
-  selection; confirming opens the composer in the panel. A "+" button in the
+  selection; confirming opens the composer in the panel. A mouse selection
+  shows it on mouseup. A touch selection (long press, dragged handles) shows
+  and moves it on `selectionchange`, and hides it when the selection is gone;
+  tapping Comment keeps the quote even though the tap clears the selection. A "+" button in the
   rail header (left of the filter button, hidden when the rail is read-only)
   opens the same composer for a general (non-anchored) comment with the input
   focused. The "+" and filter controls use the compact panel-header icon-button
@@ -321,19 +318,18 @@ Agents read, write, reply to, and resolve artifact comments through MCP tools
 
 ## Manual Verification
 
-Run the list in both editors: the default MDX panel and `?editor=tiptap`.
-With `?editor=tiptap`, also check:
+Run the list in the side panel, the compact panel (thread sidebar), the
+mobile drawer and the full page. Also check:
 
 - A second browser types before a highlight → the highlight moves with its text.
 - An archived task's artifact (read-only) still shows its highlights.
-- A comment created in MDX lands on the same text in Tiptap.
+- A comment made before OS-2894 lands on the same text it quoted.
 
 1. Open a task with a markdown Artifact; select text → "Comment" appears →
    create a comment. Highlight shows; panel item appears; snippet is copied in.
 2. Reply to the comment; confirm flat replies and reply count.
 3. Edit the Artifact around the comment (type before it) → highlight tracks the
-   text live (MDX: on each change; Tiptap: mapped, including typing from
-   another browser).
+   text live, including typing from another browser.
 4. Delete the anchored text → comment detaches (kept, shows snippet, no
    highlight). Re-type the exact text → it re-attaches.
 5. Create two comments on identical snippets in different paragraphs; edit

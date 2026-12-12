@@ -4,9 +4,8 @@ Several people edit one rich-text document at the same time and see each
 other's changes live. Agents edit the same document as Markdown, and their
 edits merge in as steps instead of overwriting it (OS-2851, epic OS-2849).
 
-Task descriptions are the first consumer. Markdown artifacts are the second,
-behind an opt-in until OS-2894 ([Task artifacts → Live
-editing](task-artifacts.md#live-editing)).
+Task descriptions are the first consumer. Markdown artifacts are the second
+([Task artifacts → Live editing](task-artifacts.md#live-editing)).
 
 ## How it works
 

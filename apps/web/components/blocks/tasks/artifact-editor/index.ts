@@ -1,1 +1,1 @@
-export { ArtifactDocEditor, useLiveArtifactEditorOptIn } from "./artifact-doc-editor";
+export { ArtifactDocEditor } from "./artifact-doc-editor";

@@ -2,7 +2,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { BundledLanguage, BundledTheme, HighlighterGeneric } from "shiki";
-import { codeBlockLanguages } from "@/components/mdx-editor/lib/code-block-languages";
+import { codeBlockLanguages } from "@/lib/editor/code-block-languages";
 import { readDiffThemePreset, resolveMarkdownCodeThemes, subscribeToDiffThemePreset } from "@/lib/threads/diff-theme-prefs";
 
 type Highlighter = HighlighterGeneric<BundledLanguage, BundledTheme>;

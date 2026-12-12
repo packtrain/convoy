@@ -5,8 +5,8 @@ import { act, cleanup, render } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { MdxTocHeading } from "./extract-mdx-headings";
-import { useMdxTableOfContents } from "./use-mdx-table-of-contents";
+import type { TocHeading } from "./toc-headings";
+import { useTableOfContents } from "./use-table-of-contents";
 
 const headingTitles = ["First", "Second", "Third"];
 const headingSpacing = 400;
@@ -27,19 +27,18 @@ function stubRect(element: Element, top: number) {
   element.getBoundingClientRect = () => ({ top, bottom: top + 24 }) as DOMRect;
 }
 
-function buildHeadings(): MdxTocHeading[] {
+function buildHeadings(): TocHeading[] {
   return headingTitles.map((title, index) => ({
     depth: 2,
     id: `heading-${index + 1}`,
-    line: index + 1,
     title,
   }));
 }
 
-function Harness({ headings }: { headings: MdxTocHeading[] }) {
+function Harness({ headings }: { headings: TocHeading[] }) {
   const editorRootRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const { scrollToHeading, visibleActiveHeadingId } = useMdxTableOfContents({
+  const { scrollToHeading, visibleActiveHeadingId } = useTableOfContents({
     headings,
     editorRootRef,
     scrollContainerRef,
@@ -50,7 +49,7 @@ function Harness({ headings }: { headings: MdxTocHeading[] }) {
   return (
     <div ref={scrollContainerRef} data-testid="scroll-container">
       <div ref={editorRootRef}>
-        <div className="mdx-editor-kit__content">
+        <div className="tiptap">
           {headings.map((heading) => (
             <h2 key={heading.id}>{heading.title}</h2>
           ))}
