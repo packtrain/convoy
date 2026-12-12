@@ -3,7 +3,7 @@ import type { JSONContent } from "@tiptap/core";
 import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Mapping, ReplaceStep, type Step } from "@tiptap/pm/transform";
 import { getTaskDescriptionSchema, serializeTaskDescriptionDocAsMarkdown } from "@/lib/tasks/task-description-markdown";
-import { diffTopLevelBlocks } from "./sync";
+import { diffTopLevelBlocks } from "../contracts/taskDescription";
 
 const schema = getTaskDescriptionSchema();
 const paragraph = (text: string): JSONContent => (text ? { type: "paragraph", content: [{ type: "text", text }] } : { type: "paragraph" });

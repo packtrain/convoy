@@ -434,6 +434,59 @@ describe("TaskArtifactPanel", () => {
     expect(onUpdateArtifact.mock.calls[0][0]).toEqual({ artifactId: "artifact_live", name: "Renamed" });
   });
 
+  // Not the Send to thread test: that one needs no rail clicks.
+  test("with ?editor=tiptap, the header toggle switches to Markdown source; picking an anchored comment there goes back to rich text, a general one doesn't", async () => {
+    liveEditorMocks.optIn.mockReturnValue(true);
+    liveEditorMocks.realDoc = "Live doc text here.";
+    localStorage.setItem("task-artifact-comment-prefs", JSON.stringify({ isOpen: true }));
+    const general = { ...OPEN_THREAD, root: { ...OPEN_THREAD.root, _id: "comment_2", content: "Overall?", anchor: undefined } };
+    commentMocks.threads = [OPEN_THREAD, general];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "hello", contentType: "markdown" });
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Rich text" }));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: false }));
+
+    // The highlight is placed, so the rail knows the comment has a home.
+    await waitFor(() => expect(document.querySelector('[data-comment-id="comment_1"]')).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+    fireEvent.click(screen.getByText("Overall?"));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: true }));
+    fireEvent.click(screen.getByText("Why?"));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: false }));
+  });
+
+  test("with ?editor=tiptap, Markdown source offers no Comment button from the hidden editor's selection", () => {
+    liveEditorMocks.optIn.mockReturnValue(true);
+    liveEditorMocks.realDoc = "Live doc text here.";
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "Read copy", contentType: "markdown" });
+    Range.prototype.getClientRects = () => [new DOMRect(10, 20, 30, 16)] as unknown as DOMRectList;
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const text = screen.getByTestId("live-artifact-editor").querySelector("p")!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 4);
+    fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+    fireEvent.mouseUp(screen.getByTestId("live-artifact-editor"));
+    expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+  });
+
   test("with ?editor=tiptap, an html artifact still renders in its frame", () => {
     liveEditorMocks.optIn.mockReturnValue(true);
     useTaskArtifactMock.mockReturnValue({

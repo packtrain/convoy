@@ -33,7 +33,7 @@ describe("ArtifactDocEditor", () => {
   test("shows the read copy, hands its editor to the host, with a table of contents from its non-empty headings, and leaves Download to the stored string", async () => {
     const markdownRef = { current: null as (() => string) | null };
     const onEditor = vi.fn();
-    render(
+    const renderEditor = (sourceMode: boolean) => (
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"taskArtifacts">}
         content={"# Goals\n\nShip it.\n\n## \n\n## Steps\n\n- one"}
@@ -43,8 +43,10 @@ describe("ArtifactDocEditor", () => {
         scrollContainerRef={{ current: null }}
         markdownRef={markdownRef}
         onEditor={onEditor}
+        sourceMode={sourceMode}
       />
     );
+    const { rerender } = render(renderEditor(false));
 
     const editor = await screen.findByRole("textbox", { name: "Artifact editor" });
     expect(editor.getAttribute("contenteditable")).toBe("false");
@@ -60,5 +62,14 @@ describe("ArtifactDocEditor", () => {
     expect(onEditor).toHaveBeenCalledWith(expect.objectContaining({ isEditable: false }));
     // No live doc: Download falls back to the stored string, not a re-serialized read copy.
     expect(markdownRef.current).toBeNull();
+
+    // Source mode: the read copy's Markdown, read-only, with the editor and its contents list hidden.
+    rerender(renderEditor(true));
+    const source = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Markdown source" });
+    expect(source.value).toMatch(/^# Goals\n\nShip it\.\n\n[\s\S]*## Steps\n\n- one$/);
+    expect(source.readOnly).toBe(true);
+    // Hidden, not unmounted: it keeps syncing, so the text can follow the doc.
+    expect(screen.getByRole("textbox", { name: "Artifact editor" }).closest(".hidden")).not.toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Plan" })).toBeNull();
   });
 });

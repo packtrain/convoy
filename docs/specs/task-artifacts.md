@@ -212,6 +212,7 @@ Which side of `content` each caller uses:
 | The live editor's read-only copy and the MDX Download | `content` |
 | The live editor's Download | the editor's doc |
 | Panel autosave | sends `content` only when the MDX draft changed; a rename sends only `name` |
+| Live editor's source mode | the editor's doc, both ways: edits apply as the editor's own steps ([Source mode](#source-mode)) |
 
 **Size.** Artifact content has no length cap of its own (the old 200,000
 character cap is gone). Convex's 1 MB document limit bounds the row, and the
@@ -256,6 +257,72 @@ schema matches the server's (`ARTIFACT_EDITOR_EXTENSIONS` in
 - Read-only, diagrams render with their viewer, without the edit button, the
   picker or the source editor. A diagram that never parsed still shows its raw
   source with the error, as in MDXEditor.
+
+### Source Mode
+
+The live editor's header has a **Markdown source** toggle, the raw-Markdown
+mode MDXEditor has. It swaps the editor for a plain-text editor holding the
+doc as Markdown, and **Rich text** swaps back. The mode isn't saved; each panel
+opens in rich text. Source mode is full width, has no table of contents, and
+offers no Comment button. Picking a comment in the rail whose highlight is
+placed switches back to rich text and scrolls to it. A general or detached
+comment stays in source mode.
+
+- The Tiptap editor stays mounted, hidden, so it keeps syncing. The text is
+  that editor's doc serialized with the artifact codec.
+- An edit applies 800 ms after typing pauses. It applies right away when the
+  user switches back, closes the panel or leaves the page, and before Download
+  or Send to thread read the doc. It doesn't go through `updateTaskArtifact`.
+  It merges per top-level block (`applySourceEdit` in
+  `artifact-editor/artifact-source-editor.tsx`):
+  1. Block keys of the text are matched against the doc the text was
+     serialized from (`matchKeys`). An empty paragraph has one shared key, so
+     the text's blank paragraphs match the doc's; an unmatched one in the doc
+     stays, since the text never holds a trailing one. Each changed run pairs
+     old and new blocks in order; extra new blocks are additions, extra old
+     ones deletions.
+  2. Each base block is found in the current doc by mapping its range
+     through every doc change since. Within the range, the block with the
+     same Markdown wins, else the one holding the block's mapped start, so a
+     peer's Enter at the start of a block leaves the new first paragraph to
+     them. Blocks outside every range (a peer's new paragraph) belong to
+     nobody.
+  3. The hidden editor applies one change per block, never a step across a
+     block boundary: a new level or type in place (`setNodeMarkup`), then a
+     replace of only the changed content; a delete of a deleted block; an
+     insert of added blocks after the block they follow. Everything else
+     stays as it is now. The sync extension sends the steps like typing, and
+     if a peer's steps reach the server first, prosemirror-collab rebases
+     them. Since none spans a boundary, a paragraph a peer inserted between
+     blocks survives that too.
+- While an edit is pending, doc changes don't touch the text. Once it
+  applies, the text re-serializes if the doc has changes from others. An idle
+  text re-serializes on every doc change. The caret stays beside the same
+  text: found by the common prefix and suffix, else by the text before or
+  after it, trying 32, 16, 8 and 4 characters.
+- Typing back to the text as shown applies nothing. Our own edit coming back
+  as normalized Markdown (`*` bullets become `-`) leaves the text as typed.
+- Leaving the page with an edit still in its pause applies it and asks the
+  browser to confirm the unload.
+- Sending and its failures are the sync extension's: unconfirmed steps
+  retry, and a rejected one shows "Couldn't sync your edits".
+- Read-only (archived task, viewer, no live doc), the text is read-only and
+  follows the read copy.
+- Known limits.
+  - A block both people changed in the same pause takes the text's version.
+  - A block a peer deleted drops the text's edit to it, though blocks the
+    text added after it stay.
+  - When the peer's steps reach the server first, our steps are rebased by
+    position, as rich-text typing is. Text typed at the exact spot where the
+    peer pressed Enter follows the split. A level change racing a split
+    inside that heading fails its step, so the level stays and the peer's
+    paragraph stays.
+  - An edit reparses the whole text, so Markdown that reads back as
+    different blocks (two adjacent lists) reshapes them, as an agent rewrite
+    does. Parsing is the shared codec's cost: about 50 ms at 1,000 blocks
+    and 2.5 s at 8,000.
+- No CLI command: `convoy tasks artifacts get` and `update` already read and
+  write the Markdown.
 
 ## URL Deep-Linking
 

@@ -16,6 +16,7 @@ import { useNavigationLocation } from "@/lib/navigation";
 import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
 import { cn } from "@/lib/utils";
 import { ARTIFACT_EDITOR_EXTENSIONS } from "./code-block-view";
+import { ArtifactSourceEditor } from "./artifact-source-editor";
 
 /** `?editor=tiptap` opens Markdown artifacts in the live editor until it becomes the default (OS-2894). */
 export function useLiveArtifactEditorOptIn(): boolean {
@@ -38,6 +39,7 @@ const sameHeadings = (a: MdxTocHeading[], b: MdxTocHeading[]) =>
 /**
  * A Markdown artifact in the live Tiptap editor (docs/specs/task-artifacts.md#live-editing).
  * `markdownRef` reads the editor's current doc as Markdown, for Download. `onEditor` gets the editor, live or read copy.
+ * `sourceMode` shows the doc as Markdown text, editable when the doc is live (#source-mode).
  */
 export function ArtifactDocEditor(props: {
   artifactId: Id<"taskArtifacts">;
@@ -48,14 +50,16 @@ export function ArtifactDocEditor(props: {
   scrollContainerRef: RefObject<HTMLDivElement | null>;
   markdownRef: MutableRefObject<(() => string) | null>;
   onEditor?: (editor: Editor | null) => void;
+  sourceMode?: boolean;
 }) {
-  const { artifactId, content, title, readOnly, fullWidth, scrollContainerRef, markdownRef, onEditor } = props;
+  const { artifactId, content, title, readOnly, fullWidth, scrollContainerRef, markdownRef, onEditor, sourceMode = false } = props;
   const isMobile = useIsMobile();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [editor, setEditorState] = useState<Editor | null>(null);
+  const flushSourceRef = useRef<(() => void) | null>(null);
+  const [{ editor, live }, setEditorState] = useState<{ editor: Editor | null; live: boolean }>({ editor: null, live: false });
   const setEditor = useCallback(
-    (next: Editor | null) => {
-      setEditorState(next);
+    (next: Editor | null, nextLive = false) => {
+      setEditorState({ editor: next, live: nextLive });
       onEditor?.(next);
     },
     [onEditor]
@@ -63,8 +67,14 @@ export function ArtifactDocEditor(props: {
   // Download reads the live doc; the read-only copy downloads the stored string instead (the panel's fallback).
   const onLiveEditor = useCallback(
     (next: Editor | null) => {
-      setEditor(next);
-      markdownRef.current = next ? () => artifactContentCodec().serialize(next.getJSON()) : null;
+      setEditor(next, true);
+      // A source edit still in its pause goes into the doc first.
+      markdownRef.current = next
+        ? () => {
+            flushSourceRef.current?.();
+            return artifactContentCodec().serialize(next.getJSON());
+          }
+        : null;
     },
     [markdownRef, setEditor]
   );
@@ -91,7 +101,7 @@ export function ArtifactDocEditor(props: {
 
   return (
     <div ref={rootRef} className="relative flex flex-1 flex-col">
-      {!isMobile && <MdxInlineTableOfContents {...toc} />}
+      {!isMobile && !sourceMode && <MdxInlineTableOfContents {...toc} />}
       <CollaborativeDoc
         key={artifactId}
         syncApi={api.tasks.artifactSync}
@@ -109,13 +119,17 @@ export function ArtifactDocEditor(props: {
             ariaLabel="Artifact editor"
             placeholder="Start writing…"
             borderless
-            className="flex flex-1 flex-col"
+            className={cn("flex flex-1 flex-col", sourceMode && "hidden")}
             editorContentClassName={cn("px-4 py-6 md:py-10 md:pl-19 md:pr-10", !fullWidth && "mx-auto w-full max-w-240")}
             toolbarEnd={isMobile ? <MdxMobileTableOfContents {...toc} /> : null}
             onEditor={sync ? onLiveEditor : setEditor}
           />
         )}
       </CollaborativeDoc>
+      {/* The hidden editor keeps syncing, so the text follows the live doc. */}
+      {sourceMode && editor && (
+        <ArtifactSourceEditor key={editor.instanceId} editor={editor} readOnly={readOnly || !live} flushRef={flushSourceRef} />
+      )}
     </div>
   );
 }

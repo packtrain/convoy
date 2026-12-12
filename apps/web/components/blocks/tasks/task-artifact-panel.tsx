@@ -5,6 +5,8 @@ import type { Editor } from "@tiptap/react";
 import dynamic from "next/dynamic";
 import {
   Download,
+  FileCode2,
+  FilePenLine,
   FileText,
   FoldHorizontal,
   Maximize2,
@@ -231,6 +233,7 @@ function TaskArtifactPanelContent({
   const isLive = useLiveArtifactEditorOptIn() && !isHtml;
   const liveMarkdownRef = useRef<(() => string) | null>(null);
   const [liveEditor, setLiveEditor] = useState<Editor | null>(null);
+  const [isSourceMode, setIsSourceMode] = useState(false);
   const fullPageHref =
     params.organizationSlug && params.projectAlias
       ? href(appRoute.projectArtifact(params.organizationSlug, params.projectAlias, artifact._id))
@@ -414,7 +417,8 @@ function TaskArtifactPanelContent({
   const scrollToHighlight = useCallback(
     (commentId: Id<"artifactComments">) => {
       if (isLive) {
-        if (liveEditor) scrollToComment(liveEditor.view, commentId);
+        // Also called a frame later, when the panel may have closed.
+        if (liveEditor && !liveEditor.isDestroyed) scrollToComment(liveEditor.view, commentId);
         return;
       }
       const editable = getEditable(editorWrapperRef.current);
@@ -438,7 +442,8 @@ function TaskArtifactPanelContent({
 
   const handleLiveEditorMouseUp = useCallback((event: MouseEvent) => {
     const wrapper = editorWrapperRef.current;
-    if (!wrapper || !liveEditor) return;
+    // Source mode hides the editor, so its selection isn't what the user sees.
+    if (!wrapper || !liveEditor || isSourceMode) return;
     const selected = captureDocSelection(liveEditor.view);
     if (selected) {
       const base = wrapper.getBoundingClientRect();
@@ -452,7 +457,7 @@ function TaskArtifactPanelContent({
     setSelectionButton(null);
     const hit = commentAtTarget(liveEditor.view, event.target);
     if (hit) activateComment(hit as Id<"artifactComments">);
-  }, [liveEditor, activateComment]);
+  }, [liveEditor, isSourceMode, activateComment]);
 
   const handleEditorMouseUp = useCallback(() => {
     const wrapper = editorWrapperRef.current;
@@ -587,6 +592,21 @@ function TaskArtifactPanelContent({
               <span className="truncate">{saveStatusText}</span>
             </div>
           </div>
+          {isLive ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="cursor-pointer"
+              onClick={() => {
+                setSelectionButton(null);
+                setIsSourceMode(!isSourceMode);
+              }}
+              aria-label={isSourceMode ? "Rich text" : "Markdown source"}
+              title={isSourceMode ? "Rich text" : "Markdown source"}
+            >
+              {isSourceMode ? <FilePenLine /> : <FileCode2 />}
+            </Button>
+          ) : null}
           {!isHtml ? (
             <Button
               variant="ghost"
@@ -700,6 +720,7 @@ function TaskArtifactPanelContent({
                   scrollContainerRef={editorScrollContainerRef}
                   markdownRef={liveMarkdownRef}
                   onEditor={setLiveEditor}
+                  sourceMode={isSourceMode}
                 />
               ) : (
                 <>
@@ -768,7 +789,11 @@ function TaskArtifactPanelContent({
                 activeId={activeCommentId}
                 onActivate={(id) => {
                   setActiveCommentId(id);
-                  scrollToHighlight(id);
+                  if (!isSourceMode) return scrollToHighlight(id);
+                  // Highlights live in the rich-text editor: show it, then scroll once it's laid out.
+                  if (!anchorPositions.has(id)) return;
+                  setIsSourceMode(false);
+                  requestAnimationFrame(() => scrollToHighlight(id));
                 }}
                 pending={pendingComment}
                 onSubmitPending={submitPendingComment}
