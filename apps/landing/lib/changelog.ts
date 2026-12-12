@@ -16,6 +16,40 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-12",
+    title: "Start threads from task cards",
+    summary:
+      "Every task card has a Start thread button. Hand a task to an agent from the board without opening it.",
+    image: {
+      src: "/images/changelog/2026-12-12-start-thread-cards.png",
+      alt: "The Lumen Web board with the New thread composer open from a task card in the In Progress column, the task attached and a prompt typed",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Click Start thread on a board, list or subtask card. The composer opens with the task attached.",
+          "A card with runs shows the table's Runs badges. Click them to preview a run, or choose Start new.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "A failed command's tooltip shows the last 8 lines of its output, not the whole transcript.",
+          "Thread costs now cover one more model on Amazon Bedrock.",
+          "The task page drops the Description heading above the description.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed subtasks on the task page showing as cards you couldn't drag to reorder.",
+          "Fixed link chips in a thread touching each other when they wrapped to a second line.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-11",
     title: "GitHub Issues in Convoy",
     summary:
