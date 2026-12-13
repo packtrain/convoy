@@ -1,16 +1,20 @@
-# Convoy Skill (Claude Code + Codex)
+# Convoy Skill
 
-Manage your Convoy projects and tasks directly from Claude Code or Codex, via MCP (Model Context Protocol) or the `convoy` CLI.
+Work with Convoy from Claude Code, Codex, Cursor, OpenCode, or Antigravity, through MCP (Model Context Protocol) or the `convoy` CLI.
 
 ## What it does
 
-This skill provides workflows that help you:
+The skill teaches an agent how to:
 
-- **Set up Convoy access** — API key creation, `.mcp.json` configuration (manual or via `convoy init mcp`), verification
-- **Manage tasks from the terminal** — create, update, search, delete, and organize tasks
-- **Look up tasks by reference** — use Jira-style refs like `WEB-42` to quickly find tasks
-- **Work without MCP** — fall back to `convoy` one-shot commands with JSON output when no MCP connection is configured
-- **Integrate with your dev workflow** — update task status as you code, create tasks for discovered bugs, track sprint progress
+- **Set up Convoy access.** Create an API key and write the MCP config by hand or with `convoy init mcp`, then verify it.
+- **Work on tasks.** Create, update, search, and organize tasks by ref (`WEB-42`), and keep the task's Plan, Implementation Summary, and Handoff artifacts current as it works.
+- **Link work to tasks.** Attach commits, pull requests, and GitHub issues to tasks and threads, and import issues as tasks.
+- **Keep a pull request current.** Watch the PR, then fix failed checks, merge conflicts, and review comments as Convoy reports them. After the merge, it runs the cleanup the user confirmed: close the task, remove the worktree, mark the thread done.
+- **Coordinate threads.** Message another agent thread, spawn a parallel one, stop a run, or schedule a message to wake itself later.
+- **Set up recurring work.** Make a task recurring, with a thread started on every Occurrence if wanted.
+- **Create Project agents.** Write the agent's prompt, its `MEMORY.md`, and its runbooks.
+- **Share files in a reply.** Attach screenshots and inline HTML pages, and report the thread's checks.
+- **Work without MCP.** Every capability is also a one-shot `convoy` command with JSON output.
 
 ## Installation
 
@@ -20,18 +24,28 @@ This skill provides workflows that help you:
 convoy init skill
 ```
 
-Choose target CLI(s) interactively (`claude`, `codex`) or use flags:
+Pick the target CLIs interactively, or pass flags:
 
 ```bash
 convoy init skill --cli claude --scope project
-convoy init skill --cli codex --codex-scope project
-convoy init skill --cli claude,codex --scope local --codex-scope user
+convoy init skill --cli codex,cursor --scope user
 ```
 
-Codex destinations:
+Destinations:
 
-- `project` scope: `.agents/skills/convoy`
-- `user` scope: `${CODEX_HOME:-~/.codex}/skills/convoy`
+| Target | `project` scope | `user` scope |
+|---|---|---|
+| Claude Code | plugin, or with `--claude-method raw` `.agents/skills/convoy` linked from `.claude/skills/convoy` | `~/.claude/skills/convoy` |
+| Codex | `.agents/skills/convoy` | `${CODEX_HOME:-~/.codex}/skills/convoy` |
+| Cursor | `.agents/skills/convoy` | `~/.cursor/skills/convoy` |
+| OpenCode | `.opencode/skills/convoy` | `~/.config/opencode/skills/convoy` |
+| Antigravity | `.agents/skills/convoy` | `~/.gemini/config/skills/convoy` |
+
+Without the CLI:
+
+```bash
+npx skills add https://github.com/packtrain/convoy/tree/main/plugins/convoy/skills --skill convoy
+```
 
 ### Claude plugin install (manual)
 
@@ -60,7 +74,7 @@ After installing the skill, ask your agent to set up Convoy MCP:
 set up Convoy MCP
 ```
 
-Claude will walk you through configuring `.mcp.json` with your deployment URL and API key.
+The agent walks you through writing the MCP config (`.mcp.json`, `.codex/config.toml`, or `.cursor/mcp.json`) with your deployment URL and API key.
 
 Once connected, you can use natural language:
 
@@ -70,6 +84,8 @@ create a task "Fix login redirect" with high priority
 mark WEB-42 as done
 what tasks are in progress?
 search tasks for "authentication"
+watch this PR and fix whatever comes up
+make WEB-42 recurring every Monday at 9:00
 ```
 
 ## Package structure
@@ -82,7 +98,8 @@ convoy/
 │   └── convoy/
 │       ├── SKILL.md                      # Core skill (process contract for task work)
 │       └── references/
-│           └── mcp-setup.md              # Detailed setup & API key management
+│           ├── mcp-setup.md              # Detailed setup & API key management
+│           └── inline-html.md            # Inline HTML pages attached to a reply
 └── README.md
 ```
 

@@ -58,7 +58,12 @@ GitHub App's webhooks instead.
   on GitHub stay in view.
 - The `convoy` skill tells agents: after opening a PR for the thread's work,
   run `convoy threads watch-pr "$CONVOY_THREAD_ID" <url>` and end the turn.
-  The user can also ask for it ("babysit the PR").
+  The user can also ask for it ("babysit the PR"). It says how to act on
+  each kind of message (merge the base in for a conflict, no force-push
+  unless asked), and treats cleanup after a merge as the user's call. Moving
+  the task to done, `git worktree remove`, and `convoy threads done` run only
+  once the user has confirmed them, either when the watch starts or as a
+  standing rule.
 - Refused: a closed or merged PR ("Pull request #482 is already merged."), a
   PR outside the project's connected repositories ("Convoy can only watch
   pull requests in a repository connected to this project."), a Done or
@@ -411,7 +416,8 @@ thread's own state decides its bucket again.
 ## Not planned here
 
 - **Settling a thread when its PR merges**, as a project or thread setting.
-  It stays an open item on OS-2173.
+  It stays an open item on OS-2173. Until then the agent does it on the
+  merge message, with the steps the user confirmed (the `convoy` skill).
 - **Checks waiting for a maintainer's approval, merge queue removal, and
   "no checks reported after 15 minutes".** t3code reports these. Add them
   when a project needs them.

@@ -79,6 +79,41 @@ Edit `~/.claude/mcp.json` to make Convoy available in all projects without scopi
 }
 ```
 
+### Codex (project-scoped)
+
+Codex reads `.codex/config.toml` in the project root:
+
+```toml
+[mcp_servers.convoy]
+url = "https://<YOUR_DEPLOYMENT>.convex.site/api/mcp?project=<ORG_SLUG>/<PROJECT_ALIAS>"
+
+[mcp_servers.convoy.http_headers]
+Authorization = "Bearer sk_user_<YOUR_API_KEY>"
+```
+
+`convoy init mcp --cli codex` writes this entry and leaves the file's other servers alone.
+
+### Cursor (project-scoped)
+
+Cursor and `cursor-agent` read `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "convoy": {
+      "url": "https://<YOUR_DEPLOYMENT>.convex.site/api/mcp?project=<ORG_SLUG>/<PROJECT_ALIAS>",
+      "headers": {
+        "Authorization": "Bearer sk_user_<YOUR_API_KEY>"
+      }
+    }
+  }
+}
+```
+
+`convoy init mcp --cli cursor` writes it. Cursor isn't in the default target list, so name it.
+
+These files hold an API key. Add `.mcp.json`, `.codex/config.toml`, and `.cursor/mcp.json` to `.gitignore`.
+
 ### Other MCP Clients
 
 Any MCP-compatible client can connect. The endpoint accepts standard JSON-RPC 2.0 over HTTP POST:
