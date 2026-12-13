@@ -373,7 +373,7 @@ export function BaseRefSelector({
           </Button>
         </ModelSelectorDropdownTrigger>
         {/* Command keyed per page so cmdk search state resets between pages. */}
-        <ModelSelectorDropdownContent commandKey={page}>
+        <ModelSelectorDropdownContent commandKey={page} sheetTitle="Workspace">
           {page === "root" ? (
             <>
               <ModelSelectorDropdownInput placeholder="Search..." />
@@ -602,7 +602,7 @@ export function WorkspaceSelectors({
             <ChevronDown className="hidden size-3 opacity-50 @2xl/composer-bar:block" />
           </Button>
         </ModelSelectorDropdownTrigger>
-        <ModelSelectorDropdownContent className="[&_[data-slot=command]]:p-0">
+        <ModelSelectorDropdownContent className="[&_[data-slot=command]]:p-0" sheetTitle="Start in">
           <ModelSelectorDropdownList>
             <ModelSelectorDropdownGroup heading="Start in">
               <ModelSelectorDropdownItem
@@ -692,7 +692,7 @@ export function WorkspaceSelectors({
               <ChevronDown className="size-3 opacity-50" />
             </Button>
           </ModelSelectorDropdownTrigger>
-          <ModelSelectorDropdownContent className="[&_[data-slot=command]]:p-0">
+          <ModelSelectorDropdownContent className="[&_[data-slot=command]]:p-0" sheetTitle="Base branch">
             <p className="px-3 pt-2 pb-0.5 text-[10px] text-muted-foreground">Base branch</p>
             <ModelSelectorDropdownInput placeholder="Search branches..." />
             <ModelSelectorDropdownList>

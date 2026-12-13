@@ -241,6 +241,12 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
   fix is a cmdk Command surface.
 - Menu contents are capped at 70vh and scroll (OpenCode can advertise
   dozens of models).
+- On mobile (below 768px) the selector opens a bottom sheet instead of the
+  dropdown, because fly-out submenus ran off the screen (OS-2952). The first
+  page holds the same Favorites and runtime rows. A runtime or provider group
+  opens as the next page, with a Back row that names it. Close rules match the
+  dropdown. Shared rules for all composer selectors:
+  [Context selectors → Mobile](cli-thread-context-selectors.md#mobile-selectors-open-as-bottom-sheets-os-2952).
 
 ## Visibility and Interaction Rules
 

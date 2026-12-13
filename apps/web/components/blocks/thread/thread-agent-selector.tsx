@@ -5,12 +5,7 @@ import { Bot, CheckIcon, ChevronDown } from "lucide-react";
 import { AgentAvatar } from "@/components/blocks/agents/agent-avatar";
 import { sortAgentsByName } from "@/components/blocks/agents/agent-list-utils";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { SheetMenu, SheetMenuItem } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { cn } from "@/lib/utils";
 
 export interface ThreadAgentSelectorAgent {
@@ -64,90 +59,89 @@ export function ThreadAgentSelector({
     : undefined;
   const triggerLabel = selectedAgent?.name ?? (value !== undefined ? UNKNOWN_AGENT_LABEL : DEFAULT_AGENT_LABEL);
 
+  const trigger = (
+    <Button
+      variant="ghost"
+      size="sm"
+      className={cn(
+        "min-w-0 shrink gap-2",
+        interactive ? "cursor-pointer" : "cursor-default",
+        disabled && "text-muted-foreground/80"
+      )}
+      aria-disabled={disabled || locked}
+      aria-label={`Agent: ${triggerLabel}`}
+      title={triggerLabel}
+    >
+      {selectedAgent ? (
+        <AgentAvatar
+          name={selectedAgent.name}
+          color={selectedAgent.appearance.color}
+          size="xs"
+          className="size-4"
+        />
+      ) : (
+        <Bot className="size-4 text-muted-foreground" />
+      )}
+      {/* Icon-only in a narrow composer bar; the title/aria-label carry the value. */}
+      <span className={cn("hidden min-w-0 max-w-32 truncate @2xl/composer-bar:inline", !selectedAgent && "text-muted-foreground")}>
+        {triggerLabel}
+      </span>
+      {!locked && <ChevronDown className="hidden size-3 opacity-50 @2xl/composer-bar:block" />}
+    </Button>
+  );
+
   return (
-    <DropdownMenu
-      // Non-modal like the other composer selectors: a modal menu sets
-      // pointer-events:none on body, which breaks tap-outside dismissal and
-      // hit-testing when the composer is hosted inside a vaul drawer.
-      modal={false}
+    <SheetMenu
       open={open}
       onOpenChange={(nextOpen) => {
         if (!interactive) return;
         setOpen(nextOpen);
       }}
+      trigger={trigger}
+      title="Agent"
+      description="Choose the project agent for this thread."
+      contentClassName="max-h-[70vh] w-56 overflow-y-auto"
     >
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn(
-            "min-w-0 shrink gap-2",
-            interactive ? "cursor-pointer" : "cursor-default",
-            disabled && "text-muted-foreground/80"
-          )}
-          aria-disabled={disabled || locked}
-          aria-label={`Agent: ${triggerLabel}`}
-          title={triggerLabel}
-        >
-          {selectedAgent ? (
-            <AgentAvatar
-              name={selectedAgent.name}
-              color={selectedAgent.appearance.color}
-              size="xs"
-              className="size-4"
-            />
-          ) : (
+      <SheetMenuItem
+        onClick={() => {
+          if (!interactive) return;
+          onChange(undefined);
+          setOpen(false);
+        }}
+      >
+        <div className="flex w-full items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
             <Bot className="size-4 text-muted-foreground" />
-          )}
-          {/* Icon-only in a narrow composer bar; the title/aria-label carry the value. */}
-          <span className={cn("hidden min-w-0 max-w-32 truncate @2xl/composer-bar:inline", !selectedAgent && "text-muted-foreground")}>
-            {triggerLabel}
-          </span>
-          {!locked && <ChevronDown className="hidden size-3 opacity-50 @2xl/composer-bar:block" />}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-[70vh] w-56 overflow-y-auto">
-        <DropdownMenuItem
+            <span>{DEFAULT_AGENT_LABEL}</span>
+          </div>
+          {value === undefined && <CheckIcon className="size-4" />}
+        </div>
+      </SheetMenuItem>
+      {sortedAgents.map((agent) => (
+        <SheetMenuItem
+          key={agent._id}
           onClick={() => {
             if (!interactive) return;
-            onChange(undefined);
+            onChange(agent._id);
             setOpen(false);
           }}
         >
           <div className="flex w-full items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Bot className="size-4 text-muted-foreground" />
-              <span>{DEFAULT_AGENT_LABEL}</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <AgentAvatar
+                name={agent.name}
+                color={agent.appearance.color}
+                size="xs"
+                className="size-4 shrink-0"
+              />
+              <span className="min-w-0 truncate">{agent.name}</span>
             </div>
-            {value === undefined && <CheckIcon className="size-4" />}
+            {selectedAgent?._id === agent._id && (
+              <CheckIcon className="size-4 shrink-0" />
+            )}
           </div>
-        </DropdownMenuItem>
-        {sortedAgents.map((agent) => (
-          <DropdownMenuItem
-            key={agent._id}
-            onClick={() => {
-              if (!interactive) return;
-              onChange(agent._id);
-              setOpen(false);
-            }}
-          >
-            <div className="flex w-full items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <AgentAvatar
-                  name={agent.name}
-                  color={agent.appearance.color}
-                  size="xs"
-                  className="size-4 shrink-0"
-                />
-                <span className="min-w-0 truncate">{agent.name}</span>
-              </div>
-              {selectedAgent?._id === agent._id && (
-                <CheckIcon className="size-4 shrink-0" />
-              )}
-            </div>
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </SheetMenuItem>
+      ))}
+    </SheetMenu>
   );
 }

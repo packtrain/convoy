@@ -4,6 +4,14 @@ import { Fragment, useCallback, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AlertTriangle, CheckIcon, ChevronDown, Copy, Info, Star } from "lucide-react";
 import { toast } from "sonner";
+import {
+  SheetMenu,
+  SheetMenuItem,
+  SheetMenuLabel,
+  SheetMenuPageOnly,
+  SheetMenuSeparator,
+  SheetMenuSub,
+} from "@/components/blocks/mobile/mobile-sheet-menu";
 import { DropdownSearchInput } from "@/components/custom/dropdown-search-input";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
 import {
@@ -39,18 +47,6 @@ import {
 } from "@/lib/threads/cli-favorite-combos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuPortal,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 
 interface CliTypeSelectorProps {
   /** undefined = nothing selected (no check marks); the menu still scopes to the default runtime. */
@@ -253,7 +249,7 @@ export function CliTypeSelector({
     const loginCommand = getCliLoginCommand(getAvailableCli(availableClis, slug));
     const loginSection = loginCommand ? (
       <>
-        <DropdownMenuItem
+        <SheetMenuItem
           aria-label={`Copy ${loginCommand}`}
           className="cursor-pointer gap-1.5 text-xs"
           onSelect={(event) => event.preventDefault()}
@@ -264,27 +260,27 @@ export function CliTypeSelector({
             <span className="text-warning">{CLI_SIGNED_OUT_LABEL}</span> · <code className="font-mono text-foreground">{loginCommand}</code>
           </span>
           <Copy aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
+        </SheetMenuItem>
+        <SheetMenuSeparator />
       </>
     ) : null;
     const providerSection = providerNotice ? (
       <>
-        <DropdownMenuLabel id={runtimeNoticeIds(slug).provider} className="text-xs">
+        <SheetMenuLabel id={runtimeNoticeIds(slug).provider} className="text-xs">
           <span className="block">{providerNotice.label}</span>
           <span className="block font-normal text-muted-foreground">{providerNotice.limits}</span>
           {value === slug && cliModel !== undefined && !allModelOptions.some((option) => option.value === cliModel) ? (
             <span className="block font-normal text-destructive">Select a supported model to run.</span>
           ) : null}
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
+        </SheetMenuLabel>
+        <SheetMenuSeparator />
       </>
     ) : null;
 
     // Reasoning does not close the menu, so effort + model can be picked
     // in one visit (effort applies to the model selected next).
     const renderEffortItem = (option: (typeof effortOptions)[number]) => (
-      <DropdownMenuItem
+      <SheetMenuItem
         key={option.value}
         title={option.description}
         onSelect={(event) => event.preventDefault()}
@@ -304,14 +300,14 @@ export function CliTypeSelector({
         {value === slug && (cliEffort ?? "default") === option.value && (
           <CheckIcon className="ml-auto size-4" />
         )}
-      </DropdownMenuItem>
+      </SheetMenuItem>
     );
 
     const renderModelItem = (option: (typeof modelOptions)[number]) => {
       const model = option.value;
       const modelTooltip = getCliModelTooltip(slug, model);
       return (
-        <DropdownMenuItem
+        <SheetMenuItem
           key={model}
           // Picks inside a runtime's submenu leave the menu open; it closes on outside click or Escape.
           onSelect={(event) => event.preventDefault()}
@@ -356,17 +352,17 @@ export function CliTypeSelector({
           {selectedModel?.model === model && (
             <CheckIcon className="ml-auto size-4" />
           )}
-        </DropdownMenuItem>
+        </SheetMenuItem>
       );
     };
 
     // Like Reasoning, a key pick keeps the menu open; a key without the selected model is disabled.
     const keySection = keyNames.length > 0 ? (
       <>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs text-muted-foreground">
+        <SheetMenuSeparator />
+        <SheetMenuLabel className="text-xs text-muted-foreground">
           Key
-        </DropdownMenuLabel>
+        </SheetMenuLabel>
         {[undefined, ...keyNames].map((key) => {
           // Off this runtime there is no selected model; the key applies to the runtime's default (OS-2845).
           const model = selectedModel?.model ?? getDefaultCliModel(slug, availableClis);
@@ -378,7 +374,7 @@ export function CliTypeSelector({
           const description = [keyType?.title, unavailable].filter(Boolean).join(". ");
           const descriptionId = `${noticeIdBase}-${slug}-key-${key ?? ""}`;
           return (
-            <DropdownMenuItem
+            <SheetMenuItem
               key={key ?? ""}
               role="menuitemradio"
               aria-checked={selectedModel !== undefined && selectedModel.key === key}
@@ -407,7 +403,7 @@ export function CliTypeSelector({
               {selectedModel && selectedModel.key === key && (
                 <CheckIcon className="ml-auto size-4" />
               )}
-            </DropdownMenuItem>
+            </SheetMenuItem>
           );
         })}
       </>
@@ -428,10 +424,10 @@ export function CliTypeSelector({
     const lastUsedSection =
       combos.length > 0 ? (
         <>
-          {opensUpwards ? <DropdownMenuSeparator /> : null}
-          <DropdownMenuLabel className="text-xs text-muted-foreground">
+          {opensUpwards ? <SheetMenuSeparator /> : null}
+          <SheetMenuLabel className="text-xs text-muted-foreground">
             Last used
-          </DropdownMenuLabel>
+          </SheetMenuLabel>
           {combos.map((combo) => {
             const comboEffort = combo.cliEffort ?? "default";
             const modelLabel =
@@ -448,7 +444,7 @@ export function CliTypeSelector({
               selectedModel?.model === combo.cliModel &&
               (cliEffort ?? "default") === comboEffort;
             return (
-              <DropdownMenuItem
+              <SheetMenuItem
                 key={`${combo.cliModel}::${comboEffort}`}
                 onSelect={(event) => event.preventDefault()}
                 onClick={() => {
@@ -481,10 +477,10 @@ export function CliTypeSelector({
                     itemsDisabled,
                   )}
                 </span>
-              </DropdownMenuItem>
+              </SheetMenuItem>
             );
           })}
-          {opensUpwards ? null : <DropdownMenuSeparator />}
+          {opensUpwards ? null : <SheetMenuSeparator />}
         </>
       ) : null;
     const lastUsedAbove = opensUpwards ? null : lastUsedSection;
@@ -499,27 +495,28 @@ export function CliTypeSelector({
     // typeahead instead of this field. Failed workarounds are catalogued in OS-1139; do not
     // retry them. The proper fix is the cmdk Command pattern for the searchable surface.
     const searchInput = searchable ? (
-      <DropdownSearchInput
-        // Keyed: the field moves when the list flattens to matches, and a remount drops focus.
-        key="model-search"
-        value={modelSearch}
-        placeholder="Search models…"
-        // Match DropdownMenuItem rows: menu already pads p-1, rows are h-7 with px-1.5; pb-1 spaces the first row.
-        wrapperClassName="p-0 pb-1"
-        className="h-7 *:data-[slot=input-group-addon]:pl-1.5"
-        onChange={(event) => setModelSearch(event.target.value)}
-        onKeyDown={(event) => {
-          // Keep typing out of the menu's typeahead; Escape still
-          // closes, and arrow keys hand focus to the result list.
-          if (
-            event.key !== "Escape" &&
-            event.key !== "ArrowDown" &&
-            event.key !== "ArrowUp"
-          ) {
-            event.stopPropagation();
-          }
-        }}
-      />
+      // Keyed: the field moves when the list flattens to matches, and a remount drops focus.
+      <SheetMenuPageOnly key="model-search">
+        <DropdownSearchInput
+          value={modelSearch}
+          placeholder="Search models…"
+          // Match DropdownMenuItem rows: menu already pads p-1, rows are h-7 with px-1.5; pb-1 spaces the first row.
+          wrapperClassName="p-0 pb-1"
+          className="h-7 *:data-[slot=input-group-addon]:pl-1.5"
+          onChange={(event) => setModelSearch(event.target.value)}
+          onKeyDown={(event) => {
+            // Keep typing out of the menu's typeahead; Escape still
+            // closes, and arrow keys hand focus to the result list.
+            if (
+              event.key !== "Escape" &&
+              event.key !== "ArrowDown" &&
+              event.key !== "ArrowUp"
+            ) {
+              event.stopPropagation();
+            }
+          }}
+        />
+      </SheetMenuPageOnly>
     ) : null;
 
     if (searchable && searchQuery.length > 0) {
@@ -532,9 +529,9 @@ export function CliTypeSelector({
           {matches.length > 0 ? (
             matches.map(renderModelItem)
           ) : (
-            <DropdownMenuLabel className="text-xs text-muted-foreground">
+            <SheetMenuLabel className="text-xs text-muted-foreground">
               No models match
-            </DropdownMenuLabel>
+            </SheetMenuLabel>
           )}
         </>
       );
@@ -557,11 +554,11 @@ export function CliTypeSelector({
           {searchInput}
           {!groupsHaveEfforts && effortOptions.length > 0 ? (
             <>
-              <DropdownMenuLabel className="text-xs text-muted-foreground">
+              <SheetMenuLabel className="text-xs text-muted-foreground">
                 Reasoning
-              </DropdownMenuLabel>
+              </SheetMenuLabel>
               {effortOptions.map(renderEffortItem)}
-              <DropdownMenuSeparator />
+              <SheetMenuSeparator />
             </>
           ) : null}
           {modelGroups.map((group) => {
@@ -576,11 +573,14 @@ export function CliTypeSelector({
               value === slug &&
               group.options.some((option) => option.value === cliModel);
             return (
-              <DropdownMenuSub key={group.key}>
-                <DropdownMenuSubTrigger
-                  disabled={itemsDisabled}
-                  className={cn(groupSelected && "bg-accent/50")}
-                >
+              <SheetMenuSub
+                key={group.key}
+                subKey={`${slug}:${group.key}`}
+                title={group.label}
+                disabled={itemsDisabled}
+                triggerClassName={cn(groupSelected && "bg-accent/50")}
+                contentClassName="max-h-[70vh] w-56 overflow-y-auto"
+                trigger={
                   <div className="flex w-full items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       {group.icon ? <group.icon className="size-4" /> : null}
@@ -588,22 +588,19 @@ export function CliTypeSelector({
                     </div>
                     {groupSelected && <CheckIcon className="size-4" />}
                   </div>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuPortal>
-                  <DropdownMenuSubContent className="max-h-[70vh] w-56 overflow-y-auto">
-                    {group.effortOptions && group.effortOptions.length > 0 ? (
-                      <>
-                        <DropdownMenuLabel className="text-xs text-muted-foreground">
-                          Reasoning
-                        </DropdownMenuLabel>
-                        {group.effortOptions.map(renderEffortItem)}
-                        <DropdownMenuSeparator />
-                      </>
-                    ) : null}
-                    {group.options.map(renderModelItem)}
-                  </DropdownMenuSubContent>
-                </DropdownMenuPortal>
-              </DropdownMenuSub>
+                }
+              >
+                {group.effortOptions && group.effortOptions.length > 0 ? (
+                  <>
+                    <SheetMenuLabel className="text-xs text-muted-foreground">
+                      Reasoning
+                    </SheetMenuLabel>
+                    {group.effortOptions.map(renderEffortItem)}
+                    <SheetMenuSeparator />
+                  </>
+                ) : null}
+                {group.options.map(renderModelItem)}
+              </SheetMenuSub>
             );
           })}
           {lastUsedBelow}
@@ -618,16 +615,16 @@ export function CliTypeSelector({
         {lastUsedAbove}
         {effortOptions.length > 0 ? (
           <>
-            <DropdownMenuLabel className="text-xs text-muted-foreground">
+            <SheetMenuLabel className="text-xs text-muted-foreground">
               Reasoning
-            </DropdownMenuLabel>
+            </SheetMenuLabel>
             {effortOptions.map(renderEffortItem)}
             {modelOptions.length > 0 ? (
               <>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-xs text-muted-foreground">
+                <SheetMenuSeparator />
+                <SheetMenuLabel className="text-xs text-muted-foreground">
                   Model
-                </DropdownMenuLabel>
+                </SheetMenuLabel>
               </>
             ) : null}
           </>
@@ -669,10 +666,10 @@ export function CliTypeSelector({
   const favoritesSection =
     visibleFavorites.length > 0 ? (
       <>
-        {opensUpwards ? <DropdownMenuSeparator /> : null}
-        <DropdownMenuLabel className="text-xs text-muted-foreground">
+        {opensUpwards ? <SheetMenuSeparator /> : null}
+        <SheetMenuLabel className="text-xs text-muted-foreground">
           Favorites
-        </DropdownMenuLabel>
+        </SheetMenuLabel>
         {visibleFavorites.map((combo) => {
           const comboEffort = combo.cliEffort ?? "default";
           const modelLabel = favoriteModelLabel(combo);
@@ -697,7 +694,7 @@ export function CliTypeSelector({
           // swallow pointer events on the unpin star too.
           const unavailable = !combo.isAvailable;
           return (
-            <DropdownMenuItem
+            <SheetMenuItem
               key={`${combo.cliType}::${combo.cliModel}::${comboEffort}`}
               aria-disabled={unavailable}
               title={
@@ -736,147 +733,145 @@ export function CliTypeSelector({
                   {renderFavoriteStar(combo, disabled)}
                 </span>
               </div>
-            </DropdownMenuItem>
+            </SheetMenuItem>
           );
         })}
-        {opensUpwards ? null : <DropdownMenuSeparator />}
+        {opensUpwards ? null : <SheetMenuSeparator />}
       </>
     ) : null;
 
-  return (
-    <DropdownMenu
-      // Non-modal like the other composer selectors: a modal menu sets
-      // pointer-events:none on body, which breaks tap-outside dismissal and
-      // hit-testing when the composer is hosted inside a vaul drawer.
-      modal={false}
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (disabled || (isLockedToCurrent && !lockedRuntimeHasOptions)) return;
-        setOpen(nextOpen);
-        if (nextOpen) {
-          setRemembered(loadRememberedNewThreadCliSelection());
-        } else {
-          setModelSearch("");
-        }
-      }}
-    >
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={disabled}
-          className={cn(
-            "min-w-0 shrink",
-            compact ? "gap-1 px-2" : "gap-2",
-            !disabled && "cursor-pointer",
-            disabled && "cursor-default text-muted-foreground/80"
-          )}
-          aria-disabled={disabled}
-          aria-label={triggerAriaLabel}
-          title={triggerContent ? undefined : triggerTitle}
-        >
-          {triggerContent ?? (
-            <>
-              <span className="relative inline-flex shrink-0">
-                {renderCliIcon(scopeCliType, "size-4")}
-                {triggerSignedOut ? (
-                  <span aria-hidden className="absolute -right-1 -top-1 size-2 rounded-full bg-warning ring-2 ring-background" />
-                ) : null}
-              </span>
-              {compact ? (
-                <span className="sr-only">{triggerLabel}{triggerSignedOut ? " (not logged in)" : null}</span>
-              ) : (
-                <span className="min-w-0 truncate">
-                  {triggerLabel}
-                  {triggerSignedOut ? <span className="sr-only"> (not logged in)</span> : null}
-                  {triggerEffortLabel ? (
-                    <span className="ml-1 text-muted-foreground">
-                      {triggerEffortLabel}
-                    </span>
-                  ) : null}
-                </span>
-              )}
-            </>
-          )}
-          <ChevronDown className="size-3 opacity-50" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        ref={trackMenuSide}
-        align="start"
-        className="max-h-[70vh] w-56 overflow-y-auto"
-      >
-        {leadingItems}
-        {opensUpwards ? null : favoritesSection}
-        {isLockedToCurrent
-          ? renderRuntimeOptions(scopeCliType, disabled || !isCliSelectable(scopeCliType))
-          : CLI_TYPE_SELECTOR_ORDER.map((slug) => {
-              const name = CLI_TYPE_MAP[slug];
-              const modelOptions = getCliModelOptions(slug, availableClis);
-              const effortOptions = getCliEffortOptions(slug, {
-                cliModel: value === slug ? cliModel : undefined,
-                availableClis,
-              });
-              const isLocked = !isAllowedCliType(slug);
-              const isDisabled = !isCliSelectable(slug) || isLocked || !isAdvertised(slug);
-              const signedOut = getCliLoginCommand(getAvailableCli(availableClis, slug)) !== undefined;
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (disabled || (isLockedToCurrent && !lockedRuntimeHasOptions)) return;
+    setOpen(nextOpen);
+    if (nextOpen) {
+      setRemembered(loadRememberedNewThreadCliSelection());
+    } else {
+      setModelSearch("");
+    }
+  };
 
-              if (modelOptions.length > 0 || effortOptions.length > 0) {
-                return (
-                  <DropdownMenuSub key={slug}>
-                    <DropdownMenuSubTrigger
-                      disabled={disabled || isDisabled}
-                      className={cn(value === slug && "bg-accent/50")}
-                    >
-                      <div className="flex w-full items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          {renderCliIcon(slug, "size-4")}
-                          <span>{name}</span>
-                        </div>
-                        {value === slug && <CheckIcon className="size-4" />}
-                      </div>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuPortal>
-                      <DropdownMenuSubContent
-                        aria-describedby={runtimeNoticeDescription(slug)}
-                        collisionPadding={8}
-                        // The login line sets its own width (OS-2654).
-                        className={cn("max-h-[70vh] overflow-y-auto", signedOut ? "w-max min-w-56" : "w-56")}
-                      >
-                        {renderRuntimeOptions(slug, disabled || isDisabled)}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuPortal>
-                  </DropdownMenuSub>
-                );
-              }
+  const menuItems = (
+    <>
+      {leadingItems}
+      {opensUpwards ? null : favoritesSection}
+      {isLockedToCurrent
+        ? renderRuntimeOptions(scopeCliType, disabled || !isCliSelectable(scopeCliType))
+        : CLI_TYPE_SELECTOR_ORDER.map((slug) => {
+            const name = CLI_TYPE_MAP[slug];
+            const modelOptions = getCliModelOptions(slug, availableClis);
+            const effortOptions = getCliEffortOptions(slug, {
+              cliModel: value === slug ? cliModel : undefined,
+              availableClis,
+            });
+            const isLocked = !isAllowedCliType(slug);
+            const isDisabled = !isCliSelectable(slug) || isLocked || !isAdvertised(slug);
+            const signedOut = getCliLoginCommand(getAvailableCli(availableClis, slug)) !== undefined;
+            const row = (
+              <div className="flex w-full items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {renderCliIcon(slug, "size-4")}
+                  <span>{name}</span>
+                </div>
+                {value === slug && <CheckIcon className="size-4" />}
+              </div>
+            );
 
+            if (modelOptions.length > 0 || effortOptions.length > 0) {
               return (
-                <DropdownMenuItem
+                <SheetMenuSub
                   key={slug}
+                  subKey={slug}
+                  title={name}
                   disabled={disabled || isDisabled}
-                  onSelect={preventCloseOnSelect}
-                  onClick={() => {
-                    if (disabled || isDisabled) {
-                      return;
-                    }
-                    onChange(slug);
-                    closeOnSelect();
-                  }}
+                  triggerClassName={cn(value === slug && "bg-accent/50")}
+                  contentDescribedBy={runtimeNoticeDescription(slug)}
+                  // The login line sets its own width (OS-2654).
+                  contentClassName={cn("max-h-[70vh] overflow-y-auto", signedOut ? "w-max min-w-56" : "w-56")}
+                  trigger={row}
                 >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      {renderCliIcon(slug, "size-4")}
-                      <span>{name}</span>
-                    </div>
-                    {value === slug && <CheckIcon className="size-4" />}
-                  </div>
-                </DropdownMenuItem>
+                  {renderRuntimeOptions(slug, disabled || isDisabled)}
+                </SheetMenuSub>
               );
-            })}
-        {opensUpwards ? favoritesSection : null}
-        {trailingItems}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            }
+
+            return (
+              <SheetMenuItem
+                key={slug}
+                disabled={disabled || isDisabled}
+                onSelect={preventCloseOnSelect}
+                onClick={() => {
+                  if (disabled || isDisabled) {
+                    return;
+                  }
+                  onChange(slug);
+                  closeOnSelect();
+                }}
+              >
+                {row}
+              </SheetMenuItem>
+            );
+          })}
+      {opensUpwards ? favoritesSection : null}
+      {trailingItems}
+    </>
+  );
+
+  const trigger = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={disabled}
+      className={cn(
+        "min-w-0 shrink",
+        compact ? "gap-1 px-2" : "gap-2",
+        !disabled && "cursor-pointer",
+        disabled && "cursor-default text-muted-foreground/80"
+      )}
+      aria-disabled={disabled}
+      aria-label={triggerAriaLabel}
+      title={triggerContent ? undefined : triggerTitle}
+    >
+      {triggerContent ?? (
+        <>
+          <span className="relative inline-flex shrink-0">
+            {renderCliIcon(scopeCliType, "size-4")}
+            {triggerSignedOut ? (
+              <span aria-hidden className="absolute -right-1 -top-1 size-2 rounded-full bg-warning ring-2 ring-background" />
+            ) : null}
+          </span>
+          {compact ? (
+            <span className="sr-only">{triggerLabel}{triggerSignedOut ? " (not logged in)" : null}</span>
+          ) : (
+            <span className="min-w-0 truncate">
+              {triggerLabel}
+              {triggerSignedOut ? <span className="sr-only"> (not logged in)</span> : null}
+              {triggerEffortLabel ? (
+                <span className="ml-1 text-muted-foreground">
+                  {triggerEffortLabel}
+                </span>
+              ) : null}
+            </span>
+          )}
+        </>
+      )}
+      <ChevronDown className="size-3 opacity-50" />
+    </Button>
+  );
+
+  return (
+    <SheetMenu
+      open={open}
+      onOpenChange={handleOpenChange}
+      trigger={trigger}
+      title="Agent and model"
+      description="Choose the agent runtime, model and reasoning effort."
+      // Hosts that add their own Radix items keep the dropdown on mobile too.
+      dropdownOnly={Boolean(leadingItems || trailingItems)}
+      contentRef={trackMenuSide}
+      contentClassName="max-h-[70vh] w-56 overflow-y-auto"
+    >
+      {menuItems}
+    </SheetMenu>
   );
 }

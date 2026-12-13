@@ -323,6 +323,7 @@ export function WorkingDirectorySelector({
           selectorTrigger
         )}
         <ModelSelectorDropdownContent
+          sheetTitle="Environment and folder"
           side={menuSide}
           defaultHighlight={
             !currentProfile || !currentPath

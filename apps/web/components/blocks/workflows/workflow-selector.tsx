@@ -80,7 +80,7 @@ export function WorkflowSelector({
           <ChevronDown className="hidden size-3 opacity-50 @2xl/composer-bar:block" />
         </Button>
       </ModelSelectorDropdownTrigger>
-      <ModelSelectorDropdownContent>
+      <ModelSelectorDropdownContent sheetTitle="Workflow">
         <ModelSelectorDropdownInput placeholder="Search workflows..." />
         {/* pt-1 matches the input's gap from the popover top (Command p-1 + wrapper p-1). */}
         <ModelSelectorDropdownList className="pt-1">

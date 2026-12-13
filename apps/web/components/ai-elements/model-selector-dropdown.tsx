@@ -12,26 +12,46 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { MobileSheet } from "@/components/blocks/mobile/mobile-sheet";
 import { DropdownSearchInput } from "@/components/custom/dropdown-search-input";
+import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { cn } from "@/lib/utils";
 import { Command as CommandPrimitive } from "cmdk";
-import type { ComponentPropsWithoutRef } from "react";
+import { Slot } from "radix-ui";
+import { createContext, useContext, useState, type ComponentPropsWithoutRef } from "react";
+
+/** Set on mobile, where the menu opens as a bottom sheet instead (OS-2952). */
+const SheetContext = createContext<{ open: boolean; setOpen: (open: boolean) => void } | null>(null);
 
 export type ModelSelectorDropdownProps = ComponentPropsWithoutRef<
   typeof DropdownMenu
 >;
 
-export const ModelSelectorDropdown = (props: ModelSelectorDropdownProps) => (
-  <DropdownMenu {...props} />
-);
+export const ModelSelectorDropdown = ({ open, defaultOpen, onOpenChange, children, ...props }: ModelSelectorDropdownProps) => {
+  const isMobile = useIsMobile();
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen ?? false);
+  if (!isMobile) {
+    return <DropdownMenu open={open} defaultOpen={defaultOpen} onOpenChange={onOpenChange} {...props}>{children}</DropdownMenu>;
+  }
+  const setOpen = (next: boolean) => {
+    if (open === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
+  return <SheetContext.Provider value={{ open: open ?? uncontrolledOpen, setOpen }}>{children}</SheetContext.Provider>;
+};
 
 export type ModelSelectorDropdownTriggerProps = ComponentPropsWithoutRef<
   typeof DropdownMenuTrigger
 >;
 
-export const ModelSelectorDropdownTrigger = (
-  props: ModelSelectorDropdownTriggerProps
-) => <DropdownMenuTrigger {...props} />;
+export const ModelSelectorDropdownTrigger = ({ asChild, ...props }: ModelSelectorDropdownTriggerProps) => {
+  const sheet = useContext(SheetContext);
+  if (!sheet) {
+    return <DropdownMenuTrigger asChild={asChild} {...props} />;
+  }
+  const Comp = asChild ? Slot.Root : "button";
+  return <Comp aria-haspopup="dialog" aria-expanded={sheet.open} {...props} onClick={(event) => { props.onClick?.(event); sheet.setOpen(true); }} />;
+};
 
 export type ModelSelectorDropdownContentProps = Omit<
   ComponentPropsWithoutRef<typeof DropdownMenuContent>,
@@ -45,6 +65,8 @@ export type ModelSelectorDropdownContentProps = Omit<
    * remounting the content itself dismisses the open menu.
    */
   commandKey?: string;
+  /** Accessible name of the mobile sheet. */
+  sheetTitle?: string;
 };
 
 export const ModelSelectorDropdownContent = ({
@@ -52,22 +74,40 @@ export const ModelSelectorDropdownContent = ({
   children,
   defaultHighlight,
   commandKey,
+  sheetTitle = "Select an option",
   ...props
-}: ModelSelectorDropdownContentProps) => (
-  <DropdownMenuContent
-    className={cn("w-[320px] p-0", className)}
-    align="start"
-    {...props}
-  >
-    <Command
-      key={commandKey}
-      className="**:data-[slot=command-input-wrapper]:h-auto"
-      value={defaultHighlight}
+}: ModelSelectorDropdownContentProps) => {
+  const sheet = useContext(SheetContext);
+  if (sheet) {
+    return (
+      <MobileSheet open={sheet.open} onClose={() => sheet.setOpen(false)} title={sheetTitle} description={sheetTitle}>
+        <Command
+          key={commandKey}
+          // Touch-sized rows; the sheet scrolls, so the list drops its own cap.
+          className="bg-transparent p-2 **:data-[slot=command-input-wrapper]:h-auto **:data-[slot=command-item]:py-2.5 **:data-[slot=command-list]:max-h-none"
+          value={defaultHighlight}
+        >
+          {children}
+        </Command>
+      </MobileSheet>
+    );
+  }
+  return (
+    <DropdownMenuContent
+      className={cn("w-[320px] p-0", className)}
+      align="start"
+      {...props}
     >
-      {children}
-    </Command>
-  </DropdownMenuContent>
-);
+      <Command
+        key={commandKey}
+        className="**:data-[slot=command-input-wrapper]:h-auto"
+        value={defaultHighlight}
+      >
+        {children}
+      </Command>
+    </DropdownMenuContent>
+  );
+};
 
 export type ModelSelectorDropdownInputProps = Omit<
   ComponentPropsWithoutRef<typeof CommandPrimitive.Input>,

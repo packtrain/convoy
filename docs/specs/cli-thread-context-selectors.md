@@ -24,6 +24,25 @@ This document defines behavior for thread composer context selectors:
   page (OS-2253). While the dropdown is open the card stays closed, and focus
   returning to the trigger after the dropdown closes does not reopen it.
 
+## Mobile: Selectors Open as Bottom Sheets (OS-2952)
+
+Below 768px, every composer selector opens a bottom sheet (`MobileSheet`)
+instead of a dropdown, since dropdowns and fly-out submenus ran off a phone
+screen. The trigger is the same; it announces `aria-haspopup="dialog"`.
+
+- Mode, Agent and CLI/model use `SheetMenu`
+  (`components/blocks/mobile/mobile-sheet-menu.tsx`). A submenu becomes a
+  page with a Back row that names it. Hosts that pass their own Radix items
+  (the workflow lane menu) keep the dropdown.
+- Working directory, Start in, Base branch and Workflow are cmdk menus built
+  on `ModelSelectorDropdown`, which opens its content in the sheet on mobile.
+  Rows grow to touch height, and the list scrolls with the sheet instead of
+  its own 18rem cap.
+- Each selector closes on the same picks as its dropdown. The sheet never
+  focuses its search on open, so the phone keyboard stays down.
+- The Plan-mode hotkey hint is hidden on mobile.
+- No CLI command: this changes how the pickers look, not what they do.
+
 ## Working Directory Selector
 
 ### Trigger Text Rules
