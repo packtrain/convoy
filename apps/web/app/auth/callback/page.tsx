@@ -8,7 +8,7 @@ import { Centered } from "@/components/custom/centered";
 import { Spinner } from "@/components/custom/spinner";
 import { RouteErrorState } from "@/components/blocks/auth/route-error-state";
 import { useAppAuthReadiness } from "@/lib/auth/use-app-auth-readiness";
-import { AUTH_REDIRECT_PARAM, buildAuthPathWithRedirect, sanitizeAuthRedirectUrl } from "@/lib/routing/auth-redirects";
+import { AUTH_REDIRECT_PARAM, buildAuthPathWithRedirect, isAppEntryRedirect, sanitizeAuthRedirectUrl } from "@/lib/routing/auth-redirects";
 import { appRoute, targetFromHref, useNavigation } from "@/lib/navigation";
 import { USER_ERROR_CODES } from "@/convex/users/errors";
 
@@ -53,7 +53,10 @@ function AuthCallbackContent() {
     onboard()
       .then((result) => {
         const redirectUrl = sanitizeAuthRedirectUrl(searchParams.get(AUTH_REDIRECT_PARAM), window.location.origin);
-        if (redirectUrl) {
+        // A deep link wins over open setup (docs/specs/onboarding.md#who-sees-it).
+        if (result.setupPending && (!redirectUrl || isAppEntryRedirect(redirectUrl))) {
+          navigation.replace(appRoute.onboarding());
+        } else if (redirectUrl) {
           navigation.replace(targetFromHref(redirectUrl));
         } else {
           navigation.replace(appRoute.organization(result.organizationSlug));

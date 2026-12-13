@@ -294,6 +294,7 @@ export const appRoute = {
     withQuery("/auth/forgot-password", { redirect_url: redirectUrl }),
   authResetPassword: () => routeTarget("/auth/reset-password"),
   authInvite: (token: string) => routeTarget(`/auth/invite/${token}`),
+  /** A new owner's first-run setup (docs/specs/onboarding.md). */
+  onboarding: () => routeTarget("/onboarding"),
   playground: () => routeTarget("/playground"),
-  playgroundOnboarding: () => routeTarget("/playground/onboarding"),
 } as const;

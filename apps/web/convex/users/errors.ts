@@ -2,6 +2,10 @@ import { ConvexError } from "convex/values";
 
 export const errors = {
   AUTH_NOT_AUTHENTICATED: "Not authenticated",
+  // First-run setup (docs/specs/onboarding.md#error-messages)
+  SETUP_NOT_OPEN: "Setup is already finished. Open your project to continue.",
+  SETUP_THREAD_ALREADY_LINKED: "Setup already has a thread. Open it to continue.",
+  SETUP_THREAD_NOT_IN_SETUP: "This thread isn't yours or isn't in your setup project.",
 } as const;
 
 /**

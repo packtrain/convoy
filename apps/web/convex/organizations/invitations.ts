@@ -11,7 +11,7 @@ import { invitationRoleValidator, invitationStatusValidator } from "../lib/contr
 import { invitationSummaryValidator } from "./lib/validators";
 import { getActiveOrganizationById, getOrganizationById, requireActiveOrganization } from "./lib/organizationsRepo";
 import { getMembership, insertMembership } from "./lib/membersRepo";
-import { getUserById, getUsersByIds, listUsersByEmail } from "../users/lib/usersRepo";
+import { getUserById, getUsersByIds, listUsersByEmail, setUserSetupProjectId } from "../users/lib/usersRepo";
 import {
   extendInvitationExpiration,
   findPendingInvitation,
@@ -215,6 +215,9 @@ export const accept = mutation({
     ensure(invitationIsExpired).isFalse(errors.INVITATION_EXPIRED);
 
     const existingMembership = await getMembership(ctx, invitation.organizationId, user._id);
+
+    // Joining a team ends the starter workspace's setup (docs/specs/onboarding.md#who-sees-it).
+    if (user.setupProjectId) await setUserSetupProjectId(ctx, user._id, undefined);
 
     if (existingMembership) {
       // Mark invitation as accepted anyway

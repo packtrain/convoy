@@ -151,12 +151,27 @@ describe("AuthCallbackPage", () => {
       organizationId: "org_1",
       organizationSlug: "acme",
       isNewUser: true,
+      // A deep link (invite, CLI authorization) wins over open setup (docs/specs/onboarding.md#who-sees-it).
+      setupPending: true,
     });
 
     render(<AuthCallbackPage />);
 
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalledWith("/o/acme/WEB/threads/t1?task=WEB-7", { scroll: false });
+    });
+  });
+
+  test.each([null, "/", "/o/"])("opens first-run setup when redirect_url is %s", async (redirectUrl) => {
+    searchParams = new URLSearchParams(redirectUrl ? { redirect_url: redirectUrl } : {});
+    authState = { isLoaded: true, isSignedIn: true, userId: "user_1" };
+    convexAuthState = { isLoading: false, isAuthenticated: true };
+    onboardMock.mockResolvedValue({ organizationId: "org_1", organizationSlug: "acme", isNewUser: true, setupPending: true });
+
+    render(<AuthCallbackPage />);
+
+    await waitFor(() => {
+      expect(replaceMock).toHaveBeenCalledWith("/onboarding", { scroll: false });
     });
   });
 

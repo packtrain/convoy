@@ -135,8 +135,9 @@ Open `http://127.0.0.1:3000` and sign up (Convex Auth) or sign in through
 Clerk. Your first workspace is created for you. The Convex dashboard is at `http://127.0.0.1:6791` (log in
 with the admin key).
 
-**5. Connect the CLI.** Run `convoy setup` and give it the Convex URL,
-`http://127.0.0.1:3210` (Settings → API keys shows it as "CLI / Convex URL").
+**5. Connect the CLI.** Run `convoy login --url http://127.0.0.1:3210`, the
+Convex URL (Settings → API keys shows it as "CLI / Convex URL"). Pass it with
+`--url`: the URL prompt and `convoy tui` accept only HTTPS.
 The CLI asks the backend for its HTTP actions URL (`CONVEX_SITE_ORIGIN`), so
 it also works on other ports and behind a reverse proxy.
 

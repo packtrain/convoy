@@ -117,6 +117,10 @@ export default defineSchema({
     avatarUrl: v.optional(v.string()),
     // When a mailbox check proved `email`: a verified sign-up or Google. Only these rows link to Google.
     emailVerifiedAt: v.optional(v.number()),
+    // The starter project while its first-run setup is open (docs/specs/onboarding.md).
+    setupProjectId: v.optional(v.id("projects")),
+    // The setup's linked thread; cleared with setupProjectId (docs/specs/onboarding.md#first-thread).
+    setupThreadId: v.optional(v.id("cliThreads")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

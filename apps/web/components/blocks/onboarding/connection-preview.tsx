@@ -25,6 +25,7 @@ function typing(value: string, elapsed: number) {
 }
 
 function Terminal({ time, project, prefix, folder, tui }: SceneProps) {
+  const command = setupCommand(tui);
   return (
     <div className="p-5 [overflow-wrap:anywhere]">
       <div>
@@ -40,15 +41,18 @@ function Terminal({ time, project, prefix, folder, tui }: SceneProps) {
       {time >= 2000 && (
         <div>
           <span className={success}>$ </span>
-          {typing(setupCommand(tui), time - 2000)}
+          {/* A `--url` command still finishes typing before its output starts. */}
+          {typing(command, (time - 2000) * Math.max(1, command.length / 20))}
         </div>
       )}
       {!tui && time >= 3000 && (
         <>
           <div className="my-4 font-bold">Convoy Setup</div>
-          <div>
-            ? Convex URL: <span className={accent}>{time >= 3700 ? previewUrl : "▍"}</span>
-          </div>
+          {!command.includes("--url") && (
+            <div>
+              ? Convex URL: <span className={accent}>{time >= 3700 ? previewUrl : "▍"}</span>
+            </div>
+          )}
           {time >= 4800 && <div className={muted}>Opening browser to authorize this device…</div>}
           {time >= 5000 && time < 6500 && <div>Waiting for approval…</div>}
           {time >= 6500 && (
@@ -226,14 +230,14 @@ export function ConnectionPreview(props: DemoProps) {
     .slice(0, 22).replace(/^-|-$/g, "") || "project";
   const setupTime = time - folderStepDuration;
   return (
-    <figure className="mb-8 flex flex-1 flex-col">
+    <figure className="flex flex-1 flex-col">
       <div
         aria-hidden
         className="flex min-h-[370px] flex-1 flex-col overflow-hidden rounded-xl border bg-[#151719] text-xs leading-[1.65] text-[#d4d7d9] shadow-xl"
         style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace" }}
       >
         {props.tui && setupTime >= 3200 ? (
-          <Environments {...props} time={setupTime} folder={directory} />
+          <Environments {...props} time={setupTime} folder={`/home/alex/${directory}`} />
         ) : (
           <Terminal {...props} time={setupTime} folder={`/home/alex/${directory}`} />
         )}

@@ -185,6 +185,9 @@ describe("organizations.invitations", () => {
       // Create new user and accept
       const newUser = await ctx.user({ email: "newuser@test.com" });
       const asNewUser = ctx.asUser(newUser);
+      // Signing up through the invite link gives the user a starter workspace first.
+      await asNewUser.mutation(api.users.core.onboard, {});
+      expect(await asNewUser.query(api.users.core.getSetup, {})).not.toBeNull();
 
       const result = await asNewUser.mutation(api.organizations.invitations.accept, {
         token: invitation.token,
@@ -192,6 +195,8 @@ describe("organizations.invitations", () => {
 
       expect(result.organizationId).toBe(org._id);
       expect(result.organizationSlug).toBe(org.slug);
+      // Spec (onboarding.md#who-sees-it): joining a team ends the starter workspace's setup.
+      expect(await asNewUser.query(api.users.core.getSetup, {})).toBeNull();
 
       // Verify membership was created
       const membership = await t.run(async (runCtx) => {
@@ -461,6 +466,10 @@ describe("organizations.invitations", () => {
       });
 
       const asExisting = ctx.asUser(existingUser);
+      const { project: starter } = await ctx.setupProject();
+      await t.run(async (runCtx) => {
+        await runCtx.db.patch("users", existingUser._id, { setupProjectId: starter._id });
+      });
 
       // Should succeed and mark invitation as accepted
       const result = await asExisting.mutation(api.organizations.invitations.accept, {
@@ -475,6 +484,8 @@ describe("organizations.invitations", () => {
       });
       expect(updatedInvitation?.status).toBe("accepted");
       expect(sendTransactionalEmailMock).not.toHaveBeenCalled();
+      // Spec (onboarding.md#who-sees-it): either successful path ends setup.
+      expect((await t.run((runCtx) => runCtx.db.get("users", existingUser._id)))?.setupProjectId).toBeUndefined();
     });
   });
 

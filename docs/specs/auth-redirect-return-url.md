@@ -29,6 +29,9 @@ Defines how authentication redirects preserve the user's intended in-app destina
   Callers that select the auth variant explicitly have already applied the
   timeout and render the error state immediately.
 - After successful sign-in and onboarding sync, `/auth/callback` redirects to that `redirect_url`.
+  A user with open first-run setup goes to `/onboarding` instead when
+  `redirect_url` is missing or only `/`, `/o` or `/o/`
+  ([onboarding.md](onboarding.md#who-sees-it)).
 - Onboarding failures stay on the callback route and render the recoverable
   route error state; they must not redirect through `/` and create an
   onboarding loop.
@@ -58,7 +61,7 @@ Defines how authentication redirects preserve the user's intended in-app destina
   unauthenticated callers with the same structured Convex error code
   `AUTH_NOT_AUTHENTICATED`; client behavior must not depend on a server error
   message that production may redact.
-- Direct visits to `/auth/callback` without a redirect continue to fall back to the user's organization route.
+- Direct visits to `/auth/callback` without a redirect fall back to the user's organization route, or to `/onboarding` while setup is open.
 - Direct visits to `/o/<organizationSlug>` continue to use the existing last-project redirect behavior.
 - When local agent browser login is enabled, `/api/agent/browser-login` signs in the configured preview user and sends the browser to `/auth/callback?redirect_url=<target>` so Convex user sync/onboarding still runs before the protected destination is opened. In Clerk mode it mints a short-lived Clerk sign-in-token URL; in Convex Auth mode it signs in by password and sets the session cookies on the redirect. That redirect is a relative `Location`, so the browser stays on the host that received the host-only cookies: a worktree copies the primary checkout's `NEXT_PUBLIC_APP_URL`, and an absolute redirect would leave the new session behind.
 
