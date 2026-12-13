@@ -161,6 +161,13 @@ background and soft border; it scrolls on short screens. Form on the left,
 live preview on the right. Below 1024px only the form renders. Both themes,
 keyboard only. No laptop frame, coach marks or tour.
 
+Pick one of Alpine, Coast, Valley, Night, Canyon or Forest at random per page
+load. Show the landscape above the welcome form and its 48px pattern above
+every later step, including a resumed thread. Leave at least 24px above the
+logo on those steps. Back, edits, live updates and theme changes keep the same
+scene. Light mode uses crisp contour layers and dark mode a soft fade into
+the current surface. Keep the preview plain. No art picker or theme switcher.
+
 ## CLI
 
 No `convoy` command: this is a browser first-run flow. CLI users get the same

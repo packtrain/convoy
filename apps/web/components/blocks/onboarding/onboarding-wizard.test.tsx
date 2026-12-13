@@ -104,13 +104,19 @@ describe("OnboardingWizard", () => {
   afterEach(cleanup);
 
   test("saves only the edited names on Continue, suggests the prefix, and keeps drafts on Back", async () => {
-    render(<OnboardingWizard />);
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
+    const { container } = render(<OnboardingWizard />);
+    random.mockRestore();
+    const header = () => container.querySelector('[data-scene="Forest"]');
+    expect(header()).not.toBeNull();
+    expect(header()?.querySelector("#horizon")).toBeNull();
     fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "Orbit Mobile" } });
     expect(screen.getByLabelText<HTMLInputElement>("Prefix").value).toBe("OM");
 
     fireEvent.click(continueButton());
 
     await screen.findByRole("heading", { name: "Connect your machine" });
+    expect(header()?.querySelector("#horizon")).toBeTruthy();
     expect(mutation(api.projects.core.updateAlias)).toHaveBeenCalledWith({ id: "proj1", alias: "OM" });
     expect(mutation(api.projects.core.update)).toHaveBeenCalledWith({ id: "proj1", name: "Orbit Mobile" });
     expect(mutation(api.organizations.core.update)).not.toHaveBeenCalled();
@@ -122,6 +128,8 @@ describe("OnboardingWizard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByLabelText<HTMLInputElement>("Project name").value).toBe("Orbit Mobile");
+    expect(header()).not.toBeNull();
+    expect(header()?.querySelector("#horizon")).toBeNull();
   });
 
   test("shows a refused save inline and stays on the first step", async () => {

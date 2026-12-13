@@ -29,6 +29,7 @@ import { listSetupAgents, listSetupTargets, pickOption } from "@/lib/onboarding/
 import { toast } from "@/lib/toast";
 import { ConnectionStatus } from "./connection-status";
 import { AgentPicker } from "./agent-picker";
+import { HeaderArt, randomScene, type Landscape } from "./header-art";
 import { installCommand, setupCommand } from "./commands";
 import { useSetupComposer } from "./use-setup-composer";
 
@@ -83,6 +84,7 @@ function CopyValue({ value, label = "command" }: { value: string; label?: string
 
 /** A new owner's first-run setup at `/onboarding`. Spec: docs/specs/onboarding.md */
 export function OnboardingWizard() {
+  const [scene] = useState(randomScene);
   const navigation = useNavigation();
   const { status } = useAppAuthReadiness();
   const setup = useQuery(api.users.core.getSetup, status === "authenticated" ? {} : "skip");
@@ -104,12 +106,12 @@ export function OnboardingWizard() {
   return (
     // Keyed by ids: Continue may rename the project and change its alias.
     <ThreadDraftProvider storageKey={buildProjectDraftStorageKey(setup.organization._id, setup.project._id)}>
-      <SetupFlow setup={setup} onLeaving={setLeaving} />
+      <SetupFlow setup={setup} scene={scene} onLeaving={setLeaving} />
     </ThreadDraftProvider>
   );
 }
 
-function SetupFlow({ setup, onLeaving }: { setup: Setup; onLeaving: (leaving: boolean) => void }) {
+function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape; onLeaving: (leaving: boolean) => void }) {
   const navigation = useNavigation();
   const showPreview = useMediaQuery("(min-width: 64rem)");
   const updateAlias = useMutation(api.projects.core.updateAlias);
@@ -239,11 +241,15 @@ function SetupFlow({ setup, onLeaving }: { setup: Setup; onLeaving: (leaving: bo
   const canSubmit = running || { project: true, connect: Boolean(target), goal: Boolean(target && agent && (edited || goal.trim()) && !composer.isSubmitting) }[step];
   const label = running ? "Open project now" : { project: "Continue", connect: "Continue", goal: agent ? `Create tasks with ${CLI_TYPE_MAP[agent.type]}` : "Create tasks" }[step];
   const back = { project: null, connect: "project", goal: "connect" } as const;
+  const welcome = step === "project" && !running;
 
   return (
     <main className="flex h-dvh flex-col overflow-y-auto bg-background text-foreground lg:p-5">
       <div className="m-auto grid w-full max-w-[1240px] shrink-0 lg:min-h-[min(calc(100dvh-2.5rem),840px)] lg:grid-cols-[42%_58%] lg:overflow-hidden lg:rounded-2xl lg:border lg:bg-thread-composer-input lg:edge-quiet xl:grid-cols-[39%_61%]">
-        <div className="flex items-center justify-center px-7 py-14 lg:px-12">
+        <div className="flex min-h-dvh flex-col items-center px-7 lg:min-h-0 lg:px-12">
+          <div className={`relative -mx-7 flex-1 self-stretch lg:-mx-12 ${welcome ? "pb-4 dark:min-h-28 dark:pb-0" : "min-h-[72px]"}`}>
+            <HeaderArt scene={scene} compact={!welcome} />
+          </div>
           <form
             className="flex w-full max-w-[350px] flex-col gap-6 [&_input:not([type=radio])]:h-10 [&_input:not([type=radio])]:px-3"
             onSubmit={(event) => {
@@ -433,10 +439,11 @@ function SetupFlow({ setup, onLeaving }: { setup: Setup; onLeaving: (leaving: bo
               </div>
             )}
           </form>
+          <div className="min-h-14 flex-1" />
         </div>
         {showPreview && (
           <Suspense fallback={null}>
-            {step === "project" && !running ? (
+            {welcome ? (
               <ProjectPreview organization={organizationName} project={name} prefix={prefix || "…"} />
             ) : (
               <SetupPreview
