@@ -51,6 +51,19 @@ export async function updateUserProfile(
   });
 }
 
+/** Open first-run setup on `projectId`, or end it with `undefined`, which also drops its thread (docs/specs/onboarding.md). */
+export async function setUserSetupProjectId(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  setupProjectId: Id<"projects"> | undefined
+): Promise<void> {
+  await ctx.db.patch("users", userId, { setupProjectId, ...(!setupProjectId && { setupThreadId: undefined }), updatedAt: Date.now() });
+}
+
+export async function setUserSetupThreadId(ctx: MutationCtx, userId: Id<"users">, setupThreadId: Id<"cliThreads">): Promise<void> {
+  await ctx.db.patch("users", userId, { setupThreadId, updatedAt: Date.now() });
+}
+
 /** Row of the removed demo mode, and its marker while `auth.claimDemoUser` runs (docs/specs/auth-adapters.md#former-demo-installs). */
 export const DEMO_USER_TOKEN_IDENTIFIER = "local-demo|user";
 export const CLAIMING_DEMO_USER_TOKEN_IDENTIFIER = "local-demo|claiming";

@@ -166,7 +166,7 @@ function PreviewSidebar({ organization, project }: Omit<PreviewProps, "prefix">)
   );
 }
 
-const previewPath = href(appRoute.playgroundOnboarding());
+const previewPath = href(appRoute.onboarding());
 const noop = () => {};
 // The header resolves the Inbox label from a List query; the preview has no project to query.
 const inboxListId = "inbox" as Id<"taskLists">;
@@ -186,8 +186,8 @@ const hiddenColumns = CONFIGURABLE_TASK_TABLE_COLUMNS;
 const noRow = () => null;
 const emptySet = new Set<string>();
 
-function sampleTaskRows(prefix: string, empty: boolean) {
-  const tasks: Task[] = (empty ? [] : sampleTasks).map((item) => {
+function sampleTaskRows(prefix: string) {
+  const tasks: Task[] = sampleTasks.map((item) => {
     const refId = `${prefix}-${item.number}`;
     return {
       _id: refId as Id<"tasks">,
@@ -206,21 +206,20 @@ function sampleTaskRows(prefix: string, empty: boolean) {
   return { tree, rows: flattenTree(tree, emptySet, false) };
 }
 
-export default function ProjectPreview({ organization, project, prefix, empty = false }: PreviewProps & { empty?: boolean }) {
-  const { tree, rows } = sampleTaskRows(prefix, empty);
+export default function ProjectPreview({ organization, project, prefix }: PreviewProps) {
+  const { tree, rows } = sampleTaskRows(prefix);
   return (
-    <section className="hidden min-h-[650px] min-w-0 flex-col overflow-hidden border-l border-border/50 pt-[clamp(40px,8vh,70px)] pl-12 lg:flex">
+    <section className="hidden min-h-[650px] min-w-0 flex-col overflow-hidden border-l border-border/50 bg-black/[0.01] dark:bg-black/10 pt-[clamp(40px,8vh,70px)] pl-12 lg:flex">
       <div className="mb-10 max-w-lg pr-8">
-        {empty ? <h2 className="text-xl font-semibold tracking-tight">Your Inbox</h2> : <>
         <h2 className="text-xl font-semibold tracking-tight">What goes in a project?</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Start with something you’re building, like a mobile app. Its tasks, agent threads, and pull requests stay together in one project.
-        </p></>}
+        </p>
       </div>
       <div className="relative flex-1">
         <div
           inert
-          className="absolute inset-0 flex overflow-hidden rounded-tl-xl border bg-background shadow-xl [zoom:0.7] xl:[zoom:0.85] [&_[data-slot=table]]:min-w-0 [&_[data-slot=table-head]:last-child]:hidden [&_[data-column-id=agentWork]]:hidden"
+          className="absolute inset-0 flex overflow-hidden rounded-tl-xl border-t border-l bg-background shadow-xl [zoom:0.7] xl:[zoom:0.85] [&_[data-slot=table]]:min-w-0 [&_[data-slot=table-head]:last-child]:hidden [&_[data-column-id=agentWork]]:hidden"
         >
           <PreviewSidebar organization={organization} project={project} />
           {/* The preview has no project, so header controls render disabled; show them at full strength. */}

@@ -95,6 +95,10 @@ const eslintConfig = defineConfig([
               message: "Import the evidence module through @/components/blocks/evidence.",
             },
             {
+              group: ["@/components/blocks/onboarding/*"],
+              message: "Import first-run setup through @/components/blocks/onboarding.",
+            },
+            {
               group: ["@/components/blocks/background-tasks/*"],
               message: "Import the background tasks module through @/components/blocks/background-tasks.",
             },

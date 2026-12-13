@@ -4,6 +4,9 @@ import { MAX_ATTACHMENT_SIZE, MAX_ATTACHMENT_SIZE_MB } from "../../lib/constants
  * Shared constants for CLI endpoints and sessions.
  */
 
+/** A profile key: also safe to paste into a shell command. */
+export const PROFILE_KEY_PATTERN = /^[a-z][a-z0-9_-]{0,79}$/;
+
 // The offline sweep flips a session offline after this long without a heartbeat (OS-2549).
 export const ONLINE_THRESHOLD_MS = 60 * 1000; // 60 seconds
 

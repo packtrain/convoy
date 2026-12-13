@@ -12,6 +12,7 @@ import { getProjectById } from "../projects/lib/projectsRepo";
 import { listMembershipsForUser } from "../projects/lib/membersRepo";
 import { listMembershipsForUser as listOrgMembershipsForUser } from "../organizations/lib/membersRepo";
 import { errors } from "./errors";
+import { PROFILE_KEY_PATTERN } from "./lib/constants";
 import { toCloneRepository, toHttpsCloneUrl } from "./lib/normalize";
 import { findLinkedRepository } from "../integrations/github/lib/integrationRepositoriesRepo";
 import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
@@ -35,7 +36,6 @@ import {
 } from "./lib/setupRequestsRepo";
 
 // Same rule as the CLI's profile key (apps/cli project validators).
-const PROFILE_KEY = /^[a-z][a-z0-9_-]{0,79}$/;
 const MAX_FOLDER_LENGTH = 1024;
 const MAX_ERROR_LENGTH = 1000;
 const MAX_CLONE_URL_LENGTH = 2048;
@@ -146,7 +146,7 @@ export const defaults = query({
     // Isolated: every profile's folder is its key, so the key check covers it.
     const isolated = environment.mode === "isolated";
     // Profile paths are absolute and the default is `~/`-relative, so compare the tail.
-    const taken = (candidate: string) => !PROFILE_KEY.test(candidate) || keys.has(candidate) ||
+    const taken = (candidate: string) => !PROFILE_KEY_PATTERN.test(candidate) || keys.has(candidate) ||
       (!isolated && folders.some((folder) => folder === `~/convoy/${candidate}` || folder.endsWith(`/convoy/${candidate}`)));
     let profileKey = key;
     if (taken(key)) {
@@ -172,7 +172,7 @@ export const create = mutation({
     await requireAuthorizedProject(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD);
     const profileKey = args.profileKey.trim();
     const folder = environment.mode === "isolated" ? undefined : args.folder?.trim() ?? "";
-    ensure(PROFILE_KEY.test(profileKey)).isTrue(errors.SETUP_PROFILE_KEY_INVALID);
+    ensure(PROFILE_KEY_PATTERN.test(profileKey)).isTrue(errors.SETUP_PROFILE_KEY_INVALID);
     if (folder !== undefined) ensure(isValidFolder(folder)).isTrue(errors.SETUP_FOLDER_INVALID);
     const cloneUrl = args.cloneUrl?.trim();
     if (cloneUrl !== undefined) ensure(isValidCloneUrl(cloneUrl)).isTrue(errors.SETUP_CLONE_URL_INVALID);

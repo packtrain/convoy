@@ -1,8 +1,8 @@
 import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
 import { components } from "../_generated/api";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Doc } from "../_generated/dataModel";
 import type { UserIdentity } from "convex/server";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { ConvexError } from "convex/values";
 import {
   getAuthenticatedUser,
@@ -15,6 +15,8 @@ import {
 import { normalizeEmail } from "../lib/shared/strings";
 import { authMethodValidator, emailPasswordMethodValidator } from "./lib/validators";
 import { OrgRole, ProjectRole } from "../../lib/authz/roles";
+import { OrgPermission, ProjectPermission } from "../../lib/authz/permissions";
+import { authorizeProjectAccess, hasOrgPermission } from "../lib/access/permissions";
 import { getOrganizationById, getOrganizationBySlug, insertOrganization } from "../organizations/lib/organizationsRepo";
 import {
   insertMembership as insertOrgMembership,
@@ -29,10 +31,13 @@ import {
   getUserByTokenIdentifier,
   insertUser,
   listUsersByEmail,
+  setUserSetupProjectId,
+  setUserSetupThreadId,
   updateUserProfile,
   upsertUserFromIdentity,
 } from "./lib/usersRepo";
-import { notAuthenticatedError } from "./errors";
+import { errors, notAuthenticatedError } from "./errors";
+import { getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 
 function generateSlug(name: string): string {
   return name
@@ -87,6 +92,8 @@ const onboardResultValidator = v.object({
   organizationId: v.id("organizations"),
   organizationSlug: v.string(),
   isNewUser: v.boolean(),
+  // First-run setup is still open (docs/specs/onboarding.md).
+  setupPending: v.boolean(),
 });
 
 /**
@@ -95,10 +102,11 @@ const onboardResultValidator = v.object({
  */
 async function onboardUser(
   ctx: MutationCtx,
-  userId: Id<"users">,
-  userName: string,
+  user: Doc<"users">,
   isNewUser: boolean
-): Promise<{ organizationId: Id<"organizations">; organizationSlug: string; isNewUser: boolean }> {
+): Promise<Infer<typeof onboardResultValidator>> {
+  const userId = user._id;
+  const userName = user.name || "User";
   // Returning users land in their first organization
   const memberships = await listOrgMembershipsForUser(ctx, userId);
   if (memberships.length > 0) {
@@ -106,7 +114,7 @@ async function onboardUser(
     if (!firstOrg) {
       throw new Error("Organization not found for existing membership");
     }
-    return { organizationId: firstOrg._id, organizationSlug: firstOrg.slug, isNewUser };
+    return { organizationId: firstOrg._id, organizationSlug: firstOrg.slug, isNewUser, setupPending: user.setupProjectId !== undefined };
   }
 
   const baseSlug = generateSlug(userName);
@@ -136,8 +144,9 @@ async function onboardUser(
   await initializeProjectLists(ctx, projectId, inboxListId, userId);
 
   await insertProjectMembership(ctx, projectId, userId, ProjectRole.PROJECT_ADMIN);
+  await setUserSetupProjectId(ctx, userId, projectId);
 
-  return { organizationId: orgId, organizationSlug: orgSlug, isNewUser: true };
+  return { organizationId: orgId, organizationSlug: orgSlug, isNewUser: true, setupPending: true };
 }
 
 export const onboard = mutation({
@@ -150,7 +159,61 @@ export const onboard = mutation({
     }
 
     const { user, isNewUser } = await ensureIdentityUser(ctx, identity);
-    return onboardUser(ctx, user._id, user.name || "User", isNewUser);
+    return onboardUser(ctx, user, isNewUser);
+  },
+});
+
+const setupValidator = v.object({
+  organization: v.object({ _id: v.id("organizations"), name: v.string(), slug: v.string() }),
+  project: v.object({ _id: v.id("projects"), name: v.string(), alias: v.string() }),
+  threadId: v.optional(v.id("cliThreads")),
+});
+
+/** The caller's open first-run setup, or null once it ended or its records are out of reach (docs/specs/onboarding.md). */
+export const getSetup = query({
+  args: {},
+  returns: v.union(setupValidator, v.null()),
+  handler: async (ctx) => {
+    const user = await getOptionalAuthenticatedUser(ctx);
+    if (!user?.setupProjectId) return null;
+    const access = await authorizeProjectAccess(ctx, user._id, user.setupProjectId, ProjectPermission.PROJECT_UPDATE);
+    if (!access) return null;
+    const { project } = access;
+    const organization = await getOrganizationById(ctx, project.organizationId);
+    if (!organization || organization.isDeleted || !(await hasOrgPermission(ctx, user._id, organization._id, OrgPermission.ORG_UPDATE))) {
+      return null;
+    }
+    return {
+      organization: { _id: organization._id, name: organization.name, slug: organization.slug },
+      project: { _id: project._id, name: project.name, alias: project.alias },
+      ...(user.setupThreadId && { threadId: user.setupThreadId }),
+    };
+  },
+});
+
+/** Record the thread setup waits on; the first link wins (docs/specs/onboarding.md#first-thread). */
+export const linkSetupThread = mutation({
+  args: { threadId: v.id("cliThreads") },
+  returns: v.null(),
+  handler: async (ctx, { threadId }) => {
+    const user = await getAuthenticatedUser(ctx);
+    if (!user.setupProjectId) throw new ConvexError(errors.SETUP_NOT_OPEN);
+    if (user.setupThreadId) throw new ConvexError(errors.SETUP_THREAD_ALREADY_LINKED);
+    const thread = await getThreadById(ctx, threadId);
+    if (thread?.userId !== user._id || thread.projectId !== user.setupProjectId) throw new ConvexError(errors.SETUP_THREAD_NOT_IN_SETUP);
+    await setUserSetupThreadId(ctx, user._id, threadId);
+    return null;
+  },
+});
+
+/** Skip or finish first-run setup; a no-op once it has ended. */
+export const finishSetup = mutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const user = await getAuthenticatedUser(ctx);
+    if (user.setupProjectId) await setUserSetupProjectId(ctx, user._id, undefined);
+    return null;
   },
 });
 
@@ -222,6 +285,8 @@ export const current = query({
       name: v.string(),
       avatarUrl: v.optional(v.string()),
       emailVerifiedAt: v.optional(v.number()),
+      setupProjectId: v.optional(v.id("projects")),
+      setupThreadId: v.optional(v.id("cliThreads")),
       createdAt: v.number(),
       updatedAt: v.number(),
     }),

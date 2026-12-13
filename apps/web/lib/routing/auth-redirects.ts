@@ -64,6 +64,12 @@ export function sanitizeAuthRedirectUrl(
   }
 }
 
+/** `/` and `/o/` only pick an organization: no destination the user asked for. */
+export function isAppEntryRedirect(redirectUrl: string): boolean {
+  const pathname = redirectUrl.split(/[?#]/)[0];
+  return pathname === "/" || pathname === "/o" || pathname === "/o/";
+}
+
 export function buildAuthPathWithRedirect(
   authPath: string,
   redirectUrl: string | null | undefined,

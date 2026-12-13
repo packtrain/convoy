@@ -2,6 +2,7 @@
 import { expect, test, describe } from "vitest";
 import { api } from "../_generated/api";
 import { createTestContext, gen } from "../../convex-testing";
+import { errors } from "./errors";
 
 describe("users", () => {
   describe("store", () => {
@@ -104,6 +105,7 @@ describe("users", () => {
       expect(result.isNewUser).toBe(true);
       expect(result.organizationId).toBeDefined();
       expect(result.organizationSlug).toBeDefined();
+      expect(result.setupPending).toBe(true);
 
       // Verify user, org, and project were created
       await ctx.t.run(async (runCtx) => {
@@ -135,6 +137,8 @@ describe("users", () => {
         expect(projects).toHaveLength(1);
         expect(projects[0].name).toBe("My First Project");
         expect(projects[0].alias).toBe("MFP");
+        // Spec (onboarding.md): the starter project's setup opens with it.
+        expect(user?.setupProjectId).toBe(projects[0]._id);
       });
     });
 
@@ -179,6 +183,7 @@ describe("users", () => {
       expect(result.isNewUser).toBe(false);
       expect(result.organizationId).toBe(org._id);
       expect(result.organizationSlug).toBe(org.slug);
+      expect(result.setupPending).toBe(false);
     });
 
     test("should update user info on re-onboard", async () => {
@@ -212,6 +217,87 @@ describe("users", () => {
           message: "Not authenticated",
         },
       });
+    });
+  });
+
+  // Spec: docs/specs/onboarding.md
+  describe("setup", () => {
+    async function onboardNewUser() {
+      const ctx = createTestContext();
+      const asUser = ctx.t.withIdentity({ tokenIdentifier: gen.tokenIdentifier(), email: gen.email(), name: "Ada" });
+      const result = await asUser.mutation(api.users.core.onboard, {});
+      return { ctx, asUser, result };
+    }
+
+    test("shows the starter organization and project until setup is finished, once", async () => {
+      const { ctx, asUser, result } = await onboardNewUser();
+
+      const setup = await asUser.query(api.users.core.getSetup, {});
+      expect(setup).toMatchObject({
+        organization: { _id: result.organizationId, name: "Ada's Workspace", slug: result.organizationSlug },
+        project: { name: "My First Project", alias: "MFP" },
+      });
+
+      // A refresh re-runs onboarding: still the one workspace, setup still open.
+      const again = await asUser.mutation(api.users.core.onboard, {});
+      expect(again).toMatchObject({ organizationId: result.organizationId, isNewUser: false, setupPending: true });
+
+      await asUser.mutation(api.users.core.finishSetup, {});
+      await asUser.mutation(api.users.core.finishSetup, {});
+      expect(await asUser.query(api.users.core.getSetup, {})).toBeNull();
+      expect((await asUser.mutation(api.users.core.onboard, {})).setupPending).toBe(false);
+
+      await ctx.t.run(async (runCtx) => {
+        const organizations = await runCtx.db.query("organizations").collect();
+        const projects = await runCtx.db.query("projects").collect();
+        const lists = await runCtx.db.query("taskLists").collect();
+        expect(organizations).toHaveLength(1);
+        expect(projects).toHaveLength(1);
+        expect(lists.filter((list) => list.name === "Inbox")).toHaveLength(1);
+        expect(await runCtx.db.query("tasks").collect()).toHaveLength(0);
+      });
+    });
+
+    test("links the first thread the user starts in the setup project until setup is finished", async () => {
+      const { ctx, asUser } = await onboardNewUser();
+      const setup = (await asUser.query(api.users.core.getSetup, {}))!;
+      const user = (await asUser.query(api.users.core.current, {}))!;
+      const profile = await ctx.cliProfile(user._id, setup.project._id);
+      const thread = await ctx.cliThread(user._id, setup.project._id, profile._id);
+      const other = await ctx.setupProject();
+      const elsewhere = await ctx.cliThread(user._id, other.project._id, (await ctx.cliProfile(user._id, other.project._id))._id);
+      const theirs = await ctx.cliThread(other.user._id, setup.project._id, (await ctx.cliProfile(other.user._id, setup.project._id))._id);
+
+      await expect(asUser.mutation(api.users.core.linkSetupThread, { threadId: elsewhere._id })).rejects.toThrow(errors.SETUP_THREAD_NOT_IN_SETUP);
+      await expect(asUser.mutation(api.users.core.linkSetupThread, { threadId: theirs._id })).rejects.toThrow(errors.SETUP_THREAD_NOT_IN_SETUP);
+      await asUser.mutation(api.users.core.linkSetupThread, { threadId: thread._id });
+      expect(await asUser.query(api.users.core.getSetup, {})).toMatchObject({ threadId: thread._id });
+      expect((await asUser.query(api.users.core.current, {}))?.setupThreadId).toBe(thread._id);
+      await expect(asUser.mutation(api.users.core.linkSetupThread, { threadId: thread._id })).rejects.toThrow(
+        errors.SETUP_THREAD_ALREADY_LINKED
+      );
+
+      await asUser.mutation(api.users.core.finishSetup, {});
+      expect((await asUser.query(api.users.core.current, {}))?.setupThreadId).toBeUndefined();
+      await expect(asUser.mutation(api.users.core.linkSetupThread, { threadId: thread._id })).rejects.toThrow(errors.SETUP_NOT_OPEN);
+    });
+
+    test("is null for a user who never had a starter workspace or no longer administers it", async () => {
+      const ctx = createTestContext();
+      const { asUser } = await ctx.setupOrg();
+      expect(await asUser.query(api.users.core.getSetup, {})).toBeNull();
+
+      const fresh = await onboardNewUser();
+      const setup = await fresh.asUser.query(api.users.core.getSetup, {});
+      await fresh.ctx.t.run(async (runCtx) => {
+        await runCtx.db.patch("projects", setup!.project._id, { isDeleted: true });
+      });
+      expect(await fresh.asUser.query(api.users.core.getSetup, {})).toBeNull();
+    });
+
+    test("is null when signed out", async () => {
+      const ctx = createTestContext();
+      expect(await ctx.t.query(api.users.core.getSetup, {})).toBeNull();
     });
   });
 
