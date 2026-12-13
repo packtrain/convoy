@@ -516,11 +516,11 @@ function QueryBackedAssigneeSelector({
     defaultTrigger = (
       <button
         type="button"
-        className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+        className="flex min-w-0 cursor-pointer items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         onClick={(e) => e.stopPropagation()}
       >
-        {avatarOrIcon}
-        <span className={hasAnyAssignment ? "text-foreground" : "text-muted-foreground"}>
+        <TaskAssigneeSplitAvatar assignee={displayOwner} delegatedToAgent={displayAgent} className="shrink-0" />
+        <span className={cn("truncate", hasAnyAssignment ? "text-foreground" : "text-muted-foreground")}>
           {hasAnyAssignment ? displayName : "No assignee"}
         </span>
       </button>
