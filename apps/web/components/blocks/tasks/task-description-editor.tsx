@@ -165,9 +165,10 @@ function serializeEditorContent(editor: { getJSON: () => JSONContent; isEmpty: b
 
 /** A pasted `data:` image as a file, decoded by the browser byte for byte; null when it isn't an image. */
 async function dataUrlToFile(dataUrl: string): Promise<File | null> {
-  const blob = await (await fetch(dataUrl)).blob();
-  const type = blob.type.split(";")[0].trim().toLowerCase();
-  return type.startsWith("image/") ? new File([await blob.arrayBuffer()], `pasted-image.${type.split("/")[1].split("+")[0]}`, { type }) : null;
+  // The Response's own bytes and type: under jsdom on Node 24 its Blob has no arrayBuffer().
+  const response = await fetch(dataUrl);
+  const type = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  return type.startsWith("image/") ? new File([await response.arrayBuffer()], `pasted-image.${type.split("/")[1].split("+")[0]}`, { type }) : null;
 }
 
 /** Pasted HTML without the images a browser would read as `data:`: Tiptap's own filter misses ` data:` and a tab in the scheme. */
