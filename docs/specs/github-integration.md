@@ -1294,6 +1294,8 @@ compact), and the reader's header, tab row, and Overview.
 - **Header** (`h-14`): state icon, the title truncated with a tooltip, the
   Archived badge, the Stack button, the Merge status popover (open PRs
   only), Review ([Reviews](#reviews)), the state actions, and Open on GitHub.
+  On mobile, Refresh and Open on GitHub move to the end of the More actions
+  menu, which then shows for every state, Archived included.
 - **Tab row**: Overview, Guide, Commits, and Diff, with the displayed revision
   ("main → 8a3e7d1", the held diff's head) on the right. Guide shows an
   empty state until slice 5. New changes available sits under the tab row;

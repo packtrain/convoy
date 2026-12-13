@@ -11,8 +11,10 @@ import { toAttachedPullRequest } from "@/convex/lib/contracts/github";
 import { EmptyState } from "@/components/custom/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { PR_STACK_LAYER_ABOVE_HOTKEY, PR_STACK_LAYER_BELOW_HOTKEY } from "@/lib/browser/hotkeys";
 import { getErrorMessage } from "@/lib/errors";
 import { AppLink, PULL_REQUEST_TABS, useNavigation, type PullRequestTab, type RouteTarget } from "@/lib/navigation";
@@ -98,6 +100,7 @@ export function PullRequestReader({
   const marks = useReviewedMarks(repositoryId, number);
   const commits = usePullRequestCommits(args, readable);
   const navigation = useNavigation();
+  const isMobile = useIsMobile();
   const [tab, setTab] = useState<PullRequestTab>(defaultTab);
   // Fix's draft for Overview's thread composer.
   const [seed, setSeed] = useState<string>();
@@ -314,25 +317,45 @@ export function PullRequestReader({
               setReveal({ path, id });
             }}
           />
-          <PullRequestStateActions projectId={projectId} repositoryId={repositoryId} pr={pr} commenting={commenting} />
           {headerAction}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Refresh from GitHub"
-            title="Refresh from GitHub"
-            disabled={diffState.kind === "loading"}
-            onClick={load}
-          >
-            <RefreshCw className={cn(diffState.kind === "loading" && "animate-spin")} />
-          </Button>
-          {githubUrl ? (
-            <Button variant="ghost" size="icon-sm" aria-label="Open on GitHub" title="Open on GitHub" asChild>
-              <a href={githubUrl} target="_blank" rel="noreferrer">
-                <ArrowUpRight />
-              </a>
-            </Button>
-          ) : null}
+          {/* Mobile folds Refresh and Open on GitHub into More actions. */}
+          <PullRequestStateActions projectId={projectId} repositoryId={repositoryId} pr={pr} commenting={commenting}>
+            {isMobile ? (
+              <>
+                <DropdownMenuItem disabled={diffState.kind === "loading"} onSelect={load}>
+                  Refresh from GitHub
+                </DropdownMenuItem>
+                {githubUrl ? (
+                  <DropdownMenuItem asChild>
+                    <a href={githubUrl} target="_blank" rel="noreferrer">
+                      Open on GitHub
+                    </a>
+                  </DropdownMenuItem>
+                ) : null}
+              </>
+            ) : null}
+          </PullRequestStateActions>
+          {isMobile ? null : (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Refresh from GitHub"
+                title="Refresh from GitHub"
+                disabled={diffState.kind === "loading"}
+                onClick={load}
+              >
+                <RefreshCw className={cn(diffState.kind === "loading" && "animate-spin")} />
+              </Button>
+              {githubUrl ? (
+                <Button variant="ghost" size="icon-sm" aria-label="Open on GitHub" title="Open on GitHub" asChild>
+                  <a href={githubUrl} target="_blank" rel="noreferrer">
+                    <ArrowUpRight />
+                  </a>
+                </Button>
+              ) : null}
+            </>
+          )}
         </header>
         {commenting.connect.dialog}
         <Tabs

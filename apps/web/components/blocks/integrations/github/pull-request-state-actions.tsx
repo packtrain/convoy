@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useAction } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { Archive, MoreHorizontal } from "lucide-react";
@@ -11,6 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/custom/spinner";
@@ -75,8 +76,8 @@ function useStateChange({ projectId, repositoryId, pr, commenting }: Props) {
   return { pending, blocker, run };
 }
 
-/** The reader header's state actions. */
-export function PullRequestStateActions(props: Props) {
+/** The reader header's state actions; `children` are extra More actions items, after the state changes. */
+export function PullRequestStateActions({ children, ...props }: Props & { children?: ReactNode }) {
   const { pending, blocker, run } = useStateChange(props);
   const { pr } = props;
   const { primary, more } = ACTIONS_BY_STATE[pr.archived ? "archived" : displayState(pr)];
@@ -91,7 +92,7 @@ export function PullRequestStateActions(props: Props) {
           </Button>
         </span>
       ) : null}
-      {more.length ? (
+      {more.length || children ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label="More actions" title="More actions" disabled={pending !== null}>
@@ -108,6 +109,8 @@ export function PullRequestStateActions(props: Props) {
                 </DropdownMenuItem>
               );
             })}
+            {more.length && children ? <DropdownMenuSeparator /> : null}
+            {children}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}

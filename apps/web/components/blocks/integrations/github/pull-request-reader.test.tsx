@@ -40,6 +40,8 @@ const push = vi.fn();
 const sendMessage = vi.fn();
 
 const name = (fn: Parameters<typeof getFunctionName>[0]) => getFunctionName(fn);
+const viewport = vi.hoisted(() => ({ mobile: false }));
+vi.mock("@/hooks/browser/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
 
 // cmdk, behind the Assignees picker, measures its list.
 globalThis.ResizeObserver ??= class {
@@ -201,6 +203,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  viewport.mobile = false;
 });
 
 const pullRequest = {
@@ -1161,6 +1164,35 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Convert to draft", "Close pull request", "Archive"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Close pull request" }));
     await waitFor(() => expect(updateState).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, change: "close" }));
+  });
+
+  // Not folded into the test above: that one pins the desktop menu's exact items.
+  test("on mobile, Refresh and Open on GitHub move into More actions, even for an Archived PR", async () => {
+    viewport.mobile = true;
+    linkedAs({ login: "maya", githubUserId: 42, status: "active" });
+    readPermission.mockResolvedValue("write");
+    render(connected());
+    await screen.findByText("Nice work");
+
+    expect(screen.queryByRole("button", { name: "Refresh from GitHub" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open on GitHub" })).toBeNull();
+    const menu = await openMenu("More actions");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Convert to draft",
+      "Close pull request",
+      "Archive",
+      "Refresh from GitHub",
+      "Open on GitHub",
+    ]);
+    expect(within(menu).getByRole("menuitem", { name: "Open on GitHub" }).getAttribute("href")).toBe("https://github.com/acme/web/pull/7");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Refresh from GitHub" }));
+    await waitFor(() => expect(readDiff).toHaveBeenCalledTimes(2));
+
+    cleanup();
+    stored = { pullRequest: { ...pullRequest, state: "closed", archived: true } };
+    render(connected());
+    await screen.findByText("Nice work");
+    expect(within(await openMenu("More actions")).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Refresh from GitHub", "Open on GitHub"]);
   });
 
   test("actions GitHub's role doesn't allow stay visible, disabled with the reason", async () => {
