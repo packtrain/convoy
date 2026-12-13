@@ -14,6 +14,8 @@ export type ChangelogEntry = {
 };
 
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
+// - Improvements (2026-12-13): On a phone, the composer's model, mode, agent, environment and branch selectors open as bottom sheets.
+// - Improvements (2026-12-13): On a phone, a pull request's Refresh from GitHub and Open on GitHub sit in its More actions menu.
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-12",
