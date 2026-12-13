@@ -5,6 +5,7 @@ import type { FunctionArgs } from "convex/server";
 import { addGlobalOptions } from "../../../cli.js";
 import { parseId } from "../../../lib/id.js";
 import { runOneShotCommand } from "../../../lib/one-shot-command.js";
+import { retryOnWriteConflict } from "../../../lib/convex-error.js";
 import {
   addOutputOptions,
   printOutput,
@@ -29,14 +30,14 @@ export const updateTaskArtifactCommand = addGlobalOptions(
       .description("Update artifact fields")
       .argument("<artifactId>", "Artifact ID")
       .option("--name <name>", "Artifact name")
-      .option("--content <content>", "Artifact content")
-      .option("--content-file <path>", "Read artifact content from a file")
+      .option("--content <content>", "Whole artifact content; for part of it, use replace")
+      .option("--content-file <path>", "Read the whole artifact content from a file")
       .option("--clear-content", "Clear artifact content")
       .option("--run-id <id>", "Optional run identifier")
       .option("--clear-run-id", "Clear run identifier")
   )
 ).action(async (artifactId: string, options: UpdateTaskArtifactOptions, cmd: Command) => {
-  await runOneShotCommand(cmd, async ({ client }) => {
+  await runOneShotCommand(cmd, async ({ client, http }) => {
     const outputMode = resolveOutputMode(options);
     const content = resolveArtifactContent(options, true);
     validateRunIdOptions(options);
@@ -62,7 +63,7 @@ export const updateTaskArtifactCommand = addGlobalOptions(
       ...threadAttributionArgs(),
     };
 
-    await client.mutation(api.tasks.artifacts.updateTaskArtifact, mutationArgs);
+    await retryOnWriteConflict(() => http.mutation(api.tasks.artifacts.updateTaskArtifact, mutationArgs));
 
     const artifact = await client.query(api.tasks.artifacts.getTaskArtifact, {
       artifactId: parsedArtifactId,

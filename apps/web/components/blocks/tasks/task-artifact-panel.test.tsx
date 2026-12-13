@@ -5,9 +5,9 @@ import { afterEach, describe, test, expect, vi, beforeEach } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { TaskArtifactPanel } from "./task-artifact-panel";
+import { toast } from "@/lib/toast";
 
 const useTaskArtifactMock = vi.fn();
-const mdxEditorMock = vi.hoisted(() => vi.fn());
 const downloadArtifactMock = vi.hoisted(() =>
   vi.fn((content: string, fileName: string, contentType: "markdown" | "html") => {
     void content;
@@ -20,40 +20,24 @@ const { useIsMobileMock } = vi.hoisted(() => ({
   useIsMobileMock: vi.fn(() => false),
 }));
 
-vi.mock("next/dynamic", () => ({
-  default: () => {
-    return function MockDynamicMdxEditor(props: {
-      value: string;
-      onChange: (value: string) => void;
-      stickyToolbar?: boolean;
-      contentPadding?: string;
-    }) {
-      mdxEditorMock(props);
-      return (
-        <textarea
-          aria-label="Artifact editor"
-          value={props.value}
-          onChange={(event) => props.onChange(event.target.value)}
-        />
-      );
-    };
-  },
-}));
-
 vi.mock("@/lib/tasks/hooks/use-task-artifacts", () => ({
   useTaskArtifact: (...args: unknown[]) => useTaskArtifactMock(...args),
 }));
 
+const downloadMarkdownArtifactMock = vi.hoisted(() => vi.fn<(markdown: string, fileName: string) => Promise<boolean>>(async () => true));
+
 vi.mock("@/lib/tasks/download-artifact", () => ({
   downloadArtifact: downloadArtifactMock,
+  downloadMarkdownArtifact: downloadMarkdownArtifactMock,
 }));
 
 // Artifact comments need a Convex provider; the panel's comment wiring is
 // exercised in the browser and by convex/tasks/artifactComments.test.ts.
 const createCommentMock = vi.hoisted(() => vi.fn());
+const commentMocks = vi.hoisted(() => ({ threads: [] as unknown[], composeMessage: null as (() => string) | null }));
 vi.mock("@/lib/tasks/hooks/comments/use-artifact-comments", () => ({
   useArtifactComments: () => ({
-    threads: [],
+    threads: commentMocks.threads,
     isLoading: false,
     createComment: createCommentMock,
     createReply: vi.fn(),
@@ -63,21 +47,90 @@ vi.mock("@/lib/tasks/hooks/comments/use-artifact-comments", () => ({
   }),
 }));
 
+vi.mock("@/lib/auth/hooks", () => ({ useAppUser: () => ({ user: null }) }));
+vi.mock("@/lib/navigation/use-route-params", () => ({
+  useRouteParams: () => ({ organizationSlug: "acme", projectAlias: "OS" }),
+}));
+vi.mock("@/components/blocks/tasks/artifact-comments/send-comments-to-thread-menu", () => ({
+  SendCommentsToThreadMenu: (props: { composeMessage: () => string }) => {
+    commentMocks.composeMessage = props.composeMessage;
+    return null;
+  },
+}));
+
 vi.mock("@/hooks/browser/use-mobile", () => ({
   useIsMobile: useIsMobileMock,
 }));
+
+const liveEditorMocks = vi.hoisted(() => ({
+  editor: vi.fn(),
+  // Markdown for a real Tiptap editor handed to the panel through `onEditor`.
+  realDoc: null as string | null,
+}));
+vi.mock("@/components/blocks/tasks/artifact-editor", async () => {
+  const { useEffect, useRef } = await import("react");
+  const { Editor } = await import("@tiptap/react");
+  const { ARTIFACT_SCHEMA_EXTENSIONS } = await import("@/lib/tasks/task-description-markdown");
+  const { artifactContentCodec } = await import("@/convex/lib/contracts/taskDescription");
+  return {
+    ArtifactDocEditor: (props: {
+      readOnly: boolean;
+      markdownRef: { current: (() => string) | null };
+      onEditor?: (editor: InstanceType<typeof Editor> | null) => void;
+    }) => {
+      liveEditorMocks.editor(props);
+      props.markdownRef.current = () => "# Live doc";
+      const ref = useRef<HTMLDivElement>(null);
+      const { onEditor } = props;
+      useEffect(() => {
+        if (liveEditorMocks.realDoc === null || !ref.current) return;
+        const editor = new Editor({
+          element: ref.current,
+          extensions: ARTIFACT_SCHEMA_EXTENSIONS,
+          content: artifactContentCodec().parse(liveEditorMocks.realDoc),
+        });
+        onEditor?.(editor);
+        return () => {
+          onEditor?.(null);
+          editor.destroy();
+        };
+      }, [onEditor]);
+      return <div ref={ref} data-testid="live-artifact-editor" />;
+    },
+  };
+});
 
 vi.mock("@/components/ui/drawer", () =>
   import("@/test-utils/mocks/drawer")
 );
 
+const OPEN_THREAD = {
+  root: {
+    _id: "comment_1",
+    authorName: "Ada",
+    authorAvatarUrl: null,
+    content: "Why?",
+    createdAt: 1,
+    isEdited: false,
+    status: "open",
+    canEdit: false,
+    canDelete: false,
+    anchor: { text: "Live doc", prefix: "", suffix: "", startOffset: 0, endOffset: 8 },
+  },
+  replies: [],
+};
+
 describe("TaskArtifactPanel", () => {
   beforeEach(() => {
     useTaskArtifactMock.mockReset();
-    mdxEditorMock.mockReset();
     downloadArtifactMock.mockClear();
+    downloadMarkdownArtifactMock.mockClear();
     createCommentMock.mockReset();
+    commentMocks.threads = [];
+    commentMocks.composeMessage = null;
     useIsMobileMock.mockReturnValue(false);
+    liveEditorMocks.editor.mockReset();
+    liveEditorMocks.realDoc = null;
     // Comment prefs (rail open state) persist in localStorage between tests.
     localStorage.clear();
   });
@@ -104,13 +157,12 @@ describe("TaskArtifactPanel", () => {
     });
   });
 
-  test("renders the shared artifact editor in editor-first mode", () => {
-    const markdownWithTable =
-      "# Plan\n\n| Owner | Status |\n| --- | --- |\n| Agent | Ready |";
+  test("renders the live artifact editor in editor-first mode", () => {
     useTaskArtifactMock.mockReturnValue({
       _id: "artifact_1",
+      taskId: "task_1",
       name: "Implementation Plan",
-      content: markdownWithTable,
+      content: "# Plan",
     });
 
     render(
@@ -123,14 +175,10 @@ describe("TaskArtifactPanel", () => {
     );
 
     expect(screen.getByDisplayValue("Implementation Plan")).toBeDefined();
-    expect(screen.getByRole("textbox", { name: "Artifact editor" })).toBeDefined();
+    expect(screen.getByTestId("live-artifact-editor")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Edit artifact" })).toBeNull();
-    expect(mdxEditorMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        stickyToolbar: true,
-        contentPadding: "spacious",
-        value: markdownWithTable,
-      })
+    expect(liveEditorMocks.editor).toHaveBeenCalledWith(
+      expect.objectContaining({ artifactId: "artifact_1", taskId: "task_1", content: "# Plan", title: "Implementation Plan", readOnly: false })
     );
   });
 
@@ -150,17 +198,35 @@ describe("TaskArtifactPanel", () => {
       />
     );
 
-    expect(mdxEditorMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ contentWidth: "narrow" })
-    );
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ fullWidth: false }));
 
     fireEvent.click(screen.getByRole("button", { name: "Full width" }));
 
-    expect(mdxEditorMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ contentWidth: "default" })
-    );
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ fullWidth: true }));
     expect(screen.getByRole("button", { name: "Narrow width" })).toBeDefined();
     expect(localStorage.getItem("task-artifact-full-width")).toBe("true");
+  });
+
+  // Extends the width test: where the measure can't bind, the toggle would do nothing.
+  test("hides the width toggle in source mode and when the editor is narrower than the measure", () => {
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_width", name: "Plan", content: "# Plan" });
+    const renderPanel = () => (
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_width"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const { unmount } = render(renderPanel());
+    fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+    expect(screen.queryByRole("button", { name: "Full width" })).toBeNull();
+    unmount();
+
+    // The editor reports a column too narrow for the measure.
+    render(renderPanel());
+    act(() => liveEditorMocks.editor.mock.lastCall![0].onCanNarrowChange(false));
+    expect(screen.queryByRole("button", { name: "Full width" })).toBeNull();
   });
 
   test("uses Untitled as placeholder in header input", () => {
@@ -184,7 +250,7 @@ describe("TaskArtifactPanel", () => {
     expect(nameInput.placeholder).toBe("Untitled");
   });
 
-  test("downloads the current markdown content with the artifact filename", () => {
+  test("without a live doc, downloads the stored markdown with the artifact filename", () => {
     useTaskArtifactMock.mockReturnValue({
       _id: "artifact_markdown",
       name: "Implementation Plan",
@@ -202,15 +268,31 @@ describe("TaskArtifactPanel", () => {
       />
     );
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Artifact editor" }), {
-      target: { value: "# Updated plan" },
-    });
+    const { markdownRef } = liveEditorMocks.editor.mock.lastCall![0] as { markdownRef: { current: (() => string) | null } };
+    markdownRef.current = null;
     fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
 
-    expect(downloadArtifactMock).toHaveBeenCalledWith(
-      "# Updated plan",
-      "implementation-plan.md",
-      "markdown"
+    // Markdown goes through the image-aware download, which zips when it has images.
+    expect(downloadMarkdownArtifactMock).toHaveBeenCalledWith("# Original plan", "implementation-plan.md");
+  });
+
+  test("a markdown download that fails says so", async () => {
+    const errorToast = vi.spyOn(toast, "error");
+    downloadMarkdownArtifactMock.mockRejectedValueOnce(new Error("Network error"));
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_markdown", name: "Plan", fileName: "plan.md", content: "![a](/files/a)", contentType: "markdown" });
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_markdown"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
+
+    await waitFor(() =>
+      expect(errorToast).toHaveBeenCalledWith("Could not download artifact", expect.objectContaining({ description: "Network error" }))
     );
   });
 
@@ -239,6 +321,309 @@ describe("TaskArtifactPanel", () => {
       "status-report.html",
       "html"
     );
+  });
+
+  test("a markdown artifact opens the live editor with its comments rail and downloads the live doc", () => {
+    localStorage.setItem("task-artifact-comment-prefs", JSON.stringify({ isOpen: true }));
+    commentMocks.threads = [OPEN_THREAD];
+    useTaskArtifactMock.mockReturnValue({
+      _id: "artifact_live",
+      name: "Plan",
+      fileName: "plan.md",
+      content: "# Read copy",
+      contentType: "markdown",
+    });
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        disabled
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    expect(screen.getByTestId("live-artifact-editor")).toBeDefined();
+    expect(liveEditorMocks.editor).toHaveBeenCalledWith(expect.objectContaining({ readOnly: true }));
+    expect(screen.getByRole("button", { name: "Hide comments" })).toBeDefined();
+    expect(screen.getByText("Comments")).toBeDefined();
+    expect(screen.getByText("Why?")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
+    expect(downloadMarkdownArtifactMock).toHaveBeenCalledWith("# Live doc", "plan.md");
+  });
+
+  // Not the read-only live test: the Comment button needs edit rights.
+  test("a highlight shows, clicking it opens its card, and selecting text then Comment sends a doc anchor", async () => {
+    liveEditorMocks.realDoc = "Intro.\n\nLive doc text here.";
+    commentMocks.threads = [OPEN_THREAD];
+    createCommentMock.mockResolvedValue("comment_2");
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "Read copy", contentType: "markdown" });
+    Range.prototype.getClientRects = () => [new DOMRect(10, 20, 30, 16)] as unknown as DOMRectList;
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    const highlight = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-comment-id="comment_1"]');
+      expect(element?.textContent).toBe("Live doc");
+      return element!;
+    });
+    fireEvent.mouseUp(highlight);
+    expect(screen.getByRole("button", { name: "Hide comments" })).toBeDefined();
+
+    const text = document.querySelector("[data-comment-id]")!.nextSibling!;
+    window.getSelection()!.setBaseAndExtent(text, 1, text, 5);
+    fireEvent.mouseUp(text.parentElement!);
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    fireEvent.change(screen.getByPlaceholderText("Add a comment…"), { target: { value: "Why here?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(createCommentMock).toHaveBeenCalledWith("Why here?", {
+        text: "text",
+        prefix: "Intro.Live doc ",
+        suffix: " here.",
+        startOffset: 15,
+        endOffset: 19,
+      })
+    );
+  });
+
+  // Not the mouse selection test: a touch selection never fires mouseup on the editor.
+  test("a touch selection shows the Comment button from selectionchange", async () => {
+    liveEditorMocks.realDoc = "Live doc text here.";
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "Read copy", contentType: "markdown" });
+    Range.prototype.getClientRects = () => [new DOMRect(10, 20, 30, 16)] as unknown as DOMRectList;
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const paragraph = await waitFor(() => screen.getByTestId("live-artifact-editor").querySelector("p")!);
+    const text = paragraph.firstChild!;
+
+    // A mouse drag still waits for mouseup.
+    fireEvent.pointerDown(paragraph, { pointerType: "mouse" });
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 4);
+    fireEvent(document, new Event("selectionchange"));
+    expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+
+    fireEvent.pointerDown(paragraph, { pointerType: "touch" });
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 4);
+    fireEvent(document, new Event("selectionchange"));
+    expect(await screen.findByRole("button", { name: "Comment" })).toBeDefined();
+    // Dismissed: no button left over for the old quote.
+    window.getSelection()!.collapse(text, 2);
+    fireEvent(document, new Event("selectionchange"));
+    expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+
+    // A press on Comment that turns into a scroll is cancelled: the cleared selection then hides the button.
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 4);
+    fireEvent(document, new Event("selectionchange"));
+    const pressed = await screen.findByRole("button", { name: "Comment" });
+    fireEvent.pointerDown(pressed, { pointerType: "touch" });
+    window.getSelection()!.removeAllRanges();
+    fireEvent(document, new Event("selectionchange"));
+    fireEvent.pointerCancel(pressed, { pointerType: "touch" });
+    expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+
+    // Dragged handles move the quote; tapping Comment clears the selection first and still quotes it.
+    window.getSelection()!.setBaseAndExtent(text, 5, text, 8);
+    fireEvent(document, new Event("selectionchange"));
+    const comment = await screen.findByRole("button", { name: "Comment" });
+    fireEvent.pointerDown(comment, { pointerType: "touch" });
+    window.getSelection()!.removeAllRanges();
+    fireEvent(document, new Event("selectionchange"));
+    fireEvent.mouseUp(comment);
+    fireEvent.click(comment);
+    expect(screen.getByText("doc")).toBeDefined();
+  });
+
+  // Not the mouse or touch test: Shift+arrow selects with neither mouseup nor a touch pointer.
+  test("a keyboard selection shows the Comment button, Mod+Alt+M opens the composer on it, and collapsing it hides the button", async () => {
+    liveEditorMocks.realDoc = "Live doc text here.";
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "Read copy", contentType: "markdown" });
+    Range.prototype.getClientRects = () => [new DOMRect(10, 20, 30, 16)] as unknown as DOMRectList;
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const paragraph = await waitFor(() => screen.getByTestId("live-artifact-editor").querySelector("p")!);
+    const text = paragraph.firstChild!;
+
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 4);
+    fireEvent.keyUp(paragraph, { key: "ArrowRight", shiftKey: true });
+    expect(await screen.findByRole("button", { name: "Comment" })).toBeDefined();
+
+    // Mod+Alt+M comments on the selection: the composer opens on its quote, focused.
+    expect(screen.getByRole("button", { name: "Comment" }).getAttribute("aria-keyshortcuts")).toBe("Control+Alt+M Meta+Alt+M");
+    fireEvent.keyDown(paragraph, { key: "µ", code: "KeyM", altKey: true, metaKey: true });
+    const composer = await screen.findByPlaceholderText("Add a comment…");
+    expect(document.activeElement).toBe(composer);
+    expect(screen.getByText("Live")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+
+    // A second shortcut with a draft open keeps the draft on its quote and returns focus to it.
+    fireEvent.change(composer, { target: { value: "Draft on Live" } });
+    act(() => paragraph.focus());
+    window.getSelection()!.setBaseAndExtent(text, 5, text, 8);
+    fireEvent.keyDown(paragraph, { key: "µ", code: "KeyM", altKey: true, metaKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(composer));
+    expect(screen.getByText("Live")).toBeDefined();
+    expect(screen.queryByText("doc")).toBeNull();
+    expect((composer as HTMLTextAreaElement).value).toBe("Draft on Live");
+
+    window.getSelection()!.collapse(text, 2);
+    fireEvent.keyUp(paragraph, { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Comment" })).toBeNull());
+  });
+
+  test("Send to thread points at lines of the live doc's Markdown, not the stale read copy", () => {
+    localStorage.setItem("task-artifact-comment-prefs", JSON.stringify({ isOpen: true }));
+    commentMocks.threads = [OPEN_THREAD];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "Read copy", contentType: "markdown" });
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        projectId={"project_1" as never}
+        taskId={"task_1" as never}
+        taskRefId="OS-1"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    // The mocked live editor serializes to "# Live doc"; the read copy doesn't hold the snippet.
+    expect(commentMocks.composeMessage?.()).toContain("# lines: 1\n> Live doc\nWhy?");
+
+    // A source draft refused for a data: image: the comments still go, placed against the read copy.
+    const { markdownRef } = liveEditorMocks.editor.mock.lastCall![0] as { markdownRef: { current: () => string } };
+    markdownRef.current = () => {
+      throw new Error("Markdown artifacts can't hold data: image URLs.");
+    };
+    expect(commentMocks.composeMessage?.()).toContain("Why?");
+  });
+
+  test("a rename saves only the name, so the live doc never gets the mount-time content back", async () => {
+    vi.useFakeTimers();
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "hello", contentType: "markdown" });
+    const onUpdateArtifact = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={onUpdateArtifact}
+      />
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Artifact name" }), { target: { value: "Renamed" } });
+    await vi.advanceTimersByTimeAsync(800);
+
+    expect(onUpdateArtifact).toHaveBeenCalledTimes(1);
+    expect(onUpdateArtifact.mock.calls[0][0]).toEqual({ artifactId: "artifact_live", name: "Renamed" });
+  });
+
+  // Not the Send to thread test: that one needs no rail clicks.
+  test("the header toggle switches to Markdown source; picking an anchored comment there goes back to rich text, a general one doesn't", async () => {
+    liveEditorMocks.realDoc = "Live doc text here.";
+    localStorage.setItem("task-artifact-comment-prefs", JSON.stringify({ isOpen: true }));
+    const general = { ...OPEN_THREAD, root: { ...OPEN_THREAD.root, _id: "comment_2", content: "Overall?", anchor: undefined } };
+    commentMocks.threads = [OPEN_THREAD, general];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "hello", contentType: "markdown" });
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Rich text" }));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: false }));
+
+    // The highlight is placed, so the rail knows the comment has a home.
+    await waitFor(() => expect(document.querySelector('[data-comment-id="comment_1"]')).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+    fireEvent.click(screen.getByText("Overall?"));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: true }));
+    fireEvent.click(screen.getByText("Why?"));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: false }));
+
+    // A source draft refused for a data: image keeps source mode, from the toggle and from a comment.
+    fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+    const { flushSourceRef } = liveEditorMocks.editor.mock.lastCall![0] as { flushSourceRef: { current: (() => boolean) | null } };
+    flushSourceRef.current = () => false;
+    fireEvent.click(screen.getByRole("button", { name: "Rich text" }));
+    fireEvent.click(screen.getByText("Why?"));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: true }));
+    flushSourceRef.current = () => true;
+    fireEvent.click(screen.getByRole("button", { name: "Rich text" }));
+    expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: false }));
+  });
+
+  test("Markdown source offers no Comment button from the hidden editor's selection", () => {
+    liveEditorMocks.realDoc = "Live doc text here.";
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "Read copy", contentType: "markdown" });
+    Range.prototype.getClientRects = () => [new DOMRect(10, 20, 30, 16)] as unknown as DOMRectList;
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const text = screen.getByTestId("live-artifact-editor").querySelector("p")!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 4);
+    fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+    fireEvent.mouseUp(screen.getByTestId("live-artifact-editor"));
+    expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+  });
+
+  test("an html artifact still renders in its frame", () => {
+    useTaskArtifactMock.mockReturnValue({
+      _id: "artifact_html",
+      name: "Status Report",
+      fileName: "status-report.html",
+      content: "<p>hi</p>",
+      contentType: "html",
+    });
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_html"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    expect(screen.queryByTestId("live-artifact-editor")).toBeNull();
   });
 
   test("applies provided CSS width token to loading state wrapper", () => {
@@ -401,6 +786,8 @@ describe("TaskArtifactPanel", () => {
 
     expect(screen.getByText("Comments")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Add comment" })).toBeNull();
+    // The header says why nothing is editable.
+    expect(screen.getByRole("status").textContent).toBe("Read-only");
   });
 
   test("docked mode keeps the comments rail as a resizable column", () => {
@@ -427,6 +814,42 @@ describe("TaskArtifactPanel", () => {
     expect(screen.getByLabelText("Resize comments panel")).toBeDefined();
   });
 
+  // Extends "docked mode…": the same panel, but too narrow to keep a readable editor beside the rail.
+  test("a panel short of room narrows the docked rail to keep the editor readable, and floats it below the rail's minimum", () => {
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
+    const renderAt = (width: number) => {
+      localStorage.removeItem("task-artifact-comments-width");
+      const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, width, 800));
+      const view = render(
+        <TaskArtifactPanel
+          selectedArtifactId="artifact_1"
+          onClose={vi.fn()}
+          onInvalidSelection={vi.fn()}
+          onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+        />
+      );
+      if (screen.queryByRole("button", { name: "Show comments" })) fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+      const railRoot = screen.getByText("Comments").parentElement!.parentElement as HTMLDivElement;
+      const handle = screen.queryByLabelText("Resize comments panel");
+      const result = {
+        floats: railRoot.className.includes("absolute"),
+        width: railRoot.style.width,
+        handle: !!handle,
+        // The handle's range and steps follow the width shown, not the stored 288 px.
+        max: handle?.getAttribute("aria-valuemax") ?? null,
+        afterShrink: handle ? (fireEvent.keyDown(handle, { key: "ArrowRight" }), railRoot.style.width) : null,
+      };
+      view.unmount();
+      rect.mockRestore();
+      return result;
+    };
+
+    // 590 px: the default 288 px rail would leave 302 px, so it narrows to 230 px and the editor keeps 360 px.
+    expect(renderAt(590)).toEqual({ floats: false, width: "230px", handle: true, max: "230", afterShrink: "220px" });
+    // 500 px: even the 220 px minimum leaves the editor too little, so the rail floats.
+    expect(renderAt(500)).toEqual({ floats: true, width: "288px", handle: false, max: null, afterShrink: null });
+  });
+
   test("renders artifact content in a nested drawer on mobile", () => {
     useIsMobileMock.mockReturnValue(true);
     useTaskArtifactMock.mockReturnValue({
@@ -447,7 +870,7 @@ describe("TaskArtifactPanel", () => {
 
     expect(screen.getByTestId("task-artifact-drawer")).toBeDefined();
     expect(screen.getByDisplayValue("Implementation Plan")).toBeDefined();
-    expect(screen.getByRole("textbox", { name: "Artifact editor" })).toBeDefined();
+    expect(screen.getByTestId("live-artifact-editor")).toBeDefined();
   });
 
   test("does not apply desktop width styles inside the mobile drawer", () => {
@@ -533,10 +956,10 @@ describe("TaskArtifactPanel", () => {
       />
     );
 
-    const editor = screen.getByRole("textbox", { name: "Artifact editor" });
+    const editor = screen.getByRole("textbox", { name: "Artifact name" });
 
     // First edit autosaves successfully.
-    fireEvent.change(editor, { target: { value: "# Plan v2" } });
+    fireEvent.change(editor, { target: { value: "Plan v2" } });
     await vi.advanceTimersByTimeAsync(800);
     expect(onUpdateArtifact).toHaveBeenCalledTimes(1);
 
@@ -544,8 +967,8 @@ describe("TaskArtifactPanel", () => {
     await vi.advanceTimersByTimeAsync(1200);
 
     // Edit again, then revert to the just-saved value before the debounce fires.
-    fireEvent.change(editor, { target: { value: "# Plan v3" } });
-    fireEvent.change(editor, { target: { value: "# Plan v2" } });
+    fireEvent.change(editor, { target: { value: "Plan v3" } });
+    fireEvent.change(editor, { target: { value: "Plan v2" } });
     await vi.advanceTimersByTimeAsync(800);
 
     // Nothing new to persist, and the indicator must not be stuck on "Saving...".
@@ -575,8 +998,8 @@ describe("TaskArtifactPanel", () => {
       />
     );
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Artifact editor" }), {
-      target: { value: "# Plan v2" },
+    fireEvent.change(screen.getByRole("textbox", { name: "Artifact name" }), {
+      target: { value: "Plan v2" },
     });
 
     expect(screen.queryByText("Saving...")).toBeNull();
@@ -628,8 +1051,8 @@ describe("TaskArtifactPanel", () => {
       />
     );
 
-    const editor = screen.getByRole("textbox", { name: "Artifact editor" });
-    fireEvent.change(editor, { target: { value: "# Plan v2" } });
+    const editor = screen.getByRole("textbox", { name: "Artifact name" });
+    fireEvent.change(editor, { target: { value: "Plan v2" } });
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(800);
@@ -638,11 +1061,10 @@ describe("TaskArtifactPanel", () => {
     expect(onUpdateArtifact).toHaveBeenCalledTimes(1);
     expect(onUpdateArtifact).toHaveBeenNthCalledWith(1, {
       artifactId: "artifact_1",
-      name: "Implementation Plan",
-      content: "# Plan v2",
+      name: "Plan v2",
     });
 
-    fireEvent.change(editor, { target: { value: "# Plan" } });
+    fireEvent.change(editor, { target: { value: "Implementation Plan" } });
 
     await act(async () => {
       resolveFirstUpdate!();
@@ -653,9 +1075,82 @@ describe("TaskArtifactPanel", () => {
     expect(onUpdateArtifact).toHaveBeenNthCalledWith(2, {
       artifactId: "artifact_1",
       name: "Implementation Plan",
-      content: "# Plan",
     });
     expect(screen.getByText("Saved")).toBeDefined();
+  });
+
+  // Not the revert test: here the next name's own timer fires while the first save is still open.
+  test("a rename typed during a slow save is sent once", async () => {
+    vi.useFakeTimers();
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
+    let resolveFirstUpdate!: () => void;
+    const onUpdateArtifact = vi
+      .fn()
+      .mockReturnValueOnce(new Promise<void>((resolve) => (resolveFirstUpdate = resolve)))
+      .mockResolvedValue(undefined);
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_1"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={onUpdateArtifact}
+      />
+    );
+    const name = screen.getByRole("textbox", { name: "Artifact name" });
+    fireEvent.change(name, { target: { value: "Plan v2" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    fireEvent.change(name, { target: { value: "Plan v3" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    await act(async () => {
+      resolveFirstUpdate();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(onUpdateArtifact.mock.calls.map(([args]) => args.name)).toEqual(["Plan v2", "Plan v3"]);
+  });
+
+  // Not the slow-save test: the task is archived while the next name waits.
+  test("a rename waiting on a slow save isn't sent once the panel turns read-only", async () => {
+    vi.useFakeTimers();
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
+    let resolveFirstUpdate!: () => void;
+    const onUpdateArtifact = vi
+      .fn()
+      .mockReturnValueOnce(new Promise<void>((resolve) => (resolveFirstUpdate = resolve)))
+      .mockResolvedValue(undefined);
+    const renderPanel = (disabled: boolean) => (
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_1"
+        disabled={disabled}
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={onUpdateArtifact}
+      />
+    );
+
+    const { rerender } = render(renderPanel(false));
+    const name = screen.getByRole("textbox", { name: "Artifact name" });
+    fireEvent.change(name, { target: { value: "Plan v2" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    fireEvent.change(name, { target: { value: "Plan v3" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    rerender(renderPanel(true));
+    await act(async () => {
+      resolveFirstUpdate();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(onUpdateArtifact.mock.calls.map(([args]) => args.name)).toEqual(["Plan v2"]);
+    expect(screen.queryByText("Saving...")).toBeNull();
   });
 
   test("does not flush a pending autosave when the update callback changes", async () => {
@@ -677,8 +1172,8 @@ describe("TaskArtifactPanel", () => {
       />
     );
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Artifact editor" }), {
-      target: { value: "# Plan v2" },
+    fireEvent.change(screen.getByRole("textbox", { name: "Artifact name" }), {
+      target: { value: "Plan v2" },
     });
 
     rerender(
@@ -704,8 +1199,7 @@ describe("TaskArtifactPanel", () => {
     expect(firstUpdateArtifact).not.toHaveBeenCalled();
     expect(secondUpdateArtifact).toHaveBeenCalledWith({
       artifactId: "artifact_1",
-      name: "Implementation Plan",
-      content: "# Plan v2",
+      name: "Plan v2",
     });
     expect(screen.getByText("Saved")).toBeDefined();
 
@@ -735,8 +1229,8 @@ describe("TaskArtifactPanel", () => {
       </StrictMode>
     );
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Artifact editor" }), {
-      target: { value: "# Plan v2" },
+    fireEvent.change(screen.getByRole("textbox", { name: "Artifact name" }), {
+      target: { value: "Plan v2" },
     });
 
     await act(async () => {
@@ -799,7 +1293,7 @@ describe("TaskArtifactPanel", () => {
     );
 
     expect(screen.queryByTestId("task-artifact-drawer")).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Artifact editor" })).toBeDefined();
+    expect(screen.getByTestId("live-artifact-editor")).toBeDefined();
   });
 
   // A compact host is already a drawer on mobile (the thread sidebar); nesting
@@ -823,7 +1317,7 @@ describe("TaskArtifactPanel", () => {
     );
 
     expect(screen.queryByTestId("task-artifact-drawer")).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Artifact editor" })).toBeDefined();
+    expect(screen.getByTestId("live-artifact-editor")).toBeDefined();
   });
 
   test("flushes pending autosave on unmount", async () => {
@@ -847,9 +1341,6 @@ describe("TaskArtifactPanel", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Artifact name" }), {
       target: { value: "Implementation Plan v2" },
     });
-    fireEvent.change(screen.getByRole("textbox", { name: "Artifact editor" }), {
-      target: { value: "# Plan updated" },
-    });
 
     unmount();
     await vi.advanceTimersByTimeAsync(0);
@@ -857,7 +1348,6 @@ describe("TaskArtifactPanel", () => {
     expect(onUpdateArtifact).toHaveBeenCalledWith({
       artifactId: "artifact_1",
       name: "Implementation Plan v2",
-      content: "# Plan updated",
     });
     expect(onUpdateArtifact).toHaveBeenCalledTimes(1);
 

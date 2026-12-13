@@ -316,7 +316,7 @@ OS-2083 adds /playground/artifact-review and an index link. The isolated
 product-preview/artifact-review module exports ArtifactReviewPreview.
 The scene crops a Markdown implementation plan and its 288px comments rail,
 using task-artifact-panel, artifact-comments-rail, artifact-comment-thread,
-comment-overlay and MdxEditor as references. A fictional webhook retry policy
+comment-decorations and the artifact editor as references. A fictional webhook retry policy
 has one anchored comment and one reply. The rail starts open. Its header toggle
 hides/shows comments; activating the highlighted passage opens them.
 

@@ -8,7 +8,7 @@ import styles from "./task-artifacts-preview.module.css";
 // Follows product task-artifacts-section pills, task-artifact-panel header and mdx-editor toolbar.
 const task = threads[0];
 
-// Passages with an open comment are highlighted as in comment-overlay.tsx.
+// Passages with an open comment are highlighted as in comment-decorations.ts.
 type Passage = keyof typeof planPassages;
 
 // The plan's Markdown source; artifact-comments-handoff.ts counts its lines.

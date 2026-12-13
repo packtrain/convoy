@@ -160,11 +160,9 @@ export function normalizeMarkdownForViewModeTransition({
 function MdxEditorToolbar({
   showDiffMode,
   stickyToolbar,
-  mobileTableOfContents,
 }: {
   showDiffMode: boolean;
   stickyToolbar: boolean;
-  mobileTableOfContents?: React.ReactNode;
 }) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarWidth, setToolbarWidth] = useState<number | null>(null);
@@ -541,7 +539,6 @@ function MdxEditorToolbar({
       ) : null}
 
       <div className="ml-auto inline-flex items-center">
-        {mobileTableOfContents}
         <Button
           type="button"
           variant="ghost"
@@ -595,14 +592,12 @@ function ToolbarButton({
 export const kitToolbarPlugin = realmPlugin<{
   showDiffMode?: boolean;
   stickyToolbar?: boolean;
-  mobileTableOfContents?: React.ReactNode;
 }>({
   init(realm, params) {
     const Toolbar = () => (
       <MdxEditorToolbar
         showDiffMode={params?.showDiffMode ?? true}
         stickyToolbar={params?.stickyToolbar ?? false}
-        mobileTableOfContents={params?.mobileTableOfContents}
       />
     );
     realm.pub(addTopAreaChild$, Toolbar);

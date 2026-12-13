@@ -2,35 +2,36 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { MdxTocHeading } from "./extract-mdx-headings";
+import type { TocHeading } from "./toc-headings";
 
 type ScrollTarget = HTMLElement | Window;
 
-export type UseMdxTableOfContentsOptions = {
-  headings: MdxTocHeading[];
+export type UseTableOfContentsOptions = {
+  headings: TocHeading[];
   editorRootRef: React.RefObject<HTMLElement | null>;
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
   topOffset: number;
   updateHash: boolean;
 };
 
-const editorHeadingSelector =
-  ".mdx-editor-kit__content h1, .mdx-editor-kit__content h2, .mdx-editor-kit__content h3, .mdx-editor-kit__content h4, .mdx-editor-kit__content h5, .mdx-editor-kit__content h6";
+const editorHeadingSelector = ["h1", "h2", "h3", "h4", "h5", "h6"].map((tag) => `.tiptap ${tag}`).join(", ");
 const clickedHeadingLockMs = 1200;
 
-export function useMdxTableOfContents({
+export function useTableOfContents({
   headings,
   editorRootRef,
   scrollContainerRef,
   topOffset,
   updateHash,
-}: UseMdxTableOfContentsOptions) {
+}: UseTableOfContentsOptions) {
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(
     headings[0]?.id ?? null
   );
   const hasAppliedInitialHashRef = useRef(false);
   const clickedHeadingIdRef = useRef<string | null>(null);
   const clickedHeadingReleaseTimerRef = useRef<number | null>(null);
+  // Set while the active-heading effect runs: a reflow during a click lock is measured on release.
+  const reflowAfterLockRef = useRef<(() => void) | null>(null);
   const visibleActiveHeadingId = headings.some((heading) => heading.id === activeHeadingId)
     ? activeHeadingId
     : (headings[0]?.id ?? null);
@@ -45,6 +46,9 @@ export function useMdxTableOfContents({
     clickedHeadingReleaseTimerRef.current = window.setTimeout(() => {
       clickedHeadingIdRef.current = null;
       clickedHeadingReleaseTimerRef.current = null;
+      const reflow = reflowAfterLockRef.current;
+      reflowAfterLockRef.current = null;
+      reflow?.();
     }, clickedHeadingLockMs);
   }, []);
 
@@ -187,6 +191,12 @@ export function useMdxTableOfContents({
     scheduleUpdate();
     scrollTarget.addEventListener("scroll", scheduleUpdate, { passive: true });
     window.addEventListener("resize", scheduleUpdate);
+    // Text reflowing without a scroll (pinning the outline, the width toggle) moves headings too.
+    const resizeObserver = new ResizeObserver(() => {
+      if (clickedHeadingIdRef.current !== null) reflowAfterLockRef.current = scheduleUpdate;
+      else scheduleUpdate();
+    });
+    editorRoot.querySelectorAll(".tiptap").forEach((element) => resizeObserver.observe(element));
 
     return () => {
       if (frameId !== null) {
@@ -203,6 +213,8 @@ export function useMdxTableOfContents({
 
       scrollTarget.removeEventListener("scroll", scheduleUpdate);
       window.removeEventListener("resize", scheduleUpdate);
+      resizeObserver.disconnect();
+      reflowAfterLockRef.current = null;
     };
   }, [editorRootRef, headings, scrollContainerRef, topOffset]);
 
@@ -280,10 +292,11 @@ export function useMdxTableOfContents({
   };
 }
 
+// Empty headings have no table-of-contents entry, so they are skipped here too; indexes must line up.
 function getEditorHeadingElements(editorRoot: HTMLElement) {
   return Array.from(
     editorRoot.querySelectorAll<HTMLHeadingElement>(editorHeadingSelector)
-  );
+  ).filter((element) => element.textContent?.trim());
 }
 
 function getScrollTarget(scrollContainerRef?: React.RefObject<HTMLElement | null>): ScrollTarget {

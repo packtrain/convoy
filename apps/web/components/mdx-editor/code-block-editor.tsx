@@ -12,25 +12,12 @@ import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 
-import { MermaidDiagram } from "./mermaid-diagram";
+import { codeBlockLanguageOption, codeBlockLanguageOptions, codeBlockLanguages } from "@/lib/editor/code-block-languages";
+import { MermaidDiagram } from "@/components/custom/mermaid-diagram";
 import { Button } from "./ui/button";
 import { Select, SelectContent, SelectItem, SelectItemText, SelectTrigger } from "./ui/select";
 
-export const codeBlockLanguages = {
-  txt: "Plain text",
-  ts: "TypeScript",
-  typescript: "TypeScript",
-  tsx: "TypeScript React",
-  js: "JavaScript",
-  jsx: "JavaScript React",
-  json: "JSON",
-  css: "CSS",
-  bash: "Bash",
-  sh: "Shell",
-  shell: "Shell",
-  md: "Markdown",
-  mermaid: "Mermaid",
-} as const;
+export { codeBlockLanguages };
 
 export function createCodeBlockEditorDescriptor(): CodeBlockEditorDescriptor {
   return {
@@ -71,12 +58,13 @@ function CodeBlockEditor(props: CodeBlockEditorProps) {
       <div
         className={`mdx-editor-kit__code-block-toolbar${isActiveCodeBlock ? " is-active" : ""}`}
       >
-        <Select value={props.language} onValueChange={setLanguage}>
+        {/* An alias (`typescript`) checks its language's one entry (`ts`). */}
+        <Select value={codeBlockLanguageOption(props.language)?.value ?? props.language} onValueChange={setLanguage}>
           <SelectTrigger className="h-8 min-w-[8.25rem] rounded-[10px] border border-border bg-background px-3 text-[0.8rem] text-foreground">
             <span>{currentLanguageLabel}</span>
           </SelectTrigger>
           <SelectContent>
-            {Object.entries(codeBlockLanguages).map(([value, label]) => (
+            {codeBlockLanguageOptions.map(([value, label]) => (
               <SelectItem key={value} value={value}>
                 <SelectItemText>{label}</SelectItemText>
               </SelectItem>

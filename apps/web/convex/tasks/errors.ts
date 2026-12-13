@@ -49,6 +49,10 @@ export const errors = {
   COMMENT_EDIT_AUTHOR_ONLY: "Only the comment author can edit",
   COMMENT_ATTACHMENT_DELETE_UPLOADER_ONLY: "Only the uploader can delete this attachment",
   ARTIFACT_NOT_FOUND: "Artifact not found",
+  ARTIFACT_DATA_IMAGE:
+    "Markdown artifacts can't hold data: image URLs. Upload the image with `convoy tasks artifacts upload-image <taskId> <file>` and link the /files/ URL it prints.",
+  ARTIFACT_LIVE_MARKDOWN_ONLY: "Only Markdown artifacts can be edited live",
+  ARTIFACT_ARCHIVED_READ_ONLY: "Artifacts on an archived task are read-only",
   ARTIFACT_COMMENT_ANCHOR_REQUIRED: "Comment anchor text is required",
   ARTIFACT_COMMENT_ANCHOR_AMBIGUOUS: "Provide either anchor or anchorText, not both",
   ARTIFACT_COMMENT_ANCHOR_TEXT_NOT_FOUND: "Anchor text not found in the artifact content",
@@ -61,7 +65,6 @@ export const errors = {
   ARTIFACT_FILENAME_ALLOCATION_FAILED: "Could not allocate a unique artifact filename",
   OLD_STRING_REQUIRED: "oldString must be non-empty",
   artifactNameTooLong: (max: number) => `Artifact name must be at most ${max} characters`,
-  artifactContentTooLong: (max: number) => `Artifact content must be at most ${max} characters`,
   runIdTooLong: (max: number) => `runId must be at most ${max} characters`,
   LIST_NAME_REQUIRED: "List name is required",
   LIST_REF_INVALID:

@@ -13,11 +13,10 @@ interface CreateArtifactArgs {
   runId?: string;
 }
 
+// The web only renames; content saves through the live doc (docs/specs/task-artifacts.md#live-editing).
 interface UpdateArtifactArgs {
   artifactId: Id<"taskArtifacts">;
-  name?: string;
-  content?: string;
-  runId?: string;
+  name: string;
 }
 
 export function useTaskArtifacts(taskId: Id<"tasks"> | undefined) {

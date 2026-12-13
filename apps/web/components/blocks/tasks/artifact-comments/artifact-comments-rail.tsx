@@ -220,7 +220,7 @@ export function ArtifactCommentsRail({
         {anchored.slice(0, pendingIndex).map(renderThread)}
 
         {pending && (
-          <div className="px-3 py-3">
+          <div data-pending-comment className="px-3 py-3">
             <div className="mb-1.5 flex items-start justify-between gap-2">
               {pending.anchor ? (
                 <blockquote className="min-w-0 flex-1 truncate border-l-2 border-highlight pl-2 text-sm text-muted-foreground">

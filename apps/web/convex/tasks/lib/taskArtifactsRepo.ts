@@ -2,9 +2,11 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { errors } from "../errors";
+import { deleteSyncedDoc, readSyncedDoc } from "../../lib/collaboration/sync";
+import { artifactContentCodec } from "../../lib/contracts/taskDescription";
 import type { Attribution } from "../../lib/contracts/attribution";
 import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
-import { resolveArtifactContentType, type TaskArtifactContentType } from "./artifacts/validators";
+import { canHaveLiveDoc, resolveArtifactContentType, type TaskArtifactContentType } from "./artifacts/validators";
 
 const ARTIFACT_FILE_EXTENSIONS: Record<TaskArtifactContentType, string> = {
   markdown: "md",
@@ -128,12 +130,26 @@ export async function updateArtifact(
   });
 }
 
-/** Delete an artifact, cascading its comments (roots and replies). */
-export async function deleteArtifact(ctx: MutationCtx, artifactId: Id<"taskArtifacts">): Promise<void> {
-  for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifactId)) {
+/** The Markdown agents read: the live doc when there is one, since the read copy trails it until the next snapshot. */
+export async function readArtifactMarkdown(ctx: Ctx, artifact: Doc<"taskArtifacts">): Promise<string> {
+  if (!canHaveLiveDoc(artifact)) return artifact.content;
+  const codec = artifactContentCodec();
+  const doc = await readSyncedDoc(ctx, artifact._id, codec.schema);
+  return doc ? codec.serialize(doc) : artifact.content;
+}
+
+/** Writes the read copy of a live doc's content without stamping an editor, for a snapshot the server caught up. */
+export async function patchArtifactContentCopy(ctx: MutationCtx, artifactId: Id<"taskArtifacts">, content: string): Promise<void> {
+  await ctx.db.patch("taskArtifacts", artifactId, { content });
+}
+
+/** Delete an artifact, cascading its comments (roots and replies) and its live doc. */
+export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"taskArtifacts">): Promise<void> {
+  for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifact._id)) {
     await ctx.db.delete("artifactComments", comment._id);
   }
-  await ctx.db.delete("taskArtifacts", artifactId);
+  if (canHaveLiveDoc(artifact)) await deleteSyncedDoc(ctx, artifact._id);
+  await ctx.db.delete("taskArtifacts", artifact._id);
 }
 
 /**

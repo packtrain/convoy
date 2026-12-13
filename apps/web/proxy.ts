@@ -19,7 +19,8 @@ const LINK_PREVIEW_USER_AGENT_PATTERNS = [
   /whatsapp/i,
 ];
 
-const PUBLIC_ROUTES = ["/auth/sign-in(.*)", "/auth/sign-up(.*)", "/api/agent/browser-login(.*)", "/api/app-version"];
+// `/files/<id>`: project file links are public (docs/specs/project-files.md#access).
+const PUBLIC_ROUTES = ["/auth/sign-in(.*)", "/auth/sign-up(.*)", "/api/agent/browser-login(.*)", "/api/app-version", "/files/:fileId"];
 
 export const isPublicRoute = createRouteMatcher(PUBLIC_ROUTES);
 

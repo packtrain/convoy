@@ -14,6 +14,11 @@ export function resolveArtifactContentType(
   return contentType ?? "markdown";
 }
 
+/** Only Markdown artifacts get a live doc (docs/specs/task-artifacts.md#live-editing); HTML never does. */
+export function canHaveLiveDoc(artifact: Pick<Doc<"taskArtifacts">, "contentType">): boolean {
+  return resolveArtifactContentType(artifact.contentType) === "markdown";
+}
+
 export const taskArtifactSummaryValidator = v.object({
   _id: v.id("taskArtifacts"),
   _creationTime: v.number(),

@@ -22,10 +22,24 @@ export interface CommentAnchor {
   startOffset: number;
 }
 
+/** An anchored comment as the highlight plugin sees it. `hidden` keeps it mapped but undrawn. */
+export interface AnchoredComment {
+  id: string;
+  anchor: CommentAnchor;
+  resolved: boolean;
+  hidden?: boolean;
+}
+
+/** Ids with no home in the content, plus each located comment's doc-text start offset (for document order). */
+export type DetachedChange = (detachedIds: string[], positions: ReadonlyMap<string, number>) => void;
+
 export interface LocatedRange {
   start: number;
   end: number;
 }
+
+/** Characters of leading and trailing context an anchor stores. */
+export const ANCHOR_CONTEXT_LENGTH = 40;
 
 const WINDOW = 500;
 

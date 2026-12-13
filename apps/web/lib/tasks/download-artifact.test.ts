@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { downloadArtifact, type ArtifactContentType } from "./download-artifact";
+import { strFromU8, unzipSync } from "fflate";
+import { downloadArtifact, downloadMarkdownArtifact, type ArtifactContentType } from "./download-artifact";
 
 const createObjectUrlMock = vi.fn((blob: Blob) => {
   void blob;
@@ -72,5 +73,153 @@ describe("downloadArtifact", () => {
 
     expect(downloadArtifact("content", "plan.md", "markdown")).toBe(false);
     expect(revokeObjectUrlMock).not.toHaveBeenCalled();
+  });
+
+  describe("downloadMarkdownArtifact", () => {
+    // jsdom's Blob has no arrayBuffer().
+    const savedBytes = () =>
+      new Promise<Uint8Array>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+        reader.readAsArrayBuffer(createObjectUrlMock.mock.calls[0]![0]);
+      });
+    const savedName = () => vi.mocked(HTMLAnchorElement.prototype.click).mock.contexts[0] as HTMLAnchorElement;
+    beforeEach(() => vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined));
+    afterEach(() => vi.unstubAllGlobals());
+
+    test("without images, saves the plain .md", async () => {
+      vi.stubGlobal("fetch", vi.fn());
+      expect(await downloadMarkdownArtifact("# Plan", "plan.md")).toBe(true);
+      expect(savedName().download).toBe("plan.md");
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    test("with images, zips the .md with references rewritten to ./images/ and the files under unique names", async () => {
+      const responses: Record<string, Response | null> = {
+        "/files/abc": new Response("png", { headers: { "content-type": "image/png" } }),
+        "/files/abcd": new Response("jpg", { headers: { "content-type": "image/jpeg" } }),
+        "https://other.example/x/abc": new Response("png2", { headers: { "content-type": "image/png" } }),
+        "https://gone.example/y.png": new Response("", { status: 404 }),
+      };
+      vi.stubGlobal("fetch", vi.fn(async (src: string) => responses[src]!));
+      const markdown = "![a](/files/abc)\n\n![b](/files/abcd)\n\n![c](https://other.example/x/abc)\n\n![gone](https://gone.example/y.png)\n\n![again](/files/abc)";
+
+      expect(await downloadMarkdownArtifact(markdown, "plan.md")).toBe(true);
+
+      expect(savedName().download).toBe("plan.zip");
+      const files = unzipSync(await savedBytes());
+      expect(Object.keys(files).sort()).toEqual(["images/abc-2.png", "images/abc.png", "images/abcd.jpg", "plan.md"]);
+      expect(strFromU8(files["images/abcd.jpg"])).toBe("jpg");
+      expect(strFromU8(files["plan.md"])).toBe(
+        "![a](./images/abc.png)\n\n![b](./images/abcd.jpg)\n\n![c](./images/abc-2.png)\n\n![gone](https://gone.example/y.png)\n\n![again](./images/abc.png)"
+      );
+    });
+
+    test("only image references change: links, code and other text keep the URL, and a failed URL with a fetched prefix stays whole", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (src: string) =>
+          src === "/files/abc" || src === "https://x.example/a)b.png" ? new Response("png", { headers: { "content-type": "image/png" } }) : new Response("", { status: 404 })
+        )
+      );
+      const markdown = [
+        "![a](/files/abc)",
+        "See [the raw file](/files/abc) and `/files/abc`.",
+        "![gone](https://old.example/files/abcdef)",
+        "![paren](<https://x.example/a)b.png>)",
+      ].join("\n\n");
+
+      await downloadMarkdownArtifact(markdown, "plan.md");
+
+      const files = unzipSync(await savedBytes());
+      expect(strFromU8(files["plan.md"])).toBe(
+        [
+          "![a](./images/abc.png)",
+          "See [the raw file](/files/abc) and `/files/abc`.",
+          "![gone](https://old.example/files/abcdef)",
+          "![paren](./images/a_b.png)",
+        ].join("\n\n")
+      );
+    });
+
+    test("a response that isn't a supported image type is left out, and a name keeps one extension", async () => {
+      const responses: Record<string, () => Response> = {
+        "https://e.example/diagram.png": () => new Response("MZ", { headers: { "content-type": "image/exe" } }),
+        "https://e.example/login": () => new Response("<html>", { headers: { "content-type": "text/html" } }),
+        "https://e.example/shot.png": () => new Response("png", { headers: { "content-type": "image/png" } }),
+      };
+      vi.stubGlobal("fetch", vi.fn(async (src: string) => responses[src]()));
+
+      await downloadMarkdownArtifact("![a](https://e.example/diagram.png)\n\n![b](https://e.example/login)\n\n![c](https://e.example/shot.png)", "plan.md");
+
+      const files = unzipSync(await savedBytes());
+      expect(Object.keys(files).sort()).toEqual(["images/shot.png", "plan.md"]);
+      expect(strFromU8(files["plan.md"])).toBe("![a](https://e.example/diagram.png)\n\n![b](https://e.example/login)\n\n![c](./images/shot.png)");
+    });
+
+    test("a body past the per-image cap is cancelled while streaming, with no length header to trust", async () => {
+      let pulled = 0;
+      let cancelled = false;
+      const chunk = new Uint8Array(1024 * 1024);
+      const huge = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulled++;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (src: string) =>
+          src === "/files/huge" ? new Response(huge, { headers: { "content-type": "image/png" } }) : new Response("png", { headers: { "content-type": "image/png" } })
+        )
+      );
+
+      await downloadMarkdownArtifact("![h](/files/huge)\n\n![s](/files/small)", "plan.md");
+
+      expect(cancelled).toBe(true);
+      expect(pulled).toBeLessThan(60);
+      expect(Object.keys(unzipSync(await savedBytes())).sort()).toEqual(["images/small.png", "plan.md"]);
+    });
+
+    test("a response refused on its headers is aborted, not left downloading", async () => {
+      const signals: AbortSignal[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (src: string, init?: RequestInit) => {
+          signals.push(init!.signal!);
+          return src === "/files/big"
+            ? new Response(new ReadableStream(), { headers: { "content-type": "image/png", "content-length": "90000000" } })
+            : new Response(new ReadableStream(), { headers: { "content-type": "text/html" } });
+        })
+      );
+      await downloadMarkdownArtifact("![b](/files/big)\n\n![h](/files/page)", "plan.md");
+      expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+    });
+
+    test("names that differ only by case get a suffix, since the files would collide when extracted", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("png", { headers: { "content-type": "image/png" } })));
+      await downloadMarkdownArtifact("![a](https://a.example/Foo.png)\n\n![b](https://b.example/foo.png)", "plan.md");
+      expect(Object.keys(unzipSync(await savedBytes())).sort()).toEqual(["images/Foo.png", "images/foo-2.png", "plan.md"]);
+    });
+
+    test("a stalled image is given up after the timeout, and the rest still download", async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((src: string, init?: RequestInit) =>
+          src === "/files/slow"
+            ? new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
+            : Promise.resolve(new Response("png", { headers: { "content-type": "image/png" } }))
+        )
+      );
+      const done = downloadMarkdownArtifact("![s](/files/slow)\n\n![f](/files/fast)", "plan.md");
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await done).toBe(true);
+      vi.useRealTimers();
+      expect(Object.keys(unzipSync(await savedBytes())).sort()).toEqual(["images/fast.png", "plan.md"]);
+    });
   });
 });

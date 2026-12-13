@@ -80,24 +80,46 @@ Reuse permission enums from `lib/authz/permissions.ts:52` (`COMMENT_CREATE`,
 
 ## Anchoring
 
-Client-side, against the live `@mdxeditor/editor` (Lexical) instance in
-`components/mdx-editor/editor.tsx` (used by `task-artifact-panel.tsx`).
+Client-side. Anchors live in **doc-text space**: the editor's text nodes joined
+with no block separators. That is also what the MDXEditor DOM's `textContent`
+gave, so comments made before OS-2894 place unchanged.
 
-- **Create**: from the current Lexical selection, capture `anchorText`, the
-  ~40-char `anchorPrefix`/`anchorSuffix` from the surrounding text content, and
-  the text-content offsets as `startOffset`/`endOffset`.
-- **Place highlight**: find `anchorPrefix + anchorText + anchorSuffix` in the
-  current text content, using `startOffset` as a search hint (search near it
-  first, then fall back to a global search). The prefix/suffix disambiguate
-  near-duplicate snippets. If not found → **Detached comment**.
-- **Live remap**: on Lexical editor-state changes, recompute highlight positions.
-  Highlights are a decoration/overlay layer, never persisted into the document
-  (per ADR 0005) so autosave and MCP string edits stay clean.
-- **Reload / agent rewrite**: re-run placement from stored anchor fields; comments
-  naturally re-attach when their text is present and detach when it is not.
+Highlights (`components/blocks/tasks/artifact-comments/comment-decorations.ts`)
+are ProseMirror inline decorations held by one plugin, one per anchored
+comment. The editor never stores them (ADR 0005), so snapshots and
+agent writes stay clean, and they render in a read-only editor too.
+
+- **Create**: from the DOM selection mapped to doc positions (ProseMirror reads
+  a drag selection only after mouseup). Capture `anchorText`, ~40 characters of
+  `anchorPrefix`/`anchorSuffix` and the doc-text offsets
+  (`lib/doc-anchor.ts`). The stored fields are the same as before, so there is
+  no comment migration.
+- **Place**: when a comment first reaches the editor, `lib/locate-anchor.ts`
+  finds it once in the doc text (context needle near `startOffset`, then
+  anywhere, then the bare text). Not found → **Detached comment**.
+- **Map**: every transaction maps each range, whatever its source: local
+  typing, remote steps from other browsers, agent edits, a read copy replaced
+  by a newer snapshot.
+- **Check**: a mapped range must still hold exactly `anchorText`, as a reload
+  would find it. Otherwise it is searched again in the same transaction (a
+  newer read copy replaces the whole doc and usually keeps the text). Not found
+  → detached. So an agent `replace` of the quoted text, or a typo fixed inside
+  it, detaches the comment, and the live view matches what a reload shows.
+- **Re-attach**: detached comments are searched again 300 ms after the last
+  doc change, so retyped text re-attaches.
+- **Hidden** comments (resolved, with the filter hiding resolved) stay in the
+  plugin and keep mapping; only their decorations are left out, so showing
+  them again doesn't move them.
+- The plugin reports detached ids and each located comment's doc-text offset
+  to the rail, for the Detached group and document order. It reports at once
+  when the groups or the order change, and otherwise with the 300 ms pause, so
+  typing doesn't re-render the panel on every keystroke.
+- Clicking a highlight activates its comment through the decoration's
+  `data-comment-id`.
 
 Known limitation (accepted v1): if prefix+snippet+suffix still matches multiple
-locations after a large edit, placement may pick the wrong one.
+locations after a large edit, placement may pick the wrong one. A bare-text
+search can also re-attach a deleted snippet to another copy of it elsewhere.
 
 ## UI
 
@@ -108,12 +130,24 @@ locations after a large edit, placement may pick the wrong one.
   When collapsed the panel is **fully hidden** (no strip) — a comment icon with a
   count badge in the artifact panel header toggles it open. Mobile: the same
   header toggle opens a full-width comments section stacked under the editor
-  inside the existing artifact bottom `Drawer` (no resize handle). Compact
+  inside the existing artifact bottom `Drawer` (no resize handle), and the
+  drawer ends above the floating mobile nav. Compact
   artifact panel (thread-workspace sidebar): the rail floats over the editor's
   right edge as an overlay (no resize handle, capped at 85% of the panel) —
   a docked column would squeeze the editor to nothing in a narrow sidebar.
+  In the side panel and the full page, the docked rail narrows (down to its
+  220 px minimum) whenever its width would leave the editor under 360 px, and
+  the editor's side gutters tighten below 480 px. When even the minimum
+  doesn't fit, the rail floats as in the compact panel.
 - **Add comment**: selecting text shows a floating "Comment" affordance near the
-  selection; confirming opens the composer in the panel. A "+" button in the
+  selection; confirming opens the composer in the panel. A mouse selection
+  shows it on mouseup, a keyboard selection (Shift+arrows, select all) on
+  keyup. Mod+Alt+M (Google Docs' shortcut) opens the composer on the
+  selection, focused, as pressing Comment does; the button names it in its
+  tooltip and `aria-keyshortcuts`, and the shortcuts dialog lists it. With a
+  draft already open, either one keeps the draft on its quote and focuses it. A touch selection (long press, dragged handles) shows
+  and moves it on `selectionchange`, and hides it when the selection is gone;
+  tapping Comment keeps the quote even though the tap clears the selection. A "+" button in the
   rail header (left of the filter button, hidden when the rail is read-only)
   opens the same composer for a general (non-anchored) comment with the input
   focused. The "+" and filter controls use the compact panel-header icon-button
@@ -134,7 +168,8 @@ locations after a large edit, placement may pick the wrong one.
   have no resolve control. Mutation failures surface as error toasts; a failed
   composer submit keeps the draft. When the task is archived (panel disabled)
   the rail is fully read-only: no reply, resolve, edit, or delete controls.
-- **Resolved**: dimmed inline and in panel; a panel filter can additionally hide
+- **Resolved**: dimmed inline and in panel (cards at 60% opacity, full on hover
+  or focus, so they stay readable); a panel filter can additionally hide
   resolved. Default filter shows all (resolved dimmed).
 - **Sorting**: the panel's filter dropdown also selects the thread order —
   **Document order** (default; by the anchor's located position in the content,
@@ -246,6 +281,9 @@ Reply: <reply>              ← one line per reply, if any
 ```
 
 Resolved comments are never included, regardless of the rail's filter state.
+The message is composed when a destination is picked. In the Tiptap editor,
+lines come from the live doc serialized as Markdown, which is what
+`get_task_artifact` returns; the read copy can lag it by a snapshot.
 
 Frontend hook `lib/tasks/hooks/comments/use-artifact-comments.ts` paralleling
 `use-task-comments.ts` (`usePaginatedQuery`, `PAGE_SIZE`, create/update/delete +
@@ -290,11 +328,18 @@ Agents read, write, reply to, and resolve artifact comments through MCP tools
 
 ## Manual Verification
 
+Run the list in the side panel, the compact panel (thread sidebar), the
+mobile drawer and the full page. Also check:
+
+- A second browser types before a highlight → the highlight moves with its text.
+- An archived task's artifact (read-only) still shows its highlights.
+- A comment made before OS-2894 lands on the same text it quoted.
+
 1. Open a task with a markdown Artifact; select text → "Comment" appears →
    create a comment. Highlight shows; panel item appears; snippet is copied in.
 2. Reply to the comment; confirm flat replies and reply count.
 3. Edit the Artifact around the comment (type before it) → highlight tracks the
-   text live via autosave.
+   text live, including typing from another browser.
 4. Delete the anchored text → comment detaches (kept, shows snippet, no
    highlight). Re-type the exact text → it re-attaches.
 5. Create two comments on identical snippets in different paragraphs; edit
@@ -302,8 +347,9 @@ Agents read, write, reply to, and resolve artifact comments through MCP tools
 6. Resolve a comment → dimmed; toggle the filter → hidden; un-resolve → back.
 7. As a non-author member: can resolve/un-resolve; cannot edit; cannot delete
    others'. As admin: can delete others'.
-8. Trigger an agent `replace_in_task_artifact` that removes commented text →
-   comment detaches without being lost.
+8. Trigger an agent `replace_in_task_artifact` that removes commented text,
+   and one whose `oldString` is exactly the quoted text → the comment detaches
+   without being lost.
 9. Click the "+" in the rail header → composer opens focused, no quoted
    snippet → submit → a general comment appears with no highlight and no
    quote; it never shows in the Detached group.

@@ -124,10 +124,17 @@ as Markdown (OS-2850, [ADR 0019](../adr/0019-task-descriptions-stay-on-tiptap-wi
     next to it is trimmed.
   - Conflicting marks resolve to the innermost one: ``**`x`**`` is code, and
     `*a *b* c*` is one italic. Code and a link can share text.
+  - In a tight list item, text after a nested list or code block is a
+    paragraph. Tiptap's list parser would leave it as raw Markdown text, and
+    the item would not fit the schema (OS-2893).
   - A soft line break becomes a space, outside code.
   - A link whose href Tiptap's `isAllowedUri` rejects (`javascript:`) becomes
     plain text.
   - An image with an empty alt gets `alt: null`, as the editor stores it.
+- `patches/@tiptap__extension-list@3.35.2.patch` fixes Tiptap's ordered-list
+  tokenizer, which stripped one space too few from an item's later lines, so
+  a code block in a `1.` item gained a space on every parse (OS-2916). Upstream
+  fixed it after 3.35.2 (ueberdosis/tiptap#8405); drop the patch then.
 - If the result still does not fit the schema, the description is stored as one
   plain-text paragraph and the server logs a warning.
 

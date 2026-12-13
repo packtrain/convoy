@@ -1,4 +1,4 @@
-import { Extension, getSchema, type JSONContent } from "@tiptap/core";
+import { Extension, getSchema, type JSONContent, type MarkdownToken } from "@tiptap/core";
 import { Fragment, Mark, type Node as ProseMirrorNode, type Schema } from "@tiptap/pm/model";
 import { Code } from "@tiptap/extension-code";
 import { CodeBlock } from "@tiptap/extension-code-block";
@@ -23,7 +23,7 @@ function escapeLineStarts(markdown: string): string {
 }
 
 // A fence one backtick longer than any run inside, so code holding ``` stays one block.
-const FencedCodeBlock = CodeBlock.extend({
+export const FencedCodeBlock = CodeBlock.extend({
   renderMarkdown(node) {
     const code = (node.content ?? []).map((child) => child.text ?? "").join("");
     const longestRun = Math.max(2, ...(code.match(/`+/g) ?? []).map((run) => run.length));
@@ -100,6 +100,9 @@ export const TASK_DESCRIPTION_SCHEMA_EXTENSIONS = [
   TableKit.configure({ table: { resizable: false } }),
 ];
 
+/** Markdown artifacts' schema: the description list, until artifacts need a node of their own. */
+export const ARTIFACT_SCHEMA_EXTENSIONS = TASK_DESCRIPTION_SCHEMA_EXTENSIONS;
+
 /** Reads inline `<tag>` HTML as the marked token it stands for; with no DOM on the server it would stay literal text. */
 function inlineHtmlReader(tag: "br" | "em" | "strong") {
   const pattern = tag === "br" ? /^<br\s*\/?>/i : new RegExp(`^<${tag}>([\\s\\S]*?)</${tag}>`, "i");
@@ -157,6 +160,10 @@ function createMarkdownManager() {
       .map((part, index) => escape(part) + (urls[index]?.replace(/&amp;/g, "&") ?? ""))
       .join("");
   };
+  // A tight list item's text after a nested list or code block reaches the block parser as a `text` token, which it keeps as raw Markdown.
+  const parseTokens = manager["parseTokens"].bind(manager);
+  manager["parseTokens"] = (tokens: MarkdownToken[], block = false) =>
+    parseTokens(block ? tokens.map((token) => (token.type === "text" && token.tokens ? { ...token, type: "paragraph" } : token)) : tokens, block);
   return manager;
 }
 

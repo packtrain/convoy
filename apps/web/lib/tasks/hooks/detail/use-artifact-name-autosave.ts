@@ -7,43 +7,31 @@ export const AUTO_SAVE_DELAY_MS = 800;
 export const UNTITLED_ARTIFACT_NAME = "Untitled";
 
 export type ArtifactSaveState = "idle" | "saving" | "saved" | "error";
-type ArtifactAutosaveDraft = { name: string; content: string };
 
-export interface UseArtifactAutosaveArgs {
-  artifact: { _id: Id<"taskArtifacts">; name: string; content: string };
-  onUpdateArtifact: (args: {
-    artifactId: Id<"taskArtifacts">;
-    name?: string;
-    content?: string;
-  }) => Promise<void>;
+export interface UseArtifactNameAutosaveArgs {
+  artifact: { _id: Id<"taskArtifacts">; name: string };
+  onUpdateArtifact: (args: { artifactId: Id<"taskArtifacts">; name: string }) => Promise<void>;
   disabled: boolean;
 }
 
 /**
- * Shared debounced-autosave state for artifact editing surfaces (sidebar
- * panel and full-page route). Consumers must remount (e.g. `key={artifact._id}`)
- * when the artifact changes: initial name/content are captured on mount.
+ * Debounced autosave of the artifact name; content saves through the live doc
+ * (docs/specs/task-artifacts.md#live-editing). Consumers remount
+ * (`key={artifact._id}`) when the artifact changes: the name is captured on mount.
  */
-export function useArtifactAutosave({
+export function useArtifactNameAutosave({
   artifact,
   onUpdateArtifact,
   disabled,
-}: UseArtifactAutosaveArgs) {
+}: UseArtifactNameAutosaveArgs) {
   const [nameInputValue, setNameInputValue] = useState(
     artifact.name === UNTITLED_ARTIFACT_NAME ? "" : artifact.name
   );
-  const [content, setContent] = useState(artifact.content);
   const [saveState, setSaveState] = useState<ArtifactSaveState>("idle");
   const normalizedName = nameInputValue.trim() || UNTITLED_ARTIFACT_NAME;
   const isMountedRef = useRef(true);
-  const lastSavedRef = useRef<ArtifactAutosaveDraft>({
-    name: artifact.name,
-    content: artifact.content,
-  });
-  const latestDraftRef = useRef<ArtifactAutosaveDraft>({
-    name: normalizedName,
-    content,
-  });
+  const lastSavedRef = useRef(artifact.name);
+  const latestDraftRef = useRef(normalizedName);
   const inFlightSaveRef = useRef<Promise<void> | null>(null);
   const onUpdateArtifactRef = useRef(onUpdateArtifact);
   const disabledRef = useRef(disabled);
@@ -52,8 +40,8 @@ export function useArtifactAutosave({
   disabledRef.current = disabled;
 
   useEffect(() => {
-    latestDraftRef.current = { name: normalizedName, content };
-  }, [normalizedName, content]);
+    latestDraftRef.current = normalizedName;
+  }, [normalizedName]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -74,9 +62,7 @@ export function useArtifactAutosave({
 
   const saveDraft = useCallback(
     async (updateSaveState: boolean) => {
-      const latestDraft = latestDraftRef.current;
-      const lastSaved = lastSavedRef.current;
-      if (latestDraft.name === lastSaved.name && latestDraft.content === lastSaved.content) {
+      if (latestDraftRef.current === lastSavedRef.current) {
         if (updateSaveState) {
           resolveStaleSaving();
         }
@@ -84,18 +70,20 @@ export function useArtifactAutosave({
       }
 
       if (inFlightSaveRef.current) {
-        await inFlightSaveRef.current;
-        const draftAfterInFlight = latestDraftRef.current;
-        const lastSavedAfterInFlight = lastSavedRef.current;
-        if (
-          draftAfterInFlight.name === lastSavedAfterInFlight.name &&
-          draftAfterInFlight.content === lastSavedAfterInFlight.content
-        ) {
+        // The finished save may already have started the next one; wait for whatever is in flight.
+        while (inFlightSaveRef.current) await inFlightSaveRef.current;
+        if (latestDraftRef.current === lastSavedRef.current) {
           if (updateSaveState) {
             resolveStaleSaving();
           }
           return;
         }
+      }
+
+      // Turned read-only (archived) while this waited: the queued name is dropped.
+      if (disabledRef.current) {
+        if (updateSaveState) resolveStaleSaving();
+        return;
       }
 
       let didSaveComplete = false;
@@ -105,19 +93,11 @@ export function useArtifactAutosave({
         }
         try {
           const draftToSave = latestDraftRef.current;
-          await onUpdateArtifactRef.current({
-            artifactId: artifact._id,
-            name: draftToSave.name,
-            content: draftToSave.content,
-          });
+          await onUpdateArtifactRef.current({ artifactId: artifact._id, name: draftToSave });
           lastSavedRef.current = draftToSave;
           didSaveComplete = true;
           if (updateSaveState && isMountedRef.current) {
-            const latestDraftAfterSave = latestDraftRef.current;
-            const savedDraftStillCurrent =
-              latestDraftAfterSave.name === draftToSave.name &&
-              latestDraftAfterSave.content === draftToSave.content;
-            setSaveState(savedDraftStillCurrent ? "saved" : "saving");
+            setSaveState(latestDraftRef.current === draftToSave ? "saved" : "saving");
           }
         } catch {
           if (updateSaveState && isMountedRef.current) {
@@ -135,13 +115,7 @@ export function useArtifactAutosave({
         }
       }
 
-      const latestDraftAfterSave = latestDraftRef.current;
-      const lastSavedAfterSave = lastSavedRef.current;
-      if (
-        didSaveComplete &&
-        (latestDraftAfterSave.name !== lastSavedAfterSave.name ||
-          latestDraftAfterSave.content !== lastSavedAfterSave.content)
-      ) {
+      if (didSaveComplete && latestDraftRef.current !== lastSavedRef.current) {
         await saveDraft(updateSaveState);
       }
     },
@@ -153,8 +127,7 @@ export function useArtifactAutosave({
       return;
     }
 
-    const lastSaved = lastSavedRef.current;
-    if (lastSaved.name === normalizedName && lastSaved.content === content) {
+    if (lastSavedRef.current === normalizedName) {
       // The draft matches what's persisted (e.g. reverted edit): clear any
       // pending "saving" indicator instead of leaving it stuck.
       resolveStaleSaving();
@@ -170,7 +143,7 @@ export function useArtifactAutosave({
     return () => {
       clearTimeout(timer);
     };
-  }, [normalizedName, content, disabled, saveDraft, resolveStaleSaving]);
+  }, [normalizedName, disabled, saveDraft, resolveStaleSaving]);
 
   useEffect(() => {
     return () => {
@@ -204,8 +177,6 @@ export function useArtifactAutosave({
   return {
     nameInputValue,
     setNameInputValue,
-    content,
-    setContent,
     saveState,
     saveStatusText,
   };

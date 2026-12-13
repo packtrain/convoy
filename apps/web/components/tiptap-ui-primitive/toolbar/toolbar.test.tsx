@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Toolbar } from "./toolbar"
 
 describe("Toolbar", () => {
@@ -25,5 +25,53 @@ describe("Toolbar", () => {
     fireEvent.keyDown(input, { key: "ArrowRight" })
 
     expect(document.activeElement).toBe(input)
+  })
+
+  test("is one Tab stop: its first button is tabbable, arrows move along it, and Tab leaves it", () => {
+    render(
+      <Toolbar aria-label="Formatting">
+        <button type="button" tabIndex={-1}>Bold</button>
+        <button type="button" tabIndex={-1}>Italic</button>
+      </Toolbar>
+    )
+    const bold = screen.getByRole("button", { name: "Bold" })
+    const italic = screen.getByRole("button", { name: "Italic" })
+
+    expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeTruthy()
+    expect([bold.tabIndex, italic.tabIndex]).toEqual([0, -1])
+    act(() => bold.focus())
+    fireEvent.keyDown(bold, { key: "ArrowRight" })
+    expect(document.activeElement).toBe(italic)
+    expect([bold.tabIndex, italic.tabIndex]).toEqual([-1, 0])
+
+    const tab = fireEvent.keyDown(italic, { key: "Tab" })
+    expect(tab).toBe(true)
+
+    // Tabbing back in lands on the button focused last.
+    const outside = document.createElement("button")
+    document.body.append(outside)
+    act(() => outside.focus())
+    expect([bold.tabIndex, italic.tabIndex]).toEqual([-1, 0])
+    outside.remove()
+  })
+
+  test("keeps exactly one Tab stop when a button is disabled or enabled in place", async () => {
+    const renderToolbar = (boldDisabled: boolean) => (
+      <Toolbar aria-label="Formatting">
+        <button type="button" tabIndex={-1} disabled={boldDisabled}>Bold</button>
+        <button type="button" tabIndex={-1}>Italic</button>
+      </Toolbar>
+    )
+    const { rerender } = render(renderToolbar(false))
+    const bold = screen.getByRole("button", { name: "Bold" })
+    const italic = screen.getByRole("button", { name: "Italic" })
+    act(() => bold.focus())
+
+    rerender(renderToolbar(true))
+    await waitFor(() => expect(italic.tabIndex).toBe(0))
+    expect(bold.tabIndex).toBe(-1)
+
+    rerender(renderToolbar(false))
+    await waitFor(() => expect([bold.tabIndex, italic.tabIndex].filter((index) => index === 0)).toHaveLength(1))
   })
 })

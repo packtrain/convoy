@@ -1683,7 +1683,8 @@ export function getToolDefinitions(
           },
           content: {
             type: "string",
-            description: "Artifact content (default: empty string)",
+            description:
+              "Artifact content (default: empty string). In Markdown, show an image with `![alt](/files/<id>)` from `convoy tasks artifacts upload-image`; data: image URLs are rejected.",
           },
           contentType: {
             type: "string",
@@ -1716,7 +1717,10 @@ export function getToolDefinitions(
           },
           content: {
             type: "string",
-            description: "New artifact content (the artifact's content type cannot be changed)",
+            description:
+              "New artifact content (the artifact's content type cannot be changed). " +
+              "This replaces the whole content: a block someone edited since you read it goes back to your copy. " +
+              "To change part of it, use replace_in_task_artifact.",
           },
           runId: {
             type: ["string", "null"],

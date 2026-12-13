@@ -14,6 +14,7 @@ type Ctx = QueryCtx | MutationCtx;
 // cliWorktreeOps: a worktree download's blob while its op row lives (OS-2050).
 // checkResultFiles: check evidence outlives its thread (docs/specs/task-checks.md).
 // integrationCommentFiles: a GitHub comment's public link, pending or posted (OS-2172).
+// projectFiles: an artifact image's public link, kept for good (docs/specs/project-files.md).
 const REFERENCE_TABLES = [
   "taskAttachments",
   "taskCommentAttachments",
@@ -21,6 +22,7 @@ const REFERENCE_TABLES = [
   "cliWorktreeOps",
   "checkResultFiles",
   "integrationCommentFiles",
+  "projectFiles",
 ] as const;
 const PENDING_TABLES = ["taskAttachmentPendingUploads", "cliMessagePendingUploads"] as const;
 
@@ -40,10 +42,14 @@ async function anyRowByStorageId(
   return rows.some((row) => row !== null);
 }
 
+/** A blob's stored metadata (size, content type), or null when it no longer exists. */
+export async function getStorageBlob(ctx: Ctx, storageId: Id<"_storage">) {
+  return ctx.db.system.get("_storage", storageId);
+}
+
 /** Stored size of a blob in bytes, or null when it no longer exists. */
 export async function getStorageSize(ctx: Ctx, storageId: Id<"_storage">): Promise<number | null> {
-  const blob = await ctx.db.system.get("_storage", storageId);
-  return blob?.size ?? null;
+  return (await getStorageBlob(ctx, storageId))?.size ?? null;
 }
 
 /** Delete an unclaimed blob over the attachment cap; true when deleted (OS-1676). Never throws, so the delete commits. */

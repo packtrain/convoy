@@ -11,3 +11,15 @@ Artifact comments will anchor to Artifact content through a separate `artifactCo
 - Character offsets are only a search hint (raw markdown offsets differ from the Lexical text content); the snippet+context match is the source of truth.
 - No schema change to `taskArtifacts`; artifacts stay plain markdown strings. Switching artifact storage to Lexical editor-state JSON was rejected because MCP/CLI and agents treat artifacts as markdown text.
 - Anchoring inherits a known limitation: if the snippet+context still matches multiple places after a large edit, re-anchoring may pick the wrong one. Accepted for v1; mitigated by storing context.
+
+## Update: Tiptap editor (OS-2890)
+
+Markdown artifacts move to a live Tiptap editor (epic OS-2888). The decision
+stands: anchors stay in `artifactComments`, never in the document. The engine
+changes. In Tiptap, highlights are ProseMirror decorations, placed once from
+the stored anchor and then mapped through every transaction, so they follow
+local, remote and agent edits. A mapped range that no longer holds the quote
+detaches, as the overlay's re-search did. Offsets are
+in doc-text space (text nodes joined, no block separators), which matches the
+MDX editor's rendered text, so the Lexical-era offsets above still work as
+hints. See [Anchoring](../specs/artifact-comments.md#anchoring).

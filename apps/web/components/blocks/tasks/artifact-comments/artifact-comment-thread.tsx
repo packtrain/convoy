@@ -219,8 +219,8 @@ export function ArtifactCommentThread({
       className={cn(
         "group/thread cursor-pointer px-3 py-3 transition-colors",
         isActive ? "bg-accent/40" : "hover:bg-accent/20",
-        // Resolved threads fade strongly and only regain legibility on hover.
-        isResolved && "opacity-35 transition-opacity hover:opacity-70"
+        // Resolved threads recede but stay readable; hover or focus brings them back fully.
+        isResolved && "opacity-60 transition-opacity hover:opacity-100 focus-within:opacity-100"
       )}
     >
       <div className="space-y-3">

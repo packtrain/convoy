@@ -102,7 +102,8 @@ const NODE_CASES: Record<string, JSONContent> = {
   ),
   codeBlock: doc(
     { type: "codeBlock", attrs: { language: "ts" }, content: [text("const a = 1;\n\nconst b = `x`;")] },
-    { type: "codeBlock", attrs: { language: null }, content: [text("```\nnested *fence*\n```")] }
+    { type: "codeBlock", attrs: { language: null }, content: [text("```\nnested *fence*\n```")] },
+    { type: "codeBlock", attrs: { language: "mermaid" }, content: [text("flowchart LR\n  A[Start] -->|go| B{Done?}")] }
   ),
   hardBreak: doc(
     paragraph(text("Line one"), hardBreak, text("Line two")),
@@ -121,7 +122,9 @@ const NODE_CASES: Record<string, JSONContent> = {
     { type: "image", attrs: { src: "https://example.com/a.png", alt: "Alt text", title: "Title" } },
     { type: "image", attrs: { src: "https://example.com/b.png" } },
     { type: "image", attrs: { src: "https://example.com/a)b c.png", alt: "x [y] *z*", title: 'say "hi"' } },
-    { type: "bulletList", content: [listItem(paragraph(text("a")), { type: "image", attrs: { src: "https://example.com/c.png" } })] }
+    { type: "bulletList", content: [listItem(paragraph(text("a")), { type: "image", attrs: { src: "https://example.com/c.png" } })] },
+    // A project file link, as artifact images store it (docs/specs/project-files.md).
+    { type: "image", attrs: { src: "/files/k17abc123", alt: "screenshot.png" } }
   ),
   table: doc({
     type: "table",
@@ -229,6 +232,31 @@ describe("parseTaskDescriptionMarkdown", () => {
         ],
       })
     );
+  });
+
+  // Tiptap returned raw Markdown text for these; the item didn't fit its schema and the whole doc became plain text (OS-2893).
+  test("a paragraph after a nested list or code block in a list item stays a paragraph", () => {
+    const markdown = "- a:\n  1. one\n\n  After.\n- b\n  ```\n  x\n  ```\n  Before **c**.";
+    expect(parseTaskDescriptionMarkdown(markdown)).toEqual(
+      doc({
+        type: "bulletList",
+        content: [
+          listItem(paragraph(text("a:")), { type: "orderedList", attrs: { start: 1, type: null }, content: [listItem(paragraph(text("one")))] }, paragraph(text("After."))),
+          listItem(paragraph(text("b")), { type: "codeBlock", attrs: { language: null }, content: [text("x")] }, paragraph(text("Before "), text("c", [{ type: "bold" }]), text("."))),
+        ],
+      })
+    );
+  });
+
+  // The test above parses once; this one checks the ordered-list indent stays put across round trips (OS-2916).
+  test.each([
+    ["a code block", "1. Run:\n   ```bash\n   a\n   ```", { type: "codeBlock", attrs: { language: "bash" }, content: [text("a")] }],
+    ["a code block after a two-digit marker", "10. Run:\n    ```\n    a\n    ```", { type: "codeBlock", attrs: { language: null }, content: [text("a")] }],
+    ["a code block after a ) marker", "1) Run:\n   ```\n   a\n   ```", { type: "codeBlock", attrs: { language: null }, content: [text("a")] }],
+  ])("%s in an ordered list item keeps its indent on every round trip", (_name, markdown, block) => {
+    const parsed = parseTaskDescriptionMarkdown(markdown);
+    expect(parsed.content?.[0]?.content?.[0]?.content?.[1]).toEqual(block);
+    expect(parseTaskDescriptionMarkdown(serializeTaskDescriptionDocAsMarkdown(parsed))).toEqual(parsed);
   });
 
   test("lifts an inline image out of its paragraph", () => {

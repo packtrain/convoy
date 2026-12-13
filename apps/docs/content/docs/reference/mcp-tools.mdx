@@ -897,7 +897,9 @@ List artifacts for a task.
 
 ### `get_task_artifact`
 
-Get a single artifact by ID, optionally with its comment threads.
+Get a single artifact by ID, optionally with its comment threads. When people
+are editing a Markdown artifact in the web app at the same time, `content`
+includes their latest typing.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
@@ -913,7 +915,7 @@ Create a document artifact on a task.
 |---|---|---|---|
 | `taskId` | `string` | Yes | |
 | `name` | `string` | Yes | Artifact title. |
-| `content` | `string` | No | Artifact body. Default empty string. |
+| `content` | `string` | No | Artifact body. Default empty string. Markdown shows an image as `![alt](/files/<id>)`, from `convoy tasks artifacts upload-image`. A `data:` image URL in Markdown is rejected, here and in every artifact write. |
 | `contentType` | `string` | No | `markdown` (default) or `html`. Immutable after creation. `html` artifacts render read-only in the UI. |
 | `runId` | `string` | No | Optional provenance identifier. |
 
@@ -928,6 +930,13 @@ Patch an existing artifact. Only provided fields are changed.
 | `content` | `string` | No | |
 | `runId` | `string` \| `null` | No | `null` clears an existing `runId`. |
 
+When people are editing a Markdown artifact in the web app at the same time,
+`content` merges in like a task `description`: only the blocks that differ
+change. A block someone changed after you read the artifact goes back to your
+copy, so use `replace_in_task_artifact` to change part of it.
+
+Artifacts on an archived task are read-only: the call fails and changes nothing.
+
 ### `replace_in_task_artifact`
 
 Replace an exact string in artifact content.
@@ -939,6 +948,9 @@ Replace an exact string in artifact content.
 | `newString` | `string` | Yes | Replacement string. May be empty. |
 | `replaceAll` | `boolean` | No | Defaults to `false`; when false, exactly one match is required. |
 
+While people are editing the artifact, matching runs against the text they
+see, including their latest typing. Like `update_task_artifact`, it fails on
+an archived task.
 Zero-match and multiple-match failures return an MCP tool error (`isError: true`)
 inside a successful JSON-RPC response.
 

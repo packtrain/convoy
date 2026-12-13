@@ -32,6 +32,12 @@ describe("proxy public routes", () => {
     expect(isPublicRoute(new NextRequest("https://app.convoy.build/api/app-version-secret"))).toBe(false);
     expect(isPublicRoute(new NextRequest("https://app.convoy.build/api/app-version/anything"))).toBe(false);
   });
+
+  test("project file links open without signing in, one segment deep", () => {
+    expect(isPublicRoute(new NextRequest("https://app.convoy.build/files/k17abc"))).toBe(true);
+    expect(isPublicRoute(new NextRequest("https://app.convoy.build/files/k17abc/more"))).toBe(false);
+    expect(isPublicRoute(new NextRequest("https://app.convoy.build/filesystem"))).toBe(false);
+  });
 });
 
 describe("Convex Auth route gate", () => {

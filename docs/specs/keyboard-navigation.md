@@ -59,6 +59,7 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | Shift + K / Shift + J     | Pull request reader on a stack Layer (no editable field focused)  | Open the Layer above / below                                      |
 | Cmd/Ctrl + U              | Thread composer                                                   | Attach files or photos                                            |
 | Cmd/Ctrl + L              | Text selected in a thread transcript                              | Quote it into the composer ([spec](thread-selection-quote.md))    |
+| Cmd/Ctrl + Alt + M        | Text selected in a Markdown artifact's rich-text editor (can edit) | Comment on it; an open draft keeps its quote and takes focus ([spec](artifact-comments.md#ui)) |
 | Backspace                 | Input (empty draft)                                               | Cancel draft, focus previous                                      |
 | Backspace                 | Input (at start)                                                  | Focus previous task                                               |
 | Cmd/Ctrl + Click          | Task ref badge                                                    | Copy full task link to clipboard                                  |

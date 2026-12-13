@@ -4,8 +4,8 @@ Several people edit one rich-text document at the same time and see each
 other's changes live. Agents edit the same document as Markdown, and their
 edits merge in as steps instead of overwriting it (OS-2851, epic OS-2849).
 
-Task descriptions are the first consumer. Artifacts (slice 3 of OS-2849) plug
-into the same module.
+Task descriptions are the first consumer. Markdown artifacts are the second
+([Task artifacts → Live editing](task-artifacts.md#live-editing)).
 
 ## How it works
 
@@ -57,15 +57,16 @@ once, in its own module, and the client picks that module's API. The
 handler's `normalizeId` (the table's repo helper) turns an ID that isn't a row
 of the table into "Document not found". A handler provides:
 
-| Handler | Tasks (`convex/tasks/sync.ts`) |
-|---|---|
-| `checkRead` / `checkWrite` | `TASK_VIEW` / `TASK_UPDATE` on the task's project |
-| `codec` | `TASK_DESCRIPTION_SCHEMA_EXTENSIONS` and its Markdown form |
-| `initialContent` | `tasks.description`, parsed; legacy plain text becomes a paragraph |
-| `onSnapshot` | writes `tasks.description` and its search text, logs `description_edited` |
+| Handler | Tasks (`convex/tasks/sync.ts`) | Artifacts (`convex/tasks/artifactSync.ts`) |
+|---|---|---|
+| `normalizeId` | `normalizeTaskId` | `normalizeTaskArtifactId` |
+| `checkRead` / `checkWrite` | `TASK_VIEW` / `TASK_UPDATE` on the task's project | `TASK_VIEW` / `TASK_UPDATE` on the owning task's project; `checkWrite` also rejects HTML artifacts and archived tasks |
+| `codec` | `TASK_DESCRIPTION_SCHEMA_EXTENSIONS` and its Markdown form | `ARTIFACT_SCHEMA_EXTENSIONS` (the description list for now) and its Markdown form |
+| `initialContent` | `tasks.description`, parsed; legacy plain text becomes a paragraph | `taskArtifacts.content`, parsed |
+| `checkContent` (optional) | none | refuses a step or snapshot holding a `data:` image ([Task artifacts → Images](task-artifacts.md#images)) |
+| `onSnapshot` | writes `tasks.description` and its search text, logs `description_edited` | writes `content` as Markdown, `updatedAt` and `updatedBy`, logs `artifact_updated`; a catch-up writes `content` only |
 
-The client API for tasks is `api.tasks.sync.*`. Artifacts get their own
-`defineSyncApi` call, with `normalizeTaskArtifactId` from their repo.
+The client APIs are `api.tasks.sync.*` and `api.tasks.artifactSync.*`.
 
 ## Creating a doc
 
@@ -93,7 +94,9 @@ Rows nobody opened in the editor have no doc at all.
 
 Permanently deleting a task deletes its doc: `deleteSyncedDoc` removes the
 snapshots and schedules the step deletion. A soft delete keeps it, so restore
-brings the live doc back.
+brings the live doc back. An artifact's doc goes with the artifact
+(`deleteArtifact` in its repo), whether the artifact or its task is deleted.
+Moving an artifact keeps its doc, since the ID doesn't change.
 
 ## The read copy
 
@@ -104,6 +107,13 @@ The row keeps a read copy (`tasks.description`) for search, emails and lists.
   row and reruns every list query that reads it. `onSnapshot` writes the read
   copy and logs the edit as the snapshot's sender, since steps carry no
   author.
+- **Trailing paragraphs.** Only a local edit can make Tiptap append a
+  paragraph after a final heading, list, table or other non-paragraph block.
+  `CollaborativeDoc` sets `skipTrailingNodeMeta` on transactions that leave
+  the doc unchanged and on remote changes. ProseMirror marks remote changes
+  with `rebased` even when it rebased zero local steps. Otherwise a blur or
+  a peer's edit can create an unsent local step and trigger “Leave site?”
+  without a local edit. The warning stays on for unsent edits.
 - **Closing the editor.** The library drops a pending snapshot when the
   editor closes. `CollaborativeDoc` sends one itself on close if this editor
   changed the doc and has no unconfirmed steps.
@@ -146,7 +156,9 @@ The sync API checks what the library stores unchecked:
 - **Per-block diff.** `diffTopLevelBlocks` keys each top-level block by its
   own Markdown and matches old and new blocks by longest common subsequence.
   Each run of changed blocks becomes one replace step, narrowed with
-  `findDiffStart`/`findDiffEnd`. A whole-document diff would replace
+  `findDiffStart`/`findDiffEnd`. The function lives in
+  `convex/lib/contracts/taskDescription.ts`, beside the codec, because the
+  artifact source mode runs it in the browser too. A whole-document diff would replace
   everything from the first change to the last, and an edit to paragraphs 1
   and 5 would drop what a user is typing in paragraph 3.
 - **Empty paragraphs stay.** An empty paragraph has no Markdown, so the
@@ -166,6 +178,42 @@ The sync API checks what the library stores unchecked:
 - The mutation stores the read copy itself, because `transform` does not run
   `onSnapshot`.
 
+## Busy documents
+
+An agent edit reads the doc's whole step log, so every step batch a browser
+commits while the edit runs causes an OCC conflict. Convex retries the mutation a
+few times within milliseconds. Steady typing can outlast those retries, and the
+edit then fails with `OptimisticConcurrencyControlFailure` (OS-2938).
+
+- The mutation can't catch that error: Convex raises it at commit. The callers
+  retry instead. `retryOnWriteConflict` runs the write again after 250, 500,
+  1000 and 2000 ms, so a pause in typing lets it through.
+- Each retry reads the doc fresh. A replace (`replace_in_task_artifact`,
+  `replace_in_task_description`) matches against the newest text, so typing
+  anywhere outside the replaced range is kept. A whole write (`update_task`
+  description, `update_task_artifact` content) sends the same content again and
+  keeps only typing in blocks it changes, as any whole write does (see
+  [Known limits](#known-limits)).
+- The MCP tools `update_task_artifact`, `replace_in_task_artifact`,
+  `update_task` and `replace_in_task_description` use the copy in
+  `convex/lib/collaboration/sync.ts`. The CLI commands `tasks artifacts update`,
+  `tasks artifacts replace`, `tasks update` and `tasks replace-description` use
+  the copy in `apps/cli/src/lib/convex-error.ts`; the CLI can't import the web
+  package.
+- The CLI sends these writes over the HTTP client, which rejects once per
+  conflicted attempt. A conflict can close the WebSocket instead; the
+  WebSocket client then reconnects and resends the mutation with no bound, and
+  logs the raw error to the terminal.
+- A failed OCC attempt commits nothing, so running it again can't apply the
+  edit twice. A timeout is not retried: the write may have committed.
+- After the last attempt the CLI fails with `Document busy: … Retry in a few
+  seconds.`, and MCP returns a tool error `{ ok: false, code: "document_busy",
+  message }` rather than invalid params, since the arguments were fine.
+- A replace that no longer matches after a retry (the browser changed the
+  text) fails with the usual not-found or multiple-matches message.
+- The web app writes through `submitSteps`, which the sync client rebases and
+  resends itself, so it needs no retry.
+
 ## Costs
 
 - An open editor holds one subscription, `latestVersion`, which returns one
@@ -180,6 +228,9 @@ The sync API checks what the library stores unchecked:
 - Each agent description write reads the newest snapshot and its steps.
   With a doc it also writes one delta and one snapshot, and prunes the
   previous snapshot.
+- An agent edit that conflicts with typing runs again, up to four more times
+  ([Busy documents](#busy-documents)); each attempt costs the same reads as
+  the first. A failed attempt writes nothing.
 - Each agent Markdown read (`get_task` with `descriptionFormat: "markdown"`)
   reads the newest snapshot and its steps. The web app never asks for
   Markdown, so it pays nothing.

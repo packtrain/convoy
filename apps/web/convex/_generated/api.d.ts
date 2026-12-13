@@ -323,8 +323,10 @@ import type * as organizations_lib_validators from "../organizations/lib/validat
 import type * as organizations_members from "../organizations/members.js";
 import type * as projects_core from "../projects/core.js";
 import type * as projects_errors from "../projects/errors.js";
+import type * as projects_files from "../projects/files.js";
 import type * as projects_lib_membersRepo from "../projects/lib/membersRepo.js";
 import type * as projects_lib_permissions from "../projects/lib/permissions.js";
+import type * as projects_lib_projectFilesRepo from "../projects/lib/projectFilesRepo.js";
 import type * as projects_lib_projectsRepo from "../projects/lib/projectsRepo.js";
 import type * as projects_lib_validators from "../projects/lib/validators.js";
 import type * as projects_members from "../projects/members.js";
@@ -342,6 +344,7 @@ import type * as slashCommands_lib_validators from "../slashCommands/lib/validat
 import type * as tasks_activity from "../tasks/activity.js";
 import type * as tasks_agentThreadWork from "../tasks/agentThreadWork.js";
 import type * as tasks_artifactComments from "../tasks/artifactComments.js";
+import type * as tasks_artifactSync from "../tasks/artifactSync.js";
 import type * as tasks_artifacts from "../tasks/artifacts.js";
 import type * as tasks_attachments from "../tasks/attachments.js";
 import type * as tasks_comments from "../tasks/comments.js";
@@ -749,8 +752,10 @@ declare const fullApi: ApiFromModules<{
   "organizations/members": typeof organizations_members;
   "projects/core": typeof projects_core;
   "projects/errors": typeof projects_errors;
+  "projects/files": typeof projects_files;
   "projects/lib/membersRepo": typeof projects_lib_membersRepo;
   "projects/lib/permissions": typeof projects_lib_permissions;
+  "projects/lib/projectFilesRepo": typeof projects_lib_projectFilesRepo;
   "projects/lib/projectsRepo": typeof projects_lib_projectsRepo;
   "projects/lib/validators": typeof projects_lib_validators;
   "projects/members": typeof projects_members;
@@ -768,6 +773,7 @@ declare const fullApi: ApiFromModules<{
   "tasks/activity": typeof tasks_activity;
   "tasks/agentThreadWork": typeof tasks_agentThreadWork;
   "tasks/artifactComments": typeof tasks_artifactComments;
+  "tasks/artifactSync": typeof tasks_artifactSync;
   "tasks/artifacts": typeof tasks_artifacts;
   "tasks/attachments": typeof tasks_attachments;
   "tasks/comments": typeof tasks_comments;

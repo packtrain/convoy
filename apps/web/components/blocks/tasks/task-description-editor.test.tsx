@@ -46,8 +46,11 @@ const editorMocks = vi.hoisted(() => {
       isEmpty: true,
       off: vi.fn(),
       on: vi.fn(),
+      setEditable: vi.fn(),
+      view: { dispatch: vi.fn() },
       state: {
         doc,
+        tr: {},
         selection: {
           from: 0,
           to: 0,
@@ -159,7 +162,7 @@ describe("TaskDescriptionEditor", () => {
       />
     );
 
-    const toolbar = screen.getByRole("toolbar", { name: "toolbar" });
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
     expect(toolbar.className).toContain("!sticky");
     expect(toolbar.className).toContain("!border-b");
     expect(toolbar.className).toContain("!border-border");
@@ -169,7 +172,7 @@ describe("TaskDescriptionEditor", () => {
     mockToolbarWidth(360);
     render(<TaskDescriptionEditor value={null} onSave={vi.fn()} />);
 
-    const toolbar = screen.getByRole("toolbar", { name: "toolbar" });
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
     expect(toolbar.className).not.toContain("flex-wrap");
     expect(screen.getByRole("button", { name: "More formatting" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "bold" })).toBeTruthy();
@@ -217,7 +220,7 @@ describe("TaskDescriptionEditor", () => {
     expect(markdownMocks.serializeTaskDescriptionDocAsMarkdown).toHaveBeenCalledWith(
       editorMocks.editor.getJSON()
     );
-    expect(toastMocks.success).toHaveBeenCalledWith("Description copied as markdown");
+    expect(toastMocks.success).toHaveBeenCalledWith("Copied as Markdown");
   });
 
   test("reports unavailable clipboard support when copying markdown", () => {
@@ -288,6 +291,21 @@ describe("TaskDescriptionEditor", () => {
     render(<SyncedTaskDescriptionEditor taskId={"task_1" as never} value={null} disabled={false} loading={null} />);
 
     expect(editorMocks.options).toMatchObject({ editable: false });
+  });
+
+  // A whole-document setContent would move every upload placeholder to the top.
+  test("an unfocused editor keeps its doc when the value echoes its own save, and takes an outside change", () => {
+    editorMocks.editor.isEmpty = false;
+    try {
+      const own = JSON.stringify(editorMocks.editor.getJSON());
+      const { rerender } = render(<TaskDescriptionEditor value={own} onSave={vi.fn()} />);
+      expect(editorMocks.editor.commands.setContent).not.toHaveBeenCalled();
+
+      rerender(<TaskDescriptionEditor value="Changed elsewhere" onSave={vi.fn()} />);
+      expect(editorMocks.editor.commands.setContent).toHaveBeenCalledTimes(1);
+    } finally {
+      editorMocks.editor.isEmpty = true;
+    }
   });
 
   // The props type rules out onSave beside sync, so this only checks the editor never overwrites the live doc.

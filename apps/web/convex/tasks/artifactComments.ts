@@ -22,7 +22,7 @@ import {
   artifactCommentListItemValidator,
   artifactCommentStatusValidator,
 } from "./lib/artifactComments/validators";
-import { getArtifactById } from "./lib/taskArtifactsRepo";
+import { getArtifactById, readArtifactMarkdown } from "./lib/taskArtifactsRepo";
 import { getTaskById } from "./lib/tasksRepo";
 import {
   deleteArtifactComment,
@@ -143,7 +143,7 @@ export const create = mutation({
     let anchor = args.anchor;
     if (args.anchorText !== undefined) {
       anchor = await ensure(
-        deriveArtifactCommentAnchor(artifact.content, args.anchorText, args.anchorOccurrence ?? 1)
+        deriveArtifactCommentAnchor(await readArtifactMarkdown(ctx, artifact), args.anchorText, args.anchorOccurrence ?? 1)
       ).notNull(errors.ARTIFACT_COMMENT_ANCHOR_TEXT_NOT_FOUND);
     }
     // Anchor is optional (a general artifact comment); a provided anchor must

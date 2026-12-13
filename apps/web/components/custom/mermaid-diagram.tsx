@@ -45,8 +45,11 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
       try {
         // Lazy so documents without diagrams never download mermaid.
         const { mermaid } = await import("@streamdown/mermaid");
+        const theme = resolvedTheme === "light" ? "light" : "dark";
+        // Edge labels sit on the canvas color; the dark theme's default is a light-gray box.
         const renderer = mermaid.getMermaid({
-          theme: MERMAID_THEME[resolvedTheme === "light" ? "light" : "dark"],
+          theme: MERMAID_THEME[theme],
+          themeVariables: { edgeLabelBackground: EXPORT_BACKGROUND[theme] },
         });
         const result = await renderer.render(id, code);
         if (cancelled) return;
@@ -63,22 +66,22 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
   }, [code, reactId, resolvedTheme]);
 
   const editButton = (
-    <ControlButton label="Edit diagram source" className="mdx-editor-kit__mermaid-edit" onClick={onEdit}>
+    <ControlButton label="Edit diagram source" className="mermaid-diagram-edit" onClick={onEdit}>
       <Pencil />
     </ControlButton>
   );
 
   if (!svg) {
     return (
-      <div className="mdx-editor-kit__mermaid mdx-editor-kit__mermaid-placeholder">
-        <div className="mdx-editor-kit__mermaid-controls">{editButton}</div>
+      <div className="mermaid-diagram mermaid-diagram-placeholder">
+        <div className="mermaid-diagram-controls">{editButton}</div>
         {error ? (
-          <span className="mdx-editor-kit__mermaid-error">
-            <span>Diagram could not be rendered: {error}</span>
-            <code className="mdx-editor-kit__mermaid-source">{code}</code>
+          <span className="mermaid-diagram-error">
+            <DiagramError error={error} />
+            <code className="mermaid-diagram-source">{code}</code>
           </span>
         ) : (
-          <span className="mdx-editor-kit__mermaid-loading">Rendering diagram…</span>
+          <span className="mermaid-diagram-loading">Rendering diagram…</span>
         )}
       </div>
     );
@@ -87,7 +90,7 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
   const downloads = <DownloadPopover code={code} />;
 
   return (
-    <div className="mdx-editor-kit__mermaid">
+    <div className="mermaid-diagram">
       <DiagramViewer
         svg={svg}
         controls={
@@ -100,11 +103,15 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
           </>
         }
       />
-      {error && <span className="mdx-editor-kit__mermaid-error">Diagram could not be rendered: {error}</span>}
+      {error && (
+        <span className="mermaid-diagram-error">
+          <DiagramError error={error} />
+        </span>
+      )}
 
       <Dialog open={fullscreen} onOpenChange={setFullscreen}>
         <DialogContent
-          className="mdx-editor-kit__mermaid-fullscreen flex h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-2rem)]"
+          className="mermaid-diagram-fullscreen flex h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-2rem)]"
           closeButtonClassName="z-10"
           aria-describedby={undefined}
         >
@@ -113,6 +120,25 @@ export function MermaidDiagram({ code, onEdit }: { code: string; onEdit: () => v
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** The parser's first line ("Parse error on line 3:"), with its token dump folded away. */
+function DiagramError({ error }: { error: string }) {
+  const [summary, ...rest] = error.split("\n");
+  const details = rest.join("\n").trim();
+  return (
+    <>
+      <span className="mermaid-diagram-error-summary">
+        Diagram could not be rendered: {summary.replace(/:$/, "")}
+      </span>
+      {details && (
+        <details>
+          <summary className="cursor-pointer">Parser details</summary>
+          <pre className="mermaid-diagram-error-details">{details}</pre>
+        </details>
+      )}
+    </>
   );
 }
 
@@ -147,8 +173,8 @@ function DiagramViewer({
   }, [wheelZooms]);
 
   return (
-    <div className="mdx-editor-kit__mermaid-viewer">
-      <div className="mdx-editor-kit__mermaid-controls">
+    <div className="mermaid-diagram-viewer">
+      <div className="mermaid-diagram-controls">
         {controls}
         <ControlButton label="Zoom out" onClick={() => zoom(1 / ZOOM_STEP)}>
           <ZoomOut />
@@ -162,7 +188,7 @@ function DiagramViewer({
       </div>
       <div
         ref={viewportRef}
-        className="mdx-editor-kit__mermaid-viewport"
+        className="mermaid-diagram-viewport"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.preventDefault();
@@ -178,7 +204,7 @@ function DiagramViewer({
         onPointerCancel={() => (dragRef.current = null)}
       >
         <div
-          className="mdx-editor-kit__mermaid-svg"
+          className="mermaid-diagram-svg"
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
           // securityLevel "strict" (the @streamdown/mermaid default) sanitizes the SVG.
           dangerouslySetInnerHTML={{ __html: svg }}
@@ -285,7 +311,11 @@ async function exportDiagram(code: string, format: ExportFormat, theme: ExportTh
   const { mermaid } = await import("@streamdown/mermaid");
   const { svg } = await mermaid
     .getMermaid()
-    .render(`mermaid-export-${++exportCount}`, `${code}\n%%{init: {"theme": "${MERMAID_THEME[theme]}"}}%%`);
+    .render(
+      `mermaid-export-${++exportCount}`,
+      // The page's edge-label color is in the shared config, so the export sets its own.
+      `${code}\n%%{init: {"theme": "${MERMAID_THEME[theme]}", "themeVariables": {"edgeLabelBackground": "${EXPORT_BACKGROUND[theme]}"}}}%%`
+    );
   const background = transparent ? undefined : EXPORT_BACKGROUND[theme];
   const url =
     format === "svg" ? svgDataUrl(sizeSvgForExport(svg, background).markup) : await svgToPngDataUrl(svg, background);

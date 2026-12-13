@@ -7,14 +7,12 @@ import { highlightMark } from "micromark-extension-highlight-mark";
 import { directive } from "micromark-extension-directive";
 import dynamic from "next/dynamic";
 import { ArrowLeft, CircleDot, FileCode2 } from "lucide-react";
-import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import * as jsxDevRuntime from "react/jsx-dev-runtime";
 import * as jsxRuntime from "react/jsx-runtime";
 import remarkGfm from "remark-gfm";
 
 import { MdxEditorBlockTypeMenuPreview } from "./mdx-editor-block-type-menu-preview";
-import { extractMdxHeadings, MdxTableOfContents } from "@/components/mdx-editor";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AppLink, appRoute } from "@/lib/navigation";
 import { getErrorMessage } from "@/lib/errors";
 
@@ -78,10 +76,6 @@ function transformHighlightNodes(node: MarkdownNode) {
 }
 
 const ADMONITION_TYPES = new Set<AdmonitionType>(["note", "tip", "info", "caution", "danger"]);
-
-function isInlineTocPosition(value: string): value is InlineTocPosition {
-  return value === "left" || value === "right";
-}
 
 function remarkAdmonitionToPreview() {
   return (tree: MarkdownNode) => {
@@ -176,49 +170,6 @@ const previewStatus = "ready";
 Read more at [mdxeditor.dev](https://mdxeditor.dev/).
 `;
 
-const CONTAINED_SCROLL_MARKDOWN = `# Contained editor notes
-
-This second editor is rendered inside a fixed-height scroll container. Its table of contents uses the same reusable component with an explicit scroll container ref.
-
-## Planning
-
-Use the outline to jump between sections while only this editor panel scrolls.
-
-### Scope
-
-- Keep the reusable editor kit independent from the playground page.
-- Let the caller decide whether the scroll target is the window or an element.
-- Keep hash URLs stable for both page-level and contained examples.
-
-## Drafting
-
-Longer documents need local navigation even when they are embedded in a task panel, modal, or side-by-side layout.
-
-### Working notes
-
-The active heading is calculated relative to the scroll container, so it should not depend on the page scroll position.
-
-:::info
-The same markdown features still render in this contained example.
-:::
-
-## Review
-
-Clicking a heading in the outline updates the URL hash and scrolls the editor panel to the matching section.
-
-### Follow-up
-
-This path is the one to promote into production surfaces that constrain editor height.
-
-~~~ts
-const scrollTarget = "container";
-~~~
-
-## Shipping
-
-This final section confirms that later headings remain reachable inside the scroll container.
-`;
-
 const DynamicMdxEditor = dynamic(
   () => import("@/components/mdx-editor").then((mod) => mod.MdxEditor),
   {
@@ -229,7 +180,6 @@ const DynamicMdxEditor = dynamic(
 
 type PreviewComponent = React.ComponentType<Record<string, never>>;
 type AdmonitionType = "note" | "tip" | "info" | "caution" | "danger";
-type InlineTocPosition = "left" | "right";
 
 type PreviewState = {
   Component: PreviewComponent | null;
@@ -248,19 +198,7 @@ const ADMONITION_META: Record<AdmonitionType, { icon: string; title: string }> =
 export function MdxEditorPlayground() {
   const [markdown, setMarkdown] = useState(INITIAL_MARKDOWN);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
-  const [inlineTocPosition, setInlineTocPosition] = useState<InlineTocPosition>("left");
   const deferredMarkdown = useDeferredValue(markdown);
-  const [containedMarkdown, setContainedMarkdown] = useState(CONTAINED_SCROLL_MARKDOWN);
-  const deferredContainedMarkdown = useDeferredValue(containedMarkdown);
-  const containedTocHeadings = useMemo(
-    () =>
-      extractMdxHeadings(deferredContainedMarkdown, {
-        idPrefix: "contained-mdx-heading",
-      }),
-    [deferredContainedMarkdown]
-  );
-  const containedEditorRootRef = useRef<HTMLDivElement>(null);
-  const containedScrollRef = useRef<HTMLDivElement>(null);
   const hasMountedRef = useRef(false);
   const pendingMarkdownRef = useRef<string | null>(null);
   const [preview, setPreview] = useState<PreviewState>({
@@ -417,10 +355,6 @@ export function MdxEditorPlayground() {
                 value={markdown}
                 onChange={handleEditorChange}
                 theme={theme}
-                inlineTableOfContents={{
-                  title: "Editor outline",
-                  position: inlineTocPosition,
-                }}
               />
             </article>
           </div>
@@ -483,64 +417,6 @@ export function MdxEditorPlayground() {
           </div>
         </section>
 
-        <section className="grid gap-[18px] rounded-[28px] border border-border bg-card p-5 shadow-[var(--shadow-elevated)]">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h2 className="m-0 text-base">Contained scroll editor</h2>
-              <p className="mt-2 max-w-[72ch] leading-[1.55] text-muted-foreground">
-                This example constrains the editor to a fixed-height scroll container while the table of
-                contents stays outside that scroll area.
-              </p>
-            </div>
-
-            <Tabs
-              value={inlineTocPosition}
-              onValueChange={(value) => {
-                if (isInlineTocPosition(value)) {
-                  setInlineTocPosition(value);
-                }
-              }}
-              className="gap-0"
-            >
-              <TabsList aria-label="Inline ToC position">
-                <TabsTrigger value="left">Left</TabsTrigger>
-                <TabsTrigger value="right">Right</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
-
-          <div className="grid min-w-0 items-start gap-[18px] lg:[grid-template-columns:minmax(190px,240px)_minmax(0,1fr)]">
-            <MdxTableOfContents
-              headings={containedTocHeadings}
-              editorRootRef={containedEditorRootRef}
-              scrollContainerRef={containedScrollRef}
-              topOffset={20}
-              title="Contained ToC"
-              className="lg:top-4"
-            />
-
-            <div
-              ref={containedScrollRef}
-              className="max-h-[540px] min-w-0 overflow-y-auto rounded-[22px] border border-border bg-background"
-            >
-              <div ref={containedEditorRootRef}>
-                <DynamicMdxEditor
-                  baselineMarkdown={CONTAINED_SCROLL_MARKDOWN}
-                  value={containedMarkdown}
-                  onChange={setContainedMarkdown}
-                  theme={theme}
-                  inlineTableOfContents={{
-                    idPrefix: "contained-mdx-heading",
-                    scrollContainerRef: containedScrollRef,
-                    title: "Contained editor outline",
-                    position: inlineTocPosition,
-                    topOffset: 20,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        </section>
       </div>
     </main>
   );

@@ -5,6 +5,7 @@ import type { FunctionArgs } from "convex/server";
 import { addGlobalOptions } from "../../../cli.js";
 import { parseId } from "../../../lib/id.js";
 import { runOneShotCommand } from "../../../lib/one-shot-command.js";
+import { retryOnWriteConflict } from "../../../lib/convex-error.js";
 import {
   addOutputOptions,
   printOutput,
@@ -34,7 +35,7 @@ export const replaceTaskArtifactCommand = addGlobalOptions(
       .option("--replace-all", "Replace every occurrence")
   )
 ).action(async (artifactId: string, options: ReplaceTaskArtifactOptions, cmd: Command) => {
-  await runOneShotCommand(cmd, async ({ client }) => {
+  await runOneShotCommand(cmd, async ({ client, http }) => {
     const outputMode = resolveOutputMode(options);
     const oldString = resolveRequiredStringInput({
       inlineValue: options.oldString,
@@ -67,7 +68,10 @@ export const replaceTaskArtifactCommand = addGlobalOptions(
       ...threadAttributionArgs(),
     };
 
-    await client.mutation(api.tasks.artifacts.replaceInTaskArtifact, mutationArgs);
+    const result = await retryOnWriteConflict(() => http.mutation(api.tasks.artifacts.replaceInTaskArtifact, mutationArgs));
+    if (!result.ok) {
+      throw new Error(result.message);
+    }
 
     const artifact = await client.query(api.tasks.artifacts.getTaskArtifact, {
       artifactId: parsedArtifactId,

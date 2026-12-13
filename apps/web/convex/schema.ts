@@ -745,6 +745,18 @@ export default defineSchema({
     nextRefNumber: v.number(),
   }).index("by_project", ["projectId"]),
 
+  // A file stored for a project, e.g. an image in a Markdown artifact (docs/specs/project-files.md).
+  // Its row keeps the blob alive; nothing deletes one yet.
+  projectFiles: defineTable({
+    projectId: v.id("projects"),
+    storageId: v.id("_storage"),
+    fileName: v.string(),
+    contentType: v.string(),
+    size: v.number(),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_storageId", ["storageId"]),
+
   // Task Artifacts
   taskArtifacts: defineTable({
     taskId: v.id("tasks"),

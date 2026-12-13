@@ -51,9 +51,10 @@ describe("tasks artifacts update command", () => {
 
     runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
       await run({
+        http: { mutation },
         client: {
           query,
-          mutation,
+          mutation: vi.fn(),
           subscribe: vi.fn(),
           close: vi.fn(),
           client: {} as never,

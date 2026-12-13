@@ -1280,7 +1280,7 @@ Returns full artifact document including `content` and `contentType` (`markdown`
 | `content` | string | No | New content (content type cannot be changed) |
 | `runId` | string \| null | No | Optional run identifier (pass `null` to clear) |
 
-Only provided fields are updated.
+Only provided fields are updated. An artifact on an archived task is read-only: the call fails with "Artifacts on an archived task are read-only" and writes nothing.
 
 #### replace_in_task_artifact
 
@@ -1297,8 +1297,8 @@ Semantics mirror targeted editor replacement:
 - Empty `oldString` is rejected with `-32602 Invalid params` at the MCP boundary.
 - With `replaceAll: false`, zero matches and multiple matches both fail; exactly one match is replaced.
 - With `replaceAll: true`, every occurrence is replaced; zero matches still fails.
+- On an archived task the call fails, like `update_task_artifact`.
 - Zero-match and multiple-match failures are MCP tool errors in a successful JSON-RPC response (`isError: true`), not JSON-RPC internal errors.
-- Result content must fit the artifact content cap.
 - The operation reuses the existing `artifact_updated` activity event.
 
 #### move_task_artifact

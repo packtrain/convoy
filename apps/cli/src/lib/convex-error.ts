@@ -35,3 +35,28 @@ export function toUserFacingError(error: unknown, cursor?: string): string {
 
   return error.message;
 }
+
+// Backoff between attempts; each attempt already carries Convex's own quick retries.
+const CONFLICT_RETRY_DELAYS_MS = [250, 500, 1000, 2000];
+
+/**
+ * Runs a synced-doc write again while concurrent typing in the browser makes it fail OCC.
+ * Mirrors `retryOnWriteConflict` in `apps/web/convex/lib/collaboration/sync.ts`.
+ */
+export async function retryOnWriteConflict<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!isWriteConflict(error)) throw error;
+      if (attempt === CONFLICT_RETRY_DELAYS_MS.length) {
+        throw new Error("Document busy: people kept editing it during this write, so it was not applied. Retry in a few seconds.");
+      }
+      await new Promise((resolve) => setTimeout(resolve, CONFLICT_RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
+
+function isWriteConflict(error: unknown) {
+  return error instanceof Error && /OptimisticConcurrencyControlFailure|changed while this mutation was being run/.test(error.message);
+}

@@ -10,7 +10,7 @@ The round-trip cost is bounded by one rule: the schema holds only what Markdown 
 
 - One extension list (`TASK_DESCRIPTION_SCHEMA_EXTENSIONS`) is shared by the editor and the server.
 - Text alignment and multicolor highlight left the editor; tables and horizontal rules joined it.
-- Artifacts stay on MDXEditor until the epic's artifact slice moves them to the same sync.
+- Markdown artifacts use the same sync (epic OS-2888).
 - `replace_in_task_description` stays deferred until edits apply as steps (OS-2851).
 
 ## Considered Options

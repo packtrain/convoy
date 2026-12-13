@@ -47,6 +47,7 @@ Commands covered:
 - `convoy tasks artifacts update <artifactId> ...`
 - `convoy tasks artifacts move <artifactId> --to-task <taskId|ref>`
 - `convoy tasks artifacts delete <artifactId>`
+- `convoy tasks artifacts upload-image <taskId|ref> <file>`
 - `convoy tasks create ...`
 - `convoy tasks update <taskId> ...`
 - `convoy tasks move <taskId> ...`
@@ -618,6 +619,7 @@ does not repeat". `--limit` takes a whole number from 1.
 - `--content`, `--content-file`, and `--clear-content` are mutually exclusive.
 - `--run-id` and `--clear-run-id` are mutually exclusive.
 - Empty updates fail fast.
+- `--content` replaces the whole content. A block someone edited since you read the artifact goes back to your copy, so the help points at `replace` for part of it.
 
 ### `tasks artifacts move`
 

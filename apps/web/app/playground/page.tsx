@@ -236,7 +236,7 @@ const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
   {
     href: "/playground/mermaid-diagrams",
     title: "Mermaid diagrams",
-    description: "Mermaid fences rendered in the artifact editor: one example of each diagram type, plus an invalid one (OS-913).",
+    description: "Mermaid fences in MDXEditor: one example of each diagram type, plus an invalid one (OS-913).",
   },
   {
     href: "/playground/tanstack-table-dnd-div-virtualization-native_dnd",

@@ -9,7 +9,7 @@ import type { FunctionReference } from "convex/server";
 import { Editor, Extension } from "@tiptap/core";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { ReplaceStep } from "@tiptap/pm/transform";
-import StarterKit from "@tiptap/starter-kit";
+import { ARTIFACT_SCHEMA_EXTENSIONS } from "@/lib/tasks/task-description-markdown";
 import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
 import { CollaborativeDoc } from "./index";
 import { snapshotOnClose } from "./collaborative-doc";
@@ -107,7 +107,7 @@ describe("CollaborativeDoc", () => {
 describe("snapshotOnClose", () => {
   function editorWith(submit: (version: number, content: string) => void) {
     const collabPlugin = Extension.create({ name: "collab", addProseMirrorPlugins: () => [collab({ clientID: "me" })] });
-    return new Editor({ extensions: [StarterKit, collabPlugin, snapshotOnClose(submit)], content: "<p>hi</p>" });
+    return new Editor({ extensions: [...ARTIFACT_SCHEMA_EXTENSIONS, collabPlugin, snapshotOnClose(submit)], content: "<h2>hi</h2>" });
   }
   const confirmOwnSteps = (editor: Editor) => {
     const { steps, clientID } = sendableSteps(editor.state)!;
@@ -118,11 +118,12 @@ describe("snapshotOnClose", () => {
     const submit = vi.fn();
     const editor = editorWith(submit);
     editor.commands.insertContent("!");
+    expect(editor.state.doc.lastChild?.type.name).toBe("paragraph");
     confirmOwnSteps(editor);
 
     editor.destroy();
 
-    expect(submit).toHaveBeenCalledWith(1, JSON.stringify(editor.state.doc.toJSON()));
+    expect(submit).toHaveBeenCalledWith(2, JSON.stringify(editor.state.doc.toJSON()));
   });
 
   test("sends nothing when only remote steps changed the doc", () => {
@@ -130,6 +131,7 @@ describe("snapshotOnClose", () => {
     const editor = editorWith(submit);
     const theirs = new ReplaceStep(1, 1, new Slice(Fragment.from(editor.schema.text("?")), 0, 0));
     editor.view.dispatch(receiveTransaction(editor.state, [theirs], ["them"]));
+    expect(sendableSteps(editor.state)).toBeNull();
     expect(editor.getText()).toBe("?hi");
 
     editor.destroy();
@@ -140,7 +142,10 @@ describe("snapshotOnClose", () => {
   test("sends nothing while local steps are unconfirmed", () => {
     const submit = vi.fn();
     const editor = editorWith(submit);
+    editor.view.dispatch(editor.state.tr.setMeta("blur", {}));
+    expect(sendableSteps(editor.state)).toBeNull();
     editor.commands.insertContent("!");
+    expect(sendableSteps(editor.state)).not.toBeNull();
 
     editor.destroy();
 

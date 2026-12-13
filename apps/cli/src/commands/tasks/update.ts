@@ -5,6 +5,7 @@ import type { FunctionArgs } from "convex/server";
 import { addGlobalOptions } from "../../cli.js";
 import { parseId } from "../../lib/id.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
+import { retryOnWriteConflict } from "../../lib/convex-error.js";
 import {
   addOutputOptions,
   printOutput,
@@ -93,7 +94,7 @@ export const updateTaskCommand = addGlobalOptions(
       .option("--no-checks", "Give the task no checks")
   )
 ).action(async (taskId: string, options: UpdateTaskOptions, cmd: Command) => {
-  await runOneShotCommand(cmd, async ({ client }) => {
+  await runOneShotCommand(cmd, async ({ client, http }) => {
     const outputMode = resolveOutputMode(options);
     validateNoConflict(
       options.clearDescription === true,
@@ -195,7 +196,7 @@ export const updateTaskCommand = addGlobalOptions(
         ...threadAttributionArgs(),
       } as Omit<FunctionArgs<typeof api.tasks.core.update>, "apiKey">;
 
-      await client.mutation(api.tasks.core.update, mutationArgs);
+      await retryOnWriteConflict(() => http.mutation(api.tasks.core.update, mutationArgs));
     }
 
     const updatedTask = await client.query(api.tasks.core.getById, {

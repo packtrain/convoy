@@ -948,10 +948,11 @@ upserts update instead of duplicating. The link URL flag is `--link-url`
 | `artifacts list <taskId>` | List markdown artifacts for a task (ID or ref) |
 | `artifacts get <artifactId>` | Get an artifact by ID |
 | `artifacts create <taskId> --name <name>` | Create an artifact on a task ID or ref (`--content <md>` or `--content-file <path>`, optional `--run-id <id>`) |
-| `artifacts update <artifactId>` | Update fields (`--name`, `--content`, `--content-file`, `--clear-content`, `--run-id`, `--clear-run-id`) |
+| `artifacts update <artifactId>` | Update fields (`--name`, `--content`, `--content-file`, `--clear-content`, `--run-id`, `--clear-run-id`). `--content` replaces the whole content; for part of it, use `artifacts replace` |
 | `artifacts replace <artifactId>` | Replace an exact string (`--old-string` / `--old-string-file`, `--new-string` / `--new-string-file`, `--replace-all`) |
 | `artifacts move <artifactId> --to-task <taskId>` | Move an artifact to another task (ID or ref) in the same project |
 | `artifacts delete <artifactId>` | Delete an artifact |
+| `artifacts upload-image <taskId> <file>` | Upload an image to the task's project and print the Markdown that shows it, `![name](/files/<id>)`. Images up to 50 MB. Anyone with the link can view the image, and deleting the artifact doesn't revoke it |
 
 ## CLI profiles
 

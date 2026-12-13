@@ -8,6 +8,7 @@
 @import "streamdown/styles.css";
 @import "@mdxeditor/editor/style.css";
 @import "../components/mdx-editor/theme.css";
+@import "../components/custom/mermaid-diagram.css";
 
 @custom-variant dark (&:is(.dark *));
 

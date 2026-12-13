@@ -283,6 +283,8 @@ export const appRoute = {
     projectAlias: string,
     artifactId: string
   ) => routeTarget(`/o/${organizationSlug}/${projectAlias}/artifacts/${artifactId}`),
+  /** A project file's stable public link; it redirects to the stored blob (docs/specs/project-files.md). */
+  projectFile: (fileId: string) => routeTarget(`/files/${fileId}`),
   authSignIn: (redirectUrl?: string | null) =>
     withQuery("/auth/sign-in", { redirect_url: redirectUrl }),
   authSignUp: (redirectUrl?: string | null) =>

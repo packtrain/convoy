@@ -1222,7 +1222,7 @@ export const permanentlyDelete = internalMutation({
 
     const artifacts = await listArtifactsByTaskNewestFirst(ctx, args.taskId);
     for (const artifact of artifacts) {
-      await deleteArtifact(ctx, artifact._id);
+      await deleteArtifact(ctx, artifact);
     }
 
     // Delete all attachments and their storage files
