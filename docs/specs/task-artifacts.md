@@ -281,7 +281,7 @@ schema matches the server's (`ARTIFACT_EDITOR_EXTENSIONS` in
 `components/blocks/tasks/artifact-editor/code-block-view.tsx`).
 
 - While the caret is in a block and focus is in the editor or on the picker, a
-  language picker shows at its top right. Its menu opens beside it on the
+  language picker shows inside its top-right corner, over the code. Its menu opens beside it on the
   current language; a choice returns focus to the editor. Tab in a block moves
   focus to its picker, ahead of any diagram controls in the doc. The list is `codeBlockLanguages` (`lib/editor/code-block-languages.ts`, shared with MDXEditor), one
   entry per language: an alias (`typescript`, `py`, `yml`) shows its language's entry. A language
