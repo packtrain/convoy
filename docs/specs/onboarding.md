@@ -28,8 +28,8 @@ Code: `components/blocks/onboarding/` (UI, entry `OnboardingWizard`),
   is gone, or the user lost `project:update` or `org:update`. `/onboarding`
   sends a null result to `/o/`.
 - `users.core.finishSetup` ends setup (clears `setupProjectId` and
-  `setupThreadId`) and is a no-op once it has. Skip calls it, and so does the
-  wizard when the setup thread's run finishes.
+  `setupThreadId`) and is a no-op once it has. Skip and Open project now call
+  it; a finished run does not.
 
 ## Welcome to Convoy
 
@@ -145,11 +145,12 @@ Code: `components/blocks/onboarding/` (UI, entry `OnboardingWizard`),
   under the left column below `lg`. The left says the agent is planning, and
   **Open project now** ends setup and opens the Inbox. A refresh, or the next
   sign-in, comes back to the thread.
-- When a run ends with the thread at `waiting_input` (the run settled; an
-  approval mid-run keeps it `streaming`), the wizard calls `finishSetup`,
-  opens the Inbox and shows "Your starter tasks are in the Inbox".
+- When the thread reaches `completed`, the left says "Your tasks are ready".
+  The wizard never redirects on its own: **Open project now** ends setup and
+  opens the Inbox. `waiting_input` (the agent asked the user something) and an
+  approval mid-run (still `streaming`) keep the planning copy.
 - A failed run (`failed`) keeps setup open and the tasks it created. The left
-  says so; a reply in the thread retries, and its finish redirects as above.
+  says so; a reply in the thread retries.
 - Back keeps every draft. A refresh keeps the saved names and restarts at the
   first step unless a thread is linked. After skip or finish, `/onboarding`
   redirects away.

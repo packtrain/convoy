@@ -214,21 +214,8 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
 
   const startThread = () => run(() => composer.send(message), "Couldn't start the thread");
 
-  // A run that settles (not failed) ends setup (docs/specs/onboarding.md#finish-and-recovery).
-  const finished = thread?.status === "waiting_input";
-  const finishing = useRef(false);
-  useEffect(() => {
-    if (!finished || finishing.current) return;
-    finishing.current = true;
-    void run(async () => {
-      onLeaving(true);
-      await finishSetup({});
-      toast.success("Your starter tasks are in the Inbox");
-      navigation.replace(projectRoute);
-    }, "Couldn't finish setup");
-    // `run` and `onLeaving` are stable enough here: this fires once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finished]);
+  // A completed run waits for "Open project now" (docs/specs/onboarding.md#finish-and-recovery).
+  const finished = thread?.status === "completed";
 
   const confirmTarget = async () => {
     if (!target) return;
@@ -260,7 +247,7 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
             <div className="mb-3 text-center">
               <LogoText className="mx-auto mb-9 h-6 w-auto" />
               <h1 aria-live="polite" className="text-xl font-semibold tracking-tight">
-                {running ? "Your agent is planning" : headings[step][0]}
+                {running ? (finished ? "Your tasks are ready" : "Your agent is planning") : headings[step][0]}
               </h1>
               {!running && headings[step][1] && <p className="mt-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{headings[step][1]}</p>}
             </div>
@@ -268,8 +255,10 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
               <div role="status" className="grid gap-3 text-sm text-muted-foreground">
                 {thread?.status === "failed" ? (
                   <p className="text-destructive">The run failed. Reply in the thread to try again, or open your project.</p>
+                ) : finished ? (
+                  <p>Your starter tasks are in the project&apos;s Inbox. Reply in the thread to change them, or open your project.</p>
                 ) : (
-                  <p>Follow along and approve commands in the thread. Your project opens when the agent finishes.</p>
+                  <p>Follow along and approve commands in the thread. Open your project when the agent finishes.</p>
                 )}
                 {!showPreview && setup.threadId && (
                   <Suspense fallback={null}>

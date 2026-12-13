@@ -39,22 +39,25 @@ export default function SetupPreview({ step, organization, project, prefix, tui,
         {step === "connect" ? (
           <ConnectionPreview key={String(tui)} tui={tui} organization={organization} project={project} prefix={prefix} />
         ) : (
-          <div className="flex min-h-[480px] flex-1 flex-col overflow-hidden rounded-xl border bg-background text-foreground shadow-xl">
-            {thread ? (
-              <ThreadMiniPreview {...thread} />
-            ) : (
-              <>
-                <ThreadHeader title="New thread" />
-                <div className="flex flex-1 items-center justify-center px-6">
-                  <ConversationEmptyState
-                    className="size-auto p-0"
-                    title="New thread"
-                    description="Send a message to start a conversation through your CLI."
-                  />
-                </div>
-                <ThreadComposer {...composer} />
-              </>
-            )}
+          // Absolute inner box: the thread scrolls inside instead of growing the panel.
+          <div className="relative min-h-[480px] flex-1 overflow-hidden rounded-xl border bg-background text-foreground shadow-xl">
+            <div className="absolute inset-0 flex flex-col">
+              {thread ? (
+                <ThreadMiniPreview {...thread} />
+              ) : (
+                <>
+                  <ThreadHeader title="New thread" />
+                  <div className="flex flex-1 items-center justify-center px-6">
+                    <ConversationEmptyState
+                      className="size-auto p-0"
+                      title="New thread"
+                      description="Send a message to start a conversation through your CLI."
+                    />
+                  </div>
+                  <ThreadComposer {...composer} />
+                </>
+              )}
+            </div>
           </div>
         )}
       </div>

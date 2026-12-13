@@ -155,7 +155,7 @@ describe("OnboardingWizard", () => {
     expect(mutation(api.cli.threads.core.create)).not.toHaveBeenCalled();
   });
 
-  test("starts the goal's thread on the confirmed folder, follows it, and opens the project when the run settles", async () => {
+  test("starts the goal's thread on the confirmed folder, follows it, and waits for the user to open the project", async () => {
     state.queries.set(getFunctionName(api.cli.profiles.listByProject), [onlineProfile]);
     mutation(api.cli.threads.core.create).mockResolvedValue("thread1");
     const view = render(<OnboardingWizard />);
@@ -196,8 +196,18 @@ describe("OnboardingWizard", () => {
     expect(screen.getByText(/The run failed/)).toBeDefined();
     expect(mutation(api.users.core.finishSetup)).not.toHaveBeenCalled();
 
+    // waiting_input is the agent asking the user something, not a finished run.
     state.queries.set(getFunctionName(api.cli.threads.core.get), { _id: "thread1", status: "waiting_input" });
     view.rerender(<OnboardingWizard />);
+    expect(mutation(api.users.core.finishSetup)).not.toHaveBeenCalled();
+
+    // A completed run waits for the user to open the project.
+    state.queries.set(getFunctionName(api.cli.threads.core.get), { _id: "thread1", status: "completed" });
+    view.rerender(<OnboardingWizard />);
+    expect(screen.getByRole("heading", { name: "Your tasks are ready" })).toBeDefined();
+    expect(mutation(api.users.core.finishSetup)).not.toHaveBeenCalled();
+    expect(state.replace).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Open project now/ }));
     await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/o/ada-xyz/MFP", { scroll: false }));
     expect(mutation(api.users.core.finishSetup)).toHaveBeenCalledTimes(1);
   });
