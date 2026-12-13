@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import { useMutation } from "convex/react";
 import type { FunctionReference } from "convex/server";
 import { Extension, type AnyExtension, type JSONContent } from "@tiptap/core";
+import { skipTrailingNodeMeta } from "@tiptap/extensions";
 import { useTiptapSync } from "@convex-dev/prosemirror-sync/tiptap";
 import type { SyncApi } from "@convex-dev/prosemirror-sync";
 import { getVersion, sendableSteps } from "prosemirror-collab";
@@ -38,6 +39,12 @@ export function snapshotOnClose(submit: (version: number, content: string) => vo
   let changed = false;
   return Extension.create({
     name: "collaborativeDocSnapshotOnClose",
+    dispatchTransaction({ transaction, next }) {
+      if (!transaction.docChanged || transaction.getMeta("rebased") !== undefined) {
+        transaction.setMeta(skipTrailingNodeMeta, true);
+      }
+      next(transaction);
+    },
     onUpdate() {
       // Only a local change leaves sendable steps; remote steps don't count as this editor's edit.
       if (sendableSteps(this.editor.state)) changed = true;

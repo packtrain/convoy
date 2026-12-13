@@ -107,6 +107,13 @@ The row keeps a read copy (`tasks.description`) for search, emails and lists.
   row and reruns every list query that reads it. `onSnapshot` writes the read
   copy and logs the edit as the snapshot's sender, since steps carry no
   author.
+- **Trailing paragraphs.** Only a local edit can make Tiptap append a
+  paragraph after a final heading, list, table or other non-paragraph block.
+  `CollaborativeDoc` sets `skipTrailingNodeMeta` on transactions that leave
+  the doc unchanged and on remote changes. ProseMirror marks remote changes
+  with `rebased` even when it rebased zero local steps. Otherwise a blur or
+  a peer's edit can create an unsent local step and trigger “Leave site?”
+  without a local edit. The warning stays on for unsent edits.
 - **Closing the editor.** The library drops a pending snapshot when the
   editor closes. `CollaborativeDoc` sends one itself on close if this editor
   changed the doc and has no unconfirmed steps.
