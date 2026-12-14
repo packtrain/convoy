@@ -26,10 +26,21 @@ vi.mock("@/lib/tasks/hooks/use-task-artifacts", () => ({
 
 const downloadMarkdownArtifactMock = vi.hoisted(() => vi.fn<(markdown: string, fileName: string) => Promise<boolean>>(async () => true));
 
+const copyArtifactDocOnPrintMock = vi.hoisted(() => vi.fn<(getDoc: () => Element | null | undefined, title: string) => () => void>(() => () => {}));
+
 vi.mock("@/lib/tasks/download-artifact", () => ({
   downloadArtifact: downloadArtifactMock,
   downloadMarkdownArtifact: downloadMarkdownArtifactMock,
+  copyArtifactDocOnPrint: copyArtifactDocOnPrintMock,
 }));
+
+/** Opens the Download menu and picks a format. */
+function download(format: "Markdown" | "HTML" | "PDF") {
+  // The menu's popper measures itself.
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  fireEvent.keyDown(screen.getByRole("button", { name: "Download artifact" }), { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("menuitem", { name: format }));
+}
 
 // Artifact comments need a Convex provider; the panel's comment wiring is
 // exercised in the browser and by convex/tasks/artifactComments.test.ts.
@@ -111,7 +122,7 @@ vi.mock("@/components/blocks/tasks/artifact-editor", async () => {
       return (
         <>
           {toolbarHeight !== undefined && <div key={stage} role="toolbar" data-height={toolbarHeight} />}
-          <div ref={ref} data-testid="live-artifact-editor" />
+          <div ref={ref} data-testid="live-artifact-editor" data-task-description-editor="true" />
         </>
       );
     },
@@ -143,6 +154,7 @@ describe("TaskArtifactPanel", () => {
     useTaskArtifactMock.mockReset();
     downloadArtifactMock.mockClear();
     downloadMarkdownArtifactMock.mockClear();
+    copyArtifactDocOnPrintMock.mockClear();
     createCommentMock.mockReset();
     commentMocks.threads = [];
     commentMocks.composeMessage = null;
@@ -155,6 +167,7 @@ describe("TaskArtifactPanel", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     cleanup();
   });
 
@@ -314,7 +327,7 @@ describe("TaskArtifactPanel", () => {
 
     const { markdownRef } = liveEditorMocks.editor.mock.lastCall![0] as { markdownRef: { current: (() => string) | null } };
     markdownRef.current = null;
-    fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
+    download("Markdown");
 
     // Markdown goes through the image-aware download, which zips when it has images.
     expect(downloadMarkdownArtifactMock).toHaveBeenCalledWith("# Original plan", "implementation-plan.md");
@@ -333,7 +346,7 @@ describe("TaskArtifactPanel", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
+    download("Markdown");
 
     await waitFor(() =>
       expect(errorToast).toHaveBeenCalledWith("Could not download artifact", expect.objectContaining({ description: "Network error" }))
@@ -358,13 +371,59 @@ describe("TaskArtifactPanel", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
+    download("HTML");
 
     expect(downloadArtifactMock).toHaveBeenCalledWith(
       "<!doctype html><title>Status</title>",
       "status-report.html",
       "html"
     );
+  });
+
+  // Download as PDF (docs/specs/task-artifacts.md#download-as-pdf).
+  test("a markdown PDF download prints the rendered doc under the artifact's name", () => {
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_markdown", name: "Plan", fileName: "plan.md", content: "# Plan", contentType: "markdown" });
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_markdown"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+
+    download("PDF");
+
+    expect(print).toHaveBeenCalled();
+    // Every print pass copies the rendered doc, under the artifact's name.
+    const [getDoc, title] = copyArtifactDocOnPrintMock.mock.lastCall!;
+    expect(getDoc()).toBe(screen.getByTestId("live-artifact-editor"));
+    expect(title).toBe("Plan");
+  });
+
+  test("an html PDF download asks the sandboxed frame to print itself", () => {
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_html", name: "Status Report", fileName: "status-report.html", content: "<!doctype html><title>Status</title>", contentType: "html" });
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_html"
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const frame = screen.getByTitle("Status Report") as HTMLIFrameElement;
+    const postMessage = vi.spyOn(frame.contentWindow!, "postMessage");
+
+    download("PDF");
+
+    // The frame can only call print() with allow-modals, and only answers the panel's message.
+    expect(frame.getAttribute("sandbox")?.split(" ")).toContain("allow-modals");
+    expect(frame.getAttribute("srcdoc")).toMatch(/^<!doctype html><script>.*convoy:artifact:print.*<\/script><title>Status<\/title>$/);
+    expect(postMessage).toHaveBeenCalledWith("convoy:artifact:print", "*");
+    // The frame prints itself; the page has no doc to copy.
+    expect(copyArtifactDocOnPrintMock).not.toHaveBeenCalled();
   });
 
   test("a markdown artifact opens the live editor with its comments rail and downloads the live doc", () => {
@@ -394,7 +453,7 @@ describe("TaskArtifactPanel", () => {
     expect(screen.getByText("Comments")).toBeDefined();
     expect(screen.getByText("Why?")).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Download artifact" }));
+    download("Markdown");
     expect(downloadMarkdownArtifactMock).toHaveBeenCalledWith("# Live doc", "plan.md");
   });
 

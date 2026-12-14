@@ -38,6 +38,42 @@ export function downloadArtifact(content: string, fileName: string, contentType:
   return saveBlob(new Blob([content], { type: ARTIFACT_MIME_TYPES[contentType] }), fileName);
 }
 
+/**
+ * Until the returned uninstall runs, every print pass (Cmd/Ctrl+P, Download as PDF, and each preview
+ * re-render) gets a body-level copy of the doc under the artifact's name. Spec: docs/specs/task-artifacts.md#download-as-pdf
+ */
+export function copyArtifactDocOnPrint(getDoc: () => Element | null | undefined, title: string): () => void {
+  const root = document.documentElement;
+  let pageTitle: string | null = null;
+  const remove = () => {
+    document.querySelectorAll("[data-print-clone]").forEach((clone) => clone.remove());
+    delete root.dataset.printing;
+    if (pageTitle !== null) document.title = pageTitle;
+    pageTitle = null;
+  };
+  const copy = () => {
+    const doc = getDoc();
+    if (!doc) return;
+    // Also drops an open thread pane's copy: the artifact takes the print.
+    remove();
+    const host = document.createElement("div");
+    host.dataset.printClone = "";
+    host.append(doc.cloneNode(true));
+    document.body.append(host);
+    root.dataset.printing = "artifact";
+    pageTitle = document.title;
+    document.title = title;
+  };
+  window.addEventListener("beforeprint", copy);
+  // Also fires when the dialog is cancelled.
+  window.addEventListener("afterprint", remove);
+  return () => {
+    window.removeEventListener("beforeprint", copy);
+    window.removeEventListener("afterprint", remove);
+    if (root.dataset.printing === "artifact") remove();
+  };
+}
+
 const FETCH_TIMEOUT_MS = 30_000;
 const MAX_ZIP_BYTES = 200 * 1024 * 1024;
 

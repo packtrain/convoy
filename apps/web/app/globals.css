@@ -234,11 +234,11 @@
   background-color: color-mix(in oklab, var(--danger-callout) 88%, black);
 }
 
-/* Printing a thread (OS-1748). `[data-thread-print-clone]` is the copy of the
-   transcript that `thread-message-list.tsx` appends to <body> on `beforeprint`:
-   in place, the shell's fixed-height scrollers clip the print to one page.
-   Spec: docs/specs/cli-thread-print.md */
-[data-thread-print-clone] {
+/* Printing a thread (OS-1748) or an artifact's Download as PDF.
+   `[data-print-clone]` is the copy of the transcript or doc appended to <body>
+   for the print: in place, the shell's fixed-height scrollers clip it to one page.
+   Specs: docs/specs/cli-thread-print.md, docs/specs/task-artifacts.md#download-as-pdf */
+[data-print-clone] {
   display: none;
 }
 
@@ -247,8 +247,8 @@
     margin: 1.5cm;
   }
 
-  html[data-printing-thread],
-  html[data-printing-thread] body {
+  html[data-printing],
+  html[data-printing] body {
     display: block !important;
     height: auto !important;
     min-height: 0 !important;
@@ -258,11 +258,11 @@
 
   /* The whole app — sidebars, header, composer, portals, overlays — is a
      sibling of the copy, so one rule keeps it all off the paper. */
-  html[data-printing-thread] body > *:not([data-thread-print-clone]) {
+  html[data-printing] body > *:not([data-print-clone]) {
     display: none !important;
   }
 
-  [data-thread-print-clone] {
+  [data-print-clone] {
     display: block !important;
     /* Bubble backgrounds carry who-said-what, and dark-theme code blocks are
        only legible on the Shiki background they were highlighted for. */
@@ -271,24 +271,24 @@
   }
 
   /* The copied conversation column: page width replaces the on-screen max. */
-  [data-thread-print-clone] > * {
+  [data-print-clone] > * {
     max-width: none !important;
     padding: 0 !important;
   }
 
   /* Inner scrollers (diffs, tool output, tables) print in full. */
-  [data-thread-print-clone] * {
+  [data-print-clone] * {
     overflow: visible !important;
     max-height: none !important;
   }
 
-  [data-thread-print-clone] pre {
+  [data-print-clone] pre {
     white-space: pre-wrap !important;
     word-break: break-word;
   }
 
   /* Offscreen rows are collapsed for scroll perf; they would print blank. */
-  [data-thread-print-clone] [data-thread-message-row] {
+  [data-print-clone] [data-thread-message-row] {
     content-visibility: visible !important;
     contain-intrinsic-size: auto !important;
     break-inside: avoid;

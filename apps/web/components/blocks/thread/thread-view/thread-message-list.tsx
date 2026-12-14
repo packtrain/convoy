@@ -107,23 +107,27 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>) {
       cloneRef.current?.remove();
       cloneRef.current = null;
       // Split panes print one copy each, so the flag drops with the last one.
-      if (!document.querySelector("[data-thread-print-clone]")) {
-        delete document.documentElement.dataset.printingThread;
+      if (!document.querySelector("[data-print-clone]")) {
+        delete document.documentElement.dataset.printing;
       }
     };
 
     const handleBeforePrint = () => {
+      // Download as PDF on an artifact prints that artifact alone (docs/specs/task-artifacts.md#download-as-pdf).
+      if (document.documentElement.dataset.printing === "artifact") {
+        return;
+      }
       const source = hostRef.current?.querySelector("[data-thread-print-root]");
       if (!source) {
         return;
       }
       removeClone();
       const clone = document.createElement("div");
-      clone.dataset.threadPrintClone = "";
+      clone.dataset.printClone = "";
       clone.append(source.cloneNode(true));
       document.body.append(clone);
       cloneRef.current = clone;
-      document.documentElement.dataset.printingThread = "";
+      document.documentElement.dataset.printing = "thread";
     };
 
     window.addEventListener("beforeprint", handleBeforePrint);

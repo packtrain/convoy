@@ -5,7 +5,7 @@ import type { Editor } from "@tiptap/react";
 import { toast } from "@/lib/toast";
 import { TaskArtifactPanelSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
 import { TaskArtifactPanelHeader } from "@/components/blocks/tasks/task-artifact-panel-header";
-import { HtmlArtifactFrame } from "@/components/blocks/tasks/html-artifact-frame";
+import { HtmlArtifactFrame, PRINT_MESSAGE } from "@/components/blocks/tasks/html-artifact-frame";
 import { ArtifactDocEditor } from "@/components/blocks/tasks/artifact-editor";
 import {
   ArtifactCommentsRail,
@@ -43,7 +43,7 @@ import { useToolbarHeight } from "@/hooks/ui/use-toolbar-height";
 import { SidebarResizeHandle } from "@/components/custom/sidebar-resize-handle";
 import { ARTIFACT_COMMENTS_RESIZE_BOUNDS } from "@/lib/tasks/constants";
 import { useTaskArtifact } from "@/lib/tasks/hooks/use-task-artifacts";
-import { downloadArtifact, downloadMarkdownArtifact } from "@/lib/tasks/download-artifact";
+import { copyArtifactDocOnPrint, downloadArtifact, downloadMarkdownArtifact } from "@/lib/tasks/download-artifact";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
@@ -152,6 +152,11 @@ export function TaskArtifactPanel({
   );
 }
 
+/** The editor's rendered doc, which a print copies. */
+function findRenderedDoc(container: HTMLElement | null) {
+  return container?.querySelector("[data-task-description-editor]");
+}
+
 function TaskArtifactPanelContent({
   artifact,
   widthCss,
@@ -234,6 +239,19 @@ function TaskArtifactPanelContent({
     } finally {
       isDownloadingRef.current = false;
     }
+  };
+
+  // The browser's print dialog saves the PDF; any print of an open markdown artifact prints its doc
+  // (docs/specs/task-artifacts.md#download-as-pdf).
+  const htmlFrameRef = useRef<HTMLIFrameElement>(null);
+  useEffect(
+    () => (isHtml ? undefined : copyArtifactDocOnPrint(() => findRenderedDoc(editorScrollContainerRef.current), artifact.name)),
+    [isHtml, artifact.name]
+  );
+  const handleDownloadPdf = () => {
+    if (isHtml) htmlFrameRef.current?.contentWindow?.postMessage(PRINT_MESSAGE, "*");
+    else if (findRenderedDoc(editorScrollContainerRef.current)) window.print();
+    else toast.error("The artifact is still loading");
   };
 
   // --- Artifact comments (markdown artifacts only; see docs/specs/artifact-comments.md)
@@ -450,6 +468,7 @@ function TaskArtifactPanelContent({
         fullPageHref={fullPageHref}
         backTarget={backTarget}
         onDownload={handleDownload}
+        onDownloadPdf={handleDownloadPdf}
         showCommentsToggle={showCommentsToggle}
         isCommentsOpen={isCommentsOpen}
         onToggleComments={() => setCommentsOpen(!isCommentsOpen)}
@@ -462,7 +481,7 @@ function TaskArtifactPanelContent({
       {isHtml ? (
         // html artifacts are render-only in-app; content edits happen via MCP/CLI.
         <div className="flex min-h-0 flex-1">
-          <HtmlArtifactFrame html={artifact.content} title={artifact.name} />
+          <HtmlArtifactFrame ref={htmlFrameRef} html={artifact.content} title={artifact.name} printable />
         </div>
       ) : (
         <div

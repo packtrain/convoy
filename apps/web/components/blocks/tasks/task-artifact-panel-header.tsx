@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Spinner } from "@/components/custom/spinner";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import {
@@ -39,6 +40,7 @@ export function TaskArtifactPanelHeader({
   fullPageHref,
   backTarget,
   onDownload,
+  onDownloadPdf,
   showCommentsToggle,
   isCommentsOpen,
   onToggleComments,
@@ -57,6 +59,7 @@ export function TaskArtifactPanelHeader({
   fullPageHref: string | null;
   backTarget?: RouteTarget;
   onDownload: () => void;
+  onDownloadPdf: () => void;
   showCommentsToggle: boolean;
   isCommentsOpen: boolean;
   onToggleComments: () => void;
@@ -173,17 +176,20 @@ export function TaskArtifactPanelHeader({
             </Button>
           </TooltipExt>
         ) : null}
-        <TooltipExt content="Download artifact">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="cursor-pointer"
-            onClick={onDownload}
-            aria-label="Download artifact"
-          >
-            <Download />
-          </Button>
-        </TooltipExt>
+        {/* PDF goes through the print dialog (docs/specs/task-artifacts.md#download-as-pdf). */}
+        <DropdownMenu>
+          <TooltipExt content="Download artifact">
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="Download artifact">
+                <Download />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipExt>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={onDownload}>{isHtml ? "HTML" : "Markdown"}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={onDownloadPdf}>PDF</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {showCommentsToggle ? (
           <TooltipExt content={isCommentsOpen ? "Hide comments" : "Show comments"}>
             <Button

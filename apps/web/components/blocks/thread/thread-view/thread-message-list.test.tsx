@@ -821,7 +821,7 @@ describe("ThreadMessageList assistant timestamp (OS-1480)", () => {
 // it to one page in place.
 describe("ThreadMessageList printing (OS-1748)", () => {
   const printClone = () =>
-    document.body.querySelector("[data-thread-print-clone]");
+    document.body.querySelector("[data-print-clone]");
 
   test("copies the transcript to body on beforeprint", () => {
     renderList();
@@ -831,7 +831,7 @@ describe("ThreadMessageList printing (OS-1748)", () => {
     expect(clone).not.toBeNull();
     expect(clone?.querySelectorAll("[data-thread-message-row]").length).toBe(2);
     expect(clone?.textContent).toContain("fix the bug");
-    expect(document.documentElement.dataset.printingThread).toBe("");
+    expect(document.documentElement.dataset.printing).toBe("thread");
   });
 
   test("removes the copy on afterprint", () => {
@@ -840,7 +840,7 @@ describe("ThreadMessageList printing (OS-1748)", () => {
     fireEvent(window, new Event("afterprint"));
 
     expect(printClone()).toBeNull();
-    expect(document.documentElement.dataset.printingThread).toBeUndefined();
+    expect(document.documentElement.dataset.printing).toBeUndefined();
   });
 
   // A cancelled print leaves the copy behind; unmounting must not leak it.
@@ -850,6 +850,16 @@ describe("ThreadMessageList printing (OS-1748)", () => {
     unmount();
 
     expect(printClone()).toBeNull();
+  });
+
+  // Download as PDF on an artifact beside the thread prints the artifact alone.
+  test("leaves the transcript out while an artifact prints", () => {
+    renderList();
+    document.documentElement.dataset.printing = "artifact";
+    fireEvent(window, new Event("beforeprint"));
+
+    expect(printClone()).toBeNull();
+    delete document.documentElement.dataset.printing;
   });
 });
 

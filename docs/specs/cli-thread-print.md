@@ -38,11 +38,11 @@ The transcript is **copied out of the shell**, not restyled in place:
 
 - `ThreadMessageList` marks the conversation content element
   `data-thread-print-root` and, on `beforeprint`, appends a deep clone of it to
-  `<body>` inside a `data-thread-print-clone` host, flagging `<html>` with
-  `data-printing-thread`. `afterprint` (which also fires on cancel) and unmount
+  `<body>` inside a `data-print-clone` host, flagging `<html>` with
+  `data-printing="thread"`. `afterprint` (which also fires on cancel) and unmount
   remove it. Split panes each print their own copy.
 - The `@media print` block in `apps/web/app/globals.css` then hides
-  `body > *:not([data-thread-print-clone])` — one rule for the whole app — and
+  `body > *:not([data-print-clone])` — one rule for the whole app — and
   unclips `html`/`body`.
 
 Restyling in place was tried first and rejected: the transcript sits under a
@@ -57,7 +57,9 @@ paginates regardless of what the shell does above it.
 - The clone is `display: none` on screen, so nothing shifts while the print
   dialog is open. Nothing is added to the DOM until a print starts.
 - Rules are inert elsewhere in the app: they are all scoped by
-  `[data-thread-print-clone]` / `html[data-printing-thread]`.
+  `[data-print-clone]` / `html[data-printing]`. An artifact's Download as PDF
+  shares them and sets `data-printing="artifact"`. An open markdown artifact
+  takes the print from the transcript ([task-artifacts.md](task-artifacts.md#download-as-pdf)).
 
 ## Verification
 

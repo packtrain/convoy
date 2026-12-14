@@ -83,10 +83,16 @@ export function useHostHeadHtml(html: string | null): string | null {
   return useMemo(() => (html === null ? null : withHostHead(html, hostHead)), [html, hostHead]);
 }
 
+/** Posted by the artifact panel to a `printable` frame: Download as PDF (docs/specs/task-artifacts.md#download-as-pdf). */
+export const PRINT_MESSAGE = "convoy:artifact:print";
+
+const PRINT_SCRIPT = `<script>addEventListener("message",(e)=>{if(e.source===parent&&e.data==="${PRINT_MESSAGE}")print()})</script>`;
+
 /**
  * Read-only sandboxed renderer for html artifacts. `allow-same-origin` is
  * deliberately omitted so artifact scripts run in an opaque origin and can
- * never reach app cookies/storage. `allowPopups` lets links open a new tab.
+ * never reach app cookies/storage. `allowPopups` lets links open a new tab;
+ * `printable` lets the frame print itself on `PRINT_MESSAGE`.
  */
 export function HtmlArtifactFrame({
   html,
@@ -94,6 +100,7 @@ export function HtmlArtifactFrame({
   className,
   style,
   allowPopups = false,
+  printable = false,
   ref,
 }: {
   html: string;
@@ -101,13 +108,14 @@ export function HtmlArtifactFrame({
   className?: string;
   style?: CSSProperties;
   allowPopups?: boolean;
+  printable?: boolean;
   ref?: Ref<HTMLIFrameElement>;
 }) {
   return (
     <iframe
       ref={ref}
-      srcDoc={html}
-      sandbox={allowPopups ? "allow-scripts allow-popups allow-popups-to-escape-sandbox" : "allow-scripts"}
+      srcDoc={printable ? withHostHead(html, PRINT_SCRIPT) : html}
+      sandbox={cn("allow-scripts", allowPopups && "allow-popups allow-popups-to-escape-sandbox", printable && "allow-modals")}
       title={title}
       style={style}
       className={cn("size-full border-0 bg-background", className)}

@@ -3,7 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
-import { downloadArtifact, downloadMarkdownArtifact, type ArtifactContentType } from "./download-artifact";
+import { downloadArtifact, downloadMarkdownArtifact, copyArtifactDocOnPrint, type ArtifactContentType } from "./download-artifact";
 
 const createObjectUrlMock = vi.fn((blob: Blob) => {
   void blob;
@@ -221,5 +221,72 @@ describe("downloadArtifact", () => {
       vi.useRealTimers();
       expect(Object.keys(unzipSync(await savedBytes())).sort()).toEqual(["images/fast.png", "plan.md"]);
     });
+  });
+});
+
+// Download as PDF (docs/specs/task-artifacts.md#download-as-pdf).
+describe("copyArtifactDocOnPrint", () => {
+  const printClone = () => document.body.querySelector("[data-print-clone]");
+  let uninstall: (() => void) | null = null;
+
+  const installFor = (text: string) => {
+    const doc = document.createElement("div");
+    doc.innerHTML = text;
+    document.body.append(doc);
+    uninstall = copyArtifactDocOnPrint(() => doc, "Implementation Plan");
+  };
+
+  afterEach(() => {
+    uninstall?.();
+    uninstall = null;
+    document.body.replaceChildren();
+  });
+
+  test("prints a body-level copy of the doc under the artifact's name, then removes it", () => {
+    document.title = "Convoy";
+    installFor("<h1>Plan</h1><p>Ship it</p>");
+
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(printClone()?.textContent).toBe("PlanShip it");
+    expect(document.documentElement.dataset.printing).toBe("artifact");
+    expect(document.title).toBe("Implementation Plan");
+
+    window.dispatchEvent(new Event("afterprint"));
+    expect(printClone()).toBeNull();
+    expect(document.documentElement.dataset.printing).toBeUndefined();
+    expect(document.title).toBe("Convoy");
+  });
+
+  // Chrome renders the preview again (e.g. on picking Save as PDF), firing beforeprint/afterprint each time.
+  test("a re-rendered preview still gets the doc", () => {
+    installFor("Ship it");
+
+    window.dispatchEvent(new Event("beforeprint"));
+    window.dispatchEvent(new Event("afterprint"));
+    window.dispatchEvent(new Event("beforeprint"));
+
+    expect(printClone()?.textContent).toBe("Ship it");
+    expect(document.documentElement.dataset.printing).toBe("artifact");
+  });
+
+  test("takes the print from a thread pane's copy", () => {
+    const threadCopy = document.createElement("div");
+    threadCopy.dataset.printClone = "";
+    threadCopy.textContent = "transcript";
+    document.body.append(threadCopy);
+    installFor("Ship it");
+
+    window.dispatchEvent(new Event("beforeprint"));
+
+    expect([...document.body.querySelectorAll("[data-print-clone]")].map((clone) => clone.textContent)).toEqual(["Ship it"]);
+  });
+
+  test("does nothing once uninstalled", () => {
+    installFor("Ship it");
+    uninstall?.();
+
+    window.dispatchEvent(new Event("beforeprint"));
+
+    expect(printClone()).toBeNull();
   });
 });

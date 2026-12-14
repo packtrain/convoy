@@ -118,7 +118,7 @@ copy: the artifact leaves the source task.
 - Html artifacts are render-only in-app: the panel renders the content in a sandboxed iframe (`sandbox="allow-scripts"`, no `allow-same-origin`, via `srcDoc`) instead of the editor. Content edits happen via MCP/CLI; the name remains renamable in the panel header.
 - All artifacts show an "Open full page" button in the panel header that opens `/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>` in a new tab. That page reuses the artifact panel in a full-page mode: html renders in a full-height sandboxed iframe; markdown is editable with the same rename + autosave behavior as the panel (shared `useArtifactNameAutosave` hook), including the comments rail toggle and the "Download artifact" button. Invalid/inaccessible IDs show a not-found state. If the owning task is archived (or its state is still loading), the full page stays read-only, matching the panel's archived-task behavior.
 - In full-page mode the header's "Open full page" and close buttons are replaced by a "Back to task" button (in the same header position) that navigates to the artifact opened over the task details sidebar on the project view — `/o/<orgSlug>/<projectAlias>?task=<taskRef>&artifact=<artifactId>` (plus `archived=true` for archived tasks). The button is hidden until the owning task has loaded. Once it has, the owning task's ref follows the artifact name (`Release plan ‹ ABC-42`) and links to the task page (`appRoute.task`). The full page never wraps in the mobile drawer; it is its own viewport.
-- All artifacts show a "Download artifact" button in the panel header. It downloads the currently loaded source using the artifact's canonical filename (`.md` for Markdown, `.html` for HTML), including in compact, mobile, and read-only panels.
+- All artifacts show a "Download artifact" menu in the panel header, including in compact, mobile, and read-only panels. Its first item ("Markdown" or "HTML") downloads the currently loaded source using the artifact's canonical filename (`.md` for Markdown, `.html` for HTML). Its "PDF" item opens the print dialog ([Download as PDF](#download-as-pdf)).
 - On the full-page artifact route, the owning project stays highlighted as active in the app sidebar (the route resolves to the `artifacts` project section in sidebar route state, like `threads`).
 - Raw artifact html is never served on the app origin; rendering always goes through the sandboxed iframe.
 - There is no dedicated document upload control. Markdown and html files go through the normal Resources attach/drop flow: when an attached or dropped file matches `.md`, `.html`, or `.htm` (case-insensitive), it becomes an artifact instead of a binary attachment. The file is read client-side and created with the matching `contentType`; the artifact name derives from the file name. Other files in the same drop become attachments as usual. Agent-created and user-uploaded artifacts render identically.
@@ -564,6 +564,43 @@ URL keep it.
 deleted, leaves its project file in place, counting toward the project's
 storage. Nothing cleans them up until OS-2259
 ([Project files → Lifecycle](project-files.md#lifecycle)).
+
+## Download as PDF
+
+The Download menu's "PDF" item opens the browser's print dialog on the
+artifact alone, where the user picks Save as PDF. Convoy doesn't render PDFs
+itself: a server-side renderer would mean headless Chromium in the deployment
+(self-hosted too) running untrusted html artifacts, and client-side libraries
+produce image-only PDFs.
+
+- **Markdown** prints the rendered doc (the editor's `[data-task-description-editor]`
+  element), also from source mode. While a markdown artifact panel is open,
+  every `beforeprint` copies the doc into a `<body>`-level `data-print-clone`
+  host and flags `<html>` with `data-printing="artifact"`; `afterprint` (also
+  fired on cancel) removes it. The `@media print` rules in `app/globals.css`
+  that thread printing uses then hide the app and paginate the copy
+  ([Thread printing → Implementation](cli-thread-print.md#implementation)).
+  The copy must come from `beforeprint`, not from the click: Chrome renders
+  the preview again when a setting changes (picking Save as PDF, say), with a
+  `beforeprint`/`afterprint` pair each time, so a one-off copy is gone by the
+  second render and the app prints instead. The PDF item calls
+  `window.print()`, so it and Cmd/Ctrl+P print the same thing.
+  The artifact takes the print from an open thread pane: its copy replaces the
+  pane's, and the pane skips its own while the flag is set. Dark mode prints in
+  light colors. The page title is the artifact's name for the print, so Save as
+  PDF suggests it as the file name. With the doc not yet rendered, the item
+  toasts "The artifact is still loading".
+- **HTML** prints from inside its sandboxed frame, which is the only document
+  that has the page's own layout and styles. The panel's frame is
+  `printable`: its sandbox adds `allow-modals` (a sandboxed frame can't call
+  `print()` without it), and a script inserted after the doctype calls
+  `print()` when the parent posts `convoy:artifact:print`. The frame keeps
+  its opaque origin. Inline html attachments and the text attachment dialog
+  are not printable and get neither. One side effect: the artifact's own
+  scripts may now open `alert`/`confirm` dialogs in the panel.
+- **No CLI command.** The feature renders the doc in the user's browser.
+  Agents already read the source with `convoy tasks artifacts get`, and a CLI PDF
+  would need a headless browser on the user's machine.
 
 ## URL Deep-Linking
 
