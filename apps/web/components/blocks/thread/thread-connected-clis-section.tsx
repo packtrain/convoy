@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { formatAbsoluteTime, formatCompactRelativeTime } from "@/lib/format-relative-time";
-import { externalRoutes } from "@/lib/navigation";
+import { externalRoutes, parseWorktreeChangesTarget, useNavigation } from "@/lib/navigation";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { buildNoProfileSetupCommands, INTERACTIVE_CONNECT_COMMAND } from "@/lib/threads/setup-commands";
 import { CONNECTED_CLIS_SECTION_STORAGE_KEY } from "@/lib/threads/section-collapsed";
@@ -42,6 +42,7 @@ export function ThreadConnectedClisSection({
   compactLayout,
 }: ThreadConnectedClisSectionProps) {
   const sessions = useQuery(api.cli.sessions.listByProject, { projectId });
+  const changesTarget = parseWorktreeChangesTarget(useNavigation().location.search);
   const { profiles, isLoading: profilesLoading } = useCliProfiles(projectId);
   const setupCommands = useMemo(
     () =>
@@ -67,6 +68,7 @@ export function ThreadConnectedClisSection({
       label="Connected CLIs"
       storageKey={CONNECTED_CLIS_SECTION_STORAGE_KEY}
       defaultCollapsed
+      reveal={connectedClis.some((agent) => String(agent.profileId) === changesTarget?.profileId)}
       compactLayout={compactLayout}
     >
       {/* minmax(0,1fr): the ScrollArea viewport is display:table and would grow to fit long rows. */}

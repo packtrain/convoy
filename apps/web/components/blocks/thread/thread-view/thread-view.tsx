@@ -709,6 +709,10 @@ export function ThreadView({
   }, [activeProfile?.paths, chatPathId]);
   const chatWorkspaceKind = chat.worktree || activeProfile?.paths.some((path) => path.id === chatPathId && path.kind === "worktree")
     ? "worktree" : "local";
+  // The same changes view its Connected CLIs row opens; only while the profile still lists the worktree.
+  const worktreeChangesHref = chatProfileId && chatPathId && activeProfile?.paths.some((path) => path.id === chatPathId && path.kind === "worktree")
+    ? href(appRoute.projectThreadsWithPreselection(organizationSlug, projectAlias, { profileId: String(chatProfileId), pathId: chatPathId, view: "changes" }))
+    : undefined;
   const lockedProfiles = useMemo<WorkingDirectorySelectorProfile[]>(() => {
     if (
       !chatProfileId ||
@@ -813,7 +817,7 @@ export function ThreadView({
           chat.metadata?.backgroundTasks?.messageId === chat.activeAssistantMessageId
           ? chat.metadata?.backgroundTasks : undefined,
         readOnlyAgent: chat.agent,
-        readOnlyWorkspace: { kind: chatWorkspaceKind, branch: chat.branch, repoBranches: chat.repoBranches },
+        readOnlyWorkspace: { kind: chatWorkspaceKind, branch: chat.branch, repoBranches: chat.repoBranches, changesHref: worktreeChangesHref },
         pullRequests: threadPullRequests({ pullRequest: chat.pullRequest, repoPullRequests: chat.repoPullRequests }),
         planProgress,
         // Undefined keeps the composer's default placeholder.
@@ -875,6 +879,7 @@ export function ThreadView({
       handleCompact,
       chat.agent,
       chatWorkspaceKind,
+      worktreeChangesHref,
       chat.branch,
       chat.repoBranches,
       chat.pullRequest,

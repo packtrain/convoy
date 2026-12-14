@@ -157,6 +157,19 @@ describe("ThreadConnectedClisSection", () => {
     expect(window.localStorage.getItem(CONNECTED_CLIS_SECTION_STORAGE_KEY)).toBe("0");
   });
 
+  test("opens collapsed when an online CLI's checkout changes view is open", () => {
+    window.localStorage.setItem(CONNECTED_CLIS_SECTION_STORAGE_KEY, "1");
+    window.history.replaceState(null, "", "/o/org/ABC/threads?profileId=profile_online&pathId=path_online&view=changes");
+    useQueryMock.mockReturnValue([session({})]);
+
+    try {
+      renderSection();
+      expect(screen.getByText("Online Agent")).toBeDefined();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   test("lists offline profiles that copy their own connect command when none are online", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });

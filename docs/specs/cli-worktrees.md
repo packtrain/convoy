@@ -601,7 +601,9 @@ incidental pointer movement.
 
 Started-thread composers show read-only environment and branch chips
 (OS-1988). Local checkouts show a laptop icon with `Work locally`; worktrees
-show a folder-git icon with `Worktree`. A separate branch chip uses the detail
+show a folder-git icon with `Worktree`. While the thread's profile still
+lists its worktree, the `Worktree` chip links to that worktree's changes view,
+the page its Connected CLIs row opens; the sidebar then reveals the row. A separate branch chip uses the detail
 query's canonical `branch`, with the precedence defined below in Thread List
 Branch Display, and updates when the CLI reports a changed branch. The
 thread's stored worktree metadata preserves its environment when its profile

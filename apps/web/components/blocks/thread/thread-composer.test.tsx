@@ -935,6 +935,12 @@ describe("ThreadComposer", () => {
       expect(screen.getByText("Worktree")).toBeDefined();
     });
 
+    test("links the worktree chip to its changes view", () => {
+      const changesHref = "/o/org/ABC/threads?profileId=profile_1&pathId=wt&view=changes";
+      render(<ThreadComposer {...props} readOnlyWorkspace={{ kind: "worktree", branch: "feat/a", changesHref }} />);
+      expect(screen.getByRole("link", { name: "Open worktree changes" }).getAttribute("href")).toBe(changesHref);
+    });
+
     test("preserves worktree metadata when the profile path is unavailable", () => {
       render(<ThreadComposer {...props}
         selectorsProps={{ ...props.selectorsProps, profiles: [] }}

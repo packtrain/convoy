@@ -76,7 +76,7 @@ import { ATTACHED_ISSUE_MIN_CLI_VERSION, supportsAttachedIssue, supportsAttached
 import type { ThreadPullRequest } from "@/lib/threads/pull-request";
 import { threadBranchLabel } from "@/lib/threads/repo-branches";
 import { isRecord } from "@/lib/type-guards";
-import { appRoute, href, useRouteParams } from "@/lib/navigation";
+import { AppLink, appRoute, href, useRouteParams } from "@/lib/navigation";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
 import { ComposerTray, TOP_RIM_CLASS, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
@@ -294,7 +294,8 @@ interface ThreadComposerProps {
   /** Existing-thread composers show the immutable bound persona below the input. */
   readOnlyAgent?: ThreadAgentChipAgent;
   /** Started threads use their execution metadata, even after a profile path disappears. */
-  readOnlyWorkspace?: { kind: "local" | "worktree"; branch?: string; repoBranches?: CliThreadRepoBranch[] };
+  /** `changesHref` turns the environment chip into a link to the worktree's changes view. */
+  readOnlyWorkspace?: { kind: "local" | "worktree"; branch?: string; repoBranches?: CliThreadRepoBranch[]; changesHref?: string };
   /** Existing-thread composers show branch-derived PR info after the workspace controls; one per repo in a multi-repo folder. */
   pullRequests?: ThreadPullRequest[];
   /** The agent's current plan, shown as a progress chip after the PR badge. */
@@ -692,6 +693,7 @@ function ThreadComposerWorkspaceSummary({
   kind,
   branch: knownBranch,
   repoBranches,
+  changesHref,
   tooltip,
 }: NonNullable<ThreadComposerProps["readOnlyWorkspace"]> & { tooltip?: string }) {
   const branchLabel = threadBranchLabel({ branch: knownBranch, repoBranches });
@@ -701,7 +703,17 @@ function ThreadComposerWorkspaceSummary({
   const chipClassName =
     // px-1 in the narrowest bar: a thread with per-repo PRs needs the room for its meters (UX OS-2523 round 2).
     "flex h-7 min-w-0 max-w-44 shrink items-center gap-1.5 rounded-[min(var(--radius-md),12px)] px-1 text-[0.8rem] leading-4 text-muted-foreground @sm/composer-bar:px-2";
-  const summary = (
+  const summary = changesHref ? (
+    <AppLink
+      href={changesHref}
+      className={cn(chipClassName, "cursor-pointer hover:bg-muted hover:text-foreground")}
+      aria-label="Open worktree changes"
+      title="Open this worktree's changes"
+    >
+      <EnvironmentIcon className="size-3.5 shrink-0 opacity-70" />
+      <span className="hidden min-w-0 truncate @2xl/composer-bar:inline">{label}</span>
+    </AppLink>
+  ) : (
     <div
       className={cn(chipClassName, tooltip && "cursor-help")}
       role="img"

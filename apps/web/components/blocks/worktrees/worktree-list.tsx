@@ -33,19 +33,25 @@ interface WorktreeListProps {
  * (OS-2036). Expansion persists per profile in localStorage.
  */
 export function WorktreeList({ profileId, paths, organizationSlug, projectAlias, compactLayout, avatar, children }: WorktreeListProps) {
-  const [expanded, setExpanded] = useState(() => readExpandedProfileIds().includes(profileId));
-  const toggle = () => {
-    const next = !expanded;
-    setExpanded(next);
-    const others = readExpandedProfileIds().filter((id) => id !== profileId);
-    writeExpandedProfileIds(next ? [...others, profileId] : others);
-  };
-
   // The checkout whose changes view is open.
   const { location, push } = useNavigation();
   const target = parseWorktreeChangesTarget(location.search);
   // A repo opens in its folder's switcher (`pathId=<folder>&repo=<repo>`), so the repo row is the open one.
   const selectedPathId = target?.profileId === String(profileId) ? (target.repo ?? target.pathId) : null;
+
+  const [expanded, setExpanded] = useState(() => selectedPathId !== null || readExpandedProfileIds().includes(profileId));
+  const setAndStoreExpanded = (next: boolean) => {
+    setExpanded(next);
+    const others = readExpandedProfileIds().filter((id) => id !== profileId);
+    writeExpandedProfileIds(next ? [...others, profileId] : others);
+  };
+  const toggle = () => setAndStoreExpanded(!expanded);
+  // Opening a checkout's changes view (e.g. from the composer's Worktree chip) reveals its row.
+  const [revealedPathId, setRevealedPathId] = useState(selectedPathId);
+  if (revealedPathId !== selectedPathId) {
+    setRevealedPathId(selectedPathId);
+    if (selectedPathId !== null && !expanded) setAndStoreExpanded(true);
+  }
   // Lives here, not in the rows, so collapsing mid-op still reports the outcome.
   const [confirmWorktree, setConfirmWorktree] = useState<CliProfilePathEntry | null>(null);
   const removal = useWorktreeRemoval(profileId, {

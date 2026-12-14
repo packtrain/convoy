@@ -447,7 +447,10 @@ freshness** below for the rule that guarantees it.
   view (`?view=changes`, see
   [cli-worktrees.md](cli-worktrees.md#worktree-changes-view-os-1980-componentsblocksworktrees)).
   Expanded profiles persist in
-  localStorage (`convoy.worktree-list-expanded-profiles`).
+  localStorage (`convoy.worktree-list-expanded-profiles`). Opening a
+  checkout's changes view from anywhere else (the started-thread composer's
+  `Worktree` chip, a link) opens the section and expands its CLI row, so the
+  highlighted row is visible.
 - Hovering a checkout row opens a card laid out like the thread row's: the
   name as title, then the repository (`owner/repo` from the remote), the full
   path, the branch (repo rows; a worktree's title is its branch) and the last

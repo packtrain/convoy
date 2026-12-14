@@ -108,6 +108,20 @@ describe("WorktreeList", () => {
     expect(links[1].getAttribute("href")).toContain("profileId=profile_1&pathId=wt&view=changes");
   });
 
+  test("expands when one of its checkouts' changes view opens", () => {
+    const { rerender } = renderList();
+    expect(screen.queryByText("feat/a")).toBeNull();
+
+    navigationState.search = "?profileId=profile_1&pathId=wt&view=changes";
+    rerender(listElement());
+
+    expect(screen.getByText("feat/a").closest("a")?.getAttribute("aria-current")).toBe("page");
+    expect(window.localStorage.getItem("convoy.worktree-list-expanded-profiles")).toBe(JSON.stringify(["profile_1"]));
+    // Collapsing still works while the view stays open.
+    fireEvent.click(screen.getByRole("button", { name: "Hide checkouts" }));
+    expect(screen.queryByText("feat/a")).toBeNull();
+  });
+
   test("a worktree's hover card shows its repo, path, parent checkout and last commit", () => {
     hoverCardState.open = true;
     window.localStorage.setItem("convoy.worktree-list-expanded-profiles", JSON.stringify(["profile_1"]));
