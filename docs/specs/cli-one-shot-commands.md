@@ -63,7 +63,7 @@ Commands covered:
 - `convoy threads get <threadId>`
 - `convoy threads messages <threadId>`
 - `convoy threads create ...`
-- `convoy threads send <threadId> [content] [--at <time> | --in <duration>]`
+- `convoy threads send <threadId> [content] [--at <time> | --in <duration>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]`
 - `convoy threads scheduled <threadId>`
 - `convoy threads unschedule <scheduledMessageId>`
 - `convoy threads attach <threadId> [file...] --message-id <id> --session-id <id> [--inline] [--caption <text> ...] [--check <key> ...]`
@@ -843,6 +843,13 @@ does not repeat". `--limit` takes a whole number from 1.
   (`api.cli.scheduledMessages.schedule`, no thread lookup), and
   `threads scheduled` / `threads unschedule` list and delete scheduled messages.
   Contract: [scheduled-thread-messages.md](scheduled-thread-messages.md#cli).
+- `--cli-model`, `--cli-effort` and `--cli-mode` (OS-2964) map to `cliModel`,
+  `cliEffort` and `cliMode` on `send`, with the rules of MCP
+  [`send_thread_message`](mcp-server.md#send_thread_message): the selection
+  applies from this message on, omitted fields inherit the thread's last-used
+  ones, and effort moves with the model. Values are trimmed and sent with
+  `strictSelection: true`, so `send` rejects one the runtime would drop. They
+  are rejected with `--at`/`--in`. Output is unchanged.
 
 ### `threads attach`
 

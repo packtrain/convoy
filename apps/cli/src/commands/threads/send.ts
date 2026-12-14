@@ -14,6 +14,9 @@ interface SendThreadMessageOptions extends OutputOptions {
   attach?: string[];
   at?: string;
   in?: string;
+  cliModel?: string;
+  cliEffort?: string;
+  cliMode?: string;
 }
 
 export const sendThreadMessageCommand = addGlobalOptions(
@@ -26,6 +29,9 @@ export const sendThreadMessageCommand = addGlobalOptions(
       .option("--attach <file...>", "Files to attach")
       .option("--at <time>", "Schedule it for an ISO-8601 time instead of sending now")
       .option("--in <duration>", "Schedule it after a delay instead of sending now: 30m, 3h, 7d")
+      .option("--cli-model <model>", "Switch the thread to this model from its next run on")
+      .option("--cli-effort <effort>", "Reasoning effort from the next run on")
+      .option("--cli-mode <mode>", "Mode from the next run on, e.g. plan; one the thread's runtime offers")
   )
 ).action(async (threadId: string, positional: string | undefined, options: SendThreadMessageOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client }) => {
@@ -46,9 +52,19 @@ export const sendThreadMessageCommand = addGlobalOptions(
 
     const parsedThreadId = parseId<"cliThreads">(threadId, "threadId");
     const sendAt = parseSendAt(options.at, options.in, Date.now());
+    // Omitted fields inherit the thread's last-used selection (OS-1894).
+    const selection = {
+      ...(options.cliModel === undefined ? {} : { cliModel: options.cliModel.trim() }),
+      ...(options.cliEffort === undefined ? {} : { cliEffort: options.cliEffort.trim() }),
+      ...(options.cliMode === undefined ? {} : { cliMode: options.cliMode.trim() }),
+    };
+    const hasSelection = Object.keys(selection).length > 0;
     if (sendAt !== undefined) {
       if (attach.length > 0) {
         throw new Error("A scheduled message cannot have attachments");
+      }
+      if (hasSelection) {
+        throw new Error("A scheduled message cannot set --cli-model, --cli-effort or --cli-mode");
       }
       const scheduledMessageId = await client.mutation(api.cli.scheduledMessages.schedule, {
         threadId: parsedThreadId,
@@ -69,6 +85,8 @@ export const sendThreadMessageCommand = addGlobalOptions(
       client.mutation(api.cli.messages.send, {
         threadId: parsedThreadId,
         content,
+        // Strict: fails on a value the runtime would drop, so what was asked is what runs.
+        ...(hasSelection ? { ...selection, strictSelection: true } : {}),
         ...(attachments.length === 0 ? {} : { attachments }),
       })
     );

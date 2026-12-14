@@ -294,10 +294,13 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
   selection at write time (OS-1894): model and effort as a pair from
   `metadata.cli` (a caller naming a model keeps its own model+effort), and
   `cliMode` independently. Agent senders (MCP `send_thread_message`, `convoy
-  threads send`) pass no selection, and run resolution reads only the latest
+  threads send`) usually pass no selection, and run resolution reads only the latest
   user message — without inheritance those follow-ups would run the runtime's
   own default model instead of the thread's. The composer is unaffected: it
   always sends an explicit slot, with `default` as the literal `default` slot.
+  An agent sender can name `cliModel`, `cliEffort` and `cliMode` too (OS-2964,
+  [mcp-server.md](mcp-server.md#send_thread_message)); they then work like the
+  composer's pills.
 - Successful new-thread creation from `/threads`, and successful sends in existing threads, always update the remembered last-used `cliType`, update the remembered model for that `cliType` only when that runtime supports the selected `cliModel`, and update the remembered effort for that `cliType` only when that runtime supports the selected `cliEffort`.
 - If the selected profile does not expose the current `cliType`, remembered fallback is ignored and composer resolution falls back to that runtime's default model.
 - Run execution resolves `cliModel` from the latest user message in the run.

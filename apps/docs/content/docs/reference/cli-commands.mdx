@@ -1005,6 +1005,7 @@ empty. A group has no transcript and is an error.
 convoy threads send <threadId> "Ship it"
 convoy threads send <threadId> "Check usage again" --in 7d
 convoy threads send <threadId> --content-file note.md --at 2026-12-06T09:00:00Z
+convoy threads send <threadId> "Rename the files" --cli-model sonnet-5-5 --cli-effort low
 ```
 
 Queues a user message for the thread's next run.
@@ -1015,9 +1016,17 @@ Queues a user message for the thread's next run.
 | `--attach <file...>` | Files to attach. Not with `--at` or `--in` |
 | `--at <time>` | Schedule it for an ISO-8601 datetime (`2026-12-06T09:00`, local time without an offset) instead of sending now |
 | `--in <duration>` | Schedule it after a delay: a number and `s`, `m`, `h`, `d` or `w` (`30m`, `7d`) |
+| `--cli-model <model>` | Switch the thread to this model from its next run on. Same values as `threads create`. Not with `--at` or `--in` |
+| `--cli-effort <effort>` | Reasoning effort from the next run on. Not with `--at` or `--in` |
+| `--cli-mode <mode>` | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor and Antigravity: `agent`, `default`). Not with `--at` or `--in` |
 
 A scheduled message shows in the thread with its send time until it is sent,
 up to a year ahead.
+Without these three flags the message runs on the thread's last-used model,
+effort and mode. A new model without `--cli-effort` runs on the runtime's
+default effort. A value the thread's runtime doesn't offer fails the command
+and queues nothing. Later messages keep the new selection.
+
 JSON output is `{ "threadId", "messageId" }`, or
 `{ "threadId", "scheduledMessageId", "sendAt" }` when scheduled.
 

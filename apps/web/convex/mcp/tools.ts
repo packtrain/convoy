@@ -2190,7 +2190,7 @@ export function getToolDefinitions(
               "actively streaming on a runtime that supports steering (claude-code, or codex " +
               "over the app-server transport); otherwise the message just queues for the next " +
               "run, with no error and no receipt either way — never claim the running turn saw " +
-              "it. Cannot be combined with runtimeCommand.",
+              "it. Cannot be combined with runtimeCommand, cliModel, cliEffort or cliMode.",
           },
           sendAt: {
             type: "string",
@@ -2198,7 +2198,24 @@ export function getToolDefinitions(
               "ISO-8601 datetime with a timezone, in the future (e.g. '2026-12-06T09:00:00Z'). " +
               "Schedules the message for that time and returns scheduledMessageId instead of " +
               "messageId. May target your own thread, at least 5 minutes ahead. At most a year " +
-              "ahead. Cannot be combined with runtimeCommand or steer.",
+              "ahead. Cannot be combined with runtimeCommand, steer, cliModel, cliEffort or cliMode.",
+          },
+          cliModel: {
+            type: "string",
+            description:
+              "Switch the thread to this model from its next run on, e.g. a cheaper one for a " +
+              "mechanical follow-up. Same values as create_thread; one the thread's runtime does " +
+              "not offer is rejected. Omitted, the thread keeps its last-used model and effort; " +
+              "naming a model without cliEffort runs it on the runtime's default effort. " +
+              "Cannot be combined with steer or sendAt.",
+          },
+          cliEffort: {
+            type: "string",
+            description: "Reasoning effort from the next run on; rejected if the runtime does not offer it. Omitted, the thread keeps its last-used effort unless cliModel is set.",
+          },
+          cliMode: {
+            type: "string",
+            description: "CLI mode from the next run on, one the thread's runtime offers (claude-code: agent, default, acceptEdits, auto, plan; codex: agent, default, auto, plan; opencode: agent, default, plan; cursor, antigravity: agent, default). Omitted, the thread keeps its last-used mode.",
           },
         },
         required: ["threadId", "content"],

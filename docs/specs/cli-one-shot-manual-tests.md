@@ -481,6 +481,11 @@ pnpm --filter @useconvoy/cli run dev -- threads send <threadId> "Ship it"
 pnpm --filter @useconvoy/cli run dev -- threads send <threadId> --content-file ./message.md --json
 pnpm --filter @useconvoy/cli run dev -- threads send <threadId> --attach ./screenshot.png
 
+# The next run uses Sonnet 5.5 at low effort, and later sends keep it.
+pnpm --filter @useconvoy/cli run dev -- threads send <threadId> "Rename it" --cli-model sonnet-5-5 --cli-effort low
+# Expect 'claude-code has no mode "Plan"' and nothing queued.
+pnpm --filter @useconvoy/cli run dev -- threads send <threadId> "Rename it" --cli-mode Plan
+
 # Expect "Groups and workflow runs cannot receive messages".
 pnpm --filter @useconvoy/cli run dev -- threads send <containerId> "Hello"
 

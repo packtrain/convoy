@@ -168,6 +168,14 @@ export const handleCreateThread: ToolHandler = async ({ ctx, apiKey, args, getPr
   return thread;
 };
 
+function beOptionalNonBlank(args: Record<string, unknown>, key: string): string | undefined {
+  const value = should.beOptionalString(args, key)?.trim();
+  if (value === "") {
+    throwInvalidParams(`${key} must not be blank`);
+  }
+  return value;
+}
+
 /**
  * "Say something in that thread" (OS-1630) — closes the notify-back loop. Queues a
  * user message for the target's next run; it does not resume a paused agent.
@@ -181,6 +189,11 @@ export const handleSendThreadMessage: ToolHandler = async ({ ctx, apiKey, args }
   const runtimeCommand = should.beOptionalBoolean(args, "runtimeCommand");
   const steer = should.beOptionalBoolean(args, "steer");
   const sendAt = should.beOptionalIsoDateTimeWithZone(args, "sendAt");
+  // Validated by `send` (strictSelection); only an omitted field is inherited (OS-1894).
+  const cliModel = beOptionalNonBlank(args, "cliModel");
+  const cliEffort = beOptionalNonBlank(args, "cliEffort");
+  const cliMode = beOptionalNonBlank(args, "cliMode");
+  const hasSelection = cliModel !== undefined || cliEffort !== undefined || cliMode !== undefined;
 
   // `send` silently drops the flag for non-slash content; here that would read as a
   // command that ran, which is the OS-1582 failure mode. Fail visibly instead.
@@ -192,12 +205,19 @@ export const handleSendThreadMessage: ToolHandler = async ({ ctx, apiKey, args }
   if (steer && runtimeCommand) {
     throwInvalidParams("steer cannot be combined with runtimeCommand");
   }
+  // Claude Code applies a steered message's mode to the live run; the selection is next-run only.
+  if (steer && hasSelection) {
+    throwInvalidParams("steer cannot be combined with cliModel, cliEffort or cliMode");
+  }
 
   const sentBy = sentByThreadId ? { kind: "thread" as const, threadId: sentByThreadId } : undefined;
   if (sendAt !== undefined) {
     // A scheduled message is plain text queued later (docs/specs/scheduled-thread-messages.md).
     if (runtimeCommand || steer) {
       throwInvalidParams("sendAt cannot be combined with runtimeCommand or steer");
+    }
+    if (hasSelection) {
+      throwInvalidParams("sendAt cannot be combined with cliModel, cliEffort or cliMode");
     }
     const scheduledMessageId = await ctx.runMutation(api.cli.scheduledMessages.schedule, {
       threadId,
@@ -215,6 +235,11 @@ export const handleSendThreadMessage: ToolHandler = async ({ ctx, apiKey, args }
     ...(sentBy ? { sentBy } : {}),
     ...(runtimeCommand ? { runtimeCommand: true } : {}),
     ...(steer ? { steer: true } : {}),
+    ...(cliModel === undefined ? {} : { cliModel }),
+    ...(cliEffort === undefined ? {} : { cliEffort }),
+    ...(cliMode === undefined ? {} : { cliMode }),
+    // Fails on a value the runtime would drop, so what was asked is what runs.
+    ...(hasSelection ? { strictSelection: true } : {}),
     apiKey,
   });
 

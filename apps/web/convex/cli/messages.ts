@@ -35,6 +35,7 @@ import {
 import { cancelStreamWatchdog } from "./lib/messages/streamWatchdog";
 import { clampPageSize, EMPTY_PAGE } from "../lib/shared/pagination";
 import { ensure } from "../lib/shared/ensure";
+import { CLI_MODES_BY_RUNTIME, type CliRuntimeSlug } from "./lib/runtimes/contracts";
 import { getCliMessageChunkById, listChunksByMessage } from "./lib/cliMessageChunksRepo";
 import { errors } from "./errors";
 import { ProjectPermission } from "../../lib/authz/permissions";
@@ -107,6 +108,7 @@ import {
   getContinuationIdFromIncomingChunks,
   getCostUsageFromIncomingChunks,
   getSlashCommandsFromIncomingChunks,
+  isSupportedCliEffort,
   resolveCliRunEffort,
   resolveCliRunModel,
 } from "./lib/runtimes/registry";
@@ -521,6 +523,28 @@ async function approvedPlanContent(
  * An idle thread flips to pending; a busy one keeps its status and is picked up by
  * its next run. Spec: `docs/specs/mcp-server.md`.
  */
+/**
+ * A dropped model or effort runs on another one, and a mode the runtime lacks runs without
+ * approvals. Effort is checked against the effective model; provider limits need the session.
+ */
+function ensureSelectionKept(
+  cliType: CliRuntimeSlug,
+  requested: { cliModel?: string; cliEffort?: string; cliMode?: string },
+  stored: { cliModel?: string; cliEffort?: string },
+) {
+  if (requested.cliModel !== undefined) {
+    ensure(stored.cliModel).notNull(errors.unsupportedCliModel(cliType, requested.cliModel));
+  }
+  if (requested.cliEffort !== undefined) {
+    const supported = stored.cliEffort !== undefined && isSupportedCliEffort(cliType, stored.cliEffort, { cliModel: stored.cliModel });
+    ensure(supported).isTrue(errors.unsupportedCliEffort(cliType, requested.cliEffort, stored.cliModel));
+  }
+  if (requested.cliMode !== undefined) {
+    const modes = CLI_MODES_BY_RUNTIME[cliType];
+    ensure(modes.includes(requested.cliMode)).isTrue(errors.unsupportedCliMode(cliType, requested.cliMode, modes));
+  }
+}
+
 export const send = mutation({
   args: {
     threadId: v.id("cliThreads"),
@@ -545,6 +569,8 @@ export const send = mutation({
     steer: v.optional(v.boolean()),
     /** Only another thread; a Pull request watch sends through `sendForPullRequestWatch`. */
     sentBy: v.optional(cliMessageThreadSenderValidator),
+    /** Agent callers (OS-2964): reject a model, effort or mode the runtime would drop. */
+    strictSelection: v.optional(v.boolean()),
     apiKey: v.optional(v.string()),
   },
   returns: v.id("cliMessages"),
@@ -654,6 +680,9 @@ export const send = mutation({
       })),
       timestamp: now,
     });
+    if (args.strictSelection) {
+      ensureSelectionKept(thread.cliType, args, userMessage);
+    }
     const userMessageId = await insertCliMessage(ctx, userMessage);
     const nextChunkOrder = await insertMessageChunkRows(ctx, {
       message: {

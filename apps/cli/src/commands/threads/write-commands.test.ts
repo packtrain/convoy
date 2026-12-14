@@ -384,6 +384,27 @@ describe("threads write commands", () => {
       });
     });
 
+    it("passes --cli-model, --cli-effort and --cli-mode trimmed, as a strict selection (OS-2964)", async () => {
+      query.mockResolvedValueOnce(threadRow);
+      mutation.mockResolvedValueOnce("msg_1");
+      sendThreadMessageCommand.setOptionValue("cliModel", "sonnet-5-5");
+      sendThreadMessageCommand.setOptionValue("cliEffort", "low");
+      sendThreadMessageCommand.setOptionValue("cliMode", " plan ");
+
+      await invoke(sendThreadMessageCommand, ["thr_1", "Rename the file"]);
+
+      // Strict: `send` rejects what the runtime would drop, so no read-back is needed.
+      expect(mutation).toHaveBeenCalledWith(api.cli.messages.send, {
+        threadId: "thr_1",
+        content: "Rename the file",
+        cliModel: "sonnet-5-5",
+        cliEffort: "low",
+        cliMode: "plan",
+        strictSelection: true,
+      });
+      expect(query).toHaveBeenCalledTimes(1);
+    });
+
     it("schedules with --in instead of sending, without reading the thread (OS-2661)", async () => {
       vi.spyOn(Date, "now").mockReturnValueOnce(1_000_000);
       mutation.mockResolvedValueOnce("sched_1");
@@ -400,7 +421,7 @@ describe("threads write commands", () => {
       expect(query).not.toHaveBeenCalled();
     });
 
-    it("schedules with --at, and rejects --at with --in, a bad duration, and attachments", async () => {
+    it("schedules with --at, and rejects --at with --in, a bad duration, attachments, and a selection", async () => {
       mutation.mockResolvedValue("sched_1");
       sendThreadMessageCommand.setOptionValue("at", "2030-01-02T03:04:05Z");
       await invoke(sendThreadMessageCommand, ["thr_1", "later"]);
@@ -428,6 +449,16 @@ describe("threads write commands", () => {
       sendThreadMessageCommand.setOptionValue("in", "7d");
       sendThreadMessageCommand.setOptionValue("attach", ["note.txt"]);
       await expect(invoke(sendThreadMessageCommand, ["thr_1", "later"])).rejects.toThrow("cannot have attachments");
+
+      // A scheduled message stores no selection (OS-2964).
+      sendThreadMessageCommand.setOptionValue("attach", undefined);
+      for (const option of ["cliModel", "cliEffort", "cliMode"]) {
+        sendThreadMessageCommand.setOptionValue(option, "x");
+        await expect(invoke(sendThreadMessageCommand, ["thr_1", "later"])).rejects.toThrow(
+          "A scheduled message cannot set --cli-model, --cli-effort or --cli-mode"
+        );
+        sendThreadMessageCommand.setOptionValue(option, undefined);
+      }
       expect(mutation).toHaveBeenCalledTimes(1);
     });
 

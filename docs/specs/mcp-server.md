@@ -1994,6 +1994,9 @@ teammate with `CLI_THREAD`.
 | `runtimeCommand` | boolean | No | `false` | Deliver the content as the target runtime's own slash command |
 | `steer` | boolean | No | `false` | Best-effort: inject the message into the target's in-progress run instead of waiting for its next turn |
 | `sendAt` | string | No | — | ISO-8601 datetime with `Z` or an offset: schedule the message for then instead of sending now. May target the caller's own thread, at least 5 minutes ahead. See [scheduled-thread-messages.md](scheduled-thread-messages.md) |
+| `cliModel` | string | No | — | Model from the next run on (OS-2964). Same values as `create_thread`, rejected if the runtime drops it |
+| `cliEffort` | string | No | — | Reasoning effort from the next run on, rejected if the runtime drops it |
+| `cliMode` | string | No | — | Mode from the next run on: one the thread's runtime offers in the composer |
 
 "Say something in that thread" (OS-1630), and the tool that closes the loop
 `create_thread` opens: without it a spawn can never answer. Wraps
@@ -2029,12 +2032,55 @@ assume works:
   thread.
 
 **The message runs with the thread's last-used model, not the runtime default.**
-The tool takes no `cliModel`/`cliEffort`/`cliMode`, so `send` inherits the
-thread's stored last-used selection onto the message at write time (OS-1894) —
-see [cli-thread-model-selection.md](cli-thread-model-selection.md). Run-model
+A field the caller omits is inherited from the thread's stored last-used
+selection at write time (OS-1894) — see
+[cli-thread-model-selection.md](cli-thread-model-selection.md). Run-model
 resolution reads only the latest user message of a run, so without inheritance
 an agent's follow-up would silently switch an Opus thread to the runtime's own
 default model.
+
+**`cliModel`, `cliEffort` and `cliMode` change the selection from this message
+on** (OS-2964), so a coordinator can move a worker to a cheaper model for a
+mechanical follow-up or a stronger one after a failure. They pass straight to
+`send`, the composer's mutation, so the rules are the composer pills': the
+message carries the selection, the thread remembers it, and later sends that
+name nothing keep it. Effort moves with the model, so a `cliModel` without
+`cliEffort` runs on the runtime's default effort.
+
+- **A value the runtime would drop is rejected, before any write.** Storage
+  normalizes model and effort per runtime and drops what it does not know, and
+  runners run a mode they lack without approvals: Claude Code maps an unknown
+  mode to `bypassPermissions`, and Antigravity passes
+  `--dangerously-skip-permissions` for anything but `default`. So with any of
+  the three set the handler passes `strictSelection: true`, and `send` fails
+  with `<cliType> has no model "<value>"` (or effort, or mode) instead of
+  storing nothing. The result stays `{ messageId, threadId }`: no read-back,
+  so a failed read can never make a committed send look retryable. The
+  composer does not set the flag; it only offers values the runtime has.
+  - Mode: `CLI_MODES_BY_RUNTIME` (`convex/cli/lib/runtimes/contracts.ts`),
+    held equal to the composer's per-runtime lists by
+    `lib/cli-runtime-ui/registry.test.ts`. A runtime with no modes takes none.
+  - Effort: checked against the effective model (sent or inherited), so GPT-6
+    Luna rejects `ultra`, which storage keeps for any Codex model.
+  - **Not checked: limits that need the connection.** A Codex AWS key offers
+    fewer models (GPT-6.1 Sol is native-only) and caps effort at `max`; that
+    needs the session's provider, which `send` does not read and an offline
+    target does not have. Such a run fails visibly ("Select a GPT-6 or GPT-5.6
+    model"), or runs the capped effort at the default.
+  - A supplied blank value is an error, not an omission, so it cannot inherit
+    silently or skip the `steer`/`sendAt` checks.
+- **Not with `sendAt`.** A scheduled message stores no selection, so the pair is
+  rejected rather than dropped.
+- **The runtime (`cliType`) does not change here.** A thread's runtime is fixed;
+  moving to another one is a handoff
+  ([cli-thread-handoff.md](cli-thread-handoff.md)).
+- **Not with `steer`.** Claude Code applies a steered message's mode to the
+  running turn (`setPermissionMode`, [cli-steering.md](cli-steering.md)), so a
+  steer could switch a live Ask run to full access. The selection is next-run
+  only, and the pair is rejected. A later steer that names nothing still
+  inherits the stored mode, as a composer steer applies its pill: a queued
+  `agent` mode then reaches the live run one run early. It grants nothing the
+  queued message would not, so it stays as is.
 
 **`pending` is not the receipt; `hasPendingUserMessages` is.** `markThreadPending`
 takes `flipToPending: thread.processingState === "idle"`, so only an idle target

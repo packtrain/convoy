@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { CLI_MODES_BY_RUNTIME, CLI_RUNTIME_SLUGS } from "@/convex/cli/lib/runtimes/contracts";
 import {
   CLI_TYPE_MAP,
   CLI_TYPE_SELECTOR_ORDER,
@@ -23,6 +24,13 @@ import {
 } from "./registry";
 
 describe("cli runtime ui registry", () => {
+  // Strict agent sends validate modes against the backend copy (OS-2964).
+  test("offers exactly the modes the backend accepts per runtime", () => {
+    for (const cliType of CLI_RUNTIME_SLUGS) {
+      expect(getCliModes(cliType).map((mode) => mode.value).sort()).toEqual([...CLI_MODES_BY_RUNTIME[cliType]].sort());
+    }
+  });
+
   test("prefers agent as default for claude-code and codex", () => {
     expect(getDefaultMode("claude-code")).toBe("agent");
     expect(getDefaultMode("codex")).toBe("agent");
