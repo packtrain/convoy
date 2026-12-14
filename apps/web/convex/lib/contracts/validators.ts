@@ -746,16 +746,33 @@ export const cliStopConfirmationValidator = v.object({
 });
 export type CliStopConfirmation = Infer<typeof cliStopConfirmationValidator>;
 
-export const cliThreadMetadataValidator = v.object({
+/** Thread state folded from the chunk stream; lives in `cliThreadStreamMetadata` (OS-2624). */
+export const cliThreadStreamMetadataValidator = v.object({
   stopConfirmation: v.optional(cliStopConfirmationValidator),
   backgroundTasks: v.optional(cliThreadBackgroundTasksValidator),
   proposedPlan: v.optional(cliThreadProposedPlanValidator),
   plan: v.optional(v.object({ steps: v.array(cliPlanStepValidator) })),
-  cli: v.optional(cliThreadLastUsedCliValidator),
   contextWindow: v.optional(cliThreadContextWindowValidator),
   // One entry per rate-limit window; bounded by the provider's window count.
   usageLimits: v.optional(v.array(cliThreadUsageLimitValidator)),
   goal: v.optional(cliThreadGoalValidator),
+});
+export type CliThreadStreamMetadata = Infer<typeof cliThreadStreamMetadataValidator>;
+
+/** The stream fields of a stream row or of legacy thread `metadata`, without `cli` or system fields. */
+export function toThreadStreamMetadata(source: CliThreadStreamMetadata | undefined): CliThreadStreamMetadata {
+  if (!source) return {};
+  const { stopConfirmation, backgroundTasks, proposedPlan, plan, contextWindow, usageLimits, goal } = source;
+  return Object.fromEntries(
+    Object.entries({ stopConfirmation, backgroundTasks, proposedPlan, plan, contextWindow, usageLimits, goal })
+      .filter(([, value]) => value !== undefined)
+  );
+}
+
+// Stream fields here are legacy, read until `moveThreadStreamMetadata` has run (OS-2624).
+export const cliThreadMetadataValidator = v.object({
+  ...cliThreadStreamMetadataValidator.fields,
+  cli: v.optional(cliThreadLastUsedCliValidator),
 });
 export type CliThreadMetadata = Infer<typeof cliThreadMetadataValidator>;
 
@@ -939,7 +956,7 @@ export const cliNormalizedEventValidator = v.union(
     status: v.optional(v.string()),
     detailsJson: v.optional(v.string()),
   }),
-  // A runtime goal transition (`/goal`); folded into `metadata.goal`, silent
+  // A runtime goal transition (`/goal`); folded into the stream metadata `goal`, silent
   // inline. `run-completed` means met only while a goal is active (OS-2276).
   v.object({
     kind: v.literal("goal"),
@@ -989,7 +1006,7 @@ export const cliNormalizedEventValidator = v.union(
   }),
   // Provider-neutral full plan snapshot (Claude `TodoWrite` / `TaskList`,
   // Codex `todo_list` / `turn/plan/updated`). Replaces the thread's plan
-  // wholesale. Nothing renders inline; the fold feeds `metadata.plan`.
+  // wholesale. Nothing renders inline; the fold feeds the stream metadata `plan`.
   v.object({
     kind: v.literal("plan-progress"),
     steps: v.array(cliPlanStepValidator),

@@ -6,11 +6,16 @@ import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedU
 import { getUserById } from "../../users/lib/usersRepo";
 import { resolveTaskSummaries } from "../../lib/contracts/taskSummaries";
 import { requireAuthorizedProject } from "../../lib/access/permissions";
-import { getViewableThread, requireAccessibleCliTask, requireThreadOwnership } from "../lib/permissions";
+import { getViewableThread, getViewableThreadAccess, requireAccessibleCliTask, requireThreadOwnership } from "../lib/permissions";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { ProjectPermission } from "../../../lib/authz/permissions";
-import { cliScriptRequestValidator, cliThreadKindValidator, cliThreadMetadataValidator } from "../../lib/contracts/validators";
+import {
+  cliScriptRequestValidator,
+  cliThreadKindValidator,
+  cliThreadLastUsedCliValidator,
+  cliThreadStreamMetadataValidator,
+} from "../../lib/contracts/validators";
 import { workflowLaneTypeValidator } from "../../lib/contracts/workflowDefinition";
 import { STREAM_THREAD_DELETED_REASON } from "../lib/constants";
 import { resolvePathInfo } from "../lib/paths";
@@ -28,6 +33,7 @@ import { failStreamingChat, requeueClaimedNonStreamingChat } from "./runControl"
 import { resolveCliThreadAgents } from "./lib/threadAgents";
 import {
   getThreadById,
+  getThreadStreamMetadataById,
   listGroupRows,
   markThreadDone,
   markThreadNotDone,
@@ -164,11 +170,11 @@ export const createEmptyForWorkflowLane = internalMutation({
   },
 });
 
-// Thread detail only. `metadata` stays off the shared item validator so plan updates
-// during a run don't invalidate list queries or ship plan text in every row.
+// Thread detail only. `metadata` stays off the shared item validator so it isn't shipped in
+// every list row. Stream-folded state comes from `getStreamMetadata` (OS-2624).
 const cliThreadDetailValidator = v.object({
   ...cliThreadItemValidator.fields,
-  metadata: v.optional(cliThreadMetadataValidator),
+  metadata: v.optional(v.object({ cli: v.optional(cliThreadLastUsedCliValidator) })),
   /** Sizes a child's tab placeholders before the container loads. Spec: docs/specs/thread-groups.md. */
   containerChildCount: v.optional(v.number()),
   /** Drives group sharing badges and menus. Spec: docs/specs/cli-thread-sharing.md. */
@@ -237,13 +243,31 @@ export const get = query({
         associatedTask: taskSummaries.get(threadDisplayTaskId(chat)),
         agent: threadAgents.get(chat.projectAgentId),
       }),
-      metadata: chat.metadata,
+      ...(chat.metadata ? { metadata: { cli: chat.metadata.cli } } : {}),
       ...(container?.childCount !== undefined ? { containerChildCount: container.childCount } : {}),
       ...(container?.sharedAt !== undefined ? { containerSharedAt: container.sharedAt } : {}),
       ...(container?.kind !== undefined ? { containerKind: container.kind } : {}),
       ...(container?.workflowRunId !== undefined ? { containerWorkflowRunId: container.workflowRunId } : {}),
       isOwner,
     };
+  },
+});
+
+/**
+ * A thread's stream-folded state (plan, context window, usage limits, background tasks, goal,
+ * proposed plan, stop confirmation), or null when the caller cannot view it. Gated on the cold
+ * access row, so run lifecycle writes don't re-run it (OS-2624).
+ */
+export const getStreamMetadata = query({
+  args: { threadId: v.string() },
+  returns: v.union(v.null(), cliThreadStreamMetadataValidator),
+  handler: async (ctx, args) => {
+    const user = await getOptionalAuthenticatedUser(ctx);
+    const threadId = user ? normalizeThreadId(ctx, args.threadId) : null;
+    if (!user || !threadId || !(await getViewableThreadAccess(ctx, user._id, threadId))) {
+      return null;
+    }
+    return getThreadStreamMetadataById(ctx, threadId);
   },
 });
 

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
-import { createTestContext } from "../../convex-testing";
+import { createTestContext, readThreadStreamMetadata } from "../../convex-testing";
 
 /**
- * The composer goal button reads `cliThreads.metadata.goal`, folded from goal events at
+ * The composer goal button reads the stream metadata `goal` (OS-2624), folded from goal events at
  * chunk insert (OS-2276). Fixtures follow the Claude Code traces L1–L6.
  * Spec: docs/specs/cli-thread-goal.md.
  */
@@ -86,7 +86,7 @@ async function setupClaimedRun(cliType: "claude-code" | "codex" = "claude-code")
       apiKey: apiKeyResult.key,
     });
   const readMetadata = () =>
-    t.run(async (runCtx) => (await runCtx.db.get("cliThreads", chat._id))?.metadata);
+    t.run((runCtx) => readThreadStreamMetadata(runCtx.db, chat._id));
   return { append, readMetadata };
 }
 
@@ -183,7 +183,7 @@ describe("thread goal fold (OS-2276)", () => {
 
     await append([result("completed")]);
 
-    expect(await readMetadata()).toBeFalsy();
+    expect(await readMetadata()).toEqual({});
   });
 });
 

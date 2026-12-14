@@ -148,6 +148,7 @@ import {
   requeueThreadForRetry,
   resetThreadClaim,
   getThreadCodexUsageCursor,
+  getThreadStreamMetadata,
   setThreadCodexUsageCursor,
   setThreadLastUsedCliSelection,
   setThreadPendingUserMessages,
@@ -487,7 +488,7 @@ async function approvedPlanContent(
     error
   );
 
-  const proposal = await ensure(thread.metadata?.proposedPlan).notNull(error);
+  const proposal = await ensure((await getThreadStreamMetadata(ctx, thread)).proposedPlan).notNull(error);
   ensure(proposal.ready).isTrue(error);
   ensure(proposal.messageId).eq(source.messageId, error);
   ensure(proposal.itemId).eq(source.itemId, error);
@@ -2450,7 +2451,7 @@ export const complete = mutation({
       expandCliNormalizedEvent(chunk.normalizedEvent)
     );
 
-    const proposedPlan = chat.metadata?.proposedPlan;
+    const { proposedPlan } = await getThreadStreamMetadata(ctx, chat);
     const hasReadyProposal = proposedPlan?.ready === true && proposedPlan.messageId === message._id;
     let nextStatus: "waiting_input" | "pending" | "completed";
     if (hasRemainingUnprocessed) {

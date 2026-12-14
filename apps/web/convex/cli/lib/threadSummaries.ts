@@ -4,6 +4,7 @@ import type { QueryCtx } from "../../_generated/server";
 import { join } from "../../lib/shared/join";
 import { getCliProfilesByIds } from "./cliProfilesRepo";
 import { getOnlineSessionsByProfiles } from "./cliSessionsRepo";
+import { getThreadStreamMetadata } from "../threads/lib/cliThreadsRepo";
 import { toContainerSummary, toThreadSummary, type CliThreadSummary } from "./validators";
 import { isContainerThread } from "./watchStatus";
 
@@ -21,11 +22,22 @@ import { isContainerThread } from "./watchStatus";
  *
  * Resolved **by profile** like the single read, so the two cannot disagree about
  * `targetOnline` — see `getOnlineSessionsByProfiles`. Containers skip both
- * lookups, so an all-container page reads nothing extra.
+ * lookups, so an all-container page reads nothing extra. `includeContext` adds one
+ * stream metadata read per ordinary row (OS-2624).
  */
-export async function enrichThreadSummaries(ctx: QueryCtx, threads: Doc<"cliThreads">[]): Promise<CliThreadSummary[]> {
+export async function enrichThreadSummaries(
+  ctx: QueryCtx,
+  threads: Doc<"cliThreads">[],
+  opts: { includeContext?: boolean } = {}
+): Promise<CliThreadSummary[]> {
   const targets = threads.filter((thread) => !isContainerThread(thread));
-  const sessionsByProfile = await getOnlineSessionsByProfiles(ctx, targets.map((thread) => thread.profileId));
+  const [sessionsByProfile, contextWindows] = await Promise.all([
+    getOnlineSessionsByProfiles(ctx, targets.map((thread) => thread.profileId)),
+    opts.includeContext
+      ? Promise.all(targets.map(async (thread) => [thread._id, (await getThreadStreamMetadata(ctx, thread)).contextWindow] as const))
+          .then((entries) => new Map(entries))
+      : undefined,
+  ]);
 
   return join(threads)
     .on((thread) => (isContainerThread(thread) ? undefined : thread.profileId))
@@ -33,7 +45,7 @@ export async function enrichThreadSummaries(ctx: QueryCtx, threads: Doc<"cliThre
     .selectAll((thread, profile) =>
       isContainerThread(thread)
         ? toContainerSummary(thread)
-        : toThreadSummary(thread, profile, sessionsByProfile.get(thread.profileId) ?? null)
+        : toThreadSummary(thread, profile, sessionsByProfile.get(thread.profileId) ?? null, contextWindows?.get(thread._id))
     );
 }
 

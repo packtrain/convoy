@@ -7044,6 +7044,31 @@ describe("handleMcpRequest list_threads", () => {
     expect(parseToolContentJson(response)).toEqual({ page: PAGE.page, hasMore: true, continueCursor: "cursor_2" });
   });
 
+  test("forwards includeContext to the project list (OS-2624)", async () => {
+    const { ctx, runQuery } = createActionCtx(PAGE);
+
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      {
+        jsonrpc: "2.0",
+        id: "list-threads-context",
+        method: "tools/call",
+        params: { name: "list_threads", arguments: { includeContext: true } },
+      },
+      `${BASE_URL}?project=project_123`
+    );
+
+    expect(response?.error).toBeUndefined();
+    expect(runQuery).toHaveBeenCalledWith(api.cli.threads.summaries.listSummaries, {
+      projectId: "project_123",
+      includeDone: false,
+      includeContext: true,
+      paginationOpts: { numItems: 20, cursor: null },
+      apiKey: "sk_user_test",
+    });
+  });
+
   /**
    * `threadId` selects the other query entirely — not the same one with an extra
    * argument. `limit` and `cursor` are accepted and dropped: the drill-down reads
@@ -7062,7 +7087,7 @@ describe("handleMcpRequest list_threads", () => {
         method: "tools/call",
         params: {
           name: "list_threads",
-          arguments: { threadId: "container_123", includeDone: true, limit: 50, cursor: "cursor_1" },
+          arguments: { threadId: "container_123", includeDone: true, includeContext: true, limit: 50, cursor: "cursor_1" },
         },
       },
       `${BASE_URL}?project=project_123`
@@ -7072,6 +7097,7 @@ describe("handleMcpRequest list_threads", () => {
     expect(runQuery).toHaveBeenCalledWith(api.cli.threads.summaries.listGroupSummaries, {
       parentThreadId: "container_123",
       includeDone: true,
+      includeContext: true,
       apiKey: "sk_user_test",
     });
     // The other query is not consulted at all, so no `projectId` is ever needed.
@@ -7170,7 +7196,7 @@ describe("handleMcpRequest list_threads", () => {
     expect(runQuery).not.toHaveBeenCalled();
   });
 
-  test("rejects a non-boolean includeDone", async () => {
+  test.each(["includeDone", "includeContext"])("rejects a non-boolean %s", async (flag) => {
     const { ctx, runQuery } = createActionCtx(PAGE);
 
     const response = await handleMcpRequest(
@@ -7180,15 +7206,15 @@ describe("handleMcpRequest list_threads", () => {
         jsonrpc: "2.0",
         id: "list-threads-bad-flag",
         method: "tools/call",
-        params: { name: "list_threads", arguments: { includeDone: "true" } },
+        params: { name: "list_threads", arguments: { [flag]: "true" } },
       },
       `${BASE_URL}?project=project_123`
     );
 
     // `"true"` against a boolean schema is a common model slip. Coercing it to
-    // `false` would silently omit the done threads the caller asked for.
+    // `false` would silently omit what the caller asked for.
     expect(response?.error?.code).toBe(-32602);
-    expect(response?.error?.message).toContain("includeDone");
+    expect(response?.error?.message).toContain(flag);
     expect(runQuery).not.toHaveBeenCalled();
   });
 

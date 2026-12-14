@@ -44,11 +44,14 @@ export const handleListThreads: ToolHandler = async ({ ctx, apiKey, args, getPro
     // Validated rather than `args.includeDone === true`: a model sending the string
     // `"true"` would otherwise have its done threads silently dropped.
   const includeDone = should.beOptionalBoolean(args, "includeDone") ?? false;
+  // Each row's context window costs a read, so lists leave it out unless asked (OS-2624).
+  const includeContext = should.beOptionalBoolean(args, "includeContext") ? { includeContext: true } : {};
 
   if (threadId) {
     const page = await ctx.runQuery(api.cli.threads.summaries.listGroupSummaries, {
       parentThreadId: threadId,
       includeDone,
+      ...includeContext,
       apiKey,
     });
     // The whole group, always: it is capped at 100 rows and read in one scan.
@@ -61,6 +64,7 @@ export const handleListThreads: ToolHandler = async ({ ctx, apiKey, args, getPro
   const result = await ctx.runQuery(api.cli.threads.summaries.listSummaries, {
     projectId: await getProjectId(),
     includeDone,
+    ...includeContext,
     paginationOpts: { numItems: limit, cursor },
     apiKey,
   });

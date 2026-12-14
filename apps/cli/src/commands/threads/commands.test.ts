@@ -178,6 +178,40 @@ describe("threads commands", () => {
       expect(output).toContain("--background --cursor 'cursor_next'");
     });
 
+    it("passes --include-context to the flat list, prints usage, and keeps the flag in the next-page command (OS-2624)", async () => {
+      query.mockResolvedValueOnce(accessibleProjects).mockResolvedValueOnce({
+        page: [{ ...threadRow, contextWindow: { usedTokens: 50_000, maxTokens: 200_000, usedPercentage: 25 } }],
+        isDone: false,
+        continueCursor: "cursor_next",
+      });
+      listThreadsCommand.setOptionValue("includeContext", true);
+
+      await invoke(listThreadsCommand, [undefined]);
+
+      expect(query).toHaveBeenCalledWith(api.cli.threads.summaries.listSummaries, {
+        projectId: "proj_web_1",
+        includeDone: false,
+        includeContext: true,
+        paginationOpts: { numItems: 20, cursor: null },
+      });
+      const output = vi.mocked(console.log).mock.calls.flat().join("\n");
+      expect(output).toContain("context 25%");
+      expect(output).toContain("--include-context --cursor 'cursor_next'");
+    });
+
+    it("passes --include-context to the group drill-down (OS-2624)", async () => {
+      query.mockResolvedValueOnce([threadRow]);
+      listThreadsCommand.setOptionValue("includeContext", true);
+
+      await invoke(listThreadsCommand, ["thr_group"]);
+
+      expect(query).toHaveBeenCalledWith(api.cli.threads.summaries.listGroupSummaries, {
+        parentThreadId: "thr_group",
+        includeDone: false,
+        includeContext: true,
+      });
+    });
+
     it("wraps the drill-down in the same page envelope in json mode", async () => {
       query.mockResolvedValueOnce([threadRow]);
       listThreadsCommand.setOptionValue("json", true);

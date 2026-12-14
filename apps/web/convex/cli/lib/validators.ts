@@ -191,14 +191,15 @@ export function toContainerSummary(thread: Doc<"cliThreads">): CliThreadSummary 
 /**
  * An ordinary thread's summary: `status`, the runtime target, and queue state.
  *
- * The caller resolves `profile` and `session` — one at a time or batched — because
- * how they load is a cost decision and this only owns the shape. A missing profile
+ * The caller resolves `profile`, `session` and `contextWindow` — one at a time or batched —
+ * because how they load is a cost decision and this only owns the shape. A missing profile
  * still yields a row via the thread's path snapshot.
  */
 export function toThreadSummary(
   thread: Doc<"cliThreads">,
   profile: Doc<"cliProfiles"> | null,
-  session: Doc<"cliSessions"> | null
+  session: Doc<"cliSessions"> | null,
+  contextWindow?: CliThreadContextWindow
 ): CliThreadSummary {
   const { pathString } = resolvePathInfo(thread, profile);
   return {
@@ -217,7 +218,7 @@ export function toThreadSummary(
     queueHeldAt: thread.queueHeldAt,
     profileName: profile?.name ?? "Unknown",
     targetOnline: session !== null,
-    contextWindow: toContextWindowSummary(thread.metadata?.contextWindow),
+    contextWindow: toContextWindowSummary(contextWindow),
   };
 }
 

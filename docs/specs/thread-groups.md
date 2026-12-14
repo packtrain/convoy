@@ -574,8 +574,8 @@ strip retains the source and draft tabs while a newly formed group loads.
       inert for that window (the composer's existing `isSubmitting`, which now
       spans the wait), so a second send can't start.
     - Ready means **every subscription the workspace is about to read is warm**:
-      the thread doc, its first envelope page, and — for a Group child — the group.
-      All three are the same queries with the same args the workspace uses, so
+      the thread doc, its stream metadata (OS-2624), its first envelope page, and
+      — for a Group child — the group. All are the same queries with the same args the workspace uses, so
       warming them here costs no extra round trip. The doc alone is not enough:
       that mounts the transcript with an empty message list for a beat, the
       user's own message briefly missing.

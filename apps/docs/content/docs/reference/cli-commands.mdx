@@ -980,16 +980,22 @@ list that group's members instead.
 |---|---|
 | `--include-done` | Include threads marked done (default: off) |
 | `--background` | List background threads (Guide and checks runs) instead of your own |
+| `--include-context` | Add each thread's context window usage to its row (JSON `contextWindow`). Default: off |
 | `--limit <n>` | Page size, 1–50 (default: 20). Ignored for a group's members |
 | `--cursor <cursor>` | Pagination cursor. Not used for a group's members |
 
 Listing a group's members needs no project and is never paginated — a group holds
 at most 100 threads and is read in one pass.
 
+From CLI 0.236.0, list rows leave out `contextWindow` unless you pass
+`--include-context`. Scripts that read it from `threads list --output json`
+need the flag, and an older CLI cannot request it, so upgrade first.
+`threads get` still returns it.
+
 ### `convoy threads get <threadId>`
 
 Get one thread: its status, runtime, target profile with online state, working
-path, and queue state. Given a group's container ID, prints the group's metadata
+path, context window usage, and queue state. Given a group's container ID, prints the group's metadata
 (kind, child count, group status, origin thread) instead of a runtime target.
 
 ### `convoy threads messages <threadId>`

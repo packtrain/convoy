@@ -14,16 +14,17 @@ proposals render in the transcript; see [Codex proposed plans](cli-codex-runtime
 
 ## Where the plan lives
 
-**On the thread, not in the chunk stream.** `cliThreads.metadata.plan.steps`
-holds the current plan; the chunk-insert path folds plan events into it
-(`insertMessageChunkRows` → `applyThreadMetadataEvents`). The client reads that
-field off the thread doc it already subscribes to and derives nothing.
+**On the thread's stream metadata row, not in the chunk stream.**
+`cliThreadStreamMetadata.plan.steps` holds the current plan; the chunk-insert
+path folds plan events into it (`insertMessageChunkRows` →
+`applyThreadMetadataEvents`). The client reads it from
+`threads/core:getStreamMetadata`, which `useCliThread` merges into the thread,
+and derives nothing.
 
-The fold skips the write when the result matches what is stored. Nothing else
-in the streaming path touches the thread doc, so a no-op patch would add
-avoidable OCC contention. `metadata` is also deliberately absent from the
-shared thread-list validator (`get` alone returns it): otherwise every plan
-update would change list-query results and re-render every thread list.
+The fold skips the write when the result matches what is stored, so a no-op
+patch re-runs no subscription. The row is separate from `cliThreads` (OS-2624)
+so a plan update re-runs neither the thread lists nor `threads/core:get`. See
+`docs/architecture/cli-bridge.md#thread-stream-metadata-row`.
 
 Deriving from chunks at read time does not work, for two independent reasons:
 
@@ -35,18 +36,16 @@ Deriving from chunks at read time does not work, for two independent reasons:
   which a partial window cannot do. A partial replay is worse than nothing:
   it reports a confidently wrong `Step 2/3`.
 
-`metadata` is the bag for denormalized thread-level state generally; other
-computed fields (diff stats, …) move there separately. It also holds
-`metadata.cli` — the thread's last-used model/effort/mode, folded from the
-**message** stream rather than the chunk stream, for the same
-pagination-safety reason (OS-1454, see
-`docs/specs/cli-thread-model-selection.md`), and `metadata.contextWindow` /
-`metadata.usageLimits`, the latest context-window and per-window usage-limit
-snapshots, folded by the same chunk-insert pass as the plan (OS-1889, see
-`docs/specs/cli-thread-context-window-meter.md`), and `metadata.goal`, the
+The same row holds the other stream-folded state: `contextWindow` and
+`usageLimits`, the latest context-window and per-window usage-limit snapshots
+(OS-1889, see `docs/specs/cli-thread-context-window-meter.md`), `goal`, the
 thread's runtime goal behind the composer goal button (OS-2276, see
-`docs/specs/cli-thread-goal.md`). Writers of any key merge into `metadata` so
-the siblings survive.
+`docs/specs/cli-thread-goal.md`), `backgroundTasks`, `proposedPlan` and
+`stopConfirmation`. `cliThreads.metadata` keeps only `metadata.cli`, the
+thread's last-used model/effort/mode, folded from the **message** stream for
+the same pagination-safety reason (OS-1454, see
+`docs/specs/cli-thread-model-selection.md`). Writers merge, so sibling fields
+survive.
 
 ## Normalized events
 
@@ -120,9 +119,9 @@ the pill and does nothing else — no chunk scanning:
   first incomplete step, otherwise the last step (a finished plan).
 - Returns `null` for threads with no plan.
 
-The thread view reads `chat.metadata?.plan?.steps` from the live
-`api.cli.threads.core.get` subscription, so the pill updates whenever the fold
-patches the thread.
+The thread view reads `chat.metadata?.plan?.steps`, merged from the live
+`api.cli.threads.core.getStreamMetadata` subscription, so the pill updates
+whenever the fold patches the row.
 
 ## UI
 
@@ -145,8 +144,7 @@ strip for that space.
 
 ## Not covered
 
-- No backfill and no read-time fallback: `metadata.plan` is written going
-  forward only, so threads that ran before this shipped show no chip, and
+- No backfill from chunks: the plan is written going forward only, so threads that ran before this shipped show no chip, and
   their stored checklist tool calls render as generic tool cards.
 - Cursor's `updateTodosToolCall` still renders as a tool call; it has not
   been mapped to `plan-progress` yet.

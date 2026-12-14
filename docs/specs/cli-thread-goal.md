@@ -46,13 +46,14 @@ on the app-server transport.
 
 ## Where the goal lives
 
-`cliThreads.metadata.goal` (`cliThreadGoalValidator`): `{ objective, status,
+`cliThreadStreamMetadata.goal` (`cliThreadGoalValidator`, OS-2624): `{ objective, status,
 iterations, lastReason?, tokensUsed?, tokenBudget? }`. `status` is `active` or
 `complete` for Claude, plus Codex's `paused`, `blocked`, `usageLimited` and
 `budgetLimited`. Same reason as the plan
 (`docs/specs/cli-thread-plan-progress.md` → Where the plan lives): the message
 list is paginated, so the latest goal chunk may not be loaded. The thread view
-passes `chat.metadata?.goal` to the composer; no new query or subscription.
+passes `chat.metadata?.goal`, merged from the `getStreamMetadata` subscription
+that `useCliThread` already holds, to the composer.
 
 ## Normalized events
 
@@ -238,7 +239,7 @@ The token count on the goal button updates only at these transitions.
   one small `sync` chunk to its first chunk batch; the fold writes only when
   the goal changed. Locally, each such run costs one `thread/goal/get`, plus
   one `thread/goal/set` when a goal was left active, with no model tokens. The
-  `sync` batch reads the thread at most once more; `thread/started`
+  `sync` batch reads the stream metadata row at most once more; `thread/started`
   (background-task metadata) usually triggers that read in the same batch.
 - A Stop with a confirmed pause adds `goalPaused` to the existing
   `acknowledgeStop` patch; no extra write.
@@ -249,7 +250,7 @@ The token count on the goal button updates only at these transitions.
 - Historical threads: stored chunks are not re-normalized, so only goal
   events from new runs drive the goal button.
 - Claude's `ProposeGoal` approval flow.
-- Branches (`forkThreadCore`) do not copy `metadata.goal`.
+- Branches (`forkThreadCore`) do not copy the goal.
 
 ## Trace evidence
 
