@@ -8,7 +8,7 @@ vi.mock("./ssh.js", () => ({ sshForward: mocks.forward, remoteVersion: mocks.ver
 vi.mock("../service/client.js", () => ({ configureServiceTransport: mocks.transport }));
 import { registerRemoteCommands } from "./command.js";
 import { readRemotes, saveRemotes } from "./paths.js";
-import { setTargetRemote, targetRemote } from "./resolution.js";
+import { isTailnet, setTargetRemote, targetRemote } from "./resolution.js";
 import { environmentDirectory, saveEnvironment } from "../environment/paths.js";
 
 let home: string, previous: string | undefined;
@@ -41,6 +41,25 @@ it("saves the install path the version check found", async () => {
   await program().root.parseAsync(["remote", "add", "vm", "--host", "vm"], { from: "user" });
   expect(readRemotes(home)).toEqual([{ name: "vm", host: "vm", command: "/opt/convoy/node_modules/.bin/convoy" }]);
   expect(log).toHaveBeenCalledWith(expect.stringContaining("at /opt/convoy/node_modules/.bin/convoy")); log.mockRestore();
+});
+
+it.each([
+  ["100.101.102.103", true], ["dev@100.64.0.1", true], ["100.128.0.1", false], ["::ffff:100.100.1.1", true],
+  ["fd7a:115c:a1e0::1", true], ["ssh://dev@[fd7a:115c:a1e0:ab12::1]:22", true], ["fd7a:115c:a1e1::1", false],
+  ["dev@box.tail1234.ts.net", true], ["ssh://box.tail1234.ts.net:2222/", true], ["box.ts.net.example.com", false],
+  ["192.168.1.20", false], ["8.8.8.8", false], ["build-box", false],
+])("classifies %s as tailnet: %s (OS-2786)", (host, tailnet) => {
+  expect(isTailnet(host)).toBe(tailnet);
+});
+
+it("labels tailnet targets in remote list (OS-2786)", async () => {
+  saveRemotes([{ name: "vm", host: "dev@vm" }, { name: "ts", host: "box.tail1234.ts.net" }], home);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {}), table = vi.spyOn(console, "table").mockImplementation(() => {});
+  await program().root.parseAsync(["remote", "list", "--json"], { from: "user" });
+  expect(JSON.parse(String(log.mock.calls[0][0]))).toEqual([{ name: "vm", host: "dev@vm", transport: "ssh" }, { name: "ts", host: "box.tail1234.ts.net", transport: "ssh · Tailscale" }]);
+  await program().root.parseAsync(["remote", "list"], { from: "user" });
+  expect(table).toHaveBeenCalledWith([expect.objectContaining({ transport: "ssh" }), expect.objectContaining({ transport: "ssh · Tailscale" })]);
+  log.mockRestore(); table.mockRestore();
 });
 
 it("does not save a target it cannot reach", async () => {

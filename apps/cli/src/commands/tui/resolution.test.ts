@@ -137,10 +137,10 @@ it("opens an AWS endpoint without streaming helper output over the TUI", async (
 
 it("lists saved SSH remotes after managed environments", async () => {
   const root = home(); saved(root, "good");
-  writeFileSync(join(root, ".convoy/remotes.json"), JSON.stringify({ schema: 1, remotes: [{ name: "vm", host: "dev@vm", container: "box" }] }), { mode: 0o600 });
+  writeFileSync(join(root, ".convoy/remotes.json"), JSON.stringify({ schema: 1, remotes: [{ name: "vm", host: "dev@vm", container: "box" }, { name: "ts", host: "dev@100.64.0.7" }] }), { mode: 0o600 });
   const result = connections(undefined, root);
   expect(result.targets.map(t => [t.id, t.transport, t.endpoint])).toEqual([["local", "unix", join(root, ".convoy/service/control.sock")],
-    ["good", "docker", expect.any(String)], ["vm", "ssh", "ssh dev@vm docker exec box"]]);
+    ["good", "docker", expect.any(String)], ["vm", "ssh", "ssh dev@vm docker exec box"], ["ts", "ssh · Tailscale", "ssh dev@100.64.0.7"]]);
   expect([typeof result.targets[2].start, typeof result.targets[2].savedLogs, typeof result.targets[2].shell]).toEqual(["function", "function", "function"]);
   expect(result.targets[2].addProjectUnavailable).toBe("Update the CLI on vm, restart its service, then retry. Or add projects from a terminal: convoy project add <path> --remote vm.");
   expect([result.targets[2].addProject, result.targets[2].checkProject, result.targets[2].credentials?.status]).toEqual([expect.any(Function), expect.any(Function), expect.any(Function)]);

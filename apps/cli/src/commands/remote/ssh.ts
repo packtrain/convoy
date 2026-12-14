@@ -1,12 +1,15 @@
 import { spawn } from "node:child_process";
 import { Duplex } from "node:stream";
 import { ServiceTransportError } from "../service/errors.js";
+import { isTailnet } from "./resolution.js";
 import type { Remote } from "./validators.js";
 
 const MARKER = "convoy-bridge-ready-1";
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 // Documented install paths tried when convoy is not on the non-interactive SSH PATH. Spec: docs/specs/cli-remote.md#targets
 const INSTALL_PATHS = ["/opt/convoy/node_modules/.bin/convoy", "/usr/local/bin/convoy"];
+// ssh errors that mean the host was never reached, unlike a host-key or auth failure.
+const UNREACHABLE = /timed out|no route to host|network is unreachable|could not resolve hostname/i;
 class CliNotFoundError extends ServiceTransportError {}
 
 /**
@@ -23,7 +26,10 @@ export function sshArgs(remote: Remote, args: string[], options: { tty?: boolean
 function failure(remote: Remote, code: number | null, stderr: string) {
   // eslint-disable-next-line no-control-regex -- strip terminal control bytes from remote stderr
   const detail = stderr.replace(/[\0-\x1f\x7f]+/g, " ").trim().slice(-512);
-  if (code === 255) return new ServiceTransportError(`SSH to ${remote.host} failed: ${(detail || "connection error").replace(/\.?$/, ".")} Check that ssh ${remote.host} works without prompts.`);
+  if (code === 255) {
+    const hint = isTailnet(remote.host) && UNREACHABLE.test(detail) ? ` ${remote.host} is a Tailscale address. Tailscale may be off or logged out on this machine or the target.` : "";
+    return new ServiceTransportError(`SSH to ${remote.host} failed: ${(detail || "connection error").replace(/\.?$/, ".")} Check that ssh ${remote.host} works without prompts.${hint}`);
+  }
   if (code === 127) return new CliNotFoundError(`Convoy CLI not found on ${remote.name}${remote.container ? ` in container ${remote.container}` : ""}. Install a compatible CLI there or set its absolute path with --command.`);
   if (detail.includes("Service unavailable.")) return new ServiceTransportError(`Service unavailable. Start it with convoy service start -b --remote ${remote.name}.`);
   return new ServiceTransportError(`Remote ${remote.name}: ${detail || `bridge exited with status ${code ?? "unknown"}.`}`);

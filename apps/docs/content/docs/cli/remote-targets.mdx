@@ -38,6 +38,11 @@ convoy remote list
 Linux target it then asks Shared or Isolated over `ssh -t`; Isolated runs the
 [launcher install](/docs/cli/isolated-projects#install-the-project-launcher)
 there with sudo. Pass `--mode shared|isolated` to answer without a prompt.
+
+A `--host` that is a Tailscale IP (`100.x.y.z` or `fd7a:115c:a1e0::`) or a
+MagicDNS name (`*.ts.net`) shows as `ssh · Tailscale` in `remote list` and
+`convoy tui`. Convoy uses your own Tailscale client and plain SSH. A
+`~/.ssh/config` alias shows as `ssh` even when it points at a tailnet host.
 `--container` runs Convoy inside an existing container on that host with
 `docker exec`. `convoy remote remove vm` forgets a target and leaves the remote
 unchanged.
@@ -121,6 +126,7 @@ lost is never retried automatically; check `service outcome` or the state first.
 | --- | --- |
 | `SSH to ... failed: Host key verification failed.` | Run `ssh <host>` once and verify the key. Convoy never disables host-key checks. |
 | `SSH to ... failed: Permission denied` | Load a key into your agent or set `IdentityFile` in `~/.ssh/config`. |
+| `... is a Tailscale address. Tailscale may be off ...` | Start Tailscale and log in, on this machine and on the target, then check `tailscale status`. |
 | `Convoy CLI not found on ...` | Install the CLI on the target or re-add it with `--command /absolute/path`. |
 | `Service unavailable` | Run `convoy service start -b --remote <name>`. |
 | `shell startup output exceeded 64 KiB` | Stop non-interactive shell startup files from printing. |
