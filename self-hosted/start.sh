@@ -149,7 +149,40 @@ ADMIN_KEY="$(env_get CONVEX_SELF_HOSTED_ADMIN_KEY)"
 
 # --- Build web image, deploy functions from inside it ---------------------
 say "Building the web app image (first run takes a few minutes)..."
-docker compose build web
+# .git stays out of the image, so the build ID comes in as an argument.
+BUILD_ID="$(git rev-parse HEAD 2>/dev/null || echo development)"
+docker compose build --build-arg NEXT_PUBLIC_APP_BUILD_ID="$BUILD_ID" web
+
+# Prints its lines in a box.
+box() {
+  local line width=0 rule
+  for line in "$@"; do [ "${#line}" -gt "$width" ] && width=${#line}; done
+  rule="$(printf '%*s' $((width + 2)) '' | sed 's/ /─/g')"
+  printf '\n┌%s┐\n' "$rule"
+  for line in "$@"; do printf '│ %-*s │\n' "$width" "$line"; done
+  printf '└%s┘\n' "$rule"
+}
+
+# Before anything changes on the backend (docs/specs/automatic-migrations.md#the-gate).
+say "Checking upgrade stops..."
+GATE=0
+PENDING="$(docker compose run --rm --no-deps -T \
+  -e CONVEX_SELF_HOSTED_URL=http://backend:3210 \
+  -e CONVEX_SELF_HOSTED_ADMIN_KEY="$ADMIN_KEY" \
+  web sh -c 'cd apps/web && node scripts/convexDeploy.mjs --check-upgrade-stops')" || GATE=$?
+if [ "$GATE" -eq 10 ]; then
+  # The branch, or the commit of a detached checkout, quoted so the line pastes safely.
+  BACK="$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse HEAD 2>/dev/null || true)"
+  lines=("This install skipped upgrade stops. Nothing was deployed." "" "From the repository root, deploy each stop in order, then this version:" "" "  git fetch --tags origin")
+  for stop in $PENDING; do lines+=("  git checkout $(printf %q "$stop") && ./self-hosted/start.sh"); done
+  [ -z "$BACK" ] || lines+=("  git checkout $(printf %q "$BACK") && ./self-hosted/start.sh")
+  lines+=("" "See https://docs.convoy.build/docs/operations/upgrading#upgrade-stops")
+  box "${lines[@]}"
+  exit "$GATE"
+elif [ "$GATE" -ne 0 ]; then
+  echo "The upgrade check failed, so nothing was deployed. Fix the cause above and run this again."
+  exit 1
+fi
 
 say "Deploying Convoy functions and schema to your backend, then starting data migrations..."
 # Convex mode sets a placeholder issuer: auth.config.ts always lists Clerk,
@@ -168,15 +201,15 @@ if ! docker compose run --rm --no-deps \
   -e RESEND_API_KEY="$(env_get RESEND_API_KEY)" \
   -e EMAIL_FROM="$(env_get EMAIL_FROM)" \
   -e THREAD_CONTEXT_SECRET="$(env_get THREAD_CONTEXT_SECRET)" \
+  -e CONVOY_BACKEND_BUILD_ID="$BUILD_ID" \
   web sh -c 'cd apps/web && for k in AUTH_MODE CLERK_JWT_ISSUER_DOMAIN NEXT_PUBLIC_APP_URL \
       AUTH_GOOGLE_CLIENT_ID AUTH_GOOGLE_CLIENT_SECRET AUTH_EMAIL_VERIFICATION RESEND_API_KEY EMAIL_FROM THREAD_CONTEXT_SECRET; do
     v="$(printenv "$k")"
     if [ -n "$v" ]; then npx convex env set "$k" "$v"; else npx convex env remove "$k"; fi || exit 1
   done && node scripts/convexDeploy.mjs -y'; then
   echo
-  echo "The deploy failed. If the error above is a schema validation error, this install"
-  echo "skipped an upgrade stop: run ./upgrade.sh instead of git pull."
-  echo "See https://docs.convoy.build/docs/operations/upgrading#upgrade-stops"
+  echo "The deploy failed. If the error above is a schema validation error, the upgrade"
+  echo "stop manifest is missing a stop. Please report it: https://github.com/packtrain/convoy/issues"
   exit 1
 fi
 

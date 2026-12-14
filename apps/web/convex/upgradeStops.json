@@ -1,0 +1,12 @@
+[
+  {
+    "id": "upgrade-stop-2026-12-14",
+    "commit": "0c15a88f9f31c0ce4d27da0c09db975b323301f7",
+    "migrations": [
+      "migrations:moveAgentThreadWorkToTable",
+      "migrations:migrateLegacySessionHeartbeats",
+      "migrations:moveThreadClaimLeases",
+      "migrations:backfillThreadAccess"
+    ]
+  }
+]

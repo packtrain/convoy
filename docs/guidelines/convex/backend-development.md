@@ -349,7 +349,11 @@ git tag -a upgrade-stop-YYYY-MM-DD <commit> -m "Upgrade stop before <what narrow
 git push origin upgrade-stop-YYYY-MM-DD
 ```
 
-Naming, pruning `runAll`, and how `self-hosted/upgrade.sh` uses the tags:
+In the narrowing commit, add the stop to `apps/web/convex/upgradeStops.json`
+with its commit and the `runAll` migrations it guarantees. The deploy gate
+reads only that file, and it blocks a deploy that skipped the stop.
+
+Naming, pruning `runAll`, the manifest, and how `self-hosted/upgrade.sh` uses the tags:
 [Automatic migrations → Upgrade stops](../../specs/automatic-migrations.md#upgrade-stops).
 Writing the migration itself: `apps/docs/content/docs/operations/migrations.mdx`.
 

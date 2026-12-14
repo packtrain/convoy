@@ -154,7 +154,11 @@ other docs cite these numbers.
     A commit that removes a field or union value, makes a field required, or
     otherwise stops accepting stored data needs the `main` commit it lands on
     tagged `upgrade-stop-YYYY-MM-DD` (annotated, `git tag -a`). Without the tag,
-    self-hosted installs that skip versions can't deploy. Agents don't push, so
+    self-hosted installs that skip versions can't deploy. The narrowing commit
+    also adds the stop to `apps/web/convex/upgradeStops.json`: the deploy gate
+    reads only that file. Renaming or dropping a table, and removing the code
+    that reads an old shape, need the tag and the entry too, because
+    `convex deploy` doesn't fail on them. Agents don't push, so
     tell the user to push the tag with the commit. See
     [Backend development → Schema changes](docs/guidelines/convex/backend-development.md#schema-changes-widen-migrate-narrow).
 

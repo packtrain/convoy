@@ -28,11 +28,13 @@ Rules for whoever edits the list:
 
 ## The deploy step
 
-`apps/web/scripts/convexDeploy.mjs` runs `convex deploy`, then
+`apps/web/scripts/convexDeploy.mjs` runs [the gate](#the-gate), then
+`convex deploy`, sets [the marker](#the-marker), then runs
 `convex run migrations:runAll` on the same deployment. `pnpm convex:deploy`
 in `apps/web` calls it.
 
-- Its arguments go to `convex deploy` only. Choose the deployment with
+- Its arguments go to `convex deploy` only, except `--check-upgrade-stops`,
+  which runs the gate and exits. Choose the deployment with
   environment variables (`CONVEX_DEPLOYMENT`, `CONVEX_DEPLOY_KEY`,
   `CONVEX_SELF_HOSTED_URL`), from the shell or from `.env.local`, as with the
   Convex CLI.
@@ -51,7 +53,8 @@ in `apps/web` calls it.
 - When `runAll` starts, the script prints the command that shows progress:
   `npx convex run --component migrations lib:getStatus`, with `--prod` when the
   deploy went to production through a login or a project key.
-- `--dry-run` pushes nothing, so it starts nothing.
+- `--dry-run` pushes nothing, so it starts nothing and sets no marker. The
+  gate still runs.
 - `runAll` is an internal mutation, so a deploy key needs the
   `deployment:functions:runInternalMutations` permission. A key without it
   deploys, then fails at `convex run`.
@@ -61,10 +64,17 @@ The script has to pick the target for `convex run` itself, because
 
 | Environment | `convex run` target |
 |---|---|
-| `CONVEX_SELF_HOSTED_URL` | none needed |
 | `CONVEX_DEPLOY_KEY` of one deployment (`prod:`, `dev:`, `preview:<name>`) | none needed, the key names it |
-| project key, or a login with `CONVEX_DEPLOYMENT` | `--prod` |
+| project key | `--prod` |
 | preview deploy key (`preview:<team>:<project>`) | not run, see below |
+| no key, `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY` | none needed |
+| no key, a login with `CONVEX_DEPLOYMENT` | `--prod` |
+
+The rows follow the Convex CLI's precedence, so the gate, the push and the
+marker always reach the same deployment. A deploy key wins over a self-hosted
+URL. `CONVEX_DEPLOYMENT_TOKEN` counts as the key when `CONVEX_DEPLOY_KEY` is
+unset, and the value `<ignore_deploy_key>` counts as no key. A self-hosted URL
+without its admin key counts as nothing.
 
 ## Deploy paths
 
@@ -124,6 +134,8 @@ git push origin upgrade-stop-YYYY-MM-DD
 - Use the UTC date. A second stop on the same day gets `-2`, then `-3`.
   `upgrade.sh` sorts with `version:refname`, so `-10` sorts after `-9`.
 - Annotated tags only (`-a`), so `git push --follow-tags` carries them.
+- Add the stop to [the manifest](#the-manifest) in the narrowing commit. The
+  gate reads only the manifest, so a tag without an entry protects nothing.
 - A migration may leave the `runAll` list once a stop exists at a commit that
   lists it. Every install past that stop has waited for it to finish. Keep
   one entry in the list (see [The registry](#the-registry)).
@@ -133,8 +145,132 @@ git push origin upgrade-stop-YYYY-MM-DD
   from before it may still hold: OS-2614 dropped the field before any
   self-hosted deploy ran its migration. `main` takes the field back and
   migrates it (OS-2995), and it accepts everything that stop accepts. So an
-  install from before the stop skips it and deploys `main`. The next stop must
-  list `moveAgentThreadWorkToTable`.
+  install from before the stop skips it. It deploys `upgrade-stop-2026-12-14`,
+  which lists `moveAgentThreadWorkToTable`, then `main`: the gate blocks `main`
+  until that stop's migrations are done.
+
+### The manifest
+
+`apps/web/convex/upgradeStops.json` lists the stops, oldest first:
+
+```json
+{ "id": "upgrade-stop-2026-12-14", "commit": "<full sha>", "migrations": ["migrations:moveAgentThreadWorkToTable"] }
+```
+
+- `id` is the tag name. `commit` is the commit the tag points at.
+- `migrations` are the record names the component stores for that commit's
+  `runAll` entries, `migrations:<export>`. They are frozen. Moving or renaming
+  the export gives it a new record name, and every install would run it again
+  under that name and fail the stop's check.
+- The manifest starts with `upgrade-stop-2026-12-14` (`0c15a88f9`). It lists
+  all four migrations of that commit's `runAll`, which OS-2997 depends on.
+  `upgrade-stop-2026-11-27` is not in it: `main` accepts everything that stop
+  accepts.
+- A commit can't name its own SHA, so every entry is a strict ancestor of the
+  code that carries it. Code that lists a stop always comes after the stop.
+
+`apps/web/convex/upgradeStops.test.ts` checks it against git history. CI checks
+out full history for it, and it skips itself in a shallow clone:
+
+- each commit is an ancestor of HEAD, and each entry's commit descends from the
+  previous entry's;
+- ids are unique, and each migration is in its commit's `RUN_ALL`;
+- a fetched tag with the entry's id points at the entry's commit.
+
+The task also asked for a check that each stop's schema accepts every shape
+the previous stop's schema allowed. It is not built: the manifest has one
+entry, so there is no pair to compare. As written it would also fail on the
+second stop. That stop comes after the narrowing the first stop protects, so
+its schema rejects the shapes the first stop's migrations removed. A useful
+version needs to know which shapes those migrations clear.
+
+### The gate
+
+Before `convex deploy`, the deploy step decides whether the backend has passed
+every stop in the manifest. It runs on every path through `convexDeploy.mjs`:
+Docker, Vercel and `pnpm convex:deploy`. A preview deploy key skips it,
+because a preview starts empty. Each check is one `convex` CLI call against the
+deploy target. It calls `node_modules/.bin/convex` directly, not `npx`. The
+CLI retries an unreachable backend forever, so each call gets a timeout
+(`CONVOY_UPGRADE_CHECK_TIMEOUT_MS`, default 120 s). `npx` doesn't pass the kill
+on, and the CLI would keep running after the gate gave up:
+
+1. `convex function-spec`. A backend with no functions is new and holds no old
+   data, so the gate passes. This lists functions instead of matching error
+   text.
+2. `convex env get CONVOY_UPGRADE_STOP` reads [the marker](#the-marker).
+   It prints nothing when the variable is unset.
+3. `convex run --component migrations lib:getStatus '{"names": [...]}'` reads
+   the records of the migrations of every stop after the marker. It is skipped
+   when the marker is the last stop.
+
+A stop counts as passed when it is at or before the marker in manifest order,
+or when all its migrations have done records (`isDone`). Then:
+
+| State | Result |
+|---|---|
+| every stop passed | deploy |
+| marker set, stops after it not passed | exit 10, the pending stop ids on stdout one per line, nothing deployed |
+| no marker, a stop not passed | exit 1 with a message: an old backend and one restored or created after a migration left `runAll` look the same, so it never guesses |
+| a stop not passed while a later one is | exit 1: a gap |
+| a marker the manifest doesn't list | exit 1: the backend runs newer code than the checkout |
+| any `convex` call fails or times out (auth, transport) | exit 1, nothing deployed |
+
+Only exit 10 lists stops a walk may deploy on its own (OS-2998). The no-marker
+message names the stops and tells the operator to deploy them, or to set the
+marker to the last stop the backend passed.
+
+The `dev:` deploy key runs the component query on dev. Whether a production
+deploy key may run it is not checked yet. If it can't, the Vercel build fails
+at the gate and the old build stays live.
+
+### The marker
+
+`CONVOY_UPGRADE_STOP`, a deployment environment variable, names the last stop
+the backend passed. After a successful deploy the deploy step sets it to the
+last manifest id, unless it already has that value. It does not wait for the
+migrations first: the gate has just shown that every listed stop passed, so
+the marker records that check. That covers Vercel and `pnpm convex:deploy`,
+which never wait.
+
+- It only moves forward. A marker the manifest doesn't list blocks the deploy,
+  so the value written is always at or past the old one. Two overlapping
+  deploys from different checkouts can still write in the wrong order. That
+  is not guarded: the same race already lets the older push replace the newer
+  code, and a marker that is too old only makes the next gate read records
+  again. It never passes a stop that wasn't passed.
+- A failed `env set` exits 1 after the push, with the value to set by hand.
+- In the same step, after the push, the deploy step copies the build metadata
+  `CONVOY_BACKEND_BUILD_ID`, `CONVOY_BACKEND_GIT_REF` and
+  `CONVOY_BACKEND_VERCEL_ENV` from its own environment onto the deployment,
+  skipping empty ones. `vercel-build` passes the Vercel commit, ref and
+  environment, and `start.sh` passes the checkout's commit. Writing them after
+  the push means a refused deploy leaves the old backend describing the code
+  it runs. A preview gets them too, with no target flags, as before.
+- It must exist on every install before any migration leaves `runAll`. After
+  that, an install with no records for a removed migration still passes on the
+  marker.
+- `convex export` doesn't carry environment variables. Restoring a backup on
+  the same backend keeps a marker that may be newer than the restored data.
+  The restore steps must set the marker to the last stop the backup passed, or
+  remove it.
+
+### `start.sh`
+
+- It builds the web image with `--build-arg NEXT_PUBLIC_APP_BUILD_ID=$(git rev-parse HEAD)`.
+  `.git` stays out of the image, so the build ID comes in as an argument. It
+  passes the same commit to the deploy step as `CONVOY_BACKEND_BUILD_ID`.
+- It runs the gate with `--check-upgrade-stops` after the image build and
+  before the `convex env set` loop, so nothing on the backend changes when the
+  gate blocks.
+- On exit 10 it prints a box: the commands that check out and deploy each
+  pending stop from the repository root, then the operator's branch again, or
+  the commit of a detached checkout. `printf %q` quotes each name, so a branch
+  named `a;id` pastes as text. Without git it leaves the last line out. It
+  exits 10, with a TTY or without. Slice 2 (OS-2998) adds the prompt that walks
+  the stops.
+- On any other failure it says nothing was deployed and exits 1. The gate's
+  message is above it.
 
 ### The wait
 
@@ -167,9 +303,11 @@ A failed `start.sh` stops the script and leaves HEAD detached at that stop.
 the stop at HEAD first. The body is one function called on the last line,
 because the checkout rewrites the file while bash is reading it.
 
-When the deploy step fails, `start.sh` prints a pointer to `upgrade.sh` and
-the "Upgrade stops" section of the public upgrading doc. Installs on Vercel
-and Convex cloud deploy each stop tag by hand, as that section describes.
+The gate catches a skipped stop before the deploy. If `convex deploy` still
+fails with a schema validation error, the manifest is missing a stop, and
+`start.sh` asks the operator to report it. Installs on Vercel and Convex cloud
+deploy each stop tag by hand, as the "Upgrade stops" section of the public
+upgrading doc describes.
 
 ## What the automatic path leaves out
 

@@ -81,18 +81,48 @@ the data has to run first, from an earlier commit. A commit you must deploy,
 and whose migrations must finish, before going further is tagged
 `upgrade-stop-YYYY-MM-DD`.
 
-If you skip one, the deploy fails with a schema validation error and pushes
-nothing, along these lines:
+`pnpm convex:deploy`, the Vercel build and `self-hosted/start.sh` check
+the stops before pushing anything. Every stop is listed in
+`apps/web/convex/upgradeStops.json`. A deployment that skipped one stops with
+the list, and nothing changes on it:
 
 ```
-Schema validation failed.
-Document with ID "..." in table "cliSessions" does not match the schema: ...
+This backend skipped upgrade stops. Deploy each one, in order, before this commit:
+upgrade-stop-2026-12-14
 ```
 
-Nothing changed on your deployment. Deploy the stops in order, then the
-latest commit.
+The check exits with code 10 in that case. Deploy the stops in order, then
+the latest commit. After each successful deploy, the deployment's
+`CONVOY_UPGRADE_STOP` environment variable records the last stop it passed.
+The next check starts from there.
+
+The check also stops a deployment in these cases, with a message:
+
+- **No `CONVOY_UPGRADE_STOP` and a stop's migrations not finished.** Every
+  install whose last deploy predates the check lacks the variable, as does a
+  restored one. If the deployment runs code from before the listed stop,
+  deploy the stop first. Set the variable by hand only when you know the
+  deployment passed a stop, for example a backup taken after it. Running newer
+  code doesn't prove that: one of its migrations may have failed. Copy the
+  `npx convex env set` command from the message, which targets the same
+  deployment as the check.
+- **`CONVOY_UPGRADE_STOP` names a stop your checkout doesn't list.** The
+  deployment runs newer code than your checkout. Update the checkout.
+- **The check can't reach the deployment,** or the key lacks permission. Fix
+  the connection and run it again.
+
+A brand-new deployment has nothing to check and deploys straight away.
+
+A restore doesn't change `CONVOY_UPGRADE_STOP`. After restoring a backup
+taken before a stop, set it to the last stop the backup had passed, or remove
+it with `npx convex env remove CONVOY_UPGRADE_STOP`. Add `--prod` when you
+deploy through a login or a project key, as for `pnpm convex:deploy`.
 
 ### Docker installs
+
+After `git pull`, `./self-hosted/start.sh` prints a box with the commands to
+run from the repository root: one per skipped stop, then one for your branch.
+Or upgrade with:
 
 ```bash
 ./self-hosted/upgrade.sh
@@ -104,13 +134,26 @@ don't have yet, runs `start.sh` there, and finishes on the latest `main`.
 that failed. The script then stops and leaves the checkout at that stop.
 Fix the cause and run it again: it starts from that stop.
 
-### Installs from before `upgrade-stop-2026-11-27`
+### Installs from before `upgrade-stop-2026-12-14`
 
-Skip that stop. It rejects task data older versions stored
-(`tasks.agentThreadWork`), and `main` accepts and migrates that data. On
-Docker, run `git pull`, then `./self-hosted/start.sh`. If an earlier attempt
-left the checkout at the stop, run `git checkout main` first. Elsewhere,
-deploy `main` the way you normally deploy.
+Every install whose last deploy came before `upgrade-stop-2026-12-14` lacks
+`CONVOY_UPGRADE_STOP`, and most haven't finished that stop's migrations. The
+first deploy with the check stops with a message that names the stop, not
+the box. On Docker, after `git pull`, run from the repository root:
+
+```bash
+git checkout upgrade-stop-2026-12-14 && ./self-hosted/start.sh
+git checkout main && ./self-hosted/start.sh
+```
+
+The first `start.sh` waits for the stop's migrations, and the second deploys
+the `main` you pulled. `upgrade.sh` doesn't help once you have pulled: it
+only deploys stops that HEAD doesn't contain yet.
+
+Skip `upgrade-stop-2026-11-27`. It rejects task data older versions stored
+(`tasks.agentThreadWork`), and `upgrade-stop-2026-12-14` accepts and migrates
+that data. Elsewhere, deploy `upgrade-stop-2026-12-14`, wait for its
+migrations, then deploy `main`.
 
 ### Other installs
 

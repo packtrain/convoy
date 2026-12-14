@@ -22,6 +22,7 @@ Convoy uses environment variables across three different contexts. Each variable
 | `CONVOY_BACKEND_BUILD_TIME` | Yes | — | — |
 | `CONVOY_BACKEND_GIT_REF` | Yes | — | — |
 | `CONVOY_BACKEND_VERCEL_ENV` | Yes | — | — |
+| `CONVOY_UPGRADE_STOP` | Yes | — | — |
 | `GITHUB_APP_ID` | Yes | — | — |
 | `GITHUB_APP_SLUG` | Yes | — | — |
 | `GITHUB_APP_PRIVATE_KEY` | Yes | — | — |
@@ -62,10 +63,11 @@ Set these in the Convex dashboard under **Settings → Environment Variables** f
 | `EMAIL_FROM` | No | Sender on a domain verified in Resend (e.g. `Convoy <noreply@example.com>`) |
 | `SUPPORT_EMAIL` | No | Help address named at the bottom of every email, in both auth modes. Unset leaves that line out |
 | `NEXT_PUBLIC_APP_URL` | Convex Auth | Base URL, with scheme, for invitation, sign-up and password reset links. Defaults to `https://app.convoy.build` when unset. A value without a scheme fails `convex deploy` |
-| `CONVOY_BACKEND_BUILD_ID` | No | Backend build or commit id shown in Settings → Developer. Vercel integrated builds should set this from `VERCEL_GIT_COMMIT_SHA` before `convex deploy` |
+| `CONVOY_BACKEND_BUILD_ID` | No | Backend build or commit id shown in Settings → Developer. `pnpm convex:deploy` copies it, with `CONVOY_BACKEND_GIT_REF` and `CONVOY_BACKEND_VERCEL_ENV`, from its own environment onto the deployment after a successful push. The Vercel build and `self-hosted/start.sh` pass the commit |
 | `CONVOY_BACKEND_BUILD_TIME` | No | Backend deploy timestamp shown in Settings → Developer |
 | `CONVOY_BACKEND_GIT_REF` | No | Backend branch/ref shown in Settings → Developer |
 | `CONVOY_BACKEND_VERCEL_ENV` | No | Vercel environment label shown for the backend in Settings → Developer |
+| `CONVOY_UPGRADE_STOP` | No | Last [upgrade stop](/docs/operations/upgrading#upgrade-stops) the deployment passed. `pnpm convex:deploy` sets it after each successful push. Change it by hand only after a restore |
 | `GITHUB_APP_ID` | No | GitHub App ID. All six `GITHUB_APP_*` variables together enable the [GitHub integration](/docs/deployment/github-integration) |
 | `GITHUB_APP_SLUG` | No | The App's URL slug, for its install link |
 | `GITHUB_APP_PRIVATE_KEY` | No | The App's private key in PKCS#8 PEM form (`BEGIN PRIVATE KEY`) |
