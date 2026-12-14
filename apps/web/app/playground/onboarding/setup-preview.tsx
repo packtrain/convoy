@@ -3,7 +3,7 @@ import { ConversationEmptyState } from "@/components/ai-elements/conversation";
 import { ThreadHeader } from "@/components/blocks/thread/thread-header";
 import { Message, MessageContent } from "@/components/ai-elements/message";
 import { getCliModes } from "@/lib/cli-runtime-ui/registry";
-import { PreviewComposer } from "../../../../landing/components/product-preview/preview-composer";
+import { PreviewComposer } from "./preview-composer";
 import { ConnectionPreview } from "./connection-preview";
 
 type SetupProps = {

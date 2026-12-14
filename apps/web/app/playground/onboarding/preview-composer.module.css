@@ -1,0 +1,87 @@
+/* Product sources: thread-composer, prompt-input, input-group, and button. */
+.area { flex-shrink: 0; padding: 0 16px 20px; color: oklch(.65 0 0); }
+.content { max-width: 768px; margin: 0 auto; min-width: 0; }
+.context { display: flex; align-items: center; gap: 4px; margin-bottom: -8px; border: 1px solid oklch(1 0 0 / 8.4%); border-bottom: 0; border-radius: 12px 12px 0 0; background: oklch(.25 0 0 / 50%); padding: 4px 8px 12px; container-type: inline-size; container-name: composer-bar; contain: inline-size; }
+.area .control { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; height: 28px; gap: 8px; border: 1px solid transparent; border-radius: 6px; padding: 0 10px; background: transparent; color: inherit; font-size: 12.8px; font-weight: 500; line-height: 16px; white-space: nowrap; }
+.area .control svg { width: 16px; height: 16px; stroke-width: 2; }
+.area .chevron { width: 12px !important; height: 12px !important; opacity: .5; }
+.area .directory { flex-shrink: 1; min-width: 0; color: oklch(.65 0 0 / 80%); }
+.directoryLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.path { color: oklch(.65 0 0 / 60%); }
+.online { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: #22c55e; }
+.workspace { display: flex; flex-shrink: 1; align-items: center; min-width: 0; max-width: 176px; height: 28px; gap: 6px; border-radius: 6px; padding: 0 8px; font-size: 12.8px; line-height: 16px; white-space: nowrap; }
+.workspace span { overflow: hidden; text-overflow: ellipsis; }
+.area .workspace svg { width: 14px; height: 14px; stroke-width: 2; opacity: .7; }
+.meters { margin-left: auto; display: flex; align-items: center; flex-shrink: 0; gap: 8px; }
+.cost { font-size: 12px; font-weight: 500; }
+.area .meter { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; }
+.meter > span { display: flex; position: relative; width: 20px; height: 20px; align-items: center; justify-content: center; }
+.area .meter svg { position: absolute; inset: 0; width: 20px; height: 20px; transform: rotate(-90deg); }
+.input { position: relative; display: flex; flex-direction: column; width: 100%; min-width: 0; overflow: hidden; container-type: inline-size; border: 1px solid oklch(1 0 0 / 15%); border-radius: 8px; background: #1d1d1d; }
+.area .textarea { display: block; width: 100%; height: 64px; min-height: 64px; max-height: 192px; resize: none; border: 0; outline: 0; padding: 16px; background: transparent; color: oklch(.93 0 0); font-size: 14px; line-height: 24px; }
+.textarea::placeholder { color: oklch(.65 0 0); opacity: 1; }
+.footer { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 4px; padding: 6px 10px 8px; font-size: 14px; font-weight: 500; }
+.tools { display: flex; align-items: center; min-width: 0; gap: 4px; }
+/* The model label truncates before Send loses its place, as in the product composer. */
+.area .model { flex-shrink: 1; min-width: 0; }
+.model span { overflow: hidden; text-overflow: ellipsis; }
+.area .add, .area .send { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex-shrink: 0; padding: 0; border: 1px solid transparent; border-radius: 8px; }
+.area .add { width: 28px; height: 28px; background: transparent; color: inherit; }
+.area .send { background: oklch(.85 0 0); color: oklch(.205 0 0); cursor: default; }
+.area .add svg, .area .send svg { width: 16px; height: 16px; stroke-width: 2; }
+/* prompt-input.tsx draws Stop as a 12px square in the current color. */
+.area .stop { width: 12px; height: 12px; border-radius: 2px; background: currentColor; }
+.embedded { padding: 0; }
+.embedded .textarea { min-height: 88px; height: 88px; padding: 12px; }
+.embedded .directory { color: oklch(.93 0 0); }
+.embedded .environment { padding: 0 10px; border: 1px solid transparent; color: oklch(.93 0 0); font-weight: 500; }
+/* base-ref-selector.tsx: a new worktree is text-info, its icon at full opacity, so it is noticed before sending (OS-2761). */
+.area .newWorktree { color: #51a2ff; }
+.area .newWorktree svg { opacity: 1; }
+.attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 12px 10px 4px; }
+.task { display: inline-flex; align-items: center; min-width: 0; max-width: 280px; height: 28px; gap: 6px; border: 1px solid #8296ad; border-radius: 6px; padding: 0 8px; color: oklch(.93 0 0); font-size: 14px; white-space: nowrap; }
+.area .task svg { width: 14px; height: 14px; color: #8296ad; stroke-width: 2; }
+.effort { color: oklch(.65 0 0); }
+.file { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: 28px; gap: 6px; border: 1px solid oklch(1 0 0 / 15%); border-radius: 6px; padding: 0 8px; color: oklch(.93 0 0); font-size: 13px; white-space: nowrap; }
+.file span { overflow: hidden; text-overflow: ellipsis; }
+.area .file svg { width: 14px; height: 14px; }
+.taskTitle { overflow: hidden; text-overflow: ellipsis; color: oklch(.65 0 0); }
+/* working-directory-selector.tsx hides the path below a 1024px bar (@max-lg/composer-bar). */
+@container composer-bar (max-width: 1023px) { .path { display: none; } }
+@container composer-bar (max-width: 511px) {
+  .area .directory { width: 144px; flex-shrink: 0; }
+  .agent span:not(.avatar), .agent .chevron { display: none; }
+  .environment span, .environment .chevron { display: none; }
+}
+@container composer-bar (max-width: 399px) {
+  .area .directory { width: auto; flex-shrink: 0; }
+  .path, .workspace span, .workspace .chevron { display: none; }
+  .workspace { flex-shrink: 0; }
+  .workflow span, .workflow .chevron { display: none; }
+}
+
+/* The assignment dialog's Agent pill is locked, and keeps its name at every width. */
+.area .locked { cursor: default; }
+/* With extra tools on a phone, the model and mode pills keep their icons only. */
+@media (max-width: 639px) { .compactTools .control span, .compactTools .control .chevron { display: none; } .compactTools .control { padding: 0 6px; } .compactTools .model { flex-shrink: 0; } }
+
+/* Keep the short fixture label compact inside the Activity sidebar. */
+.area.embedded .directory { width: auto; flex-shrink: 0; }
+.input:has(.textarea:focus-visible) { border-color: oklch(.556 0 0); }
+
+/* agent-avatar.tsx at size-4 with the agent's color; the read-only chip is text-xs muted (thread-agent-chip.tsx). */
+.avatar { display: inline-grid; place-items: center; width: 16px; height: 16px; flex-shrink: 0; border-radius: 50%; color: #fff; font-size: 10px; font-weight: 500; line-height: 1; }
+.agentChip { display: flex; flex-shrink: 0; align-items: center; min-width: 0; max-width: 160px; gap: 6px; padding: 0 8px; font-size: 12px; }
+.agentChip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.area [data-agent-pill] { color: oklch(.93 0 0); }
+/* prompt-input-tiptap-textarea.tsx: a selected command is font-medium text-info, a Skill violet-400. */
+.area .rich { height: auto; white-space: pre-wrap; }
+.rich [data-command] { margin: 0 2px; color: #51a2ff; font-weight: 500; }
+.rich [data-command=skill] { color: #a684ff; }
+.rich [data-caret] { display: inline-block; width: 1px; height: 18px; margin-left: 1px; vertical-align: -4px; background: oklch(.93 0 0); }
+/* thread-agent-selector.tsx shows the agent's name only from a 2xl (672px) bar. */
+@container composer-bar (max-width: 671px) { .area [data-agent-pill] span:not(.avatar), .area [data-agent-pill] .chevron { display: none; } }
+/* A narrow bar with the agent chip drops the meters, so the chip keeps its name. */
+@container composer-bar (max-width: 399px) { .context:has(.agentChip) .meters { display: none; } }
+/* Under 300px the bar keeps the directory, the workspace and the agent. */
+@container composer-bar (max-width: 299px) { .area .branch, .area .workflow { display: none; } }
