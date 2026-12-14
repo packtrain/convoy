@@ -1184,7 +1184,7 @@ describe("updateTitle", () => {
     });
   });
 
-  test("should trim surrounding whitespace", async () => {
+  test("trims surrounding whitespace and stores a slash-command link as its label", async () => {
     const ctx = createTestContext();
     const { user, project, asUser, t } = await ctx.setupProject();
     const profile = await ctx.cliProfile(user._id, project._id);
@@ -1194,12 +1194,12 @@ describe("updateTitle", () => {
 
     await asUser.mutation(api.cli.threads.core.updateTitle, {
       threadId: chat._id,
-      title: "  Updated title  ",
+      title: "  [/iar:loop](convoy://command/org:iar:loop) Updated title  ",
     });
 
     await t.run(async (runCtx) => {
       const updated = await runCtx.db.get("cliThreads", chat._id);
-      expect(updated?.title).toBe("Updated title");
+      expect(updated?.title).toBe("/iar:loop Updated title");
     });
   });
 

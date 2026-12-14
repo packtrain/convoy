@@ -36,6 +36,13 @@ describe("RunTimelinePanel", () => {
     expect(emptyRunsMessage("new-app", "feat/x")).toBe("This thread works in the feat/x worktree, so its runs don't track the new-app checkout.");
   });
 
+  test("a run label renders a slash-command link as a highlighted command, not raw markdown", () => {
+    render(<RunTimelinePanel runs={[run(1, "[/iar:loop](convoy://command/org:iar:loop) go")]} onOpenRange={vi.fn()} />);
+    expect(screen.getByRole("listitem").textContent).toContain("/iar:loop go");
+    expect(screen.getByRole("listitem").textContent).not.toContain("convoy://command");
+    expect(screen.getByText("/iar:loop").hasAttribute("data-slash-command-text")).toBe(true);
+  });
+
   test("click–hover–click commits the contiguous range and resets the selection", () => {
     const onOpenRange = vi.fn();
     render(

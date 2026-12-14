@@ -57,6 +57,14 @@ describe("MessageQueue: scheduled rows (OS-2661)", () => {
     expect(removeMock).toHaveBeenCalledWith({ scheduledMessageId: scheduledId });
   });
 
+  test("a scheduled row renders a slash-command link as a highlighted command, not raw markdown", () => {
+    rows = [{ _id: scheduledId, content: "[/iar:loop](convoy://command/org:iar:loop) go", sendAt: Date.now() + 60_000, createdAt: 1 }];
+    render(<Strip />);
+
+    expect(screen.getByText("/iar:loop").hasAttribute("data-slash-command-text")).toBe(true);
+    expect(screen.getByRole("button", { name: "Delete scheduled message: /iar:loop go" })).toBeTruthy();
+  });
+
   test("every row's actions are disabled while one of them is in flight", async () => {
     rows = [
       { _id: scheduledId, content: "check usage", sendAt: Date.now() + 60_000, createdAt: 1 },

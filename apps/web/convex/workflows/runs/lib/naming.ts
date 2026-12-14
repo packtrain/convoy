@@ -1,5 +1,6 @@
 import type { WorkflowStep } from "../../../lib/contracts/workflowDefinition";
 import { clampChars } from "../../../lib/shared/strings";
+import { slashCommandDisplayText } from "../../../lib/slashCommands/composer";
 import { THREAD_TITLE_MAX_LENGTH } from "../../../../lib/threads/constants";
 
 /** Run-surface naming (docs/specs/workflows.md → Threads): step labels and lane-thread titles. */
@@ -12,7 +13,7 @@ export function stepTitle(definitionStep: WorkflowStep, promptOverride: string |
     return clip(definitionStep.name, STEP_TITLE_MAX);
   }
   if (definitionStep.action.type === "prompt") {
-    const text = (promptOverride ?? definitionStep.action.content.displayContent).trim();
+    const text = slashCommandDisplayText(promptOverride ?? definitionStep.action.content.displayContent).trim();
     return text.length === 0 ? "Prompt" : clip(text, STEP_TITLE_MAX);
   }
   return definitionStep.action.type === "wait" ? "Wait for human" : "Bash script";

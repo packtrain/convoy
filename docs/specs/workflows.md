@@ -587,7 +587,7 @@ A run with many threads must not flood the thread list:
   links). Run containers are never shareable and never auto-delete. Workflow
   threads stay attached; manual children may be moved out.
 - **Run view**: the run's progress panel lists the run's **Steps grouped by
-  Stage** (step title/prompt excerpt, type, live status, lane name with the
+  Stage** (step title/prompt excerpt, plain text with slash-command links reduced to their label, type, live status, lane name with the
   prompt step's resolved runtime — CLI icon, model, and effort; a step with
   no runtime shows the lane name alone, no separator). A run started with a
   Kickoff step (see Start) shows it as a "Kickoff" stage ahead of the

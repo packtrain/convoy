@@ -6,6 +6,7 @@ import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { CliRunDiffSummary, CliRunDiffSummaryPreview } from "@/convex/lib/contracts/validators";
 import { timelineRangeSummary, type TimelineRun } from "@/lib/threads/run-timeline";
+import { SlashCommandDisplayText, slashCommandDisplayText } from "@/lib/slash-commands/display";
 import { cn } from "@/lib/utils";
 
 export interface RunTimelinePanelProps {
@@ -99,7 +100,7 @@ export function RunTimelinePanel({ runs, repoLabel, onOpenRange, onRevertRun }: 
                 onClick={() => handleRowClick(index)}
               >
                 <span className="block truncate">
-                  {run.prompt.trim() || "Untitled run"}
+                  {slashCommandDisplayText(run.prompt).trim() ? <SlashCommandDisplayText text={run.prompt.trim()} /> : "Untitled run"}
                 </span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
                   <span className="text-success">+{run.additions}</span>

@@ -20,6 +20,11 @@ describe("run-surface naming", () => {
     expect(title).not.toMatch(LONE_SURROGATE);
   });
 
+  it("labels an unnamed prompt step with its slash command's label, clipped after stripping the link", () => {
+    const title = stepTitle(promptStep(""), `${"a".repeat(70)} [/iar:loop](convoy://command/org:iar:loop)`);
+    expect(title).toBe(`${"a".repeat(70)} /iar:loop`);
+  });
+
   it("clips a thread-title prefix at the cap without splitting a surrogate pair", () => {
     const title = laneThreadTitle(`${"w".repeat(118)}😀z`, undefined, undefined);
     expect(title.length).toBeLessThanOrEqual(THREAD_TITLE_MAX_LENGTH);

@@ -5,8 +5,9 @@ import { slashCommandDisplayText } from "../../../lib/slashCommands/composer";
 import { isInsideRelativePath, type CliThreadRepoBranch } from "../../../lib/contracts/validators";
 import { MAX_PROFILE_REPOS } from "../../lib/constants";
 
+/** A stored title is plain text: slash-command links keep only their label. */
 export function normalizeChatTitle(title: string): string {
-  const trimmed = title.trim();
+  const trimmed = slashCommandDisplayText(title).trim();
   if (trimmed.length < 1) {
     throw new ConvexError(errors.TITLE_REQUIRED);
   }

@@ -352,7 +352,8 @@ Slash commands without a category render under `Uncategorized`.
 - Project Skills share the `/` trigger, the menu, and the pill; they serialize with their own `convoy://skill/{name}` scheme and resolve to a directive instead of expanding. See `docs/specs/skills.md` (Composer Mentions).
 - On submit, the backend validates command refs against active Slash commands in the thread's project or organization.
 - Saved command refs always carry the command id and a scope-prefixed `canonicalKey`; they resolve by id and never by key precedence. Bare-key precedence applies only to keys the user types in the composer.
-- User-visible message chunks keep the display markdown link content, and thread message rendering displays only the command label as blue command text.
+- User-visible message chunks keep the display markdown link content, and thread message rendering displays only the command label as blue command text. Excerpts of message text (the run timeline, scheduled messages) render the same command text.
+- A stored thread title or workflow Step title is plain text: every write (`normalizeChatTitle`, `deriveTitleFromSeed`, `stepTitle`) replaces a command or Skill link with its label, before any truncation.
 - The backend stores optional processed CLI content on the user message when command refs are present.
 - Processed CLI content expands exact display markdown-link tokens for trusted command refs into Slash command content.
 - Literal `/command` text is not expanded unless it is the selected command node's serialized markdown link.

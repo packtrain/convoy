@@ -15,6 +15,7 @@ import { Spinner } from "@/components/custom/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { api } from "@/convex/_generated/api";
 import { formatAbsoluteTime } from "@/lib/format-relative-time";
+import { SlashCommandDisplayText, slashCommandDisplayText } from "@/lib/slash-commands/display";
 import { cn } from "@/lib/utils";
 import { QueuedMessagePreview } from "./queued-message-row";
 
@@ -34,7 +35,8 @@ const ACTION_DISABLED = "aria-disabled:cursor-default aria-disabled:opacity-50";
 
 /** The row's text for a button's accessible name, so a screen reader can tell rows apart. */
 function snippet(content: string): string {
-  return content.length > 60 ? `${content.slice(0, 60)}…` : content;
+  const text = slashCommandDisplayText(content);
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text;
 }
 
 /** The row's icon; its tooltip and name carry the send time, which phones hide inline. Opens on tap too. */
@@ -91,7 +93,7 @@ export function ScheduledMessageRow({
         </span>
       )}
       <QueuedMessagePreview text={message.content} label="Scheduled message preview">
-        <span className="min-w-0 flex-1 truncate text-sm">{message.content}</span>
+        <span className="min-w-0 flex-1 truncate text-sm"><SlashCommandDisplayText text={message.content} /></span>
       </QueuedMessagePreview>
       {/* `aria-disabled`, not `disabled`: a disabled button drops keyboard focus to the page body. */}
       <Button
