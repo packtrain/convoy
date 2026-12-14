@@ -230,6 +230,20 @@ describe("KeyboardShortcutsButton", () => {
     expect(within(toggleRow as HTMLElement).getByText("Shift")).toBeTruthy();
     expect(within(toggleRow as HTMLElement).getByText("Tab")).toBeTruthy();
   });
+  test("lists the reasoning effort step shortcuts", () => {
+    setTestHotkeyPlatform({
+      platform: "MacIntel",
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+    });
+
+    render(<KeyboardShortcutsButton />);
+    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+
+    const row = screen.getByText("Lower / raise reasoning effort").parentElement as HTMLElement;
+    expect(within(row).getByText(",")).toBeTruthy();
+    expect(within(row).getByText(".")).toBeTruthy();
+  });
+
   test("? opens the sheet, but not while typing", () => {
     render(<KeyboardShortcutsButton />);
     const input = document.body.appendChild(document.createElement("input"));

@@ -16,6 +16,9 @@ export const THREAD_QUOTE_SELECTION_SHORTCUT = "Mod+L";
 export const ARTIFACT_COMMENT_SELECTION_SHORTCUT = "Mod+Alt+M";
 // Opens the table menu from a cell, the ARIA context-menu key (docs/specs/task-description-editor.md#tables).
 export const TABLE_MENU_SHORTCUT = "Shift+F10";
+// Step reasoning effort down / up (docs/specs/cli-thread-effort-selection.md#ui).
+export const EFFORT_STEP_DOWN_SHORTCUT = "Mod+Shift+,";
+export const EFFORT_STEP_UP_SHORTCUT = "Mod+Shift+.";
 export const THREAD_TASKS_SIDEBAR_HOTKEY = "T";
 export const THREAD_LIST_TOGGLE_HOTKEY = "[";
 export const THREAD_TOGGLE_DONE_HOTKEY = "D";
@@ -108,6 +111,16 @@ function formatHotkeyToken(token: string, platform: HotkeyPlatform = getHotkeyPl
 
 export function getHotkeyKeycaps(hotkey: string, platform: HotkeyPlatform = getHotkeyPlatform()): string[] {
   return hotkey.split("+").map((token) => formatHotkeyToken(token, platform));
+}
+
+const EFFORT_STEP_BY_CODE: Partial<Record<string, -1 | 1>> = { Comma: -1, Period: 1 };
+
+/** -1 / +1 for the effort step shortcuts. Matches `event.code`: Shift turns "," into "<" in `event.key`. */
+export function getEffortStepFromEvent(
+  event: Pick<KeyboardEvent, "code" | "shiftKey" | "altKey" | "metaKey" | "ctrlKey">
+): -1 | 1 | undefined {
+  const mod = getHotkeyPlatform() === "mac" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return mod && event.shiftKey && !event.altKey ? EFFORT_STEP_BY_CODE[event.code] : undefined;
 }
 
 export function isEditableHotkeyTarget(target: EventTarget | null): boolean {

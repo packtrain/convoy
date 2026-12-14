@@ -923,6 +923,27 @@ describe("ThreadComposer", () => {
     expect(onModeChange).toHaveBeenCalledWith("agent");
   });
 
+  test("steps reasoning effort with Mod+Shift+comma and period", () => {
+    setTestHotkeyPlatform({
+      platform: "MacIntel",
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+    });
+    const onCliEffortChange = vi.fn();
+    const selectorsProps = createSelectorsProps({ cliType: "claude-code", cliEffort: "medium", onCliEffortChange });
+
+    render(<ThreadComposer onSubmit={vi.fn()} textareaPlaceholder="Ask a question..." selectorsProps={selectorsProps} />);
+    const editor = screen.getByPlaceholderText("Ask a question...");
+
+    // Shift turns the key into "<" / ">" on a US layout; the physical key decides.
+    fireEvent.keyDown(editor, { code: "Period", key: ">", metaKey: true, shiftKey: true });
+    expect(onCliEffortChange).toHaveBeenLastCalledWith("high");
+    fireEvent.keyDown(editor, { code: "Comma", key: "<", metaKey: true, shiftKey: true });
+    expect(onCliEffortChange).toHaveBeenLastCalledWith("low");
+    // Ctrl is not Mod on a Mac.
+    fireEvent.keyDown(editor, { code: "Comma", key: "<", ctrlKey: true, shiftKey: true });
+    expect(onCliEffortChange).toHaveBeenCalledTimes(2);
+  });
+
   test("does not toggle mode when active cli type has no plan mode", () => {
     setTestHotkeyPlatform({
       platform: "MacIntel",

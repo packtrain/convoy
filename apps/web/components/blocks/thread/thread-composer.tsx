@@ -3,7 +3,7 @@
 import { MAX_ATTACHMENT_SIZE, MAX_MESSAGE_ATTACHMENTS } from "@/convex/lib/constants";
 import { dedupeAttachmentFileName } from "@/lib/threads/message-attachments";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { FileUIPart } from "ai";
 import type { JSONContent } from "@tiptap/react";
@@ -53,12 +53,12 @@ import { OrgPermission, ProjectPermission, hasOrgPermission, hasProjectPermissio
 import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import type { SlashCommandCatalogItem } from "@/lib/slash-commands/composer";
 import type { RuntimeSlashCommand } from "@/convex/cli/lib/runtimes/validators";
-import { PLAN_MODE_TOGGLE_SHORTCUT, THREAD_ATTACH_FILES_SHORTCUT } from "@/lib/browser/hotkeys";
+import { getEffortStepFromEvent, PLAN_MODE_TOGGLE_SHORTCUT, THREAD_ATTACH_FILES_SHORTCUT } from "@/lib/browser/hotkeys";
 import { useAttachmentPreview } from "@/hooks/uploads/use-attachment-preview";
 import type { ContextWindowUsage, UsageLimitUsage } from "@/lib/cli-stream-ui";
 import { downloadFile, getFileIcon, isPreviewableImageAttachment, isPreviewableTextAttachment } from "@/lib/tasks/files";
 import type { TaskSelectorOption } from "@/lib/tasks/task-selector";
-import { getPlanModeToggleTarget } from "@/lib/threads/types";
+import { getPlanModeToggleTarget, getSteppedCliEffort } from "@/lib/threads/types";
 import { cn } from "@/lib/utils";
 import type { ThreadComposerDocument } from "@/lib/slash-commands/composer";
 import {
@@ -1226,6 +1226,15 @@ function ThreadComposerContent({
       ignoreInputs: false,
     }
   );
+  // Mod+Shift+comma / period step the effort pill (docs/specs/cli-thread-effort-selection.md#ui).
+  const onCliEffortChange = controlsDisabled || selectorsProps.hideRuntimeSelector ? undefined : selectorsProps.onCliEffortChange;
+  const handleEffortStepKeyDown = (event: ReactKeyboardEvent) => {
+    const step = getEffortStepFromEvent(event);
+    if (!step || !onCliEffortChange) return;
+    event.preventDefault();
+    const next = getSteppedCliEffort({ ...selectorsProps, availableClis: selectedAvailableClis }, step);
+    if (next) onCliEffortChange(next);
+  };
   const hasBlockingAttachmentState = pendingAttachments.some(
     (attachment) => attachment.status === "uploading" || attachment.status === "error"
   );
@@ -1400,6 +1409,7 @@ function ThreadComposerContent({
         hotkeyTargetRef.current = node;
       }}
       {...focusHandlers}
+      onKeyDown={handleEffortStepKeyDown}
       className={cn(
         "shrink-0",
         // Conversations render full-screen on mobile (the global nav bar hides
