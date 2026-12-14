@@ -131,6 +131,11 @@ vi.mock("@/components/tiptap-ui/code-block-button", () => ({
   CodeBlockButton: () => <button type="button">Code block</button>,
 }));
 
+vi.mock("@/components/blocks/tasks/task-description-table-controls", () => ({
+  InsertTableButton: () => <button type="button">Insert table</button>,
+  TableMenu: () => null,
+}));
+
 vi.mock("@/components/tiptap-ui/link-popover", () => ({
   LinkPopover: () => <button type="button">Link</button>,
 }));
@@ -177,6 +182,7 @@ describe("TaskDescriptionEditor", () => {
     expect(screen.getByRole("button", { name: "More formatting" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "bold" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "strike" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Insert table" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Copy as markdown" })).toBeNull();
   });
 
@@ -195,6 +201,7 @@ describe("TaskDescriptionEditor", () => {
 
     expect(screen.queryByRole("button", { name: "More formatting" })).toBeNull();
     expect(screen.getByRole("button", { name: "strike" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Insert table" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy as markdown" })).toBeTruthy();
   });
 

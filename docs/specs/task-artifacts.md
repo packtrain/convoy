@@ -159,7 +159,8 @@ until the task's role loads); the same editor and its toolbar follow it
 without remounting the doc. Comments work in both, with
 highlights drawn as editor decorations
 ([Anchoring](artifact-comments.md#anchoring)). Images upload as project files
-([Images](#images)).
+([Images](#images)). Tables are built from the toolbar and a cell menu, as in
+descriptions ([Tables](task-description-editor.md#tables), OS-2956).
 
 **The doc.** `convex/tasks/artifactSync.ts` calls `defineSyncApi` with
 `normalizeTaskArtifactId`. Its client API is `api.tasks.artifactSync.*`.

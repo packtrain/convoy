@@ -189,13 +189,51 @@ built outside the editor.
 
 - Marks: bold, italic, strike, underline, highlight (one color, `Mod-Shift-H`), link, image.
 - No text alignment control (see [One schema](#one-schema)).
-- Tables and horizontal rules render and can be edited, but the toolbar has no
-  insert button for them yet. They come from agents and paste. Column resizing
-  is off, because widths have no Markdown form.
+- `Insert table` adds a table; see [Tables](#tables). Horizontal rules render
+  and can be edited, but have no insert button. They come from agents and
+  paste.
 - The toolbar stays one row. Below 560px wide, undo, redo, quote, code block,
-  strike, underline, highlight and `Copy as markdown` move into a `More
-  formatting` menu at the end; headings, lists, bold, italic, link and image
-  stay inline. A toolbar narrower than that scrolls horizontally.
+  strike, underline, highlight, `Insert table` and `Copy as markdown` move into
+  a `More formatting` menu at the end; headings, lists, bold, italic, link and
+  image stay inline. A toolbar narrower than that scrolls horizontally.
+
+## Tables
+
+Every Tiptap editor (descriptions, Markdown artifacts) has the same table
+controls (OS-2956). They live in
+`components/blocks/tasks/task-description-table-controls.tsx`.
+
+- `Insert table` in the toolbar puts a 3×3 table with a header row at the
+  caret. It is disabled while either end of the selection is in a table or a
+  code block: a table there would land inside a cell, and a Markdown cell
+  can't hold one.
+- While the editor has focus and the caret is in a cell, a small `Table
+  options` button sits on that cell's right border. A text range inside one
+  cell, or a selection of several cells, counts too; a range that reaches
+  outside the cell shows no button. Its menu: add row above or below, add
+  column left or right, delete row, delete column, delete table. Delete row
+  and delete column are disabled on the last row or column, and follow edits
+  made while the menu is open. The button moves with the caret from cell to
+  cell. An open menu belongs to its table: it closes when someone else
+  deletes that table or the caret moves to another one.
+- `Shift+F10` opens the menu from the keyboard, focused on its first item.
+  Picking an action or pressing Escape puts focus back in the editor with the
+  caret where it was. Closing it by clicking or focusing elsewhere leaves focus
+  there. Tab stays with the table: it moves between cells and adds a row in
+  the last one. The shortcut is listed in the shortcuts dialog and in
+  [Keyboard navigation](keyboard-navigation.md).
+- The first row is always the header, since a GFM table has exactly one,
+  there. After a menu action, the first row's cells become header cells and
+  the rest plain cells. Adding a row above the header makes the new row the
+  header; deleting the header promotes the next row. Only the table the
+  action ran on changes: after Delete table, the table that follows is left
+  as it was. There is no header on/off toggle: a table without a header has
+  no Markdown form, and the Markdown would gain an empty header row the
+  screen doesn't show.
+- Read-only editors show neither control. Column resizing is off, because
+  widths have no Markdown form.
+- No CLI command: agents edit tables as Markdown pipe rows, through the
+  existing description and artifact writes.
 
 ## Heading Menu
 

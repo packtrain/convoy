@@ -60,6 +60,7 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | Cmd/Ctrl + U              | Thread composer                                                   | Attach files or photos                                            |
 | Cmd/Ctrl + L              | Text selected in a thread transcript                              | Quote it into the composer ([spec](thread-selection-quote.md))    |
 | Cmd/Ctrl + Alt + M        | Text selected in a Markdown artifact's rich-text editor (can edit) | Comment on it; an open draft keeps its quote and takes focus ([spec](artifact-comments.md#ui)) |
+| Shift + F10               | Caret in a table cell of a description or artifact editor (can edit) | Open the table menu ([spec](task-description-editor.md#tables)) |
 | Backspace                 | Input (empty draft)                                               | Cancel draft, focus previous                                      |
 | Backspace                 | Input (at start)                                                  | Focus previous task                                               |
 | Cmd/Ctrl + Click          | Task ref badge                                                    | Copy full task link to clipboard                                  |
