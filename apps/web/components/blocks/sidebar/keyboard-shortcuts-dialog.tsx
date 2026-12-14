@@ -217,7 +217,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { label: "Mark thread as done / not done", hotkeys: [THREAD_TOGGLE_DONE_HOTKEY] },
       { label: "Mark thread as read / unread", hotkeys: [THREAD_TOGGLE_READ_HOTKEY] },
       { label: "Attach files or photos", hotkeys: [THREAD_ATTACH_FILES_SHORTCUT] },
-      { label: "Quote selected text into the composer", hotkeys: [THREAD_QUOTE_SELECTION_SHORTCUT] },
+      { label: "Quote selected text or diff lines into the composer", hotkeys: [THREAD_QUOTE_SELECTION_SHORTCUT] },
       { label: "Toggle plan mode", hotkeys: [PLAN_MODE_TOGGLE_SHORTCUT] },
       { label: "Exit thread multiselect", hotkeys: ["Escape"] },
       { label: "Exit shared threads view", hotkeys: ["Escape"] },

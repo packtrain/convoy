@@ -2097,7 +2097,9 @@ Slice 9 (OS-2186).
   `start_side` with its last line, and shows under that line. The editor opens under the line with Cancel, Add single
   comment (a comment review holding just that comment, posted at once), and
   Start a review (Add review comment once one is started), which adds a
-  pending comment to the draft. The editor takes no edits while Add single
+  pending comment to the draft. In the thread sidebar it also has an Add to
+  chat row that quotes the lines into the thread's composer
+  ([code lines](thread-selection-quote.md#code-lines)). The editor takes no edits while Add single
   comment posts, so what shows is what was sent. Pending comments show under their line with a
   Pending badge, Edit, and Delete. GitHub's inline comments that are not
   outdated show under their lines too, with the author, a link to GitHub, and

@@ -34,6 +34,7 @@ import type { PullRequestOverview, PullRequestView } from "./types";
 import { useReviewedMarks } from "./use-reviewed-marks";
 import { useGenerateGuide } from "./run-pull-request-guide";
 import type { IntegrationStatus } from "./use-integration-status";
+import type { CodeCitation } from "@/components/blocks/thread/thread-quotes";
 
 type Revision = { baseSha: string; headSha: string };
 type Held = { request: number; diff: DiffState; overview: OverviewState; seen?: Revision };
@@ -69,6 +70,7 @@ export function PullRequestReader({
   backHref,
   titleHref,
   headerAction,
+  onQuoteCode,
 }: {
   projectId: Id<"projects">;
   repositoryId: string;
@@ -88,6 +90,8 @@ export function PullRequestReader({
   titleHref?: RouteTarget;
   /** Before Refresh: the thread sidebar's watch toggle. */
   headerAction?: ReactNode;
+  /** The thread sidebar's: quotes selected diff lines into the composer (OS-2966). */
+  onQuoteCode?: (citation: CodeCitation) => void;
 }) {
   const args = { projectId, repositoryId, number };
   const result = useQuery(api.integrations.github.pullRequests.get, args);
@@ -451,6 +455,7 @@ export function PullRequestReader({
                 review={review}
                 reviewComments={overviewState.kind === "loaded" ? overviewState.overview.reviewComments : []}
                 reveal={reveal}
+                onQuoteCode={onQuoteCode}
               />
             ) : null}
           </TabsContent>

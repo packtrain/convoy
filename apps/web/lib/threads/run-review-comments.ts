@@ -100,14 +100,14 @@ export function saveRunReviewComments(postRef: string, comments: RunReviewCommen
 
 const HUNK_HEADER_RE = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
-interface PatchRow {
+export interface PatchRow {
   text: string;
   hunkIndex: number;
   oldLine?: number;
   newLine?: number;
 }
 
-function parsePatchRows(filePatch: string): PatchRow[] {
+export function parsePatchRows(filePatch: string): PatchRow[] {
   const rows: PatchRow[] = [];
   let hunkIndex = -1;
   let oldLine = 0;

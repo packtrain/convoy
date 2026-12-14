@@ -83,6 +83,7 @@ import { WorkflowRunContainerView } from "@/components/blocks/workflows/workflow
 import { WorkflowRunPanel } from "@/components/blocks/workflows/workflow-run-panel";
 import { EvidencePanel } from "@/components/blocks/evidence";
 import { AttachedPullRequestReader, usePullRequestWatch } from "@/components/blocks/integrations";
+import { codeCitationMarkdown, type CodeCitation } from "@/components/blocks/thread/thread-quotes";
 import { WorkflowRunRail } from "@/components/blocks/workflows/workflow-run-rail";
 import type { ThreadTaskPaneRenderer } from "./thread-task-pane";
 import { buildTimelineRuns } from "@/lib/threads/run-timeline";
@@ -1132,6 +1133,17 @@ function ThreadWorkspaceBody({
     },
     [changesRepoLabel, handleMentionFile, ownCheckoutLabel]
   );
+  // A PR's paths are from its repository root.
+  const handleQuoteCode = useCallback((citation: CodeCitation) => composerControllerRef.current?.insertQuote(codeCitationMarkdown(citation)), []);
+  // Quoted diff lines (OS-2966) name their file the way a mention does.
+  const handleChangesQuoteCode = useCallback(
+    (citation: CodeCitation) => {
+      const file = { path: citation.path, repo: changesRepoLabel };
+      const path = ownCheckoutLabel ? checkoutPathOf(file, ownCheckoutLabel) : folderPathOf(file);
+      composerControllerRef.current?.insertQuote(codeCitationMarkdown({ ...citation, path }));
+    },
+    [changesRepoLabel, ownCheckoutLabel]
+  );
   const handleRevertRun = useCallback(
     (diffSummary: CliRunDiffSummaryPreview) => setRevertTarget({ diffSummary }),
     []
@@ -1876,6 +1888,7 @@ function ThreadWorkspaceBody({
           // The server refuses workflow lane threads, and Done ones until marked not done.
           canWatch={!readOnly && shellChat?.workflowRunId === undefined}
           watchDisabledReason={shellChat?.isDone ? "Mark this thread not done to watch its pull request" : undefined}
+          onQuoteCode={readOnly ? undefined : handleQuoteCode}
         />
       </div>
     ) : null;
@@ -1996,6 +2009,8 @@ function ThreadWorkspaceBody({
               fileTreeOpen={changesFileTree}
               context={changesFileOpContext}
               onMentionFile={handleChangesMentionFile}
+              // A viewer has no composer to quote into.
+              onQuoteCode={readOnly ? undefined : handleChangesQuoteCode}
             />
           ) : (
             <p className="p-4 text-sm text-muted-foreground">

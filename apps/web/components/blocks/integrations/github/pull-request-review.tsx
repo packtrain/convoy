@@ -22,6 +22,7 @@ import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/browser/l
 import { showConvexErrorToast } from "@/lib/errors";
 import { isRecord } from "@/lib/type-guards";
 import { cn } from "@/lib/utils";
+import { QuoteLinesButton } from "@/components/blocks/thread/thread-quotes";
 import { GithubMarkdown } from "./github-markdown";
 import { AssignPicker } from "./pull-request-assignees";
 import type { GithubCommenting } from "./pull-request-comments";
@@ -384,12 +385,15 @@ export function fileLineComments({
   review,
   editor,
   onEditorChange,
+  onQuote,
 }: {
   path: string;
   posted: PostedComment[];
   review: PullRequestReview;
   editor: LineEditor | null;
   onEditorChange: (editor: LineEditor | null) => void;
+  /** Quotes the editor's lines into the thread's composer (OS-2966). */
+  onQuote?: (path: string, range: SelectedLineRange) => void;
 }) {
   const threads = new Map<string, LineThread>();
   const thread = (anchor: LineAnchor) => {
@@ -406,18 +410,29 @@ export function fileLineComments({
     lineNumber: metadata.anchor.line,
     metadata,
   }));
-  const renderAnnotation = ({ metadata }: DiffLineAnnotation<LineThread>) => (
-    <LineThreadView thread={metadata} review={review} onEditorChange={onEditorChange} />
-  );
   // The open editor's lines stay highlighted, as a drag leaves them.
   const selectedLines: SelectedLineRange | null =
     editor?.path === path
       ? { start: editor.startLine ?? editor.line, side: ANNOTATION_SIDES[editor.startSide ?? editor.side], end: editor.line, endSide: ANNOTATION_SIDES[editor.side] }
       : null;
+  const quote = onQuote && selectedLines ? () => onQuote(path, selectedLines) : undefined;
+  const renderAnnotation = ({ metadata }: DiffLineAnnotation<LineThread>) => (
+    <LineThreadView thread={metadata} review={review} onEditorChange={onEditorChange} onQuote={quote} />
+  );
   return { annotations, renderAnnotation, selectedLines };
 }
 
-function LineThreadView({ thread, review, onEditorChange }: { thread: LineThread; review: PullRequestReview; onEditorChange: (editor: LineEditor | null) => void }) {
+function LineThreadView({
+  thread,
+  review,
+  onEditorChange,
+  onQuote,
+}: {
+  thread: LineThread;
+  review: PullRequestReview;
+  onEditorChange: (editor: LineEditor | null) => void;
+  onQuote?: () => void;
+}) {
   const close = () => onEditorChange(null);
   const { editor } = thread;
   return (
@@ -465,6 +480,11 @@ function LineThreadView({ thread, review, onEditorChange }: { thread: LineThread
           </LineComment>
         )
       )}
+      {editor && !editor.editing && onQuote ? (
+        <div className="-mx-3 -my-1.5">
+          <QuoteLinesButton onQuote={onQuote} />
+        </div>
+      ) : null}
       {editor && !editor.editing ? (
         <LineCommentEditor
           initial=""

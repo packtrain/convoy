@@ -4,7 +4,7 @@
 import { useRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { QuoteSelectionButton } from "./quote-selection-button";
+import { QuoteLinesButton, QuoteSelectionButton } from "./quote-selection-button";
 
 // jsdom has no layout.
 let selectionRect = new DOMRect(10, 100, 50, 16);
@@ -138,5 +138,24 @@ describe("QuoteSelectionButton", () => {
     const top = parseFloat(screen.getByRole("button", { name: /Add to chat/ }).style.top);
     expect(top).toBeGreaterThanOrEqual(108);
     expect(top).toBeLessThanOrEqual(700 - 36);
+  });
+});
+
+// OS-2966: the row under selected diff lines.
+describe("QuoteLinesButton", () => {
+  test("Add to chat and Mod+L quote the lines", () => {
+    const onQuote = vi.fn();
+    render(<QuoteLinesButton onQuote={onQuote} />);
+    fireEvent.click(screen.getByRole("button", { name: /Add to chat/ }));
+    expect(fireEvent.keyDown(document, { key: "l", code: "KeyL", ctrlKey: true })).toBe(false);
+    expect(onQuote).toHaveBeenCalledTimes(2);
+  });
+
+  test("a hidden pane leaves Mod+L to the browser", () => {
+    const onQuote = vi.fn();
+    render(<QuoteLinesButton onQuote={onQuote} />);
+    screen.getByRole("button", { name: /Add to chat/ }).checkVisibility = () => false;
+    expect(fireEvent.keyDown(document, { key: "l", code: "KeyL", ctrlKey: true })).toBe(true);
+    expect(onQuote).not.toHaveBeenCalled();
   });
 });

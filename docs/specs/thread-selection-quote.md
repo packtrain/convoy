@@ -4,13 +4,18 @@ Select text in a thread message, then click **Add to chat** or press
 `Cmd/Ctrl + L`. The selection lands in the composer as a quote block, and the
 next message says which part it is about without retyping it.
 
-Ticket: OS-2874. Mockup: `/playground/thread-quote`.
+Lines selected in a diff quote the same way, as a citation with the file path
+and line range ([Code lines](#code-lines)).
+
+Tickets: OS-2874, OS-2966 (code lines). Mockup: `/playground/thread-quote`.
 
 ## Related specs
 
 - Composer pills and serialization: [cli-composer-file-mentions.md](cli-composer-file-mentions.md)
 - Drafts: [cli-thread-drafts.md](cli-thread-drafts.md)
 - Shortcuts: [keyboard-navigation.md](keyboard-navigation.md)
+- Run diff viewer: [cli-thread-run-diffs.md](cli-thread-run-diffs.md)
+- PR reader line comments: [github-integration.md](github-integration.md)
 
 ## Selecting
 
@@ -94,8 +99,58 @@ Markdown text, so nothing changes outside the web app.
 Why is the popover web-only?
 ```
 
+## Code lines
+
+Diffs render in a shadow DOM, so code is picked by line, not by text
+selection.
+
+- **Run diff** (thread sidebar, Changes tab): click a line number to select
+  it, drag over the numbers or Shift-click to extend. One selection at a time
+  across the files; selecting in another file replaces it, and clicking the
+  single selected number again clears it. An **Add to chat ⌘L** row shows
+  under the lowest selected line. Clicking a line's code still opens a review
+  comment; its number no longer does. The working-tree and history views have
+  no line selection.
+- **PR reader** (thread sidebar's pull request tab): selecting lines already
+  opens the GitHub line-comment editor. In the thread sidebar the same
+  **Add to chat ⌘L** row shows above that editor. Quoting closes the editor.
+  When commenting is blocked (no Linked GitHub account that may review) there
+  is no line selection, so no quoting either. The full reader page has no
+  composer and no row.
+- `Cmd/Ctrl + L` does what the row does while the row is on screen; a hidden
+  tab's row leaves it alone. Read-only viewers get no row.
+- The selected rows are quoted with their `+`/`-`/space markers. The range
+  names new-file lines, from the selected rows that exist in the new file;
+  when only removed rows are selected it reads `removed lines A-B` in old-file
+  numbers. Paths are the ones "Mention in reply" uses: from the thread's
+  checkout or folder in the run diff, from the repository root in the PR
+  reader.
+- In the composer the citation is a quote block with a header row: file
+  icon, path in mono, and the range. Under it, the lines preview in mono,
+  clamped to three. Removing, Backspace and drafts work as for any quote.
+- It is sent without `>` markers, as the review-comment header and a fence
+  (a longer fence when the code holds one):
+
+  ````text
+  @apps/web/foo.ts (lines 40-42):
+  ```diff
+   const a = 1;
+  -const b = 2;
+  +const b = 20;
+  ```
+  ````
+
+- A sent message shows each such block as a chip: file icon, file name and
+  range. Hovering or focusing the chip shows the path and the quoted lines.
+  The pattern also matches review-comment excerpts
+  ([cli-thread-run-diffs.md](cli-thread-run-diffs.md#inline-review-comments-os-1155)),
+  so those show as chips too, with their note as text after them.
+- ponytail: full-file tabs have no line selection yet. Add it with pierre's
+  `File` line selection when someone asks.
+
 ## No CLI command
 
 Quoting is an input aid for the web composer. An agent or CLI user who wants to
-quote writes the `>` lines in their message, so there is no `convoy` command
+quote writes the `>` lines, or the `@path (lines A-B):` header and a fence, in
+their message, so there is no `convoy` command
 (AGENTS.md hard rule 19).

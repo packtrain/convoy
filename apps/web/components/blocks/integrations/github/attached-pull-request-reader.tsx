@@ -9,6 +9,7 @@ import { appRoute } from "@/lib/navigation";
 import { PullRequestReader, PullRequestReaderSkeleton } from "./pull-request-reader";
 import { useIntegrationStatus } from "./use-integration-status";
 import { PullRequestWatchButton } from "./pull-request-watch";
+import type { CodeCitation } from "@/components/blocks/thread/thread-quotes";
 
 /** The thread sidebar's Attached pull request tab: the PR reader when its repository is connected here, a GitHub link otherwise. */
 export function AttachedPullRequestReader({
@@ -19,6 +20,7 @@ export function AttachedPullRequestReader({
   projectAlias,
   canWatch,
   watchDisabledReason,
+  onQuoteCode,
 }: {
   projectId: Id<"projects">;
   threadId: Id<"cliThreads">;
@@ -29,6 +31,8 @@ export function AttachedPullRequestReader({
   canWatch: boolean;
   /** Why the owner can't start a watch now, e.g. the thread is Done. */
   watchDisabledReason?: string;
+  /** Quotes selected diff lines into the thread's composer; a viewer gets none. */
+  onQuoteCode?: (citation: CodeCitation) => void;
 }) {
   const status = useIntegrationStatus(projectId);
   if (status === undefined) return <PullRequestReaderSkeleton />;
@@ -66,6 +70,7 @@ export function AttachedPullRequestReader({
       organizationSlug={organizationSlug}
       projectAlias={projectAlias}
       headerAction={canWatch ? <PullRequestWatchButton threadId={threadId} disabledReason={watchDisabledReason} /> : undefined}
+      onQuoteCode={onQuoteCode}
     />
   );
 }
