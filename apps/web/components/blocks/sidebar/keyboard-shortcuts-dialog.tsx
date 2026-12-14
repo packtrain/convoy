@@ -10,6 +10,7 @@ import { useRouteParams } from "@/lib/navigation";
 import {
   ARCHIVE_COMPLETED_TASKS_HOTKEY,
   ARTIFACT_COMMENT_SELECTION_SHORTCUT,
+  TABLE_MENU_SHORTCUT,
   CREATE_TASK_DIALOG_HOTKEY,
   CREATE_TASK_AT_TOP_HOTKEY,
   GO_TO_HOTKEYS,
@@ -169,6 +170,10 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     shortcuts: [
       { label: "Comment on selected text", write: true, hotkeys: [ARTIFACT_COMMENT_SELECTION_SHORTCUT] },
     ],
+  },
+  {
+    title: "Text editor",
+    shortcuts: [{ label: "Table options (caret in a table)", write: true, hotkeys: [TABLE_MENU_SHORTCUT] }],
   },
   {
     title: "Board",

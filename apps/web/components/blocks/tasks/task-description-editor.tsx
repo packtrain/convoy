@@ -66,6 +66,7 @@ import { getErrorMessage } from "@/lib/errors";
 import { insertUploadedImages } from "@/lib/editor/tiptap-utils";
 import { isForbiddenImageSrc } from "@/convex/lib/contracts/taskDescription";
 import { CollaborativeDoc, type SyncedContent } from "@/components/blocks/collaboration";
+import { InsertTableButton, TableMenu } from "@/components/blocks/tasks/task-description-table-controls";
 
 // Content height above which a collapsible description is clipped. See docs/specs/task-description-editor.md.
 const COLLAPSED_DESCRIPTION_HEIGHT_PX = 240;
@@ -632,6 +633,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
               >
                 <ImagePlusIcon className="tiptap-button-icon" />
               </Button>
+              {compactToolbar ? null : <InsertTableButton />}
             </ToolbarGroup>
 
             <ToolbarSeparator />
@@ -683,6 +685,9 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
                             <MarkButton type="highlight" text="Highlight" />
                           </DropdownMenuItem>
                           <DropdownMenuItem asChild>
+                            <InsertTableButton text="Table" />
+                          </DropdownMenuItem>
+                          <DropdownMenuItem asChild>
                             {renderCopyMarkdownButton("Copy as Markdown")}
                           </DropdownMenuItem>
                         </ButtonGroup>
@@ -726,6 +731,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
             editor={editor}
             className={cn("p-3", editorContentClassName)}
           />
+          {disabled ? null : <TableMenu editor={editor} />}
           {isCollapsed && (
             <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-16 items-end justify-center bg-gradient-to-b from-transparent to-background pb-2">
               <button

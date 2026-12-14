@@ -14,6 +14,8 @@ export const THREAD_ATTACH_FILES_SHORTCUT = "Mod+U";
 export const THREAD_QUOTE_SELECTION_SHORTCUT = "Mod+L";
 // Comment on the artifact editor's selection, Google Docs' shortcut (docs/specs/artifact-comments.md#ui).
 export const ARTIFACT_COMMENT_SELECTION_SHORTCUT = "Mod+Alt+M";
+// Opens the table menu from a cell, the ARIA context-menu key (docs/specs/task-description-editor.md#tables).
+export const TABLE_MENU_SHORTCUT = "Shift+F10";
 export const THREAD_TASKS_SIDEBAR_HOTKEY = "T";
 export const THREAD_LIST_TOGGLE_HOTKEY = "[";
 export const THREAD_TOGGLE_DONE_HOTKEY = "D";
