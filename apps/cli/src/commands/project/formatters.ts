@@ -92,7 +92,7 @@ export function checkLines(check: ProjectCheck): string[] {
 }
 
 /** How the backend answered a session-less heartbeat with the project key. */
-export type BackendProbe = "ok" | "rejected" | "unreachable" | { status: number };
+export type BackendProbe = "ok" | "rejected" | "unreachable" | "error";
 
 type Check = ProjectCheck["checks"][number];
 const pass = (id: string, label: string): Check => ({ id, status: "pass", label });
@@ -150,7 +150,7 @@ function leaseAndBackend(profile: string, holder: string | null, backend: Backen
   backend === "ok" ? pass("backend", "Backend accepts the project key")
     : backend === "rejected" ? fail("backend", "Backend rejected the project key", guidance.authRejected(profile))
       : backend === "unreachable" ? fail("backend", "Backend unreachable", guidance.unreachable())
-        : fail("backend", `Backend answered HTTP ${backend.status}`, "Check the profile's deployment URL, then retry.")];
+        : fail("backend", "Backend returned an error", "Check the profile's deployment URL, then retry.")];
 }
 
 /** The repos `project add` found, for its output and the TUI review. Spec: docs/specs/cli-multi-repo-projects.md#when-it-runs */

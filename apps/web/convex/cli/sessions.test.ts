@@ -873,231 +873,6 @@ describe("cliSessions", () => {
     });
   });
 
-  describe("heartbeat", () => {
-    test("stamps the heartbeat row and leaves the session row alone (OS-2549)", async () => {
-      const ctx = createTestContext();
-      const { user, project, asUser, t } = await ctx.setupProject();
-
-      const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
-      const apiKeyResult = await asUser.mutation(api.apiKeys.core.create, {
-        name: "CLI Key",
-        expiresAt,
-      });
-
-      const result = await t.mutation(internal.cli.sessions.register, {
-        instanceId: "heartbeat-test-instance",
-        userId: user._id,
-        apiKeyId: apiKeyResult.id,
-        projectId: project._id,
-        hostname: "my-laptop",
-      });
-      const before = await t.run((runCtx) => runCtx.db.get("cliSessions", result.sessionId));
-
-      await vi.advanceTimersByTimeAsync(30000);
-
-      const success = await t.mutation(internal.cli.sessions.heartbeat, {
-        sessionId: result.sessionId,
-        userId: user._id,
-      });
-
-      expect(success).toBe(true);
-      await t.run(async (runCtx) => {
-        // An unchanged session row is what keeps online-status subscriptions from re-running.
-        expect(await runCtx.db.get("cliSessions", result.sessionId)).toEqual(before);
-        const heartbeat = await runCtx.db
-          .query("cliSessionHeartbeats")
-          .withIndex("by_sessionId", (q) => q.eq("sessionId", result.sessionId))
-          .unique();
-        expect(heartbeat?.lastHeartbeatAt).toBe(Date.now());
-      });
-    });
-
-    test("brings a legacy session without online state online", async () => {
-      const ctx = createTestContext();
-      const { user, project, asUser, t } = await ctx.setupProject();
-      const { id: apiKeyId } = await asUser.mutation(api.apiKeys.core.create, {
-        name: "CLI Key",
-        expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-      });
-      const profile = await ctx.cliProfile(user._id, project._id);
-      const session = await ctx.cliSession(profile._id, apiKeyId, { isOnline: undefined, lastHeartbeatAt: Date.now() });
-
-      expect(await asUser.query(api.cli.sessions.listByProject, { projectId: project._id })).toHaveLength(0);
-
-      await t.mutation(internal.cli.sessions.heartbeat, { sessionId: session._id, userId: user._id });
-
-      const agents = await asUser.query(api.cli.sessions.listByProject, { projectId: project._id });
-      expect(agents.map((agent) => agent.isOnline)).toEqual([true]);
-    });
-
-    test("should reject heartbeat from wrong user", async () => {
-      const ctx = createTestContext();
-      const { user, project, asUser, t } = await ctx.setupProject();
-      const { user: otherUser } = await ctx.setupUser();
-
-      const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
-      const apiKeyResult = await asUser.mutation(api.apiKeys.core.create, {
-        name: "CLI Key",
-        expiresAt,
-      });
-
-      const result = await t.mutation(internal.cli.sessions.register, {
-        instanceId: "heartbeat-wrong-user-instance",
-        userId: user._id,
-        apiKeyId: apiKeyResult.id,
-        projectId: project._id,
-        hostname: "my-laptop",
-      });
-
-      // Try heartbeat from different user
-      const success = await t.mutation(internal.cli.sessions.heartbeat, {
-        sessionId: result.sessionId,
-        userId: otherUser._id,
-      });
-
-      expect(success).toBe(false);
-    });
-
-    test("should return false for non-existent session", async () => {
-      const ctx = createTestContext();
-      const { user, project, asUser, t } = await ctx.setupProject();
-
-      const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
-      const apiKeyResult = await asUser.mutation(api.apiKeys.core.create, {
-        name: "CLI Key",
-        expiresAt,
-      });
-
-      // Create and delete a session to get a valid but non-existent ID
-      const result = await t.mutation(internal.cli.sessions.register, {
-        instanceId: "heartbeat-nonexistent-instance",
-        userId: user._id,
-        apiKeyId: apiKeyResult.id,
-        projectId: project._id,
-        hostname: "my-laptop",
-      });
-
-      await t.run(async (runCtx) => {
-        await runCtx.db.delete("cliSessions", result.sessionId);
-      });
-
-      const success = await t.mutation(internal.cli.sessions.heartbeat, {
-        sessionId: result.sessionId,
-        userId: user._id,
-      });
-
-      expect(success).toBe(false);
-    });
-
-    test("reads no cliProfiles doc when the session carries a denormalized userId", async () => {
-      const ctx = createTestContext();
-      const { user, project, asUser, t } = await ctx.setupProject();
-
-      const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
-      const apiKeyResult = await asUser.mutation(api.apiKeys.core.create, {
-        name: "CLI Key",
-        expiresAt,
-      });
-
-      const result = await t.mutation(internal.cli.sessions.register, {
-        instanceId: "heartbeat-no-profile-read-instance",
-        userId: user._id,
-        apiKeyId: apiKeyResult.id,
-        projectId: project._id,
-        hostname: "my-laptop",
-      });
-
-      // Removing the profile row entirely is only observable through a profile
-      // read. Profile removal deletes the session instead (OS-1719).
-      await t.run(async (runCtx) => {
-        await runCtx.db.delete("cliProfiles", result.profileId);
-      });
-
-      const success = await t.mutation(internal.cli.sessions.heartbeat, {
-        sessionId: result.sessionId,
-        userId: user._id,
-      });
-
-      expect(success).toBe(true);
-    });
-
-    test("falls back to the profile for a pre-denormalization session row", async () => {
-      const ctx = createTestContext();
-      const { user, project, asUser, t } = await ctx.setupProject();
-
-      const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
-      const apiKeyResult = await asUser.mutation(api.apiKeys.core.create, {
-        name: "CLI Key",
-        expiresAt,
-      });
-
-      const result = await t.mutation(internal.cli.sessions.register, {
-        instanceId: "heartbeat-legacy-session-instance",
-        userId: user._id,
-        apiKeyId: apiKeyResult.id,
-        projectId: project._id,
-        hostname: "my-laptop",
-      });
-
-      await t.run(async (runCtx) => {
-        await runCtx.db.patch("cliSessions", result.sessionId, { userId: undefined });
-        await runCtx.db.patch("cliProfiles", result.profileId, {
-          isDeleted: true,
-          deletedAt: Date.now(),
-          deletedBy: user._id,
-        });
-      });
-
-      const success = await t.mutation(internal.cli.sessions.heartbeat, {
-        sessionId: result.sessionId,
-        userId: user._id,
-      });
-
-      expect(success).toBe(false);
-    });
-
-    test("keeps heartbeat ownership-based when current API key scope no longer covers the session project", async () => {
-      const ctx = createTestContext();
-      const { user, org, project, asUser, t } = await ctx.setupProject();
-      const otherProject = await ctx.project(org._id, user._id, {
-        name: "Other",
-        alias: "OTHR",
-      });
-      const apiKeyResult = await asUser.mutation(api.apiKeys.core.create, {
-        name: "Scoped CLI Key",
-        expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-        scope: {
-          organizationId: org._id,
-          projectIds: [project._id],
-        },
-      });
-      const result = await t.mutation(internal.cli.sessions.register, {
-        instanceId: "heartbeat-scope-edited",
-        userId: user._id,
-        apiKeyId: apiKeyResult.id,
-        apiKeyScope: {
-          kind: "organization",
-          organizationId: org._id,
-          projectIds: [project._id],
-        },
-        projectId: project._id,
-        hostname: "my-laptop",
-      });
-
-      const success = await t.mutation(internal.cli.sessions.heartbeat, {
-        sessionId: result.sessionId,
-        userId: user._id,
-        apiKeyScope: {
-          kind: "organization",
-          organizationId: org._id,
-          projectIds: [otherProject._id],
-        },
-      });
-
-      expect(success).toBe(true);
-    });
-  });
-
   describe("heartbeatByKey", () => {
     async function setupKeyedSession() {
       const ctx = createTestContext();
@@ -1106,7 +881,7 @@ describe("cliSessions", () => {
       const { sessionId } = await t.mutation(internal.cli.sessions.register, {
         instanceId: "heartbeat-by-key", userId: user._id, apiKeyId: key.id, projectId: project._id, hostname: "my-laptop",
       });
-      return { ctx, t, key, sessionId };
+      return { ctx, user, project, asUser, t, key, sessionId };
     }
 
     test("stamps the heartbeat row and the key's stale lastUsedAt in one call (OS-2551)", async () => {
@@ -1158,6 +933,58 @@ describe("cliSessions", () => {
       await vi.advanceTimersByTimeAsync(30_000);
       expect(await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId, apiKey: apiKey ?? key.key })).toBe("unauthorized");
       expect(await readHeartbeat()).toEqual(before);
+    });
+
+    test("brings a legacy session without online state online", async () => {
+      const ctx = createTestContext();
+      const { user, project, asUser, t } = await ctx.setupProject();
+      const key = await asUser.mutation(api.apiKeys.core.create, { name: "CLI Key", expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const session = await ctx.cliSession(profile._id, key.id, { isOnline: undefined, lastHeartbeatAt: Date.now() });
+
+      expect(await asUser.query(api.cli.sessions.listByProject, { projectId: project._id })).toHaveLength(0);
+
+      expect(await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId: session._id, apiKey: key.key })).toBe("ok");
+
+      const agents = await asUser.query(api.cli.sessions.listByProject, { projectId: project._id });
+      expect(agents.map((agent) => agent.isOnline)).toEqual([true]);
+    });
+
+    test("reads no cliProfiles doc when the session carries a denormalized userId", async () => {
+      const { t, key, sessionId } = await setupKeyedSession();
+      // Removing the profile row entirely is only observable through a profile
+      // read. Profile removal deletes the session instead (OS-1719).
+      const session = await t.run((runCtx) => runCtx.db.get("cliSessions", sessionId));
+      await t.run((runCtx) => runCtx.db.delete("cliProfiles", session!.profileId));
+
+      expect(await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId, apiKey: key.key })).toBe("ok");
+    });
+
+    test("falls back to the profile for a pre-denormalization session row", async () => {
+      const { user, t, key, sessionId } = await setupKeyedSession();
+      const session = await t.run((runCtx) => runCtx.db.get("cliSessions", sessionId));
+      await t.run(async (runCtx) => {
+        await runCtx.db.patch("cliSessions", sessionId, { userId: undefined });
+        await runCtx.db.patch("cliProfiles", session!.profileId, { isDeleted: true, deletedAt: Date.now(), deletedBy: user._id });
+      });
+
+      expect(await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId, apiKey: key.key })).toBe("session_not_found");
+    });
+
+    test("keeps heartbeat ownership-based when the key's scope no longer covers the session project", async () => {
+      const ctx = createTestContext();
+      const { user, org, project, asUser, t } = await ctx.setupProject();
+      const otherProject = await ctx.project(org._id, user._id, { name: "Other", alias: "OTHR" });
+      const key = await asUser.mutation(api.apiKeys.core.create, {
+        name: "Scoped CLI Key",
+        expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+        scope: { organizationId: org._id, projectIds: [otherProject._id] },
+      });
+      const { sessionId } = await t.mutation(internal.cli.sessions.register, {
+        instanceId: "heartbeat-scope-edited", userId: user._id, apiKeyId: key.id, projectId: project._id, hostname: "my-laptop",
+      });
+
+      expect(await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId, apiKey: key.key })).toBe("ok");
     });
   });
 
@@ -1911,7 +1738,7 @@ describe("cliSessions", () => {
     async function setup() {
       const ctx = createTestContext();
       const { user, project, asUser, t } = await ctx.setupProject();
-      const { id: apiKeyId } = await asUser.mutation(api.apiKeys.core.create, {
+      const { id: apiKeyId, key: apiKey } = await asUser.mutation(api.apiKeys.core.create, {
         name: "CLI Key",
         expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
       });
@@ -1924,14 +1751,14 @@ describe("cliSessions", () => {
       });
       const listOnline = async () =>
         (await asUser.query(api.cli.sessions.listByProject, { projectId: project._id })).map((agent) => agent.sessionId);
-      return { ctx, user, project, t, sessionId, listOnline };
+      return { ctx, user, project, t, sessionId, apiKey, listOnline };
     }
 
     test("leaves a session that keeps heartbeating online", async () => {
-      const { user, t, sessionId, listOnline } = await setup();
+      const { t, sessionId, apiKey, listOnline } = await setup();
 
       await vi.advanceTimersByTimeAsync(30_000);
-      await t.mutation(internal.cli.sessions.heartbeat, { sessionId, userId: user._id });
+      await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId, apiKey });
       await vi.advanceTimersByTimeAsync(45_000);
       await t.mutation(internal.cli.sessions.sweepOfflineSessions, {});
 
@@ -1939,14 +1766,14 @@ describe("cliSessions", () => {
     });
 
     test("brings a swept session back online when it heartbeats again", async () => {
-      const { user, t, sessionId, listOnline } = await setup();
+      const { t, sessionId, apiKey, listOnline } = await setup();
 
       await vi.advanceTimersByTimeAsync(61_000);
       await t.mutation(internal.cli.sessions.sweepOfflineSessions, {});
       expect(await listOnline()).toEqual([]);
       expect((await t.run((runCtx) => runCtx.db.get("cliSessions", sessionId)))?.offlineAt).toBe(Date.now());
 
-      expect(await t.mutation(internal.cli.sessions.heartbeat, { sessionId, userId: user._id })).toBe(true);
+      expect(await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId, apiKey })).toBe("ok");
 
       expect(await listOnline()).toEqual([sessionId]);
       expect((await t.run((runCtx) => runCtx.db.get("cliSessions", sessionId)))?.offlineAt).toBeUndefined();
@@ -1981,7 +1808,7 @@ describe("cliSessions", () => {
   test("migrateLegacySessionHeartbeats keeps fresh legacy sessions online and lets the sweep delete dead ones (OS-2549)", async () => {
     const ctx = createTestContext();
     const { user, project, asUser, t } = await ctx.setupProject();
-    const { id: apiKeyId } = await asUser.mutation(api.apiKeys.core.create, {
+    const { id: apiKeyId, key: apiKey } = await asUser.mutation(api.apiKeys.core.create, {
       name: "CLI Key",
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
     });
@@ -1989,7 +1816,7 @@ describe("cliSessions", () => {
     const dead = await ctx.cliSession(profile._id, apiKeyId, { isOnline: undefined, lastHeartbeatAt: Date.now() - 60 * 60_000 });
     // A live legacy CLI heartbeated after the deploy, before the migration reached its row.
     const live = await ctx.cliSession(profile._id, apiKeyId, { isOnline: undefined, lastHeartbeatAt: Date.now() });
-    await t.mutation(internal.cli.sessions.heartbeat, { sessionId: live._id, userId: user._id });
+    await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId: live._id, apiKey });
     // A live legacy CLI the migration reaches before its first post-deploy heartbeat.
     const fresh = await ctx.cliSession(profile._id, apiKeyId, { isOnline: undefined, lastHeartbeatAt: Date.now() - 10_000 });
 

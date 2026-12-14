@@ -13,13 +13,11 @@ function spyOnHandler(fn: unknown) {
 
 async function setup(lastUsedAgoMs: number | undefined) {
   const ctx = createTestContext();
-  const { project, user, asUser, t } = await ctx.setupProject();
+  const { project, asUser, t } = await ctx.setupProject();
   const key = await asUser.mutation(api.apiKeys.core.create, { name: "Usage", expiresAt: Date.now() + 86400000 });
   if (lastUsedAgoMs !== undefined) {
     await t.run((c) => c.db.patch("apiKeys", key.id, { lastUsedAt: Date.now() - lastUsedAgoMs }));
   }
-  const profile = await ctx.cliProfile(user._id, project._id);
-  const session = await ctx.cliSession(profile._id, key.id);
   const byId = spyOnHandler(apiKeysCore.recordUsageIfStale);
   const byKey = spyOnHandler(apiKeysCore.recordUsageByKeyIfStale);
   const usageCalls = () => byId.mock.calls.length + byKey.mock.calls.length;
@@ -29,7 +27,7 @@ async function setup(lastUsedAgoMs: number | undefined) {
       headers: { Authorization: `Bearer ${key.key}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-  return { project, session, post, usageCalls };
+  return { project, post, usageCalls };
 }
 
 type Harness = Awaited<ReturnType<typeof setup>>;
@@ -37,7 +35,6 @@ const routes: Record<string, (h: Harness) => Promise<Response>> = {
   "/api/mcp": (h) => h.post("/api/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
   "/api/agent/register": (h) =>
     h.post("/api/agent/register", { instanceId: "inst-1", projectId: h.project._id, appVersion: MIN_SUPPORTED_CLI_VERSION, force: true }),
-  "/api/agent/heartbeat": (h) => h.post("/api/agent/heartbeat", { sessionId: h.session._id }),
 };
 
 afterEach(() => vi.restoreAllMocks());

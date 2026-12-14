@@ -9,6 +9,8 @@ CLIs.
 - The minimum lives in `MIN_SUPPORTED_CLI_VERSION`
   (`apps/web/convex/lib/http/registerBody.ts`). It ships with the backend code,
   so bumping it is part of the same deploy that makes the breaking change.
+  It is `0.183.0`: older CLIs heartbeat over `POST /api/agent/heartbeat`,
+  which OS-2627 removed.
 - `POST /api/agent/register` checks the CLI's `appVersion` against the minimum
   (`checkMinSupportedCliVersion`, same file) before running the register
   mutation. Too old →
@@ -26,7 +28,10 @@ CLIs.
 - The check gates **registration only**. Heartbeats are not checked, so
   already-connected sessions keep running until they reconnect. That is
   deliberate: the bump lands with the breaking deploy, and long-lived sessions
-  from before it die on their next restart, not mid-stream.
+  from before it die on their next restart, not mid-stream. A pre-0.183.0
+  session is the exception: its heartbeat gets a 404 from the removed route,
+  which it reads as "session replaced", so it exits and meets the minimum when
+  it registers again.
 
 ## Per-runtime minimum
 

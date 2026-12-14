@@ -10,11 +10,10 @@ async function errorBody(response: Response) {
 }
 
 describe("checkMinSupportedCliVersion", () => {
-  // Workflow bash steps (OS-1886) ship as script requests an older CLI would
-  // prompt its agent with; the minimum keeps such CLIs out at register.
-  test("the minimum admits the first CLI that runs workflow scripts and nothing older", () => {
-    expect(checkMinSupportedCliVersion("0.55.0", MIN_SUPPORTED_CLI_VERSION).success).toBe(true);
-    expect(checkMinSupportedCliVersion("0.54.9", MIN_SUPPORTED_CLI_VERSION).success).toBe(false);
+  // Older CLIs heartbeat over the HTTP route that OS-2627 removed; the minimum keeps them out at register.
+  test("the minimum admits the first CLI that heartbeats over WebSocket and nothing older", () => {
+    expect(checkMinSupportedCliVersion("0.183.0", MIN_SUPPORTED_CLI_VERSION).success).toBe(true);
+    expect(checkMinSupportedCliVersion("0.182.9", MIN_SUPPORTED_CLI_VERSION).success).toBe(false);
   });
 
   test("passes when version equals the minimum", () => {

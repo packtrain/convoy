@@ -215,7 +215,7 @@ type CliSessionBody = { sessionId?: string };
 /**
  * Register an agent session.
  * Called when CLI connects to start tracking presence.
- * Returns session ID for use in subsequent heartbeat/disconnect calls.
+ * Returns the session ID for `heartbeatByKey` and the disconnect route.
  */
 http.route({
   path: "/api/agent/register",
@@ -289,48 +289,6 @@ http.route({
       const message = error instanceof Error ? error.message : "Failed to register";
       return jsonError(message, 403);
     }
-  }),
-});
-
-/**
- * Heartbeat to keep session alive. CLIs since OS-2551 call
- * `cli/sessions.heartbeatByKey` instead; kept for older CLIs and `project check`.
- */
-http.route({
-  path: "/api/agent/heartbeat",
-  method: "POST",
-  handler: httpAction(async (ctx, request) => {
-    const result = await withAgentAuth<CliSessionBody>(ctx, request);
-    if (!result.success) return result.response;
-
-    const { auth, body } = result;
-
-    if (!body.sessionId || typeof body.sessionId !== "string") {
-      return jsonError("sessionId is required", 400);
-    }
-
-    const success = await ctx.runMutation(internal.cli.sessions.heartbeat, {
-      sessionId: body.sessionId as Id<"cliSessions">,
-      userId: auth.userId,
-      apiKeyScope: auth.apiKeyScope,
-    });
-
-    if (!success) {
-      return jsonError("Session not found or not owned by this user", 404);
-    }
-
-    if (isLastUsedAtStale(auth, API_KEY_USAGE_MIN_INTERVAL_MS)) {
-      try {
-        await ctx.runMutation(internal.apiKeys.core.recordUsageIfStale, {
-          apiKeyId: auth.apiKeyId,
-          minIntervalMs: API_KEY_USAGE_MIN_INTERVAL_MS,
-        });
-      } catch (e) {
-        console.error("Failed to record API key usage:", e);
-      }
-    }
-
-    return jsonResponse({ ok: true });
   }),
 });
 

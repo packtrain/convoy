@@ -186,12 +186,11 @@ validation, the session mutation, key usage); the mutation costs one.
   heartbeats ride the same socket, so a CLI whose socket is down cannot work
   anyway. The session shows offline only if the reconnect outlasts the
   sweep's `ONLINE_THRESHOLD_MS`, as a failing HTTP heartbeat would.
-- **HTTP route.** `POST /api/agent/heartbeat` stays for CLIs before 0.183.0
-  and for the `project check` backend probe.
-- **Deploy order.** Deploy the backend before publishing CLI 0.183.0. Against
-  a backend without `heartbeatByKey`, the CLI reports `retrying` with
-  "Could not find public function" on every tick and goes offline after
-  `ONLINE_THRESHOLD_MS`. It has no HTTP fallback.
+- **No HTTP route.** OS-2627 removed `POST /api/agent/heartbeat` and raised
+  `MIN_SUPPORTED_CLI_VERSION` to 0.183.0, the first CLI that sends
+  `heartbeatByKey`. A CLI against a backend without `heartbeatByKey` reports
+  `retrying` with "Could not find public function" on every tick and goes
+  offline after `ONLINE_THRESHOLD_MS`.
 
 ### Online status
 

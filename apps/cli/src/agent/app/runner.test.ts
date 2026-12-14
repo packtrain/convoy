@@ -577,14 +577,13 @@ describe("agent-runner shutdown lifecycle", () => {
       const stopPromise = runner.stop();
       await vi.advanceTimersByTimeAsync(2_000);
       await stopPromise; await runPromise;
-      return { events, fetched: fetchMock.mock.calls.map(([input]) => String(input)) };
+      return { events };
     } finally { disableConnectEvents(); vi.useRealTimers(); }
   }
 
-  it("sends the heartbeat as a Convex mutation, not over HTTP", async () => {
-    const { events, fetched } = await runHeartbeat();
+  it("sends the heartbeat as a Convex mutation", async () => {
+    const { events } = await runHeartbeat();
     expect(mutationMock.mock.calls.map(([fn, args]) => [getFunctionName(fn), args])).toContainEqual(["cli/sessions:heartbeatByKey", { sessionId: "session_123" }]);
-    expect(fetched.filter((url) => url.endsWith("/api/agent/heartbeat"))).toEqual([]);
     expect(events.map((event) => event.status)).toEqual(["online"]);
     expect(exitAfterFlush).not.toHaveBeenCalled();
   });

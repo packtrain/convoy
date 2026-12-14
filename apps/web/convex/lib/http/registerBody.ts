@@ -117,7 +117,7 @@ export function validateRegisterScalars(
 
 // Oldest @useconvoy/cli allowed to register. Bump when a backend API change
 // breaks older CLIs — see docs/specs/cli-minimum-version.md.
-export const MIN_SUPPORTED_CLI_VERSION = "0.55.0";
+export const MIN_SUPPORTED_CLI_VERSION = "0.183.0";
 
 // Same major/minor/patch semantics as the CLI's compareVersions
 // (apps/cli/src/agent/sdk/versioning/provider-version.ts): first x.y.z in the

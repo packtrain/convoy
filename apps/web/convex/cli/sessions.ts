@@ -240,30 +240,8 @@ export const register = internalMutation({
 });
 
 /**
- * Stamp the session's heartbeat row; flips a swept session back online.
- * Called every 30 s from the CLI.
- */
-export const heartbeat = internalMutation({
-  args: {
-    sessionId: v.id("cliSessions"),
-    userId: v.id("users"),
-    apiKeyScope: v.optional(apiKeyPrincipalScopeValidator),
-  },
-  returns: v.boolean(),
-  handler: async (ctx, args) => {
-    const session = await resolveOwnedSession(ctx, args.sessionId, args.userId);
-    if (!session) {
-      return false;
-    }
-
-    await touchSessionHeartbeat(ctx, session);
-    return true;
-  },
-});
-
-/**
- * The CLI's 30 s heartbeat over its WebSocket client: one call where the HTTP
- * route costs four (OS-2551). A status, not a throw, so the CLI can tell exit from retry.
+ * The CLI's 30 s heartbeat over its WebSocket client: one call where the removed HTTP
+ * route cost four (OS-2551). A status, not a throw, so the CLI can tell exit from retry.
  */
 export const heartbeatByKey = mutation({
   args: {

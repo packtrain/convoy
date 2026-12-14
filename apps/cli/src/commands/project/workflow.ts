@@ -13,10 +13,11 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import type { ProjectRegistration } from "../service/validators.js";
 import { api } from "../../convex/_generated/api.js";
-import { createConvexClient } from "../../lib/config/convex-client.js";
+import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
+import { ConvexError } from "convex/values";
 import type { ConfigFile } from "../../lib/config/types.js";
 import { mutateConfig, readConfig } from "../../lib/config/toml.js";
-import { normalizeConvexUrl, resolveConvexSiteUrl } from "../../lib/url.js";
+import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolveSetupProject, validateProjectSelection, type ProjectSelectionOptions } from "../setup/resolution.js";
 import { promptApiKey, promptProfileKey, promptUrl } from "../setup/prompts.js";
 import { checkLauncher, inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnvironment, prepareProject, projectRequest, projectShell } from "./launcher.js";
@@ -292,14 +293,15 @@ export async function checkProject(key: string): Promise<ProjectCheck> {
   }) };
 }
 
-/** A heartbeat without a session: 400 after the key is accepted, 401/403 when it is not. */
+/** The key's own scope: a ConvexError means rejected; fetch throws TypeError or a timeout DOMException. */
 async function probeBackend(url: string, apiKey: string): Promise<BackendProbe> {
   try {
-    const response = await fetch(`${await resolveConvexSiteUrl(url)}/api/agent/heartbeat`, {
-      method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(10_000),
-    });
-    return response.status === 400 ? "ok" : response.status === 401 || response.status === 403 ? "rejected" : { status: response.status };
-  } catch { return "unreachable"; }
+    await createConvexHttpClient({ url, apiKey, timeoutMs: 10_000 }).query(api.apiKeys.core.currentScope, {});
+    return "ok";
+  } catch (error) {
+    if (error instanceof ConvexError) return "rejected";
+    return error instanceof TypeError || error instanceof DOMException ? "unreachable" : "error";
+  }
 }
 
 function validateWorkspaceOverlap(config: ConfigFile, target: string, identity?: string) {

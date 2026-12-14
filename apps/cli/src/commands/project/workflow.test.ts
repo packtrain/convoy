@@ -1,4 +1,5 @@
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -6,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfigFile } from "../../lib/config/types.js";
 const mocks = vi.hoisted(() => ({
-  accounts: vi.fn(), runtimes: vi.fn(), sharedShell: vi.fn(), profilePrompt: vi.fn(), projectPrompt: vi.fn(), mutation: vi.fn(), service: vi.fn(), shell: vi.fn(), inspect: vi.fn(), prepare: vi.fn(), request: vi.fn(), check: vi.fn(), query: vi.fn(), close: vi.fn(), client: vi.fn(),
+  accounts: vi.fn(), runtimes: vi.fn(), sharedShell: vi.fn(), profilePrompt: vi.fn(), projectPrompt: vi.fn(), mutation: vi.fn(), service: vi.fn(), shell: vi.fn(), inspect: vi.fn(), prepare: vi.fn(), request: vi.fn(), check: vi.fn(), query: vi.fn(), close: vi.fn(), client: vi.fn(), httpClient: vi.fn(), probe: vi.fn(),
   syncInspects: { count: 0 },
   state: { locked: false, config: { profiles: {} } as ConfigFile, mode: "isolated" as "shared" | "isolated", launcher: true, managedMounts: undefined as string[] | undefined },
 }));
@@ -33,7 +34,7 @@ vi.mock("../../lib/config/toml.js", () => ({
     return result;
   },
 }));
-vi.mock("../../lib/config/convex-client.js", () => ({ createConvexClient: mocks.client }));
+vi.mock("../../lib/config/convex-client.js", () => ({ createConvexClient: mocks.client, createConvexHttpClient: mocks.httpClient }));
 vi.mock("convex/browser", () => ({ ConvexHttpClient: class { query = async () => null; } }));
 vi.mock("../../lib/config/credentials/store.js", () => ({ CredentialStore: class { read() { return { entries: {}, bindings: {} }; } } }));
 import { ServiceUnavailableError } from "../service/errors.js";
@@ -53,6 +54,8 @@ beforeEach(() => {
   mocks.state.managedMounts = undefined;
   mocks.inspect.mockReturnValue({ workspace: "/workspace", registrations: [] });
   mocks.client.mockReturnValue({ query: mocks.query, mutation: mocks.mutation, close: mocks.close });
+  mocks.httpClient.mockReturnValue({ query: mocks.probe });
+  mocks.probe.mockResolvedValue({ kind: "unscoped" });
   mocks.query.mockImplementation(async (_query, _args) => {
     return mocks.query.mock.calls.length % 2 === 1
       ? [{ _id: "project-a", name: "A", alias: "A", organizationId: "org", organizationName: "Org" }]
@@ -545,18 +548,20 @@ describe("project check", () => {
     mocks.check.mockResolvedValue({ sandbox: null, holder: null, runtimes: { codex: { state: "ready", home: true, loggedIn: true }, "claude-code": { state: "missing", home: false, loggedIn: false } } });
   });
   afterEach(() => { vi.unstubAllGlobals(); });
-  it.each([[400, "pass"], [401, "fail"], [500, "fail"]])("probes the backend with a session-less heartbeat (HTTP %s)", async (code, expected) => {
-    const fetch = vi.fn(async () => new Response("{}", { status: code }));
-    vi.stubGlobal("fetch", fetch);
+  it.each([
+    ["a scope", async () => ({ kind: "unscoped" }), "Backend accepts the project key"],
+    ["a ConvexError", async () => { throw new ConvexError("Not authenticated"); }, "Backend rejected the project key"],
+    ["a server error", async () => { throw new Error("Server Error"); }, "Backend returned an error"],
+  ])("probes the backend with the key's currentScope query (%s)", async (_label, answer, label) => {
+    mocks.probe.mockImplementation(answer);
     const result = await checkProject("a");
-    expect(fetch).toHaveBeenCalledWith("https://example.convex.site/api/agent/heartbeat", expect.objectContaining({ method: "POST", body: "{}",
-      headers: expect.objectContaining({ Authorization: "Bearer secret-key" }) }));
-    expect(result.checks.find(check => check.id === "backend")?.status).toBe(expected);
+    expect(mocks.httpClient).toHaveBeenCalledWith(expect.objectContaining({ url: "https://example.convex.cloud", apiKey: "secret-key" }));
+    expect(getFunctionName(mocks.probe.mock.calls[0][0])).toBe("apiKeys/core:currentScope");
+    expect(result.checks.find(check => check.id === "backend")?.label).toBe(label);
     expect(JSON.stringify(result)).not.toContain("secret-key");
     expect(mocks.check).toHaveBeenCalledWith(identity);
   });
   it("skips the Antigravity login row on a managed Gemini key (OS-2476)", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 400 })));
     const facts = { state: "ready", home: true, loggedIn: false };
     mocks.check.mockResolvedValue({ sandbox: null, holder: null, runtimes: { codex: facts, "claude-code": facts, antigravity: facts } });
     expect((await checkProject("a")).checks.find(check => check.id === "antigravity-login")).toMatchObject({ status: "fail" });
@@ -566,7 +571,6 @@ describe("project check", () => {
     expect((await checkProject("a")).checks.find(check => check.id === "antigravity-login")).toMatchObject({ status: "skip", label: "Antigravity uses managed credentials" });
   });
   it("keeps the Claude Code login row for a native default with extra keys (OS-2835)", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 400 })));
     const facts = { state: "ready", home: true, loggedIn: false };
     mocks.check.mockResolvedValue({ sandbox: null, holder: null, runtimes: { codex: facts, "claude-code": facts } });
     vi.spyOn(CredentialStore.prototype, "read").mockReturnValueOnce({ version: 1, generation: 1, bindings: {},
@@ -575,7 +579,9 @@ describe("project check", () => {
     expect((await checkProject("a")).checks.find(check => check.id === "claude-code-login")).toMatchObject({ status: "fail" });
   });
   it("reports an unreachable backend", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
+    mocks.probe.mockRejectedValueOnce(new TypeError("fetch failed"));
+    expect((await checkProject("a")).checks.find(check => check.id === "backend")?.fix).toMatch(/^Cannot reach the Convoy backend/);
+    mocks.probe.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
     expect((await checkProject("a")).checks.find(check => check.id === "backend")?.fix).toMatch(/^Cannot reach the Convoy backend/);
   });
 });
@@ -589,7 +595,6 @@ describe("shared project check (OS-2247)", () => {
     mocks.state.config = { profiles: { a: profile } } as unknown as ConfigFile;
     const missing = { installed: false, login: "unknown" };
     mocks.runtimes.mockResolvedValue({ codex: { installed: true, login: "signed-out" }, "claude-code": missing, cursor: missing, opencode: missing, antigravity: missing });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 400 })));
   });
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); rmSync(home, { recursive: true, force: true }); });
   it("checks in-process without the launcher and reports the lease holder", async () => {

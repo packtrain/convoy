@@ -236,10 +236,11 @@ heartbeat, is `auth-rejected`.
 launcher's `check` operation runs the `install.py` boundary probes, then reports
 each tested runtime (`ready`, `untrusted` or `missing`), whether its config
 folder exists and whether its login file exists, and the lease holder. It
-releases the registry lock before the probes. The CLI adds a backend probe: a
-heartbeat request without a session. With the key accepted the backend answers
-400 for the missing session, so 400 means reachable, 401/403 means rejected and a
-thrown request means unreachable. It creates and changes nothing. The checklist:
+releases the registry lock before the probes. The CLI adds a backend probe: the
+`apiKeys.core.currentScope` query with the profile's key. A result means the key
+is accepted, a `ConvexError` means rejected, a failed or timed-out fetch means
+unreachable, and any other error reads "Backend returned an error". It creates
+and changes nothing (OS-2627). The checklist:
 
 | Check | Fails when | Fix |
 | --- | --- | --- |
@@ -248,7 +249,7 @@ thrown request means unreachable. It creates and changes nothing. The checklist:
 | `<runtime>` config folder | missing for a ready runtime | reload the project once; the launcher creates it |
 | `<runtime>` logged in | no login file, native login only | `project login <profile> --runtime <runtime>` |
 | Project lease | held by anyone but the service | stop the named holder |
-| Backend | rejected or unreachable | renew the key, or check network, DNS and proxy |
+| Backend | rejected, unreachable, or returned an error | renew the key, check network, DNS and proxy, or check the deployment URL |
 
 A missing runtime is skipped while another one is ready, and managed credentials
 skip the login row. Plain output prints one line per check and exits 1 if any
