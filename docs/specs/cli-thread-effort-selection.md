@@ -9,6 +9,8 @@ This document specifies reasoning-effort selection for CLI threads: which runtim
 - Selecting an effort selects that runtime and leaves the menu open, same as selecting a model.
 - The composer trigger appends the effort label in muted text when a non-default effort is active (e.g. "GPT-5.5 High"); the default effort adds no suffix.
 - Runtimes without an effort catalog show no Reasoning section.
+- In a thread composer, Cmd/Ctrl + Shift + comma lowers the effort one level and Cmd/Ctrl + Shift + period raises it (OS-2968). A level is one step through the Reasoning section's list for the current runtime and model, in menu order, so `default` sits below `low` where the catalog has it. A step stops at either end; it does not wrap. The keys do nothing while the composer controls are disabled, when the runtime selector is hidden, and on runtimes with no catalog. The trigger label updates in place and the menu stays closed.
+- The handler matches the physical key (`event.code` `Comma` / `Period`), because Shift turns `,` into `<` in `event.key` on a US layout. No Convoy hotkey uses either key, and neither combination is a browser shortcut. T3Code uses Ctrl + Shift on the same keys; Convoy uses Cmd on macOS, like its other composer shortcuts.
 
 ## Catalogs
 

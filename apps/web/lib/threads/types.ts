@@ -8,6 +8,7 @@ import {
   CLI_TYPE_SELECTOR_ORDER,
   DEFAULT_CLAUDE_CODE_MODEL,
   DEFAULT_FALLBACK_CLI_TYPE,
+  getCliEffortOptions,
   getCliModes,
 } from "@/lib/cli-runtime-ui/registry";
 
@@ -46,4 +47,14 @@ export function getPlanModeToggleTarget(
   }
 
   return "plan";
+}
+
+/** The effort one step down (-1) or up (+1) in the effort pill's order; undefined past either end. */
+export function getSteppedCliEffort(
+  selection: { cliType: CliTypeSlug; cliModel: CliModel | undefined; cliEffort?: string; availableClis?: AvailableCliInfo[] },
+  step: -1 | 1
+): string | undefined {
+  const options = getCliEffortOptions(selection.cliType, selection);
+  const index = options.findIndex((option) => option.value === (selection.cliEffort ?? "default"));
+  return options[index + step]?.value;
 }
