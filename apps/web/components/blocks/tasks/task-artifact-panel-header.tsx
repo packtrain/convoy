@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ChevronLeft,
   Download,
   FileCode2,
   FilePenLine,
@@ -43,6 +44,8 @@ export function TaskArtifactPanelHeader({
   onToggleComments,
   rootCommentCount,
   onClose,
+  taskBreadcrumb,
+  taskRefId,
 }: UseArtifactNameAutosaveArgs & {
   isHtml: boolean;
   isSourceMode: boolean;
@@ -59,22 +62,40 @@ export function TaskArtifactPanelHeader({
   onToggleComments: () => void;
   rootCommentCount: number;
   onClose: () => void;
+  taskBreadcrumb: RouteTarget | null;
+  taskRefId?: string;
 }) {
   const { nameInputValue, setNameInputValue, saveState, saveStatusText } = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
 
   return (
     <div className="flex items-center justify-between border-b border-border px-4 py-1">
-      <div className="flex min-w-0 flex-1 items-center gap-2 pr-2">
-        <FileText className="size-4 text-muted-foreground" />
+      {/* Baseline alignment keeps the task ref's text level with the name input's. */}
+      <div className="flex min-w-0 flex-1 items-baseline gap-2 pr-2">
+        <FileText className="size-4 self-center text-muted-foreground" />
         <input
           type="text"
           value={nameInputValue}
           onChange={(event) => setNameInputValue(event.target.value)}
           disabled={disabled}
           placeholder={UNTITLED_ARTIFACT_NAME}
-          className="h-8 min-w-0 flex-1 bg-transparent text-sm font-medium text-foreground outline-none placeholder:text-muted-foreground"
+          className={cn(
+            "h-8 min-w-0 bg-transparent text-sm font-medium text-foreground outline-none placeholder:text-muted-foreground",
+            // The input hugs the name so the task ref sits right after it.
+            taskBreadcrumb ? "field-sizing-content" : "flex-1"
+          )}
           aria-label="Artifact name"
         />
+        {taskBreadcrumb ? (
+          <>
+            <ChevronLeft aria-hidden className="size-3.5 shrink-0 self-center text-muted-foreground" />
+            <AppLink
+              href={taskBreadcrumb}
+              className="shrink-0 text-sm font-medium text-muted-foreground hover:text-foreground"
+            >
+              {taskRefId}
+            </AppLink>
+          </>
+        ) : null}
       </div>
       <div className="flex items-center gap-1">
         <div

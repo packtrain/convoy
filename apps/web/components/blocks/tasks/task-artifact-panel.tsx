@@ -194,6 +194,10 @@ function TaskArtifactPanelContent({
     setIsSourceMode(false);
     return true;
   };
+  const taskBreadcrumb =
+    fullPage && taskRefId && params.organizationSlug
+      ? appRoute.task(params.organizationSlug, taskRefId)
+      : null;
   const fullPageHref =
     params.organizationSlug && params.projectAlias
       ? href(appRoute.projectArtifact(params.organizationSlug, params.projectAlias, artifact._id))
@@ -451,6 +455,8 @@ function TaskArtifactPanelContent({
         onToggleComments={() => setCommentsOpen(!isCommentsOpen)}
         rootCommentCount={rootCommentCount}
         onClose={onClose}
+        taskBreadcrumb={taskBreadcrumb}
+        taskRefId={taskRefId}
       />
 
       {isHtml ? (

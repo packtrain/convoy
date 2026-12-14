@@ -1301,6 +1301,7 @@ describe("TaskArtifactPanel", () => {
           pathname: "/o/acme/ABC",
           query: { task: "ABC-42", artifact: "artifact_1" },
         }}
+        taskRefId="ABC-42"
         onClose={vi.fn()}
         onInvalidSelection={vi.fn()}
         onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
@@ -1310,6 +1311,10 @@ describe("TaskArtifactPanel", () => {
     const backLink = screen.getByRole("link", { name: "Back to task" });
     expect(backLink.getAttribute("href")).toBe(
       "/o/acme/ABC?task=ABC-42&artifact=artifact_1"
+    );
+    // The breadcrumb names the owning task and links to its page.
+    expect(screen.getByRole("link", { name: "ABC-42" }).getAttribute("href")).toBe(
+      "/o/acme/ABC/tasks/ABC-42"
     );
     expect(screen.queryByRole("link", { name: "Open full page" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close artifact" })).toBeNull();
