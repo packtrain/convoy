@@ -14,9 +14,77 @@ export type ChangelogEntry = {
 };
 
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
-// - Improvements (2026-12-13): On a phone, the composer's model, mode, agent, environment and branch selectors open as bottom sheets.
-// - Improvements (2026-12-13): On a phone, a pull request's Refresh from GitHub and Open on GitHub sit in its More actions menu.
 export const changelog: ChangelogEntry[] = [
+  {
+    date: "2026-12-14",
+    title: "Quote diff lines into chat",
+    summary:
+      "Select lines in a run's diff and add them to your next message. The agent gets the file, the line range and the lines.",
+    image: {
+      src: "/images/changelog/2026-12-14-quote-diff-lines.png",
+      alt: "A thread beside its run diff, with lines 6 to 8 of tooltip.js selected, an Add to chat button under them, and the same lines cited in the composer above a typed note",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Select lines in a run diff or a pull request's line editor, then click Add to chat or press Cmd/Ctrl+L.",
+          "The sent message shows the citation as a chip. Hover it to read the lines.",
+          "The description and artifact editors have an Insert table button. Table options adds and deletes rows and columns.",
+          "Agents can re-run a pull request's failed checks with `convoy threads rerun-checks` or the MCP `rerun_failed_checks` tool. On a self-hosted install, give the GitHub App Actions read and write.",
+          "`convoy threads send` takes `--cli-model`, `--cli-effort` and `--cli-mode`. The MCP `send_thread_message` tool takes the same three.",
+          "The MCP tools `watch_pull_request` and `unwatch_pull_request` let an agent without a shell watch its thread's pull request.",
+          "Press Cmd/Ctrl+Shift+comma or period in the composer to lower or raise the reasoning effort.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "The composer's Worktree chip opens the worktree's changes in the sidebar.",
+          "A full-page artifact shows its task after the artifact name, linked to the task page.",
+          "`convoy remote list` labels Tailscale hosts. An unreachable one gets a hint that Tailscale may be off.",
+          "A CLI older than 0.183.0 now gets an upgrade message when it connects.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed new-thread composers staying on one model after you sent with another.",
+          "Fixed the model picker's search losing keystrokes while the pointer sat on a row. Arrow keys and Enter now pick a result.",
+          "Fixed checkboxes in an artifact ignoring clicks.",
+          "Fixed slash-command links showing as raw Markdown in run labels, scheduled messages and thread titles.",
+          "Fixed `convoy connect` in a devcontainer dropping folders outside the workspace mapping without a word. It now warns, and refuses when no folder maps.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-13",
+    title: "Live editing for Markdown artifacts",
+    summary:
+      "Markdown artifacts open in a live editor. Several people can type in one at once, and an agent's edit keeps yours.",
+    image: {
+      src: "/images/changelog/2026-12-13-live-artifact-editing.png",
+      alt: "The Billing plan artifact open in the live editor beside its task, with a formatting toolbar, a checklist, a pricing table and a code block",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "A Markdown artifact has the description editor's toolbar, comments, a table of contents and a source mode for the raw Markdown.",
+          "Paste or upload images into an artifact. Code blocks have a language picker, and `mermaid` blocks render as diagrams.",
+          "A new account starts with a setup wizard. Name your organization and first project, then connect a machine and let an agent plan three starter tasks.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "On a phone, the composer's model, mode, agent, environment and branch selectors open as bottom sheets.",
+          "On a phone, a pull request's Refresh from GitHub and Open on GitHub sit in its More actions menu.",
+        ],
+      },
+    ],
+  },
   {
     date: "2026-12-12",
     title: "Start threads from task cards",
