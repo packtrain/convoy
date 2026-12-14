@@ -10,6 +10,7 @@ import {
   resolveProfile,
   resolveConfigFromProfileCommand,
   getAllProfiles,
+  mapProfileToWorkspace,
   addPathToProfile,
   resolveProfileProviderKey,
   resolveProviderKeyByName,
@@ -624,6 +625,29 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
   }
 }
 
+/**
+ * Warn about profile folders outside the devcontainer mapping; refuse the connection when none remain.
+ * Spec: docs/specs/devcontainer-template.md#portable-convoy-setup
+ */
+function workspaceMappingAllows(profileKey: string, paths: string[], skippedPaths: string[], json?: boolean): boolean {
+  if (!skippedPaths.length) return true;
+  const outside = `outside the mounted checkout (${process.env.CONVOY_HOST_WORKSPACE} mounted at ${process.env.CONVOY_CONTAINER_WORKSPACE})`;
+  if (paths.length) {
+    console.warn(chalk.yellow(`Skipping folders of profile "${profileKey}" ${outside}: ${skippedPaths.join(", ")}`));
+    return true;
+  }
+  const message = `Profile "${profileKey}" has no folder in this workspace: ${skippedPaths.join(", ")} ${skippedPaths.length === 1 ? "is" : "are"} ${outside}. ` +
+    `Add a folder inside the checkout with 'convoy paths add <folder> --profile ${profileKey}', or open the workspace that contains it.`;
+  console.error(chalk.red(`\n${message}`));
+  if (json) {
+    emitConnectEvent({ event: "status", status: "failed", message });
+    exitAfterFlush(EXIT_FATAL);
+  } else {
+    process.exit(1);
+  }
+  return false;
+}
+
 export async function runConnectCommandAction(
   options: ConnectOptions,
   cmd: Command
@@ -732,6 +756,9 @@ export async function runConnectCommandAction(
       }
       console.log(chalk.green("✓") + ` Added folder to profile "${choice.key}"`);
     }
+    const mapped = mapProfileToWorkspace({ ...selectedProfile.profile, paths });
+    if (!workspaceMappingAllows(choice.key, mapped.profile.paths, mapped.skippedPaths, options.json)) return;
+    paths = mapped.profile.paths;
 
     await connectUsingProfile({
       profileKey: choice.key,
@@ -778,6 +805,7 @@ export async function runConnectCommandAction(
     console.error(chalk.red("\nResolved profile key is missing."));
     process.exit(1);
   }
+  if (!workspaceMappingAllows(resolution.key, resolution.profile.paths, resolution.skippedPaths, options.json)) return;
 
   await connectUsingProfile({
     profileKey: resolution.key,

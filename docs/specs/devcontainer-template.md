@@ -76,7 +76,17 @@ first, then container path matching, then the corresponding host workspace path,
 then the configured default. An explicit nonexistent profile is an error that
 names the selector; it never switches to a different backend. Resolved profile
 paths are projected onto the mounted checkout without rewriting host config.
-Host paths outside that checkout are excluded.
+Host paths outside that checkout are excluded. Resolution itself never fails on
+them, so `convoy config`, `paths` and `status` can still show and repair the
+profile. `convoy connect` applies the same mapping to a flag, env, path-matched,
+default or interactively chosen profile. When some folders map, it connects with
+those and warns once, naming the skipped folders. When none map, it refuses that
+connection before registering, naming the profile and pointing to `convoy paths
+add <folder> --profile <key>` or the workspace that holds the folders; under
+`--json` the refusal is a `failed` status event. It never substitutes the
+current folder or rewrites the profile (OS-2841). Profiles with no folders and
+service registrations are unaffected, so an empty environment still onboards
+through `convoy setup` or `convoy project add`.
 
 At each start, `convoy devcontainer --configure` configures Convoy MCP in the
 container-private `CODEX_HOME`. It preserves unrelated Codex settings and replaces
