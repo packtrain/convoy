@@ -6,7 +6,7 @@ sends a message into the thread and the agent starts a new run. An agent
 can open a PR, watch it, and keep fixing it until it is ready, without an
 engineer relaying what CI said.
 
-Tracking: OS-2173. Status: slices 1–4 built (OS-2541, OS-2542, OS-2543, OS-2544); slice 5 planned.
+Tracking: OS-2173. Status: slices 1–4 built (OS-2541, OS-2542, OS-2543, OS-2544), slice 6 built (OS-2883); slice 5 planned.
 
 The design follows t3code's `watch_pull_request`
 (`reference/t3code/apps/server/src/orchestration-v2/pullRequestWatch.ts`),
@@ -82,7 +82,7 @@ one is reported again.
 |---|---|---|
 | Checks failed | A check on the current head failed or was cancelled, and it was not already reported for this head. Convoy's own Pull request checks are left out: they come from the agent's reports | 1 |
 | Checks passed | Every required check passed on the current head (every check, when none is required). A required check that hasn't reported yet holds it, and so does any check of that name that hasn't passed: GitHub requires every one, such as a run and a status with one name. Checks that already passed when the watch started are not reported | 2 |
-| Checks finished | Every check has finished on this head, some still fail, and a failure was seen while checks still ran (at the start or in an evaluation). A rerun keeps it owed. Its list carries every failing check, so the same message has no "Checks failed" section | 2 |
+| Checks finished | Every check has finished on this head, some still fail, and a failure was seen while checks still ran (at the start or in an evaluation). A rerun keeps it owed, and `rerun-checks` makes it owed. Its list carries every failing check, so the same message has no "Checks failed" section. When none fails any more and "Checks passed" isn't sent in its place, it reads "and none fail" (slice 6) | 2 |
 | Conflicts | The branch starts to conflict with its base. Not tied to the head: a push that leaves the conflict is no news, and a conflict that was resolved and comes back is reported again. While GitHub still computes mergeability, the last answer stands | 2 |
 | Comments and reviews | A collaborator or an App other than the watch's account commented on the PR's conversation or its code, or submitted a review, after the watch's `seenThrough`. A review with no verdict and no text is left out: its review comments are listed | 3 |
 
@@ -168,6 +168,80 @@ Look into each item and act on it as your task requires. The watch stays on, so 
   ([agent-sent messages](cli-thread-agent-sent-messages.md)) and the badge
   reads "GitHub", in the history and in the queued strip above the composer
   while the message waits for the CLI.
+
+## Re-running failed checks (slice 6)
+
+A check can fail for a reason the code didn't cause: a flaky test, a
+network timeout, a dead runner. The agent can re-run it instead of waiting
+for a person to click "Re-run failed jobs" on GitHub (OS-2883).
+
+- `convoy threads rerun-checks <threadId>` re-runs the failed jobs of the
+  PR's CI: every GitHub Actions workflow run on the head of the thread's
+  Attached pull request whose event is `pull_request`,
+  `pull_request_target`, or `push` and whose conclusion is `failure`,
+  `timed_out`, or `cancelled`, with `POST /actions/runs/{id}/rerun-failed-jobs`.
+  A `push` run counts only on the PR's head branch (`head_branch`). A run
+  still in progress is left alone, and so is a manual or scheduled run on
+  the same commit, such as a deployment (`workflow_dispatch`), or a push of
+  the same commit to another branch, such as a release. The
+  head's runs are read 100 a page, up to 10 pages. The MCP tool `rerun_failed_checks` does the
+  same, for an agent without a shell.
+- It runs as the caller's Linked GitHub account, like every write
+  ([ADR 0012](../adr/0012-pr-writes-act-as-the-users-own-github-account.md)),
+  so GitHub's write access on the repository decides it. It reads the PR
+  and its runs with that token too: an installation token asking for
+  Actions would be refused on an App installed without it, and Convoy
+  would disconnect the repository.
+- Only the thread's owner can run it, on a thread with an Attached pull
+  request in a connected repository. A thread without one is refused with
+  "This thread has no attached pull request. Watch it first with
+  `convoy threads watch-pr`." A closed or merged PR is refused as for a
+  watch.
+- **Retry cap.** A workflow run on one head commit is re-run until its
+  attempt reaches 3 (GitHub's `run_attempt`), so two re-runs after the
+  first try. A push starts at attempt 1 again. Past the cap the command
+  lists the run as not re-run, and the agent should treat the failure as
+  real. A run whose attempt GitHub doesn't send counts as at the cap, and
+  the command says the count may be unknown.
+  Convoy stores nothing for this.
+- Each re-run is its own request. When GitHub refuses some and takes
+  others, the command lists the refused ones as `notRerun` and the watch
+  still hears of the rest. When it refuses all of them, the command fails
+  with the refusal below. A 401 or a rate limit before GitHub took any
+  re-run fails the command, and a 401 there first renews the token and
+  reads the PR again. After GitHub took one, either ends the batch: the
+  runs not reached join `notRerun`, so no request is sent twice and the
+  watch is told about the head the re-runs went to.
+- The command prints the runs it re-ran with their new attempt and link,
+  the runs left at the cap, and the runs not re-run. With nothing to re-run it says so, and that
+  checks from other CI systems (commit statuses, other Apps' check runs)
+  can't be re-run from Convoy.
+- **Watched thread.** The watch owes "Checks finished" for the head, so a
+  re-run that fails again is reported: on the same head an already
+  reported check is otherwise no news. A re-run that passes is reported
+  too: when every check finished and none fails, and "Checks passed" isn't
+  sent in its place, the message reads "Every check finished on 1a2b3c4,
+  and none fail." That happens when "Checks passed" was already reported
+  for the head (an optional check failed after the required ones passed).
+  When a required check hasn't passed (it never reported, or it is
+  Convoy's own and fails), it adds ", but not every required check has
+  passed". A re-run on a head the watch hasn't read yet moves the watch to
+  that head, with nothing reported on it, as its evaluation would. The
+  thread counts as Checks running
+  at once, and the watch evaluates 45 seconds later, replacing an
+  evaluation on its way whose read may predate the re-run. Without a watch
+  the command prints how to get the result: `convoy threads watch-pr`.
+- **Errors.** No Linked GitHub account: "Re-running checks acts as your
+  GitHub account. Connect GitHub in Convoy first." GitHub refusing the read
+  or the re-run (403, 404): "GitHub refused to re-run the checks. The
+  Convoy GitHub App needs Actions read and write, and your GitHub account
+  write access to the repository."
+- The App asks for Actions read and write. An App created before this asks
+  for it once its owner adds the permission; until each installation
+  accepts it, re-running is refused with the message above. Nothing else
+  changes for those installations.
+- No button on the check cards for people yet: GitHub's own button is one
+  click away. Add one when people ask for it.
 
 ## When a watch ends
 
@@ -309,8 +383,8 @@ thread's own state decides its bucket again.
   check exists, so a thread whose agent pushed and ended its turn stays in
   Running. The evaluation 45 seconds later reads the new head and clears
   it when the head has no running checks. A check that starts on its own,
-  such as a rerun, reaches Running through that check's `created` or
-  `rerequested` event, so the thread shows its own state until that
+  such as a rerun from GitHub, reaches Running through that check's `created` or
+  `rerequested` event (`rerun-checks` sets it at once), so the thread shows its own state until that
   evaluation, up to 45 seconds.
 - An evaluation that had an event during its read only sets the flag. Its
   read may predate a push that set it, so the follow-up evaluation decides
@@ -365,3 +439,6 @@ thread's own state decides its bucket again.
 5. **The owner's own comments.** Let a comment the owner wrote on GitHub
    wake the agent while comments the agent posts with the same account
    still do not. That needs a way to tell them apart. Not designed yet.
+6. **Re-running failed checks.** `threads rerun-checks` and
+   `rerun_failed_checks`, the retry cap, and the watch owing "Checks
+   finished" after a re-run. Built (OS-2883).

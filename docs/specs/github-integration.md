@@ -927,8 +927,10 @@ dedicated webhook routing.
 
 The App requests every permission the plan needs from the first slice:
 Pull requests write, Issues write (comments), and Contents write (merge,
-branch deletion), Checks write (publishing Pull request checks), plus read
-access to commit statuses.
+branch deletion), Checks write (publishing Pull request checks), Actions
+write (an agent re-running failed checks, added later:
+[Pull request watch → Re-running failed checks](pull-request-watch.md#re-running-failed-checks-slice-6)),
+plus read access to commit statuses.
 Changing an App's permissions later makes every connected organization's
 owner re-approve, and an organization whose owner never approves quietly
 stops working. The install screen explains that writes act as the member's

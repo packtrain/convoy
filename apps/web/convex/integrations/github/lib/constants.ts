@@ -19,6 +19,8 @@ export function syncRetryDelayMs(attempt: number): number {
 // Pull request watch (docs/specs/pull-request-watch.md).
 /** Check events in this window become one evaluation: one read and at most one message. */
 export const WATCH_EVALUATION_DELAY_MS = 45_000;
+/** A workflow run is re-run until GitHub's `run_attempt` reaches this, per head commit (pull-request-watch.md#re-running-failed-checks-slice-6). */
+export const RERUN_ATTEMPTS_MAX = 3;
 /** An evaluation still unfinished this long after its time died; the next event replaces it. */
 export const WATCH_EVALUATION_STALE_MS = 5 * 60_000;
 /** Watches one PR takes, so an event reaches every one in a transaction. */

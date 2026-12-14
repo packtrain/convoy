@@ -13,6 +13,7 @@ import { attachPullRequestToThreadCommand } from "./attach-pr.js";
 import { attachIssueToThreadCommand } from "./attach-issue.js";
 import { watchPullRequestCommand } from "./watch-pr.js";
 import { unwatchPullRequestCommand } from "./unwatch-pr.js";
+import { rerunChecksCommand } from "./rerun-checks.js";
 import { listThreadChecksCommand } from "./checks.js";
 import { readGuideCommand } from "./read-guide.js";
 import { submitGuideCommand } from "./submit-guide.js";
@@ -34,6 +35,7 @@ export const threadsCommand = new Command("threads")
   .addCommand(attachIssueToThreadCommand)
   .addCommand(watchPullRequestCommand)
   .addCommand(unwatchPullRequestCommand)
+  .addCommand(rerunChecksCommand)
   .addCommand(attachToResponseCommand)
   .addCommand(listThreadChecksCommand)
   .addCommand(submitGuideCommand)

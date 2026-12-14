@@ -1,5 +1,5 @@
-import { ConvexError, v, type Infer } from "convex/values";
-import { action, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
+import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { ProjectPermission } from "../../../lib/authz/permissions";
@@ -17,8 +17,10 @@ import {
 import { ensure } from "../../lib/shared/ensure";
 import { getThreadById, setThreadAttachedPullRequest, setThreadPullRequestChecksRunning } from "../../cli/threads/lib/cliThreadsRepo";
 import { errors } from "./errors";
+import { withUserToken } from "./accounts";
 import {
   MAX_SYNC_ATTEMPTS,
+  RERUN_ATTEMPTS_MAX,
   syncRetryDelayMs,
   WATCH_COMMENT_ONLY_WAKES_MAX,
   WATCH_COMMENT_OVERLAP_MS,
@@ -28,6 +30,7 @@ import {
   fetchHeadChecks,
   fetchPullRequestComments,
   fetchRequiredChecks,
+  fetchWorkflowRuns,
   GithubError,
   githubFetch,
   isAccessLoss,
@@ -37,7 +40,7 @@ import {
   toUserError,
 } from "./lib/github";
 import { endWatch, scheduleWatchEvaluation } from "./lib/lifecycle";
-import { normalizeChecks, normalizeComment, normalizeMergeability, normalizePullRequest, normalizeReview, normalizeReviewComment, record, userId } from "./lib/parsers";
+import { normalizeChecks, normalizeComment, normalizeMergeability, normalizePullRequest, normalizeReview, normalizeReviewComment, num, record, userId } from "./lib/parsers";
 import { findRepositoryLinkForProjectAndRepository, listActiveRepositoryLinksForProject } from "./lib/integrationRepositoryLinksRepo";
 import { findLinkedRepository, getRepositoryById } from "./lib/integrationRepositoriesRepo";
 import { findLinkedAccount } from "./lib/integrationLinkedAccountsRepo";
@@ -399,6 +402,132 @@ export const getForThread = query({
   },
 });
 
+// --- Re-running failed checks (slice 6) ---
+
+/** Conclusions GitHub's "Re-run failed jobs" takes. */
+const RERUN_CONCLUSIONS = new Set(["failure", "timed_out", "cancelled"]);
+/** The PR's CI: a manual or scheduled run on the same commit, such as a deployment, is not re-run. */
+const RERUN_EVENTS = new Set(["pull_request", "pull_request_target", "push"]);
+
+const rerunTargetValidator = v.object({ organizationId: v.id("organizations"), context: syncContextValidator, pullRequest: attachedPullRequestValidator });
+
+/** The caller's thread's Attached pull request, in a repository the project connects. */
+export const getRerunTarget = internalQuery({
+  args: { threadId: v.id("cliThreads"), apiKey: v.optional(v.string()) },
+  returns: rerunTargetValidator,
+  handler: async (ctx, args) => {
+    const thread = await requireOwnThread(ctx, args.threadId, args.apiKey);
+    const pullRequest = await ensure(thread.attachedPullRequest ?? null).notNull(errors.RERUN_PULL_REQUEST_REQUIRED);
+    const { link, repository } = await ensure(
+      findLinkedRepository(ctx, await listActiveRepositoryLinksForProject(ctx, thread.projectId), pullRequest)
+    ).notNull(errors.RERUN_NOT_CONNECTED);
+    return { organizationId: link.organizationId, context: toSyncContext(link, repository), pullRequest };
+  },
+});
+
+/** A watch owes "Checks finished" for the re-run head, so a check that fails again is reported; returns whether one watches. */
+export const noteRerun = internalMutation({
+  args: { threadId: v.id("cliThreads"), headSha: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { threadId, headSha }) => {
+    const watch = await getWatchByThreadId(ctx, threadId);
+    const thread = await getThreadById(ctx, threadId);
+    if (!watch || !thread) return false;
+    // A head the watch hasn't read yet starts fresh, as its evaluation would start it.
+    await patchWatch(ctx, watch._id, watch.headSha === headSha ? { finishOwed: true } : { headSha, failedChecks: [], passedReported: undefined, finishOwed: true });
+    await setThreadPullRequestChecksRunning(ctx, thread, true);
+    // Replaces an evaluation on its way, whose read may predate the re-run.
+    await scheduleWatchEvaluation(ctx, watch._id, Date.now() + WATCH_EVALUATION_DELAY_MS);
+    return true;
+  },
+});
+
+const rerunArgs = { threadId: v.id("cliThreads"), apiKey: v.optional(v.string()) };
+
+const rerunResultValidator = v.object({
+  pullRequest: v.string(),
+  url: v.string(),
+  headSha: v.string(),
+  rerun: v.array(v.object({ ...checkLineValidator.fields, attempt: v.number() })),
+  /** Failed runs already at RERUN_ATTEMPTS_MAX: the failure is likely real. */
+  capped: v.array(checkLineValidator),
+  /** Failed runs GitHub refused, or didn't get to after a rate limit, while it re-ran others. */
+  notRerun: v.array(checkLineValidator),
+  /** A watch reports the re-runs' results. */
+  watched: v.boolean(),
+});
+type RerunResult = Infer<typeof rerunResultValidator>;
+
+/** `convoy threads rerun-checks`: re-runs the failed GitHub Actions jobs on the Attached pull request's head, as the caller. */
+export const rerunFailedChecks = action({
+  args: rerunArgs,
+  returns: rerunResultValidator,
+  handler: (ctx, args) => rerunFailedChecksFor(ctx, args),
+});
+
+/** `rerunFailedChecks`'s body, called directly by the `rerun_failed_checks` MCP tool. */
+export async function rerunFailedChecksFor(ctx: ActionCtx, args: ObjectType<typeof rerunArgs>): Promise<RerunResult> {
+  const target: Infer<typeof rerunTargetValidator> = await ctx.runQuery(internal.integrations.github.pullRequestWatches.getRerunTarget, args);
+  const base = repoPath(target.context);
+  const { number } = target.pullRequest;
+  // Read with the member's token too: an installation token asking for Actions fails on an App installed without it.
+  const { headSha, rerun, capped, notRerun } = await withUserToken(
+    ctx,
+    target.organizationId,
+    async (token) => {
+      const { state, headSha, headRef } = normalizePullRequest(await githubFetch(`${base}/pulls/${number}`, { token }));
+      if (state !== "open") throw new ConvexError(errors.watchPullRequestEnded(number, state));
+      const failed = (await fetchWorkflowRuns(token, target.context, headSha))
+        .map(record)
+        .filter(
+          (run) =>
+            run.status === "completed" &&
+            RERUN_CONCLUSIONS.has(String(run.conclusion)) &&
+            RERUN_EVENTS.has(String(run.event)) &&
+            // A push to another branch at the same commit, such as a release, is not the PR's CI.
+            (run.event !== "push" || run.head_branch === headRef)
+        );
+      // An attempt GitHub didn't send counts as the cap, so the cap can't be skipped.
+      const attempt = (run: Record<string, unknown>) => (Number.isInteger(run.run_attempt) && Number(run.run_attempt) > 0 ? Number(run.run_attempt) : RERUN_ATTEMPTS_MAX);
+      const line = (run: Record<string, unknown>) => ({
+        name: oneLine(typeof run.name === "string" ? run.name : "workflow", NAME_MAX),
+        url: httpUrl(typeof run.html_url === "string" ? run.html_url : null),
+      });
+      const eligible = failed.filter((run) => attempt(run) < RERUN_ATTEMPTS_MAX);
+      const rerun: RerunResult["rerun"] = [];
+      const notRerun: RerunResult["notRerun"] = [];
+      let refusal: unknown = null;
+      for (const [at, run] of eligible.entries()) {
+        try {
+          await githubFetch(`${base}/actions/runs/${num(run.id)}/rerun-failed-jobs`, { token }, { method: "POST" });
+          rerun.push({ ...line(run), attempt: attempt(run) + 1 });
+        } catch (error) {
+          if (!(error instanceof GithubError)) throw error;
+          const stop = error.status === 401 || error.rateLimited;
+          // Nothing re-run yet: the error is the answer, and a 401 gets a fresh token and a fresh read.
+          if (stop && rerun.length === 0) throw error;
+          refusal ??= error;
+          // Past an accepted re-run, a 401 or a rate limit ends the batch instead, so nothing is sent twice.
+          if (stop) {
+            notRerun.push(...eligible.slice(at).map(line));
+            break;
+          }
+          notRerun.push(line(run));
+        }
+      }
+      if (rerun.length === 0 && refusal !== null) throw refusal;
+      return { headSha, rerun, notRerun, capped: failed.filter((run) => attempt(run) >= RERUN_ATTEMPTS_MAX).map(line) };
+    },
+    args.apiKey
+  ).catch((error: unknown) => {
+    if (error instanceof ConvexError && error.data === errors.GITHUB_ACCOUNT_REQUIRED) throw new ConvexError(errors.RERUN_ACCOUNT_REQUIRED);
+    if (error instanceof GithubError && !error.rateLimited && (error.status === 403 || error.status === 404)) throw new ConvexError(errors.RERUN_REFUSED);
+    throw toUserError(error);
+  });
+  const watched = rerun.length > 0 && (await ctx.runMutation(internal.integrations.github.pullRequestWatches.noteRerun, { threadId: args.threadId, headSha }));
+  return { pullRequest: attachedPullRequestName(target.pullRequest), url: attachedPullRequestUrl(target.pullRequest), headSha, rerun, capped, notRerun, watched };
+}
+
 // --- Evaluation ---
 
 /** The watch's thread and link, or null once the watch should end: thread Done or deleted, repository disconnected. */
@@ -623,15 +752,19 @@ export const applyEvaluation = internalMutation({
     const failing = read.checks.filter((check) => check.state === "failure");
     const running = read.checks.some((check) => check.state === "pending");
     const failed = failing.filter((check) => !reported.includes(check.key));
-    const finished = sameHead && watch.finishOwed === true && !running && failing.length > 0;
     const alreadyPassed = sameHead && watch.passedReported === true;
     const passed = !alreadyPassed && read.passed !== undefined;
+    const settled = sameHead && watch.finishOwed === true && !running;
+    const finished = settled && failing.length > 0;
+    // A re-run that passed is news too, unless "Checks passed" says it now.
+    const recovered = settled && failing.length === 0 && !passed;
     const conflicts = read.mergeable === "unknown" ? watch.conflicts === true : read.mergeable === "conflicting";
     const sha = read.headSha.slice(0, 7);
     // Once every check finished, one list carries every failure, new or not.
     const checkNews = [
       ...(failed.length > 0 && !finished ? [`- Checks failed on ${sha}:`, ...checkLines(failed)] : []),
       ...(finished ? [`- Every check finished on ${sha}, and these still fail:`, ...checkLines(failing)] : []),
+      ...(recovered ? [`- Every check finished on ${sha}, and none fail${alreadyPassed ? "" : ", but not every required check has passed"}.`] : []),
       ...(passed ? [`- Every ${read.passed === "required" ? "required " : ""}check passed on ${sha}.`] : []),
       ...(conflicts && !watch.conflicts ? [`- The branch now conflicts with ${read.baseRef}.`] : []),
     ];

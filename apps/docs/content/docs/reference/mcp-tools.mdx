@@ -1467,6 +1467,23 @@ PR has commits the Guide does not cover), and `guide`: the Guide named by
 `guideId` with its `steps`, else the newest ready Guide, else null. Every
 project member can read Guides.
 
+### `rerun_failed_checks`
+
+Re-run the failed GitHub Actions jobs on the head of your thread's attached
+pull request, as `convoy threads rerun-checks` does, for a failure the code
+didn't cause. Requires `threadId`: a thread you own with an attached pull
+request. It runs as your Linked GitHub account, which needs write access to
+the repository, and the Convoy GitHub App needs Actions read and write. Only
+the PR's CI is re-run: `pull_request`, `pull_request_target`, and `push` runs
+on the PR's branch, not manual runs such as a deployment or pushes to other
+branches. A run is re-run until its third attempt.
+
+Returns `pullRequest`, `url`, `headSha`, `rerun` (each run's `name`, `url`,
+and new `attempt`), `capped` (runs past the third attempt, whose failure is
+likely real), `notRerun` (runs GitHub refused, or didn't get to after a rate limit, while
+it re-ran others), and
+`watched`: true when the thread's pull request watch reports the results.
+
 ## Authentication and errors
 
 - **Auth.** Every request must carry `Authorization: Bearer <api-key>`.

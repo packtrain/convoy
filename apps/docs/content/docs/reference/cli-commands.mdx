@@ -1170,6 +1170,24 @@ the thread is marked Done or deleted, the repository is disconnected, or after
 Stops the watch. The pull request stays attached. JSON output is
 `{ "threadId": "..." }`.
 
+### `convoy threads rerun-checks <threadId>`
+
+```bash
+convoy threads rerun-checks "$CONVOY_THREAD_ID"
+```
+
+Re-runs the failed jobs of the GitHub Actions runs of the PR's CI
+(`pull_request`, `pull_request_target`, and `push` runs on the PR's branch, not manual runs such as a deployment or pushes to other branches) on the
+head of the thread's attached pull request, for a failure the code didn't
+cause: a flaky test, a timeout, a dead runner. It acts as your Linked GitHub account, which
+needs write access to the repository, and the Convoy GitHub App needs Actions
+read and write. A run is re-run until its third attempt; the command lists
+runs past that, whose failure is likely real. A push starts the count over.
+On a watched thread the watch reports the results, including a check that
+fails again. Runs GitHub refused, or didn't get to after a rate limit, while it took others are listed. Checks from
+other CI systems can't be re-run. JSON output is
+`{ "pullRequest", "url", "headSha", "rerun": [{ "name", "url", "attempt" }], "capped": [{ "name", "url" }], "notRerun": [{ "name", "url" }], "watched" }`.
+
 ### `convoy threads move-worktree <threadId> <path>`
 
 ```bash
