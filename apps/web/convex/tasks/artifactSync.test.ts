@@ -9,6 +9,13 @@ import { ARTIFACT_SCHEMA_EXTENSIONS, getTaskDescriptionSchema } from "@/lib/task
 import { artifactContentCodec } from "../lib/contracts/taskDescription";
 import type { Id } from "../_generated/dataModel";
 import { errors } from "./errors";
+import { getAuthenticatedAccess } from "../lib/access/auth";
+
+// Counts access checks, to show a snapshot runs one.
+vi.mock("../lib/access/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/access/auth")>();
+  return { ...actual, getAuthenticatedAccess: vi.fn(actual.getAuthenticatedAccess) };
+});
 
 const schema = getTaskDescriptionSchema();
 const insertText = (pos: number, text: string) => new ReplaceStep(pos, pos, new Slice(Fragment.from(schema.text(text)), 0, 0));
@@ -115,6 +122,8 @@ describe("tasks.artifactSync", () => {
 
     // Archived while an editor is connected: its steps stop landing.
     await t.run((runCtx) => runCtx.db.patch("tasks", task._id, { isArchived: true }));
+    // Unarchiving would not make HTML editable, so it keeps the Markdown-only error.
+    await expect(asUser.mutation(api.tasks.artifactSync.open, { id: html })).rejects.toThrow("Only Markdown artifacts can be edited live");
     await expect(
       asUser.mutation(api.tasks.artifactSync.submitSteps, { id: artifactId, version: 1, clientId: "c", steps: [JSON.stringify(insertText(1, "x").toJSON())] })
     ).rejects.toThrow("Artifacts on an archived task are read-only");
@@ -192,16 +201,18 @@ describe("tasks.artifactSync", () => {
     expect(Object.keys(artifactContentCodec().schema.marks)).toEqual(Object.keys(getSchema(ARTIFACT_SCHEMA_EXTENSIONS).marks));
   });
 
-  test("a snapshot writes content, updatedBy and updatedAt, and logs artifact_updated", async () => {
+  test("a snapshot writes content, updatedBy and updatedAt, logs artifact_updated, and checks access once", async () => {
     const { asUser, artifactId, task, t, user } = await setup("hello");
     await asUser.mutation(api.tasks.artifactSync.open, { id: artifactId });
     await submitTyping(asUser, artifactId, 1, insertText(6, " world"));
     const { doc, version } = await loadDoc(asUser, artifactId);
     const before = await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+    vi.mocked(getAuthenticatedAccess).mockClear();
 
     await withScheduled(t, () =>
       asUser.mutation(api.tasks.artifactSync.submitSnapshot, { id: artifactId, version, content: JSON.stringify(doc.toJSON()) })
     );
+    expect(getAuthenticatedAccess).toHaveBeenCalledTimes(1);
 
     const stored = await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
     expect(stored).toMatchObject({ content: "hello world", updatedBy: user._id });

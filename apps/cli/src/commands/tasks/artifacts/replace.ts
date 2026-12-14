@@ -12,7 +12,7 @@ import {
   resolveOutputMode,
   type OutputOptions,
 } from "../../../lib/output.js";
-import { resolveRequiredStringInput } from "./parsers.js";
+import { resolveExactReplaceInputs } from "../../../lib/text-input.js";
 import { threadAttributionArgs } from "../../../lib/constants.js";
 
 interface ReplaceTaskArtifactOptions extends OutputOptions {
@@ -37,24 +37,7 @@ export const replaceTaskArtifactCommand = addGlobalOptions(
 ).action(async (artifactId: string, options: ReplaceTaskArtifactOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, http }) => {
     const outputMode = resolveOutputMode(options);
-    const oldString = resolveRequiredStringInput({
-      inlineValue: options.oldString,
-      filePath: options.oldStringFile,
-      inlineLabel: "--old-string",
-      fileLabel: "--old-string-file",
-      displayName: "old string",
-    });
-    const newString = resolveRequiredStringInput({
-      inlineValue: options.newString,
-      filePath: options.newStringFile,
-      inlineLabel: "--new-string",
-      fileLabel: "--new-string-file",
-      displayName: "new string",
-    });
-
-    if (oldString.length === 0) {
-      throw new Error("oldString must be non-empty.");
-    }
+    const { oldString, newString } = resolveExactReplaceInputs(options);
 
     const parsedArtifactId = parseId(artifactId, "artifactId");
     const mutationArgs: Omit<

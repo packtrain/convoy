@@ -157,7 +157,7 @@ The sync API checks what the library stores unchecked:
   own Markdown and matches old and new blocks by longest common subsequence.
   Each run of changed blocks becomes one replace step, narrowed with
   `findDiffStart`/`findDiffEnd`. The function lives in
-  `convex/lib/contracts/taskDescription.ts`, beside the codec, because the
+  `convex/lib/collaboration/blockDiff.ts`, a pure module, because the
   artifact source mode runs it in the browser too. A whole-document diff would replace
   everything from the first change to the last, and an edit to paragraphs 1
   and 5 would drop what a user is typing in paragraph 3.

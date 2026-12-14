@@ -92,9 +92,10 @@ function commentDecorationsPlugin(onDetachedChange: { current: DetachedChange })
       let reported = "";
       const report = (state: EditorState) => {
         const placed = commentDecorationsKey.getState(state)?.placed ?? [];
-        const index = docText(state.doc);
         const positions = new Map<string, number>();
-        for (const comment of placed) if (comment.range) positions.set(comment.id, offsetAt(index, comment.range.from));
+        // Built only for a placed comment: on mount none has a range yet.
+        let index: DocText | undefined;
+        for (const comment of placed) if (comment.range) positions.set(comment.id, offsetAt((index ??= docText(state.doc)), comment.range.from));
         reported = signature(placed);
         onDetachedChange.current(placed.filter((comment) => !comment.range).map((comment) => comment.id), positions);
       };

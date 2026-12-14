@@ -40,6 +40,7 @@ import {
 } from "./lib/artifacts/validators";
 import { exactReplaceResultValidator, type ExactReplaceResult } from "./lib/validators";
 import { errors } from "./errors";
+import { requireArtifactAccess, requireWritableArtifact } from "./lib/artifacts/permissions";
 
 /**
  * View access: empty/null when unauthenticated, the task is missing or
@@ -103,25 +104,6 @@ async function getViewableArtifact(
   }
 
   return toTaskArtifact(live ? { ...artifact, content: await readArtifactMarkdown(ctx, artifact) } : artifact);
-}
-
-/** Edit access: throws unless the artifact and its task exist and the principal has TASK_UPDATE. */
-async function requireEditableArtifact(ctx: MutationCtx, artifactId: Id<"taskArtifacts">, apiKey: string | undefined) {
-  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
-
-  const artifact = await ensure(getArtifactById(ctx, artifactId)).notNull(errors.ARTIFACT_NOT_FOUND);
-  const task = await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(errors.TASK_NOT_FOUND);
-
-  await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
-
-  return { user, artifact, task };
-}
-
-/** Edit access to the artifact itself: an archived task's artifacts are read-only (docs/specs/task-artifacts.md#live-editing). */
-async function requireWritableArtifact(ctx: MutationCtx, artifactId: Id<"taskArtifacts">, apiKey: string | undefined) {
-  const found = await requireEditableArtifact(ctx, artifactId, apiKey);
-  ensure(found.task.isArchived).isFalse(errors.ARTIFACT_ARCHIVED_READ_ONLY);
-  return found;
 }
 
 export const listTaskArtifactsByTask = query({
@@ -332,7 +314,7 @@ export const moveTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, artifact, task } = await requireEditableArtifact(ctx, args.artifactId, args.apiKey);
+    const { user, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
 
     if (artifact.taskId === args.taskId) {
       return null;
@@ -384,7 +366,7 @@ export const deleteTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, artifact, task } = await requireEditableArtifact(ctx, args.artifactId, args.apiKey);
+    const { user, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
 
     await deleteArtifact(ctx, artifact);
 

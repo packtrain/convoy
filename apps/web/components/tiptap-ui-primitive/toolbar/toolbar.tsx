@@ -31,7 +31,11 @@ const useToolbarNavigation = (
     const toolbar = toolbarRef.current
     if (!toolbar) return
 
-    const updateItems = () => setItems(collectItems())
+    // The same buttons keep the same array, so the effects below don't re-run.
+    const updateItems = () => {
+      const next = collectItems()
+      setItems((prev) => (prev.length === next.length && prev.every((el, i) => el === next[i]) ? prev : next))
+    }
 
     updateItems()
     const observer = new MutationObserver(updateItems)

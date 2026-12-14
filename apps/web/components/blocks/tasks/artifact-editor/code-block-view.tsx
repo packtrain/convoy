@@ -26,16 +26,18 @@ function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps
     editor.on("blur", onBlur);
     return () => void editor.off("focus", onFocus).off("blur", onBlur);
   }, [editor]);
-  const caretInBlock = useEditorState({
+  const caret = useEditorState({
     editor,
     selector: ({ editor: current }) => {
+      if (!current.isEditable) return "readonly";
       const pos = getPos();
-      if (!current.isEditable || pos === undefined) return false;
+      if (pos === undefined) return "outside";
       const { from, to } = current.state.selection;
-      return from > pos && to < pos + current.state.doc.nodeAt(pos)!.nodeSize;
+      return from > pos && to < pos + (current.state.doc.nodeAt(pos)?.nodeSize ?? 0) ? "inside" : "outside";
     },
   });
-  const editable = useEditorState({ editor, selector: ({ editor: current }) => current.isEditable });
+  const editable = caret !== "readonly";
+  const caretInBlock = caret === "inside";
   // Edit access went away: the menu closes and stays closed when access returns.
   if (!editable && pickerOpen) setPickerOpen(false);
   // The picker shows, and a diagram's source unfolds, while focus and the caret are in this block, or its menu is open.

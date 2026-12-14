@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { useEffect } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { getSchema } from "@tiptap/core";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
 import { ARTIFACT_SCHEMA_EXTENSIONS } from "@/lib/tasks/task-description-markdown";
 import { TaskDescriptionEditor } from "@/components/blocks/tasks/task-description-editor";
@@ -280,7 +281,34 @@ describe("artifact code blocks", () => {
     act(() => void editor().commands.insertContentAt(codeBlockStart(editor(), 1) + "const a = 1".length, "2"));
     expect(tokenize).not.toHaveBeenCalled();
     expect(container.querySelector('pre code span[style*="--shiki-dark"]')!.textContent).toBe("const");
+    // A plugin registered in the pause (the first image upload's) recreates every plugin view; the pending re-tokenize survives.
+    act(() => editor().registerPlugin(new Plugin({ key: new PluginKey("lateRegistered") })));
     await waitFor(() => expect(tokenize).toHaveBeenCalledWith("const a = 12;"));
+  });
+
+  test("typing outside code blocks dispatches no highlight transaction after the pause", async () => {
+    renderDiagram.mockResolvedValue({ svg: "<svg></svg>" });
+    const { container, editor } = renderEditor();
+    await waitFor(() => expect(container.querySelector('pre code span[style*="--shiki-dark"]')).not.toBeNull(), { timeout: 10_000 });
+    const transactions = vi.fn();
+    editor().on("transaction", transactions);
+
+    act(() => void editor().commands.insertContentAt(1 + "Intro".length, "!"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(transactions).toHaveBeenCalledTimes(1);
+  });
+
+  test("a code block deleted and undone before the pause gets its highlight back", async () => {
+    renderDiagram.mockResolvedValue({ svg: "<svg></svg>" });
+    const { container, editor } = renderEditor();
+    const highlighted = () => container.querySelector('pre code span[style*="--shiki-dark"]');
+    await waitFor(() => expect(highlighted()).not.toBeNull(), { timeout: 10_000 });
+
+    const pos = codeBlockStart(editor(), 1) - 1;
+    act(() => void editor().commands.deleteRange({ from: pos, to: pos + editor().state.doc.nodeAt(pos)!.nodeSize }));
+    act(() => void editor().commands.undo());
+    expect(editor().getText()).toContain("const a = 1;");
+    await waitFor(() => expect(highlighted()).not.toBeNull());
   });
 
   test("a block past the highlight budget stays plain", async () => {

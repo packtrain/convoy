@@ -1,5 +1,6 @@
 import { ConvexError } from "convex/values";
-import { artifactContentCodec, dataImageSources } from "../../../lib/contracts/taskDescription";
+import { artifactContentCodec } from "../../../lib/contracts/taskDescription";
+import { dataImageSources } from "../../../lib/contracts/artifactImages";
 import { ensure } from "../../../lib/shared/ensure";
 import { errors } from "../../errors";
 import { resolveArtifactContentType, type TaskArtifactContentType } from "./validators";

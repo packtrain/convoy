@@ -2,8 +2,6 @@ import type { OutputOptions } from "../../../lib/output.js";
 import { readTextFile } from "../../../lib/text-input.js";
 import { validateNoConflict } from "../parsers.js";
 
-export { resolveRequiredStringInput } from "../../../lib/text-input.js";
-
 export interface ArtifactContentOptions extends OutputOptions {
   content?: string;
   contentFile?: string;
