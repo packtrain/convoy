@@ -14,6 +14,8 @@ export type UseTableOfContentsOptions = {
   updateHash: boolean;
 };
 
+/** Space kept above a heading scrolled to, and the line a heading passes to become active. */
+export const TOP_OFFSET = 96;
 const editorHeadingSelector = ["h1", "h2", "h3", "h4", "h5", "h6"].map((tag) => `.tiptap ${tag}`).join(", ");
 const clickedHeadingLockMs = 1200;
 
@@ -166,9 +168,10 @@ export function useTableOfContents({
       }
 
       let activeIndex = 0;
+      const containerTop = isWindowScrollTarget(scrollTarget) ? 0 : scrollTarget.getBoundingClientRect().top;
 
       for (let index = 0; index < headingElements.length; index += 1) {
-        const top = getHeadingTopWithinScrollTarget(headingElements[index], scrollTarget);
+        const top = headingElements[index].getBoundingClientRect().top - containerTop;
 
         if (top > topOffset) {
           break;
@@ -301,23 +304,6 @@ function getEditorHeadingElements(editorRoot: HTMLElement) {
 
 function getScrollTarget(scrollContainerRef?: React.RefObject<HTMLElement | null>): ScrollTarget {
   return scrollContainerRef?.current ?? window;
-}
-
-function getHeadingTopWithinScrollTarget(
-  headingElement: HTMLElement | undefined,
-  scrollTarget: ScrollTarget
-) {
-  if (!headingElement) {
-    return Number.POSITIVE_INFINITY;
-  }
-
-  const headingTop = headingElement.getBoundingClientRect().top;
-
-  if (isWindowScrollTarget(scrollTarget)) {
-    return headingTop;
-  }
-
-  return headingTop - scrollTarget.getBoundingClientRect().top;
 }
 
 function isWindowScrollTarget(scrollTarget: ScrollTarget): scrollTarget is Window {

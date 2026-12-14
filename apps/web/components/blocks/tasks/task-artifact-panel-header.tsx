@@ -1,0 +1,202 @@
+"use client";
+
+import {
+  Download,
+  FileCode2,
+  FilePenLine,
+  FileText,
+  FoldHorizontal,
+  Maximize2,
+  MessageSquareText,
+  Minimize2,
+  UnfoldHorizontal,
+  X,
+} from "lucide-react";
+import { Spinner } from "@/components/custom/spinner";
+import { Button } from "@/components/ui/button";
+import { TooltipExt } from "@/components/custom/tooltip-ext";
+import { AppLink, type RouteTarget } from "@/lib/navigation";
+import {
+  UNTITLED_ARTIFACT_NAME,
+  useArtifactNameAutosave,
+  type UseArtifactNameAutosaveArgs,
+} from "@/lib/tasks/hooks/detail/use-artifact-name-autosave";
+import { cn } from "@/lib/utils";
+
+/** The artifact panel's header: the name, which autosaves, its save status, and the panel's actions. */
+export function TaskArtifactPanelHeader({
+  artifact,
+  onUpdateArtifact,
+  disabled,
+  isHtml,
+  isSourceMode,
+  onToggleSourceMode,
+  showWidthToggle,
+  isFullWidth,
+  onToggleFullWidth,
+  fullPage,
+  fullPageHref,
+  backTarget,
+  onDownload,
+  showCommentsToggle,
+  isCommentsOpen,
+  onToggleComments,
+  rootCommentCount,
+  onClose,
+}: UseArtifactNameAutosaveArgs & {
+  isHtml: boolean;
+  isSourceMode: boolean;
+  onToggleSourceMode: () => void;
+  showWidthToggle: boolean;
+  isFullWidth: boolean;
+  onToggleFullWidth: () => void;
+  fullPage: boolean;
+  fullPageHref: string | null;
+  backTarget?: RouteTarget;
+  onDownload: () => void;
+  showCommentsToggle: boolean;
+  isCommentsOpen: boolean;
+  onToggleComments: () => void;
+  rootCommentCount: number;
+  onClose: () => void;
+}) {
+  const { nameInputValue, setNameInputValue, saveState, saveStatusText } = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
+
+  return (
+    <div className="flex items-center justify-between border-b border-border px-4 py-1">
+      <div className="flex min-w-0 flex-1 items-center gap-2 pr-2">
+        <FileText className="size-4 text-muted-foreground" />
+        <input
+          type="text"
+          value={nameInputValue}
+          onChange={(event) => setNameInputValue(event.target.value)}
+          disabled={disabled}
+          placeholder={UNTITLED_ARTIFACT_NAME}
+          className="h-8 min-w-0 flex-1 bg-transparent text-sm font-medium text-foreground outline-none placeholder:text-muted-foreground"
+          aria-label="Artifact name"
+        />
+      </div>
+      <div className="flex items-center gap-1">
+        <div
+          aria-live="polite"
+          className="w-18 py-2 text-xs text-muted-foreground"
+          role="status"
+        >
+          {/* No spinner slot for the read-only cue, so it gets the whole cell. */}
+          {disabled ? (
+            <span className="block truncate text-right">Read-only</span>
+          ) : (
+            <div className="grid grid-cols-[12px_minmax(0,1fr)] items-center gap-1.5">
+              <span className="flex size-3 items-center justify-center">
+                {saveState === "saving" ? (
+                  <Spinner className="size-3" />
+                ) : null}
+              </span>
+              <span className="truncate">{saveStatusText}</span>
+            </div>
+          )}
+        </div>
+        {!isHtml ? (
+          <>
+            <TooltipExt content={isSourceMode ? "Rich text" : "Markdown source"}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="cursor-pointer"
+                onClick={onToggleSourceMode}
+                aria-label={isSourceMode ? "Rich text" : "Markdown source"}
+              >
+                {isSourceMode ? <FilePenLine /> : <FileCode2 />}
+              </Button>
+            </TooltipExt>
+            {showWidthToggle && <TooltipExt content={isFullWidth ? "Narrow width" : "Full width"}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="cursor-pointer"
+                onClick={onToggleFullWidth}
+                aria-label={isFullWidth ? "Narrow width" : "Full width"}
+              >
+                {isFullWidth ? <FoldHorizontal /> : <UnfoldHorizontal />}
+              </Button>
+            </TooltipExt>}
+          </>
+        ) : null}
+        {!fullPage && fullPageHref ? (
+          <TooltipExt content="Open full page">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="cursor-pointer"
+              asChild
+              aria-label="Open full page"
+            >
+              <a href={fullPageHref} target="_blank" rel="noopener noreferrer">
+                <Maximize2 />
+              </a>
+            </Button>
+          </TooltipExt>
+        ) : null}
+        {fullPage && backTarget ? (
+          <TooltipExt content="Back to task">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="cursor-pointer"
+              asChild
+              aria-label="Back to task"
+            >
+              <AppLink href={backTarget}>
+                <Minimize2 />
+              </AppLink>
+            </Button>
+          </TooltipExt>
+        ) : null}
+        <TooltipExt content="Download artifact">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="cursor-pointer"
+            onClick={onDownload}
+            aria-label="Download artifact"
+          >
+            <Download />
+          </Button>
+        </TooltipExt>
+        {showCommentsToggle ? (
+          <TooltipExt content={isCommentsOpen ? "Hide comments" : "Show comments"}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={cn(
+                "relative cursor-pointer",
+                isCommentsOpen && "bg-accent text-foreground"
+              )}
+              onClick={onToggleComments}
+              aria-label={isCommentsOpen ? "Hide comments" : "Show comments"}
+            >
+              <MessageSquareText />
+              {rootCommentCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full border border-border bg-muted px-1 text-[10px] font-medium leading-none text-muted-foreground">
+                  {rootCommentCount}
+                </span>
+              )}
+            </Button>
+          </TooltipExt>
+        ) : null}
+        {!fullPage && (
+          <TooltipExt content="Close">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={onClose}
+              aria-label="Close artifact"
+            >
+              <X />
+            </Button>
+          </TooltipExt>
+        )}
+      </div>
+    </div>
+  );
+}

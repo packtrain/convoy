@@ -379,7 +379,7 @@ comment stays in source mode.
   user switches back, closes the panel or leaves the page, and before Download
   or Send to thread read the doc. It doesn't go through `updateTaskArtifact`.
   It merges per top-level block (`applySourceEdit` in
-  `artifact-editor/artifact-source-editor.tsx`):
+  `artifact-editor/source-sync.ts`):
   1. Block keys of the text are matched against the doc the text was
      serialized from (`matchKeys`). An empty paragraph has one shared key, so
      the text's blank paragraphs match the doc's; an unmatched one in the doc
@@ -444,7 +444,7 @@ inserts the `/files/<id>` link, so the Markdown stores
 and takes no drops, since the task sidebar owns file drops; the uploader is
 `TaskDescriptionEditor`'s `uploadImage` prop.
 
-- `insertUploadedImages` (`lib/editor/tiptap-utils.ts`) runs every upload,
+- `insertUploadedImages` (`lib/editor/image-upload-placeholders.ts`) runs every upload,
   for artifacts and descriptions. Files of a type project files don't take, or
   over 50 MB, are skipped with "Only images can be added here" before anything
   changes, so a refused file never deletes the selection. Otherwise a selected
@@ -501,7 +501,7 @@ nothing in the Markdown, and the links keep working.
 hold data: image URLs. Upload the image with
 `convoy tasks artifacts upload-image <taskId> <file>` and link the /files/ URL
 it prints." when it adds an image with a refused `src`. HTML artifacts are not
-checked. `dataImageSources` (`convex/lib/contracts/taskDescription.ts`) finds
+checked. `dataImageSources` (`convex/lib/contracts/artifactImages.ts`) finds
 them for every check below: a `src` that isn't a string, or one a browser
 reads as `data:`, since URL parsing drops tabs and newlines anywhere and
 controls and spaces in front.

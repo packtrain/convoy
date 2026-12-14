@@ -1,26 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
-import {
-  Download,
-  FileCode2,
-  FilePenLine,
-  FileText,
-  FoldHorizontal,
-  Maximize2,
-  MessageSquarePlus,
-  MessageSquareText,
-  Minimize2,
-  UnfoldHorizontal,
-  X,
-} from "lucide-react";
 import { toast } from "@/lib/toast";
-import { ARTIFACT_COMMENT_SELECTION_SHORTCUT, formatHotkeyForPlatformLabel } from "@/lib/browser/hotkeys";
 import { TaskArtifactPanelSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
-import { Spinner } from "@/components/custom/spinner";
-import { Button } from "@/components/ui/button";
-import { TooltipExt } from "@/components/custom/tooltip-ext";
+import { TaskArtifactPanelHeader } from "@/components/blocks/tasks/task-artifact-panel-header";
 import { HtmlArtifactFrame } from "@/components/blocks/tasks/html-artifact-frame";
 import { ArtifactDocEditor } from "@/components/blocks/tasks/artifact-editor";
 import {
@@ -32,12 +16,8 @@ import {
   readCommentPrefs,
   writeCommentPrefs,
 } from "@/components/blocks/tasks/artifact-comments/lib/comment-prefs";
-import {
-  captureDocSelection,
-  commentAtTarget,
-  scrollToComment,
-  useCommentDecorations,
-} from "@/components/blocks/tasks/artifact-comments/comment-decorations";
+import { scrollToComment, useCommentDecorations } from "@/components/blocks/tasks/artifact-comments/comment-decorations";
+import { CommentSelectionArea } from "@/components/blocks/tasks/artifact-comments/comment-selection-area";
 import { SendCommentsToThreadMenu } from "@/components/blocks/tasks/artifact-comments/send-comments-to-thread-menu";
 import {
   composeArtifactCommentsMessage,
@@ -48,7 +28,7 @@ import {
   type CommentAnchor,
 } from "@/components/blocks/tasks/artifact-comments/lib/locate-anchor";
 import { useArtifactComments } from "@/lib/tasks/hooks/comments/use-artifact-comments";
-import { AppLink, appRoute, href, useRouteParams, type RouteTarget } from "@/lib/navigation";
+import { appRoute, href, useRouteParams, type RouteTarget } from "@/lib/navigation";
 import {
   Drawer,
   DrawerContent,
@@ -59,13 +39,10 @@ import {
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useElementWidth } from "@/hooks/browser/use-element-width";
 import { useResizePanel } from "@/hooks/ui/use-resize-panel";
+import { useToolbarHeight } from "@/hooks/ui/use-toolbar-height";
 import { SidebarResizeHandle } from "@/components/custom/sidebar-resize-handle";
 import { ARTIFACT_COMMENTS_RESIZE_BOUNDS } from "@/lib/tasks/constants";
 import { useTaskArtifact } from "@/lib/tasks/hooks/use-task-artifacts";
-import {
-  UNTITLED_ARTIFACT_NAME,
-  useArtifactNameAutosave,
-} from "@/lib/tasks/hooks/detail/use-artifact-name-autosave";
 import { downloadArtifact, downloadMarkdownArtifact } from "@/lib/tasks/download-artifact";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -221,12 +198,6 @@ function TaskArtifactPanelContent({
     params.organizationSlug && params.projectAlias
       ? href(appRoute.projectArtifact(params.organizationSlug, params.projectAlias, artifact._id))
       : null;
-  const {
-    nameInputValue,
-    setNameInputValue,
-    saveState,
-    saveStatusText,
-  } = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
   const editorScrollContainerRef = useRef<HTMLDivElement>(null);
   // The toggle only shows where the narrow measure can bind; source mode is always full width.
   const [canNarrow, setCanNarrow] = useState(true);
@@ -252,14 +223,16 @@ function TaskArtifactPanelContent({
     // Markdown with images downloads as a zip, after fetching them (docs/specs/task-artifacts.md#images).
     if (isDownloadingRef.current) return;
     isDownloadingRef.current = true;
-    await toast.busy("Preparing download…", { errorMessage: "Could not download artifact" }).then(async () => {
-      if (!(await downloadMarkdownArtifact(currentMarkdown(), artifact.fileName))) throw new Error("The browser couldn't save the file.");
-    });
-    isDownloadingRef.current = false;
+    try {
+      await toast.busy("Preparing download…", { errorMessage: "Could not download artifact" }).then(async () => {
+        if (!(await downloadMarkdownArtifact(currentMarkdown(), artifact.fileName))) throw new Error("The browser couldn't save the file.");
+      });
+    } finally {
+      isDownloadingRef.current = false;
+    }
   };
 
   // --- Artifact comments (markdown artifacts only; see docs/specs/artifact-comments.md)
-  const editorWrapperRef = useRef<HTMLDivElement>(null);
   const commentsContainerRef = useRef<HTMLDivElement>(null);
   const commentsResize = useResizePanel(commentsContainerRef, {
     bounds: ARTIFACT_COMMENTS_RESIZE_BOUNDS,
@@ -300,25 +273,14 @@ function TaskArtifactPanelContent({
   );
   const [pendingComment, setPendingComment] = useState<PendingArtifactComment | null>(null);
 
-  const setShowResolved = useCallback(
-    (show: boolean) => {
-      setShowResolvedState(show);
-      writeCommentPrefs({ showResolved: show, sort: commentSort });
-    },
-    [commentSort]
-  );
-  const setCommentSort = useCallback(
-    (sort: CommentSort) => {
-      setCommentSortState(sort);
-      writeCommentPrefs({ showResolved, sort });
-    },
-    [showResolved]
-  );
-  const [selectionButton, setSelectionButton] = useState<{
-    anchor: CommentAnchor;
-    top: number;
-    left: number;
-  } | null>(null);
+  const setShowResolved = useCallback((show: boolean) => {
+    setShowResolvedState(show);
+    writeCommentPrefs({ showResolved: show });
+  }, []);
+  const setCommentSort = useCallback((sort: CommentSort) => {
+    setCommentSortState(sort);
+    writeCommentPrefs({ sort });
+  }, []);
 
   const openThreads = useMemo(() => filterOpenCommentThreads(threads), [threads]);
   // Enrich anchors with their line range in the markdown source so the
@@ -398,7 +360,7 @@ function TaskArtifactPanelContent({
         ) {
           return prev;
         }
-        return new Map(positions);
+        return positions;
       });
     },
     []
@@ -426,61 +388,15 @@ function TaskArtifactPanelContent({
     [setCommentsOpen]
   );
 
-  /** Puts the Comment button under the editor's text selection; false when there is none. */
-  const showCommentButton = useCallback(() => {
-    const wrapper = editorWrapperRef.current;
-    // Source mode hides the editor, so its selection isn't what the user sees.
-    if (!wrapper || !liveEditor || isSourceMode) return false;
-    const selected = captureDocSelection(liveEditor.view);
-    if (!selected) return false;
-    const base = wrapper.getBoundingClientRect();
-    setSelectionButton({
-      anchor: selected.anchor,
-      top: selected.rect.bottom - base.top + 6,
-      left: Math.max(0, selected.rect.right - base.left - 40),
-    });
-    return true;
-  }, [liveEditor, isSourceMode]);
-
-  const handleEditorMouseUp = useCallback((event: MouseEvent) => {
-    // Pressing Comment itself keeps the quote it shows.
-    if (event.target instanceof Element && event.target.closest("[data-comment-button]")) return;
-    if (!liveEditor || isSourceMode || showCommentButton()) return;
-    setSelectionButton(null);
-    const hit = commentAtTarget(liveEditor.view, event.target);
-    if (hit) activateComment(hit as Id<"artifactComments">);
-  }, [liveEditor, isSourceMode, showCommentButton, activateComment]);
-
-  // A touch selection (long press, dragged handles) fires no mouseup on the editor; a mouse drag waits for it.
-  const lastPointerTypeRef = useRef<string | null>(null);
-  // From a pointerdown on Comment until its click or the next press: the tap clears the selection first.
-  const isPressingCommentRef = useRef(false);
-  useEffect(() => {
-    const onSelectionChange = () => {
-      if (lastPointerTypeRef.current !== "touch" || isPressingCommentRef.current) return;
-      if (!showCommentButton()) setSelectionButton(null);
-    };
-    document.addEventListener("selectionchange", onSelectionChange);
-    return () => document.removeEventListener("selectionchange", onSelectionChange);
-  }, [showCommentButton]);
-
   /** The Comment button's and Mod+Alt+M's action. An open draft keeps its quote; asking again refocuses it. */
   const openPendingComment = useCallback(
     (anchor: CommentAnchor) => {
-      setSelectionButton(null);
       setCommentsOpen(true);
       if (!pendingComment) return setPendingComment({ anchor });
       commentsContainerRef.current?.querySelector<HTMLTextAreaElement>("[data-pending-comment] textarea")?.focus();
     },
     [pendingComment, setCommentsOpen]
   );
-
-  const startPendingComment = useCallback(() => {
-    isPressingCommentRef.current = false;
-    if (!selectionButton) return;
-    openPendingComment(selectionButton.anchor);
-    window.getSelection()?.removeAllRanges();
-  }, [selectionButton, openPendingComment]);
 
   const startGeneralComment = useCallback(() => {
     setPendingComment({ anchor: null });
@@ -506,37 +422,8 @@ function TaskArtifactPanelContent({
   const showCommentsToggle = !isHtml && (rootCommentCount > 0 || !disabled);
 
   // Keep the comments-rail header exactly as tall as the editor toolbar so
-  // their bottom borders form one continuous line. The toolbar renders asynchronously.
-  const [toolbarHeight, setToolbarHeight] = useState<number | undefined>(undefined);
-  useEffect(() => {
-    if (isHtml || !isCommentsOpen) return;
-    const wrapper = editorWrapperRef.current;
-    if (!wrapper) return;
-
-    let resizeObserver: ResizeObserver | null = null;
-    const observeToolbar = () => {
-      const toolbar = wrapper.querySelector(".tiptap-toolbar");
-      if (!toolbar) return false;
-      const sync = () => setToolbarHeight(Math.round(toolbar.getBoundingClientRect().height));
-      sync();
-      resizeObserver = new ResizeObserver(sync);
-      resizeObserver.observe(toolbar);
-      return true;
-    };
-
-    if (observeToolbar()) {
-      return () => resizeObserver?.disconnect();
-    }
-    const mutationObserver = new MutationObserver(() => {
-      if (observeToolbar()) mutationObserver.disconnect();
-    });
-    mutationObserver.observe(wrapper, { childList: true, subtree: true });
-    return () => {
-      mutationObserver.disconnect();
-      resizeObserver?.disconnect();
-    };
-    // A new editor (the live one replacing the read copy) brings a new toolbar.
-  }, [isHtml, isCommentsOpen, liveEditor]);
+  // their bottom borders form one continuous line.
+  const toolbarHeight = useToolbarHeight(editorScrollContainerRef, !isHtml && isCommentsOpen, liveEditor);
 
   return (
     <ArtifactPanelFrame
@@ -545,145 +432,26 @@ function TaskArtifactPanelContent({
       compact={compact}
       fullPage={fullPage}
     >
-      <div className="flex items-center justify-between border-b border-border px-4 py-1">
-        <div className="flex min-w-0 flex-1 items-center gap-2 pr-2">
-          <FileText className="size-4 text-muted-foreground" />
-          <input
-            type="text"
-            value={nameInputValue}
-            onChange={(event) => setNameInputValue(event.target.value)}
-            disabled={disabled}
-            placeholder={UNTITLED_ARTIFACT_NAME}
-            className="h-8 min-w-0 flex-1 bg-transparent text-sm font-medium text-foreground outline-none placeholder:text-muted-foreground"
-            aria-label="Artifact name"
-          />
-        </div>
-        <div className="flex items-center gap-1">
-          <div
-            aria-live="polite"
-            className="w-18 py-2 text-xs text-muted-foreground"
-            role="status"
-          >
-            {/* No spinner slot for the read-only cue, so it gets the whole cell. */}
-            {disabled ? (
-              <span className="block truncate text-right">Read-only</span>
-            ) : (
-              <div className="grid grid-cols-[12px_minmax(0,1fr)] items-center gap-1.5">
-                <span className="flex size-3 items-center justify-center">
-                  {saveState === "saving" ? (
-                    <Spinner className="size-3" />
-                  ) : null}
-                </span>
-                <span className="truncate">{saveStatusText}</span>
-              </div>
-            )}
-          </div>
-          {!isHtml ? (
-            <>
-              <TooltipExt content={isSourceMode ? "Rich text" : "Markdown source"}>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="cursor-pointer"
-                  onClick={() => {
-                    setSelectionButton(null);
-                    if (isSourceMode) leaveSourceMode();
-                    else setIsSourceMode(true);
-                  }}
-                  aria-label={isSourceMode ? "Rich text" : "Markdown source"}
-                >
-                  {isSourceMode ? <FilePenLine /> : <FileCode2 />}
-                </Button>
-              </TooltipExt>
-              {showWidthToggle && <TooltipExt content={isFullWidth ? "Narrow width" : "Full width"}>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="cursor-pointer"
-                  onClick={toggleFullWidth}
-                  aria-label={isFullWidth ? "Narrow width" : "Full width"}
-                >
-                  {isFullWidth ? <FoldHorizontal /> : <UnfoldHorizontal />}
-                </Button>
-              </TooltipExt>}
-            </>
-          ) : null}
-          {!fullPage && fullPageHref ? (
-            <TooltipExt content="Open full page">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="cursor-pointer"
-                asChild
-                aria-label="Open full page"
-              >
-                <a href={fullPageHref} target="_blank" rel="noopener noreferrer">
-                  <Maximize2 />
-                </a>
-              </Button>
-            </TooltipExt>
-          ) : null}
-          {fullPage && backTarget ? (
-            <TooltipExt content="Back to task">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="cursor-pointer"
-                asChild
-                aria-label="Back to task"
-              >
-                <AppLink href={backTarget}>
-                  <Minimize2 />
-                </AppLink>
-              </Button>
-            </TooltipExt>
-          ) : null}
-          <TooltipExt content="Download artifact">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="cursor-pointer"
-              onClick={handleDownload}
-              aria-label="Download artifact"
-            >
-              <Download />
-            </Button>
-          </TooltipExt>
-          {showCommentsToggle ? (
-            <TooltipExt content={isCommentsOpen ? "Hide comments" : "Show comments"}>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className={cn(
-                  "relative cursor-pointer",
-                  isCommentsOpen && "bg-accent text-foreground"
-                )}
-                onClick={() => setCommentsOpen(!isCommentsOpen)}
-                aria-label={isCommentsOpen ? "Hide comments" : "Show comments"}
-              >
-                <MessageSquareText />
-                {rootCommentCount > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full border border-border bg-muted px-1 text-[10px] font-medium leading-none text-muted-foreground">
-                    {rootCommentCount}
-                  </span>
-                )}
-              </Button>
-            </TooltipExt>
-          ) : null}
-          {!fullPage && (
-            <TooltipExt content="Close">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={onClose}
-                aria-label="Close artifact"
-              >
-                <X />
-              </Button>
-            </TooltipExt>
-          )}
-        </div>
-      </div>
+      <TaskArtifactPanelHeader
+        artifact={artifact}
+        onUpdateArtifact={onUpdateArtifact}
+        disabled={disabled}
+        isHtml={isHtml}
+        isSourceMode={isSourceMode}
+        onToggleSourceMode={() => (isSourceMode ? leaveSourceMode() : setIsSourceMode(true))}
+        showWidthToggle={showWidthToggle}
+        isFullWidth={isFullWidth}
+        onToggleFullWidth={toggleFullWidth}
+        fullPage={fullPage}
+        fullPageHref={fullPageHref}
+        backTarget={backTarget}
+        onDownload={handleDownload}
+        showCommentsToggle={showCommentsToggle}
+        isCommentsOpen={isCommentsOpen}
+        onToggleComments={() => setCommentsOpen(!isCommentsOpen)}
+        rootCommentCount={rootCommentCount}
+        onClose={onClose}
+      />
 
       {isHtml ? (
         // html artifacts are render-only in-app; content edits happen via MCP/CLI.
@@ -699,35 +467,12 @@ function TaskArtifactPanelContent({
             ref={editorScrollContainerRef}
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden"
           >
-            <div
-              ref={editorWrapperRef}
-              className="relative flex flex-1 flex-col"
-              onMouseUp={handleEditorMouseUp}
-              // ARTIFACT_COMMENT_SELECTION_SHORTCUT (Mod+Alt+M) comments on the selection, the Comment button's keyboard
-              // route. Matched by `code`: on a Mac, Alt+M types "µ".
-              onKeyDown={(event) => {
-                if (!(event.metaKey || event.ctrlKey) || !event.altKey || event.code !== "KeyM") return;
-                if (disabled || !liveEditor || isSourceMode) return;
-                const selected = captureDocSelection(liveEditor.view);
-                if (!selected) return;
-                event.preventDefault();
-                openPendingComment(selected.anchor);
-              }}
-              // Shift+arrows or select-all: a keyboard selection gets the same Comment button.
-              onKeyUp={(event) => {
-                if (event.target instanceof Element && event.target.closest("[data-comment-button]")) return;
-                if (!showCommentButton()) setSelectionButton(null);
-              }}
-              onPointerDown={(event) => {
-                lastPointerTypeRef.current = event.pointerType;
-                isPressingCommentRef.current = event.target instanceof Element && !!event.target.closest("[data-comment-button]");
-              }}
-              onPointerCancel={() => {
-                // A press that became a scroll: no click follows, so recheck the selection now.
-                if (!isPressingCommentRef.current) return;
-                isPressingCommentRef.current = false;
-                if (!showCommentButton()) setSelectionButton(null);
-              }}
+            <CommentSelectionArea
+              editor={liveEditor}
+              disabled={disabled}
+              isSourceMode={isSourceMode}
+              onComment={openPendingComment}
+              onActivateComment={activateComment}
             >
               <ArtifactDocEditor
                 artifactId={artifact._id}
@@ -742,28 +487,8 @@ function TaskArtifactPanelContent({
                 sourceMode={isSourceMode}
                 flushSourceRef={flushSourceRef}
                 onCanNarrowChange={setCanNarrow}
-                />
-              {selectionButton && !disabled && (
-                <div
-                  data-comment-button
-                  // Below the sticky toolbar (z-10) so it scrolls under it.
-                  className="absolute z-[5]"
-                  style={{ top: selectionButton.top, left: selectionButton.left }}
-                >
-                  <TooltipExt content={`Comment (${formatHotkeyForPlatformLabel(ARTIFACT_COMMENT_SELECTION_SHORTCUT)})`}>
-                    <Button
-                      size="sm"
-                      className="h-7 cursor-pointer gap-1 shadow-md"
-                      onClick={startPendingComment}
-                      aria-keyshortcuts="Control+Alt+M Meta+Alt+M"
-                    >
-                      <MessageSquarePlus className="size-3.5" />
-                      Comment
-                    </Button>
-                  </TooltipExt>
-                </div>
-              )}
-            </div>
+              />
+            </CommentSelectionArea>
           </div>
           {isCommentsOpen && (
             <>

@@ -66,9 +66,12 @@ const liveEditorMocks = vi.hoisted(() => ({
   editor: vi.fn(),
   // Markdown for a real Tiptap editor handed to the panel through `onEditor`.
   realDoc: null as string | null,
+  // Toolbar heights of the editors the stub hands over in turn (skeleton, then read copy, then live); `advance` moves on.
+  toolbarHeights: null as number[] | null,
+  advance: null as (() => void) | null,
 }));
 vi.mock("@/components/blocks/tasks/artifact-editor", async () => {
-  const { useEffect, useRef } = await import("react");
+  const { useEffect, useRef, useState } = await import("react");
   const { Editor } = await import("@tiptap/react");
   const { ARTIFACT_SCHEMA_EXTENSIONS } = await import("@/lib/tasks/task-description-markdown");
   const { artifactContentCodec } = await import("@/convex/lib/contracts/taskDescription");
@@ -82,6 +85,16 @@ vi.mock("@/components/blocks/tasks/artifact-editor", async () => {
       props.markdownRef.current = () => "# Live doc";
       const ref = useRef<HTMLDivElement>(null);
       const { onEditor } = props;
+      const [stage, setStage] = useState(-1);
+      liveEditorMocks.advance = () => setStage((current) => current + 1);
+      const toolbarHeight = stage >= 0 ? liveEditorMocks.toolbarHeights?.[stage] : undefined;
+      // As TaskDescriptionEditor does: the toolbar mounts with its editor, which reaches `onEditor` from an effect.
+      useEffect(() => {
+        if (stage < 0 || !ref.current) return;
+        const editor = new Editor({ element: ref.current, extensions: ARTIFACT_SCHEMA_EXTENSIONS });
+        onEditor?.(editor);
+        return () => editor.destroy();
+      }, [onEditor, stage]);
       useEffect(() => {
         if (liveEditorMocks.realDoc === null || !ref.current) return;
         const editor = new Editor({
@@ -95,7 +108,12 @@ vi.mock("@/components/blocks/tasks/artifact-editor", async () => {
           editor.destroy();
         };
       }, [onEditor]);
-      return <div ref={ref} data-testid="live-artifact-editor" />;
+      return (
+        <>
+          {toolbarHeight !== undefined && <div key={stage} role="toolbar" data-height={toolbarHeight} />}
+          <div ref={ref} data-testid="live-artifact-editor" />
+        </>
+      );
     },
   };
 });
@@ -131,6 +149,7 @@ describe("TaskArtifactPanel", () => {
     useIsMobileMock.mockReturnValue(false);
     liveEditorMocks.editor.mockReset();
     liveEditorMocks.realDoc = null;
+    liveEditorMocks.toolbarHeights = null;
     // Comment prefs (rail open state) persist in localStorage between tests.
     localStorage.clear();
   });
@@ -180,6 +199,31 @@ describe("TaskArtifactPanel", () => {
     expect(liveEditorMocks.editor).toHaveBeenCalledWith(
       expect.objectContaining({ artifactId: "artifact_1", taskId: "task_1", content: "# Plan", title: "Implementation Plan", readOnly: false })
     );
+  });
+
+  test("the comments rail header matches the editor toolbar's height, and follows the live editor's toolbar", () => {
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_toolbar", taskId: "task_1", name: "Plan", content: "# Plan" });
+    liveEditorMocks.toolbarHeights = [40, 52];
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, 0, 100, Number(this.dataset.height ?? 0));
+    });
+    try {
+      render(
+        <TaskArtifactPanel selectedArtifactId="artifact_toolbar" onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn().mockResolvedValue(undefined)} />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+      const railHeader = () => screen.getByText("Comments", { selector: "span" }).parentElement!;
+      expect(railHeader().style.height).toBe("");
+
+      act(() => liveEditorMocks.advance!());
+      expect(railHeader().style.height).toBe("40px");
+      act(() => liveEditorMocks.advance!());
+      expect(railHeader().style.height).toBe("52px");
+    } finally {
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   test("defaults to narrow content width and toggles to full width, persisting the choice", () => {

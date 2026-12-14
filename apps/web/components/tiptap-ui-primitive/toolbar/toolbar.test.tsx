@@ -55,6 +55,21 @@ describe("Toolbar", () => {
     outside.remove()
   })
 
+  test("a DOM change that keeps the same buttons leaves the item list alone", async () => {
+    render(
+      <Toolbar aria-label="Formatting">
+        <button type="button">Bold</button>
+      </Toolbar>
+    )
+    const bold = screen.getByRole("button", { name: "Bold" })
+    // A sentinel the Tab-stop effect would overwrite if the item list changed.
+    bold.tabIndex = 5
+
+    act(() => void screen.getByRole("toolbar").append(document.createElement("span")))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(bold.tabIndex).toBe(5)
+  })
+
   test("keeps exactly one Tab stop when a button is disabled or enabled in place", async () => {
     const renderToolbar = (boldDisabled: boolean) => (
       <Toolbar aria-label="Formatting">

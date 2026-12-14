@@ -6,10 +6,10 @@ import { Pin, PinOff } from "lucide-react";
 
 import { TableOfContents, TocList } from "./table-of-contents";
 import type { TocHeading } from "./toc-headings";
-import { useTableOfContents } from "./use-table-of-contents";
+import { TOP_OFFSET, useTableOfContents } from "./use-table-of-contents";
 import { cn } from "@/lib/utils";
+import { useToolbarHeight } from "@/hooks/ui/use-toolbar-height";
 
-const TOP_OFFSET = 96;
 const defaultInlineInset = 16;
 const markerHeight = 2;
 const maxRailHeight = 360;
@@ -28,21 +28,6 @@ function markerGap(markerCount: number) {
 
 /** Pinned toolbar row height, in px, until the toolbar is measured. */
 const UNMEASURED_TOOLBAR_HEIGHT = 41;
-
-/** The editor toolbar's height, kept current, so the pinned header's bottom border lines up with it. */
-function useToolbarHeight(editorRootRef: React.RefObject<HTMLElement | null>, enabled: boolean) {
-  const [height, setHeight] = useState(UNMEASURED_TOOLBAR_HEIGHT);
-  useEffect(() => {
-    const toolbar = enabled ? editorRootRef.current?.querySelector('[role="toolbar"]') : null;
-    if (!toolbar) return;
-    const sync = () => setHeight(Math.round(toolbar.getBoundingClientRect().height));
-    sync();
-    const observer = new ResizeObserver(sync);
-    observer.observe(toolbar);
-    return () => observer.disconnect();
-  }, [editorRootRef, enabled]);
-  return height;
-}
 
 /**
  * The desktop table of contents: a marker rail with a flyout, or, when `pinned`, a sidebar at the editor's left
@@ -90,7 +75,7 @@ export function InlineTableOfContents({
 
     return () => observer.disconnect();
   }, [scrollContainerRef]);
-  const toolbarHeight = useToolbarHeight(editorRootRef, pinned);
+  const toolbarHeight = useToolbarHeight(editorRootRef, pinned) ?? UNMEASURED_TOOLBAR_HEIGHT;
 
   // Escape closes the flyout wherever focus is (it also opens on hover); focus inside it returns to the trigger.
   const wrapperRef = useRef<HTMLDivElement>(null);

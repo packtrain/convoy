@@ -9,6 +9,7 @@ import { InlineTableOfContents } from "./inline-table-of-contents";
 import type { TocHeading } from "./toc-headings";
 
 vi.mock("./use-table-of-contents", () => ({
+  TOP_OFFSET: 96,
   useTableOfContents: () => ({
     scrollToHeading: vi.fn(),
     visibleActiveHeadingId: "heading-1",

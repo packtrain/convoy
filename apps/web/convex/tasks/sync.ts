@@ -24,16 +24,10 @@ export const { getSnapshot, submitSnapshot, latestVersion, getSteps, submitSteps
   checkRead: async (ctx, id) => {
     await requireTask(ctx, id, ProjectPermission.TASK_VIEW);
   },
-  checkWrite: async (ctx, id) => {
-    await requireTask(ctx, id, ProjectPermission.TASK_UPDATE);
-  },
+  checkWrite: (ctx, id) => requireTask(ctx, id, ProjectPermission.TASK_UPDATE),
   codec: taskDescriptionCodec,
-  initialContent: async (ctx, id) => {
-    const { task } = await requireTask(ctx, id, ProjectPermission.TASK_UPDATE);
-    return parseStoredTaskDescription(task.description);
-  },
-  onSnapshot: async (ctx, id, doc, { edited }) => {
-    const { user, task } = await requireTask(ctx, id, ProjectPermission.TASK_UPDATE);
+  initialContent: async (_ctx, _id, { task }) => parseStoredTaskDescription(task.description),
+  onSnapshot: async (ctx, _id, doc, { edited, access: { user, task } }) => {
     // Steps carry no author, so the snapshot's sender is logged as the editor.
     await writeTaskDescription(ctx, task, storedTaskDescription(doc), edited ? { userId: user._id, attribution: undefined } : null);
   },

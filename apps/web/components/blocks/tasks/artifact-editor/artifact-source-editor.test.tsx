@@ -7,9 +7,11 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { Editor, Extension, type JSONContent } from "@tiptap/core";
 import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
 import { Step } from "@tiptap/pm/transform";
-import { artifactContentCodec, diffTopLevelBlocks } from "@/convex/lib/contracts/taskDescription";
+import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
+import { diffTopLevelBlocks } from "@/convex/lib/collaboration/blockDiff";
 import { ARTIFACT_SCHEMA_EXTENSIONS } from "@/lib/tasks/task-description-markdown";
-import { ArtifactSourceEditor, startSourceSync } from "./artifact-source-editor";
+import { ArtifactSourceEditor } from "./artifact-source-editor";
+import { startSourceSync } from "./source-sync";
 
 const codec = artifactContentCodec();
 const collabExtension = Extension.create({ name: "collab", addProseMirrorPlugins: () => [collab({ clientID: "me" })] });

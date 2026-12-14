@@ -10,7 +10,10 @@ type Highlight = { themes: string; ranges: Array<[from: number, to: number, styl
 
 // The picker's languages; every key is a Shiki language id or alias.
 const HIGHLIGHTED = new Set<string>(Object.keys(codeBlockLanguages).filter((language) => language !== "txt" && language !== "mermaid"));
-const key = new PluginKey<DecorationSet>("artifactCodeHighlight");
+// `decorated`: the doc the highlight was built for; unchanged code blocks keep their mapped decorations.
+// `dropped`: mapping lost a highlight since then (a deleted block that undo can bring back as the same node).
+type HighlightState = { decorations: DecorationSet; decorated: ProseMirrorNode; dropped: boolean };
+const key = new PluginKey<HighlightState>("artifactCodeHighlight");
 // ponytail: Shiki takes ~5 ms per 1,000 characters on the main thread; past this a block stays plain. A worker would lift it.
 const MAX_HIGHLIGHTED_CHARS = 20_000;
 // Typing maps the current highlight; blocks re-tokenize once typing pauses this long.
@@ -62,6 +65,17 @@ function highlightBlock(node: ProseMirrorNode, themes: readonly [string, string]
   return highlight;
 }
 
+/** Every code block in document order, the same walk `decorate` does. */
+function codeBlocks(doc: ProseMirrorNode): ProseMirrorNode[] {
+  const blocks: ProseMirrorNode[] = [];
+  doc.descendants((node) => {
+    if (node.type.name !== "codeBlock") return !node.isTextblock;
+    blocks.push(node);
+    return false;
+  });
+  return blocks;
+}
+
 function decorate(doc: ProseMirrorNode): DecorationSet {
   const themes = resolveMarkdownCodeThemes(readDiffThemePreset());
   const decorations: Decoration[] = [];
@@ -78,23 +92,38 @@ function decorate(doc: ProseMirrorNode): DecorationSet {
 
 /** Syntax highlighting for the picker's languages, in the user's code theme (docs/specs/task-artifacts.md#code-blocks). */
 export function codeHighlightPlugin() {
-  return new Plugin<DecorationSet>({
+  return new Plugin<HighlightState>({
     key,
     state: {
-      init: (_, state) => decorate(state.doc),
-      apply: (tr, decorations) => (tr.getMeta(key) ? decorate(tr.doc) : tr.docChanged ? decorations.map(tr.mapping, tr.doc) : decorations),
+      init: (_, state) => ({ decorations: decorate(state.doc), decorated: state.doc, dropped: false }),
+      apply: (tr, current) => {
+        if (tr.getMeta(key)) return { decorations: decorate(tr.doc), decorated: tr.doc, dropped: false };
+        if (!tr.docChanged) return current;
+        let dropped = current.dropped;
+        const decorations = current.decorations.map(tr.mapping, tr.doc, { onRemove: () => (dropped = true) });
+        return { ...current, decorations, dropped };
+      },
     },
-    props: { decorations: (state) => key.getState(state) },
+    props: { decorations: (state) => key.getState(state)?.decorations },
     view(view) {
       const refresh = () => view.dispatch(view.state.tr.setMeta(key, true).setMeta("addToHistory", false));
+      const refreshIfStale = () => {
+        const state = key.getState(view.state);
+        if (!state || state.dropped) return refresh();
+        const before = codeBlocks(state.decorated);
+        const after = codeBlocks(view.state.doc);
+        if (before.length !== after.length || before.some((block, index) => block !== after[index])) refresh();
+      };
       let timer: ReturnType<typeof setTimeout> | undefined;
+      // A plugin registered later recreates this view, which cancels a pending check; a new view picks it up.
+      if (key.getState(view.state)?.decorated !== view.state.doc) timer = setTimeout(refreshIfStale, REHIGHLIGHT_DELAY_MS);
       onReady.add(refresh);
       const unsubscribe = subscribeToDiffThemePreset(refresh);
       return {
         update(_, previous) {
           if (view.state.doc === previous.doc) return;
           clearTimeout(timer);
-          timer = setTimeout(refresh, REHIGHLIGHT_DELAY_MS);
+          timer = setTimeout(refreshIfStale, REHIGHLIGHT_DELAY_MS);
         },
         destroy() {
           clearTimeout(timer);

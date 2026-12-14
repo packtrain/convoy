@@ -63,8 +63,9 @@ import { useElementWidth } from "@/hooks/browser/use-element-width";
 
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/errors";
-import { insertUploadedImages } from "@/lib/editor/tiptap-utils";
-import { isForbiddenImageSrc } from "@/convex/lib/contracts/taskDescription";
+import { insertUploadedImages } from "@/lib/editor/image-upload-placeholders";
+import { uploadToStorage } from "@/hooks/uploads/use-storage-upload-queue";
+import { isForbiddenImageSrc } from "@/convex/lib/contracts/artifactImages";
 import { CollaborativeDoc, type SyncedContent } from "@/components/blocks/collaboration";
 import { InsertTableButton, TableMenu } from "@/components/blocks/tasks/task-description-table-controls";
 
@@ -290,21 +291,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   const uploadImageAndGetUrl = useCallback(
     async (file: File): Promise<string> => {
       if (uploadImage) return uploadImage(file);
-      const contentType = getContentType(file);
-      const uploadUrl = await generateUploadUrl({});
-
-      const result = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { "Content-Type": contentType },
-        body: file,
-      });
-
-      if (!result.ok) {
-        const errorText = await result.text();
-        throw new Error(`Upload failed: ${result.status} - ${errorText}`);
-      }
-
-      const { storageId } = (await result.json()) as { storageId: Id<"_storage"> };
+      const storageId = await uploadToStorage(await generateUploadUrl({}), file, getContentType(file));
       // Registering claims the blob for this user (OS-1901) and returns its URL.
       const url = await registerPendingUpload({ storageId });
       if (!url) {

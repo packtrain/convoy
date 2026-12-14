@@ -15,9 +15,8 @@ import {
 
 import { TableOfContents } from "./table-of-contents";
 import type { TocHeading } from "./toc-headings";
-import { useTableOfContents } from "./use-table-of-contents";
+import { TOP_OFFSET, useTableOfContents } from "./use-table-of-contents";
 
-const TOP_OFFSET = 96;
 
 /** A toolbar button opening the headings in a bottom drawer. Heading ids and URL hashes work while it is closed. */
 export function MobileTableOfContents({

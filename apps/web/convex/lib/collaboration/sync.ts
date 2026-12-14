@@ -4,7 +4,7 @@ import type { Schema } from "@tiptap/pm/model";
 import { Step, Transform } from "@tiptap/pm/transform";
 import { ConvexError, v } from "convex/values";
 import { components } from "../../_generated/api";
-import { diffTopLevelBlocks } from "../contracts/taskDescription";
+import { diffTopLevelBlocks } from "./blockDiff";
 import type { DataModel, Id, TableNames } from "../../_generated/dataModel";
 import { mutation, type MutationCtx, type QueryCtx } from "../../_generated/server";
 
@@ -19,19 +19,19 @@ export type MarkdownCodec = {
   parse: (markdown: string) => JSONContent;
 };
 
-/** What a table whose rows own a synced doc provides. The doc ID is the row's ID. */
-export type SyncedDocHandler<T extends TableNames> = {
+/** What a table whose rows own a synced doc provides. The doc ID is the row's ID. `checkWrite`'s result reaches the write callbacks. */
+export type SyncedDocHandler<T extends TableNames, TAccess> = {
   /** The table's repo helper; a string that isn't one of its IDs gives null. */
   normalizeId: (ctx: QueryCtx, id: string) => Id<T> | null;
   checkRead: (ctx: QueryCtx, id: Id<T>) => Promise<void>;
-  checkWrite: (ctx: MutationCtx, id: Id<T>) => Promise<void>;
+  checkWrite: (ctx: MutationCtx, id: Id<T>) => Promise<TAccess>;
   codec: () => MarkdownCodec;
   /** Content of a doc created on first open, from the row's read copy. */
-  initialContent: (ctx: MutationCtx, id: Id<T>) => Promise<JSONContent>;
+  initialContent: (ctx: MutationCtx, id: Id<T>, access: TAccess) => Promise<JSONContent>;
   /** Throws for a step or snapshot the table refuses, given its parsed `toJSON()`; runs before anything is stored. */
   checkContent?: (json: unknown) => void;
   /** Stores the read copy. `edited` is false when the server only caught up a missed snapshot. */
-  onSnapshot: (ctx: MutationCtx, id: Id<T>, doc: JSONContent, opts: { edited: boolean }) => Promise<void>;
+  onSnapshot: (ctx: MutationCtx, id: Id<T>, doc: JSONContent, opts: { edited: boolean; access: TAccess }) => Promise<void>;
 };
 
 /** The doc at its latest version: the newest snapshot plus every step after it. Null when it does not exist. */
@@ -60,18 +60,20 @@ function parseOrThrow<T>(parse: () => T, message: string): T {
 const clientIdValidator = v.union(v.string(), v.number());
 
 /** A table's client sync API plus `open`, which creates a missing doc and catches up a stale snapshot. */
-export function defineSyncApi<T extends TableNames>(handler: SyncedDocHandler<T>) {
+export function defineSyncApi<T extends TableNames, TAccess>(handler: SyncedDocHandler<T, TAccess>) {
   const rowId = (ctx: QueryCtx, id: string) => {
     const docId = handler.normalizeId(ctx, id);
     if (!docId) throw new ConvexError("Document not found");
     return docId;
   };
+  // The library's submitSnapshot runs checkWrite and then onSnapshot on the same ctx.
+  const checked = new WeakMap<MutationCtx, TAccess>();
   const api = prosemirrorSync.syncApi<DataModel>({
     checkRead: async (ctx, id) => {
       await handler.checkRead(ctx, rowId(ctx, id));
     },
     checkWrite: async (ctx, id) => {
-      await handler.checkWrite(ctx, rowId(ctx, id));
+      checked.set(ctx, await handler.checkWrite(ctx, rowId(ctx, id)));
     },
     onSnapshot: async (ctx, id, snapshot, version) => {
       const docId = rowId(ctx, id);
@@ -86,7 +88,8 @@ export function defineSyncApi<T extends TableNames>(handler: SyncedDocHandler<T>
       if (latest === null || version > latest) throw new ConvexError("Snapshot is ahead of the document");
       // A snapshot can arrive after an agent edit moved the doc on; it must not roll the read copy back.
       if (version < latest) return;
-      await handler.onSnapshot(ctx, docId, doc, { edited: true });
+      const access = checked.get(ctx) ?? (await handler.checkWrite(ctx, docId));
+      await handler.onSnapshot(ctx, docId, doc, { edited: true, access });
     },
     pruneSnapshots: true,
   });
@@ -120,16 +123,16 @@ export function defineSyncApi<T extends TableNames>(handler: SyncedDocHandler<T>
     returns: v.null(),
     handler: async (ctx, { id }) => {
       const docId = rowId(ctx, id);
-      await handler.checkWrite(ctx, docId);
+      const access = await handler.checkWrite(ctx, docId);
       const loaded = await loadDoc(ctx, id, handler.codec().schema);
       if (!loaded) {
-        await prosemirrorSync.create(ctx, id, await handler.initialContent(ctx, docId));
+        await prosemirrorSync.create(ctx, id, await handler.initialContent(ctx, docId, access));
         return null;
       }
       // The last editor closed before its debounced snapshot went out; the read copy missed those steps.
       if (loaded.version === loaded.snapshotVersion) return null;
       const content = loaded.doc.toJSON() as JSONContent;
-      await handler.onSnapshot(ctx, docId, content, { edited: false });
+      await handler.onSnapshot(ctx, docId, content, { edited: false, access });
       await ctx.runMutation(component.submitSnapshot, { id, version: loaded.version, content: JSON.stringify(content), pruneSnapshots: true });
       return null;
     },

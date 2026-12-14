@@ -6,7 +6,7 @@ import { Editor } from "@tiptap/core";
 import { ConvexError } from "convex/values";
 import { ARTIFACT_SCHEMA_EXTENSIONS } from "@/lib/tasks/task-description-markdown";
 import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
-import { insertUploadedImages } from "./tiptap-utils";
+import { insertUploadedImages } from "./image-upload-placeholders";
 
 const toastMocks = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock("@/lib/toast", async (importOriginal) => {

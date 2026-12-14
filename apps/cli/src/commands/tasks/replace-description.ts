@@ -5,7 +5,7 @@ import { addGlobalOptions } from "../../cli.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { retryOnWriteConflict } from "../../lib/convex-error.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
-import { resolveRequiredStringInput } from "../../lib/text-input.js";
+import { resolveExactReplaceInputs } from "../../lib/text-input.js";
 import { threadAttributionArgs } from "../../lib/constants.js";
 import { resolveTaskIdForCommand } from "./resolve.js";
 
@@ -33,23 +33,7 @@ export const replaceDescriptionCommand = addGlobalOptions(
 ).action(async (taskId: string, options: ReplaceDescriptionOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config, http }) => {
     const outputMode = resolveOutputMode(options);
-    const oldString = resolveRequiredStringInput({
-      inlineValue: options.oldString,
-      filePath: options.oldStringFile,
-      inlineLabel: "--old-string",
-      fileLabel: "--old-string-file",
-      displayName: "old string",
-    });
-    const newString = resolveRequiredStringInput({
-      inlineValue: options.newString,
-      filePath: options.newStringFile,
-      inlineLabel: "--new-string",
-      fileLabel: "--new-string-file",
-      displayName: "new string",
-    });
-    if (oldString.length === 0) {
-      throw new Error("oldString must be non-empty.");
-    }
+    const { oldString, newString } = resolveExactReplaceInputs(options);
 
     const id = await resolveTaskIdForCommand({ client, config, cmd, taskIdOrRef: taskId, org: options.org });
     const result = await retryOnWriteConflict(() =>
