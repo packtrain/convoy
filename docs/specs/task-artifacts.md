@@ -181,6 +181,11 @@ highlights drawn as editor decorations
   `content` in the codec's form, so Markdown it can't hold changes then
   ([First edit](#first-edit)).
 
+**Checklist items.** Clicking a checkbox or pressing Space on it toggles the
+live task item's `checked` attribute in one editor transaction. The control
+reads its state from the document, without relying on a native input change
+or moving the caret first. Read-only artifacts ignore activation.
+
 **Writes and reads with a doc.** When a doc exists, every content write goes
 through `editSyncedDocMarkdown`, and the mutation stores the resulting
 Markdown as `content`. Without a doc, writes store the string as before.
