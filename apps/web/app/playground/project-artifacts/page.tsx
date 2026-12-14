@@ -36,7 +36,6 @@ import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@
 import { TitledDialog } from "@/components/ui/dialog";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -466,12 +465,11 @@ function ArtifactsPage({
   const [query, setQuery] = useState("");
   const [ownership, setOwnership] = useState<Ownership>("anyone");
   const [type, setType] = useState<TypeFilter>("all");
-  const [includeTasks, setIncludeTasks] = useState(false);
   const [sort, setSort] = useState<Sort>("updated");
   const drop = useDropTarget(drag.dragging?.from === "task", drag.dropOnProject);
   const created = (artifact: Artifact) => artifact.versions[artifact.versions.length - 1].at;
   const rows = artifacts
-    .filter((artifact) => includeTasks || !artifact.ownerTask)
+    .filter((artifact) => !artifact.ownerTask)
     .filter((artifact) => type === "all" || artifact.contentType === type)
     .filter(OWNERSHIP_MATCH[ownership])
     .filter((artifact) => !query || artifact.name.toLowerCase().includes(query.toLowerCase()))
@@ -541,10 +539,6 @@ function ArtifactsPage({
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuCheckboxItem checked={includeTasks} onCheckedChange={(checked) => setIncludeTasks(checked === true)}>
-                  Include task artifacts
-                </DropdownMenuCheckboxItem>
               </DropdownMenuContent>
             </DropdownMenu>
             <DropdownMenu>
