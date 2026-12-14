@@ -105,8 +105,18 @@
         padding-top: 0.375rem;
         padding-right: 0.5rem;
 
-        // Tiptap 3.35 renders the sibling span as a visually hidden label, so the box is the input itself.
-        input[type="checkbox"] {
+        button[role="checkbox"] {
+          padding: 0;
+
+          &::after {
+            content: "";
+            position: absolute;
+            inset: -0.375rem;
+          }
+        }
+
+        input[type="checkbox"],
+        button[role="checkbox"] {
           appearance: none;
           display: block;
           margin: 0;
@@ -142,7 +152,8 @@
             outline-offset: 0.125rem;
           }
 
-          &:checked {
+          &:checked,
+          &[aria-checked="true"] {
             background: var(--tt-checklist-bg-active-color);
             border-color: var(--tt-checklist-border-active-color);
 

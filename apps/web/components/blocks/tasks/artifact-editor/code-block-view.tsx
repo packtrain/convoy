@@ -8,6 +8,7 @@ import { MermaidDiagram } from "@/components/custom/mermaid-diagram";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { ARTIFACT_SCHEMA_EXTENSIONS, FencedCodeBlock } from "@/lib/tasks/task-description-markdown";
 import { codeHighlightPlugin } from "./code-highlight";
+import { ArtifactTaskItem } from "./task-item-view";
 
 /** A code block with a language picker; a Mermaid fence shows its diagram and folds its source away (docs/specs/task-artifacts.md#code-blocks). */
 function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps) {
@@ -114,7 +115,8 @@ const ArtifactCodeBlock = FencedCodeBlock.extend({
   },
 });
 
-/** ARTIFACT_SCHEMA_EXTENSIONS with the artifact code block view: the same schema. */
-export const ARTIFACT_EDITOR_EXTENSIONS: AnyExtension[] = ARTIFACT_SCHEMA_EXTENSIONS.map((extension) =>
-  extension === FencedCodeBlock ? ArtifactCodeBlock : extension
-);
+/** ARTIFACT_SCHEMA_EXTENSIONS with artifact node views: the same schema. */
+export const ARTIFACT_EDITOR_EXTENSIONS: AnyExtension[] = ARTIFACT_SCHEMA_EXTENSIONS.map((extension) => {
+  if (extension.name === ArtifactTaskItem.name) return ArtifactTaskItem;
+  return extension === FencedCodeBlock ? ArtifactCodeBlock : extension;
+});
