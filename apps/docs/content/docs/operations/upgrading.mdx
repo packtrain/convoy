@@ -104,6 +104,14 @@ don't have yet, runs `start.sh` there, and finishes on the latest `main`.
 that failed. The script then stops and leaves the checkout at that stop.
 Fix the cause and run it again: it starts from that stop.
 
+### Installs from before `upgrade-stop-2026-11-27`
+
+Skip that stop. It rejects task data older versions stored
+(`tasks.agentThreadWork`), and `main` accepts and migrates that data. On
+Docker, run `git pull`, then `./self-hosted/start.sh`. If an earlier attempt
+left the checkout at the stop, run `git checkout main` first. Elsewhere,
+deploy `main` the way you normally deploy.
+
 ### Other installs
 
 List the stops between your deployed commit and `main`, oldest first:

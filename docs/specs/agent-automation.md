@@ -263,8 +263,19 @@ touches the task document.
   sidebar, MCP `get_task`, and CLI `tasks get`. `listByProject`,
   `listByParent`, `listClosed` and `listArchivedByProject` leave the field out.
 - Permanently deleting a task deletes its rows.
-- Before OS-2579 the entries lived in a `tasks.agentThreadWork` array. A
-  one-off migration moved them into the table, and OS-2614 dropped the field.
+- Before OS-2579 the entries lived in a `tasks.agentThreadWork` array.
+  `migrations.moveAgentThreadWorkToTable` moves them into the table: a legacy
+  entry without `createdAt` gets its `updatedAt`. Entries whose thread is gone,
+  soft-deleted, or now linked to another task are skipped, since the sync
+  already dropped or moved their rows. A row synced after the deploy keeps its
+  fresher status, and the legacy `source`, `createdAt` and names win, because
+  the sync could only guess them.
+- The legacy field stays in the schema, unread, and the migration stays in
+  `runAll`. OS-2614 dropped both once our production had run it, but
+  self-hosted installs never had: `start.sh` started calling `runAll` only
+  later. Every install from before then was stuck (OS-2995). Both can go once
+  an upgrade stop lists the migration
+  ([Upgrade stops](automatic-migrations.md#upgrade-stops)).
 
 Rules:
 

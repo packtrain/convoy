@@ -125,6 +125,12 @@ git push origin upgrade-stop-YYYY-MM-DD
   one entry in the list (see [The registry](#the-registry)).
 - The first stop is the commit that added `upgrade.sh`, so every stop has
   the script and the wait.
+- `upgrade-stop-2026-11-27` rejects `tasks.agentThreadWork`, which installs
+  from before it may still hold: OS-2614 dropped the field before any
+  self-hosted deploy ran its migration. `main` takes the field back and
+  migrates it (OS-2995), and it accepts everything that stop accepts. So an
+  install from before the stop skips it and deploys `main`. The next stop must
+  list `moveAgentThreadWorkToTable`.
 
 ### The wait
 

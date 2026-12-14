@@ -7,7 +7,13 @@ import schema from "./schema";
 import { insertHeartbeat } from "./cli/lib/cliSessionsRepo";
 import { ONLINE_THRESHOLD_MS } from "./cli/lib/constants";
 import {
+  getAgentThreadWorkByThread,
+  insertAgentThreadWork,
+  replaceAgentThreadWork,
+} from "./tasks/lib/agentThreadWorkRepo";
+import {
   extendThreadClaimLease,
+  getThreadById,
   getThreadClaimLeaseExpiresAt,
   getThreadCodexUsageCursor,
   setThreadCodexUsageCursor,
@@ -18,6 +24,44 @@ import {
 export const migrations = new Migrations<DataModel, typeof schema>(components.migrations, {
   internalMutation,
   schema,
+});
+
+/**
+ * OS-2579: move `tasks.agentThreadWork` arrays into the `agentThreadWork` table,
+ * skipping threads deleted or moved since. A row synced after the deploy keeps its
+ * fresher status; the legacy snapshots (source, createdAt, names) win, since the
+ * sync could only guess them. Back in `runAll` for installs that never ran it (OS-2995).
+ */
+export const moveAgentThreadWorkToTable = migrations.define({
+  table: "tasks",
+  migrateOne: async (ctx, task) => {
+    if (task.agentThreadWork === undefined) {
+      return;
+    }
+    for (const legacy of task.agentThreadWork) {
+      // A thread deleted or moved since the deploy already dropped or moved its row.
+      const thread = await getThreadById(ctx, legacy.threadId);
+      if (!thread || thread.isDeleted || thread.associatedTaskId !== task._id) {
+        continue;
+      }
+      const snapshot = { ...legacy, createdAt: legacy.createdAt ?? legacy.updatedAt };
+      const row = await getAgentThreadWorkByThread(ctx, legacy.threadId);
+      if (!row) {
+        await insertAgentThreadWork(ctx, { ...snapshot, projectId: task.projectId, taskId: task._id });
+      } else if (row.taskId === task._id) {
+        const { _id, _creationTime, ...current } = row;
+        void _creationTime;
+        await replaceAgentThreadWork(ctx, _id, {
+          ...current,
+          source: snapshot.source,
+          createdAt: snapshot.createdAt,
+          userName: snapshot.userName,
+          ...(snapshot.agentName !== undefined ? { agentName: snapshot.agentName } : {}),
+        });
+      }
+    }
+    return { agentThreadWork: undefined };
+  },
 });
 
 /**
@@ -72,6 +116,7 @@ export const backfillThreadAccess = migrations.define({
 });
 
 const RUN_ALL = [
+  internal.migrations.moveAgentThreadWorkToTable,
   internal.migrations.migrateLegacySessionHeartbeats,
   internal.migrations.moveThreadClaimLeases,
   internal.migrations.backfillThreadAccess,
