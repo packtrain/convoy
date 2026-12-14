@@ -107,7 +107,11 @@ and wait on, before going further.
 
 Before a commit that narrows the schema lands on `main`, tag the `main` commit
 it lands on. Narrowing means stored data might no longer fit: a field or union
-value removed, a field made required, a type made stricter.
+value removed, a field made required, a type made stricter. It also means
+stored data might no longer be read: a table dropped or renamed, or a read
+fallback for an old shape removed. `convex deploy` fails on the first kind
+only, so the second needs the stop just as much
+([Narrowing the deploy doesn't catch](../guidelines/convex/backend-development.md#narrowing-the-deploy-doesnt-catch)).
 
 ```bash
 git tag -a upgrade-stop-YYYY-MM-DD <commit> -m "Upgrade stop before <what narrows>"

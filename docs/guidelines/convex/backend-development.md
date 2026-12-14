@@ -336,7 +336,9 @@ A change that existing documents might not fit ships in two commits. The
 widened commit accepts both shapes and adds a migration to `runAll` in
 `convex/migrations.ts`. The narrowing commit removes the old shape once the
 migration has finished. Narrowing means a field or union value removed, a
-field made required, or a type made stricter.
+field made required, or a type made stricter. Dropping or renaming a table,
+and removing code that reads an old shape, are narrowing too. See
+[Narrowing the deploy doesn't catch](#narrowing-the-deploy-doesnt-catch).
 
 Before the narrowing commit lands on `main`, tag the `main` commit it lands on
 as an upgrade stop, and push the tag. Without it, a self-hosted install that
@@ -350,6 +352,74 @@ git push origin upgrade-stop-YYYY-MM-DD
 Naming, pruning `runAll`, and how `self-hosted/upgrade.sh` uses the tags:
 [Automatic migrations → Upgrade stops](../../specs/automatic-migrations.md#upgrade-stops).
 Writing the migration itself: `apps/docs/content/docs/operations/migrations.mdx`.
+
+### A migration is finished when a stop lists it
+
+Our production having run a migration says nothing about self-hosted
+installs. They run it when they deploy a commit whose `runAll` lists it, and
+an install that skips versions only does that at an upgrade stop. So:
+
+- A migration, its legacy field, and any code that reads the old shape stay
+  until an upgrade stop is tagged at a `main` commit whose `runAll` lists the
+  migration. Check with `git show <stop>:apps/web/convex/migrations.ts`.
+- Never remove a migration and the shape it migrates in the same commit
+  unless such a stop already exists.
+- Leaving legacy fields in place costs a few optional schema lines. Drop them
+  in batches, behind one stop, rather than one commit per migration.
+
+How this went wrong (OS-2995): the initial release stored
+`tasks.agentThreadWork`. OS-2579 added `moveAgentThreadWorkToTable`, and
+OS-2614 removed the field and the migration together once our production had
+run it. No self-hosted deploy had run `runAll` yet. The deploy step only
+started calling it later. Every install from before OS-2614 then failed
+`convex deploy` on `main` and on `upgrade-stop-2026-11-27`. The fix brought
+the field and the migration back under the same name.
+
+### Narrowing the deploy doesn't catch
+
+Convex validates stored documents only against the tables the schema lists. A
+few narrowings therefore deploy cleanly on an install that hasn't migrated,
+and the app then serves wrong or empty data with no error:
+
+- **Dropping a table from the schema.** Its rows stay, unvalidated and
+  unread.
+- **Renaming a table.** The push succeeds, the new table is empty, and users
+  start writing to it while the old rows are still in the old table.
+- **Removing a read fallback**, such as "readers fall back to the thread row
+  until then". The schema can't see the difference.
+
+These need the same stop as any other narrowing. Nothing fails if you forget
+it, so check for them by hand in review.
+
+### Don't rename tables
+
+A document ID encodes its table. Moving rows to a new table gives every row a
+new ID, and you can't choose the `_id` on insert. Every `v.id("old")` field in
+other tables has to be rewritten in the same migration, and IDs stored outside
+Convex break: URLs, bookmarks, CLI state, other systems. Convex has no
+native rename
+([convex-backend#342](https://github.com/get-convex/convex-backend/issues/342)).
+
+Rename the table in code instead. Keep the stored name in `schema.ts` with a
+comment, and let the table's repo file be the only place that names it:
+
+```ts
+// schema.ts — stored name; the code calls these "clients".
+leads: defineTable({ ... }),
+
+// clients/lib/clientsRepo.ts
+const TABLE = "leads";
+export type Client = Doc<typeof TABLE>;
+export type ClientId = Id<typeof TABLE>;
+export const vClientId = v.id(TABLE);
+```
+
+Everything else uses `Client`, `ClientId` and `vClientId`, and folders,
+functions and UI use the new name. Renaming a public function file changes its
+`api.*` path, which published CLI versions call. Keep the old export calling
+the new one for a few CLI releases.
+
+Renaming a field is fine. Patch each document in place: the IDs stay the same.
 
 ## Checklist For A New Domain
 

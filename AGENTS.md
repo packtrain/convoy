@@ -173,6 +173,14 @@ other docs cite these numbers.
     and attach the after only. Never recreate it: no stash, no reverting your
     edit, no second checkout. See
     [UI verification → Before and after screenshots](docs/agents/ui-verification.md#before-and-after-screenshots).
+24. **A migration is finished only when an upgrade stop lists it.** Our
+    production having run it proves nothing about self-hosted installs. Keep a
+    migration, its legacy field, and any code that reads the old shape until a
+    stop is tagged at a `main` commit whose `runAll` lists the migration.
+    Dropping a table, renaming one, and removing a read fallback are narrowing
+    too, though `convex deploy` doesn't fail on them. Don't rename tables:
+    rename them in code. See
+    [Backend development → A migration is finished when a stop lists it](docs/guidelines/convex/backend-development.md#a-migration-is-finished-when-a-stop-lists-it).
 
 ## Working on Convoy tasks
 
