@@ -78,10 +78,49 @@ test("two repos with the same refs each fetch their own patch", async () => {
   expect(screen.queryByText("No changes between these checkpoints.")).toBeNull();
 });
 
+type MockDiffProps = {
+  options: { onLineSelectionEnd?: (range: unknown) => void };
+  lineAnnotations?: unknown[];
+  renderAnnotation?: (annotation: unknown) => React.ReactNode;
+};
 vi.mock("@pierre/diffs/react", () => ({
-  PatchDiff: () => <div>Rendered patch</div>,
+  // "Select lines" stands in for a drag over line numbers 1 (old) to 1 (new).
+  PatchDiff: ({ options, lineAnnotations, renderAnnotation }: MockDiffProps) => (
+    <div>
+      <span>Rendered patch</span>
+      {options.onLineSelectionEnd ? (
+        <button type="button" onClick={() => options.onLineSelectionEnd?.({ start: 1, side: "deletions", end: 1, endSide: "additions" })}>
+          Select lines
+        </button>
+      ) : null}
+      {lineAnnotations?.map((annotation, index) => <div key={index}>{renderAnnotation?.(annotation)}</div>)}
+    </div>
+  ),
   File: () => <div>File content</div>,
 }));
+
+const ONE_FILE_PATCH = "diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new\n";
+
+// OS-2966: selected diff lines go to the composer as a citation.
+test("selected lines quote into the composer with their path and range", async () => {
+  enqueueMock.mockResolvedValue("op_1");
+  opDoc = { ...completedDiffOp("quote-pre", "quote-post"), resultJson: JSON.stringify({ patch: ONE_FILE_PATCH, truncated: false }) };
+  const onQuoteCode = vi.fn();
+  render(<RunFileViewerPanel diffSummary={{ preRef: "quote-pre", postRef: "quote-post", files: [] }} deriveFilesFromPatch context={context} onQuoteCode={onQuoteCode} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Select lines" }));
+  fireEvent.click(screen.getByRole("button", { name: /Add to chat/ }));
+
+  expect(onQuoteCode).toHaveBeenCalledWith({ path: "src/app.ts", lines: "line 1", lang: "diff", code: "-old\n+new" });
+  expect(screen.queryByRole("button", { name: /Add to chat/ })).toBeNull();
+});
+
+test("without a composer to quote into, line numbers select nothing", async () => {
+  opDoc = { ...completedDiffOp("quote-pre", "quote-post"), resultJson: JSON.stringify({ patch: ONE_FILE_PATCH, truncated: false }) };
+  render(<RunFileViewerPanel diffSummary={{ preRef: "quote-pre", postRef: "quote-post", files: [] }} deriveFilesFromPatch context={context} />);
+  await screen.findByText("Rendered patch");
+  expect(screen.queryByRole("button", { name: "Select lines" })).toBeNull();
+});
 
 test("the optional tree uses patch files and expands and scrolls to a selected file", async () => {
   enqueueMock.mockResolvedValue("op_1");

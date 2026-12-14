@@ -119,3 +119,38 @@ export function QuoteSelectionButton({ rootRef, onQuote }: { rootRef: RefObject<
     document.body
   );
 }
+
+/**
+ * "Add to chat" under selected code lines, and Mod+L for the same while it shows.
+ * Spec: docs/specs/thread-selection-quote.md#code-lines.
+ */
+export function QuoteLinesButton({ onQuote }: { onQuote: () => void }) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // A kept-mounted hidden pane (the PR reader behind another tab) leaves Mod+L alone.
+  useHotkey(
+    THREAD_QUOTE_SELECTION_SHORTCUT,
+    (event) => {
+      if (buttonRef.current?.checkVisibility?.() === false) return;
+      event.preventDefault();
+      onQuote();
+    },
+    { preventDefault: false, stopPropagation: false, conflictBehavior: "allow" }
+  );
+  return (
+    <div className="px-3 py-1.5 font-sans">
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-keyshortcuts="Control+L Meta+L"
+        onClick={onQuote}
+        className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-sm hover:bg-muted"
+      >
+        <MessageSquareQuote aria-hidden="true" className="size-3.5" />
+        Add to chat
+        <Kbd aria-hidden="true" className="pointer-coarse:hidden">
+          {formatHotkeyForPlatformLabel(THREAD_QUOTE_SELECTION_SHORTCUT)}
+        </Kbd>
+      </button>
+    </div>
+  );
+}

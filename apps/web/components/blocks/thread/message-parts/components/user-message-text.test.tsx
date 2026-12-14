@@ -216,3 +216,17 @@ describe("pull request chips", () => {
     expect(screen.getByRole("link", { name: "Open on GitHub" }).getAttribute("href")).toBe("https://github.com/acme/web/pull/99");
   });
 });
+
+// OS-2966: quoted code lines show as a chip; the agent got the lines.
+test.each([
+  ["a plain message", {}],
+  ["a message with attachments", { messageId: "message-1", attachments: [attachment] }],
+])("renders a code citation as a file and range chip in %s", (_label, props) => {
+  const { container } = render(
+    <UserMessageText {...props} text={'@src/foo.ts (lines 1-2):\n```diff\n-a\n+b\n```\n\nWhy #"before shot.png"?'} />
+  );
+  const chip = screen.getByRole("button", { name: "src/foo.ts lines 1-2" });
+  expect(chip.textContent).toBe("foo.ts lines 1-2");
+  expect(container.textContent).not.toContain("```");
+  expect(container.textContent).toContain("Why");
+});

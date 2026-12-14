@@ -1648,7 +1648,7 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     setup: null,
     connections: [{ repositoryId: "repo_1", status: "active", repository: { owner: "acme", name: "web", htmlUrl: "https://github.com/acme/web" } }],
   };
-  const connected = () => (
+  const connected = (props: Partial<Parameters<typeof PullRequestReader>[0]> = {}) => (
     <PullRequestReader
       projectId={"project_1" as Id<"projects">}
       repositoryId="repo_1"
@@ -1657,6 +1657,7 @@ describe("PullRequestReader reviews (OS-2186)", () => {
       hrefFor={(repositoryId, number) => appRoute.projectPullRequest("org", "WEB", repositoryId, number)}
       organizationSlug="org"
       projectAlias="WEB"
+      {...props}
     />
   );
   const linkedAs = (login: string) => {
@@ -1816,6 +1817,23 @@ describe("PullRequestReader reviews (OS-2186)", () => {
     // Unselecting closes the editor rather than leaving it without its line.
     fireEvent.click(screen.getByRole("button", { name: "Unselect lines" }));
     expect(screen.queryByRole("textbox", { name: "Line comment" })).toBeNull();
+  });
+
+  // OS-2966: in the thread sidebar the editor also quotes the lines into the thread's composer.
+  test("the line editor's Add to chat quotes the lines and closes the editor; without a composer it has none", async () => {
+    linkedAs("maya");
+    const onQuoteCode = vi.fn();
+    render(connected({ onQuoteCode }));
+    openTab("Diff");
+    fireEvent.click(await screen.findByRole("button", { name: "Comment on line 1" }));
+    fireEvent.click(within(screen.getByTestId("annotation-1")).getByRole("button", { name: /Add to chat/ }));
+    expect(onQuoteCode).toHaveBeenCalledWith({ path: "src/search.ts", lines: "line 1", lang: "diff", code: "+search()" });
+    expect(screen.queryByRole("textbox", { name: "Line comment" })).toBeNull();
+    cleanup();
+
+    fireEvent.click(await openDiffConnected());
+    expect(screen.getByRole("textbox", { name: "Line comment" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Add to chat/ })).toBeNull();
   });
 
   test("dragging the gutter + comments on a range, which posts with its first line", async () => {

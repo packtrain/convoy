@@ -835,6 +835,23 @@ describe("PromptInputTiptapTextarea", () => {
       expect(setInput).toHaveBeenLastCalledWith("> ```ts\n> const a = 1;\n>\n> const b = 2;\n> ```");
     });
 
+    // OS-2966: code lines show their file and range, and go to the agent as `@path (lines …):` and a fence.
+    test("a code citation shows its path and lines, previews the code, and sends without quote markers", async () => {
+      const { textbox, editor, insertQuote } = await renderWithApi({ initialContent: "Why?" });
+      act(() => {
+        editor.commands.setTextSelection(editor.state.doc.content.size);
+      });
+      insertQuote("@src/foo.ts (lines 1-2):\n```diff\n-a\n+b\n```");
+      const block = await vi.waitFor(() => {
+        const element = textbox.querySelector("[data-quote-block]");
+        if (!element?.querySelector("[data-quote-preview]")) throw new Error("quote not rendered");
+        return element;
+      });
+      expect(block.querySelector("[data-quote-source]")?.textContent).toBe("src/foo.ts lines 1-2");
+      expect(block.querySelector("[data-quote-preview]")?.textContent).toBe("-a\n+b");
+      expect(setInput).toHaveBeenLastCalledWith("Why?\n\n@src/foo.ts (lines 1-2):\n```diff\n-a\n+b\n```");
+    });
+
     test("a restored draft that starts with a quote does not show it selected", async () => {
       const { textbox } = await renderComposer({
         initialContent: { type: "doc", content: [{ type: "quoteBlock", attrs: { text: "first" } }, { type: "paragraph" }] },

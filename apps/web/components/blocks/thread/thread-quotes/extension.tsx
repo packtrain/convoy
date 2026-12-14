@@ -2,8 +2,9 @@
 
 import { Node, mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { X } from "lucide-react";
+import { FileCode, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { parseCodeCitation } from "./code-citation";
 
 const CODE_OR_TABLE = /^(```|~~~|\|)/;
 // Fences, table separator rows and blank lines would spend the three preview lines on syntax.
@@ -11,6 +12,8 @@ const PREVIEW_NOISE = /^\s*$|^(```|~~~)|^\|?[\s:|-]*-{3,}[\s:|-]*\|?$/;
 
 function View({ node, deleteNode, selected }: NodeViewProps) {
   const text: string = node.attrs.text;
+  const citation = parseCodeCitation(text);
+  const preview = citation?.code ?? text;
   return (
     <NodeViewWrapper data-quote-block="" className="my-2">
       {/* A restored draft can open with its first quote node-selected; the selected border shows only while the composer has focus. */}
@@ -18,11 +21,22 @@ function View({ node, deleteNode, selected }: NodeViewProps) {
         contentEditable={false}
         className={cn("group/quote flex gap-2 border-l-2 border-muted-foreground/40 py-0.5 pr-1.5 pl-2.5", selected && "in-focus:border-primary")}
       >
-        <div
-          data-quote-preview=""
-          className={cn("line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap text-sm leading-6 text-muted-foreground", CODE_OR_TABLE.test(text) && "font-mono")}
-        >
-          {text.split("\n").filter((line) => !PREVIEW_NOISE.test(line)).join("\n")}
+        <div className="min-w-0 flex-1">
+          {citation ? (
+            <div data-quote-source="" className="flex min-w-0 items-center gap-1 text-xs leading-6 text-foreground">
+              <FileCode aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate font-mono" title={citation.path}>
+                {citation.path}
+              </span>{" "}
+              <span className="shrink-0 text-muted-foreground">{citation.lines}</span>
+            </div>
+          ) : null}
+          <div
+            data-quote-preview=""
+            className={cn("line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-muted-foreground", (citation || CODE_OR_TABLE.test(text)) && "font-mono")}
+          >
+            {preview.split("\n").filter((line) => !PREVIEW_NOISE.test(line)).join("\n")}
+          </div>
         </div>
         <button
           type="button"
@@ -37,8 +51,9 @@ function View({ node, deleteNode, selected }: NodeViewProps) {
   );
 }
 
-/** Markdown `>` lines for a quote's text. Spec: docs/specs/thread-selection-quote.md#sending. */
+/** Markdown `>` lines for a quote's text; a code citation goes as it is. Spec: docs/specs/thread-selection-quote.md#sending. */
 export function quoteBlockMarkdown(text: string): string {
+  if (parseCodeCitation(text)) return text;
   return text.split("\n").map((line) => (line ? `> ${line}` : ">")).join("\n");
 }
 

@@ -17,7 +17,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { getErrorMessage } from "@/lib/errors";
 import { useFileTreeSide } from "@/lib/threads/changes-view-prefs";
-import { toSectionFile, type PullRequestDiff, type PullRequestDiffFile } from "./github-patch";
+import { diffLinesQuote, type CodeCitation } from "@/components/blocks/thread/thread-quotes";
+import { toSectionFile, toUnifiedPatch, type PullRequestDiff, type PullRequestDiffFile } from "./github-patch";
 import { PullRequestFileSection } from "./pull-request-file-section";
 import { fileLineComments, toLineEditor, type LineEditor, type PullRequestReview } from "./pull-request-review";
 import type { PullRequestOverview } from "./types";
@@ -40,6 +41,7 @@ export function PullRequestChanges({
   review,
   reviewComments,
   reveal,
+  onQuoteCode,
 }: {
   diff: PullRequestDiff;
   projectId: Id<"projects">;
@@ -51,6 +53,8 @@ export function PullRequestChanges({
   reviewComments: PullRequestOverview["reviewComments"];
   /** A pending comment to scroll to; each jump is a new object. */
   reveal: { path: string; id: string } | null;
+  /** Quotes selected lines into the thread's composer (OS-2966); the thread sidebar passes it. */
+  onQuoteCode?: (citation: CodeCitation) => void;
 }) {
   const readFile = useAction(api.integrations.github.pullRequests.readFile);
   const [diffStyle, setDiffStyle] = useState<"unified" | "split">("unified");
@@ -71,6 +75,16 @@ export function PullRequestChanges({
       setEditor((current) => (range ? toLineEditor(path, range) : current?.path === path ? null : current)),
     []
   );
+  const quoteLines = onQuoteCode
+    ? (path: string, range: Parameters<typeof toLineEditor>[1]) => {
+        const file = diff.files.find((candidate) => candidate.path === path);
+        const patch = file && toUnifiedPatch(file);
+        const quote = patch ? diffLinesQuote(path, patch, range) : null;
+        if (!quote) return;
+        onQuoteCode(quote.citation);
+        setEditor(null);
+      }
+    : undefined;
   const options = usePatchDiffOptions(diffStyle, wordWrap);
   const sections = useRef(new Map<string, HTMLElement>());
   const registerSection = useCallback((path: string, element: HTMLElement | null) => {
@@ -213,7 +227,7 @@ export function PullRequestChanges({
                 onReviewedChange={(reviewed) => setReviewed(file, reviewed)}
                 onOpen={() => openFile(file)}
                 lineComments={{
-                  ...fileLineComments({ path: file.path, posted: reviewComments, review, editor, onEditorChange: setEditor }),
+                  ...fileLineComments({ path: file.path, posted: reviewComments, review, editor, onEditorChange: setEditor, onQuote: quoteLines }),
                   onComment: review.blocker ? undefined : openEditor,
                 }}
               />

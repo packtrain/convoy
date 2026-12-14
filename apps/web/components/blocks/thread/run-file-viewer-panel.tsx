@@ -12,6 +12,7 @@ import {
 import { useMutation, useQuery } from "convex/react";
 import { AtSign, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { PatchDiff, File as FileView, type DiffLineAnnotation } from "@pierre/diffs/react";
+import type { SelectedLineRange } from "@pierre/diffs";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ import {
 import { parseFileOpResult, parseRunPatchFiles, splitRunPatch, type FileOpResult } from "@/lib/threads/run-diff-patch";
 import { useDiffTheme } from "@/lib/threads/hooks/use-diff-theme";
 import { getErrorMessage } from "@/lib/errors";
+import { diffLinesQuote, QuoteLinesButton, type CodeCitation } from "@/components/blocks/thread/thread-quotes";
 
 /** Where run-file ops execute: the thread's profile + path entry. */
 export interface RunFileOpContext {
@@ -211,9 +213,19 @@ interface ReviewActions {
 
 const NO_COMMENTS: RunReviewComment[] = [];
 
-/** Annotation payload: a saved comment row, or null for the open draft editor. */
+/** Annotation payload: a saved comment row, or null for the open draft editor; `quote` is the Add to chat row. */
 interface ReviewAnnotationMetadata {
   comment: RunReviewComment | null;
+  quote?: true;
+}
+
+/** Lines selected for quoting into the composer (OS-2966); one selection across the files. */
+type LineQuote = { path: string; range: SelectedLineRange } & NonNullable<ReturnType<typeof diffLinesQuote>>;
+
+/** Stable quote callbacks, like ReviewActions. */
+interface QuoteActions {
+  onSelect: (path: string, range: SelectedLineRange | null) => void;
+  onQuote: (citation: CodeCitation) => void;
 }
 
 function ReviewCommentEditor({
@@ -329,6 +341,8 @@ const RunDiffFileSection = memo(function RunDiffFileSection({
   fileComments,
   draft,
   reviewActions,
+  lineQuote,
+  quoteActions,
 }: {
   file: CliRunDiffFile;
   patch: string | undefined;
@@ -348,6 +362,9 @@ const RunDiffFileSection = memo(function RunDiffFileSection({
   /** The open draft anchor when it belongs to this file. */
   draft: RunReviewCommentAnchor | null;
   reviewActions?: ReviewActions;
+  /** This file's lines selected for quoting. */
+  lineQuote: LineQuote | null;
+  quoteActions?: QuoteActions;
 }) {
   const path = file.path;
   const baseOptions = usePatchDiffOptions(diffStyle, wrapLines);
@@ -364,8 +381,9 @@ const RunDiffFileSection = memo(function RunDiffFileSection({
       ...(draft && !fileComments.some((comment) => anchorsEqual(comment, draft))
         ? [{ side: draft.side, lineNumber: draft.lineNumber, metadata: { comment: null } }]
         : []),
+      ...(lineQuote ? [{ ...lineQuote.last, metadata: { comment: null, quote: true as const } }] : []),
     ],
-    [fileComments, draft]
+    [fileComments, draft, lineQuote]
   );
 
   // Stable across draft/comment changes so PatchDiff never sees new options.
@@ -379,15 +397,29 @@ const RunDiffFileSection = memo(function RunDiffFileSection({
               reviewActions.onOpenDraft({ path, side: annotationSide, lineNumber }),
           }
         : {}),
+      // Line numbers select lines to quote; the line itself still opens a comment.
+      ...(quoteActions
+        ? {
+            enableLineSelection: true,
+            onLineNumberClick: () => {},
+            onLineSelectionEnd: (range: SelectedLineRange | null) => quoteActions.onSelect(path, range),
+          }
+        : {}),
     }),
-    [reviewActions, path, baseOptions]
+    [reviewActions, quoteActions, path, baseOptions]
   );
 
   const renderAnnotation = useMemo(() => {
-    if (!reviewActions) {
+    if (!reviewActions && !quoteActions) {
       return undefined;
     }
     return function RenderReviewAnnotation(annotation: DiffLineAnnotation<ReviewAnnotationMetadata>) {
+      if (annotation.metadata.quote) {
+        return lineQuote && quoteActions ? <QuoteLinesButton onQuote={() => quoteActions.onQuote(lineQuote.citation)} /> : null;
+      }
+      if (!reviewActions) {
+        return null;
+      }
       const anchor: RunReviewCommentAnchor = {
         path,
         side: annotation.side,
@@ -414,7 +446,7 @@ const RunDiffFileSection = memo(function RunDiffFileSection({
       }
       return null;
     };
-  }, [reviewActions, draft, path]);
+  }, [reviewActions, quoteActions, lineQuote, draft, path]);
 
   return (
     <PatchFileSection
@@ -469,8 +501,9 @@ const RunDiffFileSection = memo(function RunDiffFileSection({
         <PatchDiff<ReviewAnnotationMetadata>
           patch={patch}
           options={diffOptions}
-          lineAnnotations={reviewActions ? annotations : undefined}
+          lineAnnotations={reviewActions || quoteActions ? annotations : undefined}
           renderAnnotation={renderAnnotation}
+          selectedLines={quoteActions ? (lineQuote?.range ?? null) : undefined}
         />
       ) : (
         <p className="px-4 py-2 text-xs text-muted-foreground">
@@ -514,6 +547,8 @@ export interface RunFileViewerPanelProps {
   onMentionFile?: (path: string) => void;
   /** Section-header action: revert one file to its pre-run state (OS-1156). */
   onRevertFile?: (file: CliRunDiffFile) => void;
+  /** Quotes selected diff lines into the composer (OS-2966); no line selection without it. */
+  onQuoteCode?: (citation: CodeCitation) => void;
 }
 
 /**
@@ -535,6 +570,7 @@ export function RunFileViewerPanel({
   review,
   onMentionFile,
   onRevertFile,
+  onQuoteCode,
 }: RunFileViewerPanelProps) {
   const diffTheme = useDiffTheme();
   const changesContainerRef = useRef<HTMLDivElement>(null);
@@ -642,6 +678,26 @@ export function RunFileViewerPanel({
     return byPath;
   }, [review?.comments]);
 
+  const [lineQuote, setLineQuote] = useState<LineQuote | null>(null);
+  const quoteActions = useMemo<QuoteActions | undefined>(
+    () =>
+      onQuoteCode
+        ? {
+            onSelect: (path, range) => {
+              const patch = patchByPath.get(path);
+              const quote = range && patch ? diffLinesQuote(path, patch, range) : null;
+              // Another file's selection clears only when this one replaces it.
+              setLineQuote((current) => (quote && range ? { path, range, ...quote } : current?.path === path ? null : current));
+            },
+            onQuote: (citation) => {
+              onQuoteCode(citation);
+              setLineQuote(null);
+            },
+          }
+        : undefined,
+    [onQuoteCode, patchByPath]
+  );
+
   // Scroll the changes list to the clicked file once its section exists.
   const hasRunDiff = runDiffResult !== undefined;
   const scrollPath = treeSelection?.path ?? selectedPath;
@@ -713,6 +769,8 @@ export function RunFileViewerPanel({
                     fileComments={commentsByPath.get(file.path) ?? NO_COMMENTS}
                     draft={draftAnchor?.path === file.path ? draftAnchor : null}
                     reviewActions={reviewActions}
+                    lineQuote={lineQuote?.path === file.path ? lineQuote : null}
+                    quoteActions={quoteActions}
                     registerSection={registerSection}
                   />
                 ))}

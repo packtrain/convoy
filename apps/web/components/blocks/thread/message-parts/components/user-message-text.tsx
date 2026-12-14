@@ -1,9 +1,11 @@
+import { Fragment } from "react";
 import { useQuery } from "convex/react";
 import { SlashCommandDisplayText } from "@/lib/slash-commands/display";
 
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
 import { SentMessageText } from "@/components/blocks/thread/sent-attachment-references";
+import { CodeCitationChip, splitCodeCitations } from "@/components/blocks/thread/thread-quotes";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { splitModelMentions } from "@/lib/threads/model-mentions";
@@ -45,23 +47,31 @@ export function UserMessageText({ text, messageId, attachments, projectId, class
   }
   return (
     <span className={cn("whitespace-pre-wrap wrap-anywhere", className)}>
-      {splitModelMentions(text).map((part, index) =>
-        part.type === "model" ? (
-          <ModelMentionPill key={index} mention={part.mention} />
+      {splitCodeCitations(text).map((chunk, chunkIndex) =>
+        chunk.type === "citation" ? (
+          <CodeCitationChip key={chunkIndex} citation={chunk.citation} />
         ) : (
-          splitPullRequestMentions(part.value, repos).map((segment, segmentIndex) =>
-            segment.type === "pullRequest" ? (
-              <PullRequestReferenceChip key={`${index}-${segmentIndex}`} pullRequest={segment.mention} projectId={projectId} />
-            ) : (
-              splitAttachmentReferences(segment.value, attachmentNames).map((piece, pieceIndex) =>
-                piece.type === "attachment" ? (
-                  renderAttachmentLabel(`${index}-${segmentIndex}-${pieceIndex}`, piece.filename, attachmentFiles)
-                ) : (
-                  <SlashCommandDisplayText key={`${index}-${segmentIndex}-${pieceIndex}`} text={piece.value} />
+          <Fragment key={chunkIndex}>
+            {splitModelMentions(chunk.value).map((part, index) =>
+              part.type === "model" ? (
+                <ModelMentionPill key={index} mention={part.mention} />
+              ) : (
+                splitPullRequestMentions(part.value, repos).map((segment, segmentIndex) =>
+                  segment.type === "pullRequest" ? (
+                    <PullRequestReferenceChip key={`${index}-${segmentIndex}`} pullRequest={segment.mention} projectId={projectId} />
+                  ) : (
+                    splitAttachmentReferences(segment.value, attachmentNames).map((piece, pieceIndex) =>
+                      piece.type === "attachment" ? (
+                        renderAttachmentLabel(`${index}-${segmentIndex}-${pieceIndex}`, piece.filename, attachmentFiles)
+                      ) : (
+                        <SlashCommandDisplayText key={`${index}-${segmentIndex}-${pieceIndex}`} text={piece.value} />
+                      )
+                    )
+                  )
                 )
               )
-            )
-          )
+            )}
+          </Fragment>
         )
       )}
     </span>

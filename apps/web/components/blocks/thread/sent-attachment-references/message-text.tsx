@@ -12,11 +12,13 @@ import { SlashCommandDisplayText, splitSlashCommandDisplayLinks } from "@/lib/sl
 import { splitAttachmentReferences } from "@/lib/threads/message-attachments";
 import { splitModelMentions } from "@/lib/threads/model-mentions";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
+import { CodeCitationChip, splitCodeCitations } from "@/components/blocks/thread/thread-quotes";
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
 import { splitPullRequestMentions } from "@/lib/threads/pull-request-mentions";
 import { downloadFile, getFileIcon, isPreviewableImageAttachment } from "@/lib/tasks/files";
 
 type DisplayPart =
+  | Extract<ReturnType<typeof splitCodeCitations>[number], { type: "citation" }>
   | ReturnType<typeof splitSlashCommandDisplayLinks>[number]
   | ReturnType<typeof splitAttachmentReferences>[number]
   | ReturnType<typeof splitModelMentions>[number]
@@ -50,16 +52,20 @@ export function SentMessageText({ text, messageId, attachments, repos, projectId
   const index = images.findIndex((file) => file.id === previewId);
   const parts = useMemo(
     () =>
-      splitSlashCommandDisplayLinks(text).flatMap<DisplayPart>((part) => {
-        if (part.type === "slash-command") return [part];
-        return splitModelMentions(part.value).flatMap<DisplayPart>((segment) =>
-          segment.type === "model"
-            ? [segment]
-            : splitPullRequestMentions(segment.value, repos).flatMap<DisplayPart>((piece) =>
-                piece.type === "pullRequest" ? [piece] : splitAttachmentReferences(piece.value, attachments.map((file) => file.fileName))
-              )
-        );
-      }),
+      splitCodeCitations(text).flatMap<DisplayPart>((chunk) =>
+        chunk.type === "citation"
+          ? [chunk]
+          : splitSlashCommandDisplayLinks(chunk.value).flatMap<DisplayPart>((part) => {
+              if (part.type === "slash-command") return [part];
+              return splitModelMentions(part.value).flatMap<DisplayPart>((segment) =>
+                segment.type === "model"
+                  ? [segment]
+                  : splitPullRequestMentions(segment.value, repos).flatMap<DisplayPart>((piece) =>
+                      piece.type === "pullRequest" ? [piece] : splitAttachmentReferences(piece.value, attachments.map((file) => file.fileName))
+                    )
+              );
+            })
+      ),
     [text, attachments, repos]
   );
 
@@ -72,6 +78,7 @@ export function SentMessageText({ text, messageId, attachments, repos, projectId
             const key = part.isSkill ? part.canonicalKey.slice(6) : part.canonicalKey;
             return <SlashCommandDisplayText key={partIndex} text={`[${part.label}](convoy://${scheme}/${key})`} />;
           }
+          if (part.type === "citation") return <CodeCitationChip key={partIndex} citation={part.citation} />;
           if (part.type === "text") return part.value;
           if (part.type === "model") return <ModelMentionPill key={partIndex} mention={part.mention} />;
           if (part.type === "pullRequest") return <PullRequestReferenceChip key={partIndex} pullRequest={part.mention} projectId={projectId} />;

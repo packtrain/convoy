@@ -476,8 +476,9 @@ and watches the row; the connected CLI fulfills it from the checkpoint refs.
 Claude Code-style review loop on the run-diff viewer. Pure web feature — no
 backend or CLI changes; the sent thread message is the durable record.
 
-- Clicking any diff line in a Changes-tab file section opens an inline
-  comment editor card under that line (diff lines get hover highlighting as
+- Clicking any diff line's code in a Changes-tab file section opens an inline
+  comment editor card under that line; its line number selects lines to quote
+  into the composer instead ([code lines](thread-selection-quote.md#code-lines)) (diff lines get hover highlighting as
   the affordance). Save with the Comment button or Cmd/Ctrl+Enter; Escape
   cancels. Saved comments render as inline card rows with edit/delete
   actions; one comment per line (saving on the same line replaces it).
