@@ -122,6 +122,37 @@ export function CliTypeSelector({
     ? (event: Event) => event.preventDefault()
     : undefined;
   const [modelSearch, setModelSearch] = useState("");
+  // Radix focuses whichever row or menu the pointer is on, so typing anywhere in an open
+  // menu is routed into the mounted model search. Capture runs before Radix's typeahead
+  // and its Space-selects-row handler (OS-1139).
+  const routeTypingToSearch = useCallback((input: HTMLInputElement | null) => {
+    if (!input) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as Element;
+      if (target === input || !target.closest?.("[data-radix-menu-content]")) {
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
+        return;
+      }
+      // A leading space would only pad the field; let it pick the row instead.
+      const typed = event.key.length === 1 && (event.key !== " " || input.value !== "");
+      if (!typed && event.key !== "Backspace") {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const next = typed ? input.value + event.key : input.value.slice(0, -1);
+      flushSync(() => setModelSearch(next));
+      input.focus();
+      input.setSelectionRange(next.length, next.length);
+    };
+    const doc = input.ownerDocument;
+    doc.addEventListener("keydown", onKeyDown, true);
+    return () => doc.removeEventListener("keydown", onKeyDown, true);
+  }, []);
   // Favorites and "Last used" sit on the edge nearest the trigger (OS-1899),
   // which depends on the side Radix picked: `data-side` on the content node.
   // Read it from a callback ref — Radix portals the content in a commit of its
@@ -490,14 +521,11 @@ export function CliTypeSelector({
     // get a filter input; a non-empty query flattens the list to matches.
     const searchable = modelOptions.length > MODEL_SEARCH_THRESHOLD;
     const searchQuery = modelSearch.trim().toLowerCase();
-    // Known issue (OS-1139): Radix DropdownMenu owns focus — items grab it on hover and the
-    // content grabs it between items — so typing without first clicking the input hits the menu
-    // typeahead instead of this field. Failed workarounds are catalogued in OS-1139; do not
-    // retry them. The proper fix is the cmdk Command pattern for the searchable surface.
     const searchInput = searchable ? (
       // Keyed: the field moves when the list flattens to matches, and a remount drops focus.
       <SheetMenuPageOnly key="model-search">
         <DropdownSearchInput
+          ref={routeTypingToSearch}
           value={modelSearch}
           placeholder="Search models…"
           // Match DropdownMenuItem rows: menu already pads p-1, rows are h-7 with px-1.5; pb-1 spaces the first row.
@@ -505,14 +533,21 @@ export function CliTypeSelector({
           className="h-7 *:data-[slot=input-group-addon]:pl-1.5"
           onChange={(event) => setModelSearch(event.target.value)}
           onKeyDown={(event) => {
-            // Keep typing out of the menu's typeahead; Escape still
-            // closes, and arrow keys hand focus to the result list.
-            if (
-              event.key !== "Escape" &&
-              event.key !== "ArrowDown" &&
-              event.key !== "ArrowUp"
-            ) {
-              event.stopPropagation();
+            // Escape still closes the menu; other keys stay out of Radix (typeahead, ArrowLeft closes the submenu).
+            if (event.key === "Escape") {
+              return;
+            }
+            event.stopPropagation();
+            // Arrow keys hand focus to the first or last row below the field: the results.
+            const input = event.currentTarget;
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const rows = [
+                ...(input.closest("[data-radix-menu-content]")?.querySelectorAll<HTMLElement>(
+                  '[role^="menuitem"]:not([data-disabled])',
+                ) ?? []),
+              ].filter((row) => input.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+              (event.key === "ArrowDown" ? rows[0] : rows.at(-1))?.focus();
             }
           }}
         />
