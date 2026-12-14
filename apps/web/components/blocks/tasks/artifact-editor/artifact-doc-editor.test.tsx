@@ -394,7 +394,7 @@ describe("ArtifactDocEditor", () => {
 
   // Not the read-copy test: this one needs a joined live doc kept across the permission change.
   test("a joined live doc follows the edit permission both ways without remounting", async () => {
-    mocks.sync = { content: artifactContentCodec().parse("Text\n\n```ts\nconst a = 1;\n```"), extensions: [] };
+    mocks.sync = { content: artifactContentCodec().parse("Text\n\n```ts\nconst a = 1;\n```\n\n- [ ] Review"), extensions: [] };
     const onEditor = vi.fn();
     const renderEditor = (readOnly: boolean) => (
       <ArtifactDocEditor
@@ -419,15 +419,24 @@ describe("ArtifactDocEditor", () => {
     rerender(renderEditor(false));
     await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("true"));
     expect(await screen.findByRole("button", { name: "Bold" })).toBeDefined();
+    const live = onEditor.mock.calls.map(([e]) => e).find(Boolean) as Editor;
+    const checkbox = screen.getByRole("checkbox", { name: /Review/ });
+    checkbox.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    fireEvent.click(checkbox, { detail: 1 });
+    expect(artifactContentCodec().serialize(live.getJSON())).toContain("[x] Review");
+    expect(screen.getByRole("checkbox", { checked: true })).toBe(checkbox);
+    fireEvent.click(checkbox);
+    expect(artifactContentCodec().serialize(live.getJSON())).toContain("[ ] Review");
     // The task was archived while open: back to read-only.
     rerender(renderEditor(true));
     await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("false"));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Bold" })).toBeNull());
+    fireEvent.click(checkbox, { detail: 1 });
+    expect(artifactContentCodec().serialize(live.getJSON())).toContain("[ ] Review");
 
     // A code block's language menu left open when access goes away closes, and the fence keeps its language.
     rerender(renderEditor(false));
     await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("true"));
-    const live = onEditor.mock.calls.map(([e]) => e).find(Boolean) as Editor;
     act(() => {
       live.chain().focus().setTextSelection(live.state.doc.child(0).nodeSize + 2).run();
     });
