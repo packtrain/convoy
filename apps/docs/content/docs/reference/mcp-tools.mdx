@@ -1484,6 +1484,33 @@ likely real), `notRerun` (runs GitHub refused, or didn't get to after a rate lim
 it re-ran others), and
 `watched`: true when the thread's pull request watch reports the results.
 
+---
+
+### `watch_pull_request`
+
+Watch a thread's pull request, the same as `convoy threads watch-pr`.
+Convoy then messages the thread when checks fail or pass, the branch
+conflicts with its base, a collaborator or review bot comments or reviews,
+or the PR merges or closes. Requires `threadId`. Optional: `pullRequest`, a
+github.com PR URL or `owner/repo#number`, attached first when the thread has
+none.
+
+Returns the PR's state when the watch starts: `headSha`, `failingChecks`,
+`runningChecks`, and `conflicts` (null while GitHub still checks). The watch
+reports only what changes after it starts, so fix what already fails before
+ending the turn. Watching again changes nothing and returns
+`alreadyWatching: true`. A merged or closed PR, a repository not connected
+to the project, another PR than the attached one, and a done thread are
+refused. Only the thread's owner can watch.
+
+---
+
+### `unwatch_pull_request`
+
+Stop watching the thread's pull request, the same as
+`convoy threads unwatch-pr`. Requires `threadId`. The PR stays attached.
+Returns `{ threadId }`.
+
 ## Authentication and errors
 
 - **Auth.** Every request must carry `Authorization: Bearer <api-key>`.

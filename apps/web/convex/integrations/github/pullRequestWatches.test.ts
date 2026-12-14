@@ -5,6 +5,8 @@ import { connectedProject, drain, fakePullRequest, fakeUserId, linkGithubAccount
 import { errors } from "./errors";
 import { parseGithubEvent } from "./httpHandlers";
 import { WATCH_IDLE_CRON_MINUTES } from "./lib/constants";
+import type { ActionCtx } from "../../_generated/server";
+import { handleMcpRequest } from "../../mcp/handler";
 
 // Pull request watch, slices 1 to 4 (docs/specs/pull-request-watch.md).
 
@@ -103,6 +105,36 @@ describe("watch-pr", () => {
     expect(await watchRow()).toMatchObject({ number: 1, headSha: "head-1", failedChecks: ["lint"] });
     // Again: nothing changes.
     expect((await watch()).alreadyWatching).toBe(true);
+  });
+
+  // Beside "attaches the PR…", which calls the action as a user: this one needs an API key and the MCP router.
+  test("MCP watch_pull_request and unwatch_pull_request do what the CLI commands do", async () => {
+    const { threadId, watchRow, asUser, t } = await setupWatch();
+    const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "MCP watch", expiresAt: Date.now() + 24 * 60 * 60 * 1000 });
+    const ctx = {
+      runQuery: (ref: Parameters<typeof t.query>[0], args: Parameters<typeof t.query>[1]) => t.query(ref, args),
+      runMutation: (ref: Parameters<typeof t.mutation>[0], args: Parameters<typeof t.mutation>[1]) => t.mutation(ref, args),
+    } as unknown as ActionCtx;
+    const call = (name: string, args: Record<string, unknown>) =>
+      handleMcpRequest(ctx, key, { jsonrpc: "2.0", id: name, method: "tools/call", params: { name, arguments: args } });
+    const text = (response: Awaited<ReturnType<typeof call>>) => (response?.result as { content: { text: string }[] }).content[0].text;
+
+    const watched = await call("watch_pull_request", { threadId, pullRequest: " acme/repo-1#1 " });
+    expect(watched?.error).toBeUndefined();
+    expect(JSON.parse(text(watched))).toMatchObject({
+      pullRequest: "acme/repo-1#1",
+      alreadyWatching: false,
+      failingChecks: [{ name: "lint", url: "https://github.com/runs/1" }],
+      runningChecks: [{ name: "test", url: "https://github.com/runs/2" }],
+    });
+    expect(await watchRow()).toMatchObject({ number: 1, failedChecks: ["lint"] });
+    // The CLI's refusals come back as the call's error.
+    expect((await call("watch_pull_request", { threadId, pullRequest: "acme/repo-1#2" }))?.error?.message).toContain("This thread is attached to acme/repo-1#1.");
+
+    expect((await call("unwatch_pull_request", { threadId }))?.error).toBeUndefined();
+    expect(await watchRow()).toBeNull();
+    const thread = await t.run((run) => run.db.get("cliThreads", threadId));
+    expect(thread?.attachedPullRequest?.ref).toBe("acme/repo-1#1");
   });
 
   test("only the owner sees the watch", async () => {

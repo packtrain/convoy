@@ -57,7 +57,8 @@ GitHub App's webhooks instead.
   Submit review collapse to icons, so the title, the eye, Refresh, and Open
   on GitHub stay in view.
 - The `convoy` skill tells agents: after opening a PR for the thread's work,
-  run `convoy threads watch-pr "$CONVOY_THREAD_ID" <url>` and end the turn.
+  run `convoy threads watch-pr "$CONVOY_THREAD_ID" <url>` (or
+  `watch_pull_request` without a shell) and end the turn.
   The user can also ask for it ("babysit the PR"). It says how to act on
   each kind of message (merge the base in for a conflict, no force-push
   unless asked), and treats cleanup after a merge as the user's call. Moving
@@ -73,9 +74,12 @@ GitHub App's webhooks instead.
   engine would count that run as part of its step. Watch from a thread
   outside the workflow.
 
-No MCP tool. Agents in Convoy threads have a shell, so the CLI command
-covers them (AGENTS.md rule 19). Add `watch_pull_request` when an agent
-without a shell needs it.
+MCP `watch_pull_request(threadId, pullRequest?)` and
+`unwatch_pull_request(threadId)` do what the two commands do (OS-2954), for
+an agent with MCP and no shell. `watch_pull_request` runs the same code as
+`watch-pr` and returns its JSON: the starting state, `alreadyWatching`, and
+the same refusals as errors
+([MCP server → watch_pull_request](mcp-server.md#watch_pull_request)).
 
 ## What wakes the agent
 

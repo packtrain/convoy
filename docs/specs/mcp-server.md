@@ -316,6 +316,12 @@ approval_mode = "approve"
 
 [mcp_servers.convoy.tools.rerun_failed_checks]
 approval_mode = "approve"
+
+[mcp_servers.convoy.tools.watch_pull_request]
+approval_mode = "approve"
+
+[mcp_servers.convoy.tools.unwatch_pull_request]
+approval_mode = "approve"
 ```
 
 The full popup/dialog/docs approval list must stay aligned with
@@ -461,6 +467,8 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `submit_pull_request_guide` | Submit the pull request Guide a thread was started to write, or why it could not be written | No |
 | `read_pull_request_guide` | Read a PR's Guides with run state and `outdated`, and one Guide's steps | Yes* |
 | `rerun_failed_checks` | Re-run the failed GitHub Actions jobs on an owned thread's attached PR | No |
+| `watch_pull_request` | Watch an owned thread's PR, attaching it first; returns the starting state | No |
+| `unwatch_pull_request` | Stop the thread's PR watch; the PR stays attached | No |
 
 **\*** Required unless configured via `?project=` URL parameter.
 
@@ -2249,6 +2257,25 @@ until a run's third attempt. Returns `pullRequest`, `url`, `headSha`,
 `notRerun` (runs GitHub refused, or didn't get to after a rate limit,
 while it took others), and `watched`. Rules:
 `docs/specs/pull-request-watch.md` → Re-running failed checks.
+
+#### watch_pull_request
+
+`convoy threads watch-pr` over MCP (OS-2954), for an agent with no shell.
+Requires `threadId`; optional `pullRequest` (a github.com PR URL or
+`owner/repo#number`), attached first when the thread has none. Calls
+`watchPullRequest`, the `watch` action's body, so it returns the command's
+JSON: `pullRequest`, `url`, `alreadyWatching`, `headSha`, `baseRef`,
+`conflicts` (null while GitHub computes it), `failingChecks`, and
+`runningChecks`. The watch's refusals come back as errors. Ownership and
+`CLI_THREAD` apply, including API-key scope. Rules:
+`docs/specs/pull-request-watch.md` → Turning a watch on and off.
+
+#### unwatch_pull_request
+
+`convoy threads unwatch-pr` over MCP, on
+`integrations.github.pullRequestWatches.unwatch`. Requires `threadId`.
+Returns `{ threadId }`; the PR stays attached, and a thread with no watch is
+a no-op.
 
 ## Partial Updates
 

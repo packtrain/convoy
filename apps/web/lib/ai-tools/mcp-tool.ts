@@ -103,6 +103,8 @@ const CONVOY_TOOL_NAMES = {
   submit_pull_request_guide: true,
   read_pull_request_guide: true,
   rerun_failed_checks: true,
+  watch_pull_request: true,
+  unwatch_pull_request: true,
 } satisfies Record<ConvoyToolName, true>;
 
 export const CONVOY_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(

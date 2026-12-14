@@ -75,7 +75,7 @@ import {
   handleUpdateChecklist,
 } from "./checks";
 import { handleCreateTaskComment } from "./tasks/comments";
-import { handleReadPullRequestGuide, handleRerunFailedChecks, handleSubmitPullRequestGuide } from "./integrations/github";
+import { handleReadPullRequestGuide, handleRerunFailedChecks, handleSubmitPullRequestGuide, handleUnwatchPullRequest, handleWatchPullRequest } from "./integrations/github";
 import {
   handleListTaskArtifacts,
   handleGetTaskArtifact,
@@ -167,6 +167,8 @@ const HANDLERS: Record<ToolName, ToolHandler> = {
   submit_pull_request_guide: handleSubmitPullRequestGuide,
   read_pull_request_guide: handleReadPullRequestGuide,
   rerun_failed_checks: handleRerunFailedChecks,
+  watch_pull_request: handleWatchPullRequest,
+  unwatch_pull_request: handleUnwatchPullRequest,
 };
 
 function isToolResult(result: unknown): result is ToolResult {

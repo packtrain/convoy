@@ -326,57 +326,62 @@ const watchResultValidator = v.object({
 });
 
 /**
- * `convoy threads watch-pr`: watch the thread's Attached pull request, attaching
- * `pullRequest` first when it has none. Returns the PR's state at the start,
- * since the watch reports only what changes after it.
+ * Watch the thread's Attached pull request, attaching `pullRequest` first when it has none.
+ * Returns the PR's state at the start, since the watch reports only what changes after it.
  */
+export async function watchPullRequest(
+  ctx: ActionCtx,
+  args: { threadId: Id<"cliThreads">; pullRequest?: string; apiKey?: string }
+): Promise<Infer<typeof watchResultValidator>> {
+  const target: Infer<typeof watchTargetValidator> = await ctx.runQuery(internal.integrations.github.pullRequestWatches.getWatchTarget, args);
+  const config = requireConfig();
+  let read: WatchedPullRequest;
+  try {
+    read = await readWatchedPullRequest(config, target.context, target.pullRequest.number, { passedReportedFor: null, commentsAfter: null });
+  } catch (error) {
+    if (isAccessLoss(error)) {
+      await ctx.scheduler.runAfter(0, internal.integrations.github.sync.confirmRepositoryAccess, {
+        repositoryLinkId: target.repositoryLinkId,
+        expectedGeneration: target.generation,
+      });
+    }
+    throw toUserError(error, errors.PULL_REQUEST_NOT_FOUND);
+  }
+  if (read.state !== "open") throw new ConvexError(errors.watchPullRequestEnded(target.pullRequest.number, read.state));
+  const failing = read.checks.filter((check) => check.state === "failure");
+  const running = read.checks.filter((check) => check.state === "pending");
+  // The start is no news: what already passed, fails, or conflicts is printed instead.
+  const started: { alreadyWatching: boolean } = await ctx.runMutation(internal.integrations.github.pullRequestWatches.start, {
+    ...args,
+    generation: target.generation,
+    headSha: read.headSha,
+    failedChecks: failing.map((check) => check.key),
+    passedReported: read.passed !== undefined,
+    finishOwed: failing.length > 0 && running.length > 0,
+    conflicts: read.mergeable === "conflicting",
+    checksRunning: running.length > 0,
+  });
+  const line = ({ name, url }: { name: string; url: string | null }) => ({ name, url });
+  return {
+    pullRequest: attachedPullRequestName(target.pullRequest),
+    url: attachedPullRequestUrl(target.pullRequest),
+    alreadyWatching: started.alreadyWatching,
+    headSha: read.headSha,
+    baseRef: read.baseRef,
+    conflicts: read.mergeable === "unknown" ? null : read.mergeable === "conflicting",
+    failingChecks: failing.map(line),
+    runningChecks: running.map(line),
+  };
+}
+
+/** `convoy threads watch-pr`; MCP `watch_pull_request` calls `watchPullRequest`. */
 export const watch = action({
   args: { threadId: v.id("cliThreads"), pullRequest: v.optional(v.string()), apiKey: v.optional(v.string()) },
   returns: watchResultValidator,
-  handler: async (ctx, args): Promise<Infer<typeof watchResultValidator>> => {
-    const target: Infer<typeof watchTargetValidator> = await ctx.runQuery(internal.integrations.github.pullRequestWatches.getWatchTarget, args);
-    const config = requireConfig();
-    let read: WatchedPullRequest;
-    try {
-      read = await readWatchedPullRequest(config, target.context, target.pullRequest.number, { passedReportedFor: null, commentsAfter: null });
-    } catch (error) {
-      if (isAccessLoss(error)) {
-        await ctx.scheduler.runAfter(0, internal.integrations.github.sync.confirmRepositoryAccess, {
-          repositoryLinkId: target.repositoryLinkId,
-          expectedGeneration: target.generation,
-        });
-      }
-      throw toUserError(error, errors.PULL_REQUEST_NOT_FOUND);
-    }
-    if (read.state !== "open") throw new ConvexError(errors.watchPullRequestEnded(target.pullRequest.number, read.state));
-    const failing = read.checks.filter((check) => check.state === "failure");
-    const running = read.checks.filter((check) => check.state === "pending");
-    // The start is no news: what already passed, fails, or conflicts is printed instead.
-    const started: { alreadyWatching: boolean } = await ctx.runMutation(internal.integrations.github.pullRequestWatches.start, {
-      ...args,
-      generation: target.generation,
-      headSha: read.headSha,
-      failedChecks: failing.map((check) => check.key),
-      passedReported: read.passed !== undefined,
-      finishOwed: failing.length > 0 && running.length > 0,
-      conflicts: read.mergeable === "conflicting",
-      checksRunning: running.length > 0,
-    });
-    const line = ({ name, url }: { name: string; url: string | null }) => ({ name, url });
-    return {
-      pullRequest: attachedPullRequestName(target.pullRequest),
-      url: attachedPullRequestUrl(target.pullRequest),
-      alreadyWatching: started.alreadyWatching,
-      headSha: read.headSha,
-      baseRef: read.baseRef,
-      conflicts: read.mergeable === "unknown" ? null : read.mergeable === "conflicting",
-      failingChecks: failing.map(line),
-      runningChecks: running.map(line),
-    };
-  },
+  handler: watchPullRequest,
 });
 
-/** `convoy threads unwatch-pr` and the eye button: stop the watch. The PR stays attached. */
+/** `convoy threads unwatch-pr`, MCP `unwatch_pull_request`, and the eye button: stop the watch. The PR stays attached. */
 export const unwatch = mutation({
   args: { threadId: v.id("cliThreads"), apiKey: v.optional(v.string()) },
   returns: v.null(),

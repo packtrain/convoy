@@ -90,7 +90,9 @@ export type ToolName =
   | "attach_issue_to_thread"
   | "submit_pull_request_guide"
   | "read_pull_request_guide"
-  | "rerun_failed_checks";
+  | "rerun_failed_checks"
+  | "watch_pull_request"
+  | "unwatch_pull_request";
 
 interface ToolDefinition {
   name: ToolName;
@@ -2334,6 +2336,35 @@ export function getToolDefinitions(
         type: "object",
         properties: {
           threadId: { type: "string", description: "Your thread ID (CONVOY_THREAD_ID on most runtimes); its attached pull request is re-run." },
+        },
+        required: ["threadId"],
+      },
+    },
+    {
+      name: "watch_pull_request",
+      description:
+        "Watch your thread's GitHub pull request, as `convoy threads watch-pr` does: Convoy messages the thread when checks fail or pass, " +
+        "the branch conflicts, someone else comments or reviews, or the PR merges or closes. Attaches pullRequest first when the thread has none. " +
+        "Returns the state at the start (headSha, failingChecks, runningChecks, conflicts: null while GitHub still computes it): the watch reports " +
+        "only what changes after it, so fix what already fails, then end your turn. Watching again changes nothing (alreadyWatching: true). " +
+        "Refused for a merged or closed PR, a repository not connected to the project, another PR than the attached one, a Done thread, " +
+        "a group or workflow run container, and a workflow's step thread.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string", description: "Your own thread ID (CONVOY_THREAD_ID on most runtimes)." },
+          pullRequest: { type: "string", description: "github.com PR URL, or owner/repo#number. Default: the thread's attached PR." },
+        },
+        required: ["threadId"],
+      },
+    },
+    {
+      name: "unwatch_pull_request",
+      description: "Stop watching the thread's pull request, as `convoy threads unwatch-pr` does. The PR stays attached. Returns { threadId }.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string", description: "CLI thread ID." },
         },
         required: ["threadId"],
       },

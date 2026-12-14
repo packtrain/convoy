@@ -1,6 +1,6 @@
 import { api } from "../../../_generated/api";
 import { submitGuide } from "../../../integrations/github/guides";
-import { rerunFailedChecksFor } from "../../../integrations/github/pullRequestWatches";
+import { rerunFailedChecksFor, watchPullRequest } from "../../../integrations/github/pullRequestWatches";
 import { should, throwInvalidParams } from "../../lib/should";
 import type { ToolHandler } from "../context";
 
@@ -29,3 +29,17 @@ export const handleReadPullRequestGuide: ToolHandler = async ({ ctx, apiKey, arg
 /** `convoy threads rerun-checks` over MCP. */
 export const handleRerunFailedChecks: ToolHandler = async ({ ctx, apiKey, args }) =>
   rerunFailedChecksFor(ctx, { threadId: should.beId<"cliThreads">(args, "threadId"), apiKey });
+
+/** `convoy threads watch-pr` over MCP: the PR's state at the start of the watch. */
+export const handleWatchPullRequest: ToolHandler = async ({ ctx, apiKey, args }) => {
+  const threadId = should.beId<"cliThreads">(args, "threadId");
+  const pullRequest = should.beOptionalString(args, "pullRequest")?.trim() || undefined;
+  return watchPullRequest(ctx, { threadId, pullRequest, apiKey });
+};
+
+/** `convoy threads unwatch-pr` over MCP. The PR stays attached. */
+export const handleUnwatchPullRequest: ToolHandler = async ({ ctx, apiKey, args }) => {
+  const threadId = should.beId<"cliThreads">(args, "threadId");
+  await ctx.runMutation(api.integrations.github.pullRequestWatches.unwatch, { threadId, apiKey });
+  return { threadId };
+};
