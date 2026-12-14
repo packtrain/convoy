@@ -1,10 +1,14 @@
 import { isRecord } from "@/lib/type-guards";
-import { readLocalString, writeLocalJson } from "@/lib/browser/local-storage";
+import { readLocalString, writeLocalJson, writeLocalString } from "@/lib/browser/local-storage";
 
 export interface ScannedRef {
   name: string;
   isCurrent: boolean;
   remoteOnly: boolean;
+  /** Local commits not on `origin/<name>`; absent from CLIs before 0.235.0. */
+  ahead?: number;
+  /** The base a new worktree without one starts from. */
+  isDefault?: boolean;
 }
 
 export function parseScannedRefs(resultJson: string | undefined): ScannedRef[] {
@@ -48,4 +52,15 @@ export function persistRefs(profileId: string, pathId: string, refs: ScannedRef[
   const key = refsCacheKey(profileId, pathId);
   refsInMemory.set(key, refs);
   writeLocalJson(key, { refs });
+}
+
+// The last "Start from origin" choice, applied to each new worktree (OS-2992).
+const START_FROM_ORIGIN_KEY = "convoy.base-ref-start-from-origin";
+
+export function loadStartFromOrigin(): boolean {
+  return readLocalString(START_FROM_ORIGIN_KEY) === "true";
+}
+
+export function persistStartFromOrigin(value: boolean): void {
+  writeLocalString(START_FROM_ORIGIN_KEY, String(value));
 }

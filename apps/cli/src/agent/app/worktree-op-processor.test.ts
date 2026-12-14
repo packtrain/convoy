@@ -149,6 +149,21 @@ describe("worktree op processor", () => {
       });
     });
 
+    it("answers rescan with each branch's commits ahead of its origin branch and flags the default branch (OS-2992)", async () => {
+      await runGit(repo, ["remote", "add", "origin", "/nowhere"]);
+      await runGit(repo, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+      await runGit(repo, ["branch", "-q", "--set-upstream-to=origin/main", "main"]);
+      await runGit(repo, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "unpushed"]);
+      await runGit(repo, ["branch", "-q", "feature"]);
+      const mutation = vi.fn().mockResolvedValue(null);
+      createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1").enqueue([op("rescan", {})]);
+      await vi.waitFor(() => expect(mutation.mock.calls.some(([, args]) => args?.opId === "op_1")).toBe(true));
+      const completion = mutation.mock.calls.find(([, args]) => args?.opId === "op_1")?.[1];
+      const { refs } = JSON.parse(completion.resultJson as string) as { refs: Record<string, unknown>[] };
+      expect(refs.find((ref) => ref.name === "main")).toEqual({ name: "main", isCurrent: true, remoteOnly: false, ahead: 1, isDefault: true });
+      expect(refs.find((ref) => ref.name === "feature")).toEqual({ name: "feature", isCurrent: false, remoteOnly: false });
+    });
+
     describe("worktreeChanges vs main (OS-2596)", () => {
       const commitFile = async (file: string, content: string, message: string) => {
         await writeFile(join(repo, file), content);

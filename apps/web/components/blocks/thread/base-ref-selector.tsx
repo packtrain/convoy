@@ -8,6 +8,16 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { MiddleTruncate } from "@/components/ui/middle-truncate";
 import { Switch } from "@/components/ui/switch";
 import { CreateWorktreeBranchDialog } from "./create-worktree-branch-dialog";
@@ -25,7 +35,14 @@ import {
 } from "@/components/ai-elements/model-selector-dropdown";
 import { cn } from "@/lib/utils";
 import { useShowUnfinishedItems } from "@/lib/dev-mode/use-dev-mode";
-import { loadPersistedRefs, parseScannedRefs, persistRefs, type ScannedRef } from "@/lib/threads/base-ref-storage";
+import {
+  loadPersistedRefs,
+  loadStartFromOrigin,
+  parseScannedRefs,
+  persistRefs,
+  persistStartFromOrigin,
+  type ScannedRef,
+} from "@/lib/threads/base-ref-storage";
 import type { BaseRefPathEntry, BaseRefSelection } from "@/lib/threads/base-ref-selection";
 import { getErrorMessage } from "@/lib/errors";
 
@@ -497,6 +514,42 @@ export function BaseRefSelector({
   );
 }
 
+type BranchSelection = Extract<BaseRefSelection, { type: "branch" }>;
+
+/** Asks before a new worktree copies local commits that aren't on origin (OS-2992). */
+function UnpushedBaseDialog({
+  pending,
+  onResolve,
+}: {
+  pending: { selection: BranchSelection; ref: ScannedRef } | null;
+  onResolve: (selection: BranchSelection | null) => void;
+}) {
+  const name = pending?.ref.name ?? "";
+  const ahead = pending?.ref.ahead ?? 0;
+  return (
+    <AlertDialog open={pending !== null} onOpenChange={(open) => !open && onResolve(null)}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Unpushed commits on {name}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {name} has {ahead} {ahead === 1 ? "commit" : "commits"} that aren&apos;t on origin/{name}. They will be part of this
+            branch and its pull request.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="outline" onClick={() => pending && onResolve(pending.selection)}>
+            Keep local base
+          </AlertDialogAction>
+          <AlertDialogAction onClick={() => pending && onResolve({ ...pending.selection, startFromOrigin: true })}>
+            Start from origin
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export type WorkspaceSelectorsProps = Omit<BaseRefSelectorProps, "compact" | "iconOnly">;
 
 /**
@@ -532,6 +585,29 @@ export function WorkspaceSelectors({
 
   const branchSelection = value?.type === "branch" ? value : undefined;
   const startFromOrigin = branchSelection?.startFromOrigin ?? false;
+  const [pendingUnpushed, setPendingUnpushed] = useState<{ selection: BranchSelection; ref: ScannedRef } | null>(null);
+
+  // Every new-worktree change goes through here: it remembers the toggle and
+  // asks first when a local base has unpushed commits (cli-worktrees.md).
+  const applyBranch = useCallback(
+    (selection: BranchSelection) => {
+      persistStartFromOrigin(selection.startFromOrigin);
+      onChange(selection);
+    },
+    [onChange]
+  );
+  const chooseBranch = useCallback(
+    (selection: BranchSelection) => {
+      const ref = refs.find((candidate) => (selection.baseRef ? candidate.name === selection.baseRef : candidate.isDefault));
+      if (!selection.startFromOrigin && ref?.ahead) {
+        setBranchOpen(false);
+        setPendingUnpushed({ selection, ref });
+        return;
+      }
+      applyBranch(selection);
+    },
+    [applyBranch, refs]
+  );
 
   const handleDialogCreate = useCallback(
     (branch: string) => {
@@ -643,7 +719,7 @@ export function WorkspaceSelectors({
                 onSelect={() => {
                   // Bare selection = new worktree from the repo's default
                   // branch (OS-1094); the branch selector refines the base.
-                  onChange({ type: "branch", baseRef: undefined, startFromOrigin: false, branch: undefined });
+                  chooseBranch({ type: "branch", baseRef: undefined, startFromOrigin: loadStartFromOrigin(), branch: undefined });
                   setEnvOpen(false);
                 }}
                 data-checked={environment === "new-worktree" ? true : undefined}
@@ -703,8 +779,8 @@ export function WorkspaceSelectors({
                     key={ref.name}
                     value={`base ${ref.name}`}
                     onSelect={() => {
-                      onChange({ type: "branch", baseRef: ref.name, startFromOrigin, branch: branchSelection?.branch });
                       setBranchOpen(false);
+                      chooseBranch({ type: "branch", baseRef: ref.name, startFromOrigin, branch: branchSelection?.branch });
                     }}
                     data-checked={branchSelection?.baseRef === ref.name ? true : undefined}
                   >
@@ -724,7 +800,7 @@ export function WorkspaceSelectors({
                 <Switch
                   checked={startFromOrigin}
                   onCheckedChange={(checked) =>
-                    onChange({
+                    chooseBranch({
                       type: "branch",
                       baseRef: branchSelection?.baseRef,
                       startFromOrigin: checked,
@@ -758,6 +834,13 @@ export function WorkspaceSelectors({
           <MiddleTruncate text={branchLabel} />
         </div>
       ) : null}
+      <UnpushedBaseDialog
+        pending={pendingUnpushed}
+        onResolve={(selection) => {
+          setPendingUnpushed(null);
+          if (selection) applyBranch(selection);
+        }}
+      />
       <CreateWorktreeBranchDialog
         key={String(branchDialogOpen)}
         open={branchDialogOpen}

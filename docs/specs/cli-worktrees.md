@@ -162,9 +162,12 @@ after 1h TTL; 10 min for file ops, whose results carry file contents).
 ### Rescan
 
 Fired when the base-ref selector opens (deduped). The CLI returns
-`resultJson = { refs: [{ name, isCurrent, remoteOnly }] }` — local branches
+`resultJson = { refs: [{ name, isCurrent, remoteOnly, ahead?, isDefault? }] }` — local branches
 plus `origin/*` branches deduped onto local names, most recent committer date
-first, capped at 500 — and re-syncs the parent's worktrees. Refs are
+first, capped at 500 — and re-syncs the parent's worktrees. `ahead` (CLI
+0.235.0+) counts a local branch's commits that aren't on `origin/<name>`, read
+from its upstream; a branch whose upstream isn't `origin/<name>` has none.
+`isDefault` marks the branch a new worktree without a `baseRef` starts from. Refs are
 deliberately NOT stored in `cliProfiles` (realtime-subscribed doc; hundreds of
 entries would churn it).
 
@@ -650,6 +653,22 @@ and scoped to the working directory: changing the working directory clears
 it, and stale selections (worktree removed / different parent) resolve back
 to `current`. `resolveThreadTarget` maps the selection to the
 `threads.create` payload at submit.
+
+**Start from origin is remembered (OS-2992).** Every new-worktree change in
+the selectors stores its `startFromOrigin` in local storage
+(`convoy.base-ref-start-from-origin`, per browser), and picking "New worktree"
+starts from the stored value. Worktree selections seeded by a workflow or a
+Project agent keep `startFromOrigin: false`.
+
+**Unpushed base warning (OS-2992).** When a new-worktree change leaves
+`startFromOrigin` off and its base (the picked branch, or the `isDefault` ref
+for no `baseRef`) has `ahead > 0`, the selector applies nothing and opens a
+confirmation: "`<name>` has N commits that aren't on origin/`<name>`. They will
+be part of this branch and its pull request." **Start from origin** applies the
+selection with `startFromOrigin: true`; **Keep local base** applies it as is;
+**Cancel** keeps the previous selection. This covers picking "New worktree",
+picking a base branch, and turning the toggle off. A CLI without `ahead`
+never triggers it.
 
 ### Working Directory Selector
 

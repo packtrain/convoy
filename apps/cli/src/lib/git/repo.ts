@@ -109,6 +109,8 @@ export interface BranchRef {
   name: string;
   isCurrent: boolean;
   isRemote: boolean;
+  /** Commits not on `origin/<name>`, for a local branch tracking it. */
+  ahead?: number;
 }
 
 const MAX_BRANCH_REFS = 500;
@@ -120,7 +122,7 @@ const MAX_BRANCH_REFS = 500;
 export async function listBranchRefs(dir: string): Promise<BranchRef[]> {
   const result = await runGit(dir, [
     "for-each-ref",
-    "--format=%(HEAD)%09%(refname:short)",
+    "--format=%(HEAD)%09%(refname:short)%09%(upstream:short)%09%(upstream:track,nobracket)",
     "--sort=-committerdate",
     `--count=${MAX_BRANCH_REFS}`,
     "refs/heads",
@@ -132,14 +134,16 @@ export async function listBranchRefs(dir: string): Promise<BranchRef[]> {
     if (!line.trim()) {
       continue;
     }
-    const [headMarker, name] = line.split("\t");
+    const [headMarker, name, upstream, track] = line.split("\t");
     if (!name || name === "origin/HEAD" || name === "origin") {
       continue;
     }
+    const ahead = upstream === `origin/${name}` ? Number(/ahead (\d+)/.exec(track ?? "")?.[1] ?? 0) : undefined;
     refs.push({
       name,
       isCurrent: headMarker === "*",
       isRemote: name.startsWith("origin/"),
+      ...(ahead !== undefined ? { ahead } : {}),
     });
   }
   return refs;

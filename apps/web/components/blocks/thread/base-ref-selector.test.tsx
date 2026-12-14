@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps, ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { WorkspaceSelectors } from "./base-ref-selector";
 import type { BaseRefPathEntry } from "@/lib/threads/base-ref-selection";
@@ -10,6 +11,32 @@ vi.mock("convex/react", () => ({
   useMutation: () => vi.fn(async () => "op_1"),
   useQuery: () => undefined,
 }));
+
+// Inline the dropdown primitives so the (normally portal'd, closed) content
+// renders and rows are clickable — same approach as workflow-selector.test.
+vi.mock("@/components/ai-elements/model-selector-dropdown", () => ({
+  ModelSelectorDropdown: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ModelSelectorDropdownTrigger: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ModelSelectorDropdownContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ModelSelectorDropdownInput: (props: ComponentProps<"input">) => <input {...props} />,
+  ModelSelectorDropdownList: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ModelSelectorDropdownEmpty: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ModelSelectorDropdownGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ModelSelectorDropdownSeparator: () => <hr />,
+  ModelSelectorDropdownItem: ({ children, onSelect }: { children: ReactNode; onSelect?: () => void }) => (
+    <div role="option" aria-selected={false} onClick={onSelect}>
+      {children}
+    </div>
+  ),
+  ModelSelectorDropdownName: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+}));
+
+const AHEAD_MAIN_REFS = JSON.stringify({
+  refs: [
+    { name: "main", isCurrent: false, remoteOnly: false, ahead: 2, isDefault: true },
+    { name: "feat/y", isCurrent: false, remoteOnly: false, ahead: 0 },
+  ],
+});
 
 const PATHS: BaseRefPathEntry[] = [
   { id: "path_1", path: "/repo", label: "repo", gitRemoteUrl: "git@github.com:acme/repo.git" },
@@ -74,5 +101,54 @@ describe("WorkspaceSelectors", () => {
     );
 
     expect(container.firstChild).toBeNull();
+  });
+
+  test("New worktree starts from the last Start from origin choice (OS-2992)", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <WorkspaceSelectors {...BASE_PROPS} onChange={onChange} value={{ type: "branch", baseRef: "feat/y", startFromOrigin: false }} />
+    );
+    fireEvent.click(screen.getByRole("switch"));
+    expect(onChange).toHaveBeenLastCalledWith({ type: "branch", baseRef: "feat/y", startFromOrigin: true, branch: undefined });
+
+    rerender(<WorkspaceSelectors {...BASE_PROPS} onChange={onChange} value={undefined} />);
+    fireEvent.click(screen.getByRole("option", { name: "New worktree" }));
+    expect(onChange).toHaveBeenLastCalledWith({ type: "branch", baseRef: undefined, startFromOrigin: true, branch: undefined });
+  });
+
+  test("picking a base with unpushed commits asks first; Start from origin applies it from origin (OS-2992)", () => {
+    window.localStorage.setItem("convoy.base-ref-refs:profile_1:path_1", AHEAD_MAIN_REFS);
+    const onChange = vi.fn();
+    render(<WorkspaceSelectors {...BASE_PROPS} onChange={onChange} value={{ type: "branch", baseRef: "feat/y", startFromOrigin: false }} />);
+
+    fireEvent.click(screen.getByRole("option", { name: "main" }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog").textContent).toContain("main has 2 commits that aren't on origin/main");
+
+    fireEvent.click(screen.getByRole("button", { name: "Start from origin" }));
+    expect(onChange).toHaveBeenCalledWith({ type: "branch", baseRef: "main", startFromOrigin: true, branch: undefined });
+  });
+
+  test("New worktree on a default branch with unpushed commits asks first; Keep local base keeps it (OS-2992)", () => {
+    window.localStorage.setItem("convoy.base-ref-refs:profile_1:path_1", AHEAD_MAIN_REFS);
+    const onChange = vi.fn();
+    render(<WorkspaceSelectors {...BASE_PROPS} onChange={onChange} value={undefined} />);
+
+    fireEvent.click(screen.getByRole("option", { name: "New worktree" }));
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep local base" }));
+    expect(onChange).toHaveBeenCalledWith({ type: "branch", baseRef: undefined, startFromOrigin: false, branch: undefined });
+  });
+
+  test("turning Start from origin off on a base with unpushed commits asks first; Cancel keeps it on (OS-2992)", () => {
+    window.localStorage.setItem("convoy.base-ref-refs:profile_1:path_1", AHEAD_MAIN_REFS);
+    const onChange = vi.fn();
+    render(<WorkspaceSelectors {...BASE_PROPS} onChange={onChange} value={{ type: "branch", baseRef: "main", startFromOrigin: true }} />);
+
+    fireEvent.click(screen.getByRole("switch"));
+    expect(screen.getByRole("alertdialog")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

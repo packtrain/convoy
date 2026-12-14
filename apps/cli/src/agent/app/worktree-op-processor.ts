@@ -10,6 +10,7 @@ import {
   diffBetweenRefs,
   diffWorkingTree,
   findBranchFork,
+  getDefaultBranch,
   listBranchRefs,
   listCommits,
   listWorktrees,
@@ -36,6 +37,10 @@ export interface WorktreeOpRef {
   name: string;
   isCurrent: boolean;
   remoteOnly: boolean;
+  /** Local commits not on `origin/<name>` (OS-2992). */
+  ahead?: number;
+  /** The branch a new worktree without a base starts from. */
+  isDefault?: boolean;
 }
 
 export interface WorktreeOpProcessor {
@@ -51,7 +56,7 @@ export interface WorktreeOpProcessor {
  * Collapse `origin/x` remote refs onto local `x` refs: local branches keep
  * their name, remote-only branches surface once with `remoteOnly: true`.
  */
-export function dedupeBranchRefs(refs: BranchRef[]): WorktreeOpRef[] {
+export function dedupeBranchRefs(refs: BranchRef[], defaultBranch?: string | null): WorktreeOpRef[] {
   const localNames = new Set(refs.filter((ref) => !ref.isRemote).map((ref) => ref.name));
   const seen = new Set<string>();
   const deduped: WorktreeOpRef[] = [];
@@ -66,6 +71,8 @@ export function dedupeBranchRefs(refs: BranchRef[]): WorktreeOpRef[] {
       name,
       isCurrent: ref.isCurrent,
       remoteOnly: ref.isRemote,
+      ...(ref.ahead !== undefined ? { ahead: ref.ahead } : {}),
+      ...(name === defaultBranch ? { isDefault: true } : {}),
     });
   }
 
@@ -174,7 +181,8 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
   }
 
   async function handleRescan(op: PendingWorktreeOp): Promise<void> {
-    const refs = dedupeBranchRefs(await listBranchRefs(op.path));
+    const [branchRefs, defaultBranch] = await Promise.all([listBranchRefs(op.path), getDefaultBranch(op.path)]);
+    const refs = dedupeBranchRefs(branchRefs, defaultBranch);
     await scanAndSync([op.path]);
     await completeOp(op._id, { resultJson: JSON.stringify({ refs }) });
   }
