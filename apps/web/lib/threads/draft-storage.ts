@@ -137,7 +137,10 @@ function sanitizeSerializedContent(value: unknown): ThreadComposerSerializedCont
   return sanitized;
 }
 
-function sanitizeDraft(value: unknown): ThreadComposerDraft | null {
+/** Draft key prefix of the PR Guide composer, whose model is not remembered elsewhere. */
+export const PULL_REQUEST_GUIDE_DRAFT_KEY_PREFIX = "pull-request-guide:";
+
+function sanitizeDraft(value: unknown, threadKey: string): ThreadComposerDraft | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -157,7 +160,13 @@ function sanitizeDraft(value: unknown): ThreadComposerDraft | null {
   const seedCount = typeof value.seedCount === "number" && Number.isFinite(value.seedCount) ? value.seedCount : undefined;
   const updatedAt = typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt) ? value.updatedAt : Date.now();
   // An empty draft follows the last-used runtime, model and effort (cli-thread-drafts.md).
-  const keepsRuntime = text.trim().length > 0 || (attachments?.uploaded?.length ?? 0) > 0 || projectAgentId !== undefined || seededFrom !== undefined;
+  // A Guide draft keeps them: nothing else remembers a Guide run's model.
+  const keepsRuntime =
+    text.trim().length > 0 ||
+    (attachments?.uploaded?.length ?? 0) > 0 ||
+    projectAgentId !== undefined ||
+    seededFrom !== undefined ||
+    threadKey.startsWith(PULL_REQUEST_GUIDE_DRAFT_KEY_PREFIX);
   const runtime = keepsRuntime ? cliType : undefined;
 
   return {
@@ -191,7 +200,7 @@ function sanitizeDraftMap(value: unknown): ThreadDraftMap {
       continue;
     }
 
-    const draft = sanitizeDraft(draftValue);
+    const draft = sanitizeDraft(draftValue, normalizedThreadKey);
     if (!draft) {
       continue;
     }

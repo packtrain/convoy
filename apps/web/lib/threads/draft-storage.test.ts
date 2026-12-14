@@ -181,13 +181,15 @@ describe("draft-storage", () => {
           attached: { text: "", ...pills, attachments: { pending: true, uploaded: [{ filePartId: "f", storageId: "s", fileName: "a.png", fileSize: 1, contentType: "image/png" }] }, updatedAt: Date.now() },
           agent: { text: "", ...pills, projectAgentId: "agent_1", updatedAt: Date.now() },
           seeded: { text: "", ...pills, seededFrom: "thread_1", updatedAt: Date.now() },
+          // A Guide run's model is not remembered, so its empty draft keeps it (OS-2414).
+          "pull-request-guide:user_1": { text: "", ...pills, updatedAt: Date.now() },
         },
       })
     );
 
     const drafts = loadProjectDrafts(storageKey);
     expect(drafts.shown).toMatchObject({ cliType: undefined, cliModel: undefined, cliEffort: undefined, mode: "plan", profileId: "p", pathId: "x" });
-    for (const key of ["typed", "attached", "agent", "seeded"]) {
+    for (const key of ["typed", "attached", "agent", "seeded", "pull-request-guide:user_1"]) {
       expect(drafts[key]).toMatchObject({ cliType: "codex", cliModel: "gpt-6.3-astra", cliEffort: "high" });
     }
   });

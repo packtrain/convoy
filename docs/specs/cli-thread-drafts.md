@@ -124,7 +124,9 @@ pick up each new remembered selection. Picking a model or effort pins the
 runtime shown when it was picked. A draft loaded from storage with no
 text, no uploaded attachments, no project agent and no add-to-group seed drops
 its `cliType`, `cliModel` and `cliEffort`, so a model sticks to a draft only
-while it has content.
+while it has content. A PR Guide draft (`pull-request-guide:<userId>`) keeps
+them even when empty: nothing else remembers a Guide run's model, and the
+automatic start runs on it (OS-2414).
 
 ## Existing Thread Resolution Rules
 

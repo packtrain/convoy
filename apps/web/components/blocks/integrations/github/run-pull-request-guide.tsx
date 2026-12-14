@@ -16,7 +16,7 @@ import { getMutationErrorMessage } from "@/lib/errors";
 import { appRoute, useNavigation } from "@/lib/navigation";
 import { isBaseRefSelectionValid } from "@/lib/threads/base-ref-selection";
 import { resolveNewThreadDraftState } from "@/lib/threads/draft-flow";
-import { buildProjectDraftStorageKey } from "@/lib/threads/draft-storage";
+import { buildProjectDraftStorageKey, PULL_REQUEST_GUIDE_DRAFT_KEY_PREFIX } from "@/lib/threads/draft-storage";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
 import { useRememberedNewThreadCliModels } from "@/lib/threads/hooks/use-remembered-new-thread-cli-models";
@@ -40,7 +40,7 @@ type LaunchProps = Target & {
 };
 type Open = { retryGuideId?: Id<"integrationPullRequestGuides">; auto?: boolean; duplicate?: GuideSummary; base?: GuideSummary };
 
-const draftKey = (viewerId: Id<"users">) => `pull-request-guide:${viewerId}`;
+const draftKey = (viewerId: Id<"users">) => `${PULL_REQUEST_GUIDE_DRAFT_KEY_PREFIX}${viewerId}`;
 const noop = () => {};
 const noAttachments = async () => [];
 
