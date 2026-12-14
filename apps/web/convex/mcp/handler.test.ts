@@ -8232,6 +8232,9 @@ describe("handleMcpRequest send_thread_message", () => {
     expect(getToolSchemaProperty(tools, "send_thread_message", "steer")).toMatchObject({
       type: "boolean",
     });
+    for (const field of ["cliModel", "cliEffort", "cliMode"]) {
+      expect(getToolSchemaProperty(tools, "send_thread_message", field)).toMatchObject({ type: "string" });
+    }
   });
 
   test("queues the message and attributes it to the calling thread", async () => {
@@ -8314,6 +8317,11 @@ describe("handleMcpRequest send_thread_message", () => {
       call({ threadId: "thread_1", content: "/compact", sendAt: "2030-01-02T03:04:05Z", runtimeCommand: true })
     );
     expect(command?.error?.message).toContain("sendAt cannot be combined");
+    // A scheduled message stores no selection (OS-2964).
+    for (const field of ["cliModel", "cliEffort", "cliMode"]) {
+      const selected = await handleMcpRequest(ctx, "sk_user_test", call({ threadId: "thread_1", content: "Hi", sendAt: "2030-01-02T03:04:05Z", [field]: "x" }));
+      expect(selected?.error?.message).toContain("sendAt cannot be combined with cliModel, cliEffort or cliMode");
+    }
     // No offset reads as UTC in the runtime; Feb 30 normalizes to March; a bare year is Jan 1.
     for (const sendAt of ["2030-01-02T09:00:00", "2030-02-30T09:00:00Z", "2027"]) {
       const response = await handleMcpRequest(ctx, "sk_user_test", call({ threadId: "thread_1", content: "Hi", sendAt }));
@@ -8419,6 +8427,29 @@ describe("handleMcpRequest send_thread_message", () => {
     });
   });
 
+  test("forwards a model, effort and mode as a strict selection (OS-2964)", async () => {
+    const { ctx, runMutation } = sendCtx();
+
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      call({ threadId: "thread_1", content: "Rename the file", cliModel: " sonnet-5-5 ", cliEffort: "low", cliMode: "plan" })
+    );
+
+    expect(response?.error).toBeUndefined();
+    // Strict: `send` rejects what the runtime would drop, so the receipt needs no read-back.
+    expect(runMutation).toHaveBeenCalledWith(api.cli.messages.send, {
+      threadId: "thread_1",
+      content: "Rename the file",
+      cliModel: "sonnet-5-5",
+      cliEffort: "low",
+      cliMode: "plan",
+      strictSelection: true,
+      apiKey: "sk_user_test",
+    });
+    expect(parseToolContentJson(response)).toEqual({ messageId: "message_1", threadId: "thread_1" });
+  });
+
   test("forwards steer so the send itself requests the injection (OS-1873)", async () => {
     const { ctx, runMutation } = sendCtx();
 
@@ -8445,7 +8476,7 @@ describe("handleMcpRequest send_thread_message", () => {
    * Runtime commands are never steered (`send` would drop the flag), so accepting the
    * pair would imply an injected command that cannot happen — fail visibly instead.
    */
-  test("rejects steer on a runtime command", async () => {
+  test("rejects steer on a runtime command or with a selection, and a blank selection", async () => {
     const { ctx, runMutation } = sendCtx();
 
     const response = await handleMcpRequest(
@@ -8456,6 +8487,14 @@ describe("handleMcpRequest send_thread_message", () => {
 
     expect(response?.error?.code).toBe(-32602);
     expect(response?.error?.message).toContain("steer");
+    // Claude Code applies a steered mode to the live run; a selection is next-run only (OS-2964).
+    for (const field of ["cliModel", "cliEffort", "cliMode"]) {
+      const selected = await handleMcpRequest(ctx, "sk_user_test", call({ threadId: "thread_1", content: "Hi", steer: true, [field]: "x" }));
+      expect(selected?.error?.message).toContain("steer cannot be combined with cliModel, cliEffort or cliMode");
+      // A blank override would silently inherit instead and skip these conflict checks.
+      const blank = await handleMcpRequest(ctx, "sk_user_test", call({ threadId: "thread_1", content: "Hi", [field]: "  " }));
+      expect(blank?.error?.message).toContain(`${field} must not be blank`);
+    }
     expect(runMutation).not.toHaveBeenCalled();
   });
 

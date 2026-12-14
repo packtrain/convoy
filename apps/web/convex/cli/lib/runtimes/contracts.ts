@@ -17,6 +17,24 @@ export type CliRuntimeSlug = (typeof CLI_RUNTIME_SLUGS)[number];
 /** The runtime the product assumes when none is picked (composers, workflow lanes). */
 export const DEFAULT_FALLBACK_CLI_TYPE: CliRuntimeSlug = "claude-code";
 
+/**
+ * Modes each runtime offers, as its composer lists them (registry.test.ts holds them equal).
+ * Runners run an unknown mode, or Antigravity anything but `default`, without approvals.
+ */
+export const CLI_MODES_BY_RUNTIME: Record<CliRuntimeSlug, readonly string[]> = {
+  "claude-code": ["agent", "default", "acceptEdits", "auto", "plan"],
+  codex: ["agent", "default", "auto", "plan"],
+  opencode: ["agent", "default", "plan"],
+  cursor: ["agent", "default"],
+  antigravity: ["agent", "default"],
+  amp: [],
+  droid: [],
+  gemini: [],
+  coderabbit: [],
+  "github-copilot": [],
+  other: [],
+};
+
 export const GENERIC_CLI_RUNTIME_SLUGS = [
   "amp",
   "droid",

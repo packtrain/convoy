@@ -28,6 +28,11 @@ export const errors = {
   PROFILE_NOT_AUTHORIZED: "Not authorized",
   PROFILE_RENAME_NO_FALLBACK: "Hostname and profile key unavailable. Enter a name.",
   // cliMessages
+  unsupportedCliModel: (cliType: string, model: string) => `${cliType} has no model "${model}"`,
+  unsupportedCliEffort: (cliType: string, effort: string, model: string | undefined) =>
+    `${cliType} has no effort "${effort}"${model ? ` for ${model}` : ""}`,
+  unsupportedCliMode: (cliType: string, mode: string, modes: readonly string[]) =>
+    `${cliType} has no mode "${mode}". ${modes.length > 0 ? `Use one of: ${modes.join(", ")}` : "It takes no mode"}`,
   NOT_AUTHENTICATED: "Not authenticated",
   NOT_AUTHORIZED: "Not authorized",
   THREAD_TASK_ALREADY_ATTACHED: "This thread already has an attached task",

@@ -24,6 +24,7 @@ async function setup() {
   });
 
   const createThread = (args: {
+    cliType?: "claude-code" | "codex" | "antigravity";
     cliModel?: string;
     cliEffort?: string;
     cliMode?: string;
@@ -32,7 +33,7 @@ async function setup() {
     asUser.mutation(api.cli.threads.core.create, {
       profileId: profile._id,
       pathId: "path-1",
-      cliType: "claude-code",
+      cliType: args.cliType ?? "claude-code",
       content: args.content ?? "hello",
       cliModel: args.cliModel,
       cliEffort: args.cliEffort,
@@ -348,6 +349,45 @@ describe("thread last-used CLI selection", () => {
     const message = await t.run((runCtx) => runCtx.db.get("cliMessages", messageId));
     expect(message?.cliModel).toBe("sonnet");
     expect(message?.cliEffort).toBeUndefined();
+  });
+
+  // Agent callers (OS-2964): a dropped value would run on another model, and an
+  // unknown mode on full access, so strict sends fail before any write.
+  test("a strict send rejects a model, effort or mode the runtime would drop", async () => {
+    const { asUser, t, createThread, readSelection } = await setup();
+    const threadId = await createThread({ cliModel: "opus", cliEffort: "high", cliMode: "plan" });
+    const strictSend = (selection: { cliModel?: string; cliEffort?: string; cliMode?: string }) =>
+      asUser.mutation(api.cli.messages.send, { threadId, content: "follow-up", strictSelection: true, ...selection });
+
+    await expect(strictSend({ cliModel: "not-real" })).rejects.toThrow('claude-code has no model "not-real"');
+    await expect(strictSend({ cliEffort: "bogus" })).rejects.toThrow('claude-code has no effort "bogus" for opus');
+    await expect(strictSend({ cliMode: "Plan" })).rejects.toThrow('claude-code has no mode "Plan"');
+    const messages = await t.run((runCtx) =>
+      runCtx.db.query("cliMessages").withIndex("by_thread_and_createdAt", (q) => q.eq("threadId", threadId)).collect()
+    );
+    expect(messages).toHaveLength(1);
+    expect(await readSelection(threadId)).toEqual({ lastUsedModel: "opus", lastUsedEffort: "high", lastUsedMode: "plan" });
+
+    const messageId = await strictSend({ cliModel: "sonnet-5-5", cliEffort: "low", cliMode: "default" });
+    const message = await t.run((runCtx) => runCtx.db.get("cliMessages", messageId));
+    expect(message).toMatchObject({ cliModel: "sonnet-5-5", cliEffort: "low", cliMode: "default" });
+  });
+
+  // Each runtime's own list: Antigravity runs anything but `default` without approvals.
+  test("a strict send checks the mode and the effort against the thread's runtime and model", async () => {
+    const { asUser, createThread, readSelection } = await setup();
+    const strictSend = (threadId: Id<"cliThreads">, selection: { cliModel?: string; cliEffort?: string; cliMode?: string }) =>
+      asUser.mutation(api.cli.messages.send, { threadId, content: "follow-up", strictSelection: true, ...selection });
+
+    const agy = await createThread({ cliType: "antigravity", cliMode: "default" });
+    await expect(strictSend(agy, { cliMode: "plan" })).rejects.toThrow('antigravity has no mode "plan". Use one of: agent, default');
+    expect((await readSelection(agy))?.lastUsedMode).toBe("default");
+
+    // Storage keeps `ultra` for any Codex model; GPT-6 Luna stops at `max`.
+    const codex = await createThread({ cliType: "codex", cliModel: "gpt-6.3-astra", cliEffort: "ultra" });
+    await expect(strictSend(codex, { cliModel: "gpt-6-luna", cliEffort: "ultra" })).rejects.toThrow('codex has no effort "ultra" for gpt-6-luna');
+    const luna = await createThread({ cliType: "codex", cliModel: "gpt-6-luna", cliEffort: "max" });
+    await expect(strictSend(luna, { cliEffort: "ultra" })).rejects.toThrow('codex has no effort "ultra" for gpt-6-luna');
   });
 
   test("a send on a thread with no remembered selection stores none", async () => {

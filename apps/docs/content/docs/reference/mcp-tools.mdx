@@ -1305,8 +1305,19 @@ another.
 | `content` | `string` | Yes | The message text, delivered as a user message. |
 | `sourceThreadId` | `string` | No | Your own thread ID, so the message shows as sent by an agent rather than a person. Must be in the same project as `threadId`. |
 | `runtimeCommand` | `boolean` | No | Run `content` as the target agent's own slash command instead of sending it as text. |
-| `steer` | `boolean` | No | Best-effort: inject the message into the target's in-progress run instead of waiting for its next turn. |
-| `sendAt` | `string` | No | An ISO-8601 datetime with `Z` or an offset, such as `2026-12-06T09:00:00Z`, up to a year ahead. Schedules the message for that time and returns `scheduledMessageId`. Cannot be combined with `runtimeCommand` or `steer`. |
+| `steer` | `boolean` | No | Best-effort: inject the message into the target's in-progress run instead of waiting for its next turn. Not with `cliModel`, `cliEffort` or `cliMode`. |
+| `sendAt` | `string` | No | An ISO-8601 datetime with `Z` or an offset, such as `2026-12-06T09:00:00Z`, up to a year ahead. Schedules the message for that time and returns `scheduledMessageId`. Cannot be combined with `runtimeCommand`, `steer`, or a model, effort or mode. |
+| `cliModel` | `string` | No | Switch the thread to this model from its next run on. Same values as `create_thread`. |
+| `cliEffort` | `string` | No | Reasoning effort from the next run on. |
+| `cliMode` | `string` | No | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor and Antigravity: `agent`, `default`). |
+
+**Change the model for a follow-up with `cliModel`.** Move a worker to a
+cheaper model for a mechanical task, or to a stronger one after a failure. An
+omitted field keeps the thread's last-used value, except that a new `cliModel`
+without `cliEffort` runs on the runtime's default effort. Later messages that
+name nothing keep the new selection. A value the thread's runtime doesn't offer
+is an error and nothing is queued. None of the three can be combined with
+`steer` or `sendAt`.
 
 **Schedule a message for later with `sendAt`.** The message waits until that
 time, then queues like any other. Until then the thread shows it with its send
