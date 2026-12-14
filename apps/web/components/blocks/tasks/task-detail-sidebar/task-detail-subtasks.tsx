@@ -168,7 +168,11 @@ export function TaskDetailSubtasks({
   return (
     <>
       {/* Subtasks */}
-      <div ref={subtaskContainerRef}>
+      {/* Page: the Activity rule sits on the add row, unless Occurrences follows. */}
+      <div
+        ref={subtaskContainerRef}
+        className={cn(isPage && !readOnly && !useCards && "-mb-4 [&:has(+*)]:mb-0")}
+      >
         <div className="flex items-center justify-between mb-4">
           <h3 className="flex items-center gap-2 text-sm font-medium text-foreground">
             Subtasks
