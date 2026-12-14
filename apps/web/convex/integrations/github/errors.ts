@@ -76,5 +76,10 @@ export const errors = {
   WATCH_LIMIT: "This pull request already has 50 watches. Stop one before starting another.",
   WATCH_CONTAINER: "A thread group can't watch a pull request. Watch it from a thread in the group.",
   watchOtherPullRequest: (name: string) => `This thread is attached to ${name}. Watch that pull request or start a new thread.`,
+  RERUN_PULL_REQUEST_REQUIRED: "This thread has no attached pull request. Watch it first with `convoy threads watch-pr`.",
+  RERUN_NOT_CONNECTED: "Convoy can only re-run checks in a repository connected to this project.",
+  RERUN_ACCOUNT_REQUIRED: "Re-running checks acts as your GitHub account. Connect GitHub in Convoy first.",
+  RERUN_REFUSED:
+    "GitHub refused to re-run the checks. The Convoy GitHub App needs Actions read and write, and your GitHub account write access to the repository.",
   watchPullRequestEnded: (number: number, state: "closed" | "merged") => `Pull request #${number} is already ${state}.`,
 } as const;

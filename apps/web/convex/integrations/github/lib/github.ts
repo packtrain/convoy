@@ -81,7 +81,9 @@ export async function githubFetch(path: string, auth: GithubAuth, init: { method
       response.status === 403 || response.status === 429 ? readRateLimit(response, body) : { rateLimited: false, retryAfterMs: null };
     throw new GithubError(response.status, `GitHub returned ${response.status}`, rateLimited, retryAfterMs, githubMessage(body));
   }
-  return response.status === 204 ? null : response.json();
+  // Some writes answer 201 or 204 with no body.
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
 }
 
 /** REST's status for a GraphQL error type; any other type reads as GitHub refusing the change. */
@@ -249,6 +251,11 @@ async function readPages(token: string, path: string, items: (page: unknown) => 
     if (batch.length < CHECKS_PAGE_SIZE) break;
   }
   return all;
+}
+
+/** Every GitHub Actions workflow run on `headSha`. */
+export async function fetchWorkflowRuns(token: string, context: SyncContext, headSha: string): Promise<unknown[]> {
+  return readPages(token, `${repoPath(context)}/actions/runs?head_sha=${encodeURIComponent(headSha)}`, (page) => list(record(page).workflow_runs ?? []));
 }
 
 /** Every check run and commit status on `headSha`, as GitHub's own responses would hold them unpaged. */

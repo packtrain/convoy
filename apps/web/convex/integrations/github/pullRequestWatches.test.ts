@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../../_generated/api";
 import { connectedProject, drain, fakePullRequest, fakeUserId, linkGithubAccount, signedWebhook, stubGithubAppEnv, type FakeGithub } from "../../../convex-testing/github";
+import { errors } from "./errors";
 import { parseGithubEvent } from "./httpHandlers";
 import { WATCH_IDLE_CRON_MINUTES } from "./lib/constants";
 
@@ -1076,5 +1077,158 @@ describe("watch status (slice 4)", () => {
     expect((await read())?.statusProjection?.watchTowerStatus).toBe("running");
     await drain(t);
     expect((await read())?.pullRequestChecksRunning).toBe(true);
+  });
+});
+
+describe("rerun-checks (slice 6)", () => {
+  const MAYA = { id: 42, login: "maya" };
+  const run = (id: number, name: string, conclusion: string | null, run_attempt = 1) => ({ id, name, status: conclusion ? "completed" : "in_progress", conclusion, run_attempt });
+
+  /** The watch setup with PR #1 attached, the owner linked as MAYA with `role`, and the CLI's API key. */
+  async function setupRerun(role: Record<string, boolean> = { pull: true, push: true }) {
+    const setup = await setupWatch();
+    const { asUser, github, org, t, threadId } = setup;
+    await linkGithubAccount(asUser, github, org._id, MAYA);
+    github.state.userPermissions.set(MAYA.id, role);
+    await asUser.mutation(api.cli.threads.core.attachPullRequest, { threadId, pullRequest: "acme/repo-1#1" });
+    const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 60 * 60_000 });
+    const rerun = (thread = threadId, apiKey = key) => t.action(api.integrations.github.pullRequestWatches.rerunFailedChecks, { threadId: thread, apiKey });
+    return { ...setup, rerun, key };
+  }
+
+  test("re-runs each failed Actions run on the head as the owner's GitHub account, until its third attempt", async () => {
+    const { rerun, github, ctx, key, threadId } = await setupRerun();
+    pull(github, 1).workflowRuns = [
+      run(11, "CI", "failure"),
+      run(12, "Lint", "timed_out", 3),
+      run(13, "Docs", "success"),
+      run(14, "E2E", null),
+      run(15, "Build", "cancelled", 2),
+      // A manual deployment on the same commit is not the PR's CI.
+      { ...run(16, "Deploy", "failure"), event: "workflow_dispatch" },
+      // No attempt count: the cap can't be checked, so it is not re-run.
+      { id: 17, name: "Unknown", status: "completed", conclusion: "failure" },
+      // A push on the PR's branch is its CI; one on another branch at the same commit, such as a release, is not.
+      { ...run(18, "Push CI", "failure"), event: "push" },
+      { ...run(19, "Publish", "failure"), event: "push", head_branch: "release" },
+    ];
+    expect(await rerun()).toEqual({
+      pullRequest: "acme/repo-1#1",
+      url: "https://github.com/acme/repo-1/pull/1",
+      headSha: "head-1",
+      rerun: [
+        { name: "CI", url: "https://github.com/actions/runs/11", attempt: 2 },
+        { name: "Build", url: "https://github.com/actions/runs/15", attempt: 3 },
+        { name: "Push CI", url: "https://github.com/actions/runs/18", attempt: 2 },
+      ],
+      capped: [
+        { name: "Lint", url: "https://github.com/actions/runs/12" },
+        { name: "Unknown", url: "https://github.com/actions/runs/17" },
+      ],
+      notRerun: [],
+      watched: false,
+    });
+    expect(github.state.reruns).toEqual([11, 15, 18]);
+    // Nothing failed any more: nothing to re-run. The MCP tool is the same call.
+    pull(github, 1).workflowRuns = [run(13, "Docs", "success")];
+    expect(await ctx.mcpCall(key, "rerun_failed_checks", { threadId })).toMatchObject({ rerun: [], capped: [] });
+  });
+
+  test("reads every page of runs", async () => {
+    const { rerun, github } = await setupRerun();
+    pull(github, 1).workflowRuns = [...Array.from({ length: 100 }, (_, at) => run(100 + at, `ok ${at}`, "success")), run(11, "CI", "failure")];
+    expect(await rerun()).toMatchObject({ rerun: [{ name: "CI", attempt: 2 }] });
+  });
+
+  test("a refused run doesn't hide the ones GitHub re-ran, a rate limit stops the rest, and the watch still hears of them", async () => {
+    const { rerun, watch, watchRow, github } = await setupRerun();
+    // Every check settled: the watch owes nothing yet.
+    pull(github, 1).checkRuns = [failing(1, "lint")];
+    await watch();
+    expect((await watchRow())?.finishOwed).toBeUndefined();
+    pull(github, 1).workflowRuns = [run(11, "CI", "failure"), run(12, "E2E", "failure"), run(13, "Lint", "failure"), run(14, "Docs", "failure")];
+    const post = (id: number) => new RegExp(`^POST /repositories/1/actions/runs/${id}/rerun-failed-jobs$`);
+    github.state.failures.push({ match: post(11), status: 403 }, { match: post(13), status: 429 });
+    expect(await rerun()).toMatchObject({
+      rerun: [{ name: "E2E", attempt: 2 }],
+      notRerun: [
+        { name: "CI", url: "https://github.com/actions/runs/11" },
+        { name: "Lint", url: "https://github.com/actions/runs/13" },
+        { name: "Docs", url: "https://github.com/actions/runs/14" },
+      ],
+      watched: true,
+    });
+    expect(github.state.reruns).toEqual([12]);
+    expect(await watchRow()).toMatchObject({ finishOwed: true });
+  });
+
+  test("a re-run on a head the watch hasn't read yet moves the watch to it", async () => {
+    const { rerun, watch, watchRow, github } = await setupRerun();
+    await watch();
+    Object.assign(pull(github, 1), { headSha: "head-2", workflowRuns: [run(11, "CI", "failure")] });
+    expect(await rerun()).toMatchObject({ headSha: "head-2", watched: true });
+    expect(await watchRow()).toMatchObject({ headSha: "head-2", failedChecks: [], finishOwed: true });
+  });
+
+  test("a re-run that passes while a required check hasn't passed says so", async () => {
+    const { rerun, watch, watchMessages, github, t } = await setupRerun();
+    // `preview` is required and never reports.
+    github.state.requiredChecks.protection = ["test", "preview"];
+    pull(github, 1).checkRuns = [failing(1, "lint"), { id: 2, name: "test", status: "completed", conclusion: "success" }];
+    await watch();
+    pull(github, 1).workflowRuns = [run(11, "Lint", "failure")];
+    await rerun();
+    pull(github, 1).checkRuns = [{ id: 1, name: "lint", status: "completed", conclusion: "success" }, { id: 2, name: "test", status: "completed", conclusion: "success" }];
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toEqual([expect.stringContaining("- Every check finished on head-1, and none fail, but not every required check has passed.")]);
+  });
+
+  test("a watched re-run that passes is reported, even after every required check passed", async () => {
+    const { rerun, watch, watchMessages, github, t } = await setupRerun();
+    github.state.requiredChecks.protection = ["test"];
+    pull(github, 1).checkRuns = [failing(1, "lint"), { id: 2, name: "test", status: "completed", conclusion: "success" }];
+    // "Checks passed" is reported at the start: the required test passed.
+    await watch();
+    pull(github, 1).workflowRuns = [run(11, "Lint", "failure")];
+    await rerun();
+    pull(github, 1).checkRuns = [{ id: 1, name: "lint", status: "completed", conclusion: "success" }, { id: 2, name: "test", status: "completed", conclusion: "success" }];
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toEqual([expect.stringContaining("- Every check finished on head-1, and none fail.")]);
+  });
+
+  test("a watched re-run that fails again is reported once every check finished", async () => {
+    const { rerun, watch, watchMessages, github, t, threadId } = await setupRerun();
+    await watch();
+    pull(github, 1).checkRuns = [failing(1, "lint"), { id: 2, name: "test", status: "completed", conclusion: "success" }];
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toEqual([expect.stringContaining("- Every check finished on head-1, and these still fail:\n  - lint")]);
+    pull(github, 1).workflowRuns = [run(11, "CI", "failure")];
+    expect(await rerun()).toMatchObject({ watched: true, rerun: [{ name: "CI", attempt: 2 }] });
+    expect((await t.run((r) => r.db.get("cliThreads", threadId)))?.pullRequestChecksRunning).toBe(true);
+    // The re-run failed again; already reported on this head, but the watch owes "Checks finished".
+    await drain(t);
+    const messages = await watchMessages();
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toContain("- Every check finished on head-1, and these still fail:\n  - lint");
+  });
+
+  test("refuses another member's thread, a thread without a PR, GitHub's refusal, a merged PR, and no Linked GitHub account", async () => {
+    const { rerun, createThread, github, asUser, threadId, ctx, org } = await setupRerun({ pull: true });
+    pull(github, 1).workflowRuns = [run(11, "CI", "failure")];
+    // Read access only: GitHub refuses the re-run.
+    await expect(rerun()).rejects.toThrow(errors.RERUN_REFUSED);
+    expect(github.state.reruns).toEqual([]);
+    await expect(rerun(await createThread())).rejects.toThrow(errors.RERUN_PULL_REQUEST_REQUIRED);
+    const { key: theirs } = await ctx.asUser(await ctx.user()).mutation(api.apiKeys.core.create, { name: "Theirs", expiresAt: Date.now() + 60_000 });
+    await expect(rerun(threadId, theirs)).rejects.toThrow("Thread not found");
+    Object.assign(pull(github, 1), { state: "closed", merged: true });
+    await expect(rerun()).rejects.toThrow("Pull request #1 is already merged.");
+    await asUser.action(api.integrations.github.accounts.disconnect, { organizationId: org._id });
+    await expect(rerun()).rejects.toThrow(errors.RERUN_ACCOUNT_REQUIRED);
   });
 });

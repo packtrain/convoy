@@ -56,7 +56,7 @@ welcome.
 | Task templates | Create tasks from reusable templates. | Next |
 | Skills, prompts and workflows packs | Bundle reusable skills, prompts and workflows. | Next |
 | Mobile app | Access Convoy from a dedicated mobile app. | Next |
-| GitHub integration for PRs | Connect GitHub repositories and read their pull requests in Convoy: commits, checks, merge status, stacks, referenced tasks, and diffs with Reviewed marks. PR links in tasks and threads open the reader. Comments with attached files, reviews with inline comments, reviewer requests, state changes, and merging run as each member's GitHub account. A thread can watch its pull request, and Convoy wakes the agent when checks fail or pass, the branch conflicts, or someone else comments or reviews. | Available |
+| GitHub integration for PRs | Connect GitHub repositories and read their pull requests in Convoy: commits, checks, merge status, stacks, referenced tasks, and diffs with Reviewed marks. PR links in tasks and threads open the reader. Comments with attached files, reviews with inline comments, reviewer requests, state changes, and merging run as each member's GitHub account. A thread can watch its pull request, and Convoy wakes the agent when checks fail or pass, the branch conflicts, or someone else comments or reviews. The agent can re-run failed GitHub Actions jobs when a failure isn't the code's fault. | Available |
 | PR guided reviews | Review pull requests with a guided review flow. | Available |
 | Kanban and task lists | Track tasks with custom statuses, labels, priorities and sections. | Available |
 | Claude Code, Codex, OpenCode, Cursor and Antigravity | Run agents against your repos and follow output in browser threads. | Available |

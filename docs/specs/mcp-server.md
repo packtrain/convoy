@@ -313,6 +313,9 @@ approval_mode = "approve"
 
 [mcp_servers.convoy.tools.read_pull_request_guide]
 approval_mode = "approve"
+
+[mcp_servers.convoy.tools.rerun_failed_checks]
+approval_mode = "approve"
 ```
 
 The full popup/dialog/docs approval list must stay aligned with
@@ -457,6 +460,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `attach_issue_to_thread` | Attach a GitHub issue to an owned thread that has none | No |
 | `submit_pull_request_guide` | Submit the pull request Guide a thread was started to write, or why it could not be written | No |
 | `read_pull_request_guide` | Read a PR's Guides with run state and `outdated`, and one Guide's steps | Yes* |
+| `rerun_failed_checks` | Re-run the failed GitHub Actions jobs on an owned thread's attached PR | No |
 
 **\*** Required unless configured via `?project=` URL parameter.
 
@@ -2232,6 +2236,19 @@ the Guide's), and `guide`: `guideId`'s Guide with its `steps` and
 another PR is refused ("The guide was deleted."), and a PR outside the
 project's connected repositories is an invalid-params error. Any project
 member reads; the requester's private `threadId` stays out for everyone else.
+
+#### rerun_failed_checks
+
+`convoy threads rerun-checks` over MCP, on
+`integrations.github.pullRequestWatches.rerunFailedChecks` (OS-2883).
+Requires `threadId`, an owned thread with an Attached pull request. Re-runs
+the failed jobs of each `pull_request`, `pull_request_target`, or `push`
+(on the PR's branch) GitHub Actions run on the PR's head as the caller's Linked GitHub account,
+until a run's third attempt. Returns `pullRequest`, `url`, `headSha`,
+`rerun` (`name`, `url`, the new `attempt`), `capped` (runs past the cap),
+`notRerun` (runs GitHub refused, or didn't get to after a rate limit,
+while it took others), and `watched`. Rules:
+`docs/specs/pull-request-watch.md` → Re-running failed checks.
 
 ## Partial Updates
 

@@ -89,7 +89,8 @@ export type ToolName =
   | "attach_pull_request_to_thread"
   | "attach_issue_to_thread"
   | "submit_pull_request_guide"
-  | "read_pull_request_guide";
+  | "read_pull_request_guide"
+  | "rerun_failed_checks";
 
 interface ToolDefinition {
   name: ToolName;
@@ -2319,6 +2320,22 @@ export function getToolDefinitions(
           projectId: projectIdProperty,
         },
         required: ["pullRequest"],
+      },
+    },
+    {
+      name: "rerun_failed_checks",
+      description:
+        "Re-run the failed GitHub Actions jobs of the PR's CI (pull_request, pull_request_target, and push runs on the PR's branch; not manual runs such as deployments, or pushes to other branches) on the head of your thread's attached pull request, as your Linked GitHub account, " +
+        "as `convoy threads rerun-checks` does. Use it for a failure the code didn't cause (a flaky test, a timeout, a dead runner). " +
+        "A workflow run is re-run until its third attempt; `capped` lists runs past that, whose failure is likely real. " +
+        "Returns { pullRequest, url, headSha, rerun: [{ name, url, attempt }], capped (attempt limit reached or unknown), notRerun (runs GitHub refused, or didn't get to after a rate limit, while it re-ran others), watched }. " +
+        "With watched true, the PR watch reports the results.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string", description: "Your thread ID (CONVOY_THREAD_ID on most runtimes); its attached pull request is re-run." },
+        },
+        required: ["threadId"],
       },
     },
   ];

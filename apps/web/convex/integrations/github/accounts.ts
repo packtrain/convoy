@@ -43,8 +43,8 @@ const REFRESH_WAIT_MS = 500;
 const REFRESH_WAIT_ATTEMPTS = REFRESH_LEASE_MS / REFRESH_WAIT_MS;
 
 /** The caller and the organization, which they must belong to. */
-async function requireMember(ctx: QueryCtx | MutationCtx, organizationId: Id<"organizations">) {
-  const { user } = await getAuthenticatedAccess(ctx);
+async function requireMember(ctx: QueryCtx | MutationCtx, organizationId: Id<"organizations">, apiKey?: string) {
+  const { user } = await getAuthenticatedAccess(ctx, apiKey);
   const organization = await getActiveOrganizationById(ctx, organizationId);
   if (!organization || !(await getMembership(ctx, organizationId, user._id))) {
     throw new ConvexError(errors.ACCOUNT_ORGANIZATION_NOT_FOUND);
@@ -276,10 +276,11 @@ const callerAccountValidator = v.object({
 });
 
 export const getCallerAccount = internalQuery({
-  args: { organizationId: v.id("organizations") },
+  /** `apiKey`: the CLI's key, for a caller without a session. */
+  args: { organizationId: v.id("organizations"), apiKey: v.optional(v.string()) },
   returns: v.union(callerAccountValidator, v.null()),
   handler: async (ctx, args) => {
-    const { user } = await requireMember(ctx, args.organizationId);
+    const { user } = await requireMember(ctx, args.organizationId, args.apiKey);
     const account = await findLinkedAccount(ctx, args.organizationId, user._id);
     if (!account) return null;
     const { encryptedAccessToken, accessTokenExpiresAt, encryptedRefreshToken, refreshLeaseUntil } = account.github;
@@ -333,17 +334,17 @@ type UsableToken = { accountId: Id<"integrationLinkedAccounts">; encryptedAccess
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, REFRESH_WAIT_MS));
 
-async function readCallerAccount(ctx: ActionCtx, organizationId: Id<"organizations">) {
-  const account = await ctx.runQuery(internal.integrations.github.accounts.getCallerAccount, { organizationId });
+async function readCallerAccount(ctx: ActionCtx, organizationId: Id<"organizations">, apiKey: string | undefined) {
+  const account = await ctx.runQuery(internal.integrations.github.accounts.getCallerAccount, { organizationId, apiKey });
   if (!account) throw new ConvexError(errors.GITHUB_ACCOUNT_REQUIRED);
   if (account.status === "reconnect") throw new ConvexError(errors.GITHUB_RECONNECT_REQUIRED);
   return account;
 }
 
 /** The caller's token, refreshed first when it is about to expire. */
-async function freshToken(ctx: ActionCtx, config: GithubAppConfig, organizationId: Id<"organizations">): Promise<UsableToken> {
+async function freshToken(ctx: ActionCtx, config: GithubAppConfig, organizationId: Id<"organizations">, apiKey: string | undefined): Promise<UsableToken> {
   for (let attempt = 0; attempt < REFRESH_WAIT_ATTEMPTS; attempt++) {
-    const account = await readCallerAccount(ctx, organizationId);
+    const account = await readCallerAccount(ctx, organizationId, apiKey);
     const { accountId, encryptedAccessToken, accessTokenExpiresAt: expiresAt, encryptedRefreshToken, githubUserId } = account;
     const current = async () => ({ accountId, encryptedAccessToken, githubUserId, token: await decryptToken(config, encryptedAccessToken) });
     if (expiresAt === undefined || !encryptedRefreshToken || expiresAt - Date.now() > REFRESH_EARLY_MS) return current();
@@ -376,9 +377,9 @@ async function freshToken(ctx: ActionCtx, config: GithubAppConfig, organizationI
 }
 
 /** After a 401: true once another refresh stored a new token, false when none is in flight to explain it. */
-async function rotatedSince(ctx: ActionCtx, organizationId: Id<"organizations">, encryptedAccessToken: string): Promise<boolean> {
+async function rotatedSince(ctx: ActionCtx, organizationId: Id<"organizations">, encryptedAccessToken: string, apiKey: string | undefined): Promise<boolean> {
   for (let attempt = 0; attempt < REFRESH_WAIT_ATTEMPTS; attempt++) {
-    const latest = await readCallerAccount(ctx, organizationId);
+    const latest = await readCallerAccount(ctx, organizationId, apiKey);
     if (latest.encryptedAccessToken !== encryptedAccessToken) return true;
     if ((latest.refreshLeaseUntil ?? 0) <= Date.now()) return false;
     await wait();
@@ -387,23 +388,24 @@ async function rotatedSince(ctx: ActionCtx, organizationId: Id<"organizations">,
 }
 
 /**
- * Runs `write` with the caller's user-to-server token in `organizationId`. A
+ * Runs `write` with the caller's user-to-server token in `organizationId`; `apiKey` for a CLI caller. A
  * 401 retries once when a concurrent refresh rotated the token; otherwise
  * the account is marked for Reconnect GitHub.
  */
 export async function withUserToken<T>(
   ctx: ActionCtx,
   organizationId: Id<"organizations">,
-  write: (token: string, githubUserId: number) => Promise<T>
+  write: (token: string, githubUserId: number) => Promise<T>,
+  apiKey?: string
 ): Promise<T> {
   const config = requireConfig();
   for (let retried = false; ; retried = true) {
-    const usable = await freshToken(ctx, config, organizationId);
+    const usable = await freshToken(ctx, config, organizationId, apiKey);
     try {
       return await write(usable.token, usable.githubUserId);
     } catch (error) {
       if (!(error instanceof GithubError && error.status === 401)) throw error;
-      if (!retried && (await rotatedSince(ctx, organizationId, usable.encryptedAccessToken))) continue;
+      if (!retried && (await rotatedSince(ctx, organizationId, usable.encryptedAccessToken, apiKey))) continue;
       await ctx.runMutation(internal.integrations.github.accounts.finishRefresh, {
         accountId: usable.accountId,
         encryptedAccessToken: usable.encryptedAccessToken,

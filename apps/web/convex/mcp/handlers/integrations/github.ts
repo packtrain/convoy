@@ -1,5 +1,6 @@
 import { api } from "../../../_generated/api";
 import { submitGuide } from "../../../integrations/github/guides";
+import { rerunFailedChecksFor } from "../../../integrations/github/pullRequestWatches";
 import { should, throwInvalidParams } from "../../lib/should";
 import type { ToolHandler } from "../context";
 
@@ -24,3 +25,7 @@ export const handleReadPullRequestGuide: ToolHandler = async ({ ctx, apiKey, arg
   }
   return result;
 };
+
+/** `convoy threads rerun-checks` over MCP. */
+export const handleRerunFailedChecks: ToolHandler = async ({ ctx, apiKey, args }) =>
+  rerunFailedChecksFor(ctx, { threadId: should.beId<"cliThreads">(args, "threadId"), apiKey });

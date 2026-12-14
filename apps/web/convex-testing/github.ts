@@ -65,6 +65,8 @@ export type FakePullRequest = {
   reviewThreads?: { isResolved: boolean; isOutdated: boolean; path: string; line: number | null; originalLine: number; comments: { nodes: { author: { login: string }; body: string }[] } }[];
   checkRuns?: { id: number; name: string; status: string; conclusion: string | null; title?: string; app?: { id: number } }[];
   statuses?: { id: number; context: string; state: string; description: string }[];
+  /** GitHub Actions workflow runs on the head; a re-run of failed jobs queues the run again. */
+  workflowRuns?: { id: number; name: string; status: string; conclusion: string | null; run_attempt?: number; event?: string; head_branch?: string }[];
   behindBy?: number;
   /** GitHub's `mergeable_state` on single-PR reads, such as "blocked" by branch rules. */
   mergeableState?: string;
@@ -238,6 +240,8 @@ export function createFakeGithub() {
     asyncMergePolls: 0,
     /** Every review GitHub accepted, as it was sent. */
     reviewRequests: [] as { number: number; commit_id: string; event: string; body: string; comments: { path: string; line: number; side: string; body: string }[] }[],
+    /** Workflow runs whose failed jobs GitHub re-ran, by run ID. */
+    reruns: [] as number[],
     /** Branches deleted through the Git refs API, as `<repositoryId>:<ref>`. */
     deletedBranches: [] as string[],
     /** Called after each issues list page is served, to simulate a change between pages. */
@@ -579,6 +583,29 @@ export function createFakeGithub() {
       return state.asyncMergePolls > 0
         ? json(202, { status: "pending", details: { uuid: `merge-${pr.number}` } })
         : json(202, { status: "merged", details: {} });
+    }
+    // GitHub Actions, as the member: the head's runs, and re-running a finished run's failed jobs with write access.
+    match = /^\/repositories\/(\d+)\/actions\/runs(?:\/(\d+)\/rerun-failed-jobs)?$/.exec(path);
+    if (match) {
+      if (!person) return json(401, {});
+      const pulls = state.pulls.get(Number(match[1])) ?? [];
+      if (!match[2]) {
+        const runs = pulls
+          .filter((pr) => pr.headSha === url.searchParams.get("head_sha"))
+          .flatMap((pr) => (pr.workflowRuns ?? []).map((run) => ({ head_branch: pr.headRef, ...run })));
+        return json(200, {
+          total_count: runs.length,
+          workflow_runs: listPage(runs, url).map((run) => ({ event: "pull_request", ...run, html_url: `https://github.com/actions/runs/${run.id}` })),
+        });
+      }
+      const run = pulls.flatMap((pr) => pr.workflowRuns ?? []).find((candidate) => candidate.id === Number(match![2]));
+      if (!run || method !== "POST") return json(404, {});
+      if (!allowed("write")) return json(403, { message: "Must have admin rights to Repository." });
+      if (run.status !== "completed") return json(403, { message: "This workflow is already running" });
+      Object.assign(run, { status: "queued", conclusion: null, run_attempt: (run.run_attempt ?? 1) + 1 });
+      state.reruns.push(run.id);
+      // GitHub answers 201 with no body.
+      return new Response(null, { status: 201 });
     }
     match = /^\/repositories\/(\d+)\/git\/refs\/heads\/(.+)$/.exec(path);
     if (match && method === "DELETE") {

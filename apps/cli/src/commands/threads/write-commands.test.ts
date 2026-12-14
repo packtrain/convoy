@@ -45,6 +45,7 @@ import { attachPullRequestToThreadCommand } from "./attach-pr.js";
 import { attachIssueToThreadCommand } from "./attach-issue.js";
 import { watchPullRequestCommand } from "./watch-pr.js";
 import { unwatchPullRequestCommand } from "./unwatch-pr.js";
+import { rerunChecksCommand } from "./rerun-checks.js";
 import { listScheduledMessagesCommand, unscheduleMessageCommand } from "./scheduled.js";
 import { listThreadChecksCommand } from "./checks.js";
 import { submitGuideCommand } from "./submit-guide.js";
@@ -838,6 +839,36 @@ describe("threads write commands", () => {
       await invoke(unwatchPullRequestCommand, ["thr_1"]);
       expect(mutation).toHaveBeenCalledWith(api.integrations.github.pullRequestWatches.unwatch, { threadId: "thr_1" });
       expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Stopped watching the pull request");
+    });
+  });
+
+  describe("threads rerun-checks", () => {
+    const result = {
+      pullRequest: "contoso/convoy#482",
+      url: "https://github.com/contoso/convoy/pull/482",
+      headSha: "1a2b3c4d5e",
+      rerun: [{ name: "CI", url: "https://github.com/actions/runs/11", attempt: 2 }],
+      capped: [{ name: "Lint", url: null }],
+      notRerun: [{ name: "Deploy", url: null }],
+      watched: true,
+    };
+
+    it("prints the re-runs, the runs at the limit, and that the watch reports", async () => {
+      action.mockResolvedValueOnce(result);
+      await invoke(rerunChecksCommand, ["thr_1"]);
+      expect(action).toHaveBeenCalledWith(api.integrations.github.pullRequestWatches.rerunFailedChecks, { threadId: "thr_1" });
+      expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + ` Re-running failed jobs on contoso/convoy#482 (1a2b3c4) ${chalk.dim(result.url)}`);
+      expect(console.log).toHaveBeenCalledWith(`  - CI, attempt 2 ${chalk.dim("https://github.com/actions/runs/11")}`);
+      expect(console.log).toHaveBeenCalledWith("  - Lint");
+      expect(console.log).toHaveBeenCalledWith("GitHub refused these, or stopped answering before them:");
+      expect(console.log).toHaveBeenCalledWith("  - Deploy");
+      expect(console.log).toHaveBeenCalledWith("The watch reports the results. End your turn now.");
+    });
+
+    it("says when nothing can be re-run", async () => {
+      action.mockResolvedValueOnce({ ...result, rerun: [], capped: [], notRerun: [], watched: false });
+      await invoke(rerunChecksCommand, ["thr_1"]);
+      expect(console.log).toHaveBeenCalledWith("No GitHub Actions run failed on contoso/convoy#482 (1a2b3c4). Checks from other CI systems can't be re-run from Convoy.");
     });
   });
 

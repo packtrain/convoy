@@ -74,6 +74,7 @@ export const CODEX_APPROVAL_TOOLS = [
   "attach_issue_to_thread",
   "submit_pull_request_guide",
   "read_pull_request_guide",
+  "rerun_failed_checks",
 ] as const;
 
 interface BuildProjectScopedMcpUrlOptions {
