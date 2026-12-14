@@ -1,4 +1,4 @@
-import { AppLink, routeTarget } from "@/lib/navigation";
+import { AppLink, appRoute, href, routeTarget } from "@/lib/navigation";
 
 interface PlaygroundLink {
   href: string;
@@ -7,6 +7,11 @@ interface PlaygroundLink {
 }
 
 const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
+  {
+    href: href(appRoute.playgroundOnboarding()),
+    title: "Onboarding · Project setup",
+    description: "Name your project, simulate a CLI connection and preview your first agent thread.",
+  },
   {
     href: "/playground/agent-editor-layouts",
     title: "Agent editor layouts",

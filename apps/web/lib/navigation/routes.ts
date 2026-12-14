@@ -296,5 +296,6 @@ export const appRoute = {
   authInvite: (token: string) => routeTarget(`/auth/invite/${token}`),
   /** A new owner's first-run setup (docs/specs/onboarding.md). */
   onboarding: () => routeTarget("/onboarding"),
+  playgroundOnboarding: () => routeTarget("/playground/onboarding"),
   playground: () => routeTarget("/playground"),
 } as const;
