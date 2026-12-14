@@ -2,6 +2,8 @@
  * @vitest-environment jsdom
  */
 import { beforeEach, describe, expect, test } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { useRememberedNewThreadCliModels } from "./hooks/use-remembered-new-thread-cli-models";
 import {
   loadRememberedNewThreadCliModels,
   loadRememberedNewThreadCliSelection,
@@ -33,6 +35,19 @@ describe("remembered-new-thread-cli-models", () => {
       JSON.stringify({ version: 999, modelsByCliType: { "claude-code": "opus" } })
     );
     expect(loadRememberedNewThreadCliModels()).toEqual({});
+  });
+
+  // A mounted composer (the task sidebar) saw only its own sends, not a thread's follow-ups.
+  test("a mounted hook picks up selections remembered elsewhere", () => {
+    rememberNewThreadCliModel("codex", "gpt-6.3-astra");
+    const { result } = renderHook(() => useRememberedNewThreadCliModels());
+    expect(result.current.rememberedCliType).toBe("codex");
+
+    act(() => {
+      rememberNewThreadCliModel("claude-code", "opus-5-5");
+    });
+    expect(result.current.rememberedCliType).toBe("claude-code");
+    expect(result.current.rememberedCliModels["claude-code"]).toBe("opus-5-5");
   });
 
   test("remembers Opus 5.5 selections across runtimes", () => {

@@ -156,14 +156,17 @@ function sanitizeDraft(value: unknown): ThreadComposerDraft | null {
   const seededFrom = asNonEmptyString(value.seededFrom);
   const seedCount = typeof value.seedCount === "number" && Number.isFinite(value.seedCount) ? value.seedCount : undefined;
   const updatedAt = typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt) ? value.updatedAt : Date.now();
+  // An empty draft follows the last-used runtime, model and effort (cli-thread-drafts.md).
+  const keepsRuntime = text.trim().length > 0 || (attachments?.uploaded?.length ?? 0) > 0 || projectAgentId !== undefined || seededFrom !== undefined;
+  const runtime = keepsRuntime ? cliType : undefined;
 
   return {
     text,
     composerContent,
     mode,
-    cliType,
-    cliModel: cliType && isSupportedCliModel(cliType, cliModel) ? cliModel : getDefaultCliModel(cliType ?? "other"),
-    cliEffort: cliType && isSupportedCliEffort(cliType, cliEffort) ? cliEffort : getDefaultCliEffort(cliType ?? "other"),
+    cliType: runtime,
+    cliModel: runtime && isSupportedCliModel(runtime, cliModel) ? cliModel : getDefaultCliModel(runtime ?? "other"),
+    cliEffort: runtime && isSupportedCliEffort(runtime, cliEffort) ? cliEffort : getDefaultCliEffort(runtime ?? "other"),
     profileId,
     pathId,
     projectAgentId,

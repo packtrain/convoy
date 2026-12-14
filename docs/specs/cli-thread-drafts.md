@@ -117,6 +117,14 @@ For **text, cliType, mode, cliModel, cliEffort**:
 3. Runtime defaults (default cli type/mode/model/effort)
 
 The UI must backfill missing persisted fields (including `attachments`) so a prefilled state is retained after navigation.
+`cliType`, `cliModel` and `cliEffort` are the exception: an untouched draft
+leaves them unset, so the composer follows the remembered selection as it
+changes, including after a follow-up sent in another thread. Mounted composers
+pick up each new remembered selection. Picking a model or effort pins the
+runtime shown when it was picked. A draft loaded from storage with no
+text, no uploaded attachments, no project agent and no add-to-group seed drops
+its `cliType`, `cliModel` and `cliEffort`, so a model sticks to a draft only
+while it has content.
 
 ## Existing Thread Resolution Rules
 
@@ -141,6 +149,10 @@ so they arrive with the same query that gates the view. See
   the whole draft made every selector flash back to its default (e.g. Plan →
   Act) while the created thread was still opening.
 - Successful new thread creation from the task sidebar `Threads` tab clears only that task's `task:<taskId>` draft message.
+- Successful new thread creation also unsets the draft's `cliType`, `cliModel`
+  and `cliEffort`. The remembered selection now holds them, so the pills show
+  the same values and then follow later sends. A Guide run keeps them, because
+  its model is not remembered.
 - Successful new thread creation updates the separate remembered global selection:
   - always records the created thread's `cliType` as the last-used CLI type,
   - records `cliModel` for that `cliType` only when that runtime supports the selected model,

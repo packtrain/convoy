@@ -163,6 +163,16 @@ export function loadRememberedNewThreadCliEfforts(): RememberedNewThreadCliEffor
   return loadRememberedNewThreadCliSelection().effortsByCliType;
 }
 
+const selectionListeners = new Set<() => void>();
+
+/** Notifies on every `rememberNewThreadCliModel`, so mounted composers follow sends made elsewhere. */
+export function subscribeRememberedNewThreadCliSelection(listener: () => void): () => void {
+  selectionListeners.add(listener);
+  return () => {
+    selectionListeners.delete(listener);
+  };
+}
+
 export function rememberNewThreadCliModel(
   cliType: CliTypeSlug,
   cliModel: CliModel | undefined,
@@ -211,6 +221,7 @@ export function rememberNewThreadCliModel(
     lastCliType: cliType,
   };
   writeLocalJson(STORAGE_KEY, payload);
+  for (const listener of selectionListeners) listener();
 
   return {
     modelsByCliType: nextModels,

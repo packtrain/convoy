@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { CliModel, CliTypeSlug } from "@/lib/threads/types";
 import {
   loadRememberedNewThreadCliSelection,
   rememberNewThreadCliModel,
+  subscribeRememberedNewThreadCliSelection,
   type RememberedNewThreadCliSelection,
 } from "@/lib/threads/remembered-new-thread-cli-models";
 
@@ -13,9 +14,15 @@ export function useRememberedNewThreadCliModels() {
     () => loadRememberedNewThreadCliSelection(),
   );
 
+  useEffect(
+    () => subscribeRememberedNewThreadCliSelection(() => setSelection(loadRememberedNewThreadCliSelection())),
+    [],
+  );
+
+  // The subscription above picks up the write.
   const rememberCliModel = useCallback(
     (cliType: CliTypeSlug, cliModel: CliModel | undefined, cliEffort?: string | undefined) => {
-      setSelection(rememberNewThreadCliModel(cliType, cliModel, cliEffort));
+      rememberNewThreadCliModel(cliType, cliModel, cliEffort);
     },
     [],
   );

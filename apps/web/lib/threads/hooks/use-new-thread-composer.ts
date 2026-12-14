@@ -79,15 +79,15 @@ export function useNewThreadComposer({
       draft?.pathId !== undefined &&
       (draft.profileId !== resolvedDraftState.profileId || draft.pathId !== resolvedDraftState.pathId);
 
+    // Runtime, model and effort are not backfilled: an untouched composer follows the
+    // last-used selection. A model or effort pick pins the runtime it was made in.
+    const pinsCliType = !draft?.cliType && (draft?.cliModel !== undefined || draft?.cliEffort !== undefined);
     const shouldBackfillDraft =
       !draft ||
-      !draft.cliType ||
-      (resolvedDraftState.cliModel !== undefined && draft.cliModel === undefined) ||
-      (resolvedDraftState.cliEffort !== undefined && draft.cliEffort === undefined) ||
+      pinsCliType ||
       !draft.profileId ||
       !draft.pathId ||
       hasInvalidPersistedAgentContext ||
-      (draft.mode === undefined && resolvedDraftState.mode !== undefined) ||
       !draft.attachments;
 
     if (!shouldBackfillDraft) {
@@ -96,10 +96,7 @@ export function useNewThreadComposer({
 
     setDraft({
       text: draft?.text ?? "",
-      cliType: resolvedDraftState.cliType,
-      mode: resolvedDraftState.mode,
-      cliModel: resolvedDraftState.cliModel,
-      cliEffort: resolvedDraftState.cliEffort,
+      ...(pinsCliType ? { cliType: resolvedDraftState.cliType } : {}),
       profileId: resolvedDraftState.profileId,
       pathId: resolvedDraftState.pathId,
       attachments: draft?.attachments ?? { pending: false },
@@ -109,9 +106,6 @@ export function useNewThreadComposer({
     draft,
     profiles.length,
     resolvedDraftState.cliType,
-    resolvedDraftState.cliModel,
-    resolvedDraftState.cliEffort,
-    resolvedDraftState.mode,
     resolvedDraftState.pathId,
     resolvedDraftState.profileId,
     setDraft,

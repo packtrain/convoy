@@ -198,8 +198,14 @@ export function useCreateThreadSubmit({
         clearAfterSubmit();
         // Clear the message, keep the pills: deleting the whole draft made
         // every selector (mode, model, working directory) flash back to its
-        // default while the new thread was still being opened.
-        setDraft({ text: "", composerContent: undefined, attachments: { pending: false } });
+        // default while the new thread was still being opened. The runtime pills
+        // go back to the last-used selection, which now holds them (cli-thread-drafts.md).
+        setDraft({
+          text: "",
+          composerContent: undefined,
+          attachments: { pending: false },
+          ...(pullRequestGuide ? {} : { cliType: undefined, cliModel: undefined, cliEffort: undefined }),
+        });
       } catch (error) {
         if (isThreadAttachmentSubmitError(error)) {
           toast.error(error.message);

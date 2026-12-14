@@ -168,6 +168,30 @@ describe("draft-storage", () => {
     expect(loaded["thread:119"]).toBeUndefined();
   });
 
+  // A task the sidebar merely showed kept the model it was shown with, on every later visit.
+  test("an empty draft drops its runtime pills on load; a draft with content keeps them", () => {
+    const pills = { cliType: "codex", cliModel: "gpt-6.3-astra", cliEffort: "high", mode: "plan", profileId: "p", pathId: "x" };
+    window.localStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        version: 1,
+        drafts: {
+          shown: { text: "  ", ...pills, attachments: { pending: false }, updatedAt: Date.now() },
+          typed: { text: "Fix it", ...pills, updatedAt: Date.now() },
+          attached: { text: "", ...pills, attachments: { pending: true, uploaded: [{ filePartId: "f", storageId: "s", fileName: "a.png", fileSize: 1, contentType: "image/png" }] }, updatedAt: Date.now() },
+          agent: { text: "", ...pills, projectAgentId: "agent_1", updatedAt: Date.now() },
+          seeded: { text: "", ...pills, seededFrom: "thread_1", updatedAt: Date.now() },
+        },
+      })
+    );
+
+    const drafts = loadProjectDrafts(storageKey);
+    expect(drafts.shown).toMatchObject({ cliType: undefined, cliModel: undefined, cliEffort: undefined, mode: "plan", profileId: "p", pathId: "x" });
+    for (const key of ["typed", "attached", "agent", "seeded"]) {
+      expect(drafts[key]).toMatchObject({ cliType: "codex", cliModel: "gpt-6.3-astra", cliEffort: "high" });
+    }
+  });
+
   test("sanitizes model values per cli type and drops them for model-less types", () => {
     window.localStorage.setItem(
       storageKey,
