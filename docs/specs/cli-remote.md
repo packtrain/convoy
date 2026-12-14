@@ -96,7 +96,8 @@ Unknown mutation outcomes are never replayed, as in [cli-service.md](cli-service
 
 ## TUI
 
-`convoy tui` lists saved remotes after managed environments, with transport `ssh`.
+`convoy tui` lists saved remotes after managed environments, with transport `ssh`
+(`ssh · Tailscale` for a [tailnet destination](#tailscale-targets-cli-02330-os-2786)).
 It uses the same `ServiceClient` and rendering as other targets.
 
 CLI 0.109.0 wires these Actions to single SSH commands:
@@ -142,6 +143,30 @@ credential mutation. Pending application shows the service-start guidance instea
 
 Errors from a transport that failed before hello carry no request ID or epoch,
 because no request reached the service.
+
+## Tailscale targets, CLI 0.233.0 (OS-2786)
+
+Users who reach a machine over Tailscale run Tailscale themselves and pass a
+tailnet IP or MagicDNS name as `--host`. Convoy recognizes these destinations
+to label them and explain failures. It does not embed Tailscale or call its API.
+
+A destination is a tailnet one when its host part is in `100.64.0.0/10`
+(including the `::ffff:`-mapped form), in `fd7a:115c:a1e0::/48`, or ends in
+`.ts.net`. The user, `ssh://` scheme, port and brackets are removed first. A
+`~/.ssh/config` alias is not resolved to its `HostName`, so an alias pointing at
+a tailnet host is labeled plain `ssh`.
+
+- `remote list` and `remote list --json` show each target's `transport`: `ssh`,
+  or `ssh · Tailscale` for a tailnet destination. The TUI shows the same value as
+  the target's transport.
+- When SSH to a tailnet destination exits 255 and its error says the host was
+  never reached (timed out, no route, network unreachable, hostname not
+  resolved), the error ends with `<host> is a Tailscale address. Tailscale may be
+  off or logged out on this machine or the target.` Host-key and authentication
+  failures get no hint.
+
+Orca's admission policy for loopback, LAN and tailnet peers does not apply: the
+SSH remote opens no management port ([SSH invocation](#ssh-invocation)).
 
 ## Managed credentials, CLI 0.119.0 (OS-2020)
 

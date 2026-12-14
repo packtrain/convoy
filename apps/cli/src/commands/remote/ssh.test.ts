@@ -74,13 +74,17 @@ it("negotiates through startup noise and detaches without stopping the service",
   } finally { control.dispose(); await new Promise<void>(done => control.server.close(() => done())); }
 }, 20_000);
 
+const TAILSCALE_HINT = "dev@100.64.0.7 is a Tailscale address. Tailscale may be off or logged out on this machine or the target.";
 it.each([
   ["a host-key failure", 'echo "Host key verification failed." >&2; exit 255', "SSH to dev@vm failed: Host key verification failed."],
   ["a missing executable", 'exec /bin/sh -c "missing-convoy"', "Convoy CLI not found on vm"],
   ["a stopped service", () => `HOME="${home}" exec /bin/sh -c "$last"`, "Service unavailable. Start it with convoy service start -b --remote vm."],
-])("reports %s", async (_name, body, message) => {
+  ["an unreachable tailnet host with a Tailscale hint (OS-2786)", 'echo "ssh: connect to host 100.64.0.7 port 22: Operation timed out" >&2; exit 255', TAILSCALE_HINT, "dev@100.64.0.7"],
+  ["an unresolved MagicDNS name with a Tailscale hint (OS-2786)", 'echo "ssh: Could not resolve hostname box.tail1234.ts.net: Name or service not known" >&2; exit 255',
+    "box.tail1234.ts.net is a Tailscale address. Tailscale may be off", "box.tail1234.ts.net"],
+])("reports %s", async (_name, body, message, host?: string) => {
   fakeSsh(typeof body === "function" ? body() : body);
-  const opened = ServiceClient.open(sshBridge(remote()));
+  const opened = ServiceClient.open(sshBridge({ ...remote(), ...(host && { host }) }));
   await expect(opened).rejects.toThrow(message);
   await expect(opened).rejects.not.toThrow("Request ID");
 }, 20_000);
@@ -153,6 +157,11 @@ it("reads managed credential status over SSH", async () => {
   fakeSsh(`echo convoy-bridge-ready-1; echo '{"service":true,"compatible":true,"configurationError":false,"entries":[],"projects":[]}'`);
   await expect(remoteTarget(remote()).credentials.status()).resolves.toMatchObject({ service: true, entries: [] });
   expect(readFileSync(join(directory, "args"), "utf8")).toContain("'keys' 'status' '--json'");
+});
+
+it("adds no Tailscale hint to a tailnet host-key failure (OS-2786)", async () => {
+  fakeSsh('echo "Host key verification failed." >&2; exit 255');
+  await expect(remoteVersion({ ...remote(), host: "dev@100.64.0.7" })).rejects.toThrow(/^SSH to dev@100.64.0.7 failed: Host key verification failed. Check that ssh dev@100.64.0.7 works without prompts.$/);
 });
 
 it("reports a remote that never answers the version check", async () => {

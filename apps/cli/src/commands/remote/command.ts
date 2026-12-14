@@ -5,7 +5,7 @@ import { configureServiceTransport } from "../service/client.js";
 import { readRemote, readRemotes, saveRemotes } from "./paths.js";
 import { remoteVersion, sshBridge, sshForward } from "./ssh.js";
 import { remoteSchema } from "./validators.js";
-import { setTargetRemote, targetOption } from "./resolution.js";
+import { remoteTransport, setTargetRemote, targetOption } from "./resolution.js";
 import { environmentExists } from "../environment/paths.js";
 
 const ROOTS = ["attach", "service", "project", "keys"];
@@ -68,7 +68,7 @@ export function registerRemoteCommands(program: Command) {
       if (await sshForward(saved, ["service", "mode", ...(mode ? ["--mode", mode] : [])])) throw new Error(`Remote ${name} is saved, but its mode was not set. Retry with convoy service mode --remote ${name}.`);
     }));
   command.command("list").option("--json", "Print JSON").action((options: { json?: boolean }) => report(async () => {
-    const remotes = readRemotes();
+    const remotes = readRemotes().map(remote => ({ ...remote, transport: remoteTransport(remote) }));
     if (options.json) console.log(JSON.stringify(remotes));
     else if (remotes.length) console.table(remotes);
     else console.log("No remotes. Add one with convoy remote add <name> --host <ssh-destination>.");

@@ -16,7 +16,7 @@ import { containerName, environmentName, type EnvironmentMode, type Prerequisite
 import { applyEnvironmentMode, environmentMode, localModeSetup, modeChoiceOpen } from "../environment/resolution.js";
 import { environmentDirectory, readEnvironment, withEnvironmentLock } from "../environment/paths.js";
 import { targetCommands } from "../environment/index.js";
-import { readRemotes, remoteTarget } from "../remote/index.js";
+import { readRemotes, remoteTarget, remoteTransport } from "../remote/index.js";
 import { supportsGuidedProject, addTargetProjectGuided } from "../environment/projects.js";
 import type { ProjectAddOptions } from "../project/workflow.js";
 import { unavailableProjectResult, type LoginRuntime, type ProjectAddResult, type ProjectCheck, type ProjectAccounts } from "../project/validators.js";
@@ -184,7 +184,7 @@ export function connections(selected?: string, home = homedir()): { targets: Con
   }
   try {
     for (const remote of readRemotes(home)) targets.push({
-      id: remote.name, name: remote.name, transport: "ssh",
+      id: remote.name, name: remote.name, transport: remoteTransport(remote),
       endpoint: `ssh ${remote.host}${remote.container ? ` docker exec ${remote.container}` : ""}`,
       addProjectUnavailable: `Update the CLI on ${remote.name}, restart its service, then retry. Or add projects from a terminal: convoy project add <path> --remote ${remote.name}.`,
       ...remoteTarget(remote),
