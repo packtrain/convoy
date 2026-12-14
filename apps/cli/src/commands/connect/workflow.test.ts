@@ -16,9 +16,32 @@ vi.mock("ora", () => ({
   })),
 }));
 
-const { createAgentRunnerMock, offerUpdateMock } = vi.hoisted(() => ({
+const { createAgentRunnerMock, offerUpdateMock, profiles, promptUnmatchedFolderMock } = vi.hoisted(() => ({
   createAgentRunnerMock: vi.fn(),
   offerUpdateMock: vi.fn(),
+  profiles: new Map<string, { name: string; url: string; api_key: string; project_id: string; paths: string[] }>(),
+  promptUnmatchedFolderMock: vi.fn(),
+}));
+
+vi.mock("../../lib/config/toml.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/config/toml.js")>()),
+  getProfileByKey: (key: string) => profiles.get(key),
+  listAllProfiles: () => [...profiles].map(([key, profile]) => ({ key, profile })),
+  getDefaultProfileKey: () => undefined,
+  addPathToProfile: (key: string, folder: string) => {
+    const profile = profiles.get(key);
+    if (profile) profiles.set(key, { ...profile, paths: [...profile.paths, folder] });
+  },
+}));
+
+vi.mock("../setup/prompts.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../setup/prompts.js")>()),
+  promptUnmatchedFolder: promptUnmatchedFolderMock,
+}));
+
+vi.mock("../environment/resolution.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../environment/resolution.js")>()),
+  environmentMode: () => "shared",
 }));
 
 vi.mock("../update/prompts.js", async (importOriginal) => ({
@@ -52,7 +75,9 @@ import {
   resolveIsolated,
   resolvePartialStreaming,
   runConnect,
+  runConnectCommandAction,
 } from "./workflow.js";
+import type { Command } from "commander";
 import { MAX_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
 import { buildProviderKeyEnv } from "../../lib/config/provider-keys.js";
 
@@ -712,6 +737,104 @@ describe("connect command concurrency", () => {
     it("refuses the exec transport instead of downgrading", async () => {
       await expect(connectUsingProfile({ ...base, codexAppServer: false })).rejects.toThrow(/app-server/);
       expect(createAgentRunnerMock).not.toHaveBeenCalled();
+    });
+  });
+  describe("devcontainer folder mapping (OS-2841)", () => {
+    const base = { name: "App", url: "https://example.convex.cloud", api_key: "sk_test", project_id: "proj_1" };
+    const cmd = (profile?: string) => ({ optsWithGlobals: () => ({ profile }) }) as unknown as Command;
+    let exit: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      profiles.clear();
+      vi.stubEnv("CONVOY_PROFILE", "");
+      vi.stubEnv("CONVOY_HOST_WORKSPACE", "/Users/alex/work/app");
+      vi.stubEnv("CONVOY_CONTAINER_WORKSPACE", "/workspace");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    });
+    afterEach(() => { vi.unstubAllEnvs(); exit.mockRestore(); });
+
+    const warnings = () => vi.mocked(console.warn).mock.calls.flat().join("\n");
+    const errors = () => vi.mocked(console.error).mock.calls.flat().join("\n");
+    const runnerPaths = () => createAgentRunnerMock.mock.calls.at(-1)?.[0].paths;
+
+    it("connects with the mapped folders and warns once about the rest", async () => {
+      profiles.set("app", { ...base, paths: ["/Users/alex/work/app/web", "/Users/alex/other"] });
+      await runConnectCommandAction({ repo: "/workspace" }, cmd("app"));
+      expect(runnerPaths()).toEqual(["/workspace/web"]);
+      expect(console.warn).toHaveBeenCalledTimes(1);
+      expect(warnings()).toContain("/Users/alex/other");
+      expect(warnings()).toContain("/Users/alex/work/app");
+    });
+
+    it("refuses a profile with no folder in the workspace before registering, and recovers once one is added", async () => {
+      profiles.set("app", { ...base, paths: ["/Users/alex/other"] });
+      await runConnectCommandAction({ repo: "/workspace" }, cmd("app"));
+      expect(createAgentRunnerMock).not.toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(errors()).toContain('Profile "app"');
+      expect(errors()).toContain("convoy paths add");
+      expect(profiles.get("app")?.paths).toEqual(["/Users/alex/other"]);
+
+      profiles.set("app", { ...base, paths: ["/Users/alex/other", "/workspace"] });
+      await runConnectCommandAction({ repo: "/workspace" }, cmd("app"));
+      expect(runnerPaths()).toEqual(["/workspace"]);
+    });
+
+    it("reports the refusal to a JSON supervisor", async () => {
+      const { disableConnectEvents } = await import("../../lib/connect-events.js");
+      const write = vi.spyOn(process.stdout, "write").mockImplementation((_line: unknown, done?: unknown) => {
+        if (typeof done === "function") done();
+        return true;
+      });
+      profiles.set("app", { ...base, paths: ["/Users/alex/other"] });
+      try {
+        await runConnectCommandAction({ repo: "/workspace", json: true }, cmd("app"));
+        const events = write.mock.calls.map(([line]) => String(line)).filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+        expect(events).toContainEqual(expect.objectContaining({ event: "status", status: "failed", message: expect.stringContaining('Profile "app"') }));
+        expect(createAgentRunnerMock).not.toHaveBeenCalled();
+      } finally { write.mockRestore(); disableConnectEvents(); }
+    });
+
+    it("maps an interactively chosen profile like a resolved one", async () => {
+      profiles.set("app", { ...base, paths: ["/Users/alex/work/app/web", "/Users/alex/other"] });
+      promptUnmatchedFolderMock.mockResolvedValue({ action: "connect-once", key: "app" });
+      await runConnectCommandAction({ repo: "/workspace" }, cmd());
+      expect(runnerPaths()).toEqual(["/workspace/web"]);
+      expect(warnings()).toContain("/Users/alex/other");
+    });
+
+    it("refuses an interactive pick with no mapped folder, and connects after adding this folder", async () => {
+      profiles.set("app", { ...base, paths: ["/Users/alex/other"] });
+      promptUnmatchedFolderMock.mockResolvedValue({ action: "connect-once", key: "app" });
+      await runConnectCommandAction({ repo: "/workspace" }, cmd());
+      expect(createAgentRunnerMock).not.toHaveBeenCalled();
+      expect(exit).toHaveBeenCalledWith(1);
+
+      promptUnmatchedFolderMock.mockResolvedValue({ action: "add-folder", key: "app" });
+      await runConnectCommandAction({ repo: "/workspace" }, cmd());
+      expect(runnerPaths()).toEqual(["/workspace"]);
+    });
+
+    it("leaves an empty environment to setup instead of a mapping error", async () => {
+      const { disableConnectEvents } = await import("../../lib/connect-events.js");
+      const write = vi.spyOn(process.stdout, "write").mockImplementation((_line: unknown, done?: unknown) => {
+        if (typeof done === "function") done();
+        return true;
+      });
+      try {
+        await runConnectCommandAction({ repo: "/workspace", json: true }, cmd());
+        const events = write.mock.calls.map(([line]) => String(line)).filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+        expect(events).toContainEqual(expect.objectContaining({ status: "failed", message: "No profiles configured. Run 'convoy setup' first." }));
+      } finally { write.mockRestore(); disableConnectEvents(); }
+    });
+
+    it("keeps host connections unchanged", async () => {
+      vi.stubEnv("CONVOY_HOST_WORKSPACE", "");
+      profiles.set("app", { ...base, paths: ["/Users/alex/other"] });
+      await runConnectCommandAction({ repo: "/workspace" }, cmd("app"));
+      expect(runnerPaths()).toEqual(["/Users/alex/other"]);
+      expect(console.warn).not.toHaveBeenCalled();
     });
   });
 });

@@ -25,6 +25,8 @@ export interface ProfileResolution {
     | "path-match"
     | "default"
     | "none";
+  /** Configured folders outside the devcontainer's workspace mapping. */
+  skippedPaths: string[];
 }
 
 /**
@@ -74,18 +76,20 @@ function findProfileByPath(
   return bestMatch;
 }
 
-/** Project host paths onto the mounted checkout without changing the shared profile file. */
-function containerProfile(profile: Profile): Profile {
+/** Project host paths onto the mounted checkout without changing the shared profile file; report what falls outside. */
+export function mapProfileToWorkspace(profile: Profile): { profile: Profile; skippedPaths: string[] } {
   const host = process.env.CONVOY_HOST_WORKSPACE;
   const container = process.env.CONVOY_CONTAINER_WORKSPACE;
-  if (!host || !container) return profile;
+  if (!host || !container) return { profile, skippedPaths: [] };
+  const skippedPaths: string[] = [];
   const paths = profile.paths.flatMap((entry) => {
     if (isPathMatch(entry, container)) return [entry];
     if (isPathMatch(entry, host)) return [path.join(container, path.relative(host, entry))];
     if (isPathMatch(host, entry)) return [container];
+    skippedPaths.push(entry);
     return [];
   });
-  return { ...profile, paths: [...new Set(paths)] };
+  return { profile: { ...profile, paths: [...new Set(paths)] }, skippedPaths };
 }
 
 /**
@@ -104,7 +108,7 @@ export function resolveProfile(
     const profile = getProfileByKey(overrides.profile);
     if (!profile) throw new ConfigError(`Convoy profile "${overrides.profile}" was not found`, "Choose an existing --profile or run convoy setup.");
     return {
-      profile: containerProfile(profile),
+      ...mapProfileToWorkspace(profile),
       key: overrides.profile,
       source: "cli-flag",
     };
@@ -116,7 +120,7 @@ export function resolveProfile(
     const profile = getProfileByKey(envProfile);
     if (!profile) throw new ConfigError(`Convoy profile "${envProfile}" was not found (CONVOY_PROFILE)`, "Set CONVOY_PROFILE to an existing profile or unset it to use workspace matching.");
     return {
-      profile: containerProfile(profile),
+      ...mapProfileToWorkspace(profile),
       key: envProfile,
       source: "env",
     };
@@ -131,7 +135,7 @@ export function resolveProfile(
   const pathMatch = findProfileByPath(targetPath) ?? (hostPath ? findProfileByPath(hostPath) : undefined);
   if (pathMatch) {
     return {
-      profile: containerProfile(pathMatch.profile),
+      ...mapProfileToWorkspace(pathMatch.profile),
       key: pathMatch.key,
       source: "path-match",
     };
@@ -143,7 +147,7 @@ export function resolveProfile(
     const profile = getProfileByKey(defaultKey);
     if (profile) {
       return {
-        profile: containerProfile(profile),
+        ...mapProfileToWorkspace(profile),
         key: defaultKey,
         source: "default",
       };
@@ -155,6 +159,7 @@ export function resolveProfile(
     profile: undefined,
     key: undefined,
     source: "none",
+    skippedPaths: [],
   };
 }
 

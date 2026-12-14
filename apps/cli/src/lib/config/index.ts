@@ -57,6 +57,7 @@ export {
   resolveConfigFromProfileCommand,
   hasProfiles,
   getAllProfiles,
+  mapProfileToWorkspace,
   type ProfileResolution,
 } from "./profile.js";
 
