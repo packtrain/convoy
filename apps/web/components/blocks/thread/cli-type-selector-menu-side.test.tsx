@@ -107,4 +107,45 @@ describe("CliTypeSelector menu side", () => {
     expect(onCliEffortChange).not.toHaveBeenCalled();
     expect(onToggleFavoriteCombo).toHaveBeenCalledTimes(1);
   });
+
+  // Closest test is "filters long model lists" in cli-type-selector.test.tsx; its stubbed menu has no Radix focus or typeahead (OS-1139).
+  test("typing anywhere in the menu goes to the model search", () => {
+    const onCliModelChange = vi.fn();
+    const content = openMenu({ value: "cursor", allowedCliTypes: ["cursor"], onCliModelChange });
+    const search = screen.getByPlaceholderText<HTMLInputElement>("Search models…");
+    // Hovering a row focuses it; between rows Radix focuses the content.
+    const row = screen.getByRole("menuitem", { name: "Anthropic" });
+    row.focus();
+    fireEvent.keyDown(row, { key: "k" });
+    fireEvent.keyDown(content, { key: "i" });
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: /^Kimi K2.7 Code$/ }), { key: "m" });
+    // A space on a hovered row extends the query; it must not pick the row.
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: /^Kimi K2.7 Code$/ }), { key: " " });
+    expect(search.value).toBe("kim ");
+    expect(document.activeElement).toBe(search);
+    expect(onCliModelChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(content, { key: "Backspace" });
+    expect(search.value).toBe("kim");
+  });
+
+  test("arrow keys move from the model search into its results, and Enter picks one", () => {
+    const onCliModelChange = vi.fn();
+    openMenu({ value: "cursor", allowedCliTypes: ["cursor"], onCliModelChange });
+    const search = screen.getByPlaceholderText<HTMLInputElement>("Search models…");
+    fireEvent.change(search, { target: { value: "kimi" } });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: /^Kimi K2.7 Code$/ }));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Enter" });
+    expect(onCliModelChange).toHaveBeenCalledWith("kimi-k2.7-code");
+    // The pick keeps the menu open for further choices.
+    expect(search.isConnected).toBe(true);
+
+    // With no matches nothing takes focus, so Enter picks nothing.
+    search.focus();
+    fireEvent.change(search, { target: { value: "zzz" } });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(document.activeElement).toBe(search);
+    expect(onCliModelChange).toHaveBeenCalledTimes(1);
+  });
 });

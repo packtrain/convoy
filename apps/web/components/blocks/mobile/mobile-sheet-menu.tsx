@@ -146,7 +146,8 @@ interface SheetMenuItemProps {
 export function SheetMenuItem({ onSelect, className, role, ...props }: SheetMenuItemProps) {
   const level = useSheetLevel();
   if (!level) {
-    return <DropdownMenuItem onSelect={onSelect} className={className} role={role} {...props} />;
+    // An explicit `role={undefined}` would erase Radix's role="menuitem".
+    return <DropdownMenuItem onSelect={onSelect} className={className} {...(role && { role })} {...props} />;
   }
   if (!level.visible) {
     return null;

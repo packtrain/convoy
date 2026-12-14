@@ -234,11 +234,15 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
   menu closes on an outside click, Escape, or focus leaving it. Picking a
   favorite or a runtime without a submenu still closes it.
 - Model lists longer than 10 options render a "Search models…" filter
-  input; a non-empty query flattens the list to matching rows. Known issue
-  (OS-1139): Radix menus own focus, so the input only receives keystrokes
-  after an explicit click and with the pointer kept off the menu — the
-  catalogued focus workarounds failed and must not be retried; the planned
-  fix is a cmdk Command surface.
+  input; a non-empty query flattens the list to matching rows. The field is
+  not focused on open. On desktop, typing or Backspace anywhere in the open
+  menu goes to the field (OS-1139): Radix focuses whichever row, gap or
+  parent-menu row the pointer is on, so a document-level capture listener
+  routes those keys before Radix's typeahead and its Space-selects-row
+  handler. A leading Space still picks the focused row. ArrowDown and
+  ArrowUp from the field focus the first or last result. Enter picks the
+  focused row and leaves the menu open, so with no matches it picks
+  nothing. Escape closes the menu and returns focus to the trigger.
 - Menu contents are capped at 70vh and scroll (OpenCode can advertise
   dozens of models).
 - On mobile (below 768px) the selector opens a bottom sheet instead of the
