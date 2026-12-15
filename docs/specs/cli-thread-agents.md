@@ -234,7 +234,9 @@ context. Spec: [task-checks.md](task-checks.md#reporting-agent-side).
   command line from `CONVOY_SELF_COMMAND`
   ([cli-windows.md](cli-windows.md#agent-convoy)). Both Codex transports
   inherit it: the exec subprocess gets the bridge's environment like the
-  app-server does.
+  app-server does. So does Claude Code, whose SDK env is the bridge's
+  environment plus the thread variables; its keys travel in private files
+  instead ([cli-windows.md](cli-windows.md#private-settings)).
 - From source, tsx keeps `--tsconfig apps/cli/tsconfig.json` relative in
   `TSX_TSCONFIG_PATH`, which agents inherit. The bridge makes it absolute
   before writing the shim, so an agent's `convoy` starts from any folder.

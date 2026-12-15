@@ -141,10 +141,23 @@ const fileTime = (ms: number) => ((BigInt(ms) + 11_644_473_600_000n) * 10_000n).
  * ponytail: compiles the helper on every call, ~2 s at each Codex run end and Stop; compile once per bridge if that cost matters.
  */
 export async function killWindowsTree(pid: number, requestedAt: number): Promise<void> {
-  const script = `Add-Type -TypeDefinition @'\n${WINDOWS_TREE_KILL}\n'@\nexit [ConvoyTree]::Kill(${pid}, ${fileTime(requestedAt)})`;
+  await runPowerShell(`Add-Type -TypeDefinition @'\n${WINDOWS_TREE_KILL}\n'@\nexit [ConvoyTree]::Kill(${pid}, ${fileTime(requestedAt)})`);
+}
+
+/**
+ * Runs a fixed `script` in Windows PowerShell 5.1, found by absolute path, with `input` as its stdin; resolves stdout.
+ * Rejects with execFile's error (`code`, `killed`). Data goes on stdin, never into the script.
+ */
+export function runPowerShell(script: string, input = ""): Promise<string> {
   const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  await execFileAsync(powershell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
-    { timeout: 30_000, windowsHide: true });
+  // A pwsh 7 parent's module path makes 5.1 load 7's modules, and Get-Acl fails; 5.1 rebuilds its default.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
+  return new Promise((resolve, reject) => {
+    const child = execFile(powershell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+      { timeout: 30_000, windowsHide: true, env }, (error, stdout) => (error ? reject(error) : resolve(String(stdout))));
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
+  });
 }
 
 const hasExited = (child: ChildProcess) => (child.exitCode ?? null) !== null || (child.signalCode ?? null) !== null;

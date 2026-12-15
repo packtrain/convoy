@@ -2327,6 +2327,22 @@ describe("message-handler", () => {
     expect(callsTo(api.cli.threads.runControl.claimThread)).toHaveLength(1);
   });
 
+  // A runner's shutdown can still be removing a run's key files; foreground connect exits after this (CR3 #6).
+  it("shutdown waits for a finished worker's runner shutdown", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const gate = createDeferred();
+    mockRunner.shutdown = vi.fn(() => gate.promise);
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+    await vi.waitFor(() => expect(mockRunner.shutdown).toHaveBeenCalled());
+    let stopped = false;
+    const shutdown = handler.shutdown().then(() => { stopped = true; });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(stopped).toBe(false);
+    gate.resolve();
+    await shutdown;
+  });
+
   it("aborts active runners and prevents queued chats from starting during shutdown", async () => {
     const chatA = makePendingChat({
       _id: "chat_shutdown_a" as PendingChat["_id"],

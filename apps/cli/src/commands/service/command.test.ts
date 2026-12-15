@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -115,16 +116,22 @@ it("passes the starting PATH to a shared service so its workers find Homebrew an
     expect(mocks.spawn.mock.calls[0][2].env.PATH).toBe("/opt/homebrew/bin:/Users/me/.nvm/versions/node/v22/bin:/usr/bin:/bin");
   } finally { vi.unstubAllEnvs(); }
 });
-it("passes the runtimes' config homes to a shared service, as a foreground connect sees them (OS-2250)", async () => {
+it.each(["linux", "darwin"] as const)("passes the runtimes' config homes to a shared service, as a foreground connect sees them, on %s (OS-2250)", async (platform) => {
+  const restore = onPlatform(platform);
   mocks.mode.mockReturnValueOnce("shared");
   vi.stubEnv("CODEX_HOME", "/home/node/.codex-local"); vi.stubEnv("CLAUDE_CONFIG_DIR", "/home/node/.claude");
   vi.stubEnv("CONVOY_ANTIGRAVITY_EXECUTABLE", "/opt/agy/custom-agy");
+  // The service runs in /, so a relative override is made absolute here, where it was typed (CR2 #5).
+  vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", " bin/my-claude ");
   const worker = child(); mocks.spawn.mockReturnValue(worker); vi.spyOn(console, "log").mockImplementation(() => {});
   try {
     const started = startService(true); worker.stdout.write("ready\n"); await started;
     expect(mocks.spawn.mock.calls[0][2].env).toMatchObject({ CODEX_HOME: "/home/node/.codex-local", CLAUDE_CONFIG_DIR: "/home/node/.claude",
-      CONVOY_ANTIGRAVITY_EXECUTABLE: "/opt/agy/custom-agy" });
-  } finally { vi.unstubAllEnvs(); }
+      CONVOY_ANTIGRAVITY_EXECUTABLE: "/opt/agy/custom-agy", CONVOY_CLAUDE_EXECUTABLE: resolve("bin/my-claude") });
+    // systemd's Environment= line, or the LaunchAgent's key and string (CR3 #8).
+    expect(mocks.writeJob.mock.calls[0][0]).toMatch(platform === "linux" ? `CONVOY_CLAUDE_EXECUTABLE=${resolve("bin/my-claude")}`
+      : new RegExp(`<key>CONVOY_CLAUDE_EXECUTABLE</key>\\s*<string>${resolve("bin/my-claude")}</string>`));
+  } finally { vi.unstubAllEnvs(); restore(); }
 });
 it("cleans a background owner when readiness is invalid", async () => {
   const worker = child(); mocks.spawn.mockReturnValue(worker);

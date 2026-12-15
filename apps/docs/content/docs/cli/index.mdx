@@ -60,7 +60,16 @@ list`, and removing the profile with `convoy config delete`.
 it started, and other threads keep running. The thread's agent can attach
 files: its `convoy` command is the same CLI as the connection, also under
 `npx`. Codex exec mode (`convoy connect --codex-exec`) works the same way,
-including Stop and continuing a thread. Browser sign-in and other agents are
+including Stop and continuing a thread.
+
+Claude Code threads work the same way, with Claude Code installed by npm
+(`npm install -g @anthropic-ai/claude-code`) or by its native installer, on
+x64 Windows. The native installer puts `claude.exe` in
+`%USERPROFILE%\.local\bin`; add that folder to `PATH`, or point
+`CONVOY_CLAUDE_EXECUTABLE` at the file. Convoy writes the keys a run needs to a folder in your temp
+directory that only your account, SYSTEM and Administrators can open. If
+`TMP` or `TEMP` points at a folder other accounts can open, the run stops
+with an error instead. Browser sign-in, ARM64 Windows and other agents are
 not verified on Windows yet.
 
 On Windows, Convoy runs foreground connections on your own account. These

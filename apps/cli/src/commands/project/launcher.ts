@@ -1,11 +1,11 @@
 import { spawn, spawnSync, type ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { homedir, userInfo } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { ProjectAddOptions } from "./workflow.js";
 import type { ServiceProfile } from "../service/validators.js";
 import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
-import { projectEnvironmentSchema, projectRegistrationSchema, type WorkerLaunchConfig, projectAddResultSchema, unavailableProjectResult, type LoginRuntime, launcherCheckSchema, projectAccountsSchema, loginRuntimeSchema, LOGIN_COMMANDS, type SharedRuntimeStates } from "./validators.js";
+import { projectEnvironmentSchema, projectRegistrationSchema, type WorkerLaunchConfig, projectAddResultSchema, unavailableProjectResult, type LoginRuntime, launcherCheckSchema, projectAccountsSchema, loginRuntimeSchema, loginRuntimeLabels, LOGIN_COMMANDS, type SharedRuntimeStates } from "./validators.js";
 import { findCommand } from "../../agent/sdk/adapters/executable-resolution.js";
 import { signalProcessTree } from "../../agent/sdk/runtime/process-group.js";
 import type { ResolvedExecutable, Spawnable } from "../../agent/sdk/types.js";
@@ -140,15 +140,25 @@ export function spawnProjectLauncher(identity: string, config: WorkerLaunchConfi
 }
 
 /** Runtime config homes and the agy override a shared service and its workers keep, so they run what a foreground connect runs. */
-export const SHARED_RUNTIME_ENV = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "CONVOY_ANTIGRAVITY_EXECUTABLE"];
+export const SHARED_RUNTIME_ENV = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE"];
+
+/** The SHARED_RUNTIME_ENV values set here; executable overrides made absolute, since the service and its workers run in /. */
+export function sharedRuntimeEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of SHARED_RUNTIME_ENV) {
+    const value = name.endsWith("_EXECUTABLE") ? process.env[name]?.trim() : process.env[name];
+    if (value) env[name] = name.endsWith("_EXECUTABLE") ? resolve(value) : value;
+  }
+  return env;
+}
 
 const WORKER = fileURLToPath(new URL(`./worker.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url));
 
 /** Shared mode: the service runs the worker itself, with the PATH it was started with. Spec: docs/specs/cli-shared-environments.md#execution */
 export function spawnSharedWorker(entry: ServiceProfile, worker = WORKER, execArgv = process.execArgv) {
   if (!entry.path || entry.config.mode !== "shared") throw new Error("Not a shared registration.");
-  const env: Record<string, string> = {};
-  for (const name of ["HOME", "PATH", "LANG", "TERM", ...SHARED_RUNTIME_ENV]) if (process.env[name]) env[name] = process.env[name]!;
+  const env: Record<string, string> = sharedRuntimeEnv();
+  for (const name of ["HOME", "PATH", "LANG", "TERM"]) if (process.env[name]) env[name] = process.env[name]!;
   const child = spawn(process.execPath, [...execArgv, worker], { stdio: ["pipe", "pipe", "pipe"], cwd: "/", env });
   child.stdin.on("error", () => {});
   child.stdin.write(`${JSON.stringify({ ...entry.config, paths: [entry.path], projectIdentity: entry.identity })}\n`);
@@ -190,12 +200,12 @@ export async function projectShell(identity: string, signal?: AbortSignal, login
 export async function sharedShell(folder: string, signal?: AbortSignal, login?: LoginRuntime): Promise<void> {
   signal?.throwIfAborted();
   if (!login && !existsSync(folder)) throw new Error(`Project folder ${folder} is missing.`);
-  // agy and Codex sign in through the executable their status check found.
-  const direct = login === "antigravity" ? await resolveAgy()
-    : login === "codex" ? await (await codexRunner()).resolveCodexExecutablePath().catch(() => undefined) : undefined;
-  if (login === "antigravity" && !direct) throw new Error(`Antigravity is not installed on this account. Install it: ${USER_INSTALLS.antigravity}.`);
-  const directArgs = login === "antigravity" ? ["acp", "--login"] : ["login", "--device-auth"];
-  const code = await terminalExit(direct ? spawn(direct.command, [...direct.args, ...directArgs], { cwd: homedir(), stdio: "inherit" }) : login
+  // agy, Codex and Claude Code sign in through the executable their status check found, never a shell's.
+  const directArgs = login && DIRECT_LOGINS[login];
+  const direct = directArgs ? await (login === "antigravity" ? resolveAgy() : resolveRuntime(login!).catch(() => undefined)) : undefined;
+  signal?.throwIfAborted();
+  if (directArgs && !direct) throw new Error(`${loginRuntimeLabels[login!]} is not installed on this account. Install it: ${USER_INSTALLS[login!]}.`);
+  const code = await terminalExit(direct && directArgs ? spawn(direct.command, [...direct.args, ...directArgs], { cwd: homedir(), stdio: "inherit" }) : login
     // exec /usr/bin/env: the runtime takes the spawned PID, so abort's SIGTERM reaches it, env prefix included.
     ? spawn("/bin/sh", ["-c", `exec /usr/bin/env ${LOGIN_COMMANDS[login]}`], { cwd: homedir(), stdio: "inherit" })
     : spawn(process.env.SHELL || "/bin/sh", [], { cwd: folder, stdio: "inherit" }), signal);
@@ -250,13 +260,15 @@ export async function projectAccounts(identity: string) {
 }
 
 const STATUS_COMMANDS: Partial<Record<LoginRuntime, string[]>> = { codex: ["login", "status"], "claude-code": ["auth", "status", "--json"] };
+/** Sign-in argv for runtimes launched by their resolved executable; the rest run `LOGIN_COMMANDS` through /bin/sh. */
+const DIRECT_LOGINS: Partial<Record<LoginRuntime, string[]>> = { codex: ["login", "--device-auth"], "claude-code": ["auth", "login"], antigravity: ["acp", "--login"] };
 
 /** Runtimes on PATH and their own login status; `unknown` unless the status command answers clearly. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
 export async function sharedRuntimeStates(): Promise<SharedRuntimeStates> {
   const entries = await Promise.all(loginRuntimeSchema.options.map(async runtime => {
     if (runtime === "antigravity") return [runtime, await agyState()] as const;
-    // Codex through its runner's resolver, so the override wins as at launch.
-    const binary = await (runtime === "codex" ? (await codexRunner()).resolveCodexExecutablePath() : findCommand(RUNTIME_BINARIES[runtime])).catch(() => null);
+    // Codex and Claude Code through their runners' resolvers, so the override wins as at launch.
+    const binary = await resolveRuntime(runtime).catch(() => null);
     const args = STATUS_COMMANDS[runtime];
     if (!binary || !args) return [runtime, { installed: Boolean(binary), login: "unknown" }] as const;
     const { code, stdout, output } = await statusOutput(binary, args);
@@ -270,7 +282,7 @@ export async function sharedRuntimeStates(): Promise<SharedRuntimeStates> {
  * Asked with the cloud flags off, in env and `--settings` as the key's run sends them, so Bedrock settings cannot mask it.
  */
 export async function claudeSubscriptionSignedIn(): Promise<boolean> {
-  const binary = await findCommand(RUNTIME_BINARIES["claude-code"]).catch(() => null);
+  const binary = await resolveRuntime("claude-code").catch(() => null);
   if (!binary) return false;
   const env = buildProviderKeyEnv({ provider: "anthropic" });
   const { code, stdout } = await statusOutput(binary, ["--settings", JSON.stringify({ env }), ...STATUS_COMMANDS["claude-code"]!], { ...process.env, ...env });
@@ -314,6 +326,14 @@ export function watchSharedLogins(signedOut: LoginRuntime[], report: (signedOut:
 // Lazy: detect.ts loads child_process at import, which launcher tests mock.
 const antigravity = () => import("../../agent/runtimes/antigravity/detect.js");
 const codexRunner = () => import("../../agent/runtimes/codex/runner.js");
+const claudeDetect = () => import("../../agent/runtimes/claudeCode/detect.js");
+
+/** The executable a run of `runtime` launches; agy has its own lookup (`resolveAgy`). */
+async function resolveRuntime(runtime: LoginRuntime): Promise<Spawnable | null> {
+  if (runtime === "codex") return (await codexRunner()).resolveCodexExecutablePath();
+  if (runtime === "claude-code") return (await claudeDetect()).resolveClaudeExecutablePath();
+  return findCommand(RUNTIME_BINARIES[runtime]);
+}
 
 /** The agy the worker would run: the override, then `agy`, then `antigravity`; undefined when none resolves. */
 async function resolveAgy(): Promise<ResolvedExecutable | undefined> {

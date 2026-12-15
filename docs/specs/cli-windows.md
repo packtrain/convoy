@@ -1,7 +1,7 @@
 # CLI on native Windows
 
-OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0) and 03
-(OS-2983, CLI 0.239.0).
+OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0), 03
+(OS-2983, CLI 0.239.0) and 04 (OS-2984, CLI 0.240.0).
 Convoy runs on native Windows, not WSL, as a standard user in shared mode
 only. This spec covers what each slice has verified. It claims nothing beyond
 that. Later slices extend it.
@@ -12,7 +12,8 @@ that. Later slices extend it.
   account. The service does not start on Windows yet (slice 07).
 - Runtimes: Codex installed with npm, on the app-server transport (slice 02)
   and on the exec transport, `convoy connect --codex-exec` (slice 03). Claude
-  Code is slice 04. Cursor, OpenCode and
+  Code installed with npm or the native installer, on x64 (slice 04).
+  Cursor, OpenCode and
   Antigravity share the executable resolution and Stop below, but no slice
   has run them on Windows, so they are not claimed.
 - Not refused, not verified: Linux SSH targets managed from a Windows client
@@ -120,8 +121,10 @@ Antigravity spawn `command ...args ...ownArgs` for their version and help
 probes, detection and launch. Codex's login status check
 (`sharedRuntimeStates`) and its shared sign-in (`project login`) resolve
 through the same function, so the override counts there too, and the sign-in
-reaches the Codex the status check found. Claude Code's launch takes the prefix; its detection and
-status check still find `claude` on `PATH` alone, until slice 04. The order
+reaches the Codex the status check found. Slice 04 does the same for Claude
+Code: `resolveClaudeExecutablePath` (`claudeCode/detect.ts`, override
+`CONVOY_CLAUDE_EXECUTABLE`) serves detection's `--version`, the login status
+and subscription probes, `project login`, and the SDK launch. The order
 stays: the executable override (`CONVOY_CODEX_EXECUTABLE` and the others),
 then a bundled binary, then `PATH`. Every candidate is made absolute first, so
 a relative override or `PATH` entry never resolves against a thread's folder.
@@ -236,6 +239,144 @@ probes. On Windows any signal terminates, so both end the whole tree:
   runtime that leaves its own children outside a job could orphan them. For
   the same reason OpenCode's exit hook can't run the tree kill on Windows.
 
+## Claude Code
+
+Slice 04. What actually launches:
+
+- The runner always passes `pathToClaudeCodeExecutable`, the resolved
+  command, and a `spawnClaudeCodeProcess` hook. The Agent SDK (0.3.295)
+  therefore never runs the native binary from its own optional packages
+  (`@anthropic-ai/claude-agent-sdk-win32-x64` and `-win32-arm64`). Those
+  packages are installed with the CLI but not used.
+- `npm install -g @anthropic-ai/claude-code` (2.1.x) installs a native
+  `claude.exe` behind npm's native `.cmd` shim. The resolver reads the shim
+  and runs that `.exe` directly. The native installer's
+  `%USERPROFILE%\.local\bin\claude.exe` runs as it is. On the VM that
+  installer removed the npm install and did not add its folder to `PATH`, so
+  `convoy connect` found no Claude Code until the folder was on `PATH`.
+- Without Git Bash, Claude Code runs shell commands with its PowerShell tool.
+- Given a path that isn't a `.js`-like script, the SDK spawns it with its own
+  arguments. The hook puts a Node shim's script first, then spawns without a
+  shell, hidden, and not detached on Windows. On POSIX it is detached, so the
+  runtime gets its own process group.
+- Stop interrupts the turn over the control protocol when the input is open,
+  and falls back to a hard abort after 5 s. A hard abort starts the tree kill
+  (`killProcessGroup`, [Stop](#stop)). The SDK spawns the runtime with its
+  abort signal, and EOF on its input ends it too. So on Windows the runner
+  aborts, ends the input and closes the query only after the kill has listed
+  and ended the tree. Otherwise the root would end first and leave its
+  descendants unfound. A run starts one kill: a repeated abort, the
+  iterator's teardown and `shutdown` all wait for that one. An interactive
+  or steered run interrupts first. If the processor returns the run before
+  the interrupt ends it, the teardown starts the hard kill and waits for it.
+  A steered result that arrives after a Stop leaves the input to the
+  teardown, so EOF never comes before the kill. On POSIX the group
+  signal goes out first, so it aborts at once.
+- A turn's process stops being Stop's target when the turn ends. The
+  processor runs queued turns on one runner, so a Stop during the next turn's
+  preparation never reaches the last turn's process while it exits. Any Stop
+  or shutdown after `execute` starts and before launch fails the turn before
+  the SDK starts, with or without settings files.
+- `convoy init` still runs `claude mcp add` by name, not through the
+  resolver. npm's `claude.cmd` doesn't start that way, so on Windows
+  `convoy init` finds only a native `claude.exe` on `PATH`. That is not part
+  of running threads.
+- Only x64 is verified. ARM64 Windows has not been run, and x64 results say
+  nothing about it.
+
+## Private settings
+
+Slice 04. Each Claude run writes its provider env (`--settings`) and the
+Convoy MCP server's key (`--mcp-config`) to files, never argv
+([cli-provider-keys.md](cli-provider-keys.md)). `makePrivateTempDir`
+(`apps/cli/src/lib/paths.ts`) creates their folder. Slice 07 reuses its
+checks for the service's files.
+
+- The temp folder (`TMP`/`TEMP` on Windows, `TMPDIR` on POSIX) is resolved to
+  its real path on every call, so links and 8.3 short names are resolved and
+  the check reads the folder Windows will write to. Its ancestors are not
+  checked: an account that can rename a folder above it could swap it, which
+  the default temp folders, under root- or user-owned parents, don't allow.
+- Windows has no UIDs: Node reports 0 for every file, so a UID test proves
+  nothing. After `mkdtemp` creates `convoy-claude-settings-<pid>-<6 chars>`, one
+  PowerShell call (`runPowerShell` in `process-group.ts`) reads the
+  account's SID (`WindowsIdentity`) and the descriptors of the temp folder
+  and the new folder. It parses `Get-Acl`'s descriptor with
+  `RawSecurityDescriptor`, so the owner and every DACL entry arrive as full
+  SIDs with their entry type, not SDDL aliases such as `LA` or `BA`. Paths
+  travel on stdin as base64 UTF-8 JSON, never in the script, so quotes,
+  typographic apostrophes and non-ASCII names neither break it nor change it.
+  PowerShell is found by absolute path, and `PSModulePath` is dropped, so a
+  PowerShell 7 parent's modules don't break 5.1's `Get-Acl`.
+- `windowsAccessProblem` checks each descriptor. The owner must be this
+  account, SYSTEM or Administrators. Every allow entry, inherit-only ones
+  included, must name one of those or the owner placeholders (creator owner,
+  owner rights). Deny entries are ignored. A null DACL, or an entry of any
+  other type (object or conditional), counts as unsafe. So does a group entry
+  such as Users or Everyone, since it admits other accounts. Checking the new
+  folder itself covers a temp folder whose rules don't reach its children.
+- The new folder must also hold an entry that files inherit (object
+  inherit). Windows gives a new file the folder's inheritable entries, or,
+  when there are none, the account token's default DACL, which nothing
+  checked. A temp folder whose rules reach only subfolders, or only direct
+  children (no-propagate), leaves the new folder with none and is refused:
+  "passes no access rules to the files in it". The flags arrive in the same
+  PowerShell call, so this costs nothing extra.
+- On POSIX the temp folder must be owned by root or this account, and must
+  not be writable by others unless it is sticky (`/tmp`). The new folder must
+  be owned by this account with no group or other bits. On Linux those bits
+  include a POSIX ACL's mask. macOS mode bits don't reflect its extended
+  ACLs, so there `ls -lde` reads the temp folder's and the new folder's, and
+  an allow entry for any principal but this user refuses the run ("has an
+  access rule for another account"). Deny entries pass. That costs two
+  short `ls` runs per Claude run on macOS, and macOS has not been run. Before slice 04 any `TMPDIR` was used; a group-writable
+  one, such as a folder made under umask 002, now refuses every Claude run.
+- When a check fails, the new folder is removed if it is still empty, never
+  recursively: in a shared temp folder another account may have put something
+  else at that name. The run fails before
+  anything is written or launched: "Convoy can't keep Claude Code's settings
+  private: <folder> grants access to S-1-5-32-545. Set TMP and TEMP to a
+  folder only your account can open. They hold keys, so the run did not
+  start." When the check can't run (PowerShell missing, Constrained Language
+  Mode blocking `RawSecurityDescriptor`), the reason says Windows PowerShell
+  5.1 in Full Language mode is needed.
+- A Stop or shutdown while the check runs launches nothing: the run fails
+  before the SDK starts and removes the folder, and `shutdown` waits for it.
+- The files are written with `wx`, so an existing file or a link in their
+  place fails the write. On Windows `mode` is ignored, and the files inherit
+  the folder's checked rules.
+- The run removes its folder when it ends. If Claude Code still holds a file
+  open there, which blocks deletion on Windows, the folder is removed after
+  Claude Code exits. `shutdown` waits for that removal, so a foreground
+  `connect` that exits right after it leaves no key files. `shutdown` also
+  removes the folder of a turn whose iterator was never returned. The
+  processor counts a thread's worker as active until its runner has shut
+  down, so its own shutdown waits for that too.
+- Each Claude run creates its runner, which sweeps folders left by a CLI that
+  died mid-run. It takes only folders whose whole name is one `mkdtemp`
+  gives, with a PID that no longer exists, that are real folders (never a
+  link) owned by this account, SYSTEM or Administrators (the SDDL owner on
+  Windows, the UID on POSIX), and that hold nothing but regular
+  `settings.json` and `mcp.json` files. Anything else is left whole. Folders
+  of live processes stay, including other CLIs' concurrent runs. On Windows
+  one PowerShell call reads the temp folder's and every candidate's
+  descriptor; a candidate it can't read is skipped, not the whole sweep.
+- The sweep claims a folder before it empties it. It renames the folder
+  into a new private folder in the temp folder, then checks that it is
+  still the folder it listed (same device and inode, a real folder) and that
+  it holds only those files. Otherwise it renames it back. Two sweeps can
+  overlap, and once one removed a folder another account could put a link
+  at the freed name, even in a sticky folder. A rename moves the link
+  itself, so the check catches it. A sweep killed mid-way can leave a
+  `.convoy-sweep-*` folder behind; nothing reclaims it.
+- The sweep removes nothing from a temp folder that creation would refuse:
+  on POSIX one others can write to that isn't sticky, on Windows one that
+  fails the access check. There another account could swap a folder for a
+  link between the checks and the removal, and the removal would follow it.
+- Cost: on Windows each Claude run waits for one PowerShell call before it
+  launches, 1.1 s on the VM. Each sweep lists the temp folder and calls
+  PowerShell only when stale folders exist.
+
 ## Test suite
 
 `src/__tests__/setup.ts` gives every test file a disposable profile: `HOME`,
@@ -249,9 +390,10 @@ stub.
 `writeNodeCommand` (`src/__tests__/test-helpers.ts`) writes a fake runtime
 that runs anywhere: a `#!/usr/bin/env node` file on POSIX, and on Windows a
 `.js` file with npm's real `.cmd` shim text. The Codex app-server and exec
-fakes use it, so they also exercise the shim parsing. Tests against a real
-runtime are separate and gated (`REAL_CODEX_TEST`), because a fixture proves
-only Convoy's side. The real exec test points Codex at a local Responses
+fakes and Claude Code's detection fake use it, so they also exercise the shim
+parsing. Tests against a real runtime are separate and gated
+(`REAL_CODEX_TEST`, `REAL_CLAUDE_TEST`), because a fixture proves only
+Convoy's side. The real exec test points Codex at a local Responses
 server through a throwaway `CODEX_HOME`, so it needs no credentials and no
 model request leaves the machine; `NO_PROXY` keeps an inherited proxy out of
 the loopback requests. That profile also turns off the plugin and
@@ -294,8 +436,8 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    `convoy --version` prints: the bridge's own shim, and the bridge's version.
    The same npm package shadows every other runtime name with a decoy that
    exits 1, and the bridges get no provider credentials, so the smoke never
-   starts an agent installed on the machine. Claude Code detection still runs
-   a `claude.exe` found on `PATH`, for `--version` only.
+   starts an agent installed on the machine. Claude Code detection resolves
+   `claude` like the launch does, so it finds the decoy first too.
    The packed `killProcessGroup` then stops each bridge. The fake is a minimal
    Convex sync WebSocket that answers `projects/core:listAccessible` only for
    its key. A timeout or a signal fails the smoke; on Windows a timeout kills
@@ -303,7 +445,8 @@ The Linux `cli` job also runs the packed smoke. Required steps:
 5. Supported scenarios, files that pass whole on Windows: the harness, the
    refusals (`command.test.ts`, `resolution-windows.test.ts`), setup
    resolution and prompts, browser login, project listing, executable
-   resolution, process trees and both Codex runners. From
+   resolution, process trees, both Codex runners, private temp folders
+   (`src/lib/paths.test.ts`) and the Claude Code runtime folder. From
    `connect/workflow.test.ts`, only the agent `convoy` tests: its devcontainer
    folder mapping uses POSIX paths and no slice owns it yet.
 6. A real Codex from npm: the gated app-server test resolves npm's shim, gets
@@ -312,10 +455,20 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    version, streams an answer from the local Responses server, resumes that
    session, then stops a turn the server holds open, and leaves no `codex`
    process. The step fails unless both ran.
-7. The full suite as a diagnostic, after a failed scenario too. The log and
+7. A real Claude Code from npm (`@anthropic-ai/claude-code`, pinned): the
+   gated test (`REAL_CLAUDE_TEST`) detects the version through npm's native
+   shim. A local Messages server answers through the private `--settings`
+   file (`ANTHROPIC_BASE_URL`, a fake key, a throwaway `CLAUDE_CONFIG_DIR`,
+   nonessential traffic off). The throwaway config's own `settings.json`
+   points at a second local server that answers 400. The run's key is in its
+   environment too, so only that decoy shows whether Claude Code read the
+   file: without `--settings` the run fails in under a second. The test
+   resumes that session, stops a turn the server holds open, and leaves no
+   `claude` process. The step fails unless it ran.
+8. The full suite as a diagnostic, after a failed scenario too. The log and
    JSON report are uploaded, and the step summary shows counts, failed files
    and unhandled errors. A started run with no report fails the job.
-8. Fails on a surviving `node`, `ssh`, `gh`, `docker`, `codex` or `claude`
+9. Fails on a surviving `node`, `ssh`, `gh`, `docker`, `codex` or `claude`
    process, and on any change in the profile snapshot.
 
 There is no failure allowance: a scenario moves into step 5 when its slice
@@ -380,5 +533,30 @@ console code page.
 | Restart right after | "Session conflict" until `connect --force`, which failed the dead run with "CLI session replaced by a new connection"; a new message on it then ran. Ten minutes later, in an earlier run, the lease had expired and no `--force` was needed |
 | Browser sign-in approval | Not verified: needs a person to approve it |
 | `cli-windows` CI job | Not run yet |
+
+Slice 04, 2026-12-15, same VM and account. The live rows below ran before review round 1's changes, the test rows after round 3's, over SSH, no WSL, no Git Bash
+(MinGit only), in folders with spaces. Claude Code 2.1.347, x64, from
+`npm install -g` and from the native installer; packed CLI 0.240.0. Bedrock
+on the bridge's environment only.
+
+| Check | Result |
+|---|---|
+| Claude Code runtime folder, `paths.test.ts`, launcher shell and process-tree tests on Windows: Stop of a child and grandchild with a concurrent run alive and a next run; a hard abort that reaches a child outside the runtime's job; Stop during the check; concurrent settings; the sweep; refusals of a temp folder granting Users or an inherit-only Everyone rule, and of a PowerShell that can't run; a temp folder named with quotes, `’`, `ü` and a statement; a broken module first on `PSModulePath` ; refusal of a temp folder whose rules reach only subfolders or only direct children; a sweep that leaves a temp folder granting Users alone; a file's rules in a created folder; a sweep that meets a link put in a folder's place; Stop of an interactive run returned before its interrupt ended, and of a steered run whose result came during the kill; shutdown with an unreturned turn | 239 pass, 7 POSIX- or macOS-only skips |
+| The hard-abort test before the abort was deferred | Failed: the child outside the job survived |
+| A file created in a folder that inherited only container-inherit rules | Got the account's default DACL: the user, SYSTEM and `LogonSessionId_0_…` (RX) |
+| Real Claude Code from npm (native `.cmd` shim) against a local Messages server: version, answer through private `--settings`, resume, both Stop paths (hard abort, interrupt) on a held turn, no `claude` left | Pass, 26 s (after round 1) |
+| The same with the native installer's `claude.exe` first on `PATH` | Pass, 22 s after round 1, 17 s after round 2, 16 s after round 3 with the decoy server in the user's `settings.json` |
+| The real test on Linux (Claude Code 2.1.325) with `--settings` left out of the run | Failed in 0.4 s: Claude Code reached the decoy |
+| The native installer | Installed `%USERPROFILE%\.local\bin\claude.exe`, removed the npm global install, and did not add the folder to `PATH` |
+| The check's PowerShell call | 1.1 s idle, 2–3 s during the parallel suite, on every run |
+| Packed smoke, including connect from the install and from `npx` | Pass |
+| `convoy setup` with an API key, `convoy connect` in `demo repo ü` | The web showed `claude-code@2.1.347`, provider `bedrock`, and the path intact |
+| A thread from Convoy: `convoy --version`, a file `hello from claude 0.240 ü.txt` written and attached | Claude Code ran its PowerShell tool; 0.240.0 from the bridge's `convoy.cmd`; "Attached 1 file to the reply" |
+| Stop during a 5-minute `node` command with a child and grandchild, while a second thread ran the same | The stopped run's three processes and its `claude.exe` exited; the other run's three and its `claude.exe` kept running |
+| A new message on the stopped thread | Started, and answered from the earlier turn |
+| Settings folders while one run was live | One, owned by this account; the finished and stopped runs' folders were gone |
+| The bridge terminated (no exit handlers) during the second thread's command | Every process of that run exited; its settings folder stayed |
+| Restart, then the first Claude run | The dead bridge's folder was swept; the interrupted run failed with "CLI session replaced by a new connection"; the new message ran |
+| ARM64, browser sign-in, `cli-windows` CI job, an Administrator or elevated account, a bridge started from Git Bash or `pwsh` 7, the macOS ACL check | Not verified. The VM account is a standard user. Owners and rules are now read as full SIDs, `whoami` is no longer run, and `PSModulePath` is dropped, but none of these was run |
 
 The task reports on OS-2982 and OS-2780 assign each full-suite failure cause to a slice.

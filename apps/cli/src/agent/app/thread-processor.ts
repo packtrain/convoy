@@ -1187,13 +1187,14 @@ export function createMessageHandler(
           const errorMessage = error instanceof Error ? error.message : String(error);
           console.error(chalk.red(`[Error] chat ${threadId.slice(0, 8)}: ${errorMessage}`));
         } finally {
-          activeChatIds.delete(threadId);
           activeRunners.delete(threadId);
           try {
             await runner.shutdown();
           } catch {
             // Ignore runner shutdown errors during queue teardown.
           }
+          // Active until its runner shut down: that may still be removing the run's key files, and the drain waits for it.
+          activeChatIds.delete(threadId);
           const deferred = deferredChats.get(threadId);
           if (deferred) {
             deferredChats.delete(threadId);

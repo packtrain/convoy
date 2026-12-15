@@ -76,17 +76,19 @@ export function isRunning(pid: number): boolean {
   }
 }
 
-/** Running native codex binaries, without WMI, which a standard user can be denied. */
-export function codexProcesses(): number {
+/** Running native `name` binaries (codex, claude), without WMI, which a standard user can be denied. */
+export function runtimeProcesses(name: string): number {
   const { execFileSync } = process.getBuiltinModule("node:child_process");
   if (process.platform !== "win32") {
     try {
-      return execFileSync("pgrep", ["-x", "codex"], { encoding: "utf8" }).split("\n").filter(Boolean).length;
+      return execFileSync("pgrep", ["-x", name], { encoding: "utf8" }).split("\n").filter(Boolean).length;
     } catch (error) {
       // Exit 1 is "none running"; anything else means the count is unknown.
       if ((error as { status?: number }).status === 1) return 0;
       throw error;
     }
   }
-  return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", "@(Get-Process -Name codex -ErrorAction SilentlyContinue).Count"], { encoding: "utf8" }));
+  return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", `@(Get-Process -Name ${name} -ErrorAction SilentlyContinue).Count`], { encoding: "utf8" }));
 }
+
+export const codexProcesses = (): number => runtimeProcesses("codex");

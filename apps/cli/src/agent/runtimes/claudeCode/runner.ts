@@ -1,8 +1,8 @@
 import { boundBackgroundTasks } from "../validators.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createReadStream, lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { access, constants } from "node:fs/promises";
+import { createReadStream, rmSync, writeFileSync } from "node:fs";
+import { access, constants, rm } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -17,8 +17,7 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
-import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
-import type { ResolvedExecutable } from "../../sdk/types.js";
+import { resolveClaudeExecutablePath } from "./detect.js";
 import {
   claudeAuthEnv,
 } from "../../../lib/config/provider-keys.js";
@@ -44,6 +43,7 @@ import { convoyMcpHeaders, ENV_THREAD_CONTEXT, ENV_THREAD_ID, type ConvoyMcpServ
 import { readClaudeUsage } from "./usage/index.js";
 import { claudeModelKey } from "./models.js";
 import { killProcessGroup } from "../../sdk/runtime/process-group.js";
+import { makePrivateTempDir, removeStaleTempDirs } from "../../../lib/paths.js";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -187,9 +187,6 @@ function backgroundWaitTimeoutChunk(count: number, shell = false): ContentChunk 
     }),
   };
 }
-
-/** Env var override for the Claude Code executable path. */
-const CLAUDE_EXECUTABLE_ENV = "CONVOY_CLAUDE_EXECUTABLE";
 
 /** Synthetic chunk carrying the current context-window snapshot. */
 const CONTEXT_USAGE_CHUNK_TYPE = "convoy.context_usage";
@@ -345,13 +342,6 @@ function buildClaudeSubprocessEnv(threadId: string, threadContext?: string): Rec
     XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? path.join(home, ".cache"),
     XDG_STATE_HOME: process.env.XDG_STATE_HOME ?? path.join(home, ".local", "state"),
   };
-}
-
-async function resolveClaudeExecutablePath(): Promise<ResolvedExecutable> {
-  const configured = process.env[CLAUDE_EXECUTABLE_ENV]?.trim();
-  return resolveExecutable("claude", {
-    ...(configured ? { executablePath: configured } : {}),
-  });
 }
 
 type SdkMessageParam = SDKUserMessage["message"];
@@ -960,7 +950,10 @@ function runKeyEnv(runnerOptions: ClaudeCodeRunnerOptions | undefined, cliModel:
   return env;
 }
 
-const SETTINGS_DIR_PATTERN = /^convoy-claude-settings-(\d+)-/;
+const SETTINGS_DIR_PREFIX = `convoy-claude-settings-`;
+/** The whole name `mkdtemp` gives a run's folder, PID captured. */
+const SETTINGS_DIR_PATTERN = /^convoy-claude-settings-(\d+)-[A-Za-z0-9]{6}$/;
+const SETTINGS_FILES = ["settings.json", "mcp.json"];
 
 /** The login hint, plus the connection's other keys as a way out (OS-2802). */
 function loginHint(keyEnvs: Record<string, Record<string, string>> | undefined): string {
@@ -972,21 +965,41 @@ function loginHint(keyEnvs: Record<string, Record<string, string>> | undefined):
 
 /** Removes settings folders whose CLI process died mid-run; they hold provider keys (OS-2016). */
 function sweepStaleSettingsDirs(): void {
-  try {
-    for (const name of readdirSync(os.tmpdir())) {
-      const pid = Number(SETTINGS_DIR_PATTERN.exec(name)?.[1]);
-      if (!pid) continue;
-      const dir = path.join(os.tmpdir(), name);
-      const stat = lstatSync(dir);
-      if (!stat.isDirectory() || stat.uid !== process.getuid?.()) continue;
-      try {
-        process.kill(pid, 0);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ESRCH") rmSync(dir, { recursive: true, force: true });
-      }
+  void removeStaleTempDirs((name) => {
+    const pid = Number(SETTINGS_DIR_PATTERN.exec(name)?.[1]);
+    if (!pid) return false;
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ESRCH";
     }
-  } catch {
+  }, SETTINGS_FILES).catch(() => {
     // Best effort: a sweep failure must not block runs.
+  });
+}
+
+/** A private folder for this run's settings files; refuses the run when privacy can't be verified. Spec: docs/specs/cli-windows.md#private-settings */
+async function makeSettingsDir(continuationId: string | undefined): Promise<string> {
+  try {
+    return await makePrivateTempDir(`${SETTINGS_DIR_PREFIX}${process.pid}-`);
+  } catch (error) {
+    throw new RunnerExecutionError(
+      `Convoy can't keep Claude Code's settings private: ${error instanceof Error ? error.message : String(error)}. They hold keys, so the run did not start.`,
+      { continuationId },
+    );
+  }
+}
+
+/** Removes a run's settings folder, or retries once Claude Code exits, if it still holds a file open there (Windows). */
+function removeSettingsDir(dir: string, exited: Promise<void>): Promise<void> {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+    return Promise.resolve();
+  } catch {
+    return exited.then(() => rm(dir, { recursive: true, force: true, maxRetries: 5 })).catch(() => {
+      // The next run's sweep reclaims it once this process is gone.
+    });
   }
 }
 
@@ -1003,7 +1016,16 @@ export function createClaudeCodeRunner(
   const createQuery = runnerOptions?.createQuery ?? query;
   sweepStaleSettingsDirs();
   let runtimeExited: Promise<void> = Promise.resolve();
+  /** Pending while a run prepares its settings folder, before anything is launched. */
+  let preparing: Promise<void> = Promise.resolve();
+  /** Settings folders whose removal waits for Claude Code to exit; shutdown drains them. */
+  let removals: Promise<unknown> = Promise.resolve();
+  /** Settings folders of turns not yet torn down; shutdown removes them when a consumer never returned its turn. */
+  const ownedDirs = new Set<string>();
+  /** The running turn's Claude Code; cleared when the turn ends, so a later Stop never reaches it. */
   let activeChild: ChildProcess | null = null;
+  /** The Windows tree kill of `child`, which teardown and shutdown wait for before ending its input. */
+  let treeKill: { child: ChildProcess; done: Promise<void> } | null = null;
   let activeQuery: Query | null = null;
   let activeAbortController: AbortController | null = null;
   let activeRunInteractive = false;
@@ -1035,15 +1057,22 @@ export function createClaudeCodeRunner(
   function hardAbort(): void {
     // The SDK signals the `claude` pid only; tools in its group would survive.
     const child = activeChild;
-    if (child && child.exitCode === null && child.signalCode === null) {
-      void killProcessGroup(child, { terminateGraceMs: 5_000, forceKillGraceMs: 1_000 });
-    }
-    activeAbortController?.abort();
-    try {
-      activeQuery?.close();
-    } catch {
-      // best-effort close; the abort signal is the primary cancellation path.
-    }
+    const controller = activeAbortController;
+    const run = activeQuery;
+    const endQuery = () => {
+      controller?.abort();
+      try {
+        run?.close();
+      } catch {
+        // best-effort close; the abort signal is the primary cancellation path.
+      }
+    };
+    if (!child || child.exitCode !== null || child.signalCode !== null) return endQuery();
+    if (treeKill?.child === child) return;
+    const kill = killProcessGroup(child, { terminateGraceMs: 5_000, forceKillGraceMs: 1_000 }).catch(() => {});
+    if (process.platform !== "win32") return endQuery();
+    // The SDK spawns with its abort signal, and EOF ends the root too: on Windows either first ends the root before the tree is listed (docs/specs/cli-windows.md#claude-code).
+    treeKill = { child, done: kill.finally(endQuery) };
   }
 
   function abortActiveRun(): void {
@@ -1106,6 +1135,7 @@ export function createClaudeCodeRunner(
 
       let openInput: { end: () => void } | null = null;
       let inputEnded = false;
+      let streamEnded = false;
       let settingsDir: string | undefined;
 
       try {
@@ -1168,17 +1198,27 @@ export function createClaudeCodeRunner(
         const settings = queryOptions.extraArgs?.settings;
         const convoyMcp = runnerOptions?.convoyMcp;
         if (settings || convoyMcp) {
-          settingsDir = mkdtempSync(path.join(os.tmpdir(), `convoy-claude-settings-${process.pid}-`));
+          let prepared!: () => void;
+          preparing = new Promise<void>((resolve) => { prepared = resolve; });
+          try {
+            settingsDir = await makeSettingsDir(options.continuationId);
+            ownedDirs.add(settingsDir);
+          } finally {
+            prepared();
+          }
         }
+        // A Stop or shutdown while the executable or settings were prepared launches nothing; finally removes the folder.
+        if (closed || abortRequested) throw new Error("Claude run stopped before launch");
+        // "wx": a file planted in the folder, or a link, fails the write instead of receiving keys.
         if (settingsDir && settings) {
           const settingsFile = path.join(settingsDir, "settings.json");
-          writeFileSync(settingsFile, settings, { mode: 0o600 });
+          writeFileSync(settingsFile, settings, { mode: 0o600, flag: "wx" });
           queryOptions.extraArgs = { ...queryOptions.extraArgs, settings: settingsFile };
         }
         if (settingsDir && convoyMcp) {
           const mcpFile = path.join(settingsDir, "mcp.json");
           const server = { type: "http", url: convoyMcp.url, headers: convoyMcpHeaders(convoyMcp, options.threadContext) };
-          writeFileSync(mcpFile, JSON.stringify({ mcpServers: { convoy: server } }), { mode: 0o600 });
+          writeFileSync(mcpFile, JSON.stringify({ mcpServers: { convoy: server } }), { mode: 0o600, flag: "wx" });
           queryOptions.extraArgs = { ...queryOptions.extraArgs, "mcp-config": mcpFile };
         }
         if (usageCommand) {
@@ -1439,13 +1479,15 @@ export function createClaudeCodeRunner(
 
             const steered = activeSteer?.pushedFrames === true;
             activeSteer = null;
-            if (!steered) {
+            // After a Stop the teardown ends the input, once a pending tree kill is done.
+            if (!steered || abortRequested) {
               break;
             }
             inputEnded = true;
             openInput.end();
           }
         }
+        streamEnded = true;
 
         // An error result on a run we interrupted ourselves is self-inflicted: gracefully
         // interrupting a turn parked on an unresolved tool call makes the CLI end with
@@ -1490,6 +1532,10 @@ export function createClaudeCodeRunner(
         );
       } finally {
         activeSteer = null;
+        // Returned or failed mid-turn after a Stop, an interrupt still pending: the tree goes before the input ends.
+        if (abortRequested && !streamEnded) hardAbort();
+        if (treeKill?.child === activeChild) await treeKill?.done;
+        activeChild = null;
         openInput?.end();
         clearHardAbortTimer();
         try {
@@ -1500,7 +1546,10 @@ export function createClaudeCodeRunner(
         activeQuery = null;
         activeAbortController = null;
         activeRunInteractive = false;
-        if (settingsDir) rmSync(settingsDir, { recursive: true, force: true });
+        if (settingsDir) {
+          ownedDirs.delete(settingsDir);
+          removals = Promise.all([removals, removeSettingsDir(settingsDir, runtimeExited)]);
+        }
       }
     },
 
@@ -1542,7 +1591,12 @@ export function createClaudeCodeRunner(
     async shutdown(): Promise<void> {
       closed = true;
       abortActiveRun();
+      await preparing;
+      await treeKill?.done;
       await runtimeExited;
+      for (const dir of ownedDirs) removals = Promise.all([removals, removeSettingsDir(dir, runtimeExited)]);
+      ownedDirs.clear();
+      await removals;
     },
   };
 }
