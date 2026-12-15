@@ -42,7 +42,7 @@ export const addArtifactCommentCommand = addGlobalOptions(
       throw new Error("--occurrence must be a positive integer");
     }
 
-    const commentId = await client.mutation(api.tasks.artifactComments.create, {
+    const commentId = await client.mutation(api.artifacts.artifactComments.create, {
       artifactId: parseId(artifactId, "artifactId"),
       content: options.message,
       anchorText: options.anchor,

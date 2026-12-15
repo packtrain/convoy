@@ -19,21 +19,21 @@ export const handleListTaskArtifacts: ToolHandler = async ({
     "taskId",
     getProjectId
   );
-  return ctx.runQuery(api.tasks.artifacts.listTaskArtifactsByTask, {
+  return ctx.runQuery(api.artifacts.artifacts.listTaskArtifactsByTask, {
     taskId,
     apiKey,
   });
 };
 
 export const handleGetTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   const includeComments = should.beOptionalBoolean(args, "includeComments");
   const commentsStatus = should.beOptionalEnum(args, "commentsStatus", [
     "open",
     "resolved",
   ] as const);
 
-  const artifact = await ctx.runQuery(api.tasks.artifacts.getTaskArtifact, {
+  const artifact = await ctx.runQuery(api.artifacts.artifacts.getTaskArtifact, {
     artifactId,
     apiKey,
   });
@@ -67,7 +67,7 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
   const contentType = should.beOptionalEnum(args, "contentType", ["markdown", "html"] as const);
   const runId = should.beOptionalString(args, "runId");
 
-  return ctx.runMutation(api.tasks.artifacts.createTaskArtifact, {
+  return ctx.runMutation(api.artifacts.artifacts.createTaskArtifact, {
     taskId,
     name,
     ...(content !== undefined && { content }),
@@ -79,13 +79,13 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
 };
 
 export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   const name = should.beOptionalString(args, "name");
   const content = should.beOptionalString(args, "content");
   const runId = should.beNullableString(args, "runId");
 
   return retryOnWriteConflict(() =>
-    ctx.runMutation(api.tasks.artifacts.updateTaskArtifact, {
+    ctx.runMutation(api.artifacts.artifacts.updateTaskArtifact, {
       artifactId,
       ...(name !== undefined && { name }),
       ...(content !== undefined && { content }),
@@ -97,7 +97,7 @@ export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attri
 };
 
 export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   const oldString = should.beString(args, "oldString");
   const newString = args.newString;
   const replaceAll = should.beOptionalBoolean(args, "replaceAll");
@@ -107,7 +107,7 @@ export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, at
   }
 
   const result = await retryOnWriteConflict(() =>
-    ctx.runMutation(api.tasks.artifacts.replaceInTaskArtifact, {
+    ctx.runMutation(api.artifacts.artifacts.replaceInTaskArtifact, {
       artifactId,
       oldString,
       newString,
@@ -134,7 +134,7 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
   args,
   getProjectId,
 }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   const taskIdentifier = should.beString(args, "taskId");
   const taskId = await resolveTaskIdOrRef(
     ctx,
@@ -144,7 +144,7 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
     getProjectId
   );
 
-  return ctx.runMutation(api.tasks.artifacts.moveTaskArtifact, {
+  return ctx.runMutation(api.artifacts.artifacts.moveTaskArtifact, {
     artifactId,
     taskId,
     apiKey,
@@ -153,8 +153,8 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
 };
 
 export const handleDeleteTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
-  return ctx.runMutation(api.tasks.artifacts.deleteTaskArtifact, {
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
+  return ctx.runMutation(api.artifacts.artifacts.deleteTaskArtifact, {
     artifactId,
     apiKey,
     attributionToken,

@@ -3001,17 +3001,19 @@ describe("permanentlyDelete", () => {
       storageId1 = await runCtx.storage.store(new Blob(["test content 1"]));
       storageId2 = await runCtx.storage.store(new Blob(["test content 2"]));
 
-      await runCtx.db.insert("taskArtifacts", {
+      const artifactId = await runCtx.db.insert("artifacts", {
+        projectId: task.projectId,
         taskId: task._id,
         name: "Implementation Plan",
         fileName: "implementation-plan.md",
-        content: "# Plan",
+        contentType: "markdown",
         source: "user",
         createdBy: user._id,
         updatedBy: user._id,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
+      await runCtx.db.insert("artifactContents", { artifactId, content: "# Plan" });
 
       await runCtx.db.insert("taskAttachments", {
         taskId: task._id,
@@ -3036,7 +3038,7 @@ describe("permanentlyDelete", () => {
     // Verify attachments exist
     await t.run(async (runCtx) => {
       const artifacts = await runCtx.db
-        .query("taskArtifacts")
+        .query("artifacts")
         .withIndex("by_task_and_updatedAt", (q) => q.eq("taskId", task._id))
         .collect();
       expect(artifacts).toHaveLength(1);
@@ -3064,10 +3066,11 @@ describe("permanentlyDelete", () => {
     // Verify attachments and storage files are also deleted
     await t.run(async (runCtx) => {
       const artifacts = await runCtx.db
-        .query("taskArtifacts")
+        .query("artifacts")
         .withIndex("by_task_and_updatedAt", (q) => q.eq("taskId", task._id))
         .collect();
       expect(artifacts).toHaveLength(0);
+      expect(await runCtx.db.query("artifactContents").collect()).toHaveLength(0);
 
       const attachments = await runCtx.db
         .query("taskAttachments")

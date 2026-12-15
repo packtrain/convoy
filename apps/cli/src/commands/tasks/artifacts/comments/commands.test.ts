@@ -87,7 +87,7 @@ describe("tasks artifacts comments commands", () => {
 
     await runAction(listArtifactCommentsCommand, ["artifact_1"]);
 
-    expect(query).toHaveBeenCalledWith(api.tasks.artifactComments.listByArtifact, {
+    expect(query).toHaveBeenCalledWith(api.artifacts.artifactComments.listByArtifact, {
       artifactId: "artifact_1",
       status: "open",
     });
@@ -108,7 +108,7 @@ describe("tasks artifacts comments commands", () => {
 
     await runAction(addArtifactCommentCommand, ["artifact_1"]);
 
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifactComments.create, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifactComments.create, {
       artifactId: "artifact_1",
       content: "Needs work",
       anchorText: "rollout",
@@ -150,7 +150,7 @@ describe("tasks artifacts comments commands", () => {
 
     await runAction(replyArtifactCommentCommand, ["comment_root"]);
 
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifactComments.reply, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifactComments.reply, {
       parentId: "comment_root",
       content: "On it",
       attributionToken: "signed.context",
@@ -161,13 +161,13 @@ describe("tasks artifacts comments commands", () => {
     mutation.mockResolvedValue(null);
 
     await runAction(resolveArtifactCommentsCommand, [["comment_a", "comment_b"]]);
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifactComments.setStatus, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifactComments.setStatus, {
       commentIds: ["comment_a", "comment_b"],
       status: "resolved",
     });
 
     await runAction(unresolveArtifactCommentsCommand, [["comment_a"]]);
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifactComments.setStatus, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifactComments.setStatus, {
       commentIds: ["comment_a"],
       status: "open",
     });

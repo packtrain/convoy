@@ -602,7 +602,8 @@ export default defineSchema({
     note: v.optional(v.string()),
     value: v.optional(v.string()), // the answer, e.g. "High" or "+3" (OS-2385)
     files: v.array(cliMessageAttachmentValidator),
-    artifactId: v.optional(v.id("taskArtifacts")), // any task in the project; never updated
+    // Any task in the project. A taskArtifacts ID until migrations:repointCheckResultArtifacts (OS-2991).
+    artifactId: v.optional(v.union(v.id("artifacts"), v.id("taskArtifacts"))),
     artifactName: v.optional(v.string()), // snapshot at report time
     threadTitle: v.string(), // snapshot at report time
     threadOwnerId: v.id("users"),
@@ -664,7 +665,7 @@ export default defineSchema({
     // A deleted checklist reads as unset (docs/specs/task-checks.md).
     checklistId: v.optional(v.union(v.id("checklists"), v.null())),
     externalLinks: v.optional(v.array(taskExternalLinkValidator)),
-    // Denormalized counts of taskAttachments/taskArtifacts rows (OS-882),
+    // Denormalized counts of taskAttachments/artifacts rows (OS-882),
     // maintained by the attachment/artifact mutations. Absent on legacy rows;
     // readers treat them as 0.
     attachmentCount: v.optional(v.number()),
@@ -763,14 +764,13 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_storageId", ["storageId"]),
 
-  // Task Artifacts
-  taskArtifacts: defineTable({
+  // Artifacts (docs/specs/project-artifacts.md#data-model). The body lives in artifactContents.
+  artifacts: defineTable({
+    projectId: v.id("projects"),
     taskId: v.id("tasks"),
     name: v.string(),
     fileName: v.string(),
-    content: v.string(),
-    // Absent on legacy rows; treated as "markdown".
-    contentType: v.optional(v.union(v.literal("markdown"), v.literal("html"))),
+    contentType: v.union(v.literal("markdown"), v.literal("html")),
     source: v.union(v.literal("user"), v.literal("agent")),
     runId: v.optional(v.string()),
     createdBy: v.id("users"),
@@ -783,6 +783,30 @@ export default defineSchema({
   })
     .index("by_task_and_updatedAt", ["taskId", "updatedAt"])
     .index("by_task_and_fileName", ["taskId", "fileName"]),
+
+  // One row per artifact, so list reads don't load bodies.
+  artifactContents: defineTable({
+    artifactId: v.id("artifacts"),
+    content: v.string(),
+  }).index("by_artifact", ["artifactId"]),
+
+  // Read only by migrations:moveTaskArtifacts (OS-2991); the next commit drops it.
+  taskArtifacts: defineTable({
+    taskId: v.id("tasks"),
+    name: v.string(),
+    fileName: v.string(),
+    content: v.string(),
+    contentType: v.optional(v.union(v.literal("markdown"), v.literal("html"))),
+    source: v.union(v.literal("user"), v.literal("agent")),
+    runId: v.optional(v.string()),
+    createdBy: v.id("users"),
+    updatedBy: v.id("users"),
+    createdAttribution: v.optional(attributionValidator),
+    updatedAttribution: v.optional(attributionValidator),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    migratedTo: v.optional(v.id("artifacts")),
+  }),
 
   // Task Attachments
   // One row per task-linked thread (OS-1094, OS-2579); see lib/contracts/agentThreadWork.ts.
@@ -896,7 +920,7 @@ export default defineSchema({
   // Anchors live here, never inside the artifact markdown (ADR 0005); see
   // docs/specs/artifact-comments.md.
   artifactComments: defineTable({
-    artifactId: v.id("taskArtifacts"),
+    artifactId: v.union(v.id("artifacts"), v.id("taskArtifacts")), // taskArtifacts until migrations:moveTaskArtifacts (OS-2991)
     taskId: v.id("tasks"), // denormalized for permission resolution
     parentId: v.optional(v.id("artifactComments")), // absent = root; present = reply to a root (flat)
     authorId: v.id("users"),

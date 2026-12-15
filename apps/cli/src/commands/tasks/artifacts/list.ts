@@ -33,7 +33,7 @@ export const listTaskArtifactsCommand = addGlobalOptions(
       taskIdOrRef: taskId,
       org: options.org,
     });
-    const artifacts = await client.query(api.tasks.artifacts.listTaskArtifactsByTask, {
+    const artifacts = await client.query(api.artifacts.artifacts.listTaskArtifactsByTask, {
       taskId: resolvedTaskId,
     });
 

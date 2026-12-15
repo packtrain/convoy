@@ -394,7 +394,7 @@ project discovery. Missing refs fail before fetching dependent task resources.
 Default response is a rich composed task payload:
 
 - task core (`tasks.getById`)
-- artifacts (`tasks.artifacts.listTaskArtifactsByTask`)
+- artifacts (`artifacts.artifacts.listTaskArtifactsByTask`)
 - files (`taskAttachments.listTaskAttachmentsByTask`)
 - subtasks (`tasks.listByParent`)
 
@@ -596,25 +596,25 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `tasks artifacts list`
 
-- Calls `tasks.artifacts.listTaskArtifactsByTask`.
+- Calls `artifacts.artifacts.listTaskArtifactsByTask`.
 - `<taskId>` accepts a task ID or ref, resolved like `tasks get` (`--project`, `--org`).
 - Returns artifact summaries only (no markdown content).
 
 ### `tasks artifacts get`
 
-- Calls `tasks.artifacts.getTaskArtifact`.
+- Calls `artifacts.artifacts.getTaskArtifact`.
 - Returns the full artifact including markdown content.
 
 ### `tasks artifacts create`
 
-- Calls `tasks.artifacts.createTaskArtifact`, then refetches via `tasks.artifacts.getTaskArtifact`.
+- Calls `artifacts.artifacts.createTaskArtifact`, then refetches via `artifacts.artifacts.getTaskArtifact`.
 - `<taskId>` accepts a task ID or ref, resolved like `tasks get` (`--project`, `--org`).
 - Supports `--name`, `--content`, `--content-file`, and `--run-id`.
 - `--content` and `--content-file` are mutually exclusive.
 
 ### `tasks artifacts update`
 
-- Calls `tasks.artifacts.updateTaskArtifact`, then refetches via `tasks.artifacts.getTaskArtifact`.
+- Calls `artifacts.artifacts.updateTaskArtifact`, then refetches via `artifacts.artifacts.getTaskArtifact`.
 - Supports `--name`, `--content`, `--content-file`, `--clear-content`, `--run-id`, and `--clear-run-id`.
 - `--content`, `--content-file`, and `--clear-content` are mutually exclusive.
 - `--run-id` and `--clear-run-id` are mutually exclusive.
@@ -623,7 +623,7 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `tasks artifacts move`
 
-- Calls `tasks.artifacts.moveTaskArtifact`.
+- Calls `artifacts.artifacts.moveTaskArtifact`.
 - Usage: `convoy tasks artifacts move <artifactId> --to-task <taskId>`.
 - `--to-task` is required and accepts a task ID or ref, resolved like
   `tasks get` (`--project`, `--org`).
@@ -631,7 +631,7 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `tasks artifacts delete`
 
-- Calls `tasks.artifacts.deleteTaskArtifact`.
+- Calls `artifacts.artifacts.deleteTaskArtifact`.
 
 ### `tasks create`
 

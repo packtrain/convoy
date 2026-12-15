@@ -9,7 +9,7 @@ import { checkReportInputValidator, checkResultStatusValidator, cliMessageAttach
 import { ensure } from "../lib/shared/ensure";
 import { getViewableThread } from "../cli/lib/permissions";
 import { getActiveTaskById } from "../tasks/lib/tasksRepo";
-import { getArtifactById, normalizeTaskArtifactId } from "../tasks/lib/taskArtifactsRepo";
+import { getArtifactById, normalizeArtifactId } from "../artifacts/lib/artifactsRepo";
 import { errors } from "./errors";
 import { MAX_CHECK_NOTE_LENGTH, MAX_CHECK_VALUE_LENGTH, MAX_PULL_REQUEST_LIST_CHECKS, MAX_PULL_REQUEST_LIST_REFS } from "./lib/constants";
 import { findCheckDefinitionByKey, listCheckDefinitionsByProject } from "./lib/checkDefinitionsRepo";
@@ -90,8 +90,8 @@ async function requireReportableArtifact(
   ctx: MutationCtx,
   rawId: string,
   owner: { projectId: Id<"projects">; threadOwnerId: Id<"users"> }
-): Promise<Doc<"taskArtifacts">> {
-  const id = normalizeTaskArtifactId(ctx, rawId);
+): Promise<Doc<"artifacts">> {
+  const id = normalizeArtifactId(ctx, rawId);
   const artifact = id ? await getArtifactById(ctx, id) : null;
   const task = artifact ? await getActiveTaskById(ctx, artifact.taskId) : null;
   // Readability first, so the project error never confirms an artifact the owner cannot see.

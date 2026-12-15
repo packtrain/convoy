@@ -18,7 +18,7 @@ import { getContentType } from "@/lib/tasks/files";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
 import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
 import { dataImageSources } from "@/convex/lib/contracts/artifactImages";
-import { errors } from "@/convex/tasks/errors";
+import { errors } from "@/convex/artifacts/errors";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { ARTIFACT_EDITOR_EXTENSIONS } from "./code-block-view";
@@ -85,7 +85,7 @@ const sameHeadings = (a: TocHeading[], b: TocHeading[]) =>
  * `sourceMode` shows the doc as Markdown text, editable when the doc is live (#source-mode).
  */
 export function ArtifactDocEditor(props: {
-  artifactId: Id<"taskArtifacts">;
+  artifactId: Id<"artifacts">;
   taskId: Id<"tasks">;
   content: string;
   title: string;
@@ -175,7 +175,7 @@ export function ArtifactDocEditor(props: {
       )}
       <CollaborativeDoc
         key={artifactId}
-        syncApi={api.tasks.artifactSync}
+        syncApi={api.artifacts.artifactSync}
         docId={artifactId}
         readOnly={readOnly}
         loading={<ArtifactEditorSkeleton fullWidth={fullWidth} tocPinned={pinned} />}

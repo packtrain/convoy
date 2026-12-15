@@ -18,7 +18,7 @@ async function setupArtifact() {
   const ctx = createTestContext();
   const setup = await ctx.setupProject();
   const task = await ctx.task(setup.project._id, setup.user._id);
-  const artifactId: Id<"taskArtifacts"> = await setup.asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+  const artifactId: Id<"artifacts"> = await setup.asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
     taskId: task._id,
     name: "Plan",
     content: ARTIFACT_CONTENT,
@@ -31,13 +31,13 @@ describe("artifactComments", () => {
     test("creates a root with anchor and open status, listed with author info and flags", async () => {
       const { asUser, user, artifactId } = await setupArtifact();
 
-      await asUser.mutation(api.tasks.artifactComments.create, {
+      await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "Looks wrong",
         anchor,
       });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments).toHaveLength(1);
       expect(comments[0]).toMatchObject({
         content: "Looks wrong",
@@ -54,13 +54,13 @@ describe("artifactComments", () => {
     test("derives the anchor server-side from anchorText", async () => {
       const { asUser, artifactId } = await setupArtifact();
 
-      await asUser.mutation(api.tasks.artifactComments.create, {
+      await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "From an agent",
         anchorText: "selected snippet",
       });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       const startOffset = ARTIFACT_CONTENT.indexOf("selected snippet");
       expect(comments[0].anchor).toEqual({
         text: "selected snippet",
@@ -76,19 +76,19 @@ describe("artifactComments", () => {
       const setup = await ctx.setupProject();
       const task = await ctx.task(setup.project._id, setup.user._id);
       const content = "dup one dup two dup three";
-      const artifactId: Id<"taskArtifacts"> = await setup.asUser.mutation(
-        api.tasks.artifacts.createTaskArtifact,
+      const artifactId: Id<"artifacts"> = await setup.asUser.mutation(
+        api.artifacts.artifacts.createTaskArtifact,
         { taskId: task._id, name: "Dup", content }
       );
 
-      await setup.asUser.mutation(api.tasks.artifactComments.create, {
+      await setup.asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "second dup",
         anchorText: "dup",
         anchorOccurrence: 2,
       });
 
-      const comments = await setup.asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await setup.asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments[0].anchor?.startOffset).toBe(content.indexOf("dup", 1));
     });
 
@@ -96,7 +96,7 @@ describe("artifactComments", () => {
       const { asUser, artifactId } = await setupArtifact();
 
       await expect(
-        asUser.mutation(api.tasks.artifactComments.create, {
+        asUser.mutation(api.artifacts.artifactComments.create, {
           artifactId,
           content: "c",
           anchorText: "not present anywhere",
@@ -104,7 +104,7 @@ describe("artifactComments", () => {
       ).rejects.toThrow("Anchor text not found in the artifact content");
 
       await expect(
-        asUser.mutation(api.tasks.artifactComments.create, {
+        asUser.mutation(api.artifacts.artifactComments.create, {
           artifactId,
           content: "c",
           anchorText: "selected snippet",
@@ -117,7 +117,7 @@ describe("artifactComments", () => {
       const { asUser, artifactId } = await setupArtifact();
 
       await expect(
-        asUser.mutation(api.tasks.artifactComments.create, {
+        asUser.mutation(api.artifacts.artifactComments.create, {
           artifactId,
           content: "c",
           anchor,
@@ -129,12 +129,12 @@ describe("artifactComments", () => {
     test("creates a root without an anchor (general comment)", async () => {
       const { asUser, artifactId } = await setupArtifact();
 
-      await asUser.mutation(api.tasks.artifactComments.create, {
+      await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "General note",
       });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments).toHaveLength(1);
       expect(comments[0]).toMatchObject({ content: "General note", status: "open" });
       expect(comments[0].anchor).toBeUndefined();
@@ -144,7 +144,7 @@ describe("artifactComments", () => {
       const { asUser, artifactId } = await setupArtifact();
 
       await expect(
-        asUser.mutation(api.tasks.artifactComments.create, {
+        asUser.mutation(api.artifacts.artifactComments.create, {
           artifactId,
           content: "Blank anchor",
           anchor: { ...anchor, text: "   " },
@@ -159,14 +159,14 @@ describe("artifactComments", () => {
         expiresAt: Date.now() + 24 * 60 * 60 * 1000,
       });
 
-      await t.mutation(api.tasks.artifactComments.create, {
+      await t.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "Via API key",
         anchorText: "selected snippet",
         apiKey: key,
       });
 
-      const comments = await t.query(api.tasks.artifactComments.listByArtifact, {
+      const comments = await t.query(api.artifacts.artifactComments.listByArtifact, {
         artifactId,
         apiKey: key,
       });
@@ -176,37 +176,37 @@ describe("artifactComments", () => {
 
     test("listByArtifact returns [] when unauthenticated", async () => {
       const { t, artifactId, asUser } = await setupArtifact();
-      await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "c", anchor });
+      await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "c", anchor });
 
-      const result = await t.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const result = await t.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(result).toEqual([]);
     });
 
     test("listByArtifact status filter keeps replies with their root", async () => {
       const { asUser, artifactId } = await setupArtifact();
-      const openRoot = await asUser.mutation(api.tasks.artifactComments.create, {
+      const openRoot = await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "Open root",
         anchor,
       });
-      await asUser.mutation(api.tasks.artifactComments.reply, { parentId: openRoot, content: "Open reply" });
-      const resolvedRoot = await asUser.mutation(api.tasks.artifactComments.create, {
+      await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: openRoot, content: "Open reply" });
+      const resolvedRoot = await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "Resolved root",
         anchor,
       });
-      await asUser.mutation(api.tasks.artifactComments.setStatus, {
+      await asUser.mutation(api.artifacts.artifactComments.setStatus, {
         commentIds: [resolvedRoot],
         status: "resolved",
       });
 
-      const open = await asUser.query(api.tasks.artifactComments.listByArtifact, {
+      const open = await asUser.query(api.artifacts.artifactComments.listByArtifact, {
         artifactId,
         status: "open",
       });
       expect(open.map((c) => c.content).sort()).toEqual(["Open reply", "Open root"]);
 
-      const resolved = await asUser.query(api.tasks.artifactComments.listByArtifact, {
+      const resolved = await asUser.query(api.artifacts.artifactComments.listByArtifact, {
         artifactId,
         status: "resolved",
       });
@@ -215,14 +215,14 @@ describe("artifactComments", () => {
 
     test("listByArtifact hides canEdit and grants member no delete on others' comments", async () => {
       const { ctx, org, project, asUser, artifactId } = await setupArtifact();
-      await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "By owner", anchor });
+      await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "By owner", anchor });
 
       const member = await ctx.user();
       await ctx.orgMember(org._id, member._id, "member");
       await ctx.projectMember(project._id, member._id, "member");
       const asMember = ctx.asUser(member);
 
-      const comments = await asMember.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asMember.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments).toHaveLength(1);
       expect(comments[0].canEdit).toBe(false);
       expect(comments[0].canDelete).toBe(false);
@@ -233,14 +233,14 @@ describe("artifactComments", () => {
     test("creates a flat reply without anchor or status", async () => {
       const { asUser, artifactId } = await setupArtifact();
 
-      const rootId = await asUser.mutation(api.tasks.artifactComments.create, {
+      const rootId = await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "Root",
         anchor,
       });
-      await asUser.mutation(api.tasks.artifactComments.reply, { parentId: rootId, content: "Reply" });
+      await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "Reply" });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments).toHaveLength(2);
       const reply = comments.find((c) => c.parentId === rootId);
       expect(reply?.content).toBe("Reply");
@@ -251,24 +251,24 @@ describe("artifactComments", () => {
     test("rejects a reply to a reply", async () => {
       const { asUser, artifactId } = await setupArtifact();
 
-      const rootId = await asUser.mutation(api.tasks.artifactComments.create, {
+      const rootId = await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "Root",
         anchor,
       });
-      const replyId = await asUser.mutation(api.tasks.artifactComments.reply, {
+      const replyId = await asUser.mutation(api.artifacts.artifactComments.reply, {
         parentId: rootId,
         content: "Reply",
       });
 
       await expect(
-        asUser.mutation(api.tasks.artifactComments.reply, { parentId: replyId, content: "Reply to reply" })
+        asUser.mutation(api.artifacts.artifactComments.reply, { parentId: replyId, content: "Reply to reply" })
       ).rejects.toThrow("Replies cannot have their own replies");
     });
 
     test("works with an apiKey", async () => {
       const { asUser, t, artifactId } = await setupArtifact();
-      const rootId = await asUser.mutation(api.tasks.artifactComments.create, {
+      const rootId = await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "Root",
         anchor,
@@ -278,13 +278,13 @@ describe("artifactComments", () => {
         expiresAt: Date.now() + 24 * 60 * 60 * 1000,
       });
 
-      await t.mutation(api.tasks.artifactComments.reply, {
+      await t.mutation(api.artifacts.artifactComments.reply, {
         parentId: rootId,
         content: "Agent reply",
         apiKey: key,
       });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments.find((c) => c.parentId === rootId)?.content).toBe("Agent reply");
     });
   });
@@ -292,24 +292,24 @@ describe("artifactComments", () => {
   describe("update", () => {
     test("author edits content and comment is marked edited", async () => {
       const { asUser, artifactId } = await setupArtifact();
-      const id = await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "v1", anchor });
+      const id = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "v1", anchor });
 
-      await asUser.mutation(api.tasks.artifactComments.update, { commentId: id, content: "v2" });
+      await asUser.mutation(api.artifacts.artifactComments.update, { commentId: id, content: "v2" });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments[0]).toMatchObject({ content: "v2", isEdited: true });
     });
 
     test("non-author cannot edit", async () => {
       const { ctx, org, project, asUser, artifactId } = await setupArtifact();
-      const id = await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "v1", anchor });
+      const id = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "v1", anchor });
 
       const member = await ctx.user();
       await ctx.orgMember(org._id, member._id, "member");
       await ctx.projectMember(project._id, member._id, "member");
 
       await expect(
-        ctx.asUser(member).mutation(api.tasks.artifactComments.update, { commentId: id, content: "hijack" })
+        ctx.asUser(member).mutation(api.artifacts.artifactComments.update, { commentId: id, content: "hijack" })
       ).rejects.toThrow("Only the comment author can edit");
     });
   });
@@ -317,37 +317,37 @@ describe("artifactComments", () => {
   describe("remove", () => {
     test("deleting a root cascades to its replies and is idempotent", async () => {
       const { asUser, artifactId } = await setupArtifact();
-      const rootId = await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "Root", anchor });
-      await asUser.mutation(api.tasks.artifactComments.reply, { parentId: rootId, content: "Reply" });
+      const rootId = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Root", anchor });
+      await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "Reply" });
 
-      await asUser.mutation(api.tasks.artifactComments.remove, { commentId: rootId });
+      await asUser.mutation(api.artifacts.artifactComments.remove, { commentId: rootId });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments).toEqual([]);
 
       // Idempotent: deleting again is a no-op.
-      await asUser.mutation(api.tasks.artifactComments.remove, { commentId: rootId });
+      await asUser.mutation(api.artifacts.artifactComments.remove, { commentId: rootId });
     });
 
     test("member cannot delete others' comments; org owner can", async () => {
       const { ctx, org, project, asUser, artifactId } = await setupArtifact();
-      const id = await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "c", anchor });
+      const id = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "c", anchor });
 
       const member = await ctx.user();
       await ctx.orgMember(org._id, member._id, "member");
       await ctx.projectMember(project._id, member._id, "member");
 
       await expect(
-        ctx.asUser(member).mutation(api.tasks.artifactComments.remove, { commentId: id })
+        ctx.asUser(member).mutation(api.artifacts.artifactComments.remove, { commentId: id })
       ).rejects.toThrow();
 
       // The project owner (org owner) has COMMENT_DELETE_ANY.
       const memberCommentId = await ctx
         .asUser(member)
-        .mutation(api.tasks.artifactComments.create, { artifactId, content: "by member", anchor });
-      await asUser.mutation(api.tasks.artifactComments.remove, { commentId: memberCommentId });
+        .mutation(api.artifacts.artifactComments.create, { artifactId, content: "by member", anchor });
+      await asUser.mutation(api.artifacts.artifactComments.remove, { commentId: memberCommentId });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments.map((c) => c._id)).toEqual([id]);
     });
   });
@@ -355,47 +355,47 @@ describe("artifactComments", () => {
   describe("setStatus", () => {
     test("any project member can resolve and un-resolve a batch of roots", async () => {
       const { ctx, org, project, asUser, artifactId } = await setupArtifact();
-      const first = await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "a", anchor });
-      const second = await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "b", anchor });
+      const first = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "a", anchor });
+      const second = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "b", anchor });
 
       const member = await ctx.user();
       await ctx.orgMember(org._id, member._id, "member");
       await ctx.projectMember(project._id, member._id, "member");
       const asMember = ctx.asUser(member);
 
-      await asMember.mutation(api.tasks.artifactComments.setStatus, {
+      await asMember.mutation(api.artifacts.artifactComments.setStatus, {
         commentIds: [first, second],
         status: "resolved",
       });
-      let comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      let comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments.map((c) => c.status)).toEqual(["resolved", "resolved"]);
 
-      await asMember.mutation(api.tasks.artifactComments.setStatus, {
+      await asMember.mutation(api.artifacts.artifactComments.setStatus, {
         commentIds: [first],
         status: "open",
       });
-      comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments.find((c) => c._id === first)?.status).toBe("open");
       expect(comments.find((c) => c._id === second)?.status).toBe("resolved");
     });
 
     test("replies cannot be resolved and the whole batch fails atomically", async () => {
       const { asUser, artifactId } = await setupArtifact();
-      const rootId = await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "Root", anchor });
-      const replyId = await asUser.mutation(api.tasks.artifactComments.reply, {
+      const rootId = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Root", anchor });
+      const replyId = await asUser.mutation(api.artifacts.artifactComments.reply, {
         parentId: rootId,
         content: "Reply",
       });
 
       await expect(
-        asUser.mutation(api.tasks.artifactComments.setStatus, {
+        asUser.mutation(api.artifacts.artifactComments.setStatus, {
           commentIds: [rootId, replyId],
           status: "resolved",
         })
       ).rejects.toThrow("Only root comments can be resolved");
 
       // Atomic: the valid root in the failed batch stays open.
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments.find((c) => c._id === rootId)?.status).toBe("open");
     });
 
@@ -403,25 +403,25 @@ describe("artifactComments", () => {
       const { asUser } = await setupArtifact();
 
       await expect(
-        asUser.mutation(api.tasks.artifactComments.setStatus, { commentIds: [], status: "resolved" })
+        asUser.mutation(api.artifacts.artifactComments.setStatus, { commentIds: [], status: "resolved" })
       ).rejects.toThrow("Status change accepts 1 to 100 comments");
     });
 
     test("works with an apiKey", async () => {
       const { asUser, t, artifactId } = await setupArtifact();
-      const id = await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "c", anchor });
+      const id = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "c", anchor });
       const { key } = await asUser.mutation(api.apiKeys.core.create, {
         name: "Agent",
         expiresAt: Date.now() + 24 * 60 * 60 * 1000,
       });
 
-      await t.mutation(api.tasks.artifactComments.setStatus, {
+      await t.mutation(api.artifacts.artifactComments.setStatus, {
         commentIds: [id],
         status: "resolved",
         apiKey: key,
       });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments[0].status).toBe("resolved");
     });
   });
@@ -429,33 +429,33 @@ describe("artifactComments", () => {
   describe("content validation", () => {
     test("rejects blank content on create, reply, and update", async () => {
       const { asUser, artifactId } = await setupArtifact();
-      const rootId = await asUser.mutation(api.tasks.artifactComments.create, {
+      const rootId = await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "root",
         anchor,
       });
 
       await expect(
-        asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "   ", anchor })
+        asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "   ", anchor })
       ).rejects.toThrow("Comment text is required");
       await expect(
-        asUser.mutation(api.tasks.artifactComments.reply, { parentId: rootId, content: " \n " })
+        asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: " \n " })
       ).rejects.toThrow("Comment text is required");
       await expect(
-        asUser.mutation(api.tasks.artifactComments.update, { commentId: rootId, content: "  " })
+        asUser.mutation(api.artifacts.artifactComments.update, { commentId: rootId, content: "  " })
       ).rejects.toThrow("Comment text is required");
     });
 
     test("stores content trimmed", async () => {
       const { asUser, artifactId } = await setupArtifact();
 
-      await asUser.mutation(api.tasks.artifactComments.create, {
+      await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "  padded  ",
         anchor,
       });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments[0].content).toBe("padded");
     });
   });
@@ -465,7 +465,7 @@ describe("artifactComments", () => {
       const ctx = createTestContext();
       const { asUser, project, user } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
-      const artifactId: Id<"taskArtifacts"> = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId: Id<"artifacts"> = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Page",
         content: "<p>before selected snippet after</p>",
@@ -473,7 +473,7 @@ describe("artifactComments", () => {
       });
 
       await expect(
-        asUser.mutation(api.tasks.artifactComments.create, {
+        asUser.mutation(api.artifacts.artifactComments.create, {
           artifactId,
           content: "On html",
           anchorText: "selected snippet",
@@ -485,14 +485,14 @@ describe("artifactComments", () => {
   describe("artifact deletion cascade", () => {
     test("deleteTaskArtifact deletes the artifact's comments", async () => {
       const { asUser, t, artifactId } = await setupArtifact();
-      const rootId = await asUser.mutation(api.tasks.artifactComments.create, {
+      const rootId = await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "root",
         anchor,
       });
-      await asUser.mutation(api.tasks.artifactComments.reply, { parentId: rootId, content: "reply" });
+      await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "reply" });
 
-      await asUser.mutation(api.tasks.artifacts.deleteTaskArtifact, { artifactId });
+      await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
 
       const remaining = await t.run(async (runCtx) => runCtx.db.query("artifactComments").collect());
       expect(remaining).toHaveLength(0);
@@ -500,12 +500,12 @@ describe("artifactComments", () => {
 
     test("permanentlyDelete removes comments of the task's artifacts", async () => {
       const { asUser, t, task, artifactId } = await setupArtifact();
-      const rootId = await asUser.mutation(api.tasks.artifactComments.create, {
+      const rootId = await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "root",
         anchor,
       });
-      await asUser.mutation(api.tasks.artifactComments.reply, { parentId: rootId, content: "reply" });
+      await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "reply" });
 
       await t.mutation(internal.tasks.core.permanentlyDelete, { taskId: task._id });
 
@@ -523,7 +523,7 @@ describe("project viewer artifact comments", () => {
     await ctx.projectMember(project._id, viewer._id, "viewer");
 
     await expect(
-      ctx.asUser(viewer).mutation(api.tasks.artifactComments.create, {
+      ctx.asUser(viewer).mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "Viewer note",
         anchor,
@@ -544,11 +544,11 @@ describe("project viewer artifact comments", () => {
       const { ctx, project, user, asUser, artifactId } = await setupArtifact();
       const { token: attributionToken, attribution } = await ctx.threadContext(user._id, project._id);
 
-      const rootId = await asUser.mutation(api.tasks.artifactComments.create, { artifactId, content: "Agent root", anchor, attributionToken });
-      await asUser.mutation(api.tasks.artifactComments.reply, { parentId: rootId, content: "Agent reply", attributionToken });
-      await asUser.mutation(api.tasks.artifactComments.reply, { parentId: rootId, content: "Member reply" });
+      const rootId = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Agent root", anchor, attributionToken });
+      await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "Agent reply", attributionToken });
+      await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "Member reply" });
 
-      const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId });
+      const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments.map((comment) => [comment.content, comment.authorId, comment.canEdit, comment.attribution])).toEqual([
         ["Agent root", user._id, true, attribution],
         ["Agent reply", user._id, true, attribution],

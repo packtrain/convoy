@@ -6,14 +6,19 @@ import { createTestContext } from "../../convex-testing";
 import { errors } from "./errors";
 
 
-describe("taskArtifacts", () => {
+type TestConvex = ReturnType<typeof createTestContext>["t"];
+
+const storedContent = (t: TestConvex, artifactId: Id<"artifacts">) =>
+  t.run((run) => run.db.query("artifactContents").withIndex("by_artifact", (q) => q.eq("artifactId", artifactId)).unique());
+
+describe("artifacts", () => {
   describe("listTaskArtifactsByTask", () => {
     test("returns empty for task without artifacts", async () => {
       const ctx = createTestContext();
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const artifacts = await asUser.query(api.tasks.artifacts.listTaskArtifactsByTask, {
+      const artifacts = await asUser.query(api.artifacts.artifacts.listTaskArtifactsByTask, {
         taskId: task._id,
       });
 
@@ -25,7 +30,7 @@ describe("taskArtifacts", () => {
       const { project, user, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const artifacts = await t.query(api.tasks.artifacts.listTaskArtifactsByTask, {
+      const artifacts = await t.query(api.artifacts.artifacts.listTaskArtifactsByTask, {
         taskId: task._id,
       });
 
@@ -36,7 +41,7 @@ describe("taskArtifacts", () => {
       const ctx = createTestContext();
       const { project, user, org, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
-      await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan",
         content: "# Plan",
@@ -46,7 +51,7 @@ describe("taskArtifacts", () => {
       await ctx.orgMember(org._id, otherUser._id, "member");
       const asOtherUser = ctx.asUser(otherUser);
 
-      const artifacts = await asOtherUser.query(api.tasks.artifacts.listTaskArtifactsByTask, {
+      const artifacts = await asOtherUser.query(api.artifacts.artifacts.listTaskArtifactsByTask, {
         taskId: task._id,
       });
 
@@ -60,25 +65,25 @@ describe("taskArtifacts", () => {
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const firstId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const firstId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Implementation Plan",
         content: "# Plan A",
       });
 
-      const secondId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const secondId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Implementation Plan",
         content: "# Plan B",
       });
 
-      const first = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId: firstId });
-      const second = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId: secondId });
+      const first = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: firstId });
+      const second = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: secondId });
 
       expect(first?.fileName).toBe("implementation-plan.md");
       expect(second?.fileName).toBe("implementation-plan-2.md");
       expect(first?.source).toBe("user");
-      expect(first?.contentType).toBeUndefined();
+      expect(first?.contentType).toBe("markdown");
     });
 
     test("creates html artifacts with .html filenames and stored contentType", async () => {
@@ -86,22 +91,22 @@ describe("taskArtifacts", () => {
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const firstId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const firstId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Dashboard Preview",
         content: "<!doctype html><html><body>A</body></html>",
         contentType: "html",
       });
 
-      const secondId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const secondId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Dashboard Preview",
         content: "<!doctype html><html><body>B</body></html>",
         contentType: "html",
       });
 
-      const first = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId: firstId });
-      const second = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId: secondId });
+      const first = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: firstId });
+      const second = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: secondId });
 
       expect(first?.fileName).toBe("dashboard-preview.html");
       expect(second?.fileName).toBe("dashboard-preview-2.html");
@@ -113,19 +118,19 @@ describe("taskArtifacts", () => {
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const markdownId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const markdownId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Report",
         contentType: "markdown",
       });
-      const htmlId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const htmlId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Report",
         contentType: "html",
       });
 
-      const markdown = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId: markdownId });
-      const html = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId: htmlId });
+      const markdown = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: markdownId });
+      const html = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: htmlId });
 
       expect(markdown?.fileName).toBe("report.md");
       expect(html?.fileName).toBe("report.html");
@@ -141,7 +146,7 @@ describe("taskArtifacts", () => {
         expiresAt: Date.now() + 24 * 60 * 60 * 1000,
       });
 
-      const artifactId = await t.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await t.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Agent Review",
         content: "Looks good",
@@ -149,7 +154,7 @@ describe("taskArtifacts", () => {
         apiKey: key,
       });
 
-      const artifact = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId });
+      const artifact = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId });
       expect(artifact?.source).toBe("agent");
       expect(artifact?.runId).toBe("run_123");
     });
@@ -162,7 +167,7 @@ describe("taskArtifacts", () => {
         alias: "OTHR",
       });
       const otherTask = await ctx.task(otherProject._id, user._id);
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: otherTask._id,
         name: "Out of scope",
         content: "hidden",
@@ -176,15 +181,15 @@ describe("taskArtifacts", () => {
         },
       });
 
-      const artifacts = await t.query(api.tasks.artifacts.listTaskArtifactsByTask, {
+      const artifacts = await t.query(api.artifacts.artifacts.listTaskArtifactsByTask, {
         taskId: otherTask._id,
         apiKey: key,
       });
-      const artifact = await t.query(api.tasks.artifacts.getTaskArtifact, {
+      const artifact = await t.query(api.artifacts.artifacts.getTaskArtifact, {
         artifactId,
         apiKey: key,
       });
-      const safeArtifact = await t.query(api.tasks.artifacts.getTaskArtifactSafe, {
+      const safeArtifact = await t.query(api.artifacts.artifacts.getTaskArtifactSafe, {
         artifactId,
         apiKey: key,
       });
@@ -202,7 +207,7 @@ describe("taskArtifacts", () => {
         alias: "OTHR",
       });
       const otherTask = await ctx.task(otherProject._id, user._id);
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: otherTask._id,
         name: "Out of scope",
         content: "alpha beta",
@@ -217,7 +222,7 @@ describe("taskArtifacts", () => {
       });
 
       await expect(
-        t.mutation(api.tasks.artifacts.createTaskArtifact, {
+        t.mutation(api.artifacts.artifacts.createTaskArtifact, {
           taskId: otherTask._id,
           name: "Blocked",
           content: "blocked",
@@ -226,7 +231,7 @@ describe("taskArtifacts", () => {
       ).rejects.toThrow("Permission denied");
 
       await expect(
-        t.mutation(api.tasks.artifacts.updateTaskArtifact, {
+        t.mutation(api.artifacts.artifacts.updateTaskArtifact, {
           artifactId,
           content: "changed",
           apiKey: key,
@@ -234,7 +239,7 @@ describe("taskArtifacts", () => {
       ).rejects.toThrow("Permission denied");
 
       await expect(
-        t.mutation(api.tasks.artifacts.replaceInTaskArtifact, {
+        t.mutation(api.artifacts.artifacts.replaceInTaskArtifact, {
           artifactId,
           oldString: "alpha",
           newString: "gamma",
@@ -243,7 +248,7 @@ describe("taskArtifacts", () => {
       ).rejects.toThrow("Permission denied");
 
       await expect(
-        t.mutation(api.tasks.artifacts.deleteTaskArtifact, {
+        t.mutation(api.artifacts.artifacts.deleteTaskArtifact, {
           artifactId,
           apiKey: key,
         })
@@ -261,7 +266,7 @@ describe("taskArtifacts", () => {
       const asViewer = ctx.asUser(viewer);
 
       await expect(
-        asViewer.mutation(api.tasks.artifacts.createTaskArtifact, {
+        asViewer.mutation(api.artifacts.artifacts.createTaskArtifact, {
           taskId: task._id,
           name: "Viewer should fail",
         })
@@ -272,32 +277,40 @@ describe("taskArtifacts", () => {
   describe("updateTaskArtifact and deleteTaskArtifact", () => {
     test("updates artifact name/content and supports delete", async () => {
       const ctx = createTestContext();
-      const { project, user, asUser } = await ctx.setupProject();
+      const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Initial Name",
         content: "Old content",
       });
+      // The body lives in artifactContents so list reads stay small; the row carries its project.
+      const created = await t.run((run) => run.db.get("artifacts", artifactId));
+      expect(created?.projectId).toBe(project._id);
+      expect(created).not.toHaveProperty("content");
+      expect((await storedContent(t, artifactId))?.content).toBe("Old content");
 
-      await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, {
         artifactId,
         name: "Updated Name",
         content: "New content",
       });
 
-      const updated = await asUser.query(api.tasks.artifacts.getTaskArtifact, {
+      const updated = await asUser.query(api.artifacts.artifacts.getTaskArtifact, {
         artifactId,
       });
 
       expect(updated?.name).toBe("Updated Name");
       expect(updated?.fileName).toBe("updated-name.md");
       expect(updated?.content).toBe("New content");
+      expect(await t.run((run) => run.db.get("artifacts", artifactId))).not.toHaveProperty("content");
+      expect((await storedContent(t, artifactId))?.content).toBe("New content");
 
-      await asUser.mutation(api.tasks.artifacts.deleteTaskArtifact, { artifactId });
+      await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
+      expect(await storedContent(t, artifactId)).toBeNull();
 
-      const deleted = await asUser.query(api.tasks.artifacts.getTaskArtifact, {
+      const deleted = await asUser.query(api.artifacts.artifacts.getTaskArtifact, {
         artifactId,
       });
       expect(deleted).toBeNull();
@@ -308,19 +321,19 @@ describe("taskArtifacts", () => {
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Preview",
         content: "<p>hello</p>",
         contentType: "html",
       });
 
-      await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, {
         artifactId,
         name: "Renamed Preview",
       });
 
-      const updated = await asUser.query(api.tasks.artifacts.getTaskArtifact, {
+      const updated = await asUser.query(api.artifacts.artifacts.getTaskArtifact, {
         artifactId,
       });
 
@@ -338,19 +351,19 @@ describe("taskArtifacts", () => {
         expiresAt: Date.now() + 24 * 60 * 60 * 1000,
       });
 
-      const artifactId = await t.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await t.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Agent Review",
         runId: "run_123",
         apiKey: key,
       });
 
-      await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, {
         artifactId,
         runId: null,
       });
 
-      const updated = await asUser.query(api.tasks.artifacts.getTaskArtifact, {
+      const updated = await asUser.query(api.artifacts.artifacts.getTaskArtifact, {
         artifactId,
       });
       expect(updated?.runId).toBeUndefined();
@@ -364,18 +377,18 @@ describe("taskArtifacts", () => {
         const { project, user, asUser } = await ctx.setupProject();
         const task = await ctx.task(project._id, user._id);
 
-        const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+        const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
           taskId: task._id,
           name: "Initial",
           content: "Content",
         });
-        const before = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId });
+        const before = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId });
 
         vi.setSystemTime(new Date("2026-01-01T00:00:01.000Z"));
-        await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, {
+        await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, {
           artifactId,
         });
-        const after = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId });
+        const after = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId });
 
         expect(before).not.toBeNull();
         expect(after).not.toBeNull();
@@ -397,24 +410,24 @@ describe("taskArtifacts", () => {
       const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      // Activity logging is scheduled (runAfter(0)) via logTaskActivity, so use
+      // Activity logging is scheduled (runAfter(0)) via logArtifactActivity, so use
       // fake timers (active while the mutation schedules) and drain the
       // scheduled mutation before asserting on the log.
       vi.useFakeTimers();
       try {
-        const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+        const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
           taskId: task._id,
           name: "Plan",
           content: "alpha beta gamma",
         });
 
-        await asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, {
+        await asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, {
           artifactId,
           oldString: "beta",
           newString: "delta",
         }).then((result) => expect(result).toEqual({ ok: true }));
 
-        const updated = await asUser.query(api.tasks.artifacts.getTaskArtifact, {
+        const updated = await asUser.query(api.artifacts.artifacts.getTaskArtifact, {
           artifactId,
         });
         expect(updated?.content).toBe("alpha delta gamma");
@@ -439,19 +452,19 @@ describe("taskArtifacts", () => {
       const ctx = createTestContext();
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan",
         content: "cost is OLD today",
       });
 
-      await asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, {
         artifactId,
         oldString: "OLD",
         newString: "$& $$ $1",
       }).then((result) => expect(result).toEqual({ ok: true }));
 
-      const updated = await asUser.query(api.tasks.artifacts.getTaskArtifact, {
+      const updated = await asUser.query(api.artifacts.artifacts.getTaskArtifact, {
         artifactId,
       });
       expect(updated?.content).toBe("cost is $& $$ $1 today");
@@ -461,20 +474,20 @@ describe("taskArtifacts", () => {
       const ctx = createTestContext();
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan",
         content: "one fish, two fish",
       });
 
-      await asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, {
         artifactId,
         oldString: "fish",
         newString: "cat",
         replaceAll: true,
       }).then((result) => expect(result).toEqual({ ok: true }));
 
-      const updated = await asUser.query(api.tasks.artifacts.getTaskArtifact, {
+      const updated = await asUser.query(api.artifacts.artifacts.getTaskArtifact, {
         artifactId,
       });
       expect(updated?.content).toBe("one cat, two cat");
@@ -484,14 +497,14 @@ describe("taskArtifacts", () => {
       const ctx = createTestContext();
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan",
         content: "same same",
       });
 
       const missingResult = await asUser.mutation(
-        api.tasks.artifacts.replaceInTaskArtifact,
+        api.artifacts.artifacts.replaceInTaskArtifact,
         {
           artifactId,
           oldString: "missing",
@@ -499,14 +512,14 @@ describe("taskArtifacts", () => {
         }
       );
       const multipleResult = await asUser.mutation(
-        api.tasks.artifacts.replaceInTaskArtifact,
+        api.artifacts.artifacts.replaceInTaskArtifact,
         {
           artifactId,
           oldString: "same",
           newString: "different",
         }
       );
-      const artifact = await asUser.query(api.tasks.artifacts.getTaskArtifact, {
+      const artifact = await asUser.query(api.artifacts.artifacts.getTaskArtifact, {
         artifactId,
       });
 
@@ -528,14 +541,14 @@ describe("taskArtifacts", () => {
       const ctx = createTestContext();
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan",
         content: `${"a".repeat(199_999)}b`,
       });
 
       await expect(
-        asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, {
+        asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, {
           artifactId,
           oldString: "",
           newString: "x",
@@ -543,7 +556,7 @@ describe("taskArtifacts", () => {
       ).rejects.toThrow(/oldString/);
 
       await expect(
-        asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, {
+        asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, {
           artifactId,
           oldString: "b",
           newString: "cc",
@@ -555,7 +568,7 @@ describe("taskArtifacts", () => {
       const ctx = createTestContext();
       const { project, user, org, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan",
         content: "Initial",
@@ -567,7 +580,7 @@ describe("taskArtifacts", () => {
       const asViewer = ctx.asUser(viewer);
 
       await expect(
-        asViewer.mutation(api.tasks.artifacts.replaceInTaskArtifact, {
+        asViewer.mutation(api.artifacts.artifacts.replaceInTaskArtifact, {
           artifactId,
           oldString: "Initial",
           newString: "Updated",
@@ -583,26 +596,26 @@ describe("taskArtifacts", () => {
       const dataImage = "![dot](data:image/png;base64,iVBORw0KGgo=)";
 
       await expect(
-        asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "A", content: `Intro\n\n${dataImage}` })
+        asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "A", content: `Intro\n\n${dataImage}` })
       ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
       await expect(
-        asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "Ref", content: "![dot][d]\n\n[d]: data:image/png;base64,AA==" })
+        asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Ref", content: "![dot][d]\n\n[d]: data:image/png;base64,AA==" })
       ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Notes",
         content: "The `data:` scheme. ![ok](/files/k17abc)",
       });
-      await expect(asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, content: dataImage })).rejects.toThrow(
+      await expect(asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: dataImage })).rejects.toThrow(
         errors.ARTIFACT_DATA_IMAGE
       );
       await expect(
-        asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "/files/k17abc", newString: "data:image/png;base64,AA==" })
+        asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, { artifactId, oldString: "/files/k17abc", newString: "data:image/png;base64,AA==" })
       ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
-      expect((await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId }))?.content).toBe("The `data:` scheme. ![ok](/files/k17abc)");
+      expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId }))?.content).toBe("The `data:` scheme. ![ok](/files/k17abc)");
 
-      await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Page",
         contentType: "html",
@@ -615,11 +628,11 @@ describe("taskArtifacts", () => {
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
       await expect(
-        asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "A", content: "![x](data\\:image/png;base64,AA==)" })
+        asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "A", content: "![x](data\\:image/png;base64,AA==)" })
       ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
       // URL parsing drops a tab inside the scheme.
       await expect(
-        asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "B", content: "![x](<da\tta:image/png;base64,AA==>)" })
+        asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "B", content: "![x](<da\tta:image/png;base64,AA==>)" })
       ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
     });
 
@@ -627,14 +640,17 @@ describe("taskArtifacts", () => {
       const ctx = createTestContext();
       const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "Old", content: "Typo here" });
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Old", content: "Typo here" });
       const stored = "Typo here\n\n![old](data:image/png;base64,AA==)";
-      await t.run((run) => run.db.patch("taskArtifacts", artifactId, { content: stored }));
+      await t.run(async (run) => {
+        const row = await run.db.query("artifactContents").withIndex("by_artifact", (q) => q.eq("artifactId", artifactId)).unique();
+        await run.db.patch("artifactContents", row!._id, { content: stored });
+      });
 
-      expect(await asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Typo", newString: "Fixed" })).toEqual({ ok: true });
-      await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, content: `Intro\n\n${stored.replace("Typo", "Fixed")}` });
+      expect(await asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Typo", newString: "Fixed" })).toEqual({ ok: true });
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: `Intro\n\n${stored.replace("Typo", "Fixed")}` });
       await expect(
-        asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Intro", newString: "![new](data:image/gif;base64,R0==)" })
+        asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Intro", newString: "![new](data:image/gif;base64,R0==)" })
       ).rejects.toThrow(errors.ARTIFACT_DATA_IMAGE);
     });
   });
@@ -645,12 +661,12 @@ describe("taskArtifacts", () => {
       const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const firstId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const firstId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan A",
         content: "# A",
       });
-      await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan B",
         content: "# B",
@@ -660,7 +676,7 @@ describe("taskArtifacts", () => {
         expect((await runCtx.db.get("tasks", task._id))?.artifactCount).toBe(2);
       });
 
-      await asUser.mutation(api.tasks.artifacts.deleteTaskArtifact, { artifactId: firstId });
+      await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId: firstId });
 
       await t.run(async (runCtx) => {
         expect((await runCtx.db.get("tasks", task._id))?.artifactCount).toBe(1);
@@ -670,10 +686,10 @@ describe("taskArtifacts", () => {
       await t.run(async (runCtx) => {
         await runCtx.db.patch("tasks", task._id, { artifactCount: 0 });
       });
-      const artifacts = await asUser.query(api.tasks.artifacts.listTaskArtifactsByTask, {
+      const artifacts = await asUser.query(api.artifacts.artifacts.listTaskArtifactsByTask, {
         taskId: task._id,
       });
-      await asUser.mutation(api.tasks.artifacts.deleteTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, {
         artifactId: artifacts[0]._id,
       });
       await t.run(async (runCtx) => {
@@ -686,7 +702,7 @@ describe("taskArtifacts", () => {
       const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan",
         content: "# Plan",
@@ -708,25 +724,25 @@ describe("taskArtifacts", () => {
       const source = await ctx.task(project._id, user._id);
       const target = await ctx.task(project._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: source._id,
         name: "Plan",
         content: "# Plan",
       });
       // Same name already on the target: fileName is unique per task, so the
       // move must reallocate.
-      await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: target._id,
         name: "Plan",
         content: "# Other plan",
       });
 
-      await asUser.mutation(api.tasks.artifacts.moveTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, {
         artifactId,
         taskId: target._id,
       });
 
-      const artifact = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId });
+      const artifact = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId });
       expect(artifact?.taskId).toBe(target._id);
       expect(artifact?.fileName).toBe("plan-2.md");
       expect(artifact?.name).toBe("Plan");
@@ -739,7 +755,7 @@ describe("taskArtifacts", () => {
       });
 
       expect(
-        await asUser.query(api.tasks.artifacts.listTaskArtifactsByTask, { taskId: source._id })
+        await asUser.query(api.artifacts.artifacts.listTaskArtifactsByTask, { taskId: source._id })
       ).toEqual([]);
     });
 
@@ -749,18 +765,18 @@ describe("taskArtifacts", () => {
       const source = await ctx.task(project._id, user._id);
       const target = await ctx.task(project._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: source._id,
         name: "Plan",
         content: "# Plan\n\nfindings here",
       });
-      await asUser.mutation(api.tasks.artifactComments.create, {
+      await asUser.mutation(api.artifacts.artifactComments.create, {
         artifactId,
         content: "Check this",
         anchorText: "findings",
       });
 
-      await asUser.mutation(api.tasks.artifacts.moveTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, {
         artifactId,
         taskId: target._id,
       });
@@ -784,7 +800,7 @@ describe("taskArtifacts", () => {
       const source = await ctx.task(project._id, user._id);
       const target = await ctx.task(project._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: source._id,
         name: "Plan",
         content: "# Plan",
@@ -805,7 +821,7 @@ describe("taskArtifacts", () => {
         }
       });
 
-      await asUser.mutation(api.tasks.artifacts.moveTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, {
         artifactId,
         taskId: target._id,
       });
@@ -825,18 +841,18 @@ describe("taskArtifacts", () => {
       const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan",
         content: "# Plan",
       });
 
-      await asUser.mutation(api.tasks.artifacts.moveTaskArtifact, {
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, {
         artifactId,
         taskId: task._id,
       });
 
-      const artifact = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId });
+      const artifact = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId });
       expect(artifact?.fileName).toBe("plan.md");
       await t.run(async (runCtx) => {
         expect((await runCtx.db.get("tasks", task._id))?.artifactCount).toBe(1);
@@ -850,14 +866,14 @@ describe("taskArtifacts", () => {
       const otherProject = await ctx.project(org._id, user._id);
       const target = await ctx.task(otherProject._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: source._id,
         name: "Plan",
         content: "# Plan",
       });
 
       await expect(
-        asUser.mutation(api.tasks.artifacts.moveTaskArtifact, {
+        asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, {
           artifactId,
           taskId: target._id,
         })
@@ -870,7 +886,7 @@ describe("taskArtifacts", () => {
       const source = await ctx.task(project._id, user._id);
       const target = await ctx.task(project._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: source._id,
         name: "Plan",
         content: "# Plan",
@@ -881,7 +897,7 @@ describe("taskArtifacts", () => {
       await ctx.projectMember(project._id, viewer._id, "viewer");
 
       await expect(
-        ctx.asUser(viewer).mutation(api.tasks.artifacts.moveTaskArtifact, {
+        ctx.asUser(viewer).mutation(api.artifacts.artifacts.moveTaskArtifact, {
           artifactId,
           taskId: target._id,
         })
@@ -894,7 +910,7 @@ describe("taskArtifacts", () => {
       const source = await ctx.task(project._id, user._id);
       const target = await ctx.task(project._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: source._id,
         name: "Plan",
         content: "# Plan",
@@ -905,7 +921,7 @@ describe("taskArtifacts", () => {
       });
 
       await expect(
-        asUser.mutation(api.tasks.artifacts.moveTaskArtifact, {
+        asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, {
           artifactId,
           taskId: target._id,
         })
@@ -931,26 +947,26 @@ describe("taskArtifacts", () => {
       const target = await ctx.task(project._id, user._id);
       const { token: attributionToken, attribution } = await ctx.threadContext(user._id, project._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan", content: "one", attributionToken });
-      const stored = () => t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan", content: "one", attributionToken });
+      const stored = () => t.run((runCtx) => runCtx.db.get("artifacts", artifactId));
       expect(await stored()).toMatchObject({ createdBy: user._id, createdAttribution: attribution, updatedAttribution: attribution });
       // Recorded, not shown: reads (and so MCP and `--json`) leave it out.
-      const read = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId });
-      const [listed] = await asUser.query(api.tasks.artifacts.listTaskArtifactsByTask, { taskId: task._id });
+      const read = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId });
+      const [listed] = await asUser.query(api.artifacts.artifacts.listTaskArtifactsByTask, { taskId: task._id });
       for (const row of [read, listed]) {
         expect(row).not.toHaveProperty("createdAttribution");
         expect(row).not.toHaveProperty("updatedAttribution");
       }
 
-      await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, content: "two" });
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "two" });
       expect((await stored())?.updatedAttribution).toBeUndefined();
       expect((await stored())?.createdAttribution).toEqual(attribution);
 
-      await asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "two", newString: "three", attributionToken });
+      await asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, { artifactId, oldString: "two", newString: "three", attributionToken });
       expect((await stored())?.updatedAttribution).toEqual(attribution);
 
-      await asUser.mutation(api.tasks.artifacts.moveTaskArtifact, { artifactId, taskId: target._id, attributionToken });
-      await asUser.mutation(api.tasks.artifacts.deleteTaskArtifact, { artifactId, attributionToken });
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: target._id, attributionToken });
+      await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId, attributionToken });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
       const logs = await t.run((runCtx) => runCtx.db.query("taskActivityLogs").collect());
@@ -975,7 +991,7 @@ describe("taskArtifacts", () => {
       const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
       const call = (name: string, args: Record<string, unknown>) => ctx.mcpCall(key, name, args, token);
 
-      const artifactId = (await call("create_task_artifact", { taskId: task._id, name: "Plan", content: "one" })) as Id<"taskArtifacts">;
+      const artifactId = (await call("create_task_artifact", { taskId: task._id, name: "Plan", content: "one" })) as Id<"artifacts">;
       const { commentId } = (await call("create_artifact_comment", { artifactId, content: "Why?", anchorText: "one" })) as { commentId: Id<"artifactComments"> };
       const { commentId: replyId } = (await call("reply_to_artifact_comment", { commentId, content: "Because" })) as { commentId: Id<"artifactComments"> };
       await call("update_task_artifact", { artifactId, content: "two" });
@@ -983,7 +999,7 @@ describe("taskArtifacts", () => {
       await call("move_task_artifact", { artifactId, taskId: target._id });
       const comments = await t.run((runCtx) => Promise.all([commentId, replyId].map((id) => runCtx.db.get("artifactComments", id))));
       expect(comments.map((comment) => comment?.attribution)).toEqual([attribution, attribution]);
-      expect(await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId))).toMatchObject({ createdAttribution: attribution, updatedAttribution: attribution });
+      expect(await t.run((runCtx) => runCtx.db.get("artifacts", artifactId))).toMatchObject({ createdAttribution: attribution, updatedAttribution: attribution });
       await call("delete_task_artifact", { artifactId });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 

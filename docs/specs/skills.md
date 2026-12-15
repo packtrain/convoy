@@ -582,7 +582,7 @@ document an agent iterates on, so rewriting a whole file to change one word is
 wasteful and error-prone.
 
 Editing therefore follows the **task-artifact** pattern
-(`replaceInTaskArtifact`, `convex/tasks/artifacts.ts`):
+(`replaceInTaskArtifact`, `convex/artifacts/artifacts.ts`):
 
 - `list_skills`, `get_skill` — metadata list, and one whole bundle
 - `create_skill`, `update_skill`, `delete_skill`

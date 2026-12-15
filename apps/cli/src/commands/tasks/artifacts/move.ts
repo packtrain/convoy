@@ -37,7 +37,7 @@ export const moveTaskArtifactCommand = addGlobalOptions(
       taskIdOrRef: options.toTask,
       org: options.org,
     });
-    await client.mutation(api.tasks.artifacts.moveTaskArtifact, {
+    await client.mutation(api.artifacts.artifacts.moveTaskArtifact, {
       artifactId: parsedArtifactId,
       taskId: targetTaskId,
       ...threadAttributionArgs(),

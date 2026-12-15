@@ -107,7 +107,7 @@ describe("useResourceTaskDrop", () => {
     const { result } = renderHook(() => useResourceTaskDrop("project_1"));
 
     result.current.dropResource(dragging(), "task_target");
-    expect(moveMock).toHaveBeenCalledWith("tasks/artifacts:moveTaskArtifact", {
+    expect(moveMock).toHaveBeenCalledWith("artifacts/artifacts:moveTaskArtifact", {
       artifactId: "resource_1",
       taskId: "task_target",
     });
@@ -136,7 +136,7 @@ describe("useResourceTaskDrop", () => {
     renderHook(() => useResourceTaskDrop("project_1"));
 
     const setQuery = applyOptimisticUpdate(
-      "tasks/artifacts:moveTaskArtifact",
+      "artifacts/artifacts:moveTaskArtifact",
       { artifactId: "resource_1", taskId: "task_target" },
       [
         {
@@ -169,7 +169,7 @@ describe("useResourceTaskDrop", () => {
     renderHook(() => useResourceTaskDrop("project_1"));
 
     const setQuery = applyOptimisticUpdate(
-      "tasks/artifacts:moveTaskArtifact",
+      "artifacts/artifacts:moveTaskArtifact",
       { artifactId: "resource_1", taskId: "task_target" },
       [
         { args: { taskId: "task_other" }, value: [{ _id: "resource_9" }] },

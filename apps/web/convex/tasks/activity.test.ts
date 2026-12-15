@@ -707,13 +707,13 @@ describe("taskActivityLogs", () => {
       const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan",
         content: "one",
       });
       for (const content of ["two", "three", "four"]) {
-        await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, content });
+        await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content });
       }
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
@@ -730,12 +730,12 @@ describe("taskActivityLogs", () => {
       const task = await ctx.task(project._id, user._id);
 
       const [planId, designId] = [
-        await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+        await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
           taskId: task._id,
           name: "Plan",
           content: "one",
         }),
-        await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+        await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
           taskId: task._id,
           name: "Design",
           content: "one",
@@ -747,7 +747,7 @@ describe("taskActivityLogs", () => {
       // `runAfter(0)` jobs have no guaranteed order among themselves.
       for (const content of ["two", "three"]) {
         for (const artifactId of [planId, designId]) {
-          await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, content });
+          await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content });
           await t.finishAllScheduledFunctions(() => vi.runAllTimers());
         }
       }
@@ -764,7 +764,7 @@ describe("taskActivityLogs", () => {
       const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
-      const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Plan",
         content: "one",
@@ -772,9 +772,9 @@ describe("taskActivityLogs", () => {
       // Drain between mutations: under frozen fake timers every `runAfter(0)` log
       // job shares a `scheduledTime`, and draining a batch does not preserve
       // insertion order among ties.
-      await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, content: "two" });
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "two" });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-      await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, name: "Roadmap" });
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, name: "Roadmap" });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
       const logs = await logsFor(t, task._id);

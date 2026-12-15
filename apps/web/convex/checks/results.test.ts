@@ -348,7 +348,7 @@ describe("a result's value (OS-2385)", () => {
 
 describe("a result's artifact (OS-2385)", () => {
   const createArtifact = (as: Pick<ReturnType<ReturnType<typeof createTestContext>["asUser"]>, "mutation">, taskId: Id<"tasks">, name: string) =>
-    as.mutation(api.tasks.artifacts.createTaskArtifact, { taskId, name, content: "# Cases" });
+    as.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId, name, content: "# Cases" });
 
   test("an artifact on the result's task, or another task in the project, is recorded with its name", async () => {
     const { ctx, user, project, task, attach, asUser } = await setupLiveRun();

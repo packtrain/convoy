@@ -163,7 +163,7 @@ Current root `convex/lib/` domain folders should move into the owning domain:
 
 ```txt
 convex/lib/tasks/*                  -> convex/tasks/lib/*
-convex/lib/taskArtifacts/*          -> convex/tasks/lib/artifacts/*
+convex/lib/taskArtifacts/*          -> convex/artifacts/lib/*
 convex/lib/taskLists/*              -> convex/tasks/lib/lists/*
 ```
 
@@ -281,7 +281,7 @@ Tasks:
 convex/tasks.ts                     -> split into convex/tasks/queries.ts, mutations.ts, and capability modules as appropriate
 convex/taskComments.ts              -> convex/tasks/comments.ts
 convex/taskAttachments.ts           -> convex/tasks/attachments.ts
-convex/taskArtifacts.ts             -> convex/tasks/artifacts.ts
+convex/taskArtifacts.ts             -> convex/artifacts/artifacts.ts
 convex/taskLists.ts                 -> convex/tasks/lists.ts
 convex/taskActivityLogs.ts          -> convex/tasks/activity.ts
 ```
@@ -476,7 +476,7 @@ cd apps/web && npx tsc --noEmit
 ### 5. Low Risk: Task Artifact Private Helpers — DONE (2026-06-11)
 
 ```txt
-convex/lib/taskArtifacts/* -> convex/tasks/lib/artifacts/*
+convex/lib/taskArtifacts/* -> convex/artifacts/lib/*
 ```
 
 Why this is still low risk:
@@ -663,7 +663,7 @@ Move these after deciding how to handle `tasks.ts` plus `tasks/*` coexistence, o
 
 ```txt
 convex/taskAttachments.ts   -> convex/tasks/attachments.ts  (DONE 2026-06-18, see convex-task-attachments.md)
-convex/taskArtifacts.ts     -> convex/tasks/artifacts.ts  (DONE 2026-06-18, see convex-task-artifacts.md)
+convex/taskArtifacts.ts     -> convex/artifacts/artifacts.ts  (DONE 2026-06-18, see convex-task-artifacts.md)
 convex/taskComments.ts      -> convex/tasks/comments.ts  (DONE 2026-06-18, see convex-task-comments.md)
 convex/taskLists.ts         -> convex/tasks/lists.ts   (DONE 2026-06-18, see convex-task-lists.md)
 convex/taskActivityLogs.ts  -> convex/tasks/activity.ts  (DONE 2026-06-18, see convex-task-activity.md)
@@ -672,7 +672,7 @@ convex/taskActivityLogs.ts  -> convex/tasks/activity.ts  (DONE 2026-06-18, see c
 Relative order inside this group:
 
 1. `taskAttachments.ts` is the smallest leaf, but calls `internal.taskActivityLogs.logActivity`. **DONE (2026-06-18)** — moved to `convex/tasks/attachments.ts` (`api.tasks.attachments.*`) with a one-deploy-cycle shim; the `internal.taskActivityLogs.logActivity` call site stays on the legacy internal path until `taskActivityLogs` migrates. See `docs/refactoring/convex-task-attachments.md`.
-2. `taskArtifacts.ts` has helper files and MCP usage. **DONE (2026-06-18)** — moved to `convex/tasks/artifacts.ts` (`api.tasks.artifacts.*`) with a one-deploy-cycle shim; the `internal.taskActivityLogs.logActivity` schedules stay on the legacy internal path until `taskActivityLogs` migrates. See `docs/refactoring/convex-task-artifacts.md`.
+2. `taskArtifacts.ts` has helper files and MCP usage. **DONE (2026-06-18)** — moved to `convex/artifacts/artifacts.ts` (`api.artifacts.artifacts.*`) with a one-deploy-cycle shim; the `internal.taskActivityLogs.logActivity` schedules stay on the legacy internal path until `taskActivityLogs` migrates. See `docs/refactoring/convex-task-artifacts.md`.
 3. `taskComments.ts` has attachment/upload behavior and schedules activity logging. **DONE (2026-06-18)** — moved to `convex/tasks/comments.ts` (`api.tasks.comments.*`) with a one-deploy-cycle shim; the `internal.taskActivityLogs.logActivity` schedule stays on the legacy internal path until `taskActivityLogs` migrates. See `docs/refactoring/convex-task-comments.md`.
 4. `taskLists.ts` has broad UI/CLI usage and default-list behavior. **DONE (2026-06-18)** — moved to `convex/tasks/lists.ts` (`api.tasks.lists.*`) with a one-deploy-cycle shim; see `docs/refactoring/convex-task-lists.md`.
 5. `taskActivityLogs.ts` is small, but old scheduled `internal.taskActivityLogs.logActivity` calls can exist, so it needs a short-lived shim. **DONE (2026-06-18)** — moved to `convex/tasks/activity.ts` (`api.tasks.activity.*`, `internal.tasks.activity.logActivity`) with a one-deploy-cycle shim. The shim re-exports `logActivity`/`listByTask` plus the `eventTypeValidator`/`changeDetailsValidator` (`schema.ts` now imports them from `./tasks/activity`), and all ~20 scheduler call sites (`lib/tasks/activityLogger.ts`, `tasks/{artifacts,attachments,comments}.ts`) were repointed to the new internal path in the same change. This was the last task leaf. See `docs/refactoring/convex-task-activity.md`.
@@ -790,7 +790,7 @@ For the later task-domain migration, include task-specific suites:
 
 ```bash
 pnpm --filter @convoy/web exec vitest run convex/tasks/queries.test.ts convex/tasks/mutations.test.ts
-pnpm --filter @convoy/web exec vitest run convex/tasks/lists.test.ts convex/tasks/artifacts.test.ts convex/tasks/comments.test.ts convex/tasks/attachments.test.ts convex/tasks/activity.test.ts
+pnpm --filter @convoy/web exec vitest run convex/tasks/lists.test.ts convex/artifacts/artifacts.test.ts convex/tasks/comments.test.ts convex/tasks/attachments.test.ts convex/tasks/activity.test.ts
 ```
 
 For CLI-domain migration, include CLI validation:

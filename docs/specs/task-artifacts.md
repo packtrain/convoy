@@ -20,15 +20,18 @@ in `docs/specs/task-attachments.md`.
 
 ## Canonical Data Model
 
-### Task Artifacts Table
+### Artifacts Table
+
+OS-2991 replaced `taskArtifacts` with `artifacts` and migrated the rows
+([project-artifacts.md](project-artifacts.md#artifacts)).
 
 ```typescript
-taskArtifacts: {
+artifacts: {
+  projectId: Id<"projects">; // the task's project
   taskId: Id<"tasks">;
   name: string;
   fileName: string; // generated, unique per task, extension follows contentType (.md / .html)
-  content: string; // markdown or html source
-  contentType?: "markdown" | "html"; // absent on legacy rows = markdown; immutable after create
+  contentType: "markdown" | "html"; // defaults to markdown on create; immutable after create
   source: "user" | "agent";
   runId?: string; // optional provenance from agent run
   createdBy: Id<"users">;
@@ -41,6 +44,9 @@ taskArtifacts: {
 Indexes:
 - `by_task_and_updatedAt` on `taskId`, `updatedAt`
 - `by_task_and_fileName` on `taskId`, `fileName`
+
+The markdown or HTML source lives in `artifactContents { artifactId, content }`
+(index `by_artifact`), one row per artifact, so list reads don't load bodies.
 
 ## Naming Rules
 
@@ -58,17 +64,17 @@ Task artifacts use task permission parity:
 
 ## Convex API Namespace
 
-- Module: `apps/web/convex/tasks/artifacts.ts`
-- Namespace: `tasks.artifacts`
+- Module: `apps/web/convex/artifacts/artifacts.ts`
+- Namespace: `artifacts.artifacts`
 
 Endpoints:
-- `tasks.artifacts.listTaskArtifactsByTask`
-- `tasks.artifacts.getTaskArtifact`
-- `tasks.artifacts.getTaskArtifactSafe` (string-safe lookup for URL state)
-- `tasks.artifacts.createTaskArtifact`
-- `tasks.artifacts.updateTaskArtifact`
-- `tasks.artifacts.moveTaskArtifact`
-- `tasks.artifacts.deleteTaskArtifact`
+- `artifacts.artifacts.listTaskArtifactsByTask`
+- `artifacts.artifacts.getTaskArtifact`
+- `artifacts.artifacts.getTaskArtifactSafe` (string-safe lookup for URL state)
+- `artifacts.artifacts.createTaskArtifact`
+- `artifacts.artifacts.updateTaskArtifact`
+- `artifacts.artifacts.moveTaskArtifact`
+- `artifacts.artifacts.deleteTaskArtifact`
 
 ## Moving Artifacts Between Tasks
 
@@ -162,8 +168,8 @@ highlights drawn as editor decorations
 ([Images](#images)). Tables are built from the toolbar and a cell menu, as in
 descriptions ([Tables](task-description-editor.md#tables), OS-2956).
 
-**The doc.** `convex/tasks/artifactSync.ts` calls `defineSyncApi` with
-`normalizeTaskArtifactId`. Its client API is `api.tasks.artifactSync.*`.
+**The doc.** `convex/artifacts/artifactSync.ts` calls `defineSyncApi` with
+`normalizeArtifactId`. Its client API is `api.artifacts.artifactSync.*`.
 
 - The doc is created the first time someone who can edit opens the artifact,
   from `content`. Artifacts nobody opened that way have no doc. There is no
@@ -238,7 +244,7 @@ creates a doc, `content` is parsed with the codec, and the first snapshot writes
 it back serialized. Whatever the codec can't hold changes at that point.
 
 `apps/web/scripts/auditArtifactRoundTrip.ts` measures this on a JSONL export of
-`taskArtifacts` (`npx convex data taskArtifacts --prod --limit 10000 --format jsonl`,
+`artifactContents` (`npx convex data artifactContents --prod --limit 10000 --format jsonl`,
 with `CONVEX_DEPLOY_KEY=` empty so `.env.local` doesn't override `--prod`). From
 `apps/web`, run `pnpm exec tsx scripts/auditArtifactRoundTrip.ts <export.jsonl>`;
 `--list <construct>` prints the IDs where that construct changes. It compares

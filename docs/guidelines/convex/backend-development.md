@@ -91,7 +91,7 @@ backfills), and tests/convex-testing setup that intentionally build edge states.
 
 A separate callable module — and the `api.*` namespace it creates — is for an **entity**: something with its own table or lifecycle. An **embedded field or value-object on an existing entity does not get its own module, namespace, `lib/` sub-folder, or adapter handler file.** Its mutations/queries live on the owning domain's core module, and its helpers live as a flat file in the domain's `lib/`.
 
-- `taskComments`, `taskArtifacts`, `taskLists` each own a table → each is its own module/namespace, and `tasks/lib/` mirrors that with one sub-folder per entity (`comments/`, `artifacts/`, `lists/`).
+- `taskComments`, `artifacts`, `taskLists` each own a table → each is its own module/namespace, and `tasks/lib/` mirrors that with one sub-folder per entity (`comments/`, `artifacts/`, `lists/`).
 - `externalLinks` is an embedded array field on `tasks`, not an entity → its mutation is `api.tasks.core.updateExternalLink` (on `tasks/core.ts`), **not** `api.tasks.links.*`; its normalizer is the flat file `tasks/lib/externalLinks.ts`, **not** a `tasks/lib/links/` folder.
 
 Rule of thumb: **folders under `<domain>/lib/` map to entities; flat files are helpers and value-objects.** Adapters follow suit — an embedded field is handled in the domain's core handler (e.g. `mcp/handlers/tasks/core.ts`), never a dedicated `links.ts` handler.

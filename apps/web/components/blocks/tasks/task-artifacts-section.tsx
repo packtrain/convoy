@@ -48,7 +48,7 @@ import { cn } from "@/lib/utils";
 import { useAttachmentPreview } from "@/hooks/uploads/use-attachment-preview";
 
 interface TaskArtifactSummary {
-  _id: Id<"taskArtifacts">;
+  _id: Id<"artifacts">;
   name: string;
   contentType?: "markdown" | "html";
   createdAt: number;
@@ -65,8 +65,8 @@ interface TaskArtifactsSectionProps {
   onAttachFilesClick: () => void;
   artifacts: TaskArtifactSummary[] | undefined;
   selectedArtifactId: string | null;
-  onSelectArtifact: (artifactId: Id<"taskArtifacts">) => void;
-  onDeleteArtifact: (artifactId: Id<"taskArtifacts">) => Promise<void>;
+  onSelectArtifact: (artifactId: Id<"artifacts">) => void;
+  onDeleteArtifact: (artifactId: Id<"artifacts">) => Promise<void>;
   onCreateArtifact: () => void;
   disabled?: boolean;
 }
@@ -115,7 +115,7 @@ export function TaskArtifactsSection({
     organizationSlug?: string;
     projectAlias?: string;
   }>();
-  const artifactPageHref = (artifactId: Id<"taskArtifacts">) =>
+  const artifactPageHref = (artifactId: Id<"artifacts">) =>
     params?.organizationSlug && params?.projectAlias
       ? href(
           appRoute.projectArtifact(

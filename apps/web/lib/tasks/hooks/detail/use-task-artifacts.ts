@@ -15,19 +15,19 @@ interface CreateArtifactArgs {
 
 // The web only renames; content saves through the live doc (docs/specs/task-artifacts.md#live-editing).
 interface UpdateArtifactArgs {
-  artifactId: Id<"taskArtifacts">;
+  artifactId: Id<"artifacts">;
   name: string;
 }
 
 export function useTaskArtifacts(taskId: Id<"tasks"> | undefined) {
   const artifacts = useQuery(
-    api.tasks.artifacts.listTaskArtifactsByTask,
+    api.artifacts.artifacts.listTaskArtifactsByTask,
     taskId ? { taskId } : "skip"
   );
 
-  const createMutation = useMutation(api.tasks.artifacts.createTaskArtifact);
-  const updateMutation = useMutation(api.tasks.artifacts.updateTaskArtifact);
-  const deleteMutation = useMutation(api.tasks.artifacts.deleteTaskArtifact);
+  const createMutation = useMutation(api.artifacts.artifacts.createTaskArtifact);
+  const updateMutation = useMutation(api.artifacts.artifacts.updateTaskArtifact);
+  const deleteMutation = useMutation(api.artifacts.artifacts.deleteTaskArtifact);
 
   const createArtifact = useCallback(
     async (args: CreateArtifactArgs) => {
@@ -47,7 +47,7 @@ export function useTaskArtifacts(taskId: Id<"tasks"> | undefined) {
   );
 
   const deleteArtifact = useCallback(
-    async (artifactId: Id<"taskArtifacts">) => {
+    async (artifactId: Id<"artifacts">) => {
       await deleteMutation({ artifactId });
     },
     [deleteMutation]
@@ -63,14 +63,14 @@ export function useTaskArtifacts(taskId: Id<"tasks"> | undefined) {
 
 export function useTaskArtifact(artifactId: string | null | undefined) {
   return useQuery(
-    api.tasks.artifacts.getTaskArtifactSafe,
+    api.artifacts.artifacts.getTaskArtifactSafe,
     artifactId ? { artifactId } : "skip"
   );
 }
 
 /** Update mutation for surfaces that render an artifact without its task context (full page). */
 export function useUpdateTaskArtifact() {
-  const updateMutation = useMutation(api.tasks.artifacts.updateTaskArtifact);
+  const updateMutation = useMutation(api.artifacts.artifacts.updateTaskArtifact);
 
   return useCallback(
     async (args: UpdateArtifactArgs) => {

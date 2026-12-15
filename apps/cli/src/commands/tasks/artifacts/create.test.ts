@@ -100,14 +100,14 @@ describe("tasks artifacts create command", () => {
       ["task_1"]
     );
 
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifacts.createTaskArtifact, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
       taskId: "task_1",
       name: "Plan",
       content: "# Plan",
       runId: "run_1",
       attributionToken: "signed.context",
     });
-    expect(query).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
+    expect(query).toHaveBeenCalledWith(api.artifacts.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",
     });
   });
@@ -148,7 +148,7 @@ describe("tasks artifacts create command", () => {
       ["task_1"]
     );
 
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifacts.createTaskArtifact, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
       taskId: "task_1",
       name: "Preview",
       content: "<p>hi</p>",
@@ -183,7 +183,7 @@ describe("tasks artifacts create command", () => {
 
     expect(readFileSyncMock).toHaveBeenCalledWith("/tmp/plan.md", "utf-8");
     expect(mutation).toHaveBeenCalledWith(
-      api.tasks.artifacts.createTaskArtifact,
+      api.artifacts.artifacts.createTaskArtifact,
       expect.objectContaining({
         content: "# File plan",
       })

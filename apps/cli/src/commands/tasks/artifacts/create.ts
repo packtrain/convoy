@@ -64,7 +64,7 @@ export const createTaskArtifactCommand = addGlobalOptions(
       org: options.org,
     });
     const createArgs: Omit<
-      FunctionArgs<typeof api.tasks.artifacts.createTaskArtifact>,
+      FunctionArgs<typeof api.artifacts.artifacts.createTaskArtifact>,
       "apiKey"
     > = {
       taskId: resolvedTaskId,
@@ -82,11 +82,11 @@ export const createTaskArtifactCommand = addGlobalOptions(
     }
 
     const artifactId = await client.mutation(
-      api.tasks.artifacts.createTaskArtifact,
+      api.artifacts.artifacts.createTaskArtifact,
       { ...createArgs, ...threadAttributionArgs() }
     );
 
-    const artifact = await client.query(api.tasks.artifacts.getTaskArtifact, {
+    const artifact = await client.query(api.artifacts.artifacts.getTaskArtifact, {
       artifactId,
     });
 

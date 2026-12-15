@@ -97,14 +97,14 @@ describe("tasks artifacts replace command", () => {
       ["artifact_1"]
     );
 
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifacts.replaceInTaskArtifact, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.replaceInTaskArtifact, {
       artifactId: "artifact_1",
       oldString: "old",
       newString: "new",
       replaceAll: true,
       attributionToken: "signed.context",
     });
-    expect(query).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
+    expect(query).toHaveBeenCalledWith(api.artifacts.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",
     });
   });
@@ -163,7 +163,7 @@ describe("tasks artifacts replace command", () => {
 
     expect(readFileSyncMock).toHaveBeenCalledWith("/tmp/old.txt", "utf-8");
     expect(readFileSyncMock).toHaveBeenCalledWith("/tmp/new.txt", "utf-8");
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifacts.replaceInTaskArtifact, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.replaceInTaskArtifact, {
       artifactId: "artifact_1",
       oldString: "old\nvalue",
       newString: "new\nvalue",

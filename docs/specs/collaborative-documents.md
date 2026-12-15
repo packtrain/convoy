@@ -57,16 +57,16 @@ once, in its own module, and the client picks that module's API. The
 handler's `normalizeId` (the table's repo helper) turns an ID that isn't a row
 of the table into "Document not found". A handler provides:
 
-| Handler | Tasks (`convex/tasks/sync.ts`) | Artifacts (`convex/tasks/artifactSync.ts`) |
+| Handler | Tasks (`convex/tasks/sync.ts`) | Artifacts (`convex/artifacts/artifactSync.ts`) |
 |---|---|---|
-| `normalizeId` | `normalizeTaskId` | `normalizeTaskArtifactId` |
+| `normalizeId` | `normalizeTaskId` | `normalizeArtifactId` |
 | `checkRead` / `checkWrite` | `TASK_VIEW` / `TASK_UPDATE` on the task's project | `TASK_VIEW` / `TASK_UPDATE` on the owning task's project; `checkWrite` also rejects HTML artifacts and archived tasks |
 | `codec` | `TASK_DESCRIPTION_SCHEMA_EXTENSIONS` and its Markdown form | `ARTIFACT_SCHEMA_EXTENSIONS` (the description list for now) and its Markdown form |
-| `initialContent` | `tasks.description`, parsed; legacy plain text becomes a paragraph | `taskArtifacts.content`, parsed |
+| `initialContent` | `tasks.description`, parsed; legacy plain text becomes a paragraph | the `artifactContents` row, parsed |
 | `checkContent` (optional) | none | refuses a step or snapshot holding a `data:` image ([Task artifacts → Images](task-artifacts.md#images)) |
 | `onSnapshot` | writes `tasks.description` and its search text, logs `description_edited` | writes `content` as Markdown, `updatedAt` and `updatedBy`, logs `artifact_updated`; a catch-up writes `content` only |
 
-The client APIs are `api.tasks.sync.*` and `api.tasks.artifactSync.*`.
+The client APIs are `api.tasks.sync.*` and `api.artifacts.artifactSync.*`.
 
 ## Creating a doc
 

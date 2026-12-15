@@ -54,11 +54,11 @@ export function useResourceTaskDrop(
   projectId: string | undefined
 ): ResourceDropHandlers {
   const moveArtifact = useMutation(
-    api.tasks.artifacts.moveTaskArtifact
+    api.artifacts.artifacts.moveTaskArtifact
   ).withOptimisticUpdate((localStore, args) => {
     dropFromCachedLists(
       localStore,
-      api.tasks.artifacts.listTaskArtifactsByTask,
+      api.artifacts.artifacts.listTaskArtifactsByTask,
       args.artifactId
     );
   });
@@ -94,7 +94,7 @@ export function useResourceTaskDrop(
         try {
           if (payload.kind === "artifact") {
             await moveArtifact({
-              artifactId: payload.resourceId as Id<"taskArtifacts">,
+              artifactId: payload.resourceId as Id<"artifacts">,
               taskId: taskId as Id<"tasks">,
             });
           } else {

@@ -17,7 +17,7 @@ export async function fetchTaskResources(
   taskId: Id<"tasks">,
   options: FetchTaskResourcesOptions = {}
 ): Promise<{
-  artifacts: FunctionReturnType<typeof api.tasks.artifacts.listTaskArtifactsByTask>;
+  artifacts: FunctionReturnType<typeof api.artifacts.artifacts.listTaskArtifactsByTask>;
   files: FunctionReturnType<typeof api.tasks.attachments.listTaskAttachmentsByTask>;
   subtasks: FunctionReturnType<typeof api.tasks.core.listByParent>;
   comments?: TaskCommentSummary[];
@@ -25,7 +25,7 @@ export async function fetchTaskResources(
 }> {
   const commentLimit = options.commentLimit;
   const [artifacts, files, subtasks, commentsPage] = await Promise.all([
-    client.query(api.tasks.artifacts.listTaskArtifactsByTask, {
+    client.query(api.artifacts.artifacts.listTaskArtifactsByTask, {
       taskId,
     }),
     client.query(api.tasks.attachments.listTaskAttachmentsByTask, {
