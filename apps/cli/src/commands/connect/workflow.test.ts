@@ -3,6 +3,7 @@ import * as os from "node:os";
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 
 vi.mock("@inquirer/prompts", () => ({ confirm: vi.fn().mockRejectedValue(new Error("stdin is closed")) }));
 
@@ -581,6 +582,7 @@ describe("connect command concurrency", () => {
   });
 
   it("passes isolation to the agent runner", async () => {
+    stubPlatform("linux");
     await runConnect({
       convexUrl: "https://example.convex.cloud",
       apiKey: "sk_test",
@@ -592,6 +594,21 @@ describe("connect command concurrency", () => {
     expect(createAgentRunnerMock).toHaveBeenCalledWith(
       expect.objectContaining({ isolated: true })
     );
+  });
+
+  it("refuses requested and saved isolation on Windows before starting a runner (OS-2982)", async () => {
+    const base = { convexUrl: "https://example.convex.cloud", apiKey: "sk_test", projectId: "proj_test", paths: ["/tmp/repo"] };
+    profiles.set("registered", { name: "R", url: base.convexUrl, api_key: base.apiKey, project_id: base.projectId, paths: base.paths,
+      project_isolation: { identity: "a".repeat(64), organization_id: "org" } } as never);
+    stubPlatform("win32");
+    try {
+      await expect(runConnect({ ...base, isolated: true })).rejects.toThrow("isolated sandbox is unsupported on Windows");
+      await expect(runConnect({ ...base, profileKey: "registered" })).rejects.toThrow("isolated project registration is unsupported on Windows");
+      // A re-login drops the run flag, so the saved setting alone must refuse.
+      profiles.set("sandboxed", { name: "S", url: base.convexUrl, api_key: base.apiKey, project_id: base.projectId, paths: base.paths, isolated: true } as never);
+      await expect(runConnect({ ...base, profileKey: "sandboxed" })).rejects.toThrow("isolated sandbox is unsupported on Windows");
+      expect(createAgentRunnerMock).not.toHaveBeenCalled();
+    } finally { profiles.delete("registered"); profiles.delete("sandboxed"); }
   });
 
   it("prints a skills.sh hint when connecting without a project skill", async () => {
@@ -814,6 +831,15 @@ describe("connect command concurrency", () => {
       promptUnmatchedFolderMock.mockResolvedValue({ action: "add-folder", key: "app" });
       await runConnectCommandAction({ repo: "/workspace" }, cmd());
       expect(runnerPaths()).toEqual(["/workspace"]);
+    });
+
+    it("refuses an isolated profile on Windows before adding this folder to it (OS-2982)", async () => {
+      stubPlatform("win32");
+      profiles.set("app", { ...base, paths: ["/Users/alex/other"], isolated: true } as never);
+      promptUnmatchedFolderMock.mockResolvedValue({ action: "add-folder", key: "app" });
+      await expect(runConnectCommandAction({ repo: "/workspace" }, cmd())).rejects.toThrow("isolated sandbox is unsupported on Windows");
+      expect(profiles.get("app")?.paths).toEqual(["/Users/alex/other"]);
+      expect(createAgentRunnerMock).not.toHaveBeenCalled();
     });
 
     it("leaves an empty environment to setup instead of a mapping error", async () => {

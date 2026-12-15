@@ -15,6 +15,7 @@ import { servicePaths } from "../service/paths.js";
 import { CAPABILITIES } from "../service/server.js";
 import { remoteVersion, sshArgs, sshBridge } from "./ssh.js";
 import { remoteTarget } from "./workflow.js";
+import { fakeCommandPath, POSIX_FAKES } from "../../__tests__/test-helpers.js";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -30,15 +31,18 @@ SHELL="${directory}/bin/print-command" /bin/sh -c "$last" >> "${directory}/args"
   writeFileSync(join(directory, "bin", "login-shell"), `#!/bin/sh\nexec /bin/sh -c "$2"\n`);
   for (const name of ["print-command", "login-shell"]) chmodSync(join(directory, "bin", name), 0o755);
 };
-beforeEach(() => {
+beforeEach(context => {
+  context.skip(process.platform === "win32", POSIX_FAKES);
   directory = mkdtempSync(join(tmpdir(), "cv-ssh-"));
   mkdirSync(join(directory, "bin")); mkdirSync(join(directory, "my bin"));
   home = join(directory, "home"); mkdirSync(home, { mode: 0o700 });
   writeFileSync(join(directory, "my bin", "convoy"), `#!/bin/sh\nexec "${process.execPath}" --import tsx "${cli}" "$@"\n`);
   chmodSync(join(directory, "my bin", "convoy"), 0o755);
-  path = process.env.PATH!; process.env.PATH = `${join(directory, "bin")}:${path}`;
+  // A test that forgets fakeSsh gets this refusal, never the real ssh.
+  writeFileSync(join(directory, "bin", "ssh"), "#!/bin/sh\necho 'fake ssh not set up' >&2; exit 255\n", { mode: 0o755 });
+  path = process.env.PATH!; process.env.PATH = fakeCommandPath(join(directory, "bin"), ["ssh"], path);
 });
-afterEach(() => { mocks.spawn = undefined; process.env.PATH = path; rmSync(directory, { recursive: true, force: true }); });
+afterEach(() => { mocks.spawn = undefined; if (directory) { process.env.PATH = path; rmSync(directory, { recursive: true, force: true }); } });
 const remote = () => ({ name: "vm", host: "dev@vm", command: join(directory, "my bin", "convoy") });
 // A local service behind the fake ssh; the remote setup command only records its stdin.
 async function withService(run: () => Promise<void>) {

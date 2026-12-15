@@ -12,7 +12,9 @@ another project's files and use the same logins. It suits a personal laptop,
 dev box or VM. Isolated mode is for machines where projects must not see each
 other.
 
-Shared mode runs on macOS and Linux. Windows is unsupported and says so.
+Shared mode runs on macOS and Linux. On native Windows, only foreground
+connections run so far, and the service still refuses to start; see
+[CLI on native Windows](cli-windows.md).
 
 ## Mode
 

@@ -27,7 +27,7 @@ import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { authDescriptor, connectAuth, launchAuth, assertCredentialNames } from "../../lib/config/credentials/resolution.js";
 import type { ClaudeAuth, CodexAuth, CursorAuth, AntigravityAuth, OpencodeAuth } from "../../lib/config/credentials/validators.js";
 import { claudeSubscriptionSignedIn, launchProject, sharedRuntimeStates, watchSharedLogins } from "../project/launcher.js";
-import { environmentMode } from "../environment/resolution.js";
+import { environmentMode, refuseSavedOnWindows } from "../environment/resolution.js";
 import { acquireLock, leasePath, LockHeldError } from "../service/paths.js";
 import { guidance } from "../project/formatters.js";
 import { loginRuntimeSchema, projectIdentity, type LoginRuntime } from "../project/validators.js";
@@ -346,6 +346,7 @@ async function logUpdateNotice(newerVersion: Promise<string | null>): Promise<vo
 export async function runConnect(config: RunConnectConfig): Promise<void> {
   if (config.shutdownSignal?.aborted) return;
   const profile = config.profileKey ? getProfileByKey(config.profileKey) : undefined;
+  refuseSavedOnWindows(profile, config.isolated);
   const mode = environmentMode();
   if (mode === "isolated" && !profile?.project_isolation) {
     throw new Error("Use convoy project add to register this project before connecting in this environment.");
@@ -747,6 +748,7 @@ export async function runConnectCommandAction(
       process.exit(1);
     }
 
+    refuseSavedOnWindows(selectedProfile.profile);
     let paths = selectedProfile.profile.paths;
     if (choice.action === "add-folder") {
       addPathToProfile(choice.key, cwd);

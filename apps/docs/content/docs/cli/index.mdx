@@ -47,6 +47,22 @@ A successful install prints the command help. On macOS, Linux, and Windows,
 the global command is `convoy`. To run without a global install, substitute
 `npx @useconvoy/cli` for `convoy` in the commands below.
 
+### Windows
+
+Native Windows support is in progress. Install from PowerShell or Command
+Prompt as a standard user. You don't need admin rights, Developer Mode or WSL,
+and paths with spaces work. Verified so far: installing, `convoy --version`,
+setting up a profile with an API key, a project read with `convoy projects
+list`, and removing the profile with `convoy config delete`. Browser sign-in,
+connecting and running threads on Windows are not verified yet.
+
+On Windows, Convoy runs foreground connections on your own account. These
+exit with an error before changing anything: `convoy run`, managed
+environment commands and `--env`, `--isolated`, `--mode isolated`, and a
+profile saved with `isolated = true`. The CLI does not refuse `--remote`, but
+managing a Linux machine from Windows is not verified yet. For isolation, use
+one of the [Windows isolation options](/docs/cli/isolation-options#windows).
+
 For a source checkout, follow the
 [contributor quickstart](/docs/quickstart-source). There, substitute
 `pnpm cli:dev` for `convoy`.

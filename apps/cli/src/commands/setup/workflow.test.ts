@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -433,6 +434,39 @@ describe("runSetup", () => {
       paths: [process.cwd()],
       profileKey: "abc",
     });
+  });
+
+  it("refuses a re-login over a saved isolated profile on Windows before rewriting it (OS-2982)", async () => {
+    stubPlatform("win32");
+    mockPromptApiKey.mockResolvedValue("sk_user_prompted_key_1234567890");
+    mockPromptProfileKey.mockResolvedValue("abc");
+    mockGetProfileByKey.mockReturnValue({ name: "A", url: "https://test.convex.cloud", api_key: "k", project_id: "proj_abc123", paths: ["/a"], isolated: true });
+    const exitSpy = mockProcessExit();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    // No --profile-key: the user picks the isolated profile at the prompt, after sign-in.
+    await expect(runSetup({ url: "https://test.convex.cloud", project: "proj_abc123", profile: "Project Alpha" })).rejects.toThrow("process.exit:1");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(mockPromptProfileKey).toHaveBeenCalled();
+    expect(mockPromptWorkspacePath).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("isolated sandbox is unsupported on Windows"));
+    expect(mockSetProfileInConfig).not.toHaveBeenCalled();
+    expect(mockRunConnect).not.toHaveBeenCalled();
+  });
+
+  it("refuses a known isolated profile key on Windows before contacting the backend (OS-2982)", async () => {
+    stubPlatform("win32");
+    mockGetProfileByKey.mockReturnValue({ name: "A", url: "https://test.convex.cloud", api_key: "k", project_id: "proj_abc123", paths: ["/a"], isolated: true });
+    const exitSpy = mockProcessExit();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    for (const options of [{ apiKey: "sk_user_key_1234567890", force: true }, { authMethod: "browser" as const }]) {
+      await expect(runSetup({ url: "https://test.convex.cloud", project: "proj_abc123", profileKey: "abc", ...options })).rejects.toThrow("process.exit:1");
+    }
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(mockCreateConvexClient).not.toHaveBeenCalled();
+    expect(mockRunBrowserLogin).not.toHaveBeenCalled();
+    expect(mockSetProfileInConfig).not.toHaveBeenCalled();
   });
 
   it("prompts for workspace path during partial interactive setup", async () => {

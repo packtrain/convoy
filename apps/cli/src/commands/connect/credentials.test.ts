@@ -5,13 +5,14 @@ import { join } from "node:path";
 const mocks = vi.hoisted(() => ({ directory: "", launch: vi.fn(), runner: vi.fn(), states: vi.fn(), watch: vi.fn(), subscription: vi.fn(async () => false), mode: "isolated", profile: {} as Record<string, unknown> }));
 vi.mock("../project/launcher.js", () => ({ isProjectEnvironment: () => true, launchProject: mocks.launch, sharedRuntimeStates: mocks.states, watchSharedLogins: mocks.watch,
   claudeSubscriptionSignedIn: mocks.subscription }));
-vi.mock("../environment/resolution.js", () => ({ environmentMode: () => mocks.mode }));
+vi.mock("../environment/resolution.js", async original => ({ ...await original<typeof import("../environment/resolution.js")>(), environmentMode: () => mocks.mode }));
 vi.mock("../service/paths.js", async (actual) => ({ ...await actual<object>(), leasePath: (identity: string) => join(mocks.directory, `${identity}.lease`) }));
 vi.mock("../../agent/app/runner.js", () => ({
   createAgentRunner: mocks.runner, ConnectDiagnosticError: class extends Error {}, SessionConflictError: class extends Error {},
 }));
 vi.mock("../../lib/config/index.js", async (actual) => ({ ...await actual<object>(), getProfileByKey: () => mocks.profile }));
-vi.mock("../../lib/config/toml.js", () => ({
+vi.mock("../../lib/config/toml.js", async original => ({
+  ...await original<typeof import("../../lib/config/toml.js")>(),
   getConfigPath: () => join(mocks.directory, "config.toml"),
   readConfig: () => ({ keys: {} }),
 }));
