@@ -62,7 +62,7 @@ export async function listArtifactCommentRepliesByParent(
 export async function insertArtifactComment(
   ctx: MutationCtx,
   props: {
-    artifactId: Doc<"artifactComments">["artifactId"];
+    artifactId: Id<"artifacts">;
     taskId: Id<"tasks">;
     content: string;
     parentId?: Id<"artifactComments">;
