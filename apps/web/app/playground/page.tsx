@@ -13,6 +13,11 @@ const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
     description: "Name your project, simulate a CLI connection and preview your first agent thread.",
   },
   {
+    href: "/playground/automations",
+    title: "Automations",
+    description: "Project settings → Automations: the list, the form with When, Do and Run as, the action picker that follows the trigger, and the run history, on fixtures (OS-2801).",
+  },
+  {
     href: "/playground/agent-editor-layouts",
     title: "Agent editor layouts",
     description: "Prompt, Memory and Files on the agent edit page folded into one place: side tabs, file tabs, a file explorer, or page tabs, next to today's stacked sections.",
