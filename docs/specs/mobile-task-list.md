@@ -100,7 +100,11 @@ the layout described below.
 - Task-list and subtask wrappers share `useTaskCardDrag` for mouse gesture
   handling. The shared card marks its detail-opening areas so they can start
   drags while retaining click and keyboard opening. Nested metadata controls
-  remain excluded. Subtask cards do not add touch drag or reorder behavior.
+  remain excluded. Touch does not start a subtask card drag.
+- With a mouse, drag a subtask over the upper or lower half of a sibling
+  card to show a line above or below it. Dropping there changes only the
+  order within the same parent. Archived cards and read-only views do not
+  accept drops.
 - Keep an always-visible `+ Add task...` row below the subtask cards, including
   for an empty parent. Match the board's transparent input and muted plus;
   do not render a boxed field or hide the row until hover. Its accessible

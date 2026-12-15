@@ -161,18 +161,22 @@ describe("TaskDetailSubtasks", () => {
     expect(screen.getByRole("textbox", { name: "Add subtask" })).toBe(input);
   });
 
-  test("drags a subtask into the composer without moving it out of its parent", () => {
+  test.each(["composer", "before", "after"] as const)("drags a subtask without changing its parent: %s", (destination) => {
     panelWidth = 400;
     const parent = createTask();
     const child = createTask({
       _id: "child" as Task["_id"], clientId: "child-client",
       parentId: parent._id, name: "Child task", refId: "OS-2",
     });
+    const sibling = createTask({
+      _id: "sibling" as Task["_id"], clientId: "sibling-client",
+      parentId: parent._id, name: "Sibling", rank: destination === "before" ? "0|0:" : "0|z:",
+    });
     const operations = createTaskOperations();
     const onDropTask = vi.fn();
     render(<>
       <TaskDetailSubtasks
-        task={parent} allTasks={[parent, child]} taskOperations={operations}
+        task={parent} allTasks={[parent, child, sibling]} taskOperations={operations}
         inputRefs={createRef()} focusInput={vi.fn()} onOpenSubtask={vi.fn()}
         projectId={"project-1" as Id<"projects">}
       />
@@ -197,6 +201,19 @@ describe("TaskDetailSubtasks", () => {
       projectId: "project-1", taskIds: ["child"], taskRefIds: ["OS-2"],
     });
     expect(body.closest('[draggable="true"]')).not.toBeNull();
+    if (destination !== "composer") {
+      const target = screen.getByRole("button", { name: "Sibling" });
+      const dragOver = new MouseEvent("dragover", { bubbles: true, cancelable: true, clientY: destination === "before" ? 10 : 490 });
+      Object.assign(dragOver, { dataTransfer });
+      fireEvent(target, dragOver);
+      expect(dragOver.defaultPrevented).toBe(true);
+      expect(target.closest(`[data-drop-position="${destination}"]`)).toBeTruthy();
+      fireEvent.drop(target, { dataTransfer });
+      expect(operations.reorderTasks).toHaveBeenCalledWith(child._id, sibling._id, parent._id, destination);
+      expect(operations.setParent).not.toHaveBeenCalled();
+      expect(target.closest("[data-drop-position]")).toBeNull();
+      return;
+    }
     const composer = screen.getByTestId("composer-input");
     fireEvent.dragOver(composer, { dataTransfer });
     expect(screen.getByTestId("thread-composer-task-drop-overlay")).toBeTruthy();
