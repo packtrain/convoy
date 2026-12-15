@@ -386,7 +386,8 @@ worktrees removed through a shell command.
   copies changes, creates a replacement directory, or infers that work was merged.
 - Legacy threads with a creation spec can recover through its recorded parent
   path id. The CLI verifies the parent is inside a Git working tree and checks
-  the recorded Git remote when available, then records its local Git identity. This
+  the recorded Git remote when available, by [repo key](#repo-key) so an SSH host
+  alias or `insteadOf` rewrite still matches, then records its local Git identity. This
   cannot retrospectively distinguish a replacement clone with the same remote.
   Legacy existing-worktree threads can acquire this metadata while their profile
   entry survives. If both the entry and the recorded relationship are absent,
