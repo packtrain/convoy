@@ -12,7 +12,9 @@ list is written once, when the thread is created. When an event matches an
 Automation, Convoy finds the thread that caused the event, reads its rounds,
 and skips the run when this Automation is already at 3. Otherwise the new
 thread copies the list with this Automation raised by one. A change made by
-a person has no thread behind it, so the count starts again.
+a person has no thread behind it, so the count starts again. The list holds
+at most 20 Automations. An event that would add a 21st is skipped too, so
+the list on a thread stays small.
 
 Finding the thread costs one read. Task writes by an agent already carry the
 thread in their attribution

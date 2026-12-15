@@ -117,7 +117,7 @@ so nothing needs a migration.
 | `paused`, `pauseReason` | `pauseReason` is `run_limit` when the run limit paused it |
 | `actingUserId` | The member who last saved it |
 | `runAs` | `member` or `project` |
-| `trigger` | `kind`, named as the bus event is (`pull_request.opened`), and `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`), and `values` |
+| `trigger` | `kind`, named as the bus event is (`pull_request.opened`), `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`), and `values`, and for an issue Trigger `outsideAuthors` |
 | `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type and label. `generate_pr_guide` holds the stored composer with an empty prompt |
 | `runWindow` | When the current hour started and how many runs it has had |
 | `runCount` | How many run rows are kept, so the oldest is deleted past 100 |
@@ -148,7 +148,7 @@ Fields on existing tables:
 | Table | Field | For |
 |---|---|---|
 | `cliThreads` | `automationId` | The Automation that started the thread: the "Automation" badge and the link back |
-| `cliThreads` | `automationRounds` | [The round limit](#the-round-limit): a list of Automation and count, written once at creation |
+| `cliThreads` | `automationRounds` | [The round limit](#the-round-limit): a list of Automation and count, at most 20 entries, written once at creation |
 | `cliMessages` | `sentBy` kind `automation` | The first message's badge |
 | `events` | `pull_request` and `issue` subjects, later `commit` | GitHub events on the bus |
 | `events` | `key`, with an index | "Opened" runs once. The bus drops an event whose key it still holds ([internal event bus](internal-event-bus.md#event-keys)) |
@@ -248,7 +248,7 @@ A run checks these in order and stops at the first that fails.
 | 1 | The Automation is not paused. Archiving a project pauses its Automations | Nothing, silently |
 | 2 | The event is fresh | Nothing, silently |
 | 3 | Every condition passes | Nothing, silently |
-| 4 | The author is one of the repository's people | Nothing, silently |
+| 4 | The author is one of the repository's people, unless an issue Automation has its outside authors switch on | Nothing, silently |
 | 5 | "Opened" runs once for each pull request or issue. The bus checks this one, before the event reaches the run | Nothing, silently |
 | 6 | The round limit | A skipped run, `round_limit` |
 | 7 | The run limit | The Automation is paused and its Acting user is notified |
@@ -265,10 +265,18 @@ last updated on GitHub.
 installed Apps sets off an Automation: `author_association` is `OWNER`,
 `MEMBER`, or `COLLABORATOR`, or the author is a Bot account. Anyone can open
 a pull request in a public repository, and a thread is an agent run on a
-member's machine that reads it. This is a security rule, not a setting. A
-Pull request watch has the same rule for comments. Whether an issue from an
-outside author may create a task, with no thread, is decided when slice 5
-is planned. Until then the rule covers issues too.
+member's machine that reads it. For a pull request this is a security rule,
+not a setting. A Pull request watch has the same rule for comments.
+
+An issue has the same rule, with a switch on the Automation, off by default:
+**Also run for issues from people outside the repository** (slice 5). Most
+bug reports in a public repository come from outside it, and an Automation
+that only creates a task from them starts no agent. The switch is offered
+for every Action of an issue Trigger, and the form warns under it: "Anyone
+can open an issue in a public repository. A thread started from one reads
+what a stranger wrote, and a task created from one can set off other
+Automations." Whoever turns it on takes that risk. It is stored on the
+Trigger as `outsideAuthors`.
 
 **Opened once.** Reopening is not opening. A pull request that is marked
 ready, turned back into a draft, and marked ready again runs an "opened"
@@ -299,6 +307,10 @@ An Automation may react to its own work at most 3 times in a row
   - A is at 1 or 2: A runs. The new thread copies the list with A raised by
     one.
   - A is at 3: the run is skipped as `round_limit`.
+  - The list already names 20 Automations and A is not one of them: the run
+    is skipped as `round_limit`. A chain through 20 different Automations
+    with no person in between is a runaway, and the list on a thread stays
+    small.
 - A person's change has no rounds behind it, so the count starts again.
 
 Finding the thread that caused an event:
@@ -535,7 +547,7 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
 
 | Reason | Cause | Shown as |
 |---|---|---|
-| `round_limit` | The Automation already ran 3 times in a row on its own work | "Skipped, round limit reached" |
+| `round_limit` | The Automation already ran 3 times in a row on its own work, or 20 other Automations ran on the way to this event | "Skipped, round limit reached" |
 | `unavailable` | The Acting user, CLI profile, Project agent, or List is gone | A warning that names what is gone |
 | `run_limit` | The Automation reached the project's Runs per hour | "Paused after 100 runs in an hour" |
 
@@ -558,7 +570,7 @@ follow `convoy threads create`.
 convoy automations list [--json]
 convoy automations get <automationId> [--json]
 convoy automations create --name <name> --on <trigger> --do <action>
-                          [--where <condition>]...
+                          [--where <condition>]... [--outside-authors]
                           --profile-id <profileId> --path-id <pathId> --cli-type <type>
                           [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
                           [--prompt <text> | --prompt-file <path>] [--workspace worktree|local]
@@ -581,6 +593,8 @@ convoy automations limit [<runsPerHour>]
   field is the value, `field=a,b` when it is one of them, `labels=a+b` when
   it has all of them, and `field~text` when it contains the text. `--where "target-branch=main" --where
   "title~login"`.
+- `--outside-authors` is for the issue Triggers. It turns on "Also run for
+  issues from people outside the repository".
 - `--foreground` turns the Background thread toggle off.
 - `--list`, `--task-type`, `--label`, and `--start-thread` are for `--do
   task`. With `--start-thread` the thread flags are required.
@@ -635,7 +649,9 @@ form as the user changes it.
   as the rest of the app does (a label with its color, a status with its
   badge, a List with its icon), with several picks where the field allows
   them. Labels have an Any of or All of select as their operator. Only
-  "contains" takes typed text.
+  "contains" takes typed text. An issue Trigger has the outside authors
+  switch under its conditions, with its warning
+  ([Rules every event passes](#rules-every-event-passes)).
 - **Do:** the Action, from the ones that fit the Trigger, and its settings:
   the real thread composer in config mode and the Background thread switch
   for Start a thread, the List selector and the task type selector that the
@@ -747,8 +763,8 @@ app, with a test repository.
    skip. The Develop and Review example above runs as written.
 5. **Issue Triggers and Create a task.** Issue opened, Issue closed, Label
    added to an issue, the Action with its List, task type, and label, the
-   "Start a thread on the new task" checkbox, and the picker that hides
-   Actions that do not fit. Verify: label an issue and see a task in the
+   "Start a thread on the new task" checkbox, the outside authors switch,
+   and the picker that hides Actions that do not fit. Verify: label an issue and see a task in the
    chosen List with a thread on it.
 6. **Generate a PR Guide.** The Action, with the Guide prompt builder moved to
    shared code as the first commit. Verify: open a pull request and see a

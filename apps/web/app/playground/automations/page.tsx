@@ -209,6 +209,8 @@ type Automation = {
   /** Create a task only: also start a thread on the new task. */
   startThread: boolean;
   background: boolean;
+  /** Issue Triggers only: also run for issues from people outside the repository. */
+  outsideAuthors?: boolean;
   prompt: string;
   profile: string;
   path: string;
@@ -795,6 +797,22 @@ function AutomationForm({
             <CatalogPicker id="automation-trigger" noun="triggers" items={TRIGGER_ITEMS} value={draft.trigger} onChange={setTrigger} />
           </div>
           <ConditionRows draft={draft} onChange={(conditions) => set({ conditions })} />
+          {about === "issue" ? (
+            <div className="col-span-full flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <Label>Also run for issues from people outside the repository</Label>
+                <p className="text-sm text-muted-foreground">
+                  Anyone can open an issue in a public repository. A thread started from one reads what a stranger wrote, and a task created from one can set off other automations.
+                </p>
+              </div>
+              <Switch
+                aria-label="Also run for issues from people outside the repository"
+                className="shrink-0"
+                checked={draft.outsideAuthors ?? false}
+                onCheckedChange={(outsideAuthors) => set({ outsideAuthors })}
+              />
+            </div>
+          ) : null}
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
 
