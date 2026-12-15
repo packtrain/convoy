@@ -83,9 +83,12 @@ would self-suppress the only notification recipient. Browser-driven wind-downs
 (cancel run, delete thread) set the acting user so consumers can apply
 self-action suppression.
 
-Events from outside Convoy, such as a failed GitHub check, do not go through
-the bus. Triggers handle them
-([ADR 0015](../adr/0015-triggers-are-their-own-domain.md)).
+Events from outside Convoy go through the bus too
+([ADR 0021](../adr/0021-trigger-events-arrive-on-the-internal-event-bus.md)).
+The GitHub sync will emit pull request and issue events where it writes the
+stored rows, with new subject kinds, and Automations will register as the
+second handler. Neither is built yet; the types are listed in
+[Automations → GitHub transitions](automations.md#github-transitions).
 
 Out of scope (add when a consumer needs them): restore/unarchive, priority,
 due date, label, list, parent, delegation, name/description edits, attachments,

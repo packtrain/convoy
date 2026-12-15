@@ -1,5 +1,7 @@
 # Triggers are their own domain, and providers report events to it
 
+Superseded by [ADR 0021](0021-trigger-events-arrive-on-the-internal-event-bus.md).
+
 Triggers live in `convex/triggers/`, beside `integrations/`, not inside a
 provider folder. A provider turns a webhook into a Trigger event: it routes
 the webhook, reads the state from its platform, and reports a subject, the
@@ -34,5 +36,6 @@ We rejected three alternatives.
 
 This follows [ADR 0013](0013-one-folder-per-integration-provider.md): what
 is specific to a platform stays in its provider folder, and nothing is
-shared before a second consumer exists. Behavior details live in the
-[triggers spec](../specs/triggers.md).
+shared before a second consumer exists. The design it describes was never
+built. The current behavior is in the
+[automations spec](../specs/automations.md).

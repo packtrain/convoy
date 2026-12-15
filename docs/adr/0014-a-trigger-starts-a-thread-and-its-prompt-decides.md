@@ -1,5 +1,7 @@
 # A Trigger starts a thread, and its prompt decides what the event means
 
+Superseded by [ADR 0020](0020-an-automation-pairs-a-trigger-with-an-action.md).
+
 A Trigger is a project rule: one event kind with its filter, a stored thread
 composer, and an Acting user. When the event happens, Convoy starts a new
 thread as the Acting user with the Trigger's prompt followed by the event's
@@ -47,5 +49,5 @@ We rejected five alternatives.
 The cost: two unrelated events that arrive at the same moment can each
 create a task, since their threads run in parallel. We accept that in v1.
 The thread also runs on the Acting user's machine, so a failure while it is
-offline waits until it connects. Behavior details live in the
-[triggers spec](../specs/triggers.md).
+offline waits until it connects. The design it describes was never built. The current behavior is in the
+[automations spec](../specs/automations.md).

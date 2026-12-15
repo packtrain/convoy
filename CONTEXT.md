@@ -689,11 +689,13 @@ _Avoid_: Run detail page, full run view
 - A **Recurrence** may start a **CLI thread** or a **Workflow run** on each **Occurrence**. Without that, an Occurrence is a plain **Task** for a person.
 - The **Project agent** of a **Recurrence**'s thread is always the one the **Recurring task** is assigned to.
 - Archiving a project pauses its **Recurring tasks**, and so does becoming an **Inactive project**. Neither is undone automatically.
-- An **Automation** belongs to one project and has one **Trigger**, one **Action**, and exactly one **Acting user**. While that user cannot start threads in the project, every **Trigger event** is skipped, until another member saves the Automation's composer and becomes its Acting user.
+- An **Automation** belongs to one project and has one **Trigger**, one or more **Actions** performed in order, and exactly one **Acting user**. While that user cannot start threads in the project, every **Trigger event** is skipped, until another member saves the Automation's composer and becomes its Acting user.
 - A **Trigger** and an **Action** are independent, and any pair is allowed when the Trigger's event gives the Action what it needs.
 - An **Automation** has one **Automation run** for each **Trigger event** that passes its conditions. A pull request or an Issue opens once: reopening it is not a Trigger event.
 - An **Automation run**'s **CLI thread** is an ordinary thread of the **Acting user**. Deleting the **Automation** leaves it.
-- An **Automation** on pull requests may start Guide runs in place of plain threads. The **Acting user** is the requester of each **Guide** it starts, and a later commit gets a **Follow-up guide**.
+- **Automations** may set each other off. An **Automation** reacts to its own work at most 3 times in a row, counted on the **CLI threads** it starts; a change made by a person starts the count again.
+- An **Automation** that reaches its project's runs-per-hour number is paused until a person resumes it.
+- An **Automation** on pull requests may start Guide runs in place of plain threads. The **Acting user** is the requester of each **Guide** it starts.
 - A Pull request watch messages a thread about its **Attached pull request**; an **Automation** starts a thread for a branch no thread is watching, or for a new pull request.
 - A **Task** stores its current container as a list key.
 - A **List** belongs to one project.

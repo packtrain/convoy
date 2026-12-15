@@ -366,7 +366,7 @@ agent automation and Workflow Prompt steps do. It holds:
 - CLI type, model, effort, and mode overrides. They apply to a single thread.
   A Workflow run takes them from the workflow.
 
-A Trigger stores the same composer ([Triggers → Stored composer](triggers.md#stored-composer)),
+An Automation stores the same composer ([Automations → Stored composer](automations.md#stored-composer)),
 so the two share one validator, `storedComposerValidator` in
 `convex/lib/contracts/storedComposer.ts`: the prompt as composer content, the
 CLI profile, the path, the workspace, and the runtime overrides. The agent and
