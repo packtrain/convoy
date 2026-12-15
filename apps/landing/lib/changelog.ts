@@ -16,6 +16,40 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-15",
+    title: "Usage limit warnings on keys",
+    summary:
+      "When a run stops at a usage limit, Convoy remembers which key hit it. The model picker warns you before you pick that key again.",
+    image: {
+      src: "/images/changelog/2026-12-15-key-usage-limits.png",
+      alt: "A thread with its model picker open on the Key section, where the claude-max key has a second amber line reading Usage limit, resets in 2h 14m",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "A key that hit a usage limit gets a second line in the model picker's Key section and the Continue on menu, with the time until it resets.",
+          "The warning shows in your other threads and new composers on the same connection. A successful run on the key clears it.",
+          "On a self-hosted install, `./self-hosted/start.sh` offers to walk the upgrade stops you skipped. It backs up the backend, deploys each stop and waits for its migrations.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "A failed Claude Code run says what went wrong in plain words. The raw detail sits under Diagnostics on the card.",
+          "`convoy threads list` and the MCP `list_threads` tool leave out context window usage. Pass `--include-context` or `includeContext` to get it.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed Download as PDF switching the app to the light theme behind the print dialog.",
+          "Fixed worktree runs failing when the repository's remote used an SSH host alias or an `insteadOf` rewrite.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-14",
     title: "Quote diff lines into chat",
     summary:
@@ -35,6 +69,7 @@ export const changelog: ChangelogEntry[] = [
           "`convoy threads send` takes `--cli-model`, `--cli-effort` and `--cli-mode`. The MCP `send_thread_message` tool takes the same three.",
           "The MCP tools `watch_pull_request` and `unwatch_pull_request` let an agent without a shell watch its thread's pull request.",
           "Press Cmd/Ctrl+Shift+comma or period in the composer to lower or raise the reasoning effort.",
+          "The artifact panel's Download button is a menu. Pick the source file, or PDF to open the browser's print dialog.",
         ],
       },
       {
@@ -44,6 +79,7 @@ export const changelog: ChangelogEntry[] = [
           "A full-page artifact shows its task after the artifact name, linked to the task page.",
           "`convoy remote list` labels Tailscale hosts. An unreachable one gets a hint that Tailscale may be off.",
           "A CLI older than 0.183.0 now gets an upgrade message when it connects.",
+          "A self-hosted deploy that skipped an upgrade stop now stops before it pushes and lists the stops you missed.",
         ],
       },
       {
@@ -54,6 +90,7 @@ export const changelog: ChangelogEntry[] = [
           "Fixed checkboxes in an artifact ignoring clicks.",
           "Fixed slash-command links showing as raw Markdown in run labels, scheduled messages and thread titles.",
           "Fixed `convoy connect` in a devcontainer dropping folders outside the workspace mapping without a word. It now warns, and refuses when no folder maps.",
+          "Fixed self-hosted installs from the first release failing to deploy the latest `main`.",
         ],
       },
     ],
