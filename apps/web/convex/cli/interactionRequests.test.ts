@@ -2,6 +2,7 @@ import { expect, test, describe, vi, beforeEach, afterEach } from "vitest";
 import { cancelPendingInteractionRequestsForThread } from "./interactionRequests";
 import { api } from "../_generated/api";
 import { createTestContext } from "../../convex-testing";
+import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
 
 describe("cliInteractionRequests", () => {
   beforeEach(() => {
@@ -334,9 +335,7 @@ describe("cliInteractionRequests", () => {
   test("create requires an active claim by the calling session", async () => {
     const s = await setup();
     await s.t.run(async (runCtx) => {
-      await runCtx.db.patch("cliThreads", s.chat._id, {
-        claimLeaseExpiresAt: Date.now() - 1,
-      });
+      await extendThreadClaimLease(runCtx, s.chat._id, Date.now() - 1);
     });
 
     await expect(createRequest(s)).rejects.toThrow(/not claimed/i);

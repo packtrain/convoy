@@ -594,20 +594,6 @@ async function createTaskThread(
   });
 }
 
-/** A `tasks.agentThreadWork` entry as the initial release wrote it. */
-function legacyEntry(threadId: Id<"cliThreads">, userId: Id<"users">) {
-  return {
-    threadId,
-    threadTitle: "Legacy title",
-    userId,
-    userName: "Legacy name",
-    cliType: "claude-code" as const,
-    status: "completed" as const,
-    source: "workflow_run" as const,
-    updatedAt: 100,
-  };
-}
-
 describe("agentThreadWork storage (OS-2579)", () => {
   test("thread lifecycle writes leave the task document untouched", async () => {
     const ctx = createTestContext();
@@ -622,12 +608,10 @@ describe("agentThreadWork storage (OS-2579)", () => {
     expect(await getAgentThreadWork(asUser, task._id)).toMatchObject([{ threadId, threadTitle: "Renamed" }]);
   });
 
-  test("listByProject leaves agentThreadWork out, legacy task arrays included", async () => {
+  test("listByProject leaves agentThreadWork out", async () => {
     const ctx = createTestContext();
-    const { user, project, asUser, t, profile, task } = await setupThreadFixture(ctx);
-    const threadId = await createTaskThread(asUser, profile._id, task._id);
-    // An install that never ran moveAgentThreadWorkToTable still holds the array (OS-2995).
-    await t.run((runCtx) => runCtx.db.patch("tasks", task._id, { agentThreadWork: [legacyEntry(threadId, user._id)] }));
+    const { project, asUser, profile, task } = await setupThreadFixture(ctx);
+    await createTaskThread(asUser, profile._id, task._id);
 
     const tasks = await asUser.query(api.tasks.core.listByProject, { projectId: project._id });
     expect(tasks.find((listed) => listed._id === task._id)).not.toHaveProperty("agentThreadWork");
@@ -703,59 +687,5 @@ describe("tasks.agentThreadWork.listByTasks", () => {
     });
 
     expect(result).toEqual([]);
-  });
-});
-
-// OS-2995: self-hosted installs from before OS-2614 never ran this migration.
-describe("moveAgentThreadWorkToTable migration", () => {
-  test("moves legacy task arrays into rows, keeps their snapshots, and clears the field", async () => {
-    const ctx = createTestContext();
-    const { user, asUser, t, profile, task } = await setupThreadFixture(ctx);
-    // `legacyOnly` predates the deploy; `syncedSince` changed state after it,
-    // so it already has a row with a fresher status but the default source.
-    const legacyOnly = await createTaskThread(asUser, profile._id, task._id);
-    const syncedSince = await createTaskThread(asUser, profile._id, task._id);
-    await t.run(async (runCtx) => {
-      const legacyRow = await runCtx.db
-        .query("agentThreadWork")
-        .withIndex("by_thread", (q) => q.eq("threadId", legacyOnly))
-        .unique();
-      await runCtx.db.delete("agentThreadWork", legacyRow!._id);
-      await runCtx.db.patch("tasks", task._id, {
-        agentThreadWork: [legacyEntry(legacyOnly, user._id), { ...legacyEntry(syncedSince, user._id), createdAt: 50 }],
-      });
-    });
-
-    await t.mutation(internal.migrations.moveAgentThreadWorkToTable, { reset: true });
-
-    const entries = await getAgentThreadWork(asUser, task._id);
-    expect(entries?.find((entry) => entry.threadId === legacyOnly)).toMatchObject({
-      ...legacyEntry(legacyOnly, user._id),
-      createdAt: 100,
-    });
-    expect(entries?.find((entry) => entry.threadId === syncedSince)).toMatchObject({
-      status: "pending",
-      source: "workflow_run",
-      createdAt: 50,
-    });
-    expect((await t.run((runCtx) => runCtx.db.get("tasks", task._id)))?.agentThreadWork).toBeUndefined();
-  });
-
-  test("skips legacy entries whose thread was deleted or moved to another task", async () => {
-    const ctx = createTestContext();
-    const { user, project, asUser, t, profile, task } = await setupThreadFixture(ctx);
-    const otherTask = await ctx.task(project._id, user._id, { name: "Other" });
-    const deleted = await createTaskThread(asUser, profile._id, task._id);
-    const moved = await createTaskThread(asUser, profile._id, otherTask._id);
-    // Deleted after the deploy: its row is gone, but the legacy array still lists it.
-    await asUser.mutation(api.cli.threads.core.remove, { threadId: deleted });
-    await t.run((runCtx) =>
-      runCtx.db.patch("tasks", task._id, { agentThreadWork: [legacyEntry(deleted, user._id), legacyEntry(moved, user._id)] })
-    );
-
-    await t.mutation(internal.migrations.moveAgentThreadWorkToTable, { reset: true });
-
-    expect(await getAgentThreadWork(asUser, task._id)).toEqual([]);
-    expect(await getAgentThreadWork(asUser, otherTask._id)).toMatchObject([{ threadId: moved, userName: user.name }]);
   });
 });

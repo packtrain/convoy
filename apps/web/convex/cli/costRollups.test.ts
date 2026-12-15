@@ -267,8 +267,9 @@ describe("cost rollup sink (appendRunContent)", () => {
 
   test("a zero snapshot resets persisted state without creating a run", async () => {
     const base = await setupClaimedRun({ cliType: "codex" });
-    await base.t.run((runCtx) => runCtx.db.patch("cliThreads", base.chat._id, {
-      codexUsageCursor: { inputTokens: 100, cachedInputTokens: 40, outputTokens: 20 },
+    await base.t.run((runCtx) => runCtx.db.insert("cliThreadCodexUsageCursors", {
+      threadId: base.chat._id,
+      cursor: { inputTokens: 100, cachedInputTokens: 40, outputTokens: 20 },
     }));
     await base.t.mutation(api.cli.messages.appendRunContent, {
       messageId: base.started.assistantMessageId,
@@ -469,8 +470,6 @@ describe("cost rollup sink (appendRunContent)", () => {
       outputTokens: 65,
     });
 
-    // The cursor lives off the thread row, so a usage batch re-runs no thread query (OS-2550).
-    expect((await base.t.run((runCtx) => runCtx.db.get("cliThreads", base.chat._id)))?.codexUsageCursor).toBeUndefined();
     expect(await readCodexCursor(base)).toMatchObject({
       inputTokens: 260,
       cachedInputTokens: 170,
@@ -621,10 +620,13 @@ describe("Codex pricing across append boundaries", () => {
     for (const split of [false, true]) {
       const base = await setupClaimedRun({ cliType: "codex", cliModel: "gpt-5.5" });
       const task = await base.ctx.task(base.project._id, base.user._id);
-      await base.t.run((ctx) => ctx.db.patch("cliThreads", base.chat._id, {
-        associatedTaskId: task._id,
-        codexUsageCursor: { inputTokens: 100, cachedInputTokens: 20, outputTokens: 10 },
-      }));
+      await base.t.run(async (ctx) => {
+        await ctx.db.patch("cliThreads", base.chat._id, { associatedTaskId: task._id });
+        await ctx.db.insert("cliThreadCodexUsageCursors", {
+          threadId: base.chat._id,
+          cursor: { inputTokens: 100, cachedInputTokens: 20, outputTokens: 10 },
+        });
+      });
       const chunks = [200, 300].map((inputTokens) => ({
         type: "thread/tokenUsage/updated",
         data: JSON.stringify({ tokenUsage: { total: {

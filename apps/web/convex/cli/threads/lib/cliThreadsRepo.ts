@@ -84,15 +84,11 @@ async function getThreadAccessRow(ctx: Ctx, threadId: Id<"cliThreads">): Promise
 
 /**
  * The thread's access fields without a dependency on the hot thread row, so run
- * lifecycle writes don't re-run the caller (OS-2615). Null with neither an access row nor a thread.
+ * lifecycle writes don't re-run the caller (OS-2615). Null without an access row.
  */
 export async function getThreadAccess(ctx: Ctx, threadId: Id<"cliThreads">): Promise<ThreadAccess | null> {
   const row = await getThreadAccessRow(ctx, threadId);
-  if (row) {
-    return { ...row, _id: row.threadId };
-  }
-  // Until the backfillThreadAccess migration has run.
-  return ctx.db.get("cliThreads", threadId);
+  return row ? { ...row, _id: row.threadId } : null;
 }
 
 /** Batch-get threads by id; ids that no longer resolve are dropped. */
@@ -1148,8 +1144,7 @@ async function getClaimLease(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<
 /** When the thread's claim lease ends, or undefined. Claim gates only: it reads the hot lease row (OS-2550). */
 export async function getThreadClaimLeaseExpiresAt(ctx: Ctx, thread: Doc<"cliThreads">): Promise<number | undefined> {
   const lease = await getClaimLease(ctx, thread._id);
-  // A claim from before OS-2550, not yet renewed or migrated, keeps its lease on the thread row.
-  return lease ? lease.expiresAt : thread.claimLeaseExpiresAt;
+  return lease?.expiresAt;
 }
 
 /** Set the claim lease expiry (the `heartbeatClaim` path). Writes only the lease row, never the thread. */
@@ -1255,9 +1250,6 @@ export async function resetThreadClaim(ctx: MutationCtx, threadId: Id<"cliThread
     hasPendingUserMessages: patch.hasPendingUserMessages,
     queueHeldAt: patch.queueHeldAt,
     claimedBySessionId: undefined,
-    // Legacy pre-OS-2550 lease fields.
-    claimedAt: undefined,
-    claimLeaseExpiresAt: undefined,
     activeAssistantMessageId: undefined,
     streamWatchdogId: undefined,
     lastActivityAt: patch.now,
@@ -1637,8 +1629,7 @@ async function getCodexUsageCursorRow(
 /** The Codex cumulative-usage cursor (OS-1527), kept off the thread row (OS-2550). See `docs/specs/cost-tracking.md`. */
 export async function getThreadCodexUsageCursor(ctx: Ctx, thread: Doc<"cliThreads">): Promise<CodexUsageCursor | undefined> {
   const row = await getCodexUsageCursorRow(ctx, thread._id);
-  // Legacy until the moveThreadClaimLeases migration has run; OS-2621 drops it.
-  return row ? row.cursor : thread.codexUsageCursor;
+  return row?.cursor;
 }
 
 export async function setThreadCodexUsageCursor(

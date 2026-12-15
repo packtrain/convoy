@@ -4,6 +4,7 @@ import type { Id } from "../../_generated/dataModel";
 import { createTestContext, readThreadStreamMetadata, setupFakeTimers } from "../../../convex-testing";
 import { deleteSession } from "../lib/cliSessionsRepo";
 import { MAX_EXTERNAL_LINKS_PER_TASK } from "@/lib/tasks/external-links";
+import { extendThreadClaimLease } from "./lib/cliThreadsRepo";
 
 setupFakeTimers();
 
@@ -247,7 +248,6 @@ describe("chat claiming loop", () => {
     const chat = await ctx.cliThread(user._id, project._id, profile._id, {
       hasPendingUserMessages: true,
       claimedBySessionId: session._id,
-      claimedAt: Date.now(),
       claimLeaseExpiresAt: Date.now() + 60_000,
       processingState: "claimed",
       status: "pending",
@@ -375,9 +375,8 @@ describe("chat claiming loop", () => {
       await runCtx.db.patch("cliThreads", chat._id, {
         activeAssistantMessageId: assistantMessage._id,
         claimedBySessionId: session._id,
-        claimedAt: Date.now(),
-        claimLeaseExpiresAt: Date.now() + 60_000,
       });
+      await extendThreadClaimLease(runCtx, chat._id, Date.now() + 60_000);
       await runCtx.db.insert("cliMessageStreamHeads", {
         messageId: assistantMessage._id,
         nextChunkOrder: 5,
@@ -433,9 +432,8 @@ describe("chat claiming loop", () => {
       await runCtx.db.patch("cliThreads", chat._id, {
         activeAssistantMessageId: assistantMessage._id,
         claimedBySessionId: session._id,
-        claimedAt: Date.now(),
-        claimLeaseExpiresAt: Date.now() + 60_000,
       });
+      await extendThreadClaimLease(runCtx, chat._id, Date.now() + 60_000);
     });
 
     await t.mutation(api.cli.interactionRequests.create, {
@@ -495,9 +493,8 @@ describe("chat claiming loop", () => {
       await runCtx.db.patch("cliThreads", chat._id, {
         activeAssistantMessageId: assistantMessage._id,
         claimedBySessionId: session._id,
-        claimedAt: Date.now(),
-        claimLeaseExpiresAt: Date.now() + 60_000,
       });
+      await extendThreadClaimLease(runCtx, chat._id, Date.now() + 60_000);
     });
 
     await t.mutation(api.cli.interactionRequests.create, {
@@ -557,7 +554,6 @@ describe("claim lease storage (OS-2550)", () => {
     await s.t.mutation(api.cli.threads.runControl.claimThread, { threadId, sessionId: s.session._id, leaseMs: 60_000, apiKey: s.key });
     expect((await s.lease())?.expiresAt).toBeGreaterThanOrEqual(claimedAt + 60_000);
     const before = await s.thread();
-    expect(before?.claimLeaseExpiresAt).toBeUndefined();
 
     await vi.advanceTimersByTimeAsync(30_000);
     const renewedAt = Date.now();
@@ -577,17 +573,6 @@ describe("claim lease storage (OS-2550)", () => {
     expect(await s.lease()).toBeNull();
   });
 
-  test("an expired lease row ends the claim even with a live legacy lease on the thread", async () => {
-    const s = await setup();
-    const threadId = s.chat._id;
-    await s.t.mutation(api.cli.threads.runControl.claimThread, { threadId, sessionId: s.session._id, leaseMs: 1_000, apiKey: s.key });
-    await s.t.run((c) => c.db.patch("cliThreads", threadId, { claimLeaseExpiresAt: Date.now() + 60_000 }));
-    await vi.advanceTimersByTimeAsync(1_100);
-    expect(await s.t.mutation(api.cli.threads.runControl.heartbeatClaim, {
-      threadId, sessionId: s.session._id, leaseMs: 60_000, apiKey: s.key,
-    })).toBe(false);
-  });
-
   test("isClaimActiveForSession reads no lease, so a renewal re-runs nothing (OS-2615)", async () => {
     const s = await setup();
     const threadId = s.chat._id;
@@ -603,41 +588,6 @@ describe("claim lease storage (OS-2550)", () => {
     })).toBe(false);
   });
 
-  test("a legacy lease on the thread row stays live, and renewal moves it to the lease row", async () => {
-    const s = await setup({ processingState: "claimed", claimLeaseExpiresAt: Date.now() + 60_000 });
-    const threadId = s.chat._id;
-    await s.t.run((c) => c.db.patch("cliThreads", threadId, { claimedBySessionId: s.session._id }));
-    expect(await s.t.query(api.cli.threads.runControl.isClaimActiveForSession, {
-      threadId, sessionId: s.session._id, apiKey: s.key,
-    })).toBe(true);
-    const renewedAt = Date.now();
-    expect(await s.t.mutation(api.cli.threads.runControl.heartbeatClaim, {
-      threadId, sessionId: s.session._id, leaseMs: 120_000, apiKey: s.key,
-    })).toBe(true);
-    expect((await s.lease())?.expiresAt).toBeGreaterThanOrEqual(renewedAt + 120_000);
-  });
-
-  test("the claimed-threads migration moves the lease and Codex cursor off the thread row", async () => {
-    const cursor = { inputTokens: 10, cachedInputTokens: 2, outputTokens: 3 };
-    const leaseExpiresAt = Date.now() + 60_000;
-    const s = await setup({ processingState: "claimed", claimedAt: Date.now(), claimLeaseExpiresAt: leaseExpiresAt, codexUsageCursor: cursor });
-    const idle = await s.ctx.cliThread(s.user._id, s.project._id, s.profile._id, { claimLeaseExpiresAt: Date.now() - 1 });
-    await s.t.run((c) => c.db.patch("cliThreads", s.chat._id, { claimedBySessionId: s.session._id }));
-
-    await s.t.mutation(internal.migrations.moveThreadClaimLeases, { reset: true });
-
-    const moved = await s.thread();
-    expect(moved?.claimLeaseExpiresAt).toBeUndefined();
-    expect(moved?.claimedAt).toBeUndefined();
-    expect(moved?.codexUsageCursor).toBeUndefined();
-    expect((await s.lease())?.expiresAt).toBe(leaseExpiresAt);
-    const cursorRow = await s.t.run((c) =>
-      c.db.query("cliThreadCodexUsageCursors").withIndex("by_threadId", (q) => q.eq("threadId", s.chat._id)).unique());
-    expect(cursorRow?.cursor).toEqual(cursor);
-    // An unclaimed thread's stale lease is dropped, not moved.
-    expect((await s.t.run((c) => c.db.get("cliThreads", idle._id)))?.claimLeaseExpiresAt).toBeUndefined();
-    expect(await s.t.run((c) => c.db.query("cliThreadClaimLeases").collect())).toHaveLength(1);
-  });
 });
 
 describe("reportExecutionBranch (OS-1247)", () => {
@@ -1017,42 +967,6 @@ describe("reportPullRequest (OS-1370)", () => {
 });
 
 describe("streamingWatchdogTick", () => {
-  test("keeps a run alive on a legacy session that has not heartbeated since the deploy (OS-2549)", async () => {
-    const ctx = createTestContext();
-    const { user, project, asUser, t } = await ctx.setupProject();
-    const profile = await ctx.cliProfile(user._id, project._id);
-    const apiKeyResult = await asUser.mutation(api.apiKeys.core.create, {
-      name: "CLI Key",
-      expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-    });
-    // Pre-deploy shape: fresh legacy timestamp, no stored state, no heartbeat row.
-    const session = await ctx.cliSession(profile._id, apiKeyResult.id, { isOnline: undefined, lastHeartbeatAt: Date.now() });
-    const chat = await ctx.cliThread(user._id, project._id, profile._id, { hasPendingUserMessages: true, status: "pending" });
-    const userMessage = await ctx.cliMessage(chat._id, profile._id, { role: "user" });
-    await t.mutation(api.cli.threads.runControl.claimThread, {
-      threadId: chat._id,
-      sessionId: session._id,
-      leaseMs: 60_000,
-      apiKey: apiKeyResult.key,
-    });
-    const started = await t.mutation(api.cli.messages.startRunResponse, {
-      threadId: chat._id,
-      sessionId: session._id,
-      userMessageIds: [userMessage._id],
-      apiKey: apiKeyResult.key,
-    });
-
-    await vi.advanceTimersByTimeAsync(10_000);
-    await t.mutation(internal.cli.threads.runControl.streamingWatchdogTick, {
-      threadId: chat._id,
-      intervalMs: 120_000,
-      messageId: started.assistantMessageId,
-    });
-
-    const assistant = await t.run((runCtx) => runCtx.db.get("cliMessages", started.assistantMessageId));
-    expect(assistant?.status).toBe("streaming");
-  });
-
   test("reschedules watchdog when session is still online", async () => {
     const ctx = createTestContext();
     const { user, project, asUser, t } = await ctx.setupProject();
@@ -1725,7 +1639,6 @@ describe("cancelProcessing", () => {
       processingState: "streaming",
       hasPendingUserMessages: true,
       claimedBySessionId: session._id,
-      claimedAt: Date.now(),
       claimLeaseExpiresAt: Date.now() + 60_000,
     });
 
@@ -1790,7 +1703,7 @@ describe("cancelProcessing", () => {
       expect(updatedChat?.queueHeldAt).toBeDefined();
       expect(updatedChat?.activeAssistantMessageId).toBeUndefined();
       expect(updatedChat?.claimedBySessionId).toBeUndefined();
-      expect(updatedChat?.claimLeaseExpiresAt).toBeUndefined();
+      expect(await runCtx.db.query("cliThreadClaimLeases").collect()).toEqual([]);
     });
   });
 
@@ -1901,9 +1814,8 @@ describe("cancelProcessing", () => {
       await runCtx.db.patch("cliThreads", chat._id, {
         activeAssistantMessageId: activeAssistant._id,
         claimedBySessionId: session._id,
-        claimedAt: Date.now(),
-        claimLeaseExpiresAt: Date.now() + 60_000,
       });
+      await extendThreadClaimLease(runCtx, chat._id, Date.now() + 60_000);
     });
 
     await t.mutation(api.cli.interactionRequests.create, {
@@ -2224,7 +2136,6 @@ describe("project permission checks on CLI worker mutations", () => {
       processingState: "claimed",
       status: "pending",
       claimedBySessionId: session2._id,
-      claimedAt: Date.now(),
       claimLeaseExpiresAt: Date.now() + 60_000,
     });
 
@@ -2257,7 +2168,6 @@ describe("project permission checks on CLI worker mutations", () => {
       processingState: "claimed",
       status: "pending",
       claimedBySessionId: session2._id,
-      claimedAt: Date.now(),
       claimLeaseExpiresAt: Date.now() + 60_000,
     });
 
@@ -2476,7 +2386,7 @@ describe.each(["claude-code", "codex"] as const)("%s stop confirmation", (cliTyp
 
   test("a previous run's claim watch stays false after the same session claims a new run", async () => {
     const s = await setup();
-    await s.t.run((c) => c.db.patch("cliThreads", s.chat._id, { claimLeaseExpiresAt: Date.now() + 60000 }));
+    await s.t.run((c) => extendThreadClaimLease(c, s.chat._id, Date.now() + 60000));
     expect(await s.asUser.query(api.cli.threads.runControl.isClaimActiveForSession, {
       threadId: s.chat._id, sessionId: s.session._id, messageId: s.assistant._id,
     })).toBe(true);

@@ -86,16 +86,10 @@ async function getHeartbeat(ctx: Ctx, sessionId: Id<"cliSessions">): Promise<Doc
 /** Whether the session heartbeated within ONLINE_THRESHOLD_MS. Liveness gates only: it reads the hot heartbeat row. */
 export async function isSessionLive(ctx: Ctx, sessionId: Id<"cliSessions">, now: number): Promise<boolean> {
   const heartbeat = await getHeartbeat(ctx, sessionId);
-  if (heartbeat) {
-    return heartbeat.lastHeartbeatAt > now - ONLINE_THRESHOLD_MS;
-  }
-  // A legacy row not yet heartbeated or migrated still carries its own timestamp (OS-2549).
-  const session = await getSessionById(ctx, sessionId);
-  return session?.isOnline === undefined && (session?.lastHeartbeatAt ?? 0) > now - ONLINE_THRESHOLD_MS;
+  return heartbeat !== null && heartbeat.lastHeartbeatAt > now - ONLINE_THRESHOLD_MS;
 }
 
-/** Insert a session's heartbeat row. Outside this file, only the legacy-session migration calls it. */
-export async function insertHeartbeat(ctx: MutationCtx, sessionId: Id<"cliSessions">, lastHeartbeatAt: number): Promise<void> {
+async function insertHeartbeat(ctx: MutationCtx, sessionId: Id<"cliSessions">, lastHeartbeatAt: number): Promise<void> {
   await ctx.db.insert("cliSessionHeartbeats", { sessionId, lastHeartbeatAt });
 }
 

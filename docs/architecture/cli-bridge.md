@@ -90,11 +90,6 @@ lease renewal must not write it.
   the same either way.
 - **Codex usage cursor.** `cliThreadCodexUsageCursors { threadId, cursor }`
   is off the thread row for the same reason. Only `appendRunContent` reads it.
-- **Legacy fields.** `cliThreads.claimedAt`, `claimLeaseExpiresAt` and
-  `codexUsageCursor` are no longer written. Readers fall back to them while no
-  row exists, so the deploy does not drop in-flight runs. The
-  `moveThreadClaimLeases` migration moves them into rows and clears them;
-  OS-2621 drops the fields and the fallback.
 
 ### Thread access row
 
@@ -120,13 +115,13 @@ complete, release, read) re-ran all of them.
   share check reads a group container's access row too. Anything that shows
   status, title or claim state (`threads/core:get`, the thread lists, the two
   claim queries above) stays on `cliThreads`.
-- **Legacy.** A thread with no row reads through `cliThreads`.
-  The `backfillThreadAccess` migration writes the missing rows. OS-2708 drops
-  the fallback once it has run in prod.
-- **Drift.** A stale row is never repaired on read: the fallback covers only a
-  missing one. After a rollback past OS-2615, or any write to `cliThreads`
-  outside the repo (dashboard edit, import), re-run `backfillThreadAccess`
-  with `reset: true`. A hard delete of a thread must delete its access row.
+- **Missing row.** A thread with no row is unreadable: `getThreadAccess`
+  returns null. The `backfillThreadAccess` migration writes the missing rows,
+  and `upgrade-stop-2026-12-14` guarantees it ran (OS-2997).
+- **Drift.** A row is never repaired on read. After a rollback past OS-2615,
+  or any write to `cliThreads` outside the repo (dashboard edit, import),
+  re-run `backfillThreadAccess` with `reset: true`. A hard delete of a thread
+  must delete its access row.
 - **Not yet.** The thread lists still re-run on the remaining lifecycle writes
   (claim, start, complete, release, read). Stream folds no longer touch the
   row (OS-2624, below).
@@ -260,14 +255,6 @@ OS-2549. A heartbeat must not re-run any subscription, so it never writes a
   one thrown tick or dropped deploy leaves that session online forever, and
   it needs a stored scheduled-function id deduped on every reconnect. The
   cron costs about 86K calls a month however many CLIs are connected.
-- **Legacy rows.** Rows from before OS-2549 have no `isOnline`. Readers
-  treat them as offline until their CLI heartbeats. Liveness gates fall back
-  to their legacy `lastHeartbeatAt`, so the deploy does not fail a run whose
-  CLI has not heartbeated yet. The `migrateLegacySessionHeartbeats` migration
-  moves a fresh legacy heartbeat into `cliSessionHeartbeats` and marks the
-  session online. It marks stale ones offline, and the sweep deletes them.
-  `cliSessions.lastHeartbeatAt` is no longer written; drop it, and the
-  fallback, once the migration has run in prod.
 
 ## Profile-based configuration
 

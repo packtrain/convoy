@@ -10,6 +10,7 @@ import {
   MIN_SELF_SCHEDULE_DELAY_MS,
   CONTINUATION_CONTENT,
 } from "./lib/constants";
+import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -263,14 +264,14 @@ describe("usage-limit continuation (OS-2662)", () => {
     const session = await ctx.cliSession(profile._id, apiKeyId);
     if (Object.keys(options).length > 0) await asUser.mutation(api.users.preferences.upsert, options);
     const claimThread = () =>
-      t.run((run) =>
-        run.db.patch("cliThreads", thread._id, {
+      t.run(async (run) => {
+        await run.db.patch("cliThreads", thread._id, {
           status: "streaming",
           claimedBySessionId: session._id,
-          claimLeaseExpiresAt: Date.now() + 60_000,
           processingState: "streaming",
-        })
-      );
+        });
+        await extendThreadClaimLease(run, thread._id, Date.now() + 60_000);
+      });
     // A fresh claimed run; `cliModel` is the model value the run used.
     const startRun = async (run: { cliModel?: string; cliType?: "claude-code" | "codex"; costRecordedAt?: number; codexModelState?: { model: string; source: "runtime" } } = {}) => {
       await claimThread();
