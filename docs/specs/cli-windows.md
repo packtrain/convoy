@@ -1,6 +1,7 @@
 # CLI on native Windows
 
-OS-2665, slices 01 (OS-2982, CLI 0.236.0) and 02 (OS-2780, CLI 0.237.0).
+OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0) and 03
+(OS-2983, CLI 0.239.0).
 Convoy runs on native Windows, not WSL, as a standard user in shared mode
 only. This spec covers what each slice has verified. It claims nothing beyond
 that. Later slices extend it.
@@ -9,8 +10,9 @@ that. Later slices extend it.
 
 - Supported: the published npm package and foreground commands on this
   account. The service does not start on Windows yet (slice 07).
-- Runtimes: Codex installed with npm, on the app-server transport (slice 02).
-  Codex exec is slice 03 and Claude Code slice 04. Cursor, OpenCode and
+- Runtimes: Codex installed with npm, on the app-server transport (slice 02)
+  and on the exec transport, `convoy connect --codex-exec` (slice 03). Claude
+  Code is slice 04. Cursor, OpenCode and
   Antigravity share the executable resolution and Stop below, but no slice
   has run them on Windows, so they are not claimed.
 - Not refused, not verified: Linux SSH targets managed from a Windows client
@@ -212,9 +214,16 @@ probes. On Windows any signal terminates, so both end the whole tree:
   but its process group still is: a script's background child must not
   outlive the script's timeout.
 - Codex Stop first sends `turn/interrupt` over the app-server RPC. When the run
-  ends, the runner kills the tree.
-- Ceilings: compiling the helper takes about 2 s per kill, at every Codex run
-  end as well as on Stop, because the app-server doesn't exit by itself. A
+  ends, the runner kills the tree. The exec transport has no RPC: on POSIX it
+  sends SIGTERM to the group, then SIGKILL after 5 s; on Windows, where no
+  signal is graceful, Stop is the tree kill at once. On POSIX exec also
+  SIGKILLs the group when a run ends cleanly, so a tool call's descendants
+  don't outlive it.
+- Ceilings: compiling the helper takes about 2 s per kill, at every
+  app-server run end as well as on Stop, because the app-server doesn't exit
+  by itself. An exec run that ended on its own costs nothing: a root that has
+  exited is never passed to the helper, so its leftover descendants are the
+  orphan ceiling below. A
   process whose parent exited before the snapshot is not found; on POSIX the
   thread sweep covers that case, and Windows has no sweep. Under PowerShell
   Constrained Language Mode the helper can't compile, so only the root process
@@ -239,10 +248,15 @@ stub.
 
 `writeNodeCommand` (`src/__tests__/test-helpers.ts`) writes a fake runtime
 that runs anywhere: a `#!/usr/bin/env node` file on POSIX, and on Windows a
-`.js` file with npm's real `.cmd` shim text. The Codex app-server fakes use it,
-so they also exercise the shim parsing. Tests against a real runtime are
-separate and gated (`REAL_CODEX_TEST`), because a fixture proves only Convoy's
-side.
+`.js` file with npm's real `.cmd` shim text. The Codex app-server and exec
+fakes use it, so they also exercise the shim parsing. Tests against a real
+runtime are separate and gated (`REAL_CODEX_TEST`), because a fixture proves
+only Convoy's side. The real exec test points Codex at a local Responses
+server through a throwaway `CODEX_HOME`, so it needs no credentials and no
+model request leaves the machine; `NO_PROXY` keeps an inherited proxy out of
+the loopback requests. That profile also turns off the plugin and
+app features, which otherwise clone `github.com/openai/plugins` (110 MiB) at
+startup. Other startup traffic Codex may send is not ruled out.
 
 The other fake commands are `/bin/sh` scripts. `fakeCommandPath`
 (`src/__tests__/test-helpers.ts`) puts their folder first on `PATH` and throws
@@ -289,12 +303,15 @@ The Linux `cli` job also runs the packed smoke. Required steps:
 5. Supported scenarios, files that pass whole on Windows: the harness, the
    refusals (`command.test.ts`, `resolution-windows.test.ts`), setup
    resolution and prompts, browser login, project listing, executable
-   resolution, process trees and the Codex app-server runner. From
+   resolution, process trees and both Codex runners. From
    `connect/workflow.test.ts`, only the agent `convoy` tests: its devcontainer
    folder mapping uses POSIX paths and no slice owns it yet.
 6. A real Codex from npm: the gated app-server test resolves npm's shim, gets
    the real server's answers up to `account/read` (the test profile has no
-   login), and leaves no `codex` process.
+   login), and leaves no `codex` process. The gated exec test detects the
+   version, streams an answer from the local Responses server, resumes that
+   session, then stops a turn the server holds open, and leaves no `codex`
+   process. The step fails unless both ran.
 7. The full suite as a diagnostic, after a failed scenario too. The log and
    JSON report are uploaded, and the step summary shows counts, failed files
    and unhandled errors. A started run with no report fails the job.
@@ -340,6 +357,27 @@ spaces. Codex CLI 0.177.4 from `npm install -g`, packed CLI 0.237.0:
 | A thread started from Convoy: the agent ran `convoy --version` (0.237.0, the bridge's shim; no global Convoy on `PATH`), wrote `hello from windows ü.txt` and attached it | App-server events only, no exec; the CLI printed "Attached 1 file to the reply" |
 | Stop from Convoy during a 5-minute shell command | Codex, its npm wrapper, the agent's PowerShell and the command's `node` exited; the bridge stayed |
 | A second run on the stopped thread, Stop again while another thread's run kept going | The second run started; Stop left the other run's 3 processes running, then stopped them too |
+| Browser sign-in approval | Not verified: needs a person to approve it |
+| `cli-windows` CI job | Not run yet |
+
+Slice 03, 2026-12-15, same VM and account, over SSH, no WSL, in folders with
+spaces. Codex CLI 0.177.4 from `npm install -g`, packed CLI 0.239.0. The repo
+folder's non-ASCII name was `demo repo ├╝`: the setup script was decoded in the
+console code page.
+
+| Check | Result |
+|---|---|
+| Codex exec and app-server runner, process-tree and resolver tests on the npm-shim fixture | 212 pass, 5 gated or POSIX-only skips |
+| Real Codex exec against a local Responses server: version, an answer, resume, Stop of a held turn, no `codex` left | Pass, 25 s |
+| Real Codex app-server test (slice 02), in the same serialized step | Pass |
+| Packed smoke, including connect from the install and from `npx` | Pass on a quiet VM. A run alongside npm installs and Codex tests failed at `npx`: the fake Codex's `convoy --version` outran detection's 10 s timeout |
+| `convoy connect --codex-exec` in a Git repo, Codex on Bedrock from `~/.codex/config.toml` | Connected; `codex=exec`, `codex@0.177.4` |
+| A thread started from Convoy: `convoy --version`, a file written and attached | 0.239.0 from the bridge's `convoy.cmd`, no global Convoy; "Attached" |
+| A second message on that thread | Resumed the session: it named the file from the first turn |
+| Stop during a 5-minute `node` command with a child, while a second thread ran the same | The stopped run's wrapper, `codex.exe`, shells, command and child exited; the other run's wrapper, `codex.exe`, command and child kept running |
+| A new run on the stopped thread | Started and answered |
+| The bridge terminated (no exit handlers) during the second thread's command | Every process of that run exited |
+| Restart right after | "Session conflict" until `connect --force`, which failed the dead run with "CLI session replaced by a new connection"; a new message on it then ran. Ten minutes later, in an earlier run, the lease had expired and no `--force` was needed |
 | Browser sign-in approval | Not verified: needs a person to approve it |
 | `cli-windows` CI job | Not run yet |
 

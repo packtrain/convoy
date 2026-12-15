@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -18,7 +18,7 @@ import {
   toCodexUserInputAnswers,
 } from "./app-server-runner.js";
 import { threadIdentityInstruction } from "../agent-instructions.js";
-import { isRunning, writeNodeCommand } from "../../../__tests__/test-helpers.js";
+import { codexProcesses, isRunning, writeNodeCommand } from "../../../__tests__/test-helpers.js";
 
 const authEvents=vi.hoisted(()=>({emit:vi.fn()}));
 vi.mock("../../../lib/connect-events.js",()=>({emitConnectEvent:authEvents.emit}));
@@ -1343,8 +1343,8 @@ c.on("exit", (code) => process.exit(code ?? 1));`);
       runner.abort();
       await untilTurn(b);
       const [first, second] = readFileSync(pids, "utf8").trim().split("\n").map(Number);
-      await new Promise((resolve) => setTimeout(resolve, 6_500));
-      expect(isRunning(first!)).toBe(false);
+      // The force kill fires at 5 s; on Windows the tree-kill helper adds about 2 s.
+      await expect.poll(() => isRunning(first!), { timeout: 20_000, interval: 250 }).toBe(false);
       expect(isRunning(second!)).toBe(true);
     } finally {
       runner.abort();
@@ -2210,8 +2210,11 @@ describe.runIf(process.env.REAL_CODEX_TEST)("real Codex app-server", () => {
   it("answers through the resolved npm install, and the run leaves no codex process behind", async () => {
     const before = codexProcesses();
     const folder = mkdtempSync(join(tmpdir(), "real-codex-"));
+    const home = mkdtempSync(join(tmpdir(), "real-codex-home-"));
+    // On POSIX the suite's disposable profile doesn't own tmpdir().
+    onTestFinished(() => { for (const dir of [folder, home]) rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); });
     // Signed out for sure: a fresh Codex home and no inherited provider credentials, so no paid turn can start.
-    vi.stubEnv("CODEX_HOME", mkdtempSync(join(tmpdir(), "real-codex-home-")));
+    vi.stubEnv("CODEX_HOME", home);
     for (const name of ["OPENAI_API_KEY", "CODEX_API_KEY", "AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE"]) vi.stubEnv(name, undefined);
     const runner = createCodexAppServerRunner();
     try {
@@ -2225,13 +2228,3 @@ describe.runIf(process.env.REAL_CODEX_TEST)("real Codex app-server", () => {
     await expect.poll(codexProcesses, { timeout: 20_000 }).toBe(before);
   }, 60_000);
 });
-
-/** Running native codex binaries, without WMI, which a standard user can be denied. */
-function codexProcesses(): number {
-  const { execFileSync } = process.getBuiltinModule("node:child_process");
-  if (process.platform !== "win32") {
-    // pgrep exits 1 when nothing matches.
-    try { return Number(execFileSync("pgrep", ["-c", "-x", "codex"], { encoding: "utf8" })); } catch { return 0; }
-  }
-  return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", "@(Get-Process -Name codex -ErrorAction SilentlyContinue).Count"], { encoding: "utf8" }));
-}

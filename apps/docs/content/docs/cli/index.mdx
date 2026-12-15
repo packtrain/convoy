@@ -59,7 +59,8 @@ list`, and removing the profile with `convoy config delete`.
 (`npm install -g @openai/codex`). Stop ends the run together with the commands
 it started, and other threads keep running. The thread's agent can attach
 files: its `convoy` command is the same CLI as the connection, also under
-`npx`. Browser sign-in, Codex exec mode (`--codex-exec`), and other agents are
+`npx`. Codex exec mode (`convoy connect --codex-exec`) works the same way,
+including Stop and continuing a thread. Browser sign-in and other agents are
 not verified on Windows yet.
 
 On Windows, Convoy runs foreground connections on your own account. These
