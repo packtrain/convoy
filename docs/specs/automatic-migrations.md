@@ -143,11 +143,11 @@ git push origin upgrade-stop-YYYY-MM-DD
   the script and the wait.
 - `upgrade-stop-2026-11-27` rejects `tasks.agentThreadWork`, which installs
   from before it may still hold: OS-2614 dropped the field before any
-  self-hosted deploy ran its migration. `main` takes the field back and
-  migrates it (OS-2995), and it accepts everything that stop accepts. So an
-  install from before the stop skips it. It deploys `upgrade-stop-2026-12-14`,
-  which lists `moveAgentThreadWorkToTable`, then `main`: the gate blocks `main`
-  until that stop's migrations are done.
+  self-hosted deploy ran its migration. `upgrade-stop-2026-12-14` takes the
+  field back and migrates it (OS-2995), and it accepts every schema since the
+  initial release. So an install from before the first stop skips it. It
+  deploys `upgrade-stop-2026-12-14`, then `main`: the gate blocks `main` until
+  that stop's migrations are done.
 
 ### The manifest
 
@@ -163,9 +163,10 @@ git push origin upgrade-stop-YYYY-MM-DD
   the export gives it a new record name, and every install would run it again
   under that name and fail the stop's check.
 - The manifest starts with `upgrade-stop-2026-12-14` (`0c15a88f9`). It lists
-  all four migrations of that commit's `runAll`, which OS-2997 depends on.
-  `upgrade-stop-2026-11-27` is not in it: `main` accepts everything that stop
-  accepts.
+  all four migrations of that commit's `runAll`. OS-2997 then dropped three of
+  them with their legacy fields, and the read fallback `backfillThreadAccess`
+  guarded. `upgrade-stop-2026-11-27` is not in it: the 2026-12-14 stop accepts
+  everything that stop accepts.
 - A commit can't name its own SHA, so every entry is a strict ancestor of the
   code that carries it. Code that lists a stop always comes after the stop.
 

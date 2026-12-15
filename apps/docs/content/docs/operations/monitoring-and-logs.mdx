@@ -58,14 +58,14 @@ extra noise only helps when you're actively diagnosing.
 
 When a thread misbehaves, these rows usually show the story.
 
-- **`cliSessions`** — one row per currently-connected CLI process.
-  `lastHeartbeatAt` in the past by more than 60s means the server
-  considers it offline. A session that is "there" but not heartbeating
+- **`cliSessions`** — one row per CLI process. `isOnline` is false once
+  the sweep found no heartbeat for more than 60s. The heartbeats live in
+  `cliSessionHeartbeats`. A session that is "there" but not heartbeating
   usually means the CLI crashed without a clean disconnect.
-- **`cliThreads`** — `claimedBySessionId`, `claimedAt`, and
-  `claimLeaseExpiresAt` tell you who is processing a thread and for
-  how much longer. `hasPendingUserMessages` + no `claimedBySessionId`
-  means nobody is claiming it.
+- **`cliThreads`** — `claimedBySessionId` tells you who is processing a
+  thread. Its row in `cliThreadClaimLeases` says for how much longer.
+  `hasPendingUserMessages` + no `claimedBySessionId` means nobody is
+  claiming it.
 - **`cliMessages`** — the assistant envelope with a `status` of
   `failed` is the first place to look after a complaint that "the AI
   didn't respond".

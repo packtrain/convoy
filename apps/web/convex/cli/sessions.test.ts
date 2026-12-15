@@ -2,7 +2,6 @@ import { expect, test, describe, vi, beforeEach, afterEach } from "vitest";
 import { api, internal } from "../_generated/api";
 import { createTestContext } from "../../convex-testing";
 import type { Id } from "../_generated/dataModel";
-import { isSessionLive } from "./lib/cliSessionsRepo";
 
 describe("cliSessions", () => {
   beforeEach(() => {
@@ -935,21 +934,6 @@ describe("cliSessions", () => {
       expect(await readHeartbeat()).toEqual(before);
     });
 
-    test("brings a legacy session without online state online", async () => {
-      const ctx = createTestContext();
-      const { user, project, asUser, t } = await ctx.setupProject();
-      const key = await asUser.mutation(api.apiKeys.core.create, { name: "CLI Key", expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
-      const profile = await ctx.cliProfile(user._id, project._id);
-      const session = await ctx.cliSession(profile._id, key.id, { isOnline: undefined, lastHeartbeatAt: Date.now() });
-
-      expect(await asUser.query(api.cli.sessions.listByProject, { projectId: project._id })).toHaveLength(0);
-
-      expect(await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId: session._id, apiKey: key.key })).toBe("ok");
-
-      const agents = await asUser.query(api.cli.sessions.listByProject, { projectId: project._id });
-      expect(agents.map((agent) => agent.isOnline)).toEqual([true]);
-    });
-
     test("reads no cliProfiles doc when the session carries a denormalized userId", async () => {
       const { t, key, sessionId } = await setupKeyedSession();
       // Removing the profile row entirely is only observable through a profile
@@ -1238,7 +1222,6 @@ describe("cliSessions", () => {
         processingState: "claimed",
         hasPendingUserMessages: false,
         claimedBySessionId: result.sessionId,
-        claimedAt: Date.now(),
         claimLeaseExpiresAt: Date.now() + 60_000,
       });
 
@@ -1784,7 +1767,6 @@ describe("cliSessions", () => {
       const session = await t.run((runCtx) => runCtx.db.get("cliSessions", sessionId));
       const thread = await ctx.cliThread(user._id, project._id, session!.profileId, {
         claimedBySessionId: sessionId,
-        claimedAt: Date.now(),
         claimLeaseExpiresAt: Date.now() + 10 * 60_000,
       });
 
@@ -1805,33 +1787,4 @@ describe("cliSessions", () => {
     });
   });
 
-  test("migrateLegacySessionHeartbeats keeps fresh legacy sessions online and lets the sweep delete dead ones (OS-2549)", async () => {
-    const ctx = createTestContext();
-    const { user, project, asUser, t } = await ctx.setupProject();
-    const { id: apiKeyId, key: apiKey } = await asUser.mutation(api.apiKeys.core.create, {
-      name: "CLI Key",
-      expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-    });
-    const profile = await ctx.cliProfile(user._id, project._id);
-    const dead = await ctx.cliSession(profile._id, apiKeyId, { isOnline: undefined, lastHeartbeatAt: Date.now() - 60 * 60_000 });
-    // A live legacy CLI heartbeated after the deploy, before the migration reached its row.
-    const live = await ctx.cliSession(profile._id, apiKeyId, { isOnline: undefined, lastHeartbeatAt: Date.now() });
-    await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId: live._id, apiKey });
-    // A live legacy CLI the migration reaches before its first post-deploy heartbeat.
-    const fresh = await ctx.cliSession(profile._id, apiKeyId, { isOnline: undefined, lastHeartbeatAt: Date.now() - 10_000 });
-
-    await t.mutation(internal.migrations.migrateLegacySessionHeartbeats, { reset: true });
-    await t.mutation(internal.cli.sessions.sweepOfflineSessions, {});
-
-    await t.run(async (runCtx) => {
-      expect(await runCtx.db.get("cliSessions", dead._id)).toBeNull();
-      const liveRow = await runCtx.db.get("cliSessions", live._id);
-      expect(liveRow?.isOnline).toBe(true);
-      expect(liveRow?.lastHeartbeatAt).toBeUndefined();
-      const freshRow = await runCtx.db.get("cliSessions", fresh._id);
-      expect(freshRow?.isOnline).toBe(true);
-      expect(freshRow?.lastHeartbeatAt).toBeUndefined();
-    });
-    expect(await t.run((runCtx) => isSessionLive(runCtx, fresh._id, Date.now()))).toBe(true);
-  });
 });

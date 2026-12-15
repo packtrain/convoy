@@ -61,11 +61,4 @@ describe("isThreadClaimExpired", () => {
     }
   });
 
-  test("falls back to a legacy lease on the thread row only when no lease row exists (OS-2550)", async () => {
-    const now = Date.now();
-    const legacy = await setup({ claimLeaseExpiresAt: now + 60_000 });
-    expect(await legacy.withThread((c, thread) => isThreadClaimExpired(c, thread, now))).toBe(false);
-    const moved = await setup({ claimLeaseExpiresAt: now + 60_000 }, now - 1);
-    expect(await moved.withThread((c, thread) => isThreadClaimExpired(c, thread, now))).toBe(true);
-  });
 });

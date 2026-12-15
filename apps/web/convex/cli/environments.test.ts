@@ -5,6 +5,7 @@ import { createTestContext } from "../../convex-testing";
 import { hashApiKey } from "../lib/access/apiKeys";
 import { errors } from "./errors";
 import { ONLINE_THRESHOLD_MS } from "./lib/constants";
+import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
 
 const VERIFIER = "test-verifier-secret";
 type Ctx = ReturnType<typeof createTestContext>;
@@ -208,7 +209,8 @@ describe("cli/environments", () => {
     const thread = await ctx.cliThread(user._id, project._id, profileId, { status: "streaming", processingState: "streaming" });
     const message = await ctx.cliMessage(thread._id, profileId, { role: "assistant", status: "streaming" });
     await t.run(async (db) => {
-      await db.db.patch("cliThreads", thread._id, { activeAssistantMessageId: message._id, claimedBySessionId: sessionId, claimedAt: Date.now(), claimLeaseExpiresAt: Date.now() + 60_000 });
+      await db.db.patch("cliThreads", thread._id, { activeAssistantMessageId: message._id, claimedBySessionId: sessionId });
+      await extendThreadClaimLease(db, thread._id, Date.now() + 60_000);
     });
 
     await asUser.mutation(api.cli.environments.remove, { environmentId });

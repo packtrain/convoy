@@ -23,7 +23,11 @@ type CommentOverrides = Partial<Omit<Doc<"taskComments">, "_id" | "_creationTime
 type OrganizationInvitationOverrides = Partial<Omit<Doc<"organizationInvitations">, "_id" | "_creationTime">>;
 type CliProfileOverrides = Partial<Omit<Doc<"cliProfiles">, "_id" | "_creationTime">>;
 type CliSessionOverrides = Partial<Omit<Doc<"cliSessions">, "_id" | "_creationTime">>;
-type CliThreadOverrides = Partial<Omit<Doc<"cliThreads">, "_id" | "_creationTime">> & { withoutAccessRow?: true };
+type CliThreadOverrides = Partial<Omit<Doc<"cliThreads">, "_id" | "_creationTime">> & {
+  withoutAccessRow?: true;
+  // Written to a `cliThreadClaimLeases` row, as a claim does (OS-2550).
+  claimLeaseExpiresAt?: number;
+};
 type CliMessageOverrides = Partial<Omit<Doc<"cliMessages">, "_id" | "_creationTime">>;
 type CliMessageChunkInput = {
   type: string;
@@ -356,7 +360,7 @@ export async function buildCliThread(
   userId: Id<"users">,
   projectId: Id<"projects">,
   profileId: Id<"cliProfiles">,
-  { withoutAccessRow, ...overrides }: CliThreadOverrides = {}
+  { withoutAccessRow, claimLeaseExpiresAt, ...overrides }: CliThreadOverrides = {}
 ) {
   const now = gen.now();
   const pathId = overrides.pathId ?? gen.pathId();
@@ -372,8 +376,6 @@ export async function buildCliThread(
     processingState: overrides.processingState ?? ("idle" as const),
     hasPendingUserMessages: overrides.hasPendingUserMessages ?? false,
     claimedBySessionId: overrides.claimedBySessionId,
-    claimedAt: overrides.claimedAt,
-    claimLeaseExpiresAt: overrides.claimLeaseExpiresAt,
     activeAssistantMessageId: overrides.activeAssistantMessageId,
     readAt: overrides.readAt,
     createdAt: now,
@@ -385,10 +387,13 @@ export async function buildCliThread(
   // Mirror the production write seam: `statusProjection` is always derived (OS-1259).
   data.statusProjection = overrides.statusProjection ?? deriveThreadStatusProjection(data);
   const id = await db.insert("cliThreads", data);
-  // And its access row (OS-2615); `withoutAccessRow` models a thread from before the backfill.
+  // And its access row (OS-2615); `withoutAccessRow` models one lost outside the repo.
   // A test that patches an access field directly must call `syncThreadAccess` after.
   if (!withoutAccessRow) {
     await db.insert("cliThreadAccess", toThreadAccessRow({ ...data, _id: id }));
+  }
+  if (claimLeaseExpiresAt !== undefined) {
+    await db.insert("cliThreadClaimLeases", { threadId: id, expiresAt: claimLeaseExpiresAt });
   }
   return { ...data, _id: id };
 }

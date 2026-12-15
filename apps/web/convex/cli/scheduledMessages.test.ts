@@ -9,6 +9,7 @@ import {
   MIN_SELF_SCHEDULE_DELAY_MS,
   CONTINUATION_CONTENT,
 } from "./lib/constants";
+import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -263,14 +264,14 @@ describe("usage-limit continuation (OS-2662)", () => {
     if (Object.keys(options).length > 0) await asUser.mutation(api.users.preferences.upsert, options);
     // Each call is a fresh claimed run that fails.
     const fail = async (failure?: { reason: "usageLimit" | "apiError"; resetsAt?: number }) => {
-      await t.run((run) =>
-        run.db.patch("cliThreads", thread._id, {
+      await t.run(async (run) => {
+        await run.db.patch("cliThreads", thread._id, {
           status: "streaming",
           claimedBySessionId: session._id,
-          claimLeaseExpiresAt: Date.now() + 60_000,
           processingState: "streaming",
-        })
-      );
+        });
+        await extendThreadClaimLease(run, thread._id, Date.now() + 60_000);
+      });
       const message = await ctx.cliMessage(thread._id, profile._id, {
         role: "assistant",
         status: "streaming",

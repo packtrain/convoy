@@ -662,11 +662,6 @@ export default defineSchema({
     // A deleted checklist reads as unset (docs/specs/task-checks.md).
     checklistId: v.optional(v.union(v.id("checklists"), v.null())),
     externalLinks: v.optional(v.array(taskExternalLinkValidator)),
-    // Migration-only legacy field (OS-2579, OS-2995): moved to the `agentThreadWork`
-    // table by `migrations.moveAgentThreadWorkToTable`. Nothing reads it.
-    agentThreadWork: v.optional(
-      v.array(v.object({ ...agentThreadWorkEntryValidator.fields, createdAt: v.optional(v.number()) }))
-    ),
     // Denormalized counts of taskAttachments/taskArtifacts rows (OS-882),
     // maintained by the attachment/artifact mutations. Absent on legacy rows;
     // readers treat them as 0.
@@ -1062,12 +1057,9 @@ export default defineSchema({
     environmentId: v.optional(v.id("environments")),
     startedAt: v.number(),
     // Changes only on connect, disconnect and the offline sweep, never on a heartbeat (OS-2549).
-    // Absent on legacy rows, which read as offline until their CLI heartbeats again.
-    isOnline: v.optional(v.boolean()),
+    isOnline: v.boolean(),
     // Stamped by the offline sweep; the sweep deletes the session VISIBLE_THRESHOLD_MS later.
     offlineAt: v.optional(v.number()),
-    // Legacy, no longer written: heartbeats live in `cliSessionHeartbeats` (OS-2549).
-    lastHeartbeatAt: v.optional(v.number()),
   })
     .index("by_environmentId", ["environmentId"])
     .index("by_profile_and_isOnline", ["profileId", "isOnline"])
@@ -1206,9 +1198,6 @@ export default defineSchema({
     // the next send / retry clears the hold (or the queue empties by delete).
     queueHeldAt: v.optional(v.number()),
     claimedBySessionId: v.optional(v.id("cliSessions")),
-    // Legacy, no longer written: the lease lives in `cliThreadClaimLeases` (OS-2550).
-    claimedAt: v.optional(v.number()),
-    claimLeaseExpiresAt: v.optional(v.number()),
     activeAssistantMessageId: v.optional(v.id("cliMessages")),
     associatedTaskId: v.optional(v.id("tasks")),
     // The first PR sent or attached; never replaced (docs/specs/github-integration.md → Pull requests in threads).
@@ -1262,8 +1251,6 @@ export default defineSchema({
         linesRemoved: v.optional(v.number()),
       })
     ),
-    // Legacy, no longer written: the cursor lives in `cliThreadCodexUsageCursors` (OS-2550).
-    codexUsageCursor: v.optional(codexUsageCursorValidator),
     // Denormalized thread-level state derived from the chunk stream (OS-1442) or the message
     // stream (OS-1454). Lives here because both lists are paginated: anything computed by
     // scanning what the client loaded is wrong once the source scrolls out of the window.

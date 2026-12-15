@@ -8,6 +8,7 @@ import { STRANDED_ASSISTANT_SCAN_LIMIT } from "./lib/cliMessagesRepo";
 import { CHUNK_DELETE_BATCH_SIZE } from "./lib/chunks/lifecycle";
 import { ENVELOPE_WINDOW_LIMIT, PENDING_UPLOAD_RETENTION_MS } from "./lib/constants";
 import { MAX_ATTACHMENT_CAPTION_LENGTH } from "../lib/constants";
+import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
 
 /**
  * The live chunk cursor: on the head row while a run streams, back on the
@@ -2671,10 +2672,9 @@ describe("cliMessages", () => {
       await t.run(async (runCtx) => {
         await runCtx.db.patch("cliThreads", container._id, {
           claimedBySessionId: session._id,
-          claimedAt: Date.now(),
-          claimLeaseExpiresAt: Date.now() + 60_000,
           processingState: "claimed",
         });
+        await extendThreadClaimLease(runCtx, container._id, Date.now() + 60_000);
       });
 
       await expect(
@@ -6804,7 +6804,6 @@ describe("cliMessages", () => {
         processingState: "claimed",
         status: "pending",
         claimedBySessionId: session._id,
-        claimedAt: Date.now(),
         claimLeaseExpiresAt: Date.now() + 60_000,
       });
       const userMessage = await ctx.cliMessage(thread._id, profile._id, {
@@ -6853,7 +6852,6 @@ describe("cliMessages", () => {
         processingState: "streaming",
         status: "streaming",
         claimedBySessionId: session._id,
-        claimedAt: Date.now(),
         claimLeaseExpiresAt: Date.now() + 60_000,
       });
       const assistantMessage = await ctx.cliMessage(thread._id, profile._id, {
@@ -6920,10 +6918,9 @@ describe("cliMessages", () => {
       await t.run(async (runCtx) => {
         await runCtx.db.patch("cliThreads", thread._id, {
           claimedBySessionId: session2._id,
-          claimedAt: now,
-          claimLeaseExpiresAt: now + 60_000,
           processingState: "claimed",
         });
+        await extendThreadClaimLease(runCtx, thread._id, now + 60_000);
       });
 
       await expect(
@@ -6956,7 +6953,6 @@ describe("cliMessages", () => {
         processingState: "streaming",
         status: "streaming",
         claimedBySessionId: session2._id,
-        claimedAt: now,
         claimLeaseExpiresAt: now + 60_000,
       });
 
@@ -7009,7 +7005,6 @@ describe("cliMessages", () => {
         processingState: "streaming",
         status: "streaming",
         claimedBySessionId: session2._id,
-        claimedAt: now,
         claimLeaseExpiresAt: now + 60_000,
       });
 
@@ -7057,7 +7052,6 @@ describe("cliMessages", () => {
         processingState: "streaming",
         status: "streaming",
         claimedBySessionId: session2._id,
-        claimedAt: now,
         claimLeaseExpiresAt: now + 60_000,
       });
 
@@ -8120,7 +8114,7 @@ describe("Codex proposed plans", () => {
         await asUser.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: chat._id });
       } else {
         await t.run((ctx) =>
-          ctx.db.patch("cliThreads", chat._id, { claimLeaseExpiresAt: Date.now() - 1 })
+          extendThreadClaimLease(ctx, chat._id, Date.now() - 1)
         );
         await t.mutation(internal.cli.threads.runControl.streamingWatchdogTick, {
           threadId: chat._id,

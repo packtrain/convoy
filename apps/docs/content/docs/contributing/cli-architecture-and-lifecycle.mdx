@@ -108,7 +108,7 @@ pending → claimed → streaming → claimed → … → (idle, claim released)
 1. A user message arrives. Convex creates only the user message and flags the
    thread pending (`hasPendingUserMessages`).
 2. CLI claims the thread via `cliThreads.claimThread`, which records
-   `claimedBySessionId`, `claimedAt`, and `claimLeaseExpiresAt`.
+   `claimedBySessionId` and writes a lease to `cliThreadClaimLeases`.
 3. CLI fetches unprocessed user messages and calls
    `cliMessages.startRunResponse`, which creates one assistant envelope and
    sets `activeAssistantMessageId`.

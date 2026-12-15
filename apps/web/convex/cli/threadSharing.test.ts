@@ -258,17 +258,15 @@ describe("cli thread sharing", () => {
       });
     });
 
-    test("a thread from before the backfill reads through its thread row until the migration runs", async () => {
+    test("backfillThreadAccess writes a missing access row", async () => {
       const fixture = await setupSharing();
-      const legacy = await fixture.ctx.cliThread(fixture.owner._id, fixture.project._id, fixture.profile._id, {
+      const missing = await fixture.ctx.cliThread(fixture.owner._id, fixture.project._id, fixture.profile._id, {
         pathId: "path-1", withoutAccessRow: true,
       });
-      await fixture.ctx.cliMessage(legacy._id, fixture.profile._id, { role: "user" });
-      expect((await fixture.asOwner.query(api.cli.messages.listEnvelopesByThread, { threadId: legacy._id })).envelopes).toHaveLength(1);
 
       await fixture.t.mutation(internal.migrations.backfillThreadAccess, { reset: true });
 
-      await expectAccessInSync(fixture, legacy._id);
+      await expectAccessInSync(fixture, missing._id);
     });
   });
 
