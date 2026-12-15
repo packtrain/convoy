@@ -353,7 +353,7 @@ In the narrowing commit, add the stop to `apps/web/convex/upgradeStops.json`
 with its commit and the `runAll` migrations it guarantees. The deploy gate
 reads only that file, and it blocks a deploy that skipped the stop.
 
-Naming, pruning `runAll`, the manifest, and how `self-hosted/upgrade.sh` uses the tags:
+Naming, pruning `runAll`, the manifest, and how `self-hosted/start.sh` walks the stops:
 [Automatic migrations → Upgrade stops](../../specs/automatic-migrations.md#upgrade-stops).
 Writing the migration itself: `apps/docs/content/docs/operations/migrations.mdx`.
 

@@ -77,5 +77,19 @@ services:
       backend:
         condition: service_healthy
 
+  # The web image's install stage, for start.sh's upgrade check and upgrade stop deploys.
+  # start.sh points CONVOY_UPGRADE_IMAGE at a stop's build to deploy that stop.
+  upgrade:
+    profiles: [upgrade]
+    image: ${CONVOY_UPGRADE_IMAGE:-convoy-upgrade}
+    build:
+      context: ..
+      dockerfile: self-hosted/web.Dockerfile
+      target: deps
+    working_dir: /app/apps/web
+    environment:
+      - CONVEX_SELF_HOSTED_URL=http://backend:3210
+      - CONVEX_SELF_HOSTED_ADMIN_KEY=${CONVEX_SELF_HOSTED_ADMIN_KEY}
+
 volumes:
   convex_data:

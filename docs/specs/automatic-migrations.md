@@ -128,11 +128,13 @@ git tag -a upgrade-stop-YYYY-MM-DD <commit> -m "Upgrade stop before <what narrow
 git push origin upgrade-stop-YYYY-MM-DD
 ```
 
-- The tag must be on `main`: `upgrade.sh` only follows tags merged into
+- The tag must be on `main`. [The walk](#the-walk) reads commits from the
+  manifest, but older copies of `upgrade.sh` follow tags merged into
   `origin/main`. A squash-merged pull request lands on main's tip at merge
   time, so tag that commit, not the branch's parent.
 - Use the UTC date. A second stop on the same day gets `-2`, then `-3`.
-  `upgrade.sh` sorts with `version:refname`, so `-10` sorts after `-9`.
+  Older copies of `upgrade.sh` sort with `version:refname`, so `-10` sorts
+  after `-9`.
 - Annotated tags only (`-a`), so `git push --follow-tags` carries them.
 - Add the stop to [the manifest](#the-manifest) in the narrowing commit. The
   gate reads only the manifest, so a tag without an entry protects nothing.
@@ -140,7 +142,7 @@ git push origin upgrade-stop-YYYY-MM-DD
   lists it. Every install past that stop has waited for it to finish. Keep
   one entry in the list (see [The registry](#the-registry)).
 - The first stop is the commit that added `upgrade.sh`, so every stop has
-  the script and the wait.
+  the wait.
 - `upgrade-stop-2026-11-27` rejects `tasks.agentThreadWork`, which installs
   from before it may still hold: OS-2614 dropped the field before any
   self-hosted deploy ran its migration. `upgrade-stop-2026-12-14` takes the
@@ -211,13 +213,13 @@ or when all its migrations have done records (`isDone`). Then:
 | State | Result |
 |---|---|
 | every stop passed | deploy |
-| marker set, stops after it not passed | exit 10, the pending stop ids on stdout one per line, nothing deployed |
+| marker set, stops after it not passed | exit 10, one `<id> <commit>` line per pending stop on stdout, nothing deployed |
 | no marker, a stop not passed | exit 1 with a message: an old backend and one restored or created after a migration left `runAll` look the same, so it never guesses |
 | a stop not passed while a later one is | exit 1: a gap |
 | a marker the manifest doesn't list | exit 1: the backend runs newer code than the checkout |
 | any `convex` call fails or times out (auth, transport) | exit 1, nothing deployed |
 
-Only exit 10 lists stops a walk may deploy on its own (OS-2998). The no-marker
+Only exit 10 lists stops [the walk](#the-walk) may deploy on its own. The no-marker
 message names the stops and tells the operator to deploy them, or to set the
 marker to the last stop the backend passed.
 
@@ -258,20 +260,106 @@ which never wait.
 
 ### `start.sh`
 
+- It builds the `upgrade` service first: the web image's `deps` stage, which
+  ends after `pnpm install`. The gate runs there, so the operator sees the
+  pending stops before the Next build. The pnpm store is a BuildKit cache
+  mount, so later installs reuse its packages. How long a stop's build takes
+  is not measured yet.
 - It builds the web image with `--build-arg NEXT_PUBLIC_APP_BUILD_ID=$(git rev-parse HEAD)`.
   `.git` stays out of the image, so the build ID comes in as an argument. It
   passes the same commit to the deploy step as `CONVOY_BACKEND_BUILD_ID`.
-- It runs the gate with `--check-upgrade-stops` after the image build and
+- It runs the gate with `--check-upgrade-stops` before the web build and
   before the `convex env set` loop, so nothing on the backend changes when the
   gate blocks.
-- On exit 10 it prints a box: the commands that check out and deploy each
-  pending stop from the repository root, then the operator's branch again, or
-  the commit of a detached checkout. `printf %q` quotes each name, so a branch
-  named `a;id` pastes as text. Without git it leaves the last line out. It
-  exits 10, with a TTY or without. Slice 2 (OS-2998) adds the prompt that walks
-  the stops.
+- On exit 10 it offers [the walk](#the-walk).
 - On any other failure it says nothing was deployed and exits 1. The gate's
   message is above it.
+
+### The walk
+
+When the gate exits 10, `start.sh` deploys the pending stops itself, then
+this version. The checkout never moves: each stop deploys from
+`git archive <commit>`.
+
+**Before the downtime**, it checks what it needs. Without git, or when a stop's
+commit is in neither the checkout (`git cat-file -e`) nor origin
+(`git fetch origin <sha>`), it prints the manual steps and exits 10. The
+manual steps are the commands that check out and deploy each stop from the
+repository root, then the operator's branch again, or the commit of a
+detached checkout. `printf %q` quotes each name, so a branch named `a;id`
+pastes as text. It warns, and still offers the walk, when:
+
+- a stop's commit is not an ancestor of HEAD, as on a fork. The walk deploys
+  the stop as published. To keep local changes at each stop, merge each stop
+  commit and deploy it by hand.
+- the clone is shallow, so the ancestry check below may miss.
+- `apps/web/convex` has uncommitted changes. The stops deploy without them,
+  this version with them.
+
+It then takes the lock and prints a box: the backup location, each stop with
+its commit, and that the web UI is offline until the walk finishes while CLI
+workers keep running. It asks `Upgrade now? [y/N]` on a TTY. Without one it
+walks only when `CONVOY_UPGRADE=yes` is set, and otherwise prints the manual
+steps and exits 10. `CONVOY_UPGRADE=yes` also skips the question on a TTY.
+
+After consent it builds each stop's `deps` image from that stop's tree with
+HEAD's `web.Dockerfile`, tagged `convoy-upgrade:<id>`, then the web image.
+
+**The downtime.** It runs `docker compose stop web`, not `down`:
+`build web` has already retagged the image, and a failed walk must bring
+back the old container, not start HEAD's. Port 3000 then answers 503 with
+`Retry-After: 120`, from a `node -e` server in a one-off web container. Direct
+backend traffic on 3210 and 3211, CLI workers and crons included, keeps
+running. Migrations are written for live writes, so blocking it is out of
+scope until a stop's schema rejects writes from clients on the old version.
+
+Then the backup, once per walk:
+
+- SQLite (`DATABASE_URL` unset in `.env`): stop the backend, tar
+  `/convex/data` into `convex_data.tar.gz` with `tar -tzf` as the check, start
+  the backend with `up -d --wait`. The volume holds data, files, functions,
+  schema, environment variables and migration records.
+- An external database: `convex export --include-file-storage --path`, checked
+  with `unzip -l`. An export has no functions, schema or environment
+  variables.
+
+The backup goes to `$CONVOY_UPGRADE_DIR/<compose project>/backup-<UTC time>/`
+(default `~/.convoy/upgrade`), mode 700, outside the checkout so `COPY . .`
+never puts it in an image. `RESTORE.txt` next to it has the commands, and the
+commit and `CONVOY_UPGRADE_STOP` the backend had before the walk. `start.sh`
+prints the old commit too. The volume restore brings the marker back with the
+data. The export restore sets the marker to its old value, or removes it when
+there was none, because the import leaves the current one. The export
+restore deploys the old commit after the import. Neither restore has been
+rehearsed against a real backend yet.
+
+**Each stop, in order:**
+
+1. Reconcile. `waitForMigrations.mjs --stop <id>` reads the running code's
+   `migrations:runAllStatus`. When it lists all of the stop's migrations, it
+   starts `runAll` and waits in place, with no push.
+2. Otherwise (exit 3) it deploys the stop's commit with that commit's
+   `convexDeploy.mjs -y` and `CONVOY_BACKEND_BUILD_ID=<commit>`. It refuses
+   first when the deployed build ID is a commit the stop is a strict
+   ancestor of: that would put older code over newer. It then runs step 1
+   again, which must now find the migrations.
+3. Once all of the stop's migrations are done, it sets `CONVOY_UPGRADE_STOP`
+   to the stop. A failed migration prints its error and stops the walk.
+
+Then this version deploys as usual. Its gate finds every stop passed.
+
+**Lock and resume.** The lock is a directory next to the backups, so one walk
+runs per deployment. It holds the PID, and a lock whose process is gone is
+taken over. The `walk` file next to it records the phase before each push,
+the deployed commit and the first backup. A later run prints the phase it
+stopped at and keeps that backup. Reconcile covers a crash between a push and
+the migration run: the pushed code lists the migrations, so the next run
+starts them in place. `start.sh` removes the file after a successful run.
+
+**Cleanup.** A `trap` removes the 503 container and the stop trees, runs
+`docker compose start web` when the walk stopped the web app and failed, and
+releases the lock. On success it removes the 503 container before
+`up -d web`, and the stop images at the end.
 
 ### The wait
 
@@ -282,32 +370,30 @@ yet. The component's `lib:getStatus` lists only migrations that have started,
 so between two migrations it would look finished.
 
 - It exits 0 when every migration is done.
+- It exits 1 when the list is empty. `runAll` always lists a migration, so an
+  empty list means the backend runs code without it.
 - It exits 1 naming a migration that failed or was canceled, and `start.sh`
   fails with it.
 - It exits 1 when three polls in a row find nothing running and a migration
   still pending. One idle poll is normal: the next migration is scheduled, not
   yet started.
+- `--stop <id>` first checks that the list has every migration of that
+  manifest stop, and exits 3 when it doesn't. Then it starts `runAll` and
+  waits.
 
 ### `upgrade.sh`
 
-`self-hosted/upgrade.sh` replaces `git pull` for Docker installs:
+`self-hosted/upgrade.sh` is `exec ./start.sh`, kept for the instructions that
+name it. Upgrade with `git pull && ./self-hosted/start.sh`.
 
-1. Refuse to run with uncommitted changes to tracked files.
-2. `git fetch --tags origin`.
-3. For each tag from
-   `git tag --merged origin/main --no-merged HEAD --list 'upgrade-stop-*' --sort=version:refname`,
-   check it out and run `start.sh`.
-4. Check out `main`, fast-forward to `origin/main`, run `start.sh`.
-
-A failed `start.sh` stops the script and leaves HEAD detached at that stop.
-`--no-merged HEAD` would then skip it, so a run that starts detached deploys
-the stop at HEAD first. The body is one function called on the last line,
-because the checkout rewrites the file while bash is reading it.
+Older copies, from before the walk, check out each stop tag and run
+`start.sh` there, then `main`. Running one still works: the last `start.sh` is
+the new one.
 
 The gate catches a skipped stop before the deploy. If `convex deploy` still
 fails with a schema validation error, the manifest is missing a stop, and
 `start.sh` asks the operator to report it. Installs on Vercel and Convex cloud
-deploy each stop tag by hand, as the "Upgrade stops" section of the public
+deploy each stop by hand, as the "Upgrade stops" section of the public
 upgrading doc describes.
 
 ## What the automatic path leaves out

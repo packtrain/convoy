@@ -41,6 +41,11 @@ describe("waitForMigrations", () => {
     expect(r.result).toBe("Data migration m:a was canceled.");
   });
 
+  test("an empty list is a failure, not done: runAll always lists a migration", async () => {
+    const r = await wait([[]]);
+    expect(r.result).toMatch(/lists no data migrations/);
+  });
+
   test("gives up when nothing runs and a migration is still pending", async () => {
     const r = await wait([[done("m:a"), notStarted("m:b")]]);
     expect(r.result).toMatch(/^Data migrations stopped before m:b finished/);

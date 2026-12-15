@@ -32,9 +32,10 @@ Convoy's functions and schema (from inside Docker — no Node.js needed on the
 host), and starts the web app. Re-running it is always safe; it skips what is
 already done.
 
-To upgrade, run `./upgrade.sh` instead of `git pull`. It deploys each upgrade
-stop between your version and the latest `main` with `./start.sh`, which
-waits for the data migrations to finish and names any that fail. Their state
+To upgrade, run `git pull && ./start.sh`. When you skipped an upgrade stop,
+`start.sh` asks, backs up the backend, and deploys each stop before your
+version (set `CONVOY_UPGRADE=yes` when there is no terminal). It waits for
+the data migrations to finish and names any that fail. Their state
 is also in the Convex dashboard: Data, component `migrations`, table
 `migrations`. See
 [Upgrade stops](https://docs.convoy.build/docs/operations/upgrading#upgrade-stops).

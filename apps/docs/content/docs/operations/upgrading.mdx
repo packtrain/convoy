@@ -41,9 +41,9 @@ A plain `npx convex deploy` skips the migrations. They run in the background;
 check them.
 
 With the [self-hosted Docker setup](/docs/deployment/self-hosting-convex),
-run `./self-hosted/upgrade.sh` instead of `git pull`. It deploys each
-[upgrade stop](#upgrade-stops) on the way to the latest `main`, and waits
-for each one's migrations to finish.
+run `git pull && ./self-hosted/start.sh`. When you skipped an
+[upgrade stop](#upgrade-stops), `start.sh` offers to deploy each one on the
+way, and waits for each one's migrations to finish.
 
 ### 2. Update CLI workers
 
@@ -88,7 +88,7 @@ the list, and nothing changes on it:
 
 ```
 This backend skipped upgrade stops. Deploy each one, in order, before this commit:
-upgrade-stop-2026-12-14
+upgrade-stop-2026-12-14 0c15a88f9f31c0ce4d27da0c09db975b323301f7
 ```
 
 The check exits with code 10 in that case. Deploy the stops in order, then
@@ -120,19 +120,32 @@ deploy through a login or a project key, as for `pnpm convex:deploy`.
 
 ### Docker installs
 
-After `git pull`, `./self-hosted/start.sh` prints a box with the commands to
-run from the repository root: one per skipped stop, then one for your branch.
-Or upgrade with:
+After `git pull`, `./self-hosted/start.sh` lists the stops you skipped and
+asks `Upgrade now? [y/N]`. On yes it:
 
-```bash
-./self-hosted/upgrade.sh
-```
+1. builds each stop from its commit, without changing your checkout;
+2. stops the web app and serves a 503 page on its port. CLI workers and
+   other direct backend traffic keep running;
+3. backs up the backend to `~/.convoy/upgrade/convoy/backup-<time>/`, with
+   the restore commands in `RESTORE.txt` there;
+4. deploys each stop and waits for its data migrations, then deploys your
+   version and starts the web app.
 
-It refuses to run over uncommitted changes, then checks out each stop you
-don't have yet, runs `start.sh` there, and finishes on the latest `main`.
-`start.sh` waits for the data migrations and exits with an error naming any
-that failed. The script then stops and leaves the checkout at that stop.
-Fix the cause and run it again: it starts from that stop.
+Without a terminal, as in a script or CI, set `CONVOY_UPGRADE=yes` to
+upgrade. Otherwise `start.sh` prints the commands that deploy each stop by
+hand, deploys nothing, and exits with code 10. Set `CONVOY_UPGRADE_DIR` to
+keep the backups somewhere other than `~/.convoy/upgrade`.
+
+When a migration fails, `start.sh` prints its error, starts the old web app
+again and exits. Fix the cause and run `./self-hosted/start.sh` again. It
+picks up at the stop that failed and keeps the first backup. If the backend
+already runs the stop's code, it runs the migrations without deploying again.
+
+`start.sh` warns before it starts when your checkout lacks a stop's commit,
+as on a fork. It then deploys the stop as published, without your changes.
+To keep them, merge each stop's commit and deploy it yourself.
+
+`./self-hosted/upgrade.sh` still works. It runs `start.sh`.
 
 ### Installs from before `upgrade-stop-2026-12-14`
 
@@ -147,8 +160,8 @@ git checkout main && ./self-hosted/start.sh
 ```
 
 The first `start.sh` waits for the stop's migrations, and the second deploys
-the `main` you pulled. `upgrade.sh` doesn't help once you have pulled: it
-only deploys stops that HEAD doesn't contain yet.
+the `main` you pulled. `start.sh` can't walk this stop for you: without the
+variable, it can't tell which stops the deployment passed.
 
 Skip `upgrade-stop-2026-11-27`. It rejects task data older versions stored
 (`tasks.agentThreadWork`), and `upgrade-stop-2026-12-14` accepts and migrates
