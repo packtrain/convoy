@@ -13,6 +13,11 @@ const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
     description: "Name your project, simulate a CLI connection and preview your first agent thread.",
   },
   {
+    href: "/playground/backend-behind",
+    title: "Backend behind the app",
+    description: "The screen a new frontend shows when the backend hasn't passed its last upgrade stop, next to the can't-reach and check-failed screens, for Docker and Vercel installs (OS-2999).",
+  },
+  {
     href: "/playground/automations",
     title: "Automations",
     description: "Project settings → Automations: the list, the form with When, Do and Run as, the action picker that follows the trigger, and the run history, on fixtures (OS-2801).",
