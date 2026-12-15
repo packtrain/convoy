@@ -9,7 +9,7 @@ import { checkReportInputValidator, checkResultStatusValidator, cliMessageAttach
 import { ensure } from "../lib/shared/ensure";
 import { getViewableThread } from "../cli/lib/permissions";
 import { getActiveTaskById } from "../tasks/lib/tasksRepo";
-import { getArtifactById, normalizeArtifactId } from "../tasks/lib/artifacts/artifactsRepo";
+import { getArtifactById, normalizeArtifactId } from "../artifacts/lib/artifactsRepo";
 import { errors } from "./errors";
 import { MAX_CHECK_NOTE_LENGTH, MAX_CHECK_VALUE_LENGTH, MAX_PULL_REQUEST_LIST_CHECKS, MAX_PULL_REQUEST_LIST_REFS } from "./lib/constants";
 import { findCheckDefinitionByKey, listCheckDefinitionsByProject } from "./lib/checkDefinitionsRepo";

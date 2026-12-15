@@ -114,7 +114,7 @@ Behavior:
   affordance, which would advertise a drop the row cannot accept. Hence two
   checks: the unscoped mime says "this is a resource", the project-scoped marker
   says "this row can take it".
-- Dropping calls `tasks.artifacts.moveTaskArtifact` or
+- Dropping calls `artifacts.artifacts.moveTaskArtifact` or
   `tasks.attachments.moveTaskAttachment` per `kind`, with the row's task id. A
   drop on the resource's own task, on a row from another project, or on an
   add-task row does nothing.

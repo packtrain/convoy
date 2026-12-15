@@ -23,7 +23,7 @@ function makeStatusCommand(name: string, status: ArtifactCommentStatus, verb: st
     await runOneShotCommand(cmd, async ({ client }) => {
       const outputMode = resolveOutputMode(options);
 
-      await client.mutation(api.tasks.artifactComments.setStatus, {
+      await client.mutation(api.artifacts.artifactComments.setStatus, {
         commentIds: commentIds.map((id) => parseId(id, "commentId")),
         status,
       });

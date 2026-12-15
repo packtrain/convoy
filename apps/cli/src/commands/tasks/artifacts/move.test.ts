@@ -71,7 +71,7 @@ describe("tasks artifacts move command", () => {
       ["artifact_1"]
     );
 
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifacts.moveTaskArtifact, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
       artifactId: "artifact_1",
       taskId: "task_2",
       attributionToken: "signed.context",
@@ -91,7 +91,7 @@ describe("tasks artifacts move command", () => {
       ["artifact_1"]
     );
 
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifacts.moveTaskArtifact, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
       artifactId: "artifact_1",
       taskId: "task_12",
     });

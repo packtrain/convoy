@@ -1,0 +1,19 @@
+/** User-facing error messages thrown by the artifacts domain. Specs and tests assert on these strings. */
+export const errors = {
+  ARTIFACT_NOT_FOUND: "Artifact not found",
+  ARTIFACT_DATA_IMAGE:
+    "Markdown artifacts can't hold data: image URLs. Upload the image with `convoy tasks artifacts upload-image <taskId> <file>` and link the /files/ URL it prints.",
+  ARTIFACT_LIVE_MARKDOWN_ONLY: "Only Markdown artifacts can be edited live",
+  ARTIFACT_ARCHIVED_READ_ONLY: "Artifacts on an archived task are read-only",
+  ARTIFACT_COMMENT_ANCHOR_REQUIRED: "Comment anchor text is required",
+  ARTIFACT_COMMENT_ANCHOR_AMBIGUOUS: "Provide either anchor or anchorText, not both",
+  ARTIFACT_COMMENT_ANCHOR_TEXT_NOT_FOUND: "Anchor text not found in the artifact content",
+  ARTIFACT_COMMENT_REPLY_TO_REPLY: "Replies cannot have their own replies",
+  ARTIFACT_COMMENT_RESOLVE_ROOT_ONLY: "Only root comments can be resolved",
+  ARTIFACT_COMMENT_STATUS_BATCH_SIZE: "Status change accepts 1 to 100 comments",
+  ARTIFACT_COMMENT_MARKDOWN_ONLY: "Comments are only supported on markdown artifacts",
+  ARTIFACT_COMMENT_CONTENT_REQUIRED: "Comment text is required",
+  ARTIFACT_NAME_REQUIRED: "Artifact name is required",
+  ARTIFACT_FILENAME_ALLOCATION_FAILED: "Could not allocate a unique artifact filename",
+  artifactNameTooLong: (max: number) => `Artifact name must be at most ${max} characters`,
+} as const;

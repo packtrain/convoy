@@ -5,7 +5,7 @@ import { internal } from "../_generated/api";
 import { paginationOptsValidator } from "convex/server";
 import { v, ConvexError } from "convex/values";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
-import { statusValidator, priorityValidator } from "../lib/contracts/validators";
+import { statusValidator, priorityValidator, exactReplaceResultValidator, type ExactReplaceResult } from "../lib/contracts/validators";
 import {
   normalizeTaskDescription,
   storedTaskDescription,
@@ -54,8 +54,6 @@ import {
   type GetByRefLookupResult,
   type TaskUpdateFields,
   assigneeIdInputValidator,
-  exactReplaceResultValidator,
-  type ExactReplaceResult,
 } from "./lib/validators";
 import { buildTaskSearchText } from "./lib/searchText";
 import { assertProjectAllowsStatus } from "./lib/invariants";
@@ -100,7 +98,7 @@ import { reserveTaskRefNumbers } from "./lib/taskRefCountersRepo";
 import { taskSummaryValidator, toTaskSummary } from "../lib/contracts/taskSummaries";
 import { assertLabelInProject, getLabelById } from "./lib/taskLabelsRepo";
 import { assertChecklistInProject, findTaskTypeDefault, listChecklistsByProject } from "../checks/lib/checklistsRepo";
-import { listArtifactsByTaskNewestFirst, deleteArtifact } from "./lib/artifacts/artifactsRepo";
+import { listArtifactsByTaskNewestFirst, deleteArtifact } from "../artifacts/lib/artifactsRepo";
 import { listTaskAttachmentsByTaskId, deleteTaskAttachment } from "./lib/taskAttachmentsRepo";
 import { deleteCheckResultsByTask } from "../checks/lib/checkResultsRepo";
 import { deleteAgentThreadWorkByTask, listAgentThreadWorkByTask } from "./lib/agentThreadWorkRepo";

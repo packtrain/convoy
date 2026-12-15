@@ -1,5 +1,5 @@
 import { v, type Infer } from "convex/values";
-import type { Doc } from "../../../_generated/dataModel";
+import type { Doc } from "../../_generated/dataModel";
 
 const artifactSourceValidator = v.union(v.literal("user"), v.literal("agent"));
 

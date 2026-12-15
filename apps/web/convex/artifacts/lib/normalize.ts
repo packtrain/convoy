@@ -1,8 +1,9 @@
 import { ConvexError } from "convex/values";
-import { artifactContentCodec } from "../../../lib/contracts/taskDescription";
-import { dataImageSources } from "../../../lib/contracts/artifactImages";
-import { ensure } from "../../../lib/shared/ensure";
-import { errors } from "../../errors";
+import { artifactContentCodec } from "../../lib/contracts/taskDescription";
+import { dataImageSources } from "../../lib/contracts/artifactImages";
+import { ensure } from "../../lib/shared/ensure";
+import { errors } from "../errors";
+import { errors as taskErrors } from "../../tasks/errors";
 import type { TaskArtifactContentType } from "./validators";
 
 const MAX_ARTIFACT_NAME_LENGTH = 120;
@@ -41,6 +42,6 @@ export function normalizeArtifactRunId(rawRunId: string | null | undefined): str
     return undefined;
   }
 
-  ensure(trimmed.length).lte(MAX_RUN_ID_LENGTH, errors.runIdTooLong(MAX_RUN_ID_LENGTH));
+  ensure(trimmed.length).lte(MAX_RUN_ID_LENGTH, taskErrors.runIdTooLong(MAX_RUN_ID_LENGTH));
   return trimmed;
 }

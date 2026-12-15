@@ -21,7 +21,7 @@ import { errors } from "./errors";
 import { MAX_CHECKLISTS_PER_PROJECT, MAX_CHECKLIST_NAME_LENGTH } from "./lib/constants";
 import { listCheckDefinitionsByProject } from "./lib/checkDefinitionsRepo";
 import { deriveCheckRows } from "./lib/resolution";
-import { normalizeArtifactId } from "../tasks/lib/artifacts/artifactsRepo";
+import { normalizeArtifactId } from "../artifacts/lib/artifactsRepo";
 import {
   deleteChecklist,
   findChecklistByNormalizedName,

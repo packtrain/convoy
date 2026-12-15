@@ -5,10 +5,10 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { ArtifactCommentAnchor } from "@/convex/tasks/lib/artifactComments/validators";
+import type { ArtifactCommentAnchor } from "@/convex/artifacts/lib/artifactComments/validators";
 
 export type ArtifactComment = FunctionReturnType<
-  typeof api.tasks.artifactComments.listByArtifact
+  typeof api.artifacts.artifactComments.listByArtifact
 >[number];
 
 export interface ArtifactCommentThread {
@@ -31,15 +31,15 @@ export function useArtifactComments(
   artifactId: Id<"artifacts"> | null
 ): UseArtifactCommentsResult {
   const comments = useQuery(
-    api.tasks.artifactComments.listByArtifact,
+    api.artifacts.artifactComments.listByArtifact,
     artifactId ? { artifactId } : "skip"
   );
 
-  const createMutation = useMutation(api.tasks.artifactComments.create);
-  const replyMutation = useMutation(api.tasks.artifactComments.reply);
-  const updateMutation = useMutation(api.tasks.artifactComments.update);
-  const removeMutation = useMutation(api.tasks.artifactComments.remove);
-  const setStatusMutation = useMutation(api.tasks.artifactComments.setStatus);
+  const createMutation = useMutation(api.artifacts.artifactComments.create);
+  const replyMutation = useMutation(api.artifacts.artifactComments.reply);
+  const updateMutation = useMutation(api.artifacts.artifactComments.update);
+  const removeMutation = useMutation(api.artifacts.artifactComments.remove);
+  const setStatusMutation = useMutation(api.artifacts.artifactComments.setStatus);
 
   const threads = useMemo(() => {
     if (!comments) return [];

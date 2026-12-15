@@ -64,17 +64,17 @@ Task artifacts use task permission parity:
 
 ## Convex API Namespace
 
-- Module: `apps/web/convex/tasks/artifacts.ts`
-- Namespace: `tasks.artifacts`
+- Module: `apps/web/convex/artifacts/artifacts.ts`
+- Namespace: `artifacts.artifacts`
 
 Endpoints:
-- `tasks.artifacts.listTaskArtifactsByTask`
-- `tasks.artifacts.getTaskArtifact`
-- `tasks.artifacts.getTaskArtifactSafe` (string-safe lookup for URL state)
-- `tasks.artifacts.createTaskArtifact`
-- `tasks.artifacts.updateTaskArtifact`
-- `tasks.artifacts.moveTaskArtifact`
-- `tasks.artifacts.deleteTaskArtifact`
+- `artifacts.artifacts.listTaskArtifactsByTask`
+- `artifacts.artifacts.getTaskArtifact`
+- `artifacts.artifacts.getTaskArtifactSafe` (string-safe lookup for URL state)
+- `artifacts.artifacts.createTaskArtifact`
+- `artifacts.artifacts.updateTaskArtifact`
+- `artifacts.artifacts.moveTaskArtifact`
+- `artifacts.artifacts.deleteTaskArtifact`
 
 ## Moving Artifacts Between Tasks
 
@@ -168,8 +168,8 @@ highlights drawn as editor decorations
 ([Images](#images)). Tables are built from the toolbar and a cell menu, as in
 descriptions ([Tables](task-description-editor.md#tables), OS-2956).
 
-**The doc.** `convex/tasks/artifactSync.ts` calls `defineSyncApi` with
-`normalizeArtifactId`. Its client API is `api.tasks.artifactSync.*`.
+**The doc.** `convex/artifacts/artifactSync.ts` calls `defineSyncApi` with
+`normalizeArtifactId`. Its client API is `api.artifacts.artifactSync.*`.
 
 - The doc is created the first time someone who can edit opens the artifact,
   from `content`. Artifacts nobody opened that way have no doc. There is no

@@ -80,7 +80,7 @@ describe("tasks artifacts list command", () => {
       ["task_1"]
     );
 
-    expect(query).toHaveBeenCalledWith(api.tasks.artifacts.listTaskArtifactsByTask, {
+    expect(query).toHaveBeenCalledWith(api.artifacts.artifacts.listTaskArtifactsByTask, {
       taskId: "task_1",
     });
   });

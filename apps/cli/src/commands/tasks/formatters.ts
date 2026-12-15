@@ -6,7 +6,7 @@ import { MANAGED_RUNTIME_LABELS, type KeyRuntime } from "../../lib/config/creden
 type TaskCore = NonNullable<FunctionReturnType<typeof api.tasks.core.getById>>;
 type TaskCommentPage = FunctionReturnType<typeof api.tasks.comments.listByTask>;
 export type TaskCommentSummary = TaskCommentPage["page"][number];
-export type TaskArtifactSummary = FunctionReturnType<typeof api.tasks.artifacts.listTaskArtifactsByTask>[number];
+export type TaskArtifactSummary = FunctionReturnType<typeof api.artifacts.artifacts.listTaskArtifactsByTask>[number];
 export type TaskExternalLinkSummary = TaskCore["externalLinks"][number];
 export type AgentThreadWorkSummary = NonNullable<TaskCore["agentThreadWork"]>[number];
 

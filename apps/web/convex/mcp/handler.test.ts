@@ -1948,7 +1948,7 @@ describe("handleMcpRequest get_tasks", () => {
         return mockResult;
       }
 
-      if (queryName === "tasks/artifacts:listTaskArtifactsByTask") {
+      if (queryName === "artifacts/artifacts:listTaskArtifactsByTask") {
         return [
           {
             _id: "artifact_1",
@@ -2145,7 +2145,7 @@ describe("handleMcpRequest get_tasks", () => {
         };
       }
 
-      if (queryName === "tasks/artifacts:listTaskArtifactsByTask") {
+      if (queryName === "artifacts/artifacts:listTaskArtifactsByTask") {
         return [];
       }
 
@@ -4766,7 +4766,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runQuery).toHaveBeenCalledWith(api.tasks.artifacts.listTaskArtifactsByTask, {
+    expect(runQuery).toHaveBeenCalledWith(api.artifacts.artifacts.listTaskArtifactsByTask, {
       taskId: "task_123",
       apiKey: "sk_user_test",
     });
@@ -4802,7 +4802,7 @@ describe("handleMcpRequest artifact tools", () => {
     );
 
     expect(response?.error).toBeUndefined();
-    expect(runQuery).toHaveBeenNthCalledWith(2, api.tasks.artifacts.listTaskArtifactsByTask, {
+    expect(runQuery).toHaveBeenNthCalledWith(2, api.artifacts.artifacts.listTaskArtifactsByTask, {
       taskId: "task_123",
       apiKey: "sk_user_test",
     });
@@ -4825,7 +4825,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runQuery).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
+    expect(runQuery).toHaveBeenCalledWith(api.artifacts.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",
       apiKey: "sk_user_test",
     });
@@ -4851,7 +4851,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.createTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
       taskId: "task_123",
       name: "Implementation Plan",
       content: "# Plan",
@@ -4880,7 +4880,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.createTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
       taskId: "task_123",
       name: "Dashboard Preview",
       content: "<!doctype html><html><body>Hi</body></html>",
@@ -4942,7 +4942,7 @@ describe("handleMcpRequest artifact tools", () => {
     );
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.createTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
       taskId: "task_123",
       name: "Implementation Plan",
       apiKey: "sk_user_test",
@@ -4968,7 +4968,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.updateTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.updateTaskArtifact, {
       artifactId: "artifact_1",
       name: "Updated Name",
       content: "Updated",
@@ -4994,7 +4994,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.updateTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.updateTaskArtifact, {
       artifactId: "artifact_1",
       runId: null,
       apiKey: "sk_user_test",
@@ -5020,7 +5020,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.replaceInTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.replaceInTaskArtifact, {
       artifactId: "artifact_1",
       oldString: "old",
       newString: "new",
@@ -5050,7 +5050,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.replaceInTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.replaceInTaskArtifact, {
       artifactId: "artifact_1",
       oldString: "old",
       newString: "",
@@ -5196,7 +5196,7 @@ describe("handleMcpRequest artifact tools", () => {
     );
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.moveTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
       artifactId: "artifact_1",
       taskId: "task_target",
       apiKey: "sk_user_test",
@@ -5231,7 +5231,7 @@ describe("handleMcpRequest artifact tools", () => {
       projectId: "project_explicit",
       apiKey: "sk_user_test",
     });
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.moveTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
       artifactId: "artifact_1",
       taskId: "task_target",
       apiKey: "sk_user_test",
@@ -5275,7 +5275,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.deleteTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.deleteTaskArtifact, {
       artifactId: "artifact_1",
       apiKey: "sk_user_test",
     });
@@ -5770,7 +5770,7 @@ describe("handleMcpRequest artifact comments", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runQuery).toHaveBeenCalledWith(api.tasks.artifactComments.listByArtifact, {
+    expect(runQuery).toHaveBeenCalledWith(api.artifacts.artifactComments.listByArtifact, {
       artifactId: "artifact_123",
       status: "open",
       apiKey: "sk_user_test",
@@ -5843,7 +5843,7 @@ describe("handleMcpRequest artifact comments", () => {
 
     expect(response?.error).toBeUndefined();
     expect(parseToolContentJson(response)).toEqual({ commentId: "comment_new" });
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifactComments.create, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifactComments.create, {
       artifactId: "artifact_123",
       content: "Needs work",
       anchorText: "rollout",
@@ -5868,7 +5868,7 @@ describe("handleMcpRequest artifact comments", () => {
 
     expect(response?.error).toBeUndefined();
     expect(parseToolContentJson(response)).toEqual({ commentId: "comment_reply_new" });
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifactComments.reply, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifactComments.reply, {
       parentId: "comment_root",
       content: "On it",
       apiKey: "sk_user_test",
@@ -5889,7 +5889,7 @@ describe("handleMcpRequest artifact comments", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifactComments.setStatus, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifactComments.setStatus, {
       commentIds: ["comment_a", "comment_b"],
       status: "resolved",
       apiKey: "sk_user_test",

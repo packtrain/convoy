@@ -15,6 +15,7 @@ import { ensure } from "../lib/shared/ensure";
 import { join } from "../lib/shared/join";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
+import { errors as taskErrors } from "../tasks/errors";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { deriveArtifactCommentAnchor } from "./lib/artifactComments/anchor";
 import {
@@ -22,8 +23,8 @@ import {
   artifactCommentListItemValidator,
   artifactCommentStatusValidator,
 } from "./lib/artifactComments/validators";
-import { getArtifactById, readArtifactMarkdown } from "./lib/artifacts/artifactsRepo";
-import { getTaskById } from "./lib/tasksRepo";
+import { getArtifactById, readArtifactMarkdown } from "./lib/artifactsRepo";
+import { getTaskById } from "../tasks/lib/tasksRepo";
 import {
   deleteArtifactComment,
   getArtifactCommentById,
@@ -130,7 +131,7 @@ export const create = mutation({
 
     const artifact = await ensure(getArtifactById(ctx, args.artifactId)).notNull(errors.ARTIFACT_NOT_FOUND);
     ensure(artifact.contentType).eq("markdown", errors.ARTIFACT_COMMENT_MARKDOWN_ONLY);
-    const task = await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(errors.TASK_NOT_FOUND);
+    const task = await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
 
     await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.COMMENT_CREATE);
 
@@ -182,10 +183,10 @@ export const reply = mutation({
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
 
-    const parent = await ensure(getArtifactCommentById(ctx, args.parentId)).notNull(errors.COMMENT_NOT_FOUND);
+    const parent = await ensure(getArtifactCommentById(ctx, args.parentId)).notNull(taskErrors.COMMENT_NOT_FOUND);
     ensure(parent.parentId).isNull(errors.ARTIFACT_COMMENT_REPLY_TO_REPLY);
 
-    const task = await ensure(getTaskById(ctx, parent.taskId)).notDeleted(errors.TASK_NOT_FOUND);
+    const task = await ensure(getTaskById(ctx, parent.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
 
     await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.COMMENT_CREATE);
 
@@ -218,10 +219,10 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
 
-    const comment = await ensure(getArtifactCommentById(ctx, args.commentId)).notNull(errors.COMMENT_NOT_FOUND);
-    const task = await ensure(getTaskById(ctx, comment.taskId)).notDeleted(errors.TASK_NOT_FOUND);
+    const comment = await ensure(getArtifactCommentById(ctx, args.commentId)).notNull(taskErrors.COMMENT_NOT_FOUND);
+    const task = await ensure(getTaskById(ctx, comment.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
 
-    ensure(comment.authorId).eq(user._id, errors.COMMENT_EDIT_AUTHOR_ONLY);
+    ensure(comment.authorId).eq(user._id, taskErrors.COMMENT_EDIT_AUTHOR_ONLY);
 
     await requireAuthorizedProject(ctx, user._id, task.projectId, ProjectPermission.COMMENT_UPDATE_OWN);
 
@@ -251,7 +252,7 @@ export const remove = mutation({
       return null; // Idempotent
     }
 
-    const task = await ensure(getTaskById(ctx, comment.taskId)).notDeleted(errors.TASK_NOT_FOUND);
+    const task = await ensure(getTaskById(ctx, comment.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
 
     const isAuthor = comment.authorId === user._id;
 
@@ -296,10 +297,10 @@ export const setStatus = mutation({
 
     const authorizedProjects = new Set<string>();
     for (const commentId of args.commentIds) {
-      const comment = await ensure(getArtifactCommentById(ctx, commentId)).notNull(errors.COMMENT_NOT_FOUND);
+      const comment = await ensure(getArtifactCommentById(ctx, commentId)).notNull(taskErrors.COMMENT_NOT_FOUND);
       ensure(comment.parentId).isNull(errors.ARTIFACT_COMMENT_RESOLVE_ROOT_ONLY);
 
-      const task = await ensure(getTaskById(ctx, comment.taskId)).notDeleted(errors.TASK_NOT_FOUND);
+      const task = await ensure(getTaskById(ctx, comment.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
 
       if (!authorizedProjects.has(task.projectId)) {
         await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_VIEW);

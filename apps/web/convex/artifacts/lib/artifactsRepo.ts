@@ -1,11 +1,11 @@
 import { ConvexError } from "convex/values";
-import type { MutationCtx, QueryCtx } from "../../../_generated/server";
-import type { Doc, Id } from "../../../_generated/dataModel";
-import { errors } from "../../errors";
-import { deleteSyncedDoc, readSyncedDoc } from "../../../lib/collaboration/sync";
-import { artifactContentCodec } from "../../../lib/contracts/taskDescription";
-import type { Attribution } from "../../../lib/contracts/attribution";
-import { listAllArtifactCommentsByArtifact } from "../artifactComments/artifactCommentsRepo";
+import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { errors } from "../errors";
+import { deleteSyncedDoc, readSyncedDoc } from "../../lib/collaboration/sync";
+import { artifactContentCodec } from "../../lib/contracts/taskDescription";
+import type { Attribution } from "../../lib/contracts/attribution";
+import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
 import { canHaveLiveDoc, type TaskArtifactContentType } from "./validators";
 
 const ARTIFACT_FILE_EXTENSIONS: Record<TaskArtifactContentType, string> = {

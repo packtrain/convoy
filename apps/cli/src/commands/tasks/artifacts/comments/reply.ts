@@ -27,7 +27,7 @@ export const replyArtifactCommentCommand = addGlobalOptions(
   await runOneShotCommand(cmd, async ({ client }) => {
     const outputMode = resolveOutputMode(options);
 
-    const replyId = await client.mutation(api.tasks.artifactComments.reply, {
+    const replyId = await client.mutation(api.artifacts.artifactComments.reply, {
       parentId: parseId(commentId, "commentId"),
       content: options.message,
       ...threadAttributionArgs(),

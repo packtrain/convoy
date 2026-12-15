@@ -38,7 +38,7 @@ export async function getTaskResources(ctx: ActionCtx, apiKey: string, taskId: I
   // Results are typed by the generated api and runtime-validated by each
   // query's `returns` validator — no client-side re-validation.
   const [artifactRows, attachmentRows, commentResult, subtaskRows, taskChecks] = await Promise.all([
-    ctx.runQuery(api.tasks.artifacts.listTaskArtifactsByTask, {
+    ctx.runQuery(api.artifacts.artifacts.listTaskArtifactsByTask, {
       taskId,
       apiKey,
     }),

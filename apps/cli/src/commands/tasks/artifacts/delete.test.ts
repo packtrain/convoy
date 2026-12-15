@@ -57,7 +57,7 @@ describe("tasks artifacts delete command", () => {
       ["artifact_1"]
     );
 
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifacts.deleteTaskArtifact, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.deleteTaskArtifact, {
       artifactId: "artifact_1",
       attributionToken: "signed.context",
     });

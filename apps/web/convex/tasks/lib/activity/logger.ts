@@ -195,20 +195,6 @@ export const logTaskActivity = {
     });
   },
 
-  async artifactAdded(ctx: MutationCtx, args: Base & { fileName: string }): Promise<void> {
-    await log(ctx, args, "artifact_added", {
-      type: "artifact" as const,
-      fileName: args.fileName,
-    });
-  },
-
-  async artifactUpdated(ctx: MutationCtx, args: Base & { fileName: string }): Promise<void> {
-    await log(ctx, args, "artifact_updated", {
-      type: "artifact" as const,
-      fileName: args.fileName,
-    });
-  },
-
   async tagsChanged(ctx: MutationCtx, args: Base & { added: string[]; removed: string[] }): Promise<void> {
     await log(ctx, args, "tags_changed", {
       type: "tags" as const,
@@ -243,13 +229,6 @@ export const logTaskActivity = {
       kind: args.link.kind,
       label: getExternalLinkLabel(args.link),
       url: "url" in args.link ? args.link.url : undefined,
-    });
-  },
-
-  async artifactRemoved(ctx: MutationCtx, args: Base & { fileName: string }): Promise<void> {
-    await log(ctx, args, "artifact_removed", {
-      type: "artifact" as const,
-      fileName: args.fileName,
     });
   },
 };

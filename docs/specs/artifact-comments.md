@@ -55,8 +55,8 @@ Indexes:
 - `by_parent_and_createdAt` `[parentId, createdAt]` — replies
 - (offsets are not indexed; they are per-comment hints)
 
-Backend module `convex/tasks/artifactComments.ts` with its entity folder
-`convex/tasks/lib/artifactComments/` (`artifactCommentsRepo.ts`, `validators.ts`,
+Backend module `convex/artifacts/artifactComments.ts` with its entity folder
+`convex/artifacts/lib/artifactComments/` (`artifactCommentsRepo.ts`, `validators.ts`,
 `anchor.ts`), paralleling `convex/tasks/comments.ts` + `tasks/lib/comments/`.
 
 Functions (all with `returns` validators):

@@ -113,16 +113,16 @@ describe("migrations.moveTaskArtifacts", () => {
     await t.mutation(internal.migrations.runAll, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
-    const artifacts = await asUser.query(api.tasks.artifacts.listTaskArtifactsByTask, { taskId: task._id });
+    const artifacts = await asUser.query(api.artifacts.artifacts.listTaskArtifactsByTask, { taskId: task._id });
     expect(artifacts.map(({ name, fileName, contentType, createdAt, updatedAt }) => ({ name, fileName, contentType, createdAt, updatedAt }))).toEqual([
       { name: "Plan", fileName: "plan.md", contentType: "markdown", createdAt: 1, updatedAt: 3 },
       { name: "Page", fileName: "page.html", contentType: "html", createdAt: 1, updatedAt: 2 },
     ]);
     const plan = artifacts.find((artifact) => artifact.name === "Plan")!._id;
     const page = artifacts.find((artifact) => artifact.name === "Page")!._id;
-    expect((await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId: plan }))?.content).toBe("# Live");
-    expect((await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId: page }))?.content).toBe("<p>Hi</p>");
-    const comments = await asUser.query(api.tasks.artifactComments.listByArtifact, { artifactId: plan });
+    expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: plan }))?.content).toBe("# Live");
+    expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: page }))?.content).toBe("<p>Hi</p>");
+    const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId: plan });
     expect(comments.map((comment) => comment.content)).toEqual(["Root", "Reply"]);
     const checks = await asUser.query(api.checks.checklists.getForTask, { taskId: task._id });
     expect(checks?.checks.flatMap((check) => check.results.map((result) => result.artifactId))).toEqual([plan]);

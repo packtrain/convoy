@@ -93,14 +93,14 @@ describe("tasks artifacts update command", () => {
     );
 
     expect(readFileSyncMock).toHaveBeenCalledWith("/tmp/plan.md", "utf-8");
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifacts.updateTaskArtifact, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.updateTaskArtifact, {
       artifactId: "artifact_1",
       name: "Updated Plan",
       content: "# File plan",
       runId: null,
       attributionToken: "signed.context",
     });
-    expect(query).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
+    expect(query).toHaveBeenCalledWith(api.artifacts.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",
     });
   });

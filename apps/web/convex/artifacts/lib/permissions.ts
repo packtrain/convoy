@@ -1,12 +1,13 @@
-import type { Id } from "../../../_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "../../../_generated/server";
-import { getAuthenticatedAccess } from "../../../lib/access/auth";
-import { requireAuthorizedProject } from "../../../lib/access/permissions";
-import { ensure } from "../../../lib/shared/ensure";
-import { ProjectPermission } from "../../../../lib/authz/permissions";
-import { errors } from "../../errors";
+import type { Id } from "../../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import { getAuthenticatedAccess } from "../../lib/access/auth";
+import { requireAuthorizedProject } from "../../lib/access/permissions";
+import { ensure } from "../../lib/shared/ensure";
+import { ProjectPermission } from "../../../lib/authz/permissions";
+import { errors } from "../errors";
+import { errors as taskErrors } from "../../tasks/errors";
 import { getArtifactById } from "./artifactsRepo";
-import { getTaskById } from "../tasksRepo";
+import { getTaskById } from "../../tasks/lib/tasksRepo";
 import { canHaveLiveDoc } from "./validators";
 
 /** Throws unless the artifact and its task exist and the principal has `permission` on the task's project. */
@@ -18,7 +19,7 @@ export async function requireArtifactAccess(
 ) {
   const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
   const artifact = await ensure(getArtifactById(ctx, artifactId)).notNull(errors.ARTIFACT_NOT_FOUND);
-  const task = await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(errors.TASK_NOT_FOUND);
+  const task = await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
   await requireAuthorizedProject(ctx, principal, task.projectId, permission);
   return { user, artifact, task };
 }

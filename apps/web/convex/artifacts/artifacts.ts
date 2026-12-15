@@ -9,9 +9,9 @@ import { exactReplace } from "../lib/shared/strings";
 import { editSyncedDocMarkdown } from "../lib/collaboration/sync";
 import { ensure } from "../lib/shared/ensure";
 import { buildPatch, mapClearable, mapDefined } from "../lib/shared/patch";
-import { logTaskActivity } from "./lib/activity/logger";
+import { logArtifactActivity } from "./lib/logger";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
-import { getActiveTaskById, getTaskById, patchTask, transferTaskResourceCount } from "./lib/tasksRepo";
+import { getActiveTaskById, getTaskById, patchTask, transferTaskResourceCount } from "../tasks/lib/tasksRepo";
 import {
   deleteArtifact,
   generateUniqueArtifactFileName,
@@ -24,13 +24,13 @@ import {
   readArtifactMarkdown,
   updateArtifact,
   type TaskArtifactPatch,
-} from "./lib/artifacts/artifactsRepo";
+} from "./lib/artifactsRepo";
 import { artifactContentCodec } from "../lib/contracts/taskDescription";
 import {
   ensureNoNewDataImage,
   normalizeArtifactName,
   normalizeArtifactRunId,
-} from "./lib/artifacts/normalize";
+} from "./lib/normalize";
 import {
   artifactContentTypeValidator,
   canHaveLiveDoc,
@@ -38,10 +38,10 @@ import {
   taskArtifactValidator,
   toTaskArtifact,
   toTaskArtifactSummary,
-} from "./lib/artifacts/validators";
-import { exactReplaceResultValidator, type ExactReplaceResult } from "./lib/validators";
-import { errors } from "./errors";
-import { requireArtifactAccess, requireWritableArtifact } from "./lib/artifacts/permissions";
+} from "./lib/validators";
+import { exactReplaceResultValidator, type ExactReplaceResult } from "../lib/contracts/validators";
+import { errors as taskErrors } from "../tasks/errors";
+import { requireArtifactAccess, requireWritableArtifact } from "./lib/permissions";
 
 /**
  * View access: empty/null when unauthenticated, the task is missing or
@@ -161,7 +161,7 @@ export const createTaskArtifact = mutation({
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
 
-    const task = await ensure(getTaskById(ctx, args.taskId)).notDeleted(errors.TASK_NOT_FOUND);
+    const task = await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
 
     await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
 
@@ -199,7 +199,7 @@ export const createTaskArtifact = mutation({
       { bumpUpdatedAt: false }
     );
 
-    await logTaskActivity.artifactAdded(ctx, {
+    await logArtifactActivity(ctx, "artifact_added", {
       taskId: args.taskId,
       userId: user._id,
       attribution,
@@ -256,7 +256,7 @@ export const updateTaskArtifact = mutation({
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
     await updateArtifact(ctx, artifact, patch, user._id, attribution);
 
-    await logTaskActivity.artifactUpdated(ctx, {
+    await logArtifactActivity(ctx, "artifact_updated", {
       taskId: artifact.taskId,
       userId: user._id,
       attribution,
@@ -280,7 +280,7 @@ export const replaceInTaskArtifact = mutation({
   handler: async (ctx, args) => {
     const { user, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
 
-    ensure(args.oldString).notEq("", errors.OLD_STRING_REQUIRED);
+    ensure(args.oldString).notEq("", taskErrors.OLD_STRING_REQUIRED);
     let failure: ExactReplaceResult | undefined;
     const edit = (markdown: string) => {
       const replaced = exactReplace(markdown, args.oldString, args.newString, args.replaceAll, "artifact content");
@@ -298,7 +298,7 @@ export const replaceInTaskArtifact = mutation({
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
     await updateArtifact(ctx, artifact, { content }, user._id, attribution);
 
-    await logTaskActivity.artifactUpdated(ctx, {
+    await logArtifactActivity(ctx, "artifact_updated", {
       taskId: artifact.taskId,
       userId: user._id,
       attribution,
@@ -324,10 +324,10 @@ export const moveTaskArtifact = mutation({
       return null;
     }
 
-    const target = await ensure(getTaskById(ctx, args.taskId)).notDeleted(errors.TASK_NOT_FOUND);
+    const target = await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
     // Same project only: TASK_UPDATE is project-scoped, so the source check
     // above covers the target, and comments keep their project scope.
-    ensure(target.projectId).eq(task.projectId, errors.TASKS_SAME_PROJECT);
+    ensure(target.projectId).eq(task.projectId, taskErrors.TASKS_SAME_PROJECT);
 
     // `fileName` is unique per task, so the move reallocates it.
     const fileName = await generateUniqueArtifactFileName(
@@ -345,13 +345,13 @@ export const moveTaskArtifact = mutation({
       field: "artifactCount",
     });
 
-    await logTaskActivity.artifactRemoved(ctx, {
+    await logArtifactActivity(ctx, "artifact_removed", {
       taskId: task._id,
       userId: user._id,
       attribution,
       fileName: artifact.fileName,
     });
-    await logTaskActivity.artifactAdded(ctx, {
+    await logArtifactActivity(ctx, "artifact_added", {
       taskId: args.taskId,
       userId: user._id,
       attribution,
@@ -382,7 +382,7 @@ export const deleteTaskArtifact = mutation({
       { bumpUpdatedAt: false }
     );
 
-    await logTaskActivity.artifactRemoved(ctx, {
+    await logArtifactActivity(ctx, "artifact_removed", {
       taskId: artifact.taskId,
       userId: user._id,
       attribution: await verifyThreadContext(args.attributionToken, user._id),

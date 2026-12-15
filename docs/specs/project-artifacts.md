@@ -47,8 +47,11 @@ Each task keeps its artifacts and `artifactCount`. Other references to an old
 ID don't move: `?artifact=` links, IDs in thread messages, CLI state. Between
 the deploy and the end of the migration, old artifacts don't show.
 
-Convex function paths (`tasks/artifacts.*`) and MCP tool names stay, since
-published CLIs call them.
+The Convex modules move from `convex/tasks/` to `convex/artifacts/`, so
+function paths change from `tasks/artifacts:*` to `artifacts/artifacts:*`
+(likewise `artifactComments` and `artifactSync`), with no aliases. CLI 0.238.2
+and older call the old paths, so their artifact commands and `convoy tasks get`
+fail until upgraded. MCP tool names stay.
 
 Fields that change from `taskArtifacts`:
 

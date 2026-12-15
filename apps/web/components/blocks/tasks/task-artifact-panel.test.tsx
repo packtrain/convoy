@@ -45,7 +45,7 @@ function download(format: "Markdown" | "HTML" | "PDF") {
 }
 
 // Artifact comments need a Convex provider; the panel's comment wiring is
-// exercised in the browser and by convex/tasks/artifactComments.test.ts.
+// exercised in the browser and by convex/artifacts/artifactComments.test.ts.
 const createCommentMock = vi.hoisted(() => vi.fn());
 const commentMocks = vi.hoisted(() => ({ threads: [] as unknown[], composeMessage: null as (() => string) | null }));
 vi.mock("@/lib/tasks/hooks/comments/use-artifact-comments", () => ({

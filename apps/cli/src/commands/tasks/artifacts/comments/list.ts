@@ -28,7 +28,7 @@ export const listArtifactCommentsCommand = addGlobalOptions(
     const outputMode = resolveOutputMode(options);
     const status = options.status === undefined ? undefined : parseCommentStatus(options.status);
 
-    const comments = await client.query(api.tasks.artifactComments.listByArtifact, {
+    const comments = await client.query(api.artifacts.artifactComments.listByArtifact, {
       artifactId: parseId(artifactId, "artifactId"),
       ...(status !== undefined && { status }),
     });

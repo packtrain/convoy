@@ -1,7 +1,7 @@
 import { api } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import type { ActionCtx } from "../../../_generated/server";
-import type { ArtifactCommentListItem } from "../../../tasks/lib/artifactComments/validators";
+import type { ArtifactCommentListItem } from "../../../artifacts/lib/artifactComments/validators";
 import { should, throwInvalidParams } from "../../lib/should";
 import type { ToolHandler } from "../context";
 import { getAuthorLabel } from "../../../cli/threads/lib/cliThreadsRepo";
@@ -29,7 +29,7 @@ export async function fetchArtifactCommentThreads(
   artifactId: Id<"artifacts">,
   status?: (typeof COMMENT_STATUSES)[number]
 ) {
-  const comments = await ctx.runQuery(api.tasks.artifactComments.listByArtifact, {
+  const comments = await ctx.runQuery(api.artifacts.artifactComments.listByArtifact, {
     artifactId,
     ...(status !== undefined && { status }),
     apiKey,
@@ -66,7 +66,7 @@ export const handleCreateArtifactComment: ToolHandler = async ({ ctx, apiKey, at
   const anchorText = should.beString(args, "anchorText");
   const occurrence = should.beOptionalInteger(args, "occurrence", 1, 10_000);
 
-  const commentId = await ctx.runMutation(api.tasks.artifactComments.create, {
+  const commentId = await ctx.runMutation(api.artifacts.artifactComments.create, {
     artifactId,
     content,
     anchorText,
@@ -81,7 +81,7 @@ export const handleReplyToArtifactComment: ToolHandler = async ({ ctx, apiKey, a
   const parentId = should.beId<"artifactComments">(args, "commentId");
   const content = should.beTrimmedString(args, "content");
 
-  const commentId = await ctx.runMutation(api.tasks.artifactComments.reply, {
+  const commentId = await ctx.runMutation(api.artifacts.artifactComments.reply, {
     parentId,
     content,
     apiKey,
@@ -97,7 +97,7 @@ export const handleSetArtifactCommentStatus: ToolHandler = async ({ ctx, apiKey,
     throwInvalidParams(`status is required and must be one of: ${COMMENT_STATUSES.join(", ")}`);
   }
 
-  await ctx.runMutation(api.tasks.artifactComments.setStatus, {
+  await ctx.runMutation(api.artifacts.artifactComments.setStatus, {
     commentIds: commentIds as Id<"artifactComments">[],
     status,
     apiKey,

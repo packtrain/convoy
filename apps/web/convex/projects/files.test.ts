@@ -37,11 +37,11 @@ describe("project files", () => {
     const storageId = await store(new Blob(["x"], { type: "image/png" }));
     const file = await asUser.mutation(api.projects.files.createProjectFile, { taskId: task._id, storageId, fileName: "a.png" });
     if (!file.ok) throw new Error(file.error);
-    const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "Shots", content: `![a](${file.url})` });
+    const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Shots", content: `![a](${file.url})` });
 
-    await asUser.mutation(api.tasks.artifacts.moveTaskArtifact, { artifactId, taskId: other._id });
+    await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: other._id });
 
-    expect((await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId }))?.content).toBe(`![a](${file.url})`);
+    expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId }))?.content).toBe(`![a](${file.url})`);
     expect(await t.query(api.projects.files.getProjectFileUrl, { fileId: file.fileId })).toEqual(expect.stringContaining("http"));
   });
 
