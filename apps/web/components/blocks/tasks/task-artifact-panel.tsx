@@ -43,7 +43,7 @@ import { useToolbarHeight } from "@/hooks/ui/use-toolbar-height";
 import { SidebarResizeHandle } from "@/components/custom/sidebar-resize-handle";
 import { ARTIFACT_COMMENTS_RESIZE_BOUNDS } from "@/lib/tasks/constants";
 import { useTaskArtifact } from "@/lib/tasks/hooks/use-task-artifacts";
-import { copyArtifactDocOnPrint, downloadArtifact, downloadMarkdownArtifact } from "@/lib/tasks/download-artifact";
+import { copyArtifactDocOnPrint, downloadArtifact, downloadMarkdownArtifact, printArtifactDoc } from "@/lib/tasks/download-artifact";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
@@ -241,7 +241,7 @@ function TaskArtifactPanelContent({
     }
   };
 
-  // The browser's print dialog saves the PDF; any print of an open markdown artifact prints its doc
+  // The browser's print dialog saves the PDF; Cmd/Ctrl+P on an open markdown artifact prints its doc too
   // (docs/specs/task-artifacts.md#download-as-pdf).
   const htmlFrameRef = useRef<HTMLIFrameElement>(null);
   useEffect(
@@ -249,8 +249,9 @@ function TaskArtifactPanelContent({
     [isHtml, artifact.name]
   );
   const handleDownloadPdf = () => {
-    if (isHtml) htmlFrameRef.current?.contentWindow?.postMessage(PRINT_MESSAGE, "*");
-    else if (findRenderedDoc(editorScrollContainerRef.current)) window.print();
+    if (isHtml) return htmlFrameRef.current?.contentWindow?.postMessage(PRINT_MESSAGE, "*");
+    const doc = findRenderedDoc(editorScrollContainerRef.current);
+    if (doc) void printArtifactDoc(doc, artifact.name);
     else toast.error("The artifact is still loading");
   };
 

@@ -39,7 +39,7 @@ export function downloadArtifact(content: string, fileName: string, contentType:
 }
 
 /**
- * Until the returned uninstall runs, every print pass (Cmd/Ctrl+P, Download as PDF, and each preview
+ * Until the returned uninstall runs, every print pass of the app's window (Cmd/Ctrl+P, and each preview
  * re-render) gets a body-level copy of the doc under the artifact's name. Spec: docs/specs/task-artifacts.md#download-as-pdf
  */
 export function copyArtifactDocOnPrint(getDoc: () => Element | null | undefined, title: string): () => void {
@@ -72,6 +72,38 @@ export function copyArtifactDocOnPrint(getDoc: () => Element | null | undefined,
     window.removeEventListener("afterprint", remove);
     if (root.dataset.printing === "artifact") remove();
   };
+}
+
+/**
+ * Prints a copy of the doc from a hidden same-origin frame, so the app's window never enters print mode
+ * and its System theme doesn't flip to light. Spec: docs/specs/task-artifacts.md#download-as-pdf
+ */
+export async function printArtifactDoc(doc: Element, title: string): Promise<void> {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  document.body.append(frame);
+  const printDoc = frame.contentDocument!;
+  const styles = [...document.head.querySelectorAll('link[rel="stylesheet"], style')].map((node) => printDoc.importNode(node, true));
+  printDoc.head.append(...styles);
+  printDoc.title = title;
+  // The theme class and next/font variables; the print CSS turns `.dark` into light tokens.
+  printDoc.documentElement.className = document.documentElement.className;
+  printDoc.documentElement.style.cssText = document.documentElement.style.cssText;
+  printDoc.documentElement.dataset.printing = "artifact";
+  printDoc.body.className = document.body.className;
+  const host = printDoc.createElement("div");
+  host.dataset.printClone = "";
+  host.append(printDoc.importNode(doc, true));
+  printDoc.body.append(host);
+
+  const links = styles.filter((node): node is HTMLLinkElement => node.nodeName === "LINK");
+  await Promise.all(links.map((link) => new Promise((resolve) => ["load", "error"].forEach((type) => link.addEventListener(type, resolve)))));
+  await printDoc.fonts?.ready;
+  // Also fires when the dialog is cancelled.
+  frame.contentWindow!.addEventListener("afterprint", () => frame.remove());
+  frame.contentWindow!.print();
 }
 
 const FETCH_TIMEOUT_MS = 30_000;
