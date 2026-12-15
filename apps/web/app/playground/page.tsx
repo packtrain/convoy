@@ -13,6 +13,11 @@ const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
     description: "Name your project, simulate a CLI connection and preview your first agent thread.",
   },
   {
+    href: "/playground/image-annotations",
+    title: "Image annotations",
+    description: "Draw numbered notes, arrows, and freehand on an agent's screenshot or a composer image, and send it with the next message (OS-2773).",
+  },
+  {
     href: "/playground/backend-behind",
     title: "Backend behind the app",
     description: "The screen a new frontend shows when the backend hasn't passed its last upgrade stop, next to the can't-reach and check-failed screens, for Docker and Vercel installs (OS-2999).",
