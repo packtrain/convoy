@@ -396,7 +396,24 @@ Claude runs (Agent SDK):
   SDK message for 600s) must fail the run with an explicit timeout reason.
 - The subprocess environment must strip `CONVOY_API_KEY` and pin
   `HOME`/`XDG_*` overrides so Claude auth/config resolution is stable.
-- stderr output is captured (bounded tail) and included in failure messages.
+- stderr output is captured as a bounded raw tail, cut only at line starts;
+  an overlong line is dropped through its end. On failure the runner redacts
+  every credential the child can see (the provider overrides, the inherited
+  env and the Convoy MCP key) from the tail and the detail before it truncates
+  either, since pipe reads can split a key. An unfinished last line that ends
+  in the start of a key (8+ characters) is masked too. Streamed chunks,
+  including the `result`, are redacted only for the connection's configured
+  keys, as before: the transcript already carries whatever the agent prints. The card text is plain
+  (OS-2840): Claude's detail, else a fallback per cause. The causes are a
+  startup or idle timeout, the turn, spending or structured-output limit, an
+  error result with no detail, and a crash with no message. Blank `errors[]`
+  entries and Claude's own `[ede_diagnostic]` / `[session_crash]` entries
+  count as no detail; the web `claude-result-error` notice uses the same rules
+  and fallbacks, with the raw entries in its details. The reason code, detail,
+  those diagnostic entries and the last three stderr lines go to `fail` as
+  `diagnostics`, which the card shows collapsed
+  ([failed message actions](cli-thread-failed-message-actions.md#diagnostics-os-2840)).
+  The foreground CLI prints them with the `[Failed]` line.
 - Runs whose `result` message reports an error subtype (or `is_error`) must
   fail run completion even if the stream ends cleanly, preserving any
   observed continuation id. Explicit interruption is exempt; structured failures

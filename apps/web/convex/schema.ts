@@ -1437,6 +1437,8 @@ export default defineSchema({
     errorMessage: v.optional(v.string()), // Error details if failed
     // Why `fail` stopped the run, when the CLI could tell; fills the "Continue on" menu (OS-2837).
     failureReason: v.optional(cliRunFailureReasonValidator),
+    // Redacted reason code and stderr tail behind the card's collapsed Diagnostics (OS-2840).
+    errorDiagnostics: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

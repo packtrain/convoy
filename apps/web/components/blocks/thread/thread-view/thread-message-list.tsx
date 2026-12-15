@@ -720,9 +720,18 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                               organizationSlug={organizationSlug}
                               projectAlias={projectAlias}
                             />
-                          ) : (
-                            failure.detail || undefined
-                          )
+                          ) : failure.detail || message.errorDiagnostics ? (
+                            <>
+                              {failure.detail}
+                              {/* Raw reason and stderr, for troubleshooting only (OS-2840). */}
+                              {message.errorDiagnostics ? (
+                                <details className={failure.detail ? "mt-2 text-xs" : "text-xs"}>
+                                  <summary className="cursor-pointer">Diagnostics</summary>
+                                  <pre className="mt-1 max-h-48 overflow-auto font-mono break-all whitespace-pre-wrap">{message.errorDiagnostics}</pre>
+                                </details>
+                              ) : null}
+                            </>
+                          ) : undefined
                         }
                         actions={
                           <>

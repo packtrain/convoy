@@ -86,6 +86,26 @@ instead of waiting for the reset. Nothing switches keys on its own (decided
 - No CLI command or MCP tool: an agent picks the key with `--model` /
   `cliModel` on any message.
 
+## Diagnostics (OS-2840)
+
+The card's message is plain text. Troubleshooting detail is stored apart from
+it, so it stays available on service connections, which keep no worker stderr
+([cli-service.md](cli-service.md)).
+
+- `fail` takes an optional `diagnostics` string, which the message stores as
+  `errorDiagnostics`. The server caps it at 2,048 characters. The Claude Code
+  runner sends the reason code, the detail and the last three stderr lines,
+  about 1.2 KB at most, with the run's key redacted. Other runtimes send none.
+- The card shows it under a collapsed **Diagnostics** disclosure below the
+  detail, in monospace. Without diagnostics there is no disclosure. Read-only
+  viewers see it too, like the error text.
+- A fork copies it with the failure.
+- A CLI on an older backend resends `fail` without each field the server
+  rejects, so the run still fails: an unknown `diagnostics` or `failure`, or a
+  `failure` whose reason the server does not know (`apiError` before 0.216.0).
+- No CLI command or MCP tool reads it. Agents get the plain `errorMessage`,
+  and the raw stderr helps only a person debugging the machine.
+
 ## Retry Behavior
 
 - Failed assistant messages render a `Retry` button.

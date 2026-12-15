@@ -146,14 +146,17 @@ export class RunnerExecutionError extends Error {
   turnId?: string;
   readonly launchFailed: boolean;
   readonly failure?: RunFailure;
+  /** Redacted reason code, detail and stderr tail, for the card's collapsed Diagnostics (OS-2840). */
+  readonly diagnostics?: string;
 
-  constructor(message: string, options?: { continuationId?: string; turnId?: string; launchFailed?: boolean; failure?: RunFailure }) {
+  constructor(message: string, options?: { continuationId?: string; turnId?: string; launchFailed?: boolean; failure?: RunFailure; diagnostics?: string }) {
     super(message);
     this.name = "RunnerExecutionError";
     this.continuationId = options?.continuationId;
     this.turnId = options?.turnId;
     this.launchFailed = options?.launchFailed ?? false;
     this.failure = options?.failure;
+    this.diagnostics = options?.diagnostics;
     Object.setPrototypeOf(this, RunnerExecutionError.prototype);
   }
 }

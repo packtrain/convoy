@@ -1160,6 +1160,7 @@ describe("message-handler", () => {
           continuationId: "session-failed",
           turnId: "turn-9",
           failure: { reason: "usageLimit", resetsAt: 1_800_000_000_000 },
+          diagnostics: "reason=sdk_error stderrTail=boom",
         });
       }
     );
@@ -1175,24 +1176,37 @@ describe("message-handler", () => {
           errorMessage: "runner boom",
           cliContext: { continuationId: "session-failed", turnId: "turn-9" },
           failure: { reason: "usageLimit", resetsAt: 1_800_000_000_000 },
+          diagnostics: "reason=sdk_error stderrTail=boom",
         })
       );
     });
   });
 
   // Closest is the multi-repo `complete` fallback below; this is the same guard on `fail` (OS-2662).
-  it("fails without the usage-limit reason when an older backend rejects it", async () => {
+  const EXTRA_FIELD = (field: string) => `[CONVEX M(cli/messages:fail)] Server Error\nArgumentValidationError: Object contains extra field \`${field}\` that is not in the validator.`;
+  // A pre-0.193.0 server names one extra field per rejection; a pre-0.216.0 one knows `failure` but only `usageLimit`.
+  const PRE_FAILURE = (args: Record<string, unknown>) => (["diagnostics", "failure"] as const).find((field) => args[field]);
+  const USAGE_LIMIT_ONLY = (args: Record<string, unknown>) => args.diagnostics ? "diagnostics"
+    : (args.failure as { reason?: string } | undefined)?.reason === "apiError" ? "reason" : undefined;
+  it.each([
+    ["a pre-failure server, usage limit with diagnostics", PRE_FAILURE, { reason: "usageLimit" as const }, "reason=result_success", 3],
+    ["a usage-limit-only server, API error with diagnostics", USAGE_LIMIT_ONLY, { reason: "apiError" as const }, "reason=result_success", 3],
+    // Codex sends no diagnostics.
+    ["a usage-limit-only server, API error alone", USAGE_LIMIT_ONLY, { reason: "apiError" as const }, undefined, 2],
+  ])("still fails the run on %s, dropping only what the server rejects", async (_case, rejects, failure, diagnostics, attempts) => {
     setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
     (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
       // eslint-disable-next-line no-constant-condition
       if (false) yield { type: "assistant", data: "unreachable" };
-      throw new RunnerExecutionError("limit", { failure: { reason: "usageLimit" } });
+      throw new RunnerExecutionError("limit", { failure, diagnostics });
     });
     const fallback = mockMutation.getMockImplementation() as (fn: unknown, args: unknown) => Promise<unknown>;
     mockMutation.mockImplementation(async (fn, args) => {
-      if (getFunctionName(fn) === "cli/messages:fail" && args.failure) {
-        throw new Error("[CONVEX M(cli/messages:fail)] Server Error\nArgumentValidationError: Object contains extra field `failure` that is not in the validator.");
+      const rejected = getFunctionName(fn) === "cli/messages:fail" ? rejects(args) : undefined;
+      if (rejected === "reason") {
+        throw new Error("[CONVEX M(cli/messages:fail)] Server Error\nArgumentValidationError: Value does not match validator.\nPath: .failure.reason\nValue: \"apiError\"");
       }
+      if (rejected) throw new Error(EXTRA_FIELD(rejected));
       return fallback(fn, args);
     });
 
@@ -1202,9 +1216,10 @@ describe("message-handler", () => {
 
     const fails = () => mockMutation.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/messages:fail");
     try {
-      await vi.waitFor(() => expect(fails()).toHaveLength(2));
-      expect(fails()[1][1]).toMatchObject({ errorMessage: "limit" });
-      expect(fails()[1][1].failure).toBeUndefined();
+      await vi.waitFor(() => expect(fails()).toHaveLength(attempts));
+      // A diagnostics rejection keeps the failure for a server that knows it.
+      if (diagnostics) expect(fails()[1][1]).toMatchObject({ failure, diagnostics: undefined });
+      expect(fails().at(-1)![1]).toMatchObject({ errorMessage: "limit", failure: undefined, diagnostics: undefined });
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("can't schedule a continuation"));
     } finally {
       warn.mockRestore();

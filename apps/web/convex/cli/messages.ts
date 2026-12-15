@@ -256,6 +256,7 @@ const cliMessageEnvelopeFields = {
   stoppedBy: v.optional(cliMessageThreadSenderValidator),
   errorMessage: v.optional(v.string()),
   failureReason: v.optional(cliRunFailureReasonValidator),
+  errorDiagnostics: v.optional(v.string()),
   // Compact preview — the full file list loads on demand (OS-1600).
   diffSummary: v.optional(cliRunDiffSummaryPreviewValidator),
   chunkCount: v.number(),
@@ -431,6 +432,7 @@ function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
     stoppedBy: msg.stoppedBy,
     errorMessage: msg.errorMessage,
     failureReason: msg.failureReason,
+    errorDiagnostics: msg.errorDiagnostics,
     diffSummary: msg.diffSummary ? toDiffSummaryPreview(msg.diffSummary) : undefined,
     chunkCount: msg.nextChunkOrder ?? 0,
     hasLegacyContent: msg.content.length > 0,
@@ -2618,6 +2620,9 @@ export const cleanupMessageChunks = internalMutation({
   },
 });
 
+/** The CLI sends about 1.2 KB at most; the cap bounds any other client. */
+const ERROR_DIAGNOSTICS_MAX = 2048;
+
 /**
  * Mark message as failed.
  * Only the session that claimed the message can mark it failed.
@@ -2631,6 +2636,8 @@ export const fail = mutation({
     cliContext: v.optional(cliMessageContextValidator),
     /** Why it failed, when the CLI can tell; it may schedule a continuation (OS-2662, OS-2798). */
     failure: v.optional(cliRunFailureValidator),
+    /** Redacted troubleshooting text, kept apart from the card's message (OS-2840). */
+    diagnostics: v.optional(v.string()),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
@@ -2653,6 +2660,7 @@ export const fail = mutation({
         status: "failed",
         errorMessage: args.errorMessage,
         failureReason: args.failure?.reason,
+        errorDiagnostics: args.diagnostics?.slice(0, ERROR_DIAGNOSTICS_MAX),
         cliContext: args.cliContext ?? message.cliContext,
       },
       now

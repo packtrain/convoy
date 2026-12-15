@@ -262,7 +262,7 @@ describe("usage-limit continuation (OS-2662)", () => {
     const session = await ctx.cliSession(profile._id, apiKeyId);
     if (Object.keys(options).length > 0) await asUser.mutation(api.users.preferences.upsert, options);
     // Each call is a fresh claimed run that fails.
-    const fail = async (failure?: { reason: "usageLimit" | "apiError"; resetsAt?: number }) => {
+    const fail = async (failure?: { reason: "usageLimit" | "apiError"; resetsAt?: number }, diagnostics?: string) => {
       await t.run((run) =>
         run.db.patch("cliThreads", thread._id, {
           status: "streaming",
@@ -282,6 +282,7 @@ describe("usage-limit continuation (OS-2662)", () => {
         errorMessage: "You've hit your limit",
         apiKey,
         ...(failure ? { failure } : {}),
+        ...(diagnostics ? { diagnostics } : {}),
       });
       return message._id;
     };
@@ -292,12 +293,16 @@ describe("usage-limit continuation (OS-2662)", () => {
     const { fail, pending, asUser, thread } = await setupFailingThread();
     const usageLimit = await fail({ reason: "usageLimit", resetsAt: Date.now() + HOUR });
     expect(await pending()).toEqual([]);
-    const apiError = await fail({ reason: "apiError" });
-    const other = await fail();
+    const apiError = await fail({ reason: "apiError" }, "reason=result_success detail=API Error: 529");
+    // The CLI bounds diagnostics; the server caps them again (OS-2840).
+    const other = await fail(undefined, "x".repeat(5000));
 
     const { envelopes } = await asUser.query(api.cli.messages.listEnvelopesByThread, { threadId: thread._id });
-    const reasonOf = (id: Id<"cliMessages">) => envelopes.find((envelope) => envelope._id === id)?.failureReason;
-    expect([reasonOf(usageLimit), reasonOf(apiError), reasonOf(other)]).toEqual(["usageLimit", "apiError", undefined]);
+    const envelopeOf = (id: Id<"cliMessages">) => envelopes.find((envelope) => envelope._id === id);
+    expect([usageLimit, apiError, other].map((id) => envelopeOf(id)?.failureReason)).toEqual(["usageLimit", "apiError", undefined]);
+    expect(envelopeOf(usageLimit)?.errorDiagnostics).toBeUndefined();
+    expect(envelopeOf(apiError)?.errorDiagnostics).toBe("reason=result_success detail=API Error: 529");
+    expect(envelopeOf(other)?.errorDiagnostics).toHaveLength(2048);
   });
 
   test("with the setting on, it schedules a continuation 5 minutes after the reset, which fires as a usage-limit message", async () => {

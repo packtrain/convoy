@@ -270,6 +270,7 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     renderList({ visibleMessages: [createUserMessage(), failedMessage()] });
 
     expect(screen.getByText("Session crashed")).toBeDefined();
+    expect(screen.queryByText("Diagnostics")).toBeNull();
     expect(screen.getByRole("button", { name: /Continue/ })).toBeDefined();
     expect(screen.getByRole("button", { name: /Retry/ })).toBeDefined();
   });
@@ -364,7 +365,7 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     });
   });
 
-  test("splits multi-line failure copy into headline and detail", () => {
+  test("splits multi-line failure copy into headline and detail, diagnostics collapsed below (OS-2840)", () => {
     renderList({
       visibleMessages: [
         createUserMessage(),
@@ -372,6 +373,7 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
           status: "failed",
           errorMessage:
             "Generation stopped\nThe model hit the output limit after 4,096 tokens.",
+          errorDiagnostics: "reason=sdk_error stderrTail=boom",
         }),
       ],
     });
@@ -380,6 +382,9 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     expect(
       screen.getByText("The model hit the output limit after 4,096 tokens.")
     ).toBeDefined();
+    const diagnostics = screen.getByText("reason=sdk_error stderrTail=boom").closest("details");
+    expect(diagnostics?.open).toBe(false);
+    expect(diagnostics?.querySelector("summary")?.textContent).toBe("Diagnostics");
   });
 });
 
