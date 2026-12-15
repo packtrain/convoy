@@ -12,9 +12,14 @@ export const get = query({
     buildTime: v.union(v.string(), v.null()),
     gitRef: v.union(v.string(), v.null()),
     vercelEnvironment: v.union(v.string(), v.null()),
+    /** `CONVOY_UPGRADE_STOP`; the web app compares it with its own manifest (docs/specs/automatic-migrations.md#the-web-app). */
+    upgradeStop: v.optional(v.string()),
   }),
   handler: async () => {
+    // Trimmed like the deploy gate reads it, so a padded known stop never looks newer.
+    const upgradeStop = process.env.CONVOY_UPGRADE_STOP?.trim();
     return {
+      ...(upgradeStop ? { upgradeStop } : {}),
       buildId:
         process.env.CONVOY_BACKEND_BUILD_ID ??
         process.env.VERCEL_GIT_COMMIT_SHA ??
