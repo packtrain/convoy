@@ -11,7 +11,7 @@ export type ResourceDragKind = (typeof RESOURCE_KINDS)[number];
 export interface ResourceDragPayload {
   kind: ResourceDragKind;
   projectId: string;
-  // `taskArtifacts` or `taskAttachments` id, per `kind`.
+  // `artifacts` or `taskAttachments` id, per `kind`.
   resourceId: string;
   // Owning task, so a drop on it can be ignored as a no-op.
   taskId: string;

@@ -65,8 +65,8 @@ vi.mock("@/lib/tasks/files", async () => {
   };
 });
 
-function artifactId(value: string): Id<"taskArtifacts"> {
-  return value as Id<"taskArtifacts">;
+function artifactId(value: string): Id<"artifacts"> {
+  return value as Id<"artifacts">;
 }
 
 const baseAttachment: TaskAttachment = {

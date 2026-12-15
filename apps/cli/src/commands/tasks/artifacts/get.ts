@@ -37,7 +37,7 @@ export const getTaskArtifactCommand = addGlobalOptions(
 ).action(async (artifactId: string, options: GetTaskArtifactOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client }) => {
     const outputMode = resolveOutputMode(options);
-    const id = parseId<"taskArtifacts">(artifactId, "artifactId");
+    const id = parseId<"artifacts">(artifactId, "artifactId");
     const artifact = await client.query(api.tasks.artifacts.getTaskArtifact, {
       artifactId: id,
     });

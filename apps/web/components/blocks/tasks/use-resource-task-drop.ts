@@ -94,7 +94,7 @@ export function useResourceTaskDrop(
         try {
           if (payload.kind === "artifact") {
             await moveArtifact({
-              artifactId: payload.resourceId as Id<"taskArtifacts">,
+              artifactId: payload.resourceId as Id<"artifacts">,
               taskId: taskId as Id<"tasks">,
             });
           } else {

@@ -1,7 +1,7 @@
 import type { Id } from "../../../../_generated/dataModel";
 
 export type McpTaskArtifactSummary = {
-  _id: Id<"taskArtifacts">;
+  _id: Id<"artifacts">;
   name: string;
   contentType: "markdown" | "html";
   source: "user" | "agent";

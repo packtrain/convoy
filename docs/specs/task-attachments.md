@@ -196,7 +196,7 @@ copy: it leaves the source task.
 
 Tasks carry denormalized `tasks.attachmentCount` and `tasks.artifactCount`
 fields (`v.optional(v.number())`; absent on legacy rows) so the task list can
-show a resource indicator without reading `taskAttachments`/`taskArtifacts`
+show a resource indicator without reading `taskAttachments`/`artifacts`
 rows on the hot `tasks.core.listByProject` path.
 
 Maintenance rules:

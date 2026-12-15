@@ -19,11 +19,12 @@ import {
   insertArtifact,
   listArtifactsByTaskNewestFirst,
   moveArtifactToTask,
-  normalizeTaskArtifactId,
+  normalizeArtifactId,
+  readArtifactContent,
   readArtifactMarkdown,
   updateArtifact,
   type TaskArtifactPatch,
-} from "./lib/taskArtifactsRepo";
+} from "./lib/artifacts/artifactsRepo";
 import { artifactContentCodec } from "../lib/contracts/taskDescription";
 import {
   ensureNoNewDataImage,
@@ -50,7 +51,7 @@ async function getViewableArtifacts(
   ctx: QueryCtx,
   taskId: Id<"tasks">,
   apiKey: string | undefined
-): Promise<Doc<"taskArtifacts">[]> {
+): Promise<Doc<"artifacts">[]> {
   const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
   if (!auth) {
     return [];
@@ -70,7 +71,7 @@ async function getViewableArtifacts(
 }
 
 /** Applies `edit` to the live doc's Markdown and returns the content to store, or null when there is no doc. */
-async function editLiveContent(ctx: MutationCtx, artifact: Doc<"taskArtifacts">, edit: (markdown: string) => string) {
+async function editLiveContent(ctx: MutationCtx, artifact: Doc<"artifacts">, edit: (markdown: string) => string) {
   if (!canHaveLiveDoc(artifact)) return null;
   const codec = artifactContentCodec();
   const doc = await editSyncedDocMarkdown(ctx, artifact._id, codec, edit);
@@ -79,7 +80,7 @@ async function editLiveContent(ctx: MutationCtx, artifact: Doc<"taskArtifacts">,
 
 async function getViewableArtifact(
   ctx: QueryCtx,
-  artifactId: Id<"taskArtifacts">,
+  artifactId: Id<"artifacts">,
   apiKey: string | undefined,
   { live }: { live: boolean }
 ): Promise<ReturnType<typeof toTaskArtifact> | null> {
@@ -103,7 +104,8 @@ async function getViewableArtifact(
     return null;
   }
 
-  return toTaskArtifact(live ? { ...artifact, content: await readArtifactMarkdown(ctx, artifact) } : artifact);
+  const content = live ? await readArtifactMarkdown(ctx, artifact) : await readArtifactContent(ctx, artifact);
+  return toTaskArtifact(artifact, content);
 }
 
 export const listTaskArtifactsByTask = query({
@@ -120,7 +122,7 @@ export const listTaskArtifactsByTask = query({
 
 export const getTaskArtifact = query({
   args: {
-    artifactId: v.id("taskArtifacts"),
+    artifactId: v.id("artifacts"),
     apiKey: v.optional(v.string()),
   },
   returns: v.union(taskArtifactValidator, v.null()),
@@ -136,7 +138,7 @@ export const getTaskArtifactSafe = query({
   },
   returns: v.union(taskArtifactValidator, v.null()),
   handler: async (ctx, args) => {
-    const artifactId = normalizeTaskArtifactId(ctx, args.artifactId);
+    const artifactId = normalizeArtifactId(ctx, args.artifactId);
     if (!artifactId) {
       return null;
     }
@@ -155,7 +157,7 @@ export const createTaskArtifact = mutation({
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
   },
-  returns: v.id("taskArtifacts"),
+  returns: v.id("artifacts"),
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
 
@@ -166,19 +168,21 @@ export const createTaskArtifact = mutation({
     const name = normalizeArtifactName(args.name);
     // No length cap: Convex's 1 MB document limit bounds the row, and the sync component's bounds a live doc.
     const content = args.content ?? "";
-    ensureNoNewDataImage(content, "", args.contentType);
+    const contentType = args.contentType ?? "markdown";
+    ensureNoNewDataImage(content, "", contentType);
     const runId = normalizeArtifactRunId(args.runId);
-    const fileName = await generateUniqueArtifactFileName(ctx, args.taskId, name, args.contentType);
+    const fileName = await generateUniqueArtifactFileName(ctx, args.taskId, name, contentType);
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
 
     const artifactId = await insertArtifact(
       ctx,
       {
+        projectId: task.projectId,
         taskId: args.taskId,
         name,
         fileName,
         content,
-        ...(args.contentType !== undefined && { contentType: args.contentType }),
+        contentType,
         source: args.apiKey ? "agent" : "user",
         ...(runId !== undefined && { runId }),
       },
@@ -207,18 +211,18 @@ export const createTaskArtifact = mutation({
 });
 
 /** A whole-content write. A live doc takes it as steps on the changed blocks, so open editors keep their typing. */
-async function resolveContentWrite(ctx: MutationCtx, artifact: Doc<"taskArtifacts">, content: string | undefined) {
+async function resolveContentWrite(ctx: MutationCtx, artifact: Doc<"artifacts">, content: string | undefined) {
   if (content === undefined) return undefined;
   const edit = (current: string) => {
     ensureNoNewDataImage(content, current, artifact.contentType);
     return content;
   };
-  return (await editLiveContent(ctx, artifact, edit)) ?? edit(artifact.content);
+  return (await editLiveContent(ctx, artifact, edit)) ?? edit(await readArtifactContent(ctx, artifact));
 }
 
 export const updateTaskArtifact = mutation({
   args: {
-    artifactId: v.id("taskArtifacts"),
+    artifactId: v.id("artifacts"),
     name: v.optional(v.string()),
     content: v.optional(v.string()),
     runId: v.optional(v.union(v.string(), v.null())),
@@ -250,7 +254,7 @@ export const updateTaskArtifact = mutation({
     });
 
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    await updateArtifact(ctx, args.artifactId, patch, user._id, attribution);
+    await updateArtifact(ctx, artifact, patch, user._id, attribution);
 
     await logTaskActivity.artifactUpdated(ctx, {
       taskId: artifact.taskId,
@@ -265,7 +269,7 @@ export const updateTaskArtifact = mutation({
 
 export const replaceInTaskArtifact = mutation({
   args: {
-    artifactId: v.id("taskArtifacts"),
+    artifactId: v.id("artifacts"),
     oldString: v.string(),
     newString: v.string(),
     replaceAll: v.optional(v.boolean()),
@@ -288,11 +292,11 @@ export const replaceInTaskArtifact = mutation({
       return replaced.content;
     };
     // With a live doc the match runs against its Markdown, not the trailing read copy.
-    const content = (await editLiveContent(ctx, artifact, edit)) ?? edit(artifact.content);
+    const content = (await editLiveContent(ctx, artifact, edit)) ?? edit(await readArtifactContent(ctx, artifact));
     if (failure) return failure;
 
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    await updateArtifact(ctx, args.artifactId, { content }, user._id, attribution);
+    await updateArtifact(ctx, artifact, { content }, user._id, attribution);
 
     await logTaskActivity.artifactUpdated(ctx, {
       taskId: artifact.taskId,
@@ -307,7 +311,7 @@ export const replaceInTaskArtifact = mutation({
 
 export const moveTaskArtifact = mutation({
   args: {
-    artifactId: v.id("taskArtifacts"),
+    artifactId: v.id("artifacts"),
     taskId: v.id("tasks"),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
@@ -360,7 +364,7 @@ export const moveTaskArtifact = mutation({
 
 export const deleteTaskArtifact = mutation({
   args: {
-    artifactId: v.id("taskArtifacts"),
+    artifactId: v.id("artifacts"),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
   },

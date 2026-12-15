@@ -474,7 +474,7 @@ describe("TaskDetailSidebar", () => {
       refNumber: 13,
       refId: "ABC-13",
     });
-    const artifactId = "artifact_markdown_1" as Id<"taskArtifacts">;
+    const artifactId = "artifact_markdown_1" as Id<"artifacts">;
     const onSelectArtifact = vi.fn();
     const markdown = new File(["# Notes"], "notes.md", {
       type: "text/markdown",
@@ -519,8 +519,8 @@ describe("TaskDetailSidebar", () => {
       refNumber: 14,
       refId: "ABC-14",
     });
-    const markdownId = "artifact_markdown_2" as Id<"taskArtifacts">;
-    const htmlId = "artifact_html_1" as Id<"taskArtifacts">;
+    const markdownId = "artifact_markdown_2" as Id<"artifacts">;
+    const htmlId = "artifact_html_1" as Id<"artifacts">;
     const onSelectArtifact = vi.fn();
     const markdown = new File(["# Uppercase"], "UPPER.MD");
     const html = new File(["<h1>Report</h1>"], "report.HTM", {

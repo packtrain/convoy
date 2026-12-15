@@ -7,25 +7,18 @@ export const artifactContentTypeValidator = v.union(v.literal("markdown"), v.lit
 
 export type TaskArtifactContentType = Infer<typeof artifactContentTypeValidator>;
 
-/** Absent `contentType` means a legacy markdown artifact. */
-export function resolveArtifactContentType(
-  contentType: TaskArtifactContentType | undefined
-): TaskArtifactContentType {
-  return contentType ?? "markdown";
-}
-
 /** Only Markdown artifacts get a live doc (docs/specs/task-artifacts.md#live-editing); HTML never does. */
-export function canHaveLiveDoc(artifact: Pick<Doc<"taskArtifacts">, "contentType">): boolean {
-  return resolveArtifactContentType(artifact.contentType) === "markdown";
+export function canHaveLiveDoc(artifact: Pick<Doc<"artifacts">, "contentType">): boolean {
+  return artifact.contentType === "markdown";
 }
 
 export const taskArtifactSummaryValidator = v.object({
-  _id: v.id("taskArtifacts"),
+  _id: v.id("artifacts"),
   _creationTime: v.number(),
   taskId: v.id("tasks"),
   name: v.string(),
   fileName: v.string(),
-  contentType: v.optional(artifactContentTypeValidator),
+  contentType: artifactContentTypeValidator,
   source: artifactSourceValidator,
   runId: v.optional(v.string()),
   createdBy: v.id("users"),
@@ -35,13 +28,13 @@ export const taskArtifactSummaryValidator = v.object({
 });
 
 export const taskArtifactValidator = v.object({
-  _id: v.id("taskArtifacts"),
+  _id: v.id("artifacts"),
   _creationTime: v.number(),
   taskId: v.id("tasks"),
   name: v.string(),
   fileName: v.string(),
   content: v.string(),
-  contentType: v.optional(artifactContentTypeValidator),
+  contentType: artifactContentTypeValidator,
   source: artifactSourceValidator,
   runId: v.optional(v.string()),
   createdBy: v.id("users"),
@@ -50,18 +43,17 @@ export const taskArtifactValidator = v.object({
   updatedAt: v.number(),
 });
 
-/** The artifact as reads return it: attribution is recorded, not shown (docs/specs/agent-attribution.md). */
-export function toTaskArtifact(artifact: Doc<"taskArtifacts">) {
-  const { createdAttribution: _created, updatedAttribution: _updated, ...shown } = artifact;
+/** The artifact as list reads return it: attribution is recorded, not shown (docs/specs/agent-attribution.md). */
+export function toTaskArtifactSummary(artifact: Doc<"artifacts">) {
+  const { createdAttribution: _created, updatedAttribution: _updated, projectId: _projectId, ...summary } = artifact;
   void _created;
   void _updated;
-  return shown;
+  void _projectId;
+  return summary;
 }
 
-export function toTaskArtifactSummary(artifact: Doc<"taskArtifacts">) {
-  const { content: _content, ...summary } = toTaskArtifact(artifact);
-  void _content;
-  return summary;
+export function toTaskArtifact(artifact: Doc<"artifacts">, content: string) {
+  return { ...toTaskArtifactSummary(artifact), content };
 }
 
 export type TaskArtifactSummary = Infer<typeof taskArtifactSummaryValidator>;

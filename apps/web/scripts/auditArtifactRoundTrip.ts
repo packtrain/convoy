@@ -221,10 +221,10 @@ export function formatReport(audits: ArtifactAudit[]): string {
   ].join("\n");
 }
 
-/** Reads a `npx convex data taskArtifacts --format jsonl` export and prints the report as Markdown. */
+/** Reads a `npx convex data artifactContents --format jsonl` export and prints the report as Markdown. It holds no `contentType`, so HTML bodies are audited too. */
 function main() {
   const [path, ...flags] = process.argv.slice(2);
-  if (!path) throw new Error("Usage, from apps/web: pnpm exec tsx scripts/auditArtifactRoundTrip.ts <taskArtifacts.jsonl> [--list <construct>|fallback|unexplained]");
+  if (!path) throw new Error("Usage, from apps/web: pnpm exec tsx scripts/auditArtifactRoundTrip.ts <artifactContents.jsonl> [--list <construct>|fallback|unexplained]");
   const rows = readFileSync(path, "utf8")
     .split("\n")
     .filter(Boolean)

@@ -366,6 +366,7 @@ import type * as tasks_lib_agentThreadWorkRepo from "../tasks/lib/agentThreadWor
 import type * as tasks_lib_artifactComments_anchor from "../tasks/lib/artifactComments/anchor.js";
 import type * as tasks_lib_artifactComments_artifactCommentsRepo from "../tasks/lib/artifactComments/artifactCommentsRepo.js";
 import type * as tasks_lib_artifactComments_validators from "../tasks/lib/artifactComments/validators.js";
+import type * as tasks_lib_artifacts_artifactsRepo from "../tasks/lib/artifacts/artifactsRepo.js";
 import type * as tasks_lib_artifacts_normalize from "../tasks/lib/artifacts/normalize.js";
 import type * as tasks_lib_artifacts_permissions from "../tasks/lib/artifacts/permissions.js";
 import type * as tasks_lib_artifacts_validators from "../tasks/lib/artifacts/validators.js";
@@ -386,7 +387,6 @@ import type * as tasks_lib_lists_validators from "../tasks/lib/lists/validators.
 import type * as tasks_lib_ranking from "../tasks/lib/ranking.js";
 import type * as tasks_lib_searchText from "../tasks/lib/searchText.js";
 import type * as tasks_lib_taskActivityLogsRepo from "../tasks/lib/taskActivityLogsRepo.js";
-import type * as tasks_lib_taskArtifactsRepo from "../tasks/lib/taskArtifactsRepo.js";
 import type * as tasks_lib_taskAttachmentPendingUploadsRepo from "../tasks/lib/taskAttachmentPendingUploadsRepo.js";
 import type * as tasks_lib_taskAttachmentsRepo from "../tasks/lib/taskAttachmentsRepo.js";
 import type * as tasks_lib_taskCommentAttachmentsRepo from "../tasks/lib/taskCommentAttachmentsRepo.js";
@@ -799,6 +799,7 @@ declare const fullApi: ApiFromModules<{
   "tasks/lib/artifactComments/anchor": typeof tasks_lib_artifactComments_anchor;
   "tasks/lib/artifactComments/artifactCommentsRepo": typeof tasks_lib_artifactComments_artifactCommentsRepo;
   "tasks/lib/artifactComments/validators": typeof tasks_lib_artifactComments_validators;
+  "tasks/lib/artifacts/artifactsRepo": typeof tasks_lib_artifacts_artifactsRepo;
   "tasks/lib/artifacts/normalize": typeof tasks_lib_artifacts_normalize;
   "tasks/lib/artifacts/permissions": typeof tasks_lib_artifacts_permissions;
   "tasks/lib/artifacts/validators": typeof tasks_lib_artifacts_validators;
@@ -819,7 +820,6 @@ declare const fullApi: ApiFromModules<{
   "tasks/lib/ranking": typeof tasks_lib_ranking;
   "tasks/lib/searchText": typeof tasks_lib_searchText;
   "tasks/lib/taskActivityLogsRepo": typeof tasks_lib_taskActivityLogsRepo;
-  "tasks/lib/taskArtifactsRepo": typeof tasks_lib_taskArtifactsRepo;
   "tasks/lib/taskAttachmentPendingUploadsRepo": typeof tasks_lib_taskAttachmentPendingUploadsRepo;
   "tasks/lib/taskAttachmentsRepo": typeof tasks_lib_taskAttachmentsRepo;
   "tasks/lib/taskCommentAttachmentsRepo": typeof tasks_lib_taskCommentAttachmentsRepo;

@@ -63,7 +63,7 @@ describe("ArtifactDocEditor", () => {
     const onEditor = vi.fn();
     const renderEditor = (sourceMode: boolean) => (
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content={"# Goals\n\nShip it.\n\n## \n\n## Steps\n\n- one"}
         title="Plan"
@@ -112,7 +112,7 @@ describe("ArtifactDocEditor", () => {
     scrollContainer.scrollTo = scrollTo;
     render(
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content={"# Goals\n\nShip it.\n\n## Steps\n\n- one"}
         title="Plan"
@@ -137,7 +137,7 @@ describe("ArtifactDocEditor", () => {
     scrollContainer.scrollTo = scrollTo;
     const renderEditor = (readOnly: boolean) => (
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content={"# Goals\n\n## Steps"}
         title="Plan"
@@ -171,7 +171,7 @@ describe("ArtifactDocEditor", () => {
     scrollContainer.scrollTo = scrollTo;
     const renderEditor = (sourceMode: boolean) => (
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content={"# Goals\n\n## Steps"}
         title="Plan"
@@ -203,7 +203,7 @@ describe("ArtifactDocEditor", () => {
   test("pins the table of contents into a sidebar beside the editor and unpins back to the flyout", async () => {
     const view = render(
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content={"# Goals\n\nShip it."}
         title="Plan"
@@ -253,7 +253,7 @@ describe("ArtifactDocEditor", () => {
     });
     const renderEditor = (sourceMode: boolean) => (
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content={"# Goals"}
         title="Plan"
@@ -285,7 +285,7 @@ describe("ArtifactDocEditor", () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 800));
     render(
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content={"# Goals\n\n## Scope"}
         title="Plan"
@@ -310,7 +310,7 @@ describe("ArtifactDocEditor", () => {
     const onCanNarrowChange = vi.fn();
     const editorAt = () => (
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content={"# Goals\n\n## Scope"}
         title="Plan"
@@ -341,7 +341,7 @@ describe("ArtifactDocEditor", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { container } = render(
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content="Text"
         title="Plan"
@@ -370,7 +370,7 @@ describe("ArtifactDocEditor", () => {
     let live: Editor | null = null;
     render(
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content="Text"
         title="Plan"
@@ -398,7 +398,7 @@ describe("ArtifactDocEditor", () => {
     const onEditor = vi.fn();
     const renderEditor = (readOnly: boolean) => (
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content="Text"
         title="Plan"
@@ -455,7 +455,7 @@ describe("ArtifactDocEditor", () => {
     const flushSourceRef = { current: null as (() => boolean) | null };
     render(
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content="Initial"
         title="Plan"
@@ -498,7 +498,7 @@ describe("ArtifactDocEditor", () => {
     );
     const { container } = render(
       <ArtifactDocEditor
-        artifactId={"artifact_1" as Id<"taskArtifacts">}
+        artifactId={"artifact_1" as Id<"artifacts">}
         taskId={"task_1" as Id<"tasks">}
         content="Text"
         title="Plan"

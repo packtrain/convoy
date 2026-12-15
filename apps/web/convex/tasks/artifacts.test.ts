@@ -6,7 +6,12 @@ import { createTestContext } from "../../convex-testing";
 import { errors } from "./errors";
 
 
-describe("taskArtifacts", () => {
+type TestConvex = ReturnType<typeof createTestContext>["t"];
+
+const storedContent = (t: TestConvex, artifactId: Id<"artifacts">) =>
+  t.run((run) => run.db.query("artifactContents").withIndex("by_artifact", (q) => q.eq("artifactId", artifactId)).unique());
+
+describe("artifacts", () => {
   describe("listTaskArtifactsByTask", () => {
     test("returns empty for task without artifacts", async () => {
       const ctx = createTestContext();
@@ -78,7 +83,7 @@ describe("taskArtifacts", () => {
       expect(first?.fileName).toBe("implementation-plan.md");
       expect(second?.fileName).toBe("implementation-plan-2.md");
       expect(first?.source).toBe("user");
-      expect(first?.contentType).toBeUndefined();
+      expect(first?.contentType).toBe("markdown");
     });
 
     test("creates html artifacts with .html filenames and stored contentType", async () => {
@@ -272,7 +277,7 @@ describe("taskArtifacts", () => {
   describe("updateTaskArtifact and deleteTaskArtifact", () => {
     test("updates artifact name/content and supports delete", async () => {
       const ctx = createTestContext();
-      const { project, user, asUser } = await ctx.setupProject();
+      const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
 
       const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
@@ -280,6 +285,11 @@ describe("taskArtifacts", () => {
         name: "Initial Name",
         content: "Old content",
       });
+      // The body lives in artifactContents so list reads stay small; the row carries its project.
+      const created = await t.run((run) => run.db.get("artifacts", artifactId));
+      expect(created?.projectId).toBe(project._id);
+      expect(created).not.toHaveProperty("content");
+      expect((await storedContent(t, artifactId))?.content).toBe("Old content");
 
       await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, {
         artifactId,
@@ -294,8 +304,11 @@ describe("taskArtifacts", () => {
       expect(updated?.name).toBe("Updated Name");
       expect(updated?.fileName).toBe("updated-name.md");
       expect(updated?.content).toBe("New content");
+      expect(await t.run((run) => run.db.get("artifacts", artifactId))).not.toHaveProperty("content");
+      expect((await storedContent(t, artifactId))?.content).toBe("New content");
 
       await asUser.mutation(api.tasks.artifacts.deleteTaskArtifact, { artifactId });
+      expect(await storedContent(t, artifactId)).toBeNull();
 
       const deleted = await asUser.query(api.tasks.artifacts.getTaskArtifact, {
         artifactId,
@@ -629,7 +642,10 @@ describe("taskArtifacts", () => {
       const task = await ctx.task(project._id, user._id);
       const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "Old", content: "Typo here" });
       const stored = "Typo here\n\n![old](data:image/png;base64,AA==)";
-      await t.run((run) => run.db.patch("taskArtifacts", artifactId, { content: stored }));
+      await t.run(async (run) => {
+        const row = await run.db.query("artifactContents").withIndex("by_artifact", (q) => q.eq("artifactId", artifactId)).unique();
+        await run.db.patch("artifactContents", row!._id, { content: stored });
+      });
 
       expect(await asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Typo", newString: "Fixed" })).toEqual({ ok: true });
       await asUser.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId, content: `Intro\n\n${stored.replace("Typo", "Fixed")}` });
@@ -932,7 +948,7 @@ describe("taskArtifacts", () => {
       const { token: attributionToken, attribution } = await ctx.threadContext(user._id, project._id);
 
       const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan", content: "one", attributionToken });
-      const stored = () => t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+      const stored = () => t.run((runCtx) => runCtx.db.get("artifacts", artifactId));
       expect(await stored()).toMatchObject({ createdBy: user._id, createdAttribution: attribution, updatedAttribution: attribution });
       // Recorded, not shown: reads (and so MCP and `--json`) leave it out.
       const read = await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId });
@@ -975,7 +991,7 @@ describe("taskArtifacts", () => {
       const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
       const call = (name: string, args: Record<string, unknown>) => ctx.mcpCall(key, name, args, token);
 
-      const artifactId = (await call("create_task_artifact", { taskId: task._id, name: "Plan", content: "one" })) as Id<"taskArtifacts">;
+      const artifactId = (await call("create_task_artifact", { taskId: task._id, name: "Plan", content: "one" })) as Id<"artifacts">;
       const { commentId } = (await call("create_artifact_comment", { artifactId, content: "Why?", anchorText: "one" })) as { commentId: Id<"artifactComments"> };
       const { commentId: replyId } = (await call("reply_to_artifact_comment", { commentId, content: "Because" })) as { commentId: Id<"artifactComments"> };
       await call("update_task_artifact", { artifactId, content: "two" });
@@ -983,7 +999,7 @@ describe("taskArtifacts", () => {
       await call("move_task_artifact", { artifactId, taskId: target._id });
       const comments = await t.run((runCtx) => Promise.all([commentId, replyId].map((id) => runCtx.db.get("artifactComments", id))));
       expect(comments.map((comment) => comment?.attribution)).toEqual([attribution, attribution]);
-      expect(await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId))).toMatchObject({ createdAttribution: attribution, updatedAttribution: attribution });
+      expect(await t.run((runCtx) => runCtx.db.get("artifacts", artifactId))).toMatchObject({ createdAttribution: attribution, updatedAttribution: attribution });
       await call("delete_task_artifact", { artifactId });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 

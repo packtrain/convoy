@@ -312,8 +312,8 @@ describe("Check values and artifacts (OS-2385)", () => {
           instruction: "",
           added: false,
           results: [
-            result({ value: "12 cases", artifactId: "artifact_1" as Id<"taskArtifacts">, artifactName: "Test plan" }),
-            result({ _id: "result_0" as Id<"checkResults">, artifactId: "artifact_0" as Id<"taskArtifacts">, artifactName: "Old plan" }),
+            result({ value: "12 cases", artifactId: "artifact_1" as Id<"artifacts">, artifactName: "Test plan" }),
+            result({ _id: "result_0" as Id<"checkResults">, artifactId: "artifact_0" as Id<"artifacts">, artifactName: "Old plan" }),
           ],
         },
       ],
@@ -338,7 +338,7 @@ describe("Check values and artifacts (OS-2385)", () => {
           label: "Performance impact",
           instruction: "",
           added: true,
-          results: [result({ value: long, artifactId: "artifact_1" as Id<"taskArtifacts">, artifactName: "A very long artifact name" })],
+          results: [result({ value: long, artifactId: "artifact_1" as Id<"artifacts">, artifactName: "A very long artifact name" })],
         },
       ],
     });
@@ -373,7 +373,7 @@ describe("Check values and artifacts (OS-2385)", () => {
           label: "Performance impact",
           instruction: "",
           added: false,
-          results: [result({ status: "failed", value: long, note: "Scan on tasks by list", files: [log as never], artifactId: "artifact_1" as Id<"taskArtifacts">, artifactName: "Plan" })],
+          results: [result({ status: "failed", value: long, note: "Scan on tasks by list", files: [log as never], artifactId: "artifact_1" as Id<"artifacts">, artifactName: "Plan" })],
         },
       ],
     });
@@ -449,7 +449,7 @@ describe("Check values and artifacts (OS-2385)", () => {
           label: "All tests pass",
           instruction: "",
           added: false,
-          results: [result({ value: "412 passed", artifactId: "artifact_1" as Id<"taskArtifacts">, artifactName: "Test plan" })],
+          results: [result({ value: "412 passed", artifactId: "artifact_1" as Id<"artifacts">, artifactName: "Test plan" })],
         },
       ],
     });

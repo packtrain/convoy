@@ -15,7 +15,7 @@ interface CreateArtifactArgs {
 
 // The web only renames; content saves through the live doc (docs/specs/task-artifacts.md#live-editing).
 interface UpdateArtifactArgs {
-  artifactId: Id<"taskArtifacts">;
+  artifactId: Id<"artifacts">;
   name: string;
 }
 
@@ -47,7 +47,7 @@ export function useTaskArtifacts(taskId: Id<"tasks"> | undefined) {
   );
 
   const deleteArtifact = useCallback(
-    async (artifactId: Id<"taskArtifacts">) => {
+    async (artifactId: Id<"artifacts">) => {
       await deleteMutation({ artifactId });
     },
     [deleteMutation]

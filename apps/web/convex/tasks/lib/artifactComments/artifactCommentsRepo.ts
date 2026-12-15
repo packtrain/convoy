@@ -19,7 +19,7 @@ export async function getArtifactCommentById(
  */
 export async function listArtifactCommentsByArtifact(
   ctx: Ctx,
-  artifactId: Id<"taskArtifacts">,
+  artifactId: Id<"artifacts">,
   limit: number
 ): Promise<Doc<"artifactComments">[]> {
   return ctx.db
@@ -36,7 +36,7 @@ export async function listArtifactCommentsByArtifact(
  */
 export async function listAllArtifactCommentsByArtifact(
   ctx: Ctx,
-  artifactId: Id<"taskArtifacts">
+  artifactId: Id<"artifacts">
 ): Promise<Doc<"artifactComments">[]> {
   return ctx.db
     .query("artifactComments")
@@ -62,7 +62,7 @@ export async function listArtifactCommentRepliesByParent(
 export async function insertArtifactComment(
   ctx: MutationCtx,
   props: {
-    artifactId: Id<"taskArtifacts">;
+    artifactId: Doc<"artifactComments">["artifactId"];
     taskId: Id<"tasks">;
     content: string;
     parentId?: Id<"artifactComments">;

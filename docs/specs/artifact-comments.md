@@ -33,7 +33,7 @@ anchoring decision and `CONTEXT.md` for vocabulary (**Artifact comment**,
 New Convex table `artifactComments` (`convex/schema.ts`), keyed to an Artifact,
 modeled on `taskComments` (`schema.ts:420`) but range-anchored and threaded.
 
-- `artifactId: Id<"taskArtifacts">`
+- `artifactId: Id<"artifacts">`
 - `taskId: Id<"tasks">` — denormalized for project/permission resolution and indexing
 - `parentId: Id<"artifactComments">` (optional) — absent = root; present = reply to a root
 - `authorId: Id<"users">`

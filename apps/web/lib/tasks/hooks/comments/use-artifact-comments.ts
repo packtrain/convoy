@@ -28,7 +28,7 @@ interface UseArtifactCommentsResult {
 }
 
 export function useArtifactComments(
-  artifactId: Id<"taskArtifacts"> | null
+  artifactId: Id<"artifacts"> | null
 ): UseArtifactCommentsResult {
   const comments = useQuery(
     api.tasks.artifactComments.listByArtifact,

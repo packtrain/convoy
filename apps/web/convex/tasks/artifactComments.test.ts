@@ -18,7 +18,7 @@ async function setupArtifact() {
   const ctx = createTestContext();
   const setup = await ctx.setupProject();
   const task = await ctx.task(setup.project._id, setup.user._id);
-  const artifactId: Id<"taskArtifacts"> = await setup.asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+  const artifactId: Id<"artifacts"> = await setup.asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
     taskId: task._id,
     name: "Plan",
     content: ARTIFACT_CONTENT,
@@ -76,7 +76,7 @@ describe("artifactComments", () => {
       const setup = await ctx.setupProject();
       const task = await ctx.task(setup.project._id, setup.user._id);
       const content = "dup one dup two dup three";
-      const artifactId: Id<"taskArtifacts"> = await setup.asUser.mutation(
+      const artifactId: Id<"artifacts"> = await setup.asUser.mutation(
         api.tasks.artifacts.createTaskArtifact,
         { taskId: task._id, name: "Dup", content }
       );
@@ -465,7 +465,7 @@ describe("artifactComments", () => {
       const ctx = createTestContext();
       const { asUser, project, user } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
-      const artifactId: Id<"taskArtifacts"> = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
+      const artifactId: Id<"artifacts"> = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, {
         taskId: task._id,
         name: "Page",
         content: "<p>before selected snippet after</p>",

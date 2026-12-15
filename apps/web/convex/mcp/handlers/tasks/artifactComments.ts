@@ -26,7 +26,7 @@ function toReplySummary(comment: ArtifactCommentListItem) {
 export async function fetchArtifactCommentThreads(
   ctx: ActionCtx,
   apiKey: string,
-  artifactId: Id<"taskArtifacts">,
+  artifactId: Id<"artifacts">,
   status?: (typeof COMMENT_STATUSES)[number]
 ) {
   const comments = await ctx.runQuery(api.tasks.artifactComments.listByArtifact, {
@@ -54,14 +54,14 @@ export async function fetchArtifactCommentThreads(
 }
 
 export const handleListArtifactComments: ToolHandler = async ({ ctx, apiKey, args }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   const status = should.beOptionalEnum(args, "status", COMMENT_STATUSES);
 
   return { threads: await fetchArtifactCommentThreads(ctx, apiKey, artifactId, status) };
 };
 
 export const handleCreateArtifactComment: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   const content = should.beTrimmedString(args, "content");
   const anchorText = should.beString(args, "anchorText");
   const occurrence = should.beOptionalInteger(args, "occurrence", 1, 10_000);

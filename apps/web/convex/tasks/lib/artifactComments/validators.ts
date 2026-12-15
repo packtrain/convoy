@@ -21,7 +21,7 @@ export const artifactCommentStatusValidator = v.union(v.literal("open"), v.liter
 export const artifactCommentListItemValidator = v.object({
   _id: v.id("artifactComments"),
   _creationTime: v.number(),
-  artifactId: v.id("taskArtifacts"),
+  artifactId: v.id("artifacts"),
   taskId: v.id("tasks"),
   parentId: v.optional(v.id("artifactComments")),
   authorId: v.id("users"),

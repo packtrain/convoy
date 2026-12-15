@@ -20,34 +20,39 @@ Terms to add to `CONTEXT.md`:
 
 ## Data model
 
-### `artifacts` (renamed from `taskArtifacts`)
+### `artifacts`
 
-Artifacts now belong to a project, so the table becomes `artifacts`, and the
-body moves to `artifactContents`. Convex can't rename a table or keep IDs
-across tables, so the rename is a copy with new IDs:
+Artifacts now belong to a project, so OS-2991 replaced `taskArtifacts` with a
+new `artifacts` table, and put the body in `artifactContents`. Code names the
+table directly: `Doc<"artifacts">`, `Id<"artifacts">`, `v.id("artifacts")`.
+Use this only as a one-off:
+[Don't rename tables](../guidelines/convex/backend-development.md#dont-rename-tables)
+still holds.
 
-1. **Widen:** add `artifacts` and `artifactContents`. Every write to
-   `taskArtifacts` also writes its twin. A migration copies existing rows,
-   storing the old ID as `legacyId` (indexed `by_legacyId`). Tag an upgrade
-   stop (hard rule 21).
-2. **Switch reads** to the new tables. `normalizeArtifactId` accepts old and
-   new IDs, so URLs, CLI and MCP IDs, and links in descriptions and messages
-   keep working. Public functions take the ID as `v.string()` and normalize
-   it, since `v.id("artifacts")` would reject an old ID before the handler
-   runs. The migration re-points `artifactComments.artifactId` and
-   `checkResults.artifactId`. Live docs are keyed by artifact ID: the
-   migration saves each doc's latest state to `artifactContents` and deletes
-   it, and the next editor open creates one under the new ID.
-3. **Narrow:** drop `taskArtifacts`, behind another upgrade stop. `legacyId`
-   stays, so old IDs keep resolving.
+The switch takes two commits:
+
+1. The app reads and writes only `artifacts`. `migrations:moveTaskArtifacts`
+   copies each `taskArtifacts` row into `artifacts` and `artifactContents`,
+   under a new ID, and records it in the old row's `migratedTo`. The body
+   comes from the live doc when there is one, since the read copy can trail
+   it; the old live doc is deleted and the new artifact starts a fresh one.
+   The artifact's comments move to the new ID.
+   `migrations:repointCheckResultArtifacts` then points check results at the
+   copy. Until then, `artifactComments.artifactId` and
+   `checkResults.artifactId` accept either table's ID.
+2. The next commit drops `taskArtifacts`, `migratedTo` and the either-table
+   IDs, behind an upgrade stop tagged at the first commit.
+
+Each task keeps its artifacts and `artifactCount`. Other references to an old
+ID don't move: `?artifact=` links, IDs in thread messages, CLI state. Between
+the deploy and the end of the migration, old artifacts don't show.
 
 Convex function paths (`tasks/artifacts.*`) and MCP tool names stay, since
 published CLIs call them.
 
 Fields that change from `taskArtifacts`:
 
-- `projectId: Id<"projects">`. Required from the start; the copy fills it from
-  the owning task.
+- `projectId: Id<"projects">`. Required; set from the task on create.
 - `taskId?: Id<"tasks">`. Now optional; absent means a project artifact.
 - `visibility?: "private" | "team"`. Only project artifacts carry it, and
   they always store it; task artifacts leave it absent, which means `team`.
@@ -91,7 +96,7 @@ The Type filter is a stream filter, not an index field.
 `{ artifactId, content }`, one row per artifact, indexed by artifact. Convex
 reads whole documents, so content on the artifact row made every list read
 pull every body. Only get, download, the editor and its snapshot write touch
-this table. The rename's copy fills it.
+this table.
 
 ### Pins (fields on `artifacts`)
 
@@ -109,8 +114,7 @@ and `createdAt`.
 ### `artifactComments` (changed)
 
 `taskId` was only a permission anchor. It is replaced by `projectId`, plus the
-artifact's visibility check, and `artifactId` points at `artifacts` after the
-rename's re-point. Comment rows keep everything else.
+artifact's visibility check. Comment rows keep everything else.
 
 ## Permissions
 

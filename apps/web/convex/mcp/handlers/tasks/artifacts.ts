@@ -26,7 +26,7 @@ export const handleListTaskArtifacts: ToolHandler = async ({
 };
 
 export const handleGetTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   const includeComments = should.beOptionalBoolean(args, "includeComments");
   const commentsStatus = should.beOptionalEnum(args, "commentsStatus", [
     "open",
@@ -79,7 +79,7 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
 };
 
 export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   const name = should.beOptionalString(args, "name");
   const content = should.beOptionalString(args, "content");
   const runId = should.beNullableString(args, "runId");
@@ -97,7 +97,7 @@ export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attri
 };
 
 export const handleReplaceInTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   const oldString = should.beString(args, "oldString");
   const newString = args.newString;
   const replaceAll = should.beOptionalBoolean(args, "replaceAll");
@@ -134,7 +134,7 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
   args,
   getProjectId,
 }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   const taskIdentifier = should.beString(args, "taskId");
   const taskId = await resolveTaskIdOrRef(
     ctx,
@@ -153,7 +153,7 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
 };
 
 export const handleDeleteTaskArtifact: ToolHandler = async ({ ctx, apiKey, attributionToken, args }) => {
-  const artifactId = should.beId<"taskArtifacts">(args, "artifactId");
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
   return ctx.runMutation(api.tasks.artifacts.deleteTaskArtifact, {
     artifactId,
     apiKey,

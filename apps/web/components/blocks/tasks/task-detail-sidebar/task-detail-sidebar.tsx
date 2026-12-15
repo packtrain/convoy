@@ -397,7 +397,7 @@ export function TaskDetailSidebar({
   const createArtifactFromFile = async (
     file: File,
     contentType: ArtifactFileContentType
-  ): Promise<Id<"taskArtifacts"> | null> => {
+  ): Promise<Id<"artifacts"> | null> => {
     let content: string;
     try {
       content = await file.text();
@@ -446,7 +446,7 @@ export function TaskDetailSidebar({
     }
 
     void (async () => {
-      let lastArtifactId: Id<"taskArtifacts"> | null = null;
+      let lastArtifactId: Id<"artifacts"> | null = null;
       for (const { file, contentType } of artifactFiles) {
         const artifactId = await createArtifactFromFile(file, contentType);
         if (artifactId) {
@@ -459,7 +459,7 @@ export function TaskDetailSidebar({
     })();
   };
 
-  const handleDeleteArtifact = async (artifactId: Id<"taskArtifacts">) => {
+  const handleDeleteArtifact = async (artifactId: Id<"artifacts">) => {
     if (selectedArtifactId === artifactId) {
       onClearArtifactSelection?.();
     }

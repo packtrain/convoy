@@ -22,7 +22,7 @@ import {
   artifactCommentListItemValidator,
   artifactCommentStatusValidator,
 } from "./lib/artifactComments/validators";
-import { getArtifactById, readArtifactMarkdown } from "./lib/taskArtifactsRepo";
+import { getArtifactById, readArtifactMarkdown } from "./lib/artifacts/artifactsRepo";
 import { getTaskById } from "./lib/tasksRepo";
 import {
   deleteArtifactComment,
@@ -47,7 +47,7 @@ const MAX_COMMENTS_PER_ARTIFACT = 1000;
  */
 export const listByArtifact = query({
   args: {
-    artifactId: v.id("taskArtifacts"),
+    artifactId: v.id("artifacts"),
     /** Filter threads by root status; replies follow their root. */
     status: v.optional(artifactCommentStatusValidator),
     apiKey: v.optional(v.string()),
@@ -96,6 +96,7 @@ export const listByArtifact = query({
         const isAuthor = comment.authorId === user._id;
         return {
           ...comment,
+          artifactId: args.artifactId,
           authorName: author?.name ?? "Unknown",
           authorAvatarUrl: author?.avatarUrl ?? null,
           canEdit: isAuthor,
@@ -114,7 +115,7 @@ export const listByArtifact = query({
  */
 export const create = mutation({
   args: {
-    artifactId: v.id("taskArtifacts"),
+    artifactId: v.id("artifacts"),
     content: v.string(),
     anchor: v.optional(artifactCommentAnchorValidator),
     anchorText: v.optional(v.string()),
@@ -128,7 +129,7 @@ export const create = mutation({
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
 
     const artifact = await ensure(getArtifactById(ctx, args.artifactId)).notNull(errors.ARTIFACT_NOT_FOUND);
-    ensure(artifact.contentType ?? "markdown").eq("markdown", errors.ARTIFACT_COMMENT_MARKDOWN_ONLY);
+    ensure(artifact.contentType).eq("markdown", errors.ARTIFACT_COMMENT_MARKDOWN_ONLY);
     const task = await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(errors.TASK_NOT_FOUND);
 
     await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.COMMENT_CREATE);

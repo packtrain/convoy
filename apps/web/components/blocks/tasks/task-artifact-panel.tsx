@@ -69,7 +69,7 @@ interface TaskArtifactPanelProps {
   backTarget?: RouteTarget;
   onClose: () => void;
   onInvalidSelection: () => void;
-  onUpdateArtifact: (args: { artifactId: Id<"taskArtifacts">; name: string }) => Promise<void>;
+  onUpdateArtifact: (args: { artifactId: Id<"artifacts">; name: string }) => Promise<void>;
   disabled?: boolean;
   // Task context for the send-comments-to-thread action; the menu is hidden
   // when any of these are missing.
@@ -179,7 +179,7 @@ function TaskArtifactPanelContent({
   backTarget?: RouteTarget;
   isMobile: boolean;
   onClose: () => void;
-  onUpdateArtifact: (args: { artifactId: Id<"taskArtifacts">; name: string }) => Promise<void>;
+  onUpdateArtifact: (args: { artifactId: Id<"artifacts">; name: string }) => Promise<void>;
   disabled: boolean;
   projectId?: Id<"projects">;
   taskId?: Id<"tasks">;
@@ -187,8 +187,7 @@ function TaskArtifactPanelContent({
   onNavigateToThread?: (threadId: Id<"cliThreads">) => void;
 }) {
   const params = useRouteParams<{ organizationSlug?: string; projectAlias?: string }>();
-  const artifactContentType = artifact.contentType ?? "markdown";
-  const isHtml = artifactContentType === "html";
+  const isHtml = artifact.contentType === "html";
   const liveMarkdownRef = useRef<(() => string) | null>(null);
   const [liveEditor, setLiveEditor] = useState<Editor | null>(null);
   const [isSourceMode, setIsSourceMode] = useState(false);
@@ -226,7 +225,7 @@ function TaskArtifactPanelContent({
   const isDownloadingRef = useRef(false);
   const handleDownload = async () => {
     if (isHtml) {
-      if (!downloadArtifact(currentMarkdown(), artifact.fileName, artifactContentType)) toast.error("Could not download artifact");
+      if (!downloadArtifact(currentMarkdown(), artifact.fileName, artifact.contentType)) toast.error("Could not download artifact");
       return;
     }
     // Markdown with images downloads as a zip, after fetching them (docs/specs/task-artifacts.md#images).

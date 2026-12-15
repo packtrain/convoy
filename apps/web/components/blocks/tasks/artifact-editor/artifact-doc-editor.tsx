@@ -85,7 +85,7 @@ const sameHeadings = (a: TocHeading[], b: TocHeading[]) =>
  * `sourceMode` shows the doc as Markdown text, editable when the doc is live (#source-mode).
  */
 export function ArtifactDocEditor(props: {
-  artifactId: Id<"taskArtifacts">;
+  artifactId: Id<"artifacts">;
   taskId: Id<"tasks">;
   content: string;
   title: string;

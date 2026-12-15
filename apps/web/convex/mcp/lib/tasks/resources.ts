@@ -18,7 +18,7 @@ type McpTaskCheck = {
   status: CheckResultStatus | "pending";
   note?: string;
   value?: string;
-  artifactId?: Id<"taskArtifacts">;
+  artifactId?: Id<"artifacts">;
   reportedAt?: number;
   added?: true;
 };
@@ -76,7 +76,7 @@ export async function getTaskResources(ctx: ActionCtx, apiKey: string, taskId: I
     artifacts: artifactRows.map((artifact) => ({
       _id: artifact._id,
       name: artifact.name,
-      contentType: artifact.contentType ?? "markdown",
+      contentType: artifact.contentType,
       source: artifact.source,
       ...(artifact.runId !== undefined && { runId: artifact.runId }),
       createdAt: artifact.createdAt,
@@ -133,7 +133,7 @@ type TaskCheckRow = {
   key: string;
   label: string;
   added: boolean;
-  results: { status: CheckResultStatus; note?: string; value?: string; artifactId?: Id<"taskArtifacts">; reportedAt: number }[];
+  results: { status: CheckResultStatus; note?: string; value?: string; artifactId?: Id<"artifacts">; reportedAt: number }[];
 };
 
 /** One Check with its current result, shared by `get_task` and `get_checks`. */

@@ -100,7 +100,7 @@ import { reserveTaskRefNumbers } from "./lib/taskRefCountersRepo";
 import { taskSummaryValidator, toTaskSummary } from "../lib/contracts/taskSummaries";
 import { assertLabelInProject, getLabelById } from "./lib/taskLabelsRepo";
 import { assertChecklistInProject, findTaskTypeDefault, listChecklistsByProject } from "../checks/lib/checklistsRepo";
-import { listArtifactsByTaskNewestFirst, deleteArtifact } from "./lib/taskArtifactsRepo";
+import { listArtifactsByTaskNewestFirst, deleteArtifact } from "./lib/artifacts/artifactsRepo";
 import { listTaskAttachmentsByTaskId, deleteTaskAttachment } from "./lib/taskAttachmentsRepo";
 import { deleteCheckResultsByTask } from "../checks/lib/checkResultsRepo";
 import { deleteAgentThreadWorkByTask, listAgentThreadWorkByTask } from "./lib/agentThreadWorkRepo";

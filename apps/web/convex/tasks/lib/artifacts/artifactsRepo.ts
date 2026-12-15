@@ -1,12 +1,12 @@
 import { ConvexError } from "convex/values";
-import type { MutationCtx, QueryCtx } from "../../_generated/server";
-import type { Doc, Id } from "../../_generated/dataModel";
-import { errors } from "../errors";
-import { deleteSyncedDoc, readSyncedDoc } from "../../lib/collaboration/sync";
-import { artifactContentCodec } from "../../lib/contracts/taskDescription";
-import type { Attribution } from "../../lib/contracts/attribution";
-import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
-import { canHaveLiveDoc, resolveArtifactContentType, type TaskArtifactContentType } from "./artifacts/validators";
+import type { MutationCtx, QueryCtx } from "../../../_generated/server";
+import type { Doc, Id } from "../../../_generated/dataModel";
+import { errors } from "../../errors";
+import { deleteSyncedDoc, readSyncedDoc } from "../../../lib/collaboration/sync";
+import { artifactContentCodec } from "../../../lib/contracts/taskDescription";
+import type { Attribution } from "../../../lib/contracts/attribution";
+import { listAllArtifactCommentsByArtifact } from "../artifactComments/artifactCommentsRepo";
+import { canHaveLiveDoc, type TaskArtifactContentType } from "./validators";
 
 const ARTIFACT_FILE_EXTENSIONS: Record<TaskArtifactContentType, string> = {
   markdown: "md",
@@ -15,17 +15,17 @@ const ARTIFACT_FILE_EXTENSIONS: Record<TaskArtifactContentType, string> = {
 
 type Ctx = QueryCtx | MutationCtx;
 
-export function normalizeTaskArtifactId(ctx: Ctx, id: string): Id<"taskArtifacts"> | null {
-  return ctx.db.normalizeId("taskArtifacts", id);
+export function normalizeArtifactId(ctx: Ctx, id: string): Id<"artifacts"> | null {
+  return ctx.db.normalizeId("artifacts", id);
 }
 
-export async function getArtifactById(ctx: Ctx, artifactId: Id<"taskArtifacts">): Promise<Doc<"taskArtifacts"> | null> {
-  return ctx.db.get("taskArtifacts", artifactId);
+export async function getArtifactById(ctx: Ctx, artifactId: Id<"artifacts">): Promise<Doc<"artifacts"> | null> {
+  return ctx.db.get("artifacts", artifactId);
 }
 
-export async function listArtifactsByTaskNewestFirst(ctx: Ctx, taskId: Id<"tasks">): Promise<Doc<"taskArtifacts">[]> {
+export async function listArtifactsByTaskNewestFirst(ctx: Ctx, taskId: Id<"tasks">): Promise<Doc<"artifacts">[]> {
   return ctx.db
-    .query("taskArtifacts")
+    .query("artifacts")
     .withIndex("by_task_and_updatedAt", (q) => q.eq("taskId", taskId))
     .order("desc")
     .collect();
@@ -35,11 +35,29 @@ async function findArtifactByFileName(
   ctx: Ctx,
   taskId: Id<"tasks">,
   fileName: string
-): Promise<Doc<"taskArtifacts"> | null> {
+): Promise<Doc<"artifacts"> | null> {
   return ctx.db
-    .query("taskArtifacts")
+    .query("artifacts")
     .withIndex("by_task_and_fileName", (q) => q.eq("taskId", taskId).eq("fileName", fileName))
     .unique();
+}
+
+function getContentRow(ctx: Ctx, artifactId: Id<"artifacts">) {
+  return ctx.db
+    .query("artifactContents")
+    .withIndex("by_artifact", (q) => q.eq("artifactId", artifactId))
+    .unique();
+}
+
+export async function readArtifactContent(ctx: Ctx, artifact: Doc<"artifacts">): Promise<string> {
+  return (await getContentRow(ctx, artifact._id))?.content ?? "";
+}
+
+/** Writes the read copy of a live doc's content without stamping an editor, for a snapshot the server caught up. */
+export async function patchArtifactContentCopy(ctx: MutationCtx, artifact: Doc<"artifacts">, content: string): Promise<void> {
+  const row = await getContentRow(ctx, artifact._id);
+  if (row) await ctx.db.patch("artifactContents", row._id, { content });
+  else await ctx.db.insert("artifactContents", { artifactId: artifact._id, content });
 }
 
 function toArtifactFileNameBase(name: string): string {
@@ -59,11 +77,11 @@ export async function generateUniqueArtifactFileName(
   ctx: Ctx,
   taskId: Id<"tasks">,
   name: string,
-  contentType: TaskArtifactContentType | undefined,
-  artifactIdToExclude?: Id<"taskArtifacts">
+  contentType: TaskArtifactContentType,
+  artifactIdToExclude?: Id<"artifacts">
 ): Promise<string> {
   const base = toArtifactFileNameBase(name);
-  const extension = ARTIFACT_FILE_EXTENSIONS[resolveArtifactContentType(contentType)];
+  const extension = ARTIFACT_FILE_EXTENSIONS[contentType];
 
   for (let suffix = 1; suffix < 10_000; suffix += 1) {
     const candidate = suffix === 1 ? `${base}.${extension}` : `${base}-${suffix}.${extension}`;
@@ -80,20 +98,21 @@ export async function generateUniqueArtifactFileName(
 /** Insert an artifact, stamping `createdBy`/`updatedBy`/`createdAt`/`updatedAt`. */
 export async function insertArtifact(
   ctx: MutationCtx,
-  props: {
+  { content, ...props }: {
+    projectId: Id<"projects">;
     taskId: Id<"tasks">;
     name: string;
     fileName: string;
     content: string;
-    contentType?: TaskArtifactContentType;
+    contentType: TaskArtifactContentType;
     source: "user" | "agent";
     runId?: string;
   },
   userId: Id<"users">,
   attribution?: Attribution
-): Promise<Id<"taskArtifacts">> {
+): Promise<Id<"artifacts">> {
   const now = Date.now();
-  return ctx.db.insert("taskArtifacts", {
+  const artifactId = await ctx.db.insert("artifacts", {
     ...props,
     createdBy: userId,
     updatedBy: userId,
@@ -102,6 +121,8 @@ export async function insertArtifact(
     createdAt: now,
     updatedAt: now,
   });
+  await ctx.db.insert("artifactContents", { artifactId, content });
+  return artifactId;
 }
 
 export type TaskArtifactPatch = {
@@ -116,12 +137,13 @@ export type TaskArtifactPatch = {
 /** Patch an artifact, stamping `updatedBy`/`updatedAt`. */
 export async function updateArtifact(
   ctx: MutationCtx,
-  artifactId: Id<"taskArtifacts">,
-  patch: TaskArtifactPatch,
+  artifact: Doc<"artifacts">,
+  { content, ...patch }: TaskArtifactPatch,
   userId: Id<"users">,
   attribution?: Attribution
 ): Promise<void> {
-  await ctx.db.patch("taskArtifacts", artifactId, {
+  if (content !== undefined) await patchArtifactContentCopy(ctx, artifact, content);
+  await ctx.db.patch("artifacts", artifact._id, {
     ...patch,
     updatedBy: userId,
     // Undefined clears it: the member made this change themselves.
@@ -131,25 +153,22 @@ export async function updateArtifact(
 }
 
 /** The Markdown agents read: the live doc when there is one, since the read copy trails it until the next snapshot. */
-export async function readArtifactMarkdown(ctx: Ctx, artifact: Doc<"taskArtifacts">): Promise<string> {
-  if (!canHaveLiveDoc(artifact)) return artifact.content;
+export async function readArtifactMarkdown(ctx: Ctx, artifact: Doc<"artifacts">): Promise<string> {
+  if (!canHaveLiveDoc(artifact)) return readArtifactContent(ctx, artifact);
   const codec = artifactContentCodec();
   const doc = await readSyncedDoc(ctx, artifact._id, codec.schema);
-  return doc ? codec.serialize(doc) : artifact.content;
+  return doc ? codec.serialize(doc) : readArtifactContent(ctx, artifact);
 }
 
-/** Writes the read copy of a live doc's content without stamping an editor, for a snapshot the server caught up. */
-export async function patchArtifactContentCopy(ctx: MutationCtx, artifactId: Id<"taskArtifacts">, content: string): Promise<void> {
-  await ctx.db.patch("taskArtifacts", artifactId, { content });
-}
-
-/** Delete an artifact, cascading its comments (roots and replies) and its live doc. */
-export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"taskArtifacts">): Promise<void> {
+/** Delete an artifact, cascading its content, comments (roots and replies) and live doc. */
+export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"artifacts">): Promise<void> {
   for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifact._id)) {
     await ctx.db.delete("artifactComments", comment._id);
   }
   if (canHaveLiveDoc(artifact)) await deleteSyncedDoc(ctx, artifact._id);
-  await ctx.db.delete("taskArtifacts", artifact._id);
+  const content = await getContentRow(ctx, artifact._id);
+  if (content) await ctx.db.delete("artifactContents", content._id);
+  await ctx.db.delete("artifacts", artifact._id);
 }
 
 /**
@@ -158,13 +177,13 @@ export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"taskArtifa
  */
 export async function moveArtifactToTask(
   ctx: MutationCtx,
-  artifactId: Id<"taskArtifacts">,
+  artifactId: Id<"artifacts">,
   taskId: Id<"tasks">,
   fileName: string,
   userId: Id<"users">,
   attribution?: Attribution
 ): Promise<void> {
-  await ctx.db.patch("taskArtifacts", artifactId, {
+  await ctx.db.patch("artifacts", artifactId, {
     taskId,
     fileName,
     updatedBy: userId,

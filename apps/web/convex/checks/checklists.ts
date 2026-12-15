@@ -21,6 +21,7 @@ import { errors } from "./errors";
 import { MAX_CHECKLISTS_PER_PROJECT, MAX_CHECKLIST_NAME_LENGTH } from "./lib/constants";
 import { listCheckDefinitionsByProject } from "./lib/checkDefinitionsRepo";
 import { deriveCheckRows } from "./lib/resolution";
+import { normalizeArtifactId } from "../tasks/lib/artifacts/artifactsRepo";
 import {
   deleteChecklist,
   findChecklistByNormalizedName,
@@ -54,7 +55,7 @@ const checkResultItemValidator = v.object({
   note: v.optional(v.string()),
   value: v.optional(v.string()),
   files: v.array(cliMessageAttachmentValidator),
-  artifactId: v.optional(v.id("taskArtifacts")),
+  artifactId: v.optional(v.id("artifacts")),
   artifactName: v.optional(v.string()),
   /** A PR's result: the head revision it was reported on. */
   headSha: v.optional(v.string()),
@@ -317,7 +318,8 @@ async function loadChecks(
       note: result.note,
       value: result.value,
       files: result.files,
-      artifactId: result.artifactId,
+      // Until migrations:repointCheckResultArtifacts runs, an old artifact reads as none (OS-2991).
+      artifactId: (result.artifactId && normalizeArtifactId(ctx, result.artifactId)) || undefined,
       artifactName: result.artifactName,
       headSha: result.pullRequest?.headSha,
       githubPublishError: result.githubPublishError,

@@ -9,8 +9,8 @@ export const UNTITLED_ARTIFACT_NAME = "Untitled";
 export type ArtifactSaveState = "idle" | "saving" | "saved" | "error";
 
 export interface UseArtifactNameAutosaveArgs {
-  artifact: { _id: Id<"taskArtifacts">; name: string };
-  onUpdateArtifact: (args: { artifactId: Id<"taskArtifacts">; name: string }) => Promise<void>;
+  artifact: { _id: Id<"artifacts">; name: string };
+  onUpdateArtifact: (args: { artifactId: Id<"artifacts">; name: string }) => Promise<void>;
   disabled: boolean;
 }
 

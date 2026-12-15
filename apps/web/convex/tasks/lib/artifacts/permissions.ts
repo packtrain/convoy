@@ -5,14 +5,14 @@ import { requireAuthorizedProject } from "../../../lib/access/permissions";
 import { ensure } from "../../../lib/shared/ensure";
 import { ProjectPermission } from "../../../../lib/authz/permissions";
 import { errors } from "../../errors";
-import { getArtifactById } from "../taskArtifactsRepo";
+import { getArtifactById } from "./artifactsRepo";
 import { getTaskById } from "../tasksRepo";
 import { canHaveLiveDoc } from "./validators";
 
 /** Throws unless the artifact and its task exist and the principal has `permission` on the task's project. */
 export async function requireArtifactAccess(
   ctx: QueryCtx | MutationCtx,
-  artifactId: Id<"taskArtifacts">,
+  artifactId: Id<"artifacts">,
   permission: ProjectPermission,
   apiKey?: string
 ) {
@@ -24,14 +24,14 @@ export async function requireArtifactAccess(
 }
 
 /** Edit access to the artifact itself: an archived task's artifacts are read-only (docs/specs/task-artifacts.md#live-editing). */
-export async function requireWritableArtifact(ctx: MutationCtx, artifactId: Id<"taskArtifacts">, apiKey?: string) {
+export async function requireWritableArtifact(ctx: MutationCtx, artifactId: Id<"artifacts">, apiKey?: string) {
   const found = await requireArtifactAccess(ctx, artifactId, ProjectPermission.TASK_UPDATE, apiKey);
   ensure(found.task.isArchived).isFalse(errors.ARTIFACT_ARCHIVED_READ_ONLY);
   return found;
 }
 
 /** Live edits need a writable Markdown artifact. Format first: unarchiving would not make HTML editable. */
-export async function requireLiveEditableArtifact(ctx: MutationCtx, artifactId: Id<"taskArtifacts">) {
+export async function requireLiveEditableArtifact(ctx: MutationCtx, artifactId: Id<"artifacts">) {
   const found = await requireArtifactAccess(ctx, artifactId, ProjectPermission.TASK_UPDATE);
   ensure(canHaveLiveDoc(found.artifact)).isTrue(errors.ARTIFACT_LIVE_MARKDOWN_ONLY);
   ensure(found.task.isArchived).isFalse(errors.ARTIFACT_ARCHIVED_READ_ONLY);

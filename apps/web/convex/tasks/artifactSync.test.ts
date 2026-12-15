@@ -8,6 +8,7 @@ import { getSchema } from "@tiptap/core";
 import { ARTIFACT_SCHEMA_EXTENSIONS, getTaskDescriptionSchema } from "@/lib/tasks/task-description-markdown";
 import { artifactContentCodec } from "../lib/contracts/taskDescription";
 import type { Id } from "../_generated/dataModel";
+import type { DatabaseReader } from "../_generated/server";
 import { errors } from "./errors";
 import { getAuthenticatedAccess } from "../lib/access/auth";
 
@@ -20,6 +21,12 @@ vi.mock("../lib/access/auth", async (importOriginal) => {
 const schema = getTaskDescriptionSchema();
 const insertText = (pos: number, text: string) => new ReplaceStep(pos, pos, new Slice(Fragment.from(schema.text(text)), 0, 0));
 const codecOf = (doc: { toJSON(): unknown }) => artifactContentCodec().serialize(doc.toJSON() as Parameters<ReturnType<typeof artifactContentCodec>["serialize"]>[0]);
+/** The artifact row with its content from `artifactContents`. */
+async function storedArtifact(db: DatabaseReader, id: Id<"artifacts">) {
+  const row = await db.get("artifacts", id);
+  const body = await db.query("artifactContents").withIndex("by_artifact", (q) => q.eq("artifactId", id)).unique();
+  return row && { ...row, content: body?.content };
+}
 const FIVE = "one\n\ntwo\n\nthree\n\nfour\n\nfive";
 
 async function setup(content = FIVE, taskOverrides: { isArchived?: boolean } = {}) {
@@ -33,7 +40,7 @@ async function setup(content = FIVE, taskOverrides: { isArchived?: boolean } = {
 type Client = Awaited<ReturnType<typeof setup>>["asUser"];
 
 /** The doc as a client loads it: the snapshot plus every step after it. */
-async function loadDoc(client: Client, id: Id<"taskArtifacts">) {
+async function loadDoc(client: Client, id: Id<"artifacts">) {
   const snapshot = await client.query(api.tasks.artifactSync.getSnapshot, { id });
   if (snapshot.content === null) throw new Error("no doc");
   let doc = schema.nodeFromJSON(JSON.parse(snapshot.content));
@@ -47,7 +54,7 @@ async function loadDoc(client: Client, id: Id<"taskArtifacts">) {
 }
 
 /** Submits a user's step made at `version`, rebasing it over newer steps as prosemirror-collab does. */
-async function submitTyping(client: Client, id: Id<"taskArtifacts">, version: number, step: Step) {
+async function submitTyping(client: Client, id: Id<"artifacts">, version: number, step: Step) {
   const first = await client.mutation(api.tasks.artifactSync.submitSteps, { id, version, clientId: "user", steps: [JSON.stringify(step.toJSON())] });
   if (first.status === "synced") return;
   const theirs = first.steps.map((raw) => Step.fromJSON(schema, JSON.parse(raw)));
@@ -133,7 +140,7 @@ describe("tasks.artifactSync", () => {
     for (const fixture of [live, { ...archived, hasDoc: false }]) {
       const { artifactId: id, asUser: client, t: db } = fixture;
       expect((await client.query(api.tasks.artifactSync.getSnapshot, { id })).content !== null).toBe(fixture.hasDoc);
-      const before = await db.run((runCtx) => runCtx.db.get("taskArtifacts", id));
+      const before = await db.run((runCtx) => storedArtifact(runCtx.db, id));
       expect(before?.content).toBe(FIVE);
       for (const args of [{ name: "Renamed" }, { content: "new" }, { runId: "run-1" }]) {
         await expect(client.mutation(api.tasks.artifacts.updateTaskArtifact, { artifactId: id, ...args })).rejects.toThrow(
@@ -143,7 +150,7 @@ describe("tasks.artifactSync", () => {
       await expect(client.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId: id, oldString: "one", newString: "uno" })).rejects.toThrow(
         "Artifacts on an archived task are read-only"
       );
-      expect(await db.run((runCtx) => runCtx.db.get("taskArtifacts", id))).toEqual(before);
+      expect(await db.run((runCtx) => storedArtifact(runCtx.db, id))).toEqual(before);
     }
     expect(codecOf((await loadDoc(asUser, artifactId)).doc)).toBe(FIVE);
   });
@@ -193,7 +200,7 @@ describe("tasks.artifactSync", () => {
       }
     }
     expect(codecOf((await loadDoc(asUser, artifactId)).doc)).toBe("xHi");
-    expect((await t.run((run) => run.db.get("taskArtifacts", artifactId)))?.content).toBe("Hi");
+    expect((await t.run((run) => storedArtifact(run.db, artifactId)))?.content).toBe("Hi");
   });
 
   test("the server codec's schema is the one ARTIFACT_SCHEMA_EXTENSIONS builds, so editor steps parse", () => {
@@ -206,7 +213,7 @@ describe("tasks.artifactSync", () => {
     await asUser.mutation(api.tasks.artifactSync.open, { id: artifactId });
     await submitTyping(asUser, artifactId, 1, insertText(6, " world"));
     const { doc, version } = await loadDoc(asUser, artifactId);
-    const before = await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+    const before = await t.run((runCtx) => storedArtifact(runCtx.db, artifactId));
     vi.mocked(getAuthenticatedAccess).mockClear();
 
     await withScheduled(t, () =>
@@ -214,7 +221,7 @@ describe("tasks.artifactSync", () => {
     );
     expect(getAuthenticatedAccess).toHaveBeenCalledTimes(1);
 
-    const stored = await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+    const stored = await t.run((runCtx) => storedArtifact(runCtx.db, artifactId));
     expect(stored).toMatchObject({ content: "hello world", updatedBy: user._id });
     expect(stored!.updatedAt).toBeGreaterThanOrEqual(before!.updatedAt);
     const logs = await asUser.query(api.tasks.activity.listByTask, { taskId: task._id, paginationOpts: { numItems: 10, cursor: null } });
@@ -228,7 +235,7 @@ describe("tasks.artifactSync", () => {
 
     await asUser.mutation(api.tasks.artifactSync.open, { id: artifactId });
 
-    const stored = await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+    const stored = await t.run((runCtx) => storedArtifact(runCtx.db, artifactId));
     expect(stored!.content).toBe("hello again");
   });
 
@@ -240,7 +247,7 @@ describe("tasks.artifactSync", () => {
     await submitTyping(asUser, artifactId, 1, insertText(ONE_END, "?"));
 
     expect(texts((await loadDoc(asUser, artifactId)).doc)).toEqual(["one?", "two", "three", "four", "FIVE"]);
-    const stored = await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+    const stored = await t.run((runCtx) => storedArtifact(runCtx.db, artifactId));
     expect(stored!.content).toBe("one\n\ntwo\n\nthree\n\nfour\n\nFIVE");
   });
 
@@ -260,7 +267,7 @@ describe("tasks.artifactSync", () => {
       code: "old_string_not_found",
     });
     expect(await asUser.query(api.tasks.artifactSync.latestVersion, { id: artifactId })).toBe(version);
-    const stored = await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+    const stored = await t.run((runCtx) => storedArtifact(runCtx.db, artifactId));
     expect(stored!.content).toBe("1\n\ntwo\n\nthree\n\nfour\n\nfive");
   });
 
@@ -274,7 +281,7 @@ describe("tasks.artifactSync", () => {
     expect(await asUser.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Outro", newString: "End" })).toEqual({ ok: true });
 
     expect((await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId }))!.content).toBe(`Intro\n\n${fences}\n\nEnd`);
-    const stored = await t.run((runCtx) => runCtx.db.get("taskArtifacts", artifactId));
+    const stored = await t.run((runCtx) => storedArtifact(runCtx.db, artifactId));
     expect(stored!.content).toBe(`Intro\n\n${fences}\n\nEnd`);
   });
 
