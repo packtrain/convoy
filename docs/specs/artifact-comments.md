@@ -84,7 +84,7 @@ Client-side. Anchors live in **doc-text space**: the editor's text nodes joined
 with no block separators. That is also what the MDXEditor DOM's `textContent`
 gave, so comments made before OS-2894 place unchanged.
 
-Highlights (`components/blocks/tasks/artifact-comments/comment-decorations.ts`)
+Highlights (`components/blocks/artifacts/artifact-comments/comment-decorations.ts`)
 are ProseMirror inline decorations held by one plugin, one per anchored
 comment. The editor never stores them (ADR 0005), so snapshots and
 agent writes stay clean, and they render in a read-only editor too.
@@ -124,7 +124,7 @@ search can also re-attach a deleted snippet to another copy of it elsewhere.
 ## UI
 
 - **Panel**: a collapsible right rail docked to the right edge of the Artifact
-  panel (`components/blocks/tasks/task-artifact-panel.tsx`), between Artifact
+  panel (`components/blocks/artifacts/task-artifact-panel.tsx`), between Artifact
   content and the task-details column. Integrates with the existing resize system
   in `task-sidebar-overlay.tsx` (`ARTIFACT_RESIZE_BOUNDS`, `SidebarResizeHandle`).
   When collapsed the panel is **fully hidden** (no strip) — a comment icon with a
@@ -285,10 +285,10 @@ The message is composed when a destination is picked. In the Tiptap editor,
 lines come from the live doc serialized as Markdown, which is what
 `get_task_artifact` returns; the read copy can lag it by a snapshot.
 
-Frontend hook `lib/tasks/hooks/comments/use-artifact-comments.ts` paralleling
+Frontend hook `lib/artifacts/hooks/use-artifact-comments.ts` paralleling
 `use-task-comments.ts` (`usePaginatedQuery`, `PAGE_SIZE`, create/update/delete +
 `setStatus`). Components under
-`components/blocks/tasks/artifact-comments/` paralleling the existing
+`components/blocks/artifacts/artifact-comments/` paralleling the existing
 `components/blocks/tasks/comments/` set. Real-time via Convex live queries (no
 optimistic layer required for v1, matching task comments).
 

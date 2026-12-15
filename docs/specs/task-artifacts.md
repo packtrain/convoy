@@ -119,7 +119,7 @@ copy: the artifact leaves the source task.
 - Desktop resize behavior is CSS-driven (not JS-throttled measurement in page render state) so browser window resizing remains smooth while preserving the same width constraints.
 - While an artifact is open there are two resize handles: the artifact panel's left edge resizes the artifact panel, and the artifact/details boundary resizes the task details panel. Drags show a guide line and apply on mouse up; see `docs/specs/task-sidebar-resizing.md`.
 - The artifact panel must not clip behind the app sidebar while selected.
-- Markdown artifacts open editor-first in the live Tiptap editor (`apps/web/components/blocks/tasks/artifact-editor/`, [Live editing](#live-editing)) on every surface: the side panel, the compact panel, the mobile drawer and the full page.
+- Markdown artifacts open editor-first in the live Tiptap editor (`apps/web/components/blocks/artifacts/artifact-editor/`, [Live editing](#live-editing)) on every surface: the side panel, the compact panel, the mobile drawer and the full page.
 - Markdown artifact content defaults to a narrow, centered readable measure (capped at 60rem). A header toggle button switches between narrow and full width; it applies to rich text only (source mode stays full width), persists in `localStorage` across artifacts and sessions, and is hidden for html artifacts, in source mode, and while the text column (the editor less a pinned outline) is too narrow for the cap to apply.
 - Html artifacts are render-only in-app: the panel renders the content in a sandboxed iframe (`sandbox="allow-scripts"`, no `allow-same-origin`, via `srcDoc`) instead of the editor. Content edits happen via MCP/CLI; the name remains renamable in the panel header.
 - All artifacts show an "Open full page" button in the panel header that opens `/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>` in a new tab. That page reuses the artifact panel in a full-page mode: html renders in a full-height sandboxed iframe; markdown is editable with the same rename + autosave behavior as the panel (shared `useArtifactNameAutosave` hook), including the comments rail toggle and the "Download artifact" button. Invalid/inaccessible IDs show a not-found state. If the owning task is archived (or its state is still loading), the full page stays read-only, matching the panel's archived-task behavior.
@@ -290,7 +290,7 @@ A fenced block is the schema's `codeBlock`, and its `language` attribute is
 the fence's info string, both ways. An unlabeled fence
 has no language. The editor adds a node view and highlighting only, so its
 schema matches the server's (`ARTIFACT_EDITOR_EXTENSIONS` in
-`components/blocks/tasks/artifact-editor/code-block-view.tsx`).
+`components/blocks/artifacts/artifact-editor/code-block-view.tsx`).
 
 - While the caret is in a block and focus is in the editor or on the picker, a
   language picker shows inside its top-right corner, over the code. Its menu opens beside it on the

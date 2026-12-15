@@ -31,7 +31,7 @@ import { ArtifactCommentComposer } from "./artifact-comment-composer";
 import type {
   ArtifactComment,
   ArtifactCommentThread as Thread,
-} from "@/lib/tasks/hooks/comments/use-artifact-comments";
+} from "@/lib/artifacts/hooks/use-artifact-comments";
 import type { Id } from "@/convex/_generated/dataModel";
 
 interface ThreadCallbacks {

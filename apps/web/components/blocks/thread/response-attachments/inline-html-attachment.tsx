@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { HOST_HEIGHT_MESSAGE, HtmlArtifactFrame, useHostHeadHtml } from "@/components/blocks/tasks/html-artifact-frame";
+import { HOST_HEIGHT_MESSAGE, HtmlArtifactFrame, useHostHeadHtml } from "@/components/blocks/artifacts/html-artifact-frame";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const PLACEHOLDER_HEIGHT = 240;

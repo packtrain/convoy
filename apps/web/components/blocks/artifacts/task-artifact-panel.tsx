@@ -3,22 +3,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
 import { toast } from "@/lib/toast";
-import { TaskArtifactPanelSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
-import { TaskArtifactPanelHeader } from "@/components/blocks/tasks/task-artifact-panel-header";
-import { HtmlArtifactFrame, PRINT_MESSAGE } from "@/components/blocks/tasks/html-artifact-frame";
-import { ArtifactDocEditor } from "@/components/blocks/tasks/artifact-editor";
+import { TaskArtifactPanelSkeleton } from "@/components/blocks/artifacts/task-artifact-panel-skeleton";
+import { TaskArtifactPanelHeader } from "@/components/blocks/artifacts/task-artifact-panel-header";
+import { HtmlArtifactFrame, PRINT_MESSAGE } from "@/components/blocks/artifacts/html-artifact-frame";
+import { ArtifactDocEditor } from "@/components/blocks/artifacts/artifact-editor";
 import {
   ArtifactCommentsRail,
   type CommentSort,
   type PendingArtifactComment,
-} from "@/components/blocks/tasks/artifact-comments/artifact-comments-rail";
+} from "@/components/blocks/artifacts/artifact-comments/artifact-comments-rail";
 import {
   readCommentPrefs,
   writeCommentPrefs,
-} from "@/components/blocks/tasks/artifact-comments/lib/comment-prefs";
-import { scrollToComment, useCommentDecorations } from "@/components/blocks/tasks/artifact-comments/comment-decorations";
-import { CommentSelectionArea } from "@/components/blocks/tasks/artifact-comments/comment-selection-area";
-import { SendCommentsToThreadMenu } from "@/components/blocks/tasks/artifact-comments/send-comments-to-thread-menu";
+} from "@/components/blocks/artifacts/artifact-comments/lib/comment-prefs";
+import { scrollToComment, useCommentDecorations } from "@/components/blocks/artifacts/artifact-comments/comment-decorations";
+import { CommentSelectionArea } from "@/components/blocks/artifacts/artifact-comments/comment-selection-area";
+import { SendCommentsToThreadMenu } from "@/components/blocks/artifacts/artifact-comments/send-comments-to-thread-menu";
 import {
   composeArtifactCommentsMessage,
   filterOpenCommentThreads,
@@ -26,8 +26,8 @@ import {
 import {
   locateAnchorLines,
   type CommentAnchor,
-} from "@/components/blocks/tasks/artifact-comments/lib/locate-anchor";
-import { useArtifactComments } from "@/lib/tasks/hooks/comments/use-artifact-comments";
+} from "@/components/blocks/artifacts/artifact-comments/lib/locate-anchor";
+import { useArtifactComments } from "@/lib/artifacts/hooks/use-artifact-comments";
 import { appRoute, href, useRouteParams, type RouteTarget } from "@/lib/navigation";
 import {
   Drawer,
@@ -42,8 +42,8 @@ import { useResizePanel } from "@/hooks/ui/use-resize-panel";
 import { useToolbarHeight } from "@/hooks/ui/use-toolbar-height";
 import { SidebarResizeHandle } from "@/components/custom/sidebar-resize-handle";
 import { ARTIFACT_COMMENTS_RESIZE_BOUNDS } from "@/lib/tasks/constants";
-import { useTaskArtifact } from "@/lib/tasks/hooks/use-task-artifacts";
-import { copyArtifactDocOnPrint, downloadArtifact, downloadMarkdownArtifact, printArtifactDoc } from "@/lib/tasks/download-artifact";
+import { useTaskArtifact } from "@/lib/artifacts/hooks/use-task-artifacts";
+import { copyArtifactDocOnPrint, downloadArtifact, downloadMarkdownArtifact, printArtifactDoc } from "@/lib/artifacts/download-artifact";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";

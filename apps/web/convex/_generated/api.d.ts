@@ -274,6 +274,8 @@ import type * as lib_slashCommands_composer from "../lib/slashCommands/composer.
 import type * as lib_storageRepo from "../lib/storageRepo.js";
 import type * as mcp_handler from "../mcp/handler.js";
 import type * as mcp_handlers_agentFiles from "../mcp/handlers/agentFiles.js";
+import type * as mcp_handlers_artifacts_artifactComments from "../mcp/handlers/artifacts/artifactComments.js";
+import type * as mcp_handlers_artifacts_artifacts from "../mcp/handlers/artifacts/artifacts.js";
 import type * as mcp_handlers_checks from "../mcp/handlers/checks.js";
 import type * as mcp_handlers_cliProfiles from "../mcp/handlers/cliProfiles.js";
 import type * as mcp_handlers_context from "../mcp/handlers/context.js";
@@ -283,8 +285,6 @@ import type * as mcp_handlers_projectAgents from "../mcp/handlers/projectAgents.
 import type * as mcp_handlers_projects from "../mcp/handlers/projects.js";
 import type * as mcp_handlers_prompts from "../mcp/handlers/prompts.js";
 import type * as mcp_handlers_skills from "../mcp/handlers/skills.js";
-import type * as mcp_handlers_tasks_artifactComments from "../mcp/handlers/tasks/artifactComments.js";
-import type * as mcp_handlers_tasks_artifacts from "../mcp/handlers/tasks/artifacts.js";
 import type * as mcp_handlers_tasks_comments from "../mcp/handlers/tasks/comments.js";
 import type * as mcp_handlers_tasks_core from "../mcp/handlers/tasks/core.js";
 import type * as mcp_handlers_tasks_labels from "../mcp/handlers/tasks/labels.js";
@@ -293,12 +293,12 @@ import type * as mcp_handlers_tasks_recurrences from "../mcp/handlers/tasks/recu
 import type * as mcp_handlers_threads from "../mcp/handlers/threads.js";
 import type * as mcp_jsonhttp from "../mcp/jsonhttp.js";
 import type * as mcp_jsonrpc from "../mcp/jsonrpc.js";
+import type * as mcp_lib_artifacts_formatters from "../mcp/lib/artifacts/formatters.js";
 import type * as mcp_lib_organizations_resolution from "../mcp/lib/organizations/resolution.js";
 import type * as mcp_lib_projects_resolution from "../mcp/lib/projects/resolution.js";
 import type * as mcp_lib_protocol_guards from "../mcp/lib/protocol/guards.js";
 import type * as mcp_lib_protocol_parsers from "../mcp/lib/protocol/parsers.js";
 import type * as mcp_lib_should from "../mcp/lib/should.js";
-import type * as mcp_lib_tasks_artifacts_formatters from "../mcp/lib/tasks/artifacts/formatters.js";
 import type * as mcp_lib_tasks_comments_formatters from "../mcp/lib/tasks/comments/formatters.js";
 import type * as mcp_lib_tasks_formatters from "../mcp/lib/tasks/formatters.js";
 import type * as mcp_lib_tasks_lists_defaultView from "../mcp/lib/tasks/lists/defaultView.js";
@@ -709,6 +709,8 @@ declare const fullApi: ApiFromModules<{
   "lib/storageRepo": typeof lib_storageRepo;
   "mcp/handler": typeof mcp_handler;
   "mcp/handlers/agentFiles": typeof mcp_handlers_agentFiles;
+  "mcp/handlers/artifacts/artifactComments": typeof mcp_handlers_artifacts_artifactComments;
+  "mcp/handlers/artifacts/artifacts": typeof mcp_handlers_artifacts_artifacts;
   "mcp/handlers/checks": typeof mcp_handlers_checks;
   "mcp/handlers/cliProfiles": typeof mcp_handlers_cliProfiles;
   "mcp/handlers/context": typeof mcp_handlers_context;
@@ -718,8 +720,6 @@ declare const fullApi: ApiFromModules<{
   "mcp/handlers/projects": typeof mcp_handlers_projects;
   "mcp/handlers/prompts": typeof mcp_handlers_prompts;
   "mcp/handlers/skills": typeof mcp_handlers_skills;
-  "mcp/handlers/tasks/artifactComments": typeof mcp_handlers_tasks_artifactComments;
-  "mcp/handlers/tasks/artifacts": typeof mcp_handlers_tasks_artifacts;
   "mcp/handlers/tasks/comments": typeof mcp_handlers_tasks_comments;
   "mcp/handlers/tasks/core": typeof mcp_handlers_tasks_core;
   "mcp/handlers/tasks/labels": typeof mcp_handlers_tasks_labels;
@@ -728,12 +728,12 @@ declare const fullApi: ApiFromModules<{
   "mcp/handlers/threads": typeof mcp_handlers_threads;
   "mcp/jsonhttp": typeof mcp_jsonhttp;
   "mcp/jsonrpc": typeof mcp_jsonrpc;
+  "mcp/lib/artifacts/formatters": typeof mcp_lib_artifacts_formatters;
   "mcp/lib/organizations/resolution": typeof mcp_lib_organizations_resolution;
   "mcp/lib/projects/resolution": typeof mcp_lib_projects_resolution;
   "mcp/lib/protocol/guards": typeof mcp_lib_protocol_guards;
   "mcp/lib/protocol/parsers": typeof mcp_lib_protocol_parsers;
   "mcp/lib/should": typeof mcp_lib_should;
-  "mcp/lib/tasks/artifacts/formatters": typeof mcp_lib_tasks_artifacts_formatters;
   "mcp/lib/tasks/comments/formatters": typeof mcp_lib_tasks_comments_formatters;
   "mcp/lib/tasks/formatters": typeof mcp_lib_tasks_formatters;
   "mcp/lib/tasks/lists/defaultView": typeof mcp_lib_tasks_lists_defaultView;

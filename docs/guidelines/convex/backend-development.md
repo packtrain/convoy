@@ -187,13 +187,15 @@ mcp/
   handler.ts / router.ts / tools.ts   # protocol entry points
   handlers/
     projects.ts
-    tasks/{core,lists,artifacts,comments,types}.ts   # CRUD in core.ts
+    artifacts/{artifacts,artifactComments}.ts
+    tasks/{core,lists,comments,types}.ts   # CRUD in core.ts
   lib/
     should.ts                         # adapter-wide input validation (throws InvalidParamsError)
     protocol/                         # JSON-RPC / envelope parsers + guards
+    artifacts/formatters.ts
     projects/resolution.ts
     tasks/{parsers,formatters,resolution,resources}.ts
-    tasks/{lists,artifacts,comments,types}/...
+    tasks/{lists,comments,types}/...
 ```
 
 Role names mean one thing each: `parsers` = tool args in, `formatters` = results out, `resolution` = identifier → entity via the api.

@@ -84,13 +84,13 @@ import {
   handleReplaceInTaskArtifact,
   handleMoveTaskArtifact,
   handleDeleteTaskArtifact,
-} from "./tasks/artifacts";
+} from "./artifacts/artifacts";
 import {
   handleListArtifactComments,
   handleCreateArtifactComment,
   handleReplyToArtifactComment,
   handleSetArtifactCommentStatus,
-} from "./tasks/artifactComments";
+} from "./artifacts/artifactComments";
 
 const HANDLERS: Record<ToolName, ToolHandler> = {
   list_projects: handleListProjects,

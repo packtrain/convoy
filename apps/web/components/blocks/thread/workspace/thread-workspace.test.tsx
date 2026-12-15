@@ -266,7 +266,7 @@ vi.mock("@/components/blocks/tasks/task-detail-sidebar", () => ({
   ),
 }));
 
-vi.mock("@/components/blocks/tasks/task-artifact-panel", () => ({
+vi.mock("@/components/blocks/artifacts/task-artifact-panel", () => ({
   TaskArtifactPanel: (props: Record<string, unknown>) => {
     taskArtifactPanelRenderMock(props);
     return (
@@ -277,7 +277,7 @@ vi.mock("@/components/blocks/tasks/task-artifact-panel", () => ({
   },
 }));
 
-vi.mock("@/lib/tasks/hooks/use-task-artifacts", () => ({
+vi.mock("@/lib/artifacts/hooks/use-task-artifacts", () => ({
   useTaskArtifact: (artifactId: string | null) =>
     artifactId ? threadArtifactQueryResult : undefined,
   useUpdateTaskArtifact: () => vi.fn(),

@@ -36,7 +36,7 @@ This document defines the reusable MDX editor in `apps/web` and its playground d
 - Editor state remains local to the playground page.
 - Every edit updates the rendered preview and the raw MDX source panel.
 - The starter document includes a GitHub-flavored Markdown table so rich-text editing, rendered preview, and serialized source are exercised together.
-- The kit has no table of contents. Markdown artifacts, its only user, moved to the Tiptap editor in OS-2894, and their table of contents moved with them to `apps/web/components/blocks/tasks/artifact-editor/`. Its behavior is in [Task artifacts](task-artifacts.md#table-of-contents).
+- The kit has no table of contents. Markdown artifacts, its only user, moved to the Tiptap editor in OS-2894, and their table of contents moved with them to `apps/web/components/blocks/artifacts/artifact-editor/`. Its behavior is in [Task artifacts](task-artifacts.md#table-of-contents).
 
 ## Reusable Kit Boundary
 
