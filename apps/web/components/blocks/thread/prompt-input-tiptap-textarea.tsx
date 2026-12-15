@@ -54,7 +54,7 @@ import { PullRequestMentionNode, PullRequestMentionRows, type PullRequestMention
 import { PromptInputSlashCommand } from "./prompt-input-slash-command-extension";
 import { AttachmentFileMention, AttachmentReferenceProvider, AttachmentReferencePreview } from "./attachment-references";
 import { SlashCommandPreview, useSlashCommandPreview } from "./slash-command-preview";
-import { QuoteBlockNode, quoteBlockMarkdown } from "./thread-quotes";
+import { QuoteBlockNode, quoteBlockMarkdown, splitQuotes } from "./thread-quotes";
 
 const NO_FILES: string[] = [];
 
@@ -186,8 +186,8 @@ function serializeNode(node: JSONContent, refs: ThreadComposerCommandRef[]): str
 /**
  * Tiptap parses plain strings as HTML, which collapses "\n" into spaces —
  * build an explicit paragraph-per-line doc so multiline text (persisted
- * drafts, the artifact-comments handoff) keeps its line structure. Inverse
- * of serializeNode's doc-level "\n" join, so text round-trips.
+ * drafts, the artifact-comments handoff) keeps its line structure, and quotes
+ * are blocks again. Inverse of serializeNode's doc-level join, so text round-trips.
  */
 function plainTextToDoc(
   text: string,
@@ -217,13 +217,13 @@ function plainTextToDoc(
     }
     return [...content, ...mentionContent(line.slice(lastIndex))];
   };
-  return {
-    type: "doc",
-    content: text.split("\n").map((line) => ({
-      type: "paragraph",
-      ...(line ? { content: lineContent(line) } : {}),
-    })),
-  };
+  const paragraphs = (value: string) => value.split("\n").map<JSONContent>((line) => ({
+    type: "paragraph",
+    ...(line ? { content: lineContent(line) } : {}),
+  }));
+  // `>` lines and code citations come back as quote blocks (docs/specs/thread-selection-quote.md#editing-a-message).
+  const blocks = splitQuotes(text, { citations: true }).flatMap((part) => part.type === "quote" ? [{ type: "quoteBlock", attrs: { text: part.text } }] : paragraphs(part.value));
+  return { type: "doc", content: blocks.length ? blocks : paragraphs("") };
 }
 
 function serializeComposerDocument(json: JSONContent): {

@@ -7,7 +7,7 @@ export type CodeCitation = { path: string; lines: string; lang: string; code: st
 type Side = "additions" | "deletions";
 
 /** `@path (lines 4-9):` and a fenced block, the review-comment header (cli-thread-run-diffs.md#inline-review-comments-os-1155). */
-const CITATION_SOURCE = String.raw`^@(\S(?:.*?\S)?) \(((?:removed )?lines? \d+(?:-\d+)?)\):\n(\`{3,})([\w+-]*)\n([\s\S]*?)\n\3$`;
+export const CITATION_SOURCE = String.raw`^@(\S(?:.*?\S)?) \(((?:removed )?lines? \d+(?:-\d+)?)\):\n(\`{3,})([\w+-]*)\n([\s\S]*?)\n\3$`;
 
 export function codeCitationMarkdown({ path, lines, lang, code }: CodeCitation): string {
   // A fence longer than any run of backticks in the code, so the code can't close it.

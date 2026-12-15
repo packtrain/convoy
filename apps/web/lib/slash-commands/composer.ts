@@ -165,6 +165,7 @@ type ComposerJsonNode =
   | { type: "text"; text: string }
   | { type: "slashCommand"; attrs: { [key: string]: string } }
   | { type: "modelMention"; attrs: { [key: string]: string } }
+  | { type: "quoteBlock"; attrs: { text: string } }
   | { type: "paragraph"; content?: ComposerJsonNode[] };
 
 export type ComposerJsonDoc = { type: "doc"; content: ComposerJsonNode[] };

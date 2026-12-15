@@ -59,4 +59,15 @@ describe("EditLastMessage", () => {
     render(<EditLastMessage {...props} message={{ ...props.message, issue }} />);
     expect(composerMock.mock.lastCall?.[0]).toMatchObject({ initialAttachedIssue: issue, isAttachedIssueRemovable: false });
   });
+
+  // Closest: the Attached issue test above, which reads other composer props from a message without quotes.
+  test("opens the message's quotes as quote blocks (docs/specs/thread-selection-quote.md#editing-a-message)", () => {
+    const citation = "@src/foo.ts (lines 1-2):\n```diff\n-a\n+b\n```";
+    render(<EditLastMessage {...props} initialText={`> first\n> second\n\nWhy?\n\n${citation}`} />);
+    expect(composerMock.mock.lastCall?.[0].initialComposerContent.content).toEqual([
+      { type: "quoteBlock", attrs: { text: "first\nsecond" } },
+      { type: "paragraph", content: [{ type: "text", text: "Why?" }] },
+      { type: "quoteBlock", attrs: { text: citation } },
+    ]);
+  });
 });

@@ -13,6 +13,7 @@ import {
 } from "@/lib/slash-commands/composer";
 import { toast } from "sonner";
 import { ThreadComposer } from "../thread-composer";
+import { splitQuotes } from "../thread-quotes";
 import { ThreadAttachmentPill } from "../thread-attachment-pill";
 import { Button } from "@/components/ui/button";
 import { getFileIcon } from "@/lib/tasks/files";
@@ -52,7 +53,11 @@ export function EditLastMessage(props: EditLastMessageProps) {
     const ref = catalog.find((item) => buildSlashCommandMarkdownLink(item) === link[0]);
     return ref ? [ref] : [];
   });
-  return <EditLastMessageForm {...props} initialContent={buildComposerJsonFromPromptContent(props.initialText, refs)} />;
+  // Quotes open as quote blocks, as they were composed (docs/specs/thread-selection-quote.md#editing-a-message).
+  const content = splitQuotes(props.initialText, { citations: true }).flatMap((part) =>
+    part.type === "quote" ? [{ type: "quoteBlock" as const, attrs: { text: part.text } }] : buildComposerJsonFromPromptContent(part.value, refs).content
+  );
+  return <EditLastMessageForm {...props} initialContent={content.length ? { type: "doc", content } : buildComposerJsonFromPromptContent("", refs)} />;
 }
 
 function EditLastMessageForm({ message, initialText, context, onCancel, onSubmit, initialContent }: EditLastMessageProps & {

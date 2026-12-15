@@ -280,6 +280,11 @@ resolve` (CLI). Each block leads with `# `-prefixed technical metadata and the
 Reply: <reply>              ← one line per reply, if any
 ```
 
+The composer shows the `> ` anchor lines as a quote block, like any quote it
+loads from text ([thread-selection-quote.md](thread-selection-quote.md#editing-a-message)).
+Once the user edits the message, it sends with a blank line on each side of
+that quote.
+
 Resolved comments are never included, regardless of the rail's filter state.
 The message is composed when a destination is picked. In the Tiptap editor,
 lines come from the live doc serialized as Markdown, which is what

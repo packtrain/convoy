@@ -259,7 +259,7 @@ describe("PromptInputTiptapTextarea", () => {
   // Tiptap parses plain strings as HTML, which collapses "\n" into spaces —
   // multiline drafts (e.g. the artifact-comments handoff) must keep their
   // line structure when seeded.
-  test("seeds multiline plain-text initialContent as one paragraph per line", async () => {
+  test("seeds multiline plain-text initialContent as one paragraph per line, `>` lines as a quote block", async () => {
     render(
       <PromptInputTiptapTextarea
         placeholder="Ask"
@@ -274,7 +274,7 @@ describe("PromptInputTiptapTextarea", () => {
     expect(textbox.editor?.getJSON()).toEqual({
       type: "doc",
       content: [
-        { type: "paragraph", content: [{ type: "text", text: "> quoted" }] },
+        { type: "quoteBlock", attrs: { text: "quoted" } },
         { type: "paragraph", content: [{ type: "text", text: "Body text" }] },
         { type: "paragraph" },
         { type: "paragraph", content: [{ type: "text", text: "(comment c1)" }] },
@@ -850,6 +850,22 @@ describe("PromptInputTiptapTextarea", () => {
       expect(block.querySelector("[data-quote-source]")?.textContent).toBe("src/foo.ts lines 1-2");
       expect(block.querySelector("[data-quote-preview]")?.textContent).toBe("-a\n+b");
       expect(setInput).toHaveBeenLastCalledWith("Why?\n\n@src/foo.ts (lines 1-2):\n```diff\n-a\n+b\n```");
+    });
+
+    // Closest: the "seeds multiline plain-text" test, which has no citation and never reads the text back.
+    test("plain text with quotes (an edited queued message) comes back as quote blocks and sends unchanged", async () => {
+      const text = "Before\n\n> first\n>\n> second\n\n@src/foo.ts (lines 1-2):\n```diff\n-a\n+b\n```\n\nAfter";
+      const { editor } = await renderWithApi({ initialContent: text });
+      expect(editor.getJSON().content).toEqual([
+        { type: "paragraph", content: [{ type: "text", text: "Before" }] },
+        { type: "quoteBlock", attrs: { text: "first\n\nsecond" } },
+        { type: "quoteBlock", attrs: { text: "@src/foo.ts (lines 1-2):\n```diff\n-a\n+b\n```" } },
+        { type: "paragraph", content: [{ type: "text", text: "After" }] },
+      ]);
+      act(() => {
+        editor.commands.insertContentAt(editor.state.doc.content.size - 1, "!");
+      });
+      expect(setInput).toHaveBeenLastCalledWith(`${text}!`);
     });
 
     test("a restored draft that starts with a quote does not show it selected", async () => {

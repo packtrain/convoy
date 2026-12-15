@@ -5,7 +5,7 @@ import { SlashCommandDisplayText } from "@/lib/slash-commands/display";
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
 import { SentMessageText } from "@/components/blocks/thread/sent-attachment-references";
-import { CodeCitationChip, splitCodeCitations } from "@/components/blocks/thread/thread-quotes";
+import { CodeCitationChip, SentQuote, splitCodeCitations, splitQuotes, type QuotePart } from "@/components/blocks/thread/thread-quotes";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { splitModelMentions } from "@/lib/threads/model-mentions";
@@ -22,8 +22,8 @@ interface UserMessageTextProps {
   attachments?: ThreadMessageAttachment[];
   /** The thread's project; its connected repositories fill the PR chips' hover cards. */
   projectId?: Id<"projects">;
-  /** Overrides the wrapping, e.g. `whitespace-nowrap` for a one-line row. */
-  className?: string;
+  /** A one-line row: no wrapping, and a `>` quote stays text. */
+  oneLine?: boolean;
   /** A queued message's files: their `#name` refs show as static file labels. */
   attachmentFiles?: readonly AttachmentFile[];
 }
@@ -37,7 +37,7 @@ const NO_FILES: readonly AttachmentFile[] = [];
 
 const NO_REPOS: readonly { owner: string; name: string }[] = [];
 
-export function UserMessageText({ text, messageId, attachments, projectId, className, attachmentFiles = NO_FILES }: UserMessageTextProps) {
+export function UserMessageText({ text, messageId, attachments, projectId, oneLine, attachmentFiles = NO_FILES }: UserMessageTextProps) {
   const route = useOptionalCurrentOrgProject();
   // One subscription per organization, shared with PullRequestLink and the composer's `#` menu.
   const repos = useQuery(api.integrations.github.core.listLinkTargets, route ? { organizationId: route.organizationId } : "skip") ?? NO_REPOS;
@@ -45,11 +45,16 @@ export function UserMessageText({ text, messageId, attachments, projectId, class
   if (messageId && attachments?.length) {
     return <SentMessageText key={messageId} text={text} messageId={messageId} attachments={attachments} repos={repos} projectId={projectId} />;
   }
+  const chunks = splitCodeCitations(text).flatMap<ReturnType<typeof splitCodeCitations>[number] | QuotePart>((chunk) =>
+    chunk.type === "citation" || oneLine ? [chunk] : splitQuotes(chunk.value)
+  );
   return (
-    <span className={cn("whitespace-pre-wrap wrap-anywhere", className)}>
-      {splitCodeCitations(text).map((chunk, chunkIndex) =>
+    <span className={cn("whitespace-pre-wrap wrap-anywhere", oneLine && "whitespace-nowrap")}>
+      {chunks.map((chunk, chunkIndex) =>
         chunk.type === "citation" ? (
           <CodeCitationChip key={chunkIndex} citation={chunk.citation} />
+        ) : chunk.type === "quote" ? (
+          <SentQuote key={chunkIndex} text={chunk.text} first={chunkIndex === 0} last={chunkIndex === chunks.length - 1} />
         ) : (
           <Fragment key={chunkIndex}>
             {splitModelMentions(chunk.value).map((part, index) =>

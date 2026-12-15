@@ -68,7 +68,7 @@ export function QueuedMessageRow({
               {fileNames.length === 1 ? fileNames[0] : `${fileNames.length} attachments`}
             </span>
           ) : (
-            <UserMessageText text={message.text} attachmentFiles={attachments} className="whitespace-nowrap" />
+            <UserMessageText text={message.text} attachmentFiles={attachments} oneLine />
           )}
         </span>
       </QueuedMessagePreview>
