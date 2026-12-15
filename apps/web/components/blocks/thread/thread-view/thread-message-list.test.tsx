@@ -331,21 +331,26 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     vi.setSystemTime(now);
     onTestFinished(() => void vi.useRealTimers());
     renderList({
-      availableClis: [{ type: "claude-code", version: "2.1.325", provider: "anthropic", keys: [{ name: "team", provider: "anthropic" }, { name: "solo", provider: "anthropic" }, { name: "old", provider: "anthropic" }] }],
+      availableClis: [{ type: "claude-code", version: "2.1.325", provider: "anthropic", keys: [{ name: "team", provider: "anthropic" }, { name: "solo", provider: "anthropic" }, { name: "old", provider: "anthropic" }, { name: "pro", provider: "bedrock" }] }],
       keyUsageLimits: [
         { cliType: "claude-code", key: "team", resetsAt: now + 42 * 60_000, recordedAt: now },
         // Model-only on another model, and expired: no warning.
         { cliType: "claude-code", key: "solo", model: "sonnet-5-5", recordedAt: now },
         { cliType: "claude-code", key: "old", resetsAt: now - 1, recordedAt: now - 60_000 },
+        { cliType: "claude-code", key: "pro", model: "opus-5-5", resetsAt: now + 130 * 60_000, recordedAt: now },
       ],
       visibleMessages: [createUserMessage(), createAssistantMessage({ status: "failed", errorMessage: "You've hit your limit", cliModel: "opus-5-5", failureReason: "usageLimit" })],
     });
     fireEvent.keyDown(screen.getByRole("button", { name: "Continue on" }), { key: "Enter" });
 
-    expect(screen.getByRole("menuitem", { name: "team", description: "Usage limit · resets in 42m" })).toBeDefined();
-    expect(screen.getByText("Usage limit · resets in 42m")).toBeDefined();
-    expect(screen.getByRole("menuitem", { name: "solo", description: "" })).toBeDefined();
-    expect(screen.getByRole("menuitem", { name: "old", description: "" })).toBeDefined();
+    // The description names the key type too, as the picker's Key rows do.
+    expect(screen.getByRole("menuitem", { name: "team", description: "This machine's Claude sign-in. Usage limit · resets in\u00a042m" })).toBeDefined();
+    // The countdown never wraps inside itself ("4h / 35m").
+    expect(screen.getByText("Usage limit · resets in 42m").textContent).toBe("Usage limit · resets in\u00a042m");
+    expect(screen.getByRole("menuitem", { name: "solo", description: "This machine's Claude sign-in" })).toBeDefined();
+    expect(screen.getByRole("menuitem", { name: "old", description: "This machine's Claude sign-in" })).toBeDefined();
+    // A model-only limit names its model.
+    expect(screen.getByRole("menuitem", { name: "pro", description: "AWS Bedrock. Opus 5.5 limit · resets in\u00a02h\u00a010m" })).toBeDefined();
   });
 
   test("a usage limit offers no Continue on menu when the connection has no other key (OS-2837)", () => {

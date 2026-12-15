@@ -412,7 +412,7 @@ export function CliTypeSelector({
           const keyType = getCliKeyType(slug, availableClis, key);
           const unavailable = target === undefined ? "This key doesn't offer the selected model" : undefined;
           const limit = target === undefined ? undefined : findKeyUsageLimit(keyUsageLimits, { cliType: slug, key, model: keyOf(target).model }, now);
-          const limitText = limit && formatKeyUsageLimit(limit, now);
+          const limitText = limit && formatKeyUsageLimit(limit, now, limit.model && getCliTriggerLabel(slug, limit.model, availableClis));
           const description = [keyType?.title, unavailable, limitText].filter(Boolean).join(". ");
           const descriptionId = `${noticeIdBase}-${slug}-key-${key ?? ""}`;
           return (
@@ -436,18 +436,21 @@ export function CliTypeSelector({
               }}
             >
               {keyType && (
-                <span title={keyType.title} className="flex shrink-0">
+                <span title={keyType.title} className="mt-0.5 flex shrink-0 self-start">
                   <keyType.icon className="size-4" />
                 </span>
               )}
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate">{key ?? "Default"}</span>
-                {limitText && <span aria-hidden className="text-xs text-warning [overflow-wrap:anywhere]">{limitText}</span>}
+              {/* The check sits on the name's line, so the limit line gets the row's full width. */}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate">{key ?? "Default"}</span>
+                  {selectedModel && selectedModel.key === key && (
+                    <CheckIcon className="ml-auto size-4 shrink-0" />
+                  )}
+                </span>
+                {limitText && <span aria-hidden className="text-xs text-warning-foreground! dark:text-warning! [overflow-wrap:anywhere]">{limitText}</span>}
               </span>
               {description && <span id={descriptionId} className="sr-only">{description}</span>}
-              {selectedModel && selectedModel.key === key && (
-                <CheckIcon className="ml-auto size-4" />
-              )}
             </SheetMenuItem>
           );
         })}

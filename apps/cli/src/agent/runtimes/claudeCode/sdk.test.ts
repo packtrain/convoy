@@ -1201,27 +1201,27 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
   const SECRET = "token-secret-123";
   it.each([
     ["a key split across stderr reads", { emitStderr: ["Claude auth missing for token-sec", "ret-123\nexiting\n"], throwAfterMessages: new Error("Claude Code process exited with code 1") },
-      "Claude Code process exited with code 1", "reason=sdk_error detail=Claude Code process exited with code 1 stderrTail=Claude auth missing for [redacted] | exiting"],
+      "Claude Code process exited with code 1", "reason=sdk_error\ndetail=Claude Code process exited with code 1\nstderr:\nClaude auth missing for [redacted]\nexiting"],
     ["a key the SDK error echoes past the truncation point", { throwAfterMessages: new Error(`${"x".repeat(390)} ${SECRET}`) },
       `${"x".repeat(390)} [redacted...`, undefined],
     // Claude's own diagnostic entries stay out of the card but keep their place in the diagnostics.
     ["a key an error result echoes", { messages: [makeSdkMessage({ type: "result", subtype: "error_during_execution", is_error: true, session_id: "session-123",
       errors: ["[session_crash] error_name=APIError", `rejected ${SECRET}`] })] },
-      "rejected [redacted]", "reason=result_error_during_execution detail=rejected [redacted] errors=[session_crash] error_name=APIError"],
+      "rejected [redacted]", "reason=result_error_during_execution\ndetail=rejected [redacted]\nerrors=[session_crash] error_name=APIError"],
     // The cleared buffer must skip the rest of the line, which holds all but the key's first character.
     ["a key that straddles a stderr overflow", { emitStderr: [`${"x".repeat(8192)}t`, "oken-secret-123\nsafe line\n"], throwAfterMessages: new Error("exit 1") },
-      "exit 1", "reason=sdk_error detail=exit 1 stderrTail=safe line"],
+      "exit 1", "reason=sdk_error\ndetail=exit 1\nstderr:\nsafe line"],
     ["a key the child inherits from the machine", { emitStderr: [`using ${SECRET}\n`], throwAfterMessages: new Error(`auth ${SECRET}`), native: true },
-      "auth [redacted]", "reason=sdk_error detail=auth [redacted] stderrTail=using [redacted]"],
+      "auth [redacted]", "reason=sdk_error\ndetail=auth [redacted]\nstderr:\nusing [redacted]"],
     ["the Convoy MCP key an MCP error echoes", { emitStderr: ["Authorization: Bearer token-se", "cret-123\n"], throwAfterMessages: new Error(`MCP refused Bearer ${SECRET}`), native: true, mcp: true },
-      "MCP refused Bearer [redacted]", "reason=sdk_error detail=MCP refused Bearer [redacted] stderrTail=Authorization: Bearer [redacted]"],
+      "MCP refused Bearer [redacted]", "reason=sdk_error\ndetail=MCP refused Bearer [redacted]\nstderr:\nAuthorization: Bearer [redacted]"],
     // The run failed before the rest of the key arrived.
     ["a key's start at the end of unfinished stderr", { emitStderr: ["Auth: token-secret-12"], throwAfterMessages: new Error("exit 1") },
-      "exit 1", "reason=sdk_error detail=exit 1 stderrTail=Auth: [redacted]"],
+      "exit 1", "reason=sdk_error\ndetail=exit 1\nstderr:\nAuth: [redacted]"],
     ["an unfinished stderr line with no key", { emitStderr: ["fatal: boom"], throwAfterMessages: new Error("exit 1") },
-      "exit 1", "reason=sdk_error detail=exit 1 stderrTail=fatal: boom"],
+      "exit 1", "reason=sdk_error\ndetail=exit 1\nstderr:\nfatal: boom"],
     ["a last line that fits the tail exactly", { emitStderr: [`previous\n${"a".repeat(8191)}\n`], throwAfterMessages: new Error("exit 1") },
-      "exit 1", `reason=sdk_error detail=exit 1 stderrTail=${"a".repeat(240)}...`],
+      "exit 1", `reason=sdk_error\ndetail=exit 1\nstderr:\n${"a".repeat(240)}...`],
   ])("keeps the run's key out of the card and diagnostics: %s (OS-2840)", async (_case, { native, mcp, ...behavior }: FakeQueryBehavior & { native?: boolean; mcp?: boolean }, message, diagnostics) => {
     const { createQuery } = createQueryMock({ ...behavior, messages: [SESSION_MESSAGE, ...(behavior.messages ?? [])] });
     if (native && !mcp) vi.stubEnv("ANTHROPIC_API_KEY", SECRET);
@@ -1253,7 +1253,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "error_during_execution", is_error: true, session_id: "session-123" })] },
       "Claude Code ended the run with an error but gave no details."],
     [{ messages: [SESSION_MESSAGE], throwAfterMessages: new Error("") },
-      "Claude Code exited unexpectedly without an error message."],
+      "Claude Code exited unexpectedly without an error message. Retry the run."],
     [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "error_max_turns", is_error: true, session_id: "session-123", errors: [] })] },
       "Claude Code stopped at its turn limit. Continue to let it keep going."],
     [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "error_max_budget_usd", is_error: true, session_id: "session-123", errors: [] })] },

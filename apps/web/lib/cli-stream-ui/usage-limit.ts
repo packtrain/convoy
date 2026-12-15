@@ -138,9 +138,10 @@ export function formatUsageLimitReset(
   return minutes > 0 ? `in ${hours}h ${minutes}m` : `in ${hours}h`;
 }
 
-/** A key's known usage limit as its menu row's second line (OS-2974). */
-export function formatKeyUsageLimit(limit: Pick<CliKeyUsageLimit, "resetsAt">, nowMs: number): string {
-  return limit.resetsAt === undefined
-    ? "Recent usage limit"
-    : `Usage limit · resets ${formatUsageLimitReset(limit.resetsAt / 1000, nowMs)}`;
+/** A key's known usage limit as its menu row's second line; `modelLabel` names a model-only limit's model (OS-2974). */
+export function formatKeyUsageLimit(limit: Pick<CliKeyUsageLimit, "resetsAt" | "model">, nowMs: number, modelLabel?: string): string {
+  const named = limit.model !== undefined && modelLabel !== undefined;
+  if (limit.resetsAt === undefined) return named ? `Recent ${modelLabel} limit` : "Recent usage limit";
+  // Non-breaking spaces keep the countdown on one line.
+  return `${named ? `${modelLabel} limit` : "Usage limit"} · resets ${formatUsageLimitReset(limit.resetsAt / 1000, nowMs)?.replaceAll(" ", "\u00a0")}`;
 }

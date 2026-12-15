@@ -308,7 +308,7 @@ const RUN_FAILURE_FALLBACKS: Record<string, string> = {
   timeout_idle: `Claude Code stopped responding: no output for ${IDLE_TIMEOUT_MS / 60_000} minutes. Continue or retry the run.`,
   result: "Claude Code ended the run with an error but gave no details.",
   cancelled_by_user: "The run was cancelled.",
-  sdk_error: "Claude Code exited unexpectedly without an error message.",
+  sdk_error: "Claude Code exited unexpectedly without an error message. Retry the run.",
 };
 
 /** Masks an unfinished ending that starts a key: the run failed before the rest arrived. */
@@ -331,13 +331,14 @@ function runFailureError(
   // Redact before truncating, so a cut cannot leave part of a key behind.
   const detail = params.detail?.trim() ? normalizeLogLine(redact(params.detail), 400) : undefined;
   const claudeErrors = params.claudeErrors ? normalizeLogLine(redact(params.claudeErrors), 400) : undefined;
-  const tail = maskSecretStart(redact(params.diagnostics.stderr), params.diagnostics.secrets).split("\n").map((line) => normalizeLogLine(line)).filter(Boolean).slice(-3).join(" | ");
+  const tail = maskSecretStart(redact(params.diagnostics.stderr), params.diagnostics.secrets).split("\n").map((line) => normalizeLogLine(line)).filter(Boolean).slice(-3).join("\n");
   const fallback = RUN_FAILURE_FALLBACKS[params.reason] ??
     (params.reason.startsWith("result_") ? RUN_FAILURE_FALLBACKS.result : RUN_FAILURE_FALLBACKS.sdk_error);
   return new RunnerExecutionError(detail ?? fallback, {
     ...options,
-    diagnostics: [`reason=${params.reason}`, detail && `detail=${detail}`, claudeErrors && `errors=${claudeErrors}`, tail && `stderrTail=${tail}`]
-      .filter(Boolean).join(" "),
+    // One field per line; the card shows them pre-wrapped.
+    diagnostics: [`reason=${params.reason}`, detail && `detail=${detail}`, claudeErrors && `errors=${claudeErrors}`, tail && `stderr:\n${tail}`]
+      .filter(Boolean).join("\n"),
   });
 }
 

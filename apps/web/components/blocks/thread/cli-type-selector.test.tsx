@@ -600,7 +600,8 @@ describe("CliTypeSelector", () => {
     expect(within(workRow).getByText("Recent usage limit")).toBeDefined();
     expect(screen.getByRole("menuitemradio", { name: "Default key", description: "This machine's Claude sign-in" })).toBeDefined();
     rerender(<CliTypeSelector {...props} cliModel="sonnet-5-5@work" keyUsageLimits={keyUsageLimits} />);
-    expect(screen.getByRole("menuitemradio", { name: "Default key", description: "This machine's Claude sign-in. Usage limit · resets in 1h 30m" })).toBeDefined();
+    // A model-only limit names its model.
+    expect(screen.getByRole("menuitemradio", { name: "Default key", description: "This machine's Claude sign-in. Sonnet 5.5 limit · resets in\u00a01h\u00a030m" })).toBeDefined();
 
     // So does a favorite, which stores no key; it reads as selected on any key.
     rerender(

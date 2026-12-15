@@ -61,6 +61,7 @@ import type * as cli_lib_cliWorktreeOpsRepo from "../cli/lib/cliWorktreeOpsRepo.
 import type * as cli_lib_constants from "../cli/lib/constants.js";
 import type * as cli_lib_disconnectSession from "../cli/lib/disconnectSession.js";
 import type * as cli_lib_environmentsRepo from "../cli/lib/environmentsRepo.js";
+import type * as cli_lib_keyUsageLimits from "../cli/lib/keyUsageLimits.js";
 import type * as cli_lib_lastUsedCli from "../cli/lib/lastUsedCli.js";
 import type * as cli_lib_login_codes from "../cli/lib/login/codes.js";
 import type * as cli_lib_login_constants from "../cli/lib/login/constants.js";
@@ -493,6 +494,7 @@ declare const fullApi: ApiFromModules<{
   "cli/lib/constants": typeof cli_lib_constants;
   "cli/lib/disconnectSession": typeof cli_lib_disconnectSession;
   "cli/lib/environmentsRepo": typeof cli_lib_environmentsRepo;
+  "cli/lib/keyUsageLimits": typeof cli_lib_keyUsageLimits;
   "cli/lib/lastUsedCli": typeof cli_lib_lastUsedCli;
   "cli/lib/login/codes": typeof cli_lib_login_codes;
   "cli/lib/login/constants": typeof cli_lib_login_constants;

@@ -296,10 +296,13 @@ nothing polls a provider, disables a key, or switches keys.
   Default entries too. Any other sign-in switched while connected is not
   detected. The next successful run on Default clears its entry.
 - **Display.** In the picker's Key section and the Continue on menu, an
-  affected row gets a second line in `text-warning`: `Usage limit · resets
-  in 42m`, or `Recent usage limit` without a reset time. It joins the row's
-  accessible description. Other rows are unchanged, and the row stays
-  enabled.
+  affected row gets a second amber line (`text-warning-foreground` in light,
+  `text-warning` in dark, so it keeps 4.5:1 on a highlighted row): `Usage limit · resets
+  in 42m`, or `Recent usage limit` without a reset time. A model-only limit
+  names its model: `Opus 5.5 limit · resets in 2d 23h`. The countdown never
+  wraps inside itself, and the line keeps its color on a highlighted row. It
+  joins the row's accessible description, after the key type in both menus.
+  Other rows are unchanged, and the row stays enabled.
 - **Cost.** `fail` and `complete` read the profile once. Writes happen only
   when an entry is added or removed.
 - **Contract.** `fail`'s `failure` takes optional `scope` and

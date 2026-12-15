@@ -99,11 +99,13 @@ it, so it stays available on service connections, which keep no worker stderr
 
 - `fail` takes an optional `diagnostics` string, which the message stores as
   `errorDiagnostics`. The server caps it at 2,048 characters. The Claude Code
-  runner sends the reason code, the detail and the last three stderr lines,
-  about 1.2 KB at most, with the run's key redacted. Other runtimes send none.
-- The card shows it under a collapsed **Diagnostics** disclosure below the
-  detail, in monospace. Without diagnostics there is no disclosure. Read-only
-  viewers see it too, like the error text.
+  runner sends one field per line: `reason=`, then `detail=` and `errors=`
+  when present, then `stderr:` and up to the last three stderr lines, with the
+  run's key redacted. Other runtimes send none.
+- The card shows it under a collapsed **Diagnostics** disclosure in a
+  full-width row below the title and actions, in monospace on a neutral tool
+  surface, as **Permission details** does. Without diagnostics there is no
+  disclosure. Read-only viewers see it too, like the error text.
 - A fork copies it with the failure.
 - A CLI on an older backend resends `fail` without each field the server
   rejects, so the run still fails: an unknown `diagnostics` or `failure`, or a

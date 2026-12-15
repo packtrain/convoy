@@ -24,11 +24,14 @@ export function DangerCallout({
   title,
   description,
   actions,
+  details,
   className,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
+  /** Full-width row below the title and actions, e.g. a collapsed log. */
+  details?: ReactNode;
   className?: string;
 }) {
   return (
@@ -51,6 +54,11 @@ export function DangerCallout({
         {/* Stacked, the actions line up with the text and wrap inside the card. */}
         {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2 pl-8 @lg:flex-nowrap @lg:pl-0">{actions}</div> : null}
       </div>
+      {details ? (
+        <div className="mt-3 pl-8 text-sm" style={DETAIL_STYLE}>
+          {details}
+        </div>
+      ) : null}
     </div>
   );
 }
