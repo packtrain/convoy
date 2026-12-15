@@ -178,7 +178,10 @@ out full history for it, and it skips itself in a shallow clone:
 - each commit is an ancestor of HEAD, and each entry's commit descends from the
   previous entry's;
 - ids are unique, and each migration is in its commit's `RUN_ALL`;
-- a fetched tag with the entry's id points at the entry's commit.
+- a fetched tag with the entry's id points at the entry's commit;
+- every migration in `RUN_ALL` at the merge base with `origin/main` that the
+  working tree's `RUN_ALL` drops is in some entry's `migrations`
+  ([the rule](#the-rule)). It skips itself when `origin/main` is missing.
 
 The task also asked for a check that each stop's schema accepts every shape
 the previous stop's schema allowed. It is not built: the manifest has one
