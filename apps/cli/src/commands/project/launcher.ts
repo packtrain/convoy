@@ -6,7 +6,9 @@ import type { ServiceProfile } from "../service/validators.js";
 import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
 import { projectEnvironmentSchema, projectRegistrationSchema, type WorkerLaunchConfig, projectAddResultSchema, unavailableProjectResult, type LoginRuntime, launcherCheckSchema, projectAccountsSchema, loginRuntimeSchema, LOGIN_COMMANDS, type SharedRuntimeStates } from "./validators.js";
-import { findOnPath } from "../../agent/sdk/adapters/executable-resolution.js";
+import { findCommand } from "../../agent/sdk/adapters/executable-resolution.js";
+import { signalProcessTree } from "../../agent/sdk/runtime/process-group.js";
+import type { ResolvedExecutable, Spawnable } from "../../agent/sdk/types.js";
 import { RUNTIME_BINARIES } from "../environment/resolution.js";
 import { USER_INSTALLS } from "./formatters.js";
 import { compareVersions } from "../../agent/sdk/versioning/provider-version.js";
@@ -35,7 +37,7 @@ function rootOwned(path: string) {
 
 /** Reads what isolated mode needs from this machine, changing nothing. Spec: docs/specs/cli-shared-environments.md#choosing-the-mode-on-local-and-ssh-targets */
 export async function launcherFacts(): Promise<LauncherFacts> {
-  const bwrap = await findOnPath("bwrap") ?? undefined;
+  const bwrap = (await findCommand("bwrap"))?.command;
   const probe = bwrap ? spawnSync(bwrap, ["--unshare-user", "--ro-bind", "/", "/", "true"], { encoding: "utf8", timeout: 10_000 }) : undefined;
   let apparmor = false;
   try { apparmor = readFileSync("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", "utf8").trim() === "1"; } catch { /* Kernel without the AppArmor restriction. */ }
@@ -188,9 +190,12 @@ export async function projectShell(identity: string, signal?: AbortSignal, login
 export async function sharedShell(folder: string, signal?: AbortSignal, login?: LoginRuntime): Promise<void> {
   signal?.throwIfAborted();
   if (!login && !existsSync(folder)) throw new Error(`Project folder ${folder} is missing.`);
-  const agy = login === "antigravity" ? await resolveAgy() : undefined;
-  if (login === "antigravity" && !agy) throw new Error(`Antigravity is not installed on this account. Install it: ${USER_INSTALLS.antigravity}.`);
-  const code = await terminalExit(agy ? spawn(agy, ["acp", "--login"], { cwd: homedir(), stdio: "inherit" }) : login
+  // agy and Codex sign in through the executable their status check found.
+  const direct = login === "antigravity" ? await resolveAgy()
+    : login === "codex" ? await (await codexRunner()).resolveCodexExecutablePath().catch(() => undefined) : undefined;
+  if (login === "antigravity" && !direct) throw new Error(`Antigravity is not installed on this account. Install it: ${USER_INSTALLS.antigravity}.`);
+  const directArgs = login === "antigravity" ? ["acp", "--login"] : ["login", "--device-auth"];
+  const code = await terminalExit(direct ? spawn(direct.command, [...direct.args, ...directArgs], { cwd: homedir(), stdio: "inherit" }) : login
     // exec /usr/bin/env: the runtime takes the spawned PID, so abort's SIGTERM reaches it, env prefix included.
     ? spawn("/bin/sh", ["-c", `exec /usr/bin/env ${LOGIN_COMMANDS[login]}`], { cwd: homedir(), stdio: "inherit" })
     : spawn(process.env.SHELL || "/bin/sh", [], { cwd: folder, stdio: "inherit" }), signal);
@@ -250,7 +255,9 @@ const STATUS_COMMANDS: Partial<Record<LoginRuntime, string[]>> = { codex: ["logi
 export async function sharedRuntimeStates(): Promise<SharedRuntimeStates> {
   const entries = await Promise.all(loginRuntimeSchema.options.map(async runtime => {
     if (runtime === "antigravity") return [runtime, await agyState()] as const;
-    const binary = await findOnPath(RUNTIME_BINARIES[runtime]), args = STATUS_COMMANDS[runtime];
+    // Codex through its runner's resolver, so the override wins as at launch.
+    const binary = await (runtime === "codex" ? (await codexRunner()).resolveCodexExecutablePath() : findCommand(RUNTIME_BINARIES[runtime])).catch(() => null);
+    const args = STATUS_COMMANDS[runtime];
     if (!binary || !args) return [runtime, { installed: Boolean(binary), login: "unknown" }] as const;
     const { code, stdout, output } = await statusOutput(binary, args);
     return [runtime, { installed: true, login: runtime === "codex" ? codexLogin(code, output) : claudeLogin(code, stdout) }] as const;
@@ -263,7 +270,7 @@ export async function sharedRuntimeStates(): Promise<SharedRuntimeStates> {
  * Asked with the cloud flags off, in env and `--settings` as the key's run sends them, so Bedrock settings cannot mask it.
  */
 export async function claudeSubscriptionSignedIn(): Promise<boolean> {
-  const binary = await findOnPath(RUNTIME_BINARIES["claude-code"]);
+  const binary = await findCommand(RUNTIME_BINARIES["claude-code"]).catch(() => null);
   if (!binary) return false;
   const env = buildProviderKeyEnv({ provider: "anthropic" });
   const { code, stdout } = await statusOutput(binary, ["--settings", JSON.stringify({ env }), ...STATUS_COMMANDS["claude-code"]!], { ...process.env, ...env });
@@ -306,10 +313,11 @@ export function watchSharedLogins(signedOut: LoginRuntime[], report: (signedOut:
 
 // Lazy: detect.ts loads child_process at import, which launcher tests mock.
 const antigravity = () => import("../../agent/runtimes/antigravity/detect.js");
+const codexRunner = () => import("../../agent/runtimes/codex/runner.js");
 
 /** The agy the worker would run: the override, then `agy`, then `antigravity`; undefined when none resolves. */
-async function resolveAgy(): Promise<string | undefined> {
-  return (await (await antigravity()).resolveAntigravityExecutablePath().catch(() => undefined))?.command;
+async function resolveAgy(): Promise<ResolvedExecutable | undefined> {
+  return await (await antigravity()).resolveAntigravityExecutablePath().catch(() => undefined);
 }
 
 /** agy has no status command; it is usable when `--version` succeeds at or above the worker's floor. */
@@ -340,14 +348,16 @@ function claudeLogin(code: number | null, stdout: string) {
 }
 
 /** Runs one status command; its process group is killed after 8 s or 16 KiB, like the launcher's. */
-function statusOutput(command: string, args: string[], env?: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; output: string }> {
+function statusOutput(binary: Spawnable, args: string[], env?: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; output: string }> {
   return new Promise(resolve => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], detached: true, env });
+    const windows = process.platform === "win32";
+    const child = spawn(binary.command, [...binary.args, ...args], { stdio: ["ignore", "pipe", "pipe"], detached: !windows, windowsHide: true, env });
     let stdout = "", output = "", done = false;
     const finish = (code: number | null) => {
       if (done) return;
       done = true; clearTimeout(timer);
-      try { if (child.pid) process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ }
+      // POSIX sweeps the group; Windows kills only a status command still running.
+      if (!windows || child.exitCode === null) signalProcessTree(child, "SIGKILL");
       resolve({ code, stdout, output });
     };
     const timer = setTimeout(() => finish(null), 8000);

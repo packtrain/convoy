@@ -14,6 +14,7 @@ const { resolveExecutableMock } = vi.hoisted(() => ({
       config?: { executablePath?: string }
     ) => ({
       command: config?.executablePath ?? "/mock/claude",
+      args: [] as string[],
       source: config?.executablePath ? ("configured" as const) : ("path" as const),
     })
   ),

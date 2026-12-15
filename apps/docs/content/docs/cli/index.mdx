@@ -53,8 +53,14 @@ Native Windows support is in progress. Install from PowerShell or Command
 Prompt as a standard user. You don't need admin rights, Developer Mode or WSL,
 and paths with spaces work. Verified so far: installing, `convoy --version`,
 setting up a profile with an API key, a project read with `convoy projects
-list`, and removing the profile with `convoy config delete`. Browser sign-in,
-connecting and running threads on Windows are not verified yet.
+list`, and removing the profile with `convoy config delete`.
+
+`convoy connect` runs Codex threads on Windows when Codex is installed with npm
+(`npm install -g @openai/codex`). Stop ends the run together with the commands
+it started, and other threads keep running. The thread's agent can attach
+files: its `convoy` command is the same CLI as the connection, also under
+`npx`. Browser sign-in, Codex exec mode (`--codex-exec`), and other agents are
+not verified on Windows yet.
 
 On Windows, Convoy runs foreground connections on your own account. These
 exit with an error before changing anything: `convoy run`, managed

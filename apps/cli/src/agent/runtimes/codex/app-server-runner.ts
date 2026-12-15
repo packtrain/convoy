@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { signalProcessTree } from "../../sdk/runtime/process-group.js";
 import { emitConnectEvent } from "../../../lib/connect-events.js";
 import type { CodexAuth } from "../../../lib/config/credentials/validators.js";
 import type { CodexProviderKey } from "../../../lib/config/types.js";
@@ -40,7 +41,6 @@ import {
   buildCodexSubprocessEnv,
   codexAdditionalRootsConfigArgs,
   codexWritableRootsConfigArgs,
-  killCodexProcess,
   resolveCodexExecutablePath,
 } from "./runner.js";
 
@@ -339,9 +339,12 @@ export function createCodexAppServerRunner(factoryOptions?: {
   const goalContinuationMs = factoryOptions?.goalContinuationMs ?? GOAL_CONTINUATION_MS;
 
   let aborted = false;
-  let forceKillTimer: NodeJS.Timeout | null = null;
   let activeChild: ChildProcess | null = null;
   let runtimeExited: Promise<void> = Promise.resolve();
+  // On Windows a tree kill outlives the wrapper's exit; shutdown waits for every run's.
+  const pendingKills = new Set<Promise<void>>();
+  // Arms the active run's own force kill; a run abandoned at a yield keeps its timer and its child.
+  let armForceKill: (() => void) | null = null;
   let requestInterrupt: (() => void) | null = null;
   // Mid-run steering (OS-1111): injects a user turn into the active turn via
   // the `turn/steer` RPC. Set per execute, null between runs.
@@ -372,14 +375,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
     aborted = true;
     requestInterrupt?.();
     cleanupActiveRun?.();
-    const child = activeChild;
-    if (!child || child.exitCode !== null || child.signalCode !== null) {
-      return;
-    }
-    forceKillTimer = setTimeout(() => {
-      killCodexProcess(child, "SIGKILL");
-    }, ABORT_FORCE_KILL_MS);
-    forceKillTimer.unref?.();
+    armForceKill?.();
   };
 
   return {
@@ -404,6 +400,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
       const child = spawn(
         executable.command,
         [
+          ...executable.args,
           ...(sandbox ? codexWritableRootsConfigArgs(sandbox) : codexAdditionalRootsConfigArgs(options.additionalDirectories)),
           ...managedAuthArgs(codexAuth),
           ...codexProviderArgs(codexProvider),
@@ -414,11 +411,28 @@ export function createCodexAppServerRunner(factoryOptions?: {
           env: codexProviderEnv(managedAuthEnv(buildCodexSubprocessEnv(options.threadId, options.threadContext), codexAuth), codexProvider),
           stdio: ["pipe", "pipe", "pipe"],
           // Own process group so aborts can kill the wrapper and the native
-          // binary together (see killCodexProcess).
+          // binary together (see signalProcessTree).
           detached: process.platform !== "win32",
         }
       );
       activeChild = child;
+      // One tree kill per run: Stop's timer, the idle watchdog and run end share its promise.
+      let killing: Promise<void> | undefined;
+      const killTree = (): Promise<void> => {
+        if (!killing) {
+          const kill = killing = signalProcessTree(child, "SIGKILL");
+          pendingKills.add(kill);
+          void kill.finally(() => pendingKills.delete(kill));
+        }
+        return killing;
+      };
+      let forceKillTimer: NodeJS.Timeout | undefined;
+      const armThisForceKill = (): void => {
+        if (forceKillTimer || child.exitCode !== null || child.signalCode !== null) return;
+        forceKillTimer = setTimeout(() => void killTree(), ABORT_FORCE_KILL_MS);
+        forceKillTimer.unref?.();
+      };
+      armForceKill = armThisForceKill;
       runtimeExited = new Promise<void>((resolve) => {
         child.once("exit", () => resolve());
         child.once("error", () => { if (child.pid === undefined) resolve(); });
@@ -461,7 +475,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
         }
         if (Date.now() - lastActivityAt > IDLE_TIMEOUT_MS) {
           idleTimedOut = true;
-          killCodexProcess(child, "SIGKILL");
+          void killTree();
         }
       }, IDLE_CHECK_INTERVAL_MS);
       idleWatchdog.unref?.();
@@ -1008,13 +1022,9 @@ export function createCodexAppServerRunner(factoryOptions?: {
           bridge?.cancel(requestId, { abandoned: true, reason: "run ended" });
         }
         pendingInteractionIds.clear();
-        if (forceKillTimer) {
-          clearTimeout(forceKillTimer);
-          forceKillTimer = null;
-        }
-        if (child.exitCode === null && child.signalCode === null) {
-          killCodexProcess(child, "SIGKILL");
-        }
+        clearTimeout(forceKillTimer);
+        void killTree();
+        if (armForceKill === armThisForceKill) armForceKill = null;
         if (activeChild === child) {
           activeChild = null;
           requestInterrupt = null;
@@ -1037,6 +1047,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
     async shutdown(): Promise<void> {
       abort();
       await runtimeExited;
+      await Promise.all(pendingKills);
     },
   };
 }

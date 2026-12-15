@@ -71,6 +71,24 @@ describe("shared runtime states (OS-2247)", () => {
     vi.stubEnv("CONVOY_ANTIGRAVITY_EXECUTABLE", join(dir, "my-agy"));
     expect((await sharedRuntimeStates()).antigravity).toMatchObject({ installed: true, unusable: "1.5.11 is older than Convoy supports" });
   });
+  // The agy test above covers its own override; Codex's status probe used PATH only (CR1 #6).
+  it("asks the Codex the worker runs: CONVOY_CODEX_EXECUTABLE before PATH (OS-2780)", async () => {
+    fake({ codex: `echo "Not logged in" >&2; exit 1` });
+    const dir = mkdtempSync(join(tmpdir(), "cv-codex-override-")); dirs.push(dir);
+    writeFileSync(join(dir, "my-codex"), "#!/bin/sh\necho 'Logged in using an API key - sk-***'\n", { mode: 0o755 });
+    vi.stubEnv("CONVOY_CODEX_EXECUTABLE", join(dir, "my-codex"));
+    expect((await sharedRuntimeStates()).codex).toEqual({ installed: true, login: "signed-in" });
+  });
+  // Status and login must reach the same Codex; login used PATH's (CR3 #4).
+  it("runs the Codex sign-in with the executable the status check found (OS-2780)", async () => {
+    const out = join(mkdtempSync(join(tmpdir(), "cv-codex-login-")), "args"); dirs.push(join(out, ".."));
+    fake({ codex: `echo "path $@" > ${out}` });
+    const dir = mkdtempSync(join(tmpdir(), "cv-codex-override-")); dirs.push(dir);
+    writeFileSync(join(dir, "my-codex"), `#!/bin/sh\necho "override $@" > ${out}\n`, { mode: 0o755 });
+    vi.stubEnv("CONVOY_CODEX_EXECUTABLE", join(dir, "my-codex"));
+    await sharedShell(tmpdir(), undefined, "codex");
+    expect(readFileSync(out, "utf8").trim()).toBe("override login --device-auth");
+  });
   it.each([["exits 1", "echo boom >&2; exit 1"], ["prints no version", "echo hello"]])("flags an agy whose version probe %s as unusable (OS-2474)", async (_, body) => {
     fake({ agy: body });
     expect((await sharedRuntimeStates()).antigravity).toEqual({ installed: true, login: "unknown", unusable: "did not report its version" });

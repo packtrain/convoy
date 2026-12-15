@@ -42,7 +42,7 @@ import {
 import { runSetup } from "../setup/workflow.js";
 import { maybeLogMissingProjectSkillHint } from "../../lib/skill-install-guidance.js";
 import { checkForNewerVersion, getCliVersion } from "../../lib/version.js";
-import { ENV_PROFILE } from "../../lib/constants.js";
+import { ENV_PROFILE, ENV_SELF_COMMAND } from "../../lib/constants.js";
 import { shellQuote } from "../../lib/pagination.js";
 import { canPromptForUpdate, offerUpdate } from "../update/prompts.js";
 import {
@@ -415,16 +415,30 @@ export async function runConnect(config: RunConnectConfig): Promise<void> {
 let selfBinDir: string | undefined;
 /** Agent-run `convoy` re-runs this bridge's own entry, even from source or npx. Spec: docs/specs/cli-thread-agents.md#reply-attachment-delivery-os-2091 */
 function exportSelfOnPath(): void {
-  // ponytail: POSIX sh shim only; Windows agents still need `convoy` installed.
-  if (process.platform === "win32" || !process.argv[1]) return;
+  if (!process.argv[1]) return;
   if (!selfBinDir) {
     const dir = selfBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-bin-"));
     process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
   }
   // tsx keeps `--tsconfig` relative to the bridge's folder; agents run `convoy` from their own.
   if (process.env.TSX_TSCONFIG_PATH) process.env.TSX_TSCONFIG_PATH = path.resolve(process.env.TSX_TSCONFIG_PATH);
-  const command = [process.execPath, ...process.execArgv, process.argv[1]].map(shellQuote).join(" ");
-  fs.writeFileSync(path.join(selfBinDir, "convoy"), `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o755 });
+  const argv = [process.execPath, ...process.execArgv, process.argv[1]];
+  if (process.platform === "win32") {
+    // Every part is quoted for cmd; a `"` inside one would end the quoting early.
+    if (argv.some((arg) => arg.includes('"'))) {
+      console.warn("Agents run the installed convoy: a Node flag of this bridge holds a double quote, which convoy.cmd can't pass safely.");
+      return;
+    }
+    // cmd reads a .cmd in the console code page, so the paths travel in the environment. Spec: docs/specs/cli-windows.md#agent-convoy
+    process.env[ENV_SELF_COMMAND] = argv.map((arg) => `"${arg.replace(/(\\+)$/, "$1$1")}"`).join(" ");
+    fs.writeFileSync(path.join(selfBinDir, "convoy.cmd"), [
+      "@echo off",
+      `if not defined ${ENV_SELF_COMMAND} (echo convoy: ${ENV_SELF_COMMAND} is not set in this shell. 1>&2 & exit /b 1)`,
+      `%${ENV_SELF_COMMAND}% %*`, "",
+    ].join("\r\n"));
+  } else {
+    fs.writeFileSync(path.join(selfBinDir, "convoy"), `#!/bin/sh\nexec ${argv.map(shellQuote).join(" ")} "$@"\n`, { mode: 0o755 });
+  }
   if (!(process.env.PATH ?? "").split(path.delimiter).includes(selfBinDir)) process.env.PATH = `${selfBinDir}${path.delimiter}${process.env.PATH ?? ""}`;
 }
 

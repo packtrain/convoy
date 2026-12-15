@@ -56,7 +56,7 @@ function createManager(deps?: { readyTimeoutMs?: number; unauthenticatedStatus?:
   const managedRefusal = vi.fn(async () => deps?.refusal);
   const manager = createOpencodeServerManager({
     spawnImpl,
-    resolveExecutablePath: async () => ({ command: "opencode", source: "path" }),
+    resolveExecutablePath: async () => ({ command: "opencode", args: [], source: "path" }),
     findPort: async () => 45_000,
     readyTimeoutMs: deps?.readyTimeoutMs ?? 500,
     probeUnauthenticated: probe,

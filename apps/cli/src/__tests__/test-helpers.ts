@@ -37,3 +37,41 @@ export function pinCommands(actual: typeof import("node:child_process"), names: 
     ((command: unknown, ...rest: unknown[]) => Reflect.apply(original, actual, [pin(command), ...rest])) as unknown as T;
   return { ...actual, spawn: wrap(actual.spawn), spawnSync: wrap(actual.spawnSync), execFile: wrap(actual.execFile) };
 }
+
+/** npm's `.cmd` shim for a Node bin, as `npm install -g` wrote it on Windows 11 with npm 11 (OS-2780). */
+export function npmCmdShim(relativeScript: string): string {
+  return [
+    "@ECHO off", "GOTO start", ":find_dp0", "SET dp0=%~dp0", "EXIT /b", ":start", "SETLOCAL", "CALL :find_dp0", "",
+    'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ") ELSE (", '  SET "_prog=node"', "  SET PATHEXT=%PATHEXT:;.JS;=;%", ")", "",
+    `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${relativeScript}" %*`, "",
+  ].join("\r\n");
+}
+
+/** A runnable command running `script` in Node: a shebang file on POSIX, an npm `.cmd` shim on Windows. Returns its path. */
+export function writeNodeCommand(directory: string, name: string, script: string): string {
+  const { chmodSync, writeFileSync } = process.getBuiltinModule("node:fs");
+  if (process.platform !== "win32") {
+    const file = join(directory, name);
+    writeFileSync(file, `#!/usr/bin/env node\n${script}`, { mode: 0o755 });
+    chmodSync(file, 0o755);
+    return file;
+  }
+  writeFileSync(join(directory, `${name}.js`), script);
+  writeFileSync(join(directory, `${name}.cmd`), npmCmdShim(`${name}.js`));
+  return join(directory, `${name}.cmd`);
+}
+
+/** Alive and not a zombie: an orphan killed on Linux can linger until init reaps it. */
+export function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  if (process.platform !== "linux") return true;
+  try {
+    return !/^\d+ \(.*\) Z/.test(process.getBuiltinModule("node:fs").readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return false;
+  }
+}

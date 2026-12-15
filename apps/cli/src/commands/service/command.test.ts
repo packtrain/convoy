@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ spawn: vi.fn(), spawnSync: vi.fn(() => ({ status: 0, stderr: "" })), writeJob: vi.fn(), removeJob: vi.fn(() => true), systemdRunning: vi.fn(() => true), lingering: vi.fn(() => ({ linger: false, user: "ec2-user" })), request: vi.fn(), mode: vi.fn(() => "isolated"), choose: vi.fn(async () => "shared") }));
 vi.mock("../environment/resolution.js", async (original) => ({ ...await original<typeof import("../environment/resolution.js")>(), recordEnvironmentMode: mocks.mode, chooseEnvironmentMode: mocks.choose }));
-vi.mock("node:child_process", () => ({ spawn: mocks.spawn, spawnSync: mocks.spawnSync }));
+vi.mock("node:child_process", () => ({ spawn: mocks.spawn, spawnSync: mocks.spawnSync, execFile: vi.fn() }));
 vi.mock("../project/launcher.js", async (original) => ({ ...await original<typeof import("../project/launcher.js")>(), isProjectEnvironment: () => true }));
 vi.mock("./client.js", () => ({ serviceEndpoint: () => "/test", serviceRequest: mocks.request }));
 vi.mock("./paths.js", () => ({ servicePaths: () => ({ directory: "/private", socket: "/private/control.sock", lock: "/private/lock" }), privateFile: () => {},

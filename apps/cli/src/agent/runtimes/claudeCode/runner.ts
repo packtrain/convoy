@@ -18,6 +18,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
+import type { ResolvedExecutable } from "../../sdk/types.js";
 import {
   claudeAuthEnv,
 } from "../../../lib/config/provider-keys.js";
@@ -346,10 +347,7 @@ function buildClaudeSubprocessEnv(threadId: string, threadContext?: string): Rec
   };
 }
 
-async function resolveClaudeExecutablePath(): Promise<{
-  command: string;
-  source: string;
-}> {
+async function resolveClaudeExecutablePath(): Promise<ResolvedExecutable> {
   const configured = process.env[CLAUDE_EXECUTABLE_ENV]?.trim();
   return resolveExecutable("claude", {
     ...(configured ? { executablePath: configured } : {}),
@@ -1190,8 +1188,10 @@ export function createClaudeCodeRunner(
         }
 
         queryOptions.spawnClaudeCodeProcess = ({ command, args, ...spawnOptions }) => {
+          // The SDK spawns the resolved command; a Windows npm shim's script goes first (OS-2780).
+          const argv = command === executable.command ? [...executable.args, ...args] : args;
           // Own process group so an abort reaches every tool process (killProcessGroup).
-          const child = spawn(command, args, { ...spawnOptions, stdio: "pipe", windowsHide: true, detached: process.platform !== "win32" });
+          const child = spawn(command, argv, { ...spawnOptions, stdio: "pipe", windowsHide: true, detached: process.platform !== "win32" });
           activeChild = child;
           runtimeExited = new Promise<void>((resolve) => {
             child.once("exit", () => resolve());

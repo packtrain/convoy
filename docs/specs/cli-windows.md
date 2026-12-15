@@ -1,13 +1,18 @@
 # CLI on native Windows
 
-OS-2665, slice 01 (OS-2982), CLI 0.236.0. Convoy runs on native Windows, not
-WSL, as a standard user in shared mode only. This spec covers what each
-slice has verified. It claims nothing beyond that. Later slices extend it.
+OS-2665, slices 01 (OS-2982, CLI 0.236.0) and 02 (OS-2780, CLI 0.237.0).
+Convoy runs on native Windows, not WSL, as a standard user in shared mode
+only. This spec covers what each slice has verified. It claims nothing beyond
+that. Later slices extend it.
 
 ## Scope
 
 - Supported: the published npm package and foreground commands on this
   account. The service does not start on Windows yet (slice 07).
+- Runtimes: Codex installed with npm, on the app-server transport (slice 02).
+  Codex exec is slice 03 and Claude Code slice 04. Cursor, OpenCode and
+  Antigravity share the executable resolution and Stop below, but no slice
+  has run them on Windows, so they are not claimed.
 - Not refused, not verified: Linux SSH targets managed from a Windows client
   (slice 12, OS-2987). Saved remotes fail today: `readRemotes` requires POSIX
   private mode bits, which Windows files don't report.
@@ -105,6 +110,123 @@ local registration path.
 Later slices add the same rules at their own entry points (service,
 enrollment, Local TUI).
 
+## Runtime executables
+
+Slice 02. `resolveExecutable` (`apps/cli/src/agent/sdk/adapters/executable-resolution.ts`)
+returns a command and a fixed argv prefix. Codex, Cursor, OpenCode and
+Antigravity spawn `command ...args ...ownArgs` for their version and help
+probes, detection and launch. Codex's login status check
+(`sharedRuntimeStates`) and its shared sign-in (`project login`) resolve
+through the same function, so the override counts there too, and the sign-in
+reaches the Codex the status check found. Claude Code's launch takes the prefix; its detection and
+status check still find `claude` on `PATH` alone, until slice 04. The order
+stays: the executable override (`CONVOY_CODEX_EXECUTABLE` and the others),
+then a bundled binary, then `PATH`. Every candidate is made absolute first, so
+a relative override or `PATH` entry never resolves against a thread's folder.
+
+On Windows, `PATH` is searched for `.exe`, `.com`, `.cmd` and `.bat`, in that
+order in each folder:
+
+- `.exe` and `.com` run as they are.
+- A `.cmd` or `.bat` runs only if it is an npm command shim. The text is
+  compared, never run: it must equal npm 11's whole template, line for line,
+  with the script path as the only variable. A Node shim runs the script with
+  the `node.exe` beside the shim, else the bridge's own Node. A native shim
+  runs its `.exe`. Node refuses a batch file without `shell: true`, and
+  Convoy never sets it.
+- Any other batch file, including an edited npm shim, is refused with guidance
+  (reinstall with npm, or point the override at the native `.exe`). A later
+  match on `PATH` still wins. The script or `.exe` path is read verbatim from
+  the shim; only the template around it is normalized.
+- The extensionless shell script and the `.ps1` npm writes beside the shim are
+  skipped on `PATH`. An override pointing at one, or at any file that exists
+  but can't run without a shell, is refused rather than replaced by `PATH`.
+- Detection reports a refused runtime as not installed, so each refusal is
+  also printed once to the connect output.
+
+On macOS and Linux the prefix is always empty.
+
+## Agent convoy
+
+Slice 02. A connect bridge puts its own build first on its agents' `PATH`
+([cli-thread-agents.md](cli-thread-agents.md#reply-attachment-delivery-os-2091)).
+On Windows it writes `convoy.cmd`:
+
+```bat
+@echo off
+if not defined CONVOY_SELF_COMMAND (echo convoy: CONVOY_SELF_COMMAND is not set in this shell. 1>&2 & exit /b 1)
+%CONVOY_SELF_COMMAND% %*
+```
+
+`CONVOY_SELF_COMMAND` holds the bridge's Node path, Node flags and entry
+script, each in double quotes, and agents inherit it. The paths are not written
+into the file because cmd decodes a batch file in the console code page. On the
+VM, a UTF-8 `.cmd` naming a folder with `ü日` failed, while the same path in
+the environment worked. cmd expands `%CONVOY_SELF_COMMAND%` once, so a `%` in
+a path is not expanded again. `& | ^ < >` stay literal because every part is
+quoted. A part holding a `"` would end its quoting early, so the bridge then
+writes no shim, warns, and agents run whatever `convoy` is installed.
+
+Ceiling: a shell that keeps `PATH` but drops the rest of the environment
+(Codex's `shell_environment_policy.inherit = "core"`,
+`Start-Process -UseNewEnvironment`) finds the shim and gets "not set", even
+when an installed `convoy` is further down `PATH`.
+
+Arguments with spaces, Unicode and `& | ^` reach the CLI literally. A `%NAME%`
+in an argument is expanded by the caller's cmd before any `.cmd` runs, so
+neither this shim nor npm's own `convoy.cmd` can keep it literal.
+
+## Stop
+
+Slice 02. `signalProcessTree` and `killProcessGroup`
+(`apps/cli/src/agent/sdk/runtime/process-group.ts`) are the shared kill for
+Codex, Cursor, OpenCode, Antigravity, Claude Code, setup scripts and status
+probes. On Windows any signal terminates, so both end the whole tree:
+
+- `taskkill /T` and WMI (`Get-CimInstance Win32_Process`) both returned
+  "Access denied" to the standard user over SSH, even for its own processes.
+- Instead, one Windows PowerShell process compiles a small helper. It lists
+  every process with `NtQuerySystemInformation`, which returns each one's PID,
+  parent PID and creation time in a single call. It collects the run's
+  descendants, terminates each with `TerminateProcess`, then waits until every
+  one has exited (10 s in all). It runs up to five passes, to catch children
+  started during the kill.
+- PID reuse is checked four ways. A child that already exited is never
+  signalled. The helper gets the time of the kill request and stops if the root
+  PID now names a process created after it. A descendant counts only if it is
+  newer than its parent, and its parent PID still names that parent. In a
+  later pass a parent missing from the listing still counts only while the
+  helper holds its handle, because Windows never reuses a PID while a handle
+  is open; a process whose open failed or didn't match is dropped from the
+  tree. Each process is terminated through a handle whose creation time
+  equals the listed one.
+- The helper exits non-zero when the listing fails or a process it found
+  can't be opened, read, ended or waited for (one that is gone counts as
+  ended). The CLI then warns "may still run" and kills the root directly. A
+  root that ended on its own while the helper compiled (exit 3) is not a
+  warning: on the VM's packed smoke, a bridge's `cmd.exe` did that and left
+  nothing running. Its descendants are the ceiling below. Each Codex run kills its tree once: Stop's force timer, the
+  idle watchdog and run end share that one kill, and shutdown waits for it,
+  not only for the wrapper's exit.
+- On POSIX, a leader that already exited is never signalled by its own PID,
+  but its process group still is: a script's background child must not
+  outlive the script's timeout.
+- Codex Stop first sends `turn/interrupt` over the app-server RPC. When the run
+  ends, the runner kills the tree.
+- Ceilings: compiling the helper takes about 2 s per kill, at every Codex run
+  end as well as on Stop, because the app-server doesn't exit by itself. A
+  process whose parent exited before the snapshot is not found; on POSIX the
+  thread sweep covers that case, and Windows has no sweep. Under PowerShell
+  Constrained Language Mode the helper can't compile, so only the root process
+  is killed. Endpoint protection may flag the helper's pattern
+  (`-EncodedCommand`, `Add-Type`, `TerminateProcess`).
+- When a Node process exits, libuv's job object ends only the direct children
+  it spawned without `detached`, not their descendants. npm's Node wrapper
+  therefore takes `codex.exe` down with it. On the VM, terminating the bridge
+  during a Codex shell command also ended `codex.exe` and the command; a
+  runtime that leaves its own children outside a job could orphan them. For
+  the same reason OpenCode's exit hook can't run the tree kill on Windows.
+
 ## Test suite
 
 `src/__tests__/setup.ts` gives every test file a disposable profile: `HOME`,
@@ -115,14 +237,21 @@ so POSIX socket paths keep their length. On macOS the folder is under `/tmp`
 for the same reason. On Windows, `os.homedir()` also follows a test's `HOME`
 stub.
 
-Fake commands are `/bin/sh` scripts. `fakeCommandPath`
+`writeNodeCommand` (`src/__tests__/test-helpers.ts`) writes a fake runtime
+that runs anywhere: a `#!/usr/bin/env node` file on POSIX, and on Windows a
+`.js` file with npm's real `.cmd` shim text. The Codex app-server fakes use it,
+so they also exercise the shim parsing. Tests against a real runtime are
+separate and gated (`REAL_CODEX_TEST`), because a fixture proves only Convoy's
+side.
+
+The other fake commands are `/bin/sh` scripts. `fakeCommandPath`
 (`src/__tests__/test-helpers.ts`) puts their folder first on `PATH` and throws
 unless each fake resolves there, so a broken fake never runs the real command.
 Tests whose fakes stand in for `ssh`, `npm`, `gh`, `docker` or the
 devcontainer CLI skip on Windows (`POSIX_FAKES`), because Windows runs neither
-the scripts nor their shebangs. Slice 01 does not build portable fakes. Each
-later slice builds the Windows fixture for the commands it delivers: runtimes
-in 02–04, Git in 05, Bash in 06, SSH in 12. Managed Docker stays refused, so
+the scripts nor their shebangs. Each slice builds the Windows fixture for the
+commands it delivers: Codex app-server in 02, Codex exec and Claude Code in
+03–04, Git in 05, Bash in 06, SSH in 12. Managed Docker stays refused, so
 its fakes stay POSIX-only.
 
 ## Native CI
@@ -143,17 +272,33 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    event and the file unchanged. Last, it signs in against a fake backend:
    `setup` with an API key, an authenticated `projects list`, then
    `config delete`. A read after that exits 1 with "No Convex URL
-   configured", and no later request carries the key. The fake is a minimal
+   configured", and no later request carries the key. Before signing out,
+   it runs `convoy connect` twice, from the installed package and through
+   `npx --package <tarball>`, with no global Convoy on `PATH`. A fake Codex,
+   installed by npm so Windows gets npm's real `.cmd` shim, runs during
+   detection. It records which `convoy` its shell finds and what that
+   `convoy --version` prints: the bridge's own shim, and the bridge's version.
+   The same npm package shadows every other runtime name with a decoy that
+   exits 1, and the bridges get no provider credentials, so the smoke never
+   starts an agent installed on the machine. Claude Code detection still runs
+   a `claude.exe` found on `PATH`, for `--version` only.
+   The packed `killProcessGroup` then stops each bridge. The fake is a minimal
    Convex sync WebSocket that answers `projects/core:listAccessible` only for
    its key. A timeout or a signal fails the smoke; on Windows a timeout kills
    the whole process tree.
 5. Supported scenarios, files that pass whole on Windows: the harness, the
    refusals (`command.test.ts`, `resolution-windows.test.ts`), setup
-   resolution and prompts, browser login and project listing.
-6. The full suite as a diagnostic, after a failed scenario too. The log and
+   resolution and prompts, browser login, project listing, executable
+   resolution, process trees and the Codex app-server runner. From
+   `connect/workflow.test.ts`, only the agent `convoy` tests: its devcontainer
+   folder mapping uses POSIX paths and no slice owns it yet.
+6. A real Codex from npm: the gated app-server test resolves npm's shim, gets
+   the real server's answers up to `account/read` (the test profile has no
+   login), and leaves no `codex` process.
+7. The full suite as a diagnostic, after a failed scenario too. The log and
    JSON report are uploaded, and the step summary shows counts, failed files
    and unhandled errors. A started run with no report fails the job.
-7. Fails on a surviving `node`, `ssh`, `gh`, `docker`, `codex` or `claude`
+8. Fails on a surviving `node`, `ssh`, `gh`, `docker`, `codex` or `claude`
    process, and on any change in the profile snapshot.
 
 There is no failure allowance: a scenario moves into step 5 when its slice
@@ -176,4 +321,26 @@ over SSH, no WSL:
 | Browser sign-in approval | Not verified: needs a person to approve it |
 | `cli-windows` CI job | Not run yet |
 
-The task report on OS-2982 assigns each full-suite failure cause to a slice.
+Slice 02, 2026-12-15, same VM and account, over SSH, no WSL, in folders with
+spaces. Codex CLI 0.177.4 from `npm install -g`, packed CLI 0.237.0:
+
+| Check | Result |
+|---|---|
+| `taskkill /PID <own pid> /T /F`, `Get-CimInstance Win32_Process` | Both "Access denied" |
+| `executable-resolution`, `process-group` tests: a real wrapper, child and grandchild exit; a concurrent tree survives; the next run starts and stops | Pass |
+| Codex app-server runner tests on the npm-shim fixture | 148 of 148 pass |
+| Agent `convoy` tests (spaces, `ü日`, `& \| ^` in the folder and arguments) | Pass |
+| Packed smoke, including connect from the install and from `npx` | Pass; npx took 208 s on a cold cache |
+| Real Codex, test profile without login: answers through npm's shim, no `codex` left | Pass |
+| Real Codex turn on Bedrock (`global.openai.gpt-6-astra`) through the built runner: app-server events, a shell command, the answer | Pass, 37 s |
+| Stop during that turn's 2-minute shell command | 3 processes (wrapper, `codex.exe`, the command's `node`) before Stop, 0 after |
+| The bridge terminated (no exit handlers) during the same kind of command | 3 before, 0 after |
+| A kill requested before a tree started (the reused-PID case) | The tree survived |
+| `convoy setup` with an API key, `convoy connect` in a Git repo named `demo repo ü`, Codex on Bedrock from `~/.codex/config.toml` | Connected; the web showed the path intact and `codex@0.177.4` |
+| A thread started from Convoy: the agent ran `convoy --version` (0.237.0, the bridge's shim; no global Convoy on `PATH`), wrote `hello from windows ü.txt` and attached it | App-server events only, no exec; the CLI printed "Attached 1 file to the reply" |
+| Stop from Convoy during a 5-minute shell command | Codex, its npm wrapper, the agent's PowerShell and the command's `node` exited; the bridge stayed |
+| A second run on the stopped thread, Stop again while another thread's run kept going | The second run started; Stop left the other run's 3 processes running, then stopped them too |
+| Browser sign-in approval | Not verified: needs a person to approve it |
+| `cli-windows` CI job | Not run yet |
+
+The task reports on OS-2982 and OS-2780 assign each full-suite failure cause to a slice.

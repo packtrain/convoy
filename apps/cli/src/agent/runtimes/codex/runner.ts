@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
+import { signalProcessTree } from "../../sdk/runtime/process-group.js";
+import type { ResolvedExecutable } from "../../sdk/types.js";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import {
   RunnerExecutionError,
@@ -107,10 +109,7 @@ export function extractCodexContinuationId(value: unknown): string | null {
     : null;
 }
 
-export async function resolveCodexExecutablePath(): Promise<{
-  command: string;
-  source: string;
-}> {
+export async function resolveCodexExecutablePath(): Promise<ResolvedExecutable> {
   const configured = process.env[CODEX_EXECUTABLE_ENV]?.trim();
   return resolveExecutable("codex", {
     ...(configured ? { executablePath: configured } : {}),
@@ -130,22 +129,6 @@ export function buildCodexSubprocessEnv(threadId: string, threadContext?: string
 
 const isWindows = process.platform === "win32";
 
-/**
- * npm installs wrap the native codex binary in a JS launcher; killing only
- * the wrapper (especially with SIGKILL, which it cannot forward) orphans
- * the native process. Signal the whole process group instead.
- */
-export function killCodexProcess(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (!isWindows && typeof child.pid === "number") {
-    try {
-      process.kill(-child.pid, signal);
-      return;
-    } catch {
-      // Group may already be gone; fall through to a direct kill.
-    }
-  }
-  child.kill(signal);
-}
 
 function debugLog(kind: string, payload: string): void {
   if (getDebugLevel() < 1) {
@@ -176,9 +159,9 @@ export function createCodexRunner(runnerOptions?: {
     if (!child || child.exitCode !== null || child.signalCode !== null) {
       return;
     }
-    killCodexProcess(child, "SIGTERM");
+    void signalProcessTree(child, "SIGTERM");
     forceKillTimer = setTimeout(() => {
-      killCodexProcess(child, "SIGKILL");
+      void signalProcessTree(child, "SIGKILL");
     }, ABORT_FORCE_KILL_MS);
     forceKillTimer.unref?.();
   };
@@ -227,12 +210,12 @@ export function createCodexRunner(runnerOptions?: {
       });
       debugLog("spawn", `${executable.command} ${args.join(" ")}`);
 
-      const child = spawn(executable.command, args, {
+      const child = spawn(executable.command, [...executable.args, ...args], {
         cwd: workingDirectory,
         env: buildCodexSubprocessEnv(options.threadId, options.threadContext),
         stdio: ["pipe", "pipe", "pipe"],
         // Own process group so aborts can kill the wrapper and the native
-        // binary together (see killCodexProcess).
+        // binary together (see signalProcessTree).
         detached: !isWindows,
       });
       activeChild = child;
@@ -277,7 +260,7 @@ export function createCodexRunner(runnerOptions?: {
       const idleWatchdog = setInterval(() => {
         if (Date.now() - lastOutputAt > IDLE_TIMEOUT_MS) {
           idleTimedOut = true;
-          killCodexProcess(child, "SIGKILL");
+          void signalProcessTree(child, "SIGKILL");
         }
       }, IDLE_CHECK_INTERVAL_MS);
       idleWatchdog.unref?.();
@@ -382,7 +365,7 @@ export function createCodexRunner(runnerOptions?: {
           forceKillTimer = null;
         }
         if (child.exitCode === null && child.signalCode === null) {
-          killCodexProcess(child, "SIGKILL");
+          void signalProcessTree(child, "SIGKILL");
         }
         if (activeChild === child) {
           activeChild = null;

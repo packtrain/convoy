@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubPlatform } from "../../__tests__/test-helpers.js";
@@ -278,17 +278,19 @@ describe("connect command concurrency", () => {
     expect(profileAtRunnerStart).toBe("bridge-profile");
   });
 
-  it("puts a `convoy` on agent PATH that re-runs this bridge's own entry", async () => {
-    if (process.platform === "win32") return;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-"));
+  it("puts a `convoy` on agent PATH that re-runs this bridge's own entry, arguments literal", async () => {
+    // Windows reads a .cmd in the console code page, so the folder tests Unicode and cmd metacharacters too.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-ü日 a%PATH%b^c&d!e "));
     const entry = path.join(dir, "it's convoy.mjs");
     fs.writeFileSync(entry, "console.log(JSON.stringify(process.argv.slice(2)));\n");
     const [beforeArgv, beforePath] = [process.argv[1], process.env.PATH];
     process.argv[1] = entry;
-    process.env.PATH = "/usr/bin:/bin";
+    process.env.PATH = process.platform === "win32" ? path.join(process.env.SystemRoot!, "System32") : "/usr/bin:/bin";
+    // No %VAR% argument: the caller's cmd expands it before any .cmd runs (docs/specs/cli-windows.md#agent-convoy).
+    const args = ["threads", "attach", "a b", "x&y|z", "c^d", "ü日"];
     let output = "";
     createAgentRunnerMock.mockImplementationOnce(async () => {
-      try { output = execFileSync("convoy", ["threads", "attach", "a b"], { encoding: "utf8" }); } catch (error) { output = String(error); }
+      try { output = runAgentConvoy(args); } catch (error) { output = String(error); }
       return { run: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) };
     });
     try {
@@ -298,22 +300,49 @@ describe("connect command concurrency", () => {
       process.env.PATH = beforePath;
     }
 
-    expect(output.trim()).toBe(JSON.stringify(["threads", "attach", "a b"]));
+    expect(output.trim()).toBe(JSON.stringify(args));
+  });
+
+  // The literal-arguments test above needs a quote-free command line; a `"` would end cmd's quoting early (CR1 #14).
+  it("writes no Windows convoy.cmd when a Node flag holds a double quote", async () => {
+    stubPlatform("win32");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [beforeArgv, beforeExecArgv] = [process.argv[1], [...process.execArgv]];
+    process.argv[1] = path.join(os.tmpdir(), "convoy.mjs");
+    process.execArgv.push('--title="bridge"');
+    // An installed convoy.cmd may be on PATH; the bridge must just not put its own folder in front.
+    delete process.env.CONVOY_SELF_COMMAND;
+    const pathBefore = process.env.PATH;
+    let pathAtRun: string | undefined, selfCommand: string | undefined;
+    createAgentRunnerMock.mockImplementationOnce(async () => {
+      [pathAtRun, selfCommand] = [process.env.PATH, process.env.CONVOY_SELF_COMMAND];
+      return { run: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) };
+    });
+    try {
+      await runConnect({ convexUrl: "https://example.convex.cloud", apiKey: "sk_test", projectId: "proj_test", paths: ["/tmp/repo"] });
+    } finally {
+      process.argv[1] = beforeArgv;
+      process.execArgv.splice(0, process.execArgv.length, ...beforeExecArgv);
+      delete process.env.CONVOY_SELF_COMMAND;
+    }
+
+    expect(pathAtRun).toBe(pathBefore);
+    expect(selfCommand).toBeUndefined();
+    expect(warn.mock.calls.flat().join(" ")).toMatch(/double quote/);
   });
 
   it("the agent's `convoy` finds a source bridge's tsconfig from any folder", async () => {
-    if (process.platform === "win32") return;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-"));
     const entry = path.join(dir, "convoy.mjs");
     fs.writeFileSync(entry, "console.log(process.env.TSX_TSCONFIG_PATH);\n");
     const [beforeArgv, beforePath, beforeTsconfig] = [process.argv[1], process.env.PATH, process.env.TSX_TSCONFIG_PATH];
     process.argv[1] = entry;
-    process.env.PATH = "/usr/bin:/bin";
+    process.env.PATH = process.platform === "win32" ? path.join(process.env.SystemRoot!, "System32") : "/usr/bin:/bin";
     // `pnpm cli:dev` runs `tsx --tsconfig apps/cli/tsconfig.json`, which tsx keeps relative to the bridge's folder.
     process.env.TSX_TSCONFIG_PATH = "apps/cli/tsconfig.json";
     let output = "";
     createAgentRunnerMock.mockImplementationOnce(async () => {
-      try { output = execFileSync("convoy", [], { encoding: "utf8", cwd: dir }); } catch (error) { output = String(error); }
+      try { output = runAgentConvoy([], dir); } catch (error) { output = String(error); }
       return { run: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) };
     });
     try {
@@ -864,3 +893,12 @@ describe("connect command concurrency", () => {
     });
   });
 });
+
+/** Runs `convoy` as an agent's shell would: by PATH lookup, through cmd.exe on Windows. */
+function runAgentConvoy(args: string[], cwd?: string): string {
+  if (process.platform !== "win32") return execFileSync("convoy", args, { encoding: "utf8", cwd });
+  const line = ["convoy", ...args.map((arg) => `"${arg}"`)].join(" ");
+  const result = spawnSync(process.env.ComSpec!, ["/d", "/s", "/c", `"${line}"`], { encoding: "utf8", cwd, windowsVerbatimArguments: true });
+  if (result.status !== 0) throw new Error(`convoy exited ${result.status}: ${result.stderr}`);
+  return result.stdout;
+}

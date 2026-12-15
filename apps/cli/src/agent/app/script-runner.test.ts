@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { appendTail, createScriptRunner, SCRIPT_OUTPUT_CHUNK_TYPE } from "./script-runner.js";
 import type { ContentChunk, RunnerExecutionResult } from "../runtimes/contracts.js";
 import { createFakeChildProcess } from "../sdk/__tests__/test-helpers.js";
+import { isRunning } from "../../__tests__/test-helpers.js";
 
 async function run(script: string, timeoutMs = 10_000, env?: Record<string, string>): Promise<{ chunks: ContentChunk[]; result: RunnerExecutionResult }> {
   const runner = createScriptRunner();
@@ -109,6 +110,20 @@ describe("script runner (OS-1886)", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     expect(isAlive()).toBe(false);
+  }, 15_000);
+
+  // The test above keeps bash alive with `wait`; here the leader has already exited and only its group remains (CR2 #5).
+  it.skipIf(process.platform === "win32")("a background child of a script that already exited does not outlive the timeout", async () => {
+    const { chunks, result } = await run("sleep 30 & echo $!", 300);
+    expect(result.scriptResult?.timedOut).toBe(true);
+    const output = chunks.filter((chunk) => chunk.type === SCRIPT_OUTPUT_CHUNK_TYPE).map((chunk) => chunk.data).join("");
+    const pid = Number(output.match(/^\d+$/m)?.[0]);
+    expect(pid).toBeGreaterThan(0);
+    try {
+      await expect.poll(() => isRunning(pid), { timeout: 2_000 }).toBe(false);
+    } finally {
+      if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
   }, 15_000);
 
   it("appendTail keeps the last chars without splitting a surrogate pair", () => {

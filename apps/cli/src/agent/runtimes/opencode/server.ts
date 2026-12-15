@@ -10,6 +10,8 @@ import { createInterface } from "node:readline";
 import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
+import { signalProcessTree } from "../../sdk/runtime/process-group.js";
+import type { ResolvedExecutable } from "../../sdk/types.js";
 import type { OpencodeAuth, OpencodeKeys, OpencodeSlot } from "../../../lib/config/credentials/validators.js";
 import { codexAwsHost } from "../codex/auth.js";
 
@@ -21,10 +23,7 @@ const SHUTDOWN_FORCE_KILL_MS = 5_000;
 
 const isWindows = process.platform === "win32";
 
-export async function resolveOpencodeExecutablePath(): Promise<{
-  command: string;
-  source: string;
-}> {
+export async function resolveOpencodeExecutablePath(): Promise<ResolvedExecutable> {
   const configured = process.env[OPENCODE_EXECUTABLE_ENV]?.trim();
   return resolveExecutable("opencode", {
     ...(configured ? { executablePath: configured } : {}),
@@ -52,7 +51,7 @@ export function isOpencodeVersionSupported(version: string, minimumVersion: stri
 
 export async function opencodeVersion(): Promise<string | undefined> {
   const executable = await resolveOpencodeExecutablePath();
-  const { stdout } = await promisify(execFile)(executable.command, ["--version"], {
+  const { stdout } = await promisify(execFile)(executable.command, [...executable.args, "--version"], {
     timeout: 10_000,
   });
   return String(stdout ?? "").match(/(\d+\.\d+\.\d+)/)?.[1];
@@ -160,21 +159,7 @@ async function unauthenticatedStatus(url: string): Promise<number> {
   return response.status;
 }
 
-/**
- * npm installs wrap the native opencode binary in a JS launcher; signal the
- * whole process group so the native process cannot be orphaned.
- */
-function killOpencodeProcess(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (!isWindows && typeof child.pid === "number") {
-    try {
-      process.kill(-child.pid, signal);
-      return;
-    } catch {
-      // Group may already be gone; fall through to a direct kill.
-    }
-  }
-  child.kill(signal);
-}
+
 
 export interface OpencodeServerHandle {
   url: string;
@@ -208,7 +193,7 @@ export interface OpencodeServerManager {
  */
 export function createOpencodeServerManager(deps?: {
   spawnImpl?: SpawnImpl;
-  resolveExecutablePath?: () => Promise<{ command: string; source: string }>;
+  resolveExecutablePath?: () => Promise<ResolvedExecutable>;
   findPort?: () => Promise<number>;
   readyTimeoutMs?: number;
   probeUnauthenticated?: (url: string) => Promise<number>;
@@ -239,7 +224,7 @@ export function createOpencodeServerManager(deps?: {
     process.once("exit", () => {
       const child = state?.child;
       if (child && child.exitCode === null && child.signalCode === null) {
-        killOpencodeProcess(child, "SIGKILL");
+        void signalProcessTree(child, "SIGKILL");
       }
     });
   }
@@ -253,7 +238,7 @@ export function createOpencodeServerManager(deps?: {
     const password = randomBytes(32).toString("base64url");
     const child = spawnImpl(
       executable.command,
-      ["serve", "--hostname=127.0.0.1", `--port=${port}`],
+      [...executable.args, "serve", "--hostname=127.0.0.1", `--port=${port}`],
       {
         env: buildOpencodeSubprocessEnv(password, auth),
         stdio: ["ignore", "pipe", "pipe"],
@@ -287,7 +272,7 @@ export function createOpencodeServerManager(deps?: {
 
       const timer = setTimeout(() => {
         settle(() => {
-          killOpencodeProcess(child, "SIGKILL");
+          void signalProcessTree(child, "SIGKILL");
           reject(
             new Error(
               `opencode serve did not report readiness within ${Math.round(readyTimeoutMs / 1000)}s.${
@@ -331,7 +316,7 @@ export function createOpencodeServerManager(deps?: {
     // Fail closed on a build that ignores the password: a sibling project could drive it.
     const status = await probeUnauthenticated(url).catch(() => 0);
     if (status !== 401) {
-      killOpencodeProcess(child, "SIGKILL");
+      void signalProcessTree(child, "SIGKILL");
       throw new Error(status
         ? `opencode serve answered without its password (HTTP ${status}). Upgrade OpenCode, then reload.`
         : "opencode serve did not answer its health probe. Check the OpenCode install, then reload.");
@@ -378,7 +363,7 @@ export function createOpencodeServerManager(deps?: {
 
       await new Promise<void>((resolve) => {
         const forceKill = setTimeout(() => {
-          killOpencodeProcess(child, "SIGKILL");
+          void signalProcessTree(child, "SIGKILL");
         }, SHUTDOWN_FORCE_KILL_MS);
         forceKill.unref?.();
 
@@ -386,7 +371,7 @@ export function createOpencodeServerManager(deps?: {
           clearTimeout(forceKill);
           resolve();
         });
-        killOpencodeProcess(child, "SIGTERM");
+        void signalProcessTree(child, "SIGTERM");
       });
     },
   };

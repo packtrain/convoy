@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -18,9 +18,17 @@ import {
   toCodexUserInputAnswers,
 } from "./app-server-runner.js";
 import { threadIdentityInstruction } from "../agent-instructions.js";
+import { isRunning, writeNodeCommand } from "../../../__tests__/test-helpers.js";
 
 const authEvents=vi.hoisted(()=>({emit:vi.fn()}));
 vi.mock("../../../lib/connect-events.js",()=>({emitConnectEvent:authEvents.emit}));
+// Passes through to the real tree kill; one test delays its completion (CR2 #2).
+const treeKill = vi.hoisted(() => ({ delay: null as null | ((child: import("node:child_process").ChildProcess) => Promise<void>) }));
+vi.mock("../../sdk/runtime/process-group.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../sdk/runtime/process-group.js")>();
+  return { ...actual, signalProcessTree: (child: import("node:child_process").ChildProcess, ...rest: [NodeJS.Signals]) =>
+    treeKill.delay ? treeKill.delay(child) : actual.signalProcessTree(child, ...rest) };
+});
 
 const IDENTITY_LINE = threadIdentityInstruction("thread_test");
 
@@ -306,12 +314,19 @@ rl.on("line", (line) => {
   if (process.env.FAKE_RPC_LOG) require("node:fs").appendFileSync(process.env.FAKE_RPC_LOG, msg.method + "\n");
   if (process.env.FAKE_GOAL_LOG && msg.method) require("node:fs").appendFileSync(process.env.FAKE_GOAL_LOG, JSON.stringify([msg.method, msg.params ?? {}]) + "\n");
   if (behavior.startsWith("goal") && handleGoal(msg)) return;
+  if (behavior === "ignore-interrupt" && msg.method === "turn/interrupt") { send({ id: msg.id, result: {} }); return; }
+  if (behavior === "ignore-interrupt" && msg.method === "turn/start") {
+    send({ id: msg.id, result: { turn: { id: "turn-1" } } });
+    notify("turn/started", { threadId: msg.params.threadId, turn: { id: "turn-1" } });
+    return;
+  }
   if (msg.method === "thread/goal/get") { send({ id: msg.id, error: { code: -32600, message: "Invalid request: unknown variant \`thread/goal/get\`, expected one of \`initialize\`" } }); return; }
   if (msg.method === "account/rateLimits/read") {
     send({ id: msg.id, result: process.env.FAKE_RATE_LIMITS ? JSON.parse(process.env.FAKE_RATE_LIMITS)
       : { rateLimits: { limitId: "codex", primary: { usedPercent: 25, windowDurationMins: 15, resetsAt: 1730947200 } } } });
     return;
   }
+  if (msg.method === "initialize" && behavior === "stall-initialize") return;
   if (msg.method === "initialize") {
     send({ id: msg.id, result: { userAgent: "fake" } });
     return;
@@ -641,10 +656,7 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
     vi.stubEnv("HOME", tmpDir);
     previousExecutable = process.env[CODEX_EXECUTABLE_ENV];
     previousBehavior = process.env.FAKE_BEHAVIOR;
-    const file = join(tmpDir, "codex");
-    writeFileSync(file, `#!/usr/bin/env node\n${FAKE_APP_SERVER}`);
-    chmodSync(file, 0o755);
-    process.env[CODEX_EXECUTABLE_ENV] = file;
+    process.env[CODEX_EXECUTABLE_ENV] = writeNodeCommand(tmpDir, "codex", FAKE_APP_SERVER);
   });
 
   afterEach(() => {
@@ -659,7 +671,8 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
       process.env.FAKE_BEHAVIOR = previousBehavior;
     }
     vi.unstubAllEnvs();
-    rmSync(tmpDir, { recursive: true, force: true });
+    // Windows keeps a folder while the run's killed tree still has it as its working directory.
+    rmSync(tmpDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   });
 
   it.each(["drain-child", "drain-nested-child"])("retains child findings after the parent turn completes: %s", async (behavior) => {
@@ -1182,7 +1195,9 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
     vi.stubEnv("FAKE_EXIT_METHOD", "initialize");
     if (signal) vi.stubEnv("FAKE_EXIT_SIGNAL", "1");
     const run = collectChunks(createCodexAppServerRunner().execute(tmpDir, "hi", { threadId: "thread_test", cliType: "codex" }));
-    await expect(run).rejects.toThrow(signal ? /signal SIGTERM/ : /exit code 7/);
+    // Windows has no signals: a process that SIGTERMs itself just exits with 1.
+    const killed = process.platform === "win32" ? /exit code 1\b/ : /signal SIGTERM/;
+    await expect(run).rejects.toThrow(signal ? killed : /exit code 7/);
     await expect(run).rejects.not.toThrow(/authentication|codex login/i);
   });
 
@@ -1244,9 +1259,8 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
   });
 
   it("shutdown waits for the app-server process to exit", async () => {
-    const file = join(tmpDir, "codex");
     const pidFile = join(tmpDir, "pid");
-    writeFileSync(file, `#!/usr/bin/env node\nrequire("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n${FAKE_APP_SERVER}`);
+    writeNodeCommand(tmpDir, "codex", `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n${FAKE_APP_SERVER}`);
     const runner = createCodexAppServerRunner();
     const execution = runner.execute(tmpDir, "hi", { threadId: "thread_test", cliType: "codex" });
     try {
@@ -1263,6 +1277,82 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
       vi.useRealTimers();
     }
   });
+
+  // The shutdown test above waits for one process; this needs a turn that ignores the interrupt and a wrapper tree.
+  // The goal Stop test covers the interrupt RPC itself (OS-2780).
+  it("Stop kills an npm wrapper and the native server it started, even mid-turn", async () => {
+    process.env.FAKE_BEHAVIOR = "ignore-interrupt";
+    const pids = join(tmpDir, "pids"), server = join(tmpDir, "server.js");
+    writeFileSync(server, FAKE_APP_SERVER);
+    // Like npm's codex.js on Windows: Node runs the native server as a child and relays stdio.
+    writeNodeCommand(tmpDir, "codex", `const c = require("node:child_process").spawn(process.execPath, [${JSON.stringify(server)}, ...process.argv.slice(2)], { stdio: "inherit" });
+require("node:fs").writeFileSync(${JSON.stringify(pids)}, JSON.stringify([process.pid, c.pid]));
+c.on("exit", (code) => process.exit(code ?? 1));`);
+    const runner = createCodexAppServerRunner();
+    const run = runner.execute(tmpDir, "hi", { threadId: "thread_test", cliType: "codex" });
+    const consumed = (async () => {
+      for (let step = await run.next(); !step.done; step = await run.next()) {
+        if (step.value.type === "turn/started") runner.abort();
+      }
+    })();
+
+    await expect(consumed).rejects.toThrow("Codex run aborted");
+    const tree = JSON.parse(readFileSync(pids, "utf8")) as number[];
+    await expect.poll(() => tree.filter(isRunning), { timeout: 20_000 }).toEqual([]);
+  }, 30_000);
+
+  // The mid-turn test above polls for exit; this checks shutdown waits for the first, forced tree kill.
+  it("shutdown waits for a Stop's forced tree kill, after the run has returned", async () => {
+    process.env.FAKE_BEHAVIOR = "stall-initialize";
+    let completed = false;
+    treeKill.delay = async (child) => {
+      // Like the real kill, a call for a child that already exited returns at once.
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      child.kill("SIGKILL");
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      completed = true;
+    };
+    try {
+      const runner = createCodexAppServerRunner();
+      const run = collectChunks(runner.execute(tmpDir, "hi", { threadId: "thread_test", cliType: "codex" }));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      runner.abort();
+      await expect(run).rejects.toThrow();
+      // The processor's order: the run's generator is closed, then the runner shut down.
+      await runner.shutdown();
+      expect(completed).toBe(true);
+    } finally {
+      treeKill.delay = null;
+    }
+  }, 20_000);
+
+  // The test above has one execution; the processor can abandon one at a yield and reuse the runner (CR3 #1).
+  it("an abandoned run's force kill ends that run, not the next one on the same runner", async () => {
+    process.env.FAKE_BEHAVIOR = "ignore-interrupt";
+    const pids = join(tmpDir, "pids");
+    writeNodeCommand(tmpDir, "codex", `require("node:fs").appendFileSync(${JSON.stringify(pids)}, process.pid + "\\n");\n${FAKE_APP_SERVER}`);
+    const runner = createCodexAppServerRunner();
+    const untilTurn = async (run: AsyncGenerator<ContentChunk, unknown, unknown>) => {
+      for (let step = await run.next(); !step.done; step = await run.next()) if (step.value.type === "turn/started") return;
+    };
+    const a = runner.execute(tmpDir, "a", { threadId: "thread_a", cliType: "codex" });
+    const b = runner.execute(tmpDir, "b", { threadId: "thread_b", cliType: "codex" });
+    try {
+      await untilTurn(a);
+      runner.abort();
+      runner.abort();
+      await untilTurn(b);
+      const [first, second] = readFileSync(pids, "utf8").trim().split("\n").map(Number);
+      await new Promise((resolve) => setTimeout(resolve, 6_500));
+      expect(isRunning(first!)).toBe(false);
+      expect(isRunning(second!)).toBe(true);
+    } finally {
+      runner.abort();
+      await b.return({}).catch(() => {});
+      await a.return({}).catch(() => {});
+      await runner.shutdown();
+    }
+  }, 30_000);
 
   it("keeps user cancellation distinct from a process failure", async () => {
     const runner = createCodexAppServerRunner();
@@ -2085,11 +2175,10 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
   });
 
   it("fails with the exit detail when the server dies mid-turn", async () => {
-    const file = join(tmpDir, "codex");
-    writeFileSync(
-      file,
-      `#!/usr/bin/env node
-const readline = require("node:readline");
+    writeNodeCommand(
+      tmpDir,
+      "codex",
+      `const readline = require("node:readline");
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\\n");
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const msg = JSON.parse(line);
@@ -2100,7 +2189,6 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 });
 `
     );
-    chmodSync(file, 0o755);
 
     const runner = createCodexAppServerRunner();
     let error: unknown;
@@ -2115,3 +2203,35 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     expect((error as RunnerExecutionError).message).toMatch(/exit code 5.*boom/);
   });
 });
+
+
+// A real npm Codex on PATH, not a fixture: CI's Windows job installs one (docs/specs/cli-windows.md#native-ci).
+describe.runIf(process.env.REAL_CODEX_TEST)("real Codex app-server", () => {
+  it("answers through the resolved npm install, and the run leaves no codex process behind", async () => {
+    const before = codexProcesses();
+    const folder = mkdtempSync(join(tmpdir(), "real-codex-"));
+    // Signed out for sure: a fresh Codex home and no inherited provider credentials, so no paid turn can start.
+    vi.stubEnv("CODEX_HOME", mkdtempSync(join(tmpdir(), "real-codex-home-")));
+    for (const name of ["OPENAI_API_KEY", "CODEX_API_KEY", "AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE"]) vi.stubEnv(name, undefined);
+    const runner = createCodexAppServerRunner();
+    try {
+      // account/read is the last RPC the real server answers.
+      await expect(collectChunks(runner.execute(folder, "hi", { threadId: "thread_real", cliType: "codex" })))
+        .rejects.toThrow(/not authenticated/);
+    } finally {
+      await runner.shutdown();
+      vi.unstubAllEnvs();
+    }
+    await expect.poll(codexProcesses, { timeout: 20_000 }).toBe(before);
+  }, 60_000);
+});
+
+/** Running native codex binaries, without WMI, which a standard user can be denied. */
+function codexProcesses(): number {
+  const { execFileSync } = process.getBuiltinModule("node:child_process");
+  if (process.platform !== "win32") {
+    // pgrep exits 1 when nothing matches.
+    try { return Number(execFileSync("pgrep", ["-c", "-x", "codex"], { encoding: "utf8" })); } catch { return 0; }
+  }
+  return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", "@(Get-Process -Name codex -ErrorAction SilentlyContinue).Count"], { encoding: "utf8" }));
+}
