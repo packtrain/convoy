@@ -41,6 +41,7 @@ export {
   toUsageLimitUsage,
   formatUsageLimitPercentage,
   formatUsageLimitReset,
+  formatKeyUsageLimit,
   formatUsageLimitWindowLabel,
   getUsageLimitSeverity,
 } from "./usage-limit";

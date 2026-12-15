@@ -795,7 +795,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     ] });
     const runner = createClaudeCodeRunner({ createQuery });
     await expect(drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" })))
-      .rejects.toThrow("detail=Claude gave up after repeated API errors. API Error: Connection error.");
+      .rejects.toThrow(/^Claude gave up after repeated API errors\. API Error: Connection error\.$/);
   });
 
   describe("run failure reason: usage limit (OS-2662), API error (OS-2798)", () => {
@@ -818,16 +818,23 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     };
 
     it("reports a rejected rate_limit_event plus error rate_limit as a usage limit, reset time in ms", async () => {
-      expect(await failureOf(limitMessages(true))).toEqual({ reason: "usageLimit", resetsAt: 1_800_000_000_000 });
+      expect(await failureOf(limitMessages(true))).toEqual({ reason: "usageLimit", resetsAt: 1_800_000_000_000, limitResetsAt: 1_800_000_000_000, scope: "account" });
     });
 
     const event = (rateLimitInfo: Record<string, unknown>) =>
       makeSdkMessage({ type: "rate_limit_event", session_id: "session-123", rate_limit_info: rateLimitInfo });
     const [session, , limitError, limitResult] = limitMessages(true);
 
+    it("scopes the limit to the run's model unless its window covers every model (OS-2974)", async () => {
+      const scopeOf = async (rateLimitType?: string) =>
+        (await failureOf([session!, event({ status: "rejected", ...(rateLimitType ? { rateLimitType } : {}) }), limitError!, limitResult!]) as { scope?: string } | undefined)?.scope;
+      expect(await Promise.all(["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage", "seven_day_overage_included", undefined].map(scopeOf)))
+        .toEqual(["account", "account", "model", "model", "model", "model", "model"]);
+    });
+
     it("decides from the latest rate_limit_event: a later one without a reset drops the old reset, an allowed one clears it", async () => {
       expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_700_000_000 }), event({ status: "rejected" }), limitError!, limitResult!]))
-        .toEqual({ reason: "usageLimit" });
+        .toEqual({ reason: "usageLimit", scope: "model" });
       expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_700_000_000 }), event({ status: "allowed" }), limitError!, limitResult!]))
         .toEqual({ reason: "apiError" });
     });
@@ -847,7 +854,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     });
 
     it.each([
-      ["uncancelled", false, { reason: "usageLimit", resetsAt: 1_800_000_000_000 }],
+      ["uncancelled", false, { reason: "usageLimit", resetsAt: 1_800_000_000_000, limitResetsAt: 1_800_000_000_000, scope: "model" }],
       // A graceful abort leaves the hard-abort signal unset until its fallback fires.
       ["gracefully cancelled", true, undefined],
     ] as const)("keeps the usage limit on an SDK throw after the signals: %s run", async (_label, cancel, expected) => {
@@ -1146,8 +1153,8 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
 
     expect(thrown).toBeInstanceOf(RunnerExecutionError);
     if (!(thrown instanceof RunnerExecutionError)) return;
-    expect(thrown.message).toMatch(/reason=result_error_during_execution/);
-    expect(thrown.message).toMatch(/detail=boom/);
+    // Diagnostic field names stay out of the failure card (OS-2840).
+    expect(thrown.message).toBe("boom");
     expect(thrown.continuationId).toBe("session-123");
   });
 
@@ -1188,32 +1195,98 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
 
     expect(thrown).toBeInstanceOf(RunnerExecutionError);
     if (!(thrown instanceof RunnerExecutionError)) return;
-    expect(thrown.message).toMatch(/reason=result_success/);
-    expect(thrown.message).toMatch(/detail=API Error: 429 rate limit exceeded/);
+    expect(thrown.message).toBe("API Error: 429 rate limit exceeded");
   });
 
-  it("wraps SDK stream errors with the stderr tail and observed continuation", async () => {
-    const { createQuery } = createQueryMock({
-      messages: [SESSION_MESSAGE],
-      emitStderr: ["Claude auth missing"],
-      throwAfterMessages: new Error("Claude Code process exited with code 1"),
+  const SECRET = "token-secret-123";
+  it.each([
+    ["a key split across stderr reads", { emitStderr: ["Claude auth missing for token-sec", "ret-123\nexiting\n"], throwAfterMessages: new Error("Claude Code process exited with code 1") },
+      "Claude Code process exited with code 1", "reason=sdk_error\ndetail=Claude Code process exited with code 1\nstderr:\nClaude auth missing for [redacted]\nexiting"],
+    ["a key the SDK error echoes past the truncation point", { throwAfterMessages: new Error(`${"x".repeat(390)} ${SECRET}`) },
+      `${"x".repeat(390)} [redacted...`, undefined],
+    // Claude's own diagnostic entries stay out of the card but keep their place in the diagnostics.
+    ["a key an error result echoes", { messages: [makeSdkMessage({ type: "result", subtype: "error_during_execution", is_error: true, session_id: "session-123",
+      errors: ["[session_crash] error_name=APIError", `rejected ${SECRET}`] })] },
+      "rejected [redacted]", "reason=result_error_during_execution\ndetail=rejected [redacted]\nerrors=[session_crash] error_name=APIError"],
+    // The cleared buffer must skip the rest of the line, which holds all but the key's first character.
+    ["a key that straddles a stderr overflow", { emitStderr: [`${"x".repeat(8192)}t`, "oken-secret-123\nsafe line\n"], throwAfterMessages: new Error("exit 1") },
+      "exit 1", "reason=sdk_error\ndetail=exit 1\nstderr:\nsafe line"],
+    ["a key the child inherits from the machine", { emitStderr: [`using ${SECRET}\n`], throwAfterMessages: new Error(`auth ${SECRET}`), native: true },
+      "auth [redacted]", "reason=sdk_error\ndetail=auth [redacted]\nstderr:\nusing [redacted]"],
+    ["the Convoy MCP key an MCP error echoes", { emitStderr: ["Authorization: Bearer token-se", "cret-123\n"], throwAfterMessages: new Error(`MCP refused Bearer ${SECRET}`), native: true, mcp: true },
+      "MCP refused Bearer [redacted]", "reason=sdk_error\ndetail=MCP refused Bearer [redacted]\nstderr:\nAuthorization: Bearer [redacted]"],
+    // The run failed before the rest of the key arrived.
+    ["a key's start at the end of unfinished stderr", { emitStderr: ["Auth: token-secret-12"], throwAfterMessages: new Error("exit 1") },
+      "exit 1", "reason=sdk_error\ndetail=exit 1\nstderr:\nAuth: [redacted]"],
+    ["an unfinished stderr line with no key", { emitStderr: ["fatal: boom"], throwAfterMessages: new Error("exit 1") },
+      "exit 1", "reason=sdk_error\ndetail=exit 1\nstderr:\nfatal: boom"],
+    ["a last line that fits the tail exactly", { emitStderr: [`previous\n${"a".repeat(8191)}\n`], throwAfterMessages: new Error("exit 1") },
+      "exit 1", `reason=sdk_error\ndetail=exit 1\nstderr:\n${"a".repeat(240)}...`],
+  ])("keeps the run's key out of the card and diagnostics: %s (OS-2840)", async (_case, { native, mcp, ...behavior }: FakeQueryBehavior & { native?: boolean; mcp?: boolean }, message, diagnostics) => {
+    const { createQuery } = createQueryMock({ ...behavior, messages: [SESSION_MESSAGE, ...(behavior.messages ?? [])] });
+    if (native && !mcp) vi.stubEnv("ANTHROPIC_API_KEY", SECRET);
+    const runner = createClaudeCodeRunner({
+      createQuery,
+      ...(native ? {} : { claudeProviderEnv: { AWS_BEARER_TOKEN_BEDROCK: SECRET } }),
+      ...(mcp ? { convoyMcp: { url: "https://x.convex.site/api/mcp?project=acme/OS", apiKey: SECRET } } : {}),
     });
 
-    const runner = createClaudeCodeRunner({ createQuery });
-
-    let thrown: unknown;
-    try {
-      await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
-    } catch (error) {
-      thrown = error;
-    }
+    const thrown = await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" })).catch((error: unknown) => error);
+    vi.unstubAllEnvs();
 
     expect(thrown).toBeInstanceOf(RunnerExecutionError);
     if (!(thrown instanceof RunnerExecutionError)) return;
-    expect(thrown.message).toMatch(/reason=sdk_error/);
-    expect(thrown.message).toMatch(/Claude Code process exited with code 1/);
-    expect(thrown.message).toMatch(/stderrTail=Claude auth missing/);
+    expect(thrown.message).toBe(message);
+    if (diagnostics) expect(thrown.diagnostics).toBe(diagnostics);
     expect(thrown.continuationId).toBe("session-123");
+    for (const fragment of ["token-se", "ret-123"]) {
+      expect(thrown.message).not.toContain(fragment);
+      expect(thrown.diagnostics).not.toContain(fragment);
+    }
+  });
+
+  it.each([
+    [{ messages: [], stallAfterMessages: true },
+      "Claude Code did not respond within 2 minutes of starting. Check that it is logged in and configured on this machine, then retry."],
+    [{ messages: [SESSION_MESSAGE], stallAfterMessages: true },
+      "Claude Code stopped responding: no output for 10 minutes. Continue or retry the run."],
+    [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "error_during_execution", is_error: true, session_id: "session-123" })] },
+      "Claude Code ended the run with an error but gave no details."],
+    [{ messages: [SESSION_MESSAGE], throwAfterMessages: new Error("") },
+      "Claude Code exited unexpectedly without an error message. Retry the run."],
+    [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "error_max_turns", is_error: true, session_id: "session-123", errors: [] })] },
+      "Claude Code stopped at its turn limit. Continue to let it keep going."],
+    [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "error_max_budget_usd", is_error: true, session_id: "session-123", errors: [] })] },
+      "Claude Code stopped at its spending limit for this run."],
+    [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "error_max_structured_output_retries", is_error: true, session_id: "session-123" })] },
+      "Claude Code could not produce the requested structured output."],
+    // Blank and diagnostic errors[] entries are no cause: the synthetic text, else the fallback.
+    [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "success", is_error: true, session_id: "session-123", terminal_reason: "api_error",
+      errors: ["[ede_diagnostic] result_type=assistant last_content_type=text stop_reason=end_turn", "Unable to connect"] })] },
+      "Claude gave up after repeated API errors. Unable to connect"],
+    [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "error_during_execution", is_error: true, session_id: "session-123",
+      errors: ["[ede_diagnostic] result_type=assistant last_content_type=text stop_reason=end_turn", "Unable to connect"] })] },
+      "Unable to connect"],
+    [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "error_during_execution", is_error: true, session_id: "session-123",
+      errors: ["[ede_diagnostic] result_type=assistant last_content_type=text stop_reason=end_turn"] })] },
+      "Claude Code ended the run with an error but gave no details."],
+    [{ messages: [SESSION_MESSAGE, makeSdkMessage({ type: "result", subtype: "error_during_execution", is_error: true, session_id: "session-123", errors: [" ", ""] })] },
+      "Claude Code ended the run with an error but gave no details."],
+    [{ messages: [SESSION_MESSAGE,
+      makeSdkMessage({ type: "assistant", session_id: "session-123", message: { model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "API Error: 500" }] } }),
+      makeSdkMessage({ type: "result", subtype: "success", is_error: true, session_id: "session-123", errors: [" "] })] },
+      "API Error: 500"],
+  ])("explains a failure without detail in plain language %#", async (behavior, message) => {
+    const { createQuery } = createQueryMock(behavior);
+    const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void) => {
+      queueMicrotask(fn); return 0 as unknown as NodeJS.Timeout;
+    }) as unknown as typeof setTimeout);
+    try {
+      await expect(drain(createClaudeCodeRunner({ createQuery }).execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" })))
+        .rejects.toMatchObject({ message });
+    } finally {
+      timer.mockRestore();
+    }
   });
 
   it("rejects unsupported cli types", async () => {
@@ -1417,9 +1490,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     }
 
     expect(thrown).toBeInstanceOf(RunnerExecutionError);
-    expect((thrown as RunnerExecutionError).message).toMatch(
-      /result_error_during_execution/
-    );
+    expect((thrown as RunnerExecutionError).message).toBe("genuine failure");
   });
 
   describe("context usage snapshot", () => {

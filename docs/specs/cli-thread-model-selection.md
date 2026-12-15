@@ -89,6 +89,10 @@ machine, not only the profile's assigned key
   on two keys shows once. Search covers the model list only. The trigger names
   the model only. The user message's details and the reply's run details
   show the key in a **Key** row under the model. Without keys the section is hidden.
+- A key with a known usage limit gets a second line, e.g. `Usage limit ·
+  resets in 42m`, for the selected model
+  ([cli-provider-keys.md](cli-provider-keys.md#known-usage-limits-os-2974)).
+  The row stays enabled.
 - Each Key row starts with an icon for the key's type; hovering it shows
   the title. Bedrock: AWS icon, **AWS Bedrock**. Mantle: AWS icon, **AWS Bedrock
   (Mantle)**. Anthropic: Claude icon, **This machine's Claude sign-in**.

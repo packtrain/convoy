@@ -61,6 +61,7 @@ import {
   cliProfilePathKindValidator,
   cliWorktreeLastCommitValidator,
   cliRunFailureReasonValidator,
+  cliKeyUsageLimitValidator,
 } from "./lib/contracts/validators";
 import { attributionValidator } from "./lib/contracts/attribution";
 import { threadAgentFilesValidator } from "./lib/contracts/agentFiles";
@@ -1021,6 +1022,8 @@ export default defineSchema({
     // composers can offer runtime/model options while the CLI is offline.
     // A live session's availableClis always wins over this snapshot.
     lastKnownClis: v.optional(v.array(availableCliValidator)),
+    // Usage limits runs hit on this connection's keys; a reconnect clears them (OS-2974).
+    keyUsageLimits: v.optional(v.array(cliKeyUsageLimitValidator)),
     // Set when the profile registered on an environment key (cli-user-environments.md).
     environmentId: v.optional(v.id("environments")),
     isDeleted: v.boolean(),
@@ -1437,6 +1440,8 @@ export default defineSchema({
     errorMessage: v.optional(v.string()), // Error details if failed
     // Why `fail` stopped the run, when the CLI could tell; fills the "Continue on" menu (OS-2837).
     failureReason: v.optional(cliRunFailureReasonValidator),
+    // Redacted reason code and stderr tail behind the card's collapsed Diagnostics (OS-2840).
+    errorDiagnostics: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

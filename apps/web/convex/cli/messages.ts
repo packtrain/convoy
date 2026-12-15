@@ -112,7 +112,8 @@ import {
   resolveCliRunEffort,
   resolveCliRunModel,
 } from "./lib/runtimes/registry";
-import { getCliProfileById } from "./lib/cliProfilesRepo";
+import { getCliProfileById, setProfileKeyUsageLimits } from "./lib/cliProfilesRepo";
+import { clearKeyUsageLimits, recordKeyUsageLimit, tracksKeyUsageLimits } from "./lib/keyUsageLimits";
 import { getRuntimeCatalog } from "./lib/cliRuntimeCatalogsRepo";
 import { RUNTIME_FACT_SLASH_COMMANDS, upsertRuntimeFact } from "./lib/cliRuntimeFactsRepo";
 import { getSessionById, sessionSupportsSteeringForCliType } from "./lib/cliSessionsRepo";
@@ -256,6 +257,7 @@ const cliMessageEnvelopeFields = {
   stoppedBy: v.optional(cliMessageThreadSenderValidator),
   errorMessage: v.optional(v.string()),
   failureReason: v.optional(cliRunFailureReasonValidator),
+  errorDiagnostics: v.optional(v.string()),
   // Compact preview — the full file list loads on demand (OS-1600).
   diffSummary: v.optional(cliRunDiffSummaryPreviewValidator),
   chunkCount: v.number(),
@@ -431,6 +433,7 @@ function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
     stoppedBy: msg.stoppedBy,
     errorMessage: msg.errorMessage,
     failureReason: msg.failureReason,
+    errorDiagnostics: msg.errorDiagnostics,
     diffSummary: msg.diffSummary ? toDiffSummaryPreview(msg.diffSummary) : undefined,
     chunkCount: msg.nextChunkOrder ?? 0,
     hasLegacyContent: msg.content.length > 0,
@@ -2434,6 +2437,13 @@ export const complete = mutation({
     );
     await settleAssistantStreamHead(ctx, args.messageId);
 
+    // A run the provider served clears its key's known usage limit (OS-2974); `/usage` and scripts record no usage.
+    if (message.role === "assistant" && message.costRecordedAt !== undefined && tracksKeyUsageLimits(message.cliType)) {
+      const startedAt = message.claimedAt ?? message.createdAt;
+      const run = { cliType: message.cliType, cliModel: message.cliModel, rerouted: message.codexModelState?.source === "runtime", startedAt };
+      await updateKeyUsageLimits(ctx, message, user._id, (limits) => clearKeyUsageLimits(limits, run, now));
+    }
+
     await cancelStreamWatchdog(ctx, chat.streamWatchdogId);
 
     const hasRemainingUnprocessed = await hasUnprocessedUserMessages(ctx, message.threadId);
@@ -2618,6 +2628,22 @@ export const cleanupMessageChunks = internalMutation({
   },
 });
 
+/** Applies `update` to the connection's known usage limits (OS-2974); writes only on change. */
+async function updateKeyUsageLimits(
+  ctx: MutationCtx,
+  message: Doc<"cliMessages">,
+  userId: Id<"users">,
+  update: (limits: Doc<"cliProfiles">["keyUsageLimits"]) => Doc<"cliProfiles">["keyUsageLimits"] | undefined
+): Promise<void> {
+  const profile = await getCliProfileById(ctx, message.profileId);
+  if (!profile || profile.isDeleted || profile.userId !== userId) return;
+  const next = update(profile.keyUsageLimits);
+  if (next) await setProfileKeyUsageLimits(ctx, profile._id, next);
+}
+
+/** The CLI sends about 1.2 KB at most; the cap bounds any other client. */
+const ERROR_DIAGNOSTICS_MAX = 2048;
+
 /**
  * Mark message as failed.
  * Only the session that claimed the message can mark it failed.
@@ -2631,6 +2657,8 @@ export const fail = mutation({
     cliContext: v.optional(cliMessageContextValidator),
     /** Why it failed, when the CLI can tell; it may schedule a continuation (OS-2662, OS-2798). */
     failure: v.optional(cliRunFailureValidator),
+    /** Redacted troubleshooting text, kept apart from the card's message (OS-2840). */
+    diagnostics: v.optional(v.string()),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
@@ -2653,6 +2681,7 @@ export const fail = mutation({
         status: "failed",
         errorMessage: args.errorMessage,
         failureReason: args.failure?.reason,
+        errorDiagnostics: args.diagnostics?.slice(0, ERROR_DIAGNOSTICS_MAX),
         cliContext: args.cliContext ?? message.cliContext,
       },
       now
@@ -2694,7 +2723,12 @@ export const fail = mutation({
     }
 
     if (args.failure) {
-      await ctx.runMutation(internal.cli.scheduledMessages.scheduleContinuation, { threadId: chat._id, failure: args.failure });
+      const failure = args.failure;
+      if (failure.reason === "usageLimit" && tracksKeyUsageLimits(message.cliType)) {
+        const run = { cliType: message.cliType, cliModel: message.cliModel, rerouted: message.codexModelState?.source === "runtime" };
+        await updateKeyUsageLimits(ctx, message, user._id, (limits) => recordKeyUsageLimit(limits, run, failure, now));
+      }
+      await ctx.runMutation(internal.cli.scheduledMessages.scheduleContinuation, { threadId: chat._id, failure });
     }
 
     return null;

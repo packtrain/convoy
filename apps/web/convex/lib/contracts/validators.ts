@@ -615,8 +615,22 @@ export const cliRunFailureReasonValidator = v.union(v.literal("usageLimit"), v.l
 export const cliRunFailureValidator = v.object({
   reason: cliRunFailureReasonValidator,
   resetsAt: v.optional(v.number()),
+  /** Whether a usage limit covers every model of the credential; absent counts as `model` (OS-2974). */
+  scope: v.optional(v.union(v.literal("account"), v.literal("model"))),
+  /** When the limit `scope` names resets, for the key's warning; `resetsAt` stays the continuation's (OS-2974). */
+  limitResetsAt: v.optional(v.number()),
 });
 export type CliRunFailure = Infer<typeof cliRunFailureValidator>;
+
+/** A usage limit a run hit on a connection's key; `key` absent is Default, `model` set when model-only (OS-2974). */
+export const cliKeyUsageLimitValidator = v.object({
+  cliType: cliTypeValidator,
+  key: v.optional(v.string()),
+  model: v.optional(v.string()),
+  resetsAt: v.optional(v.number()),
+  recordedAt: v.number(),
+});
+export type CliKeyUsageLimit = Infer<typeof cliKeyUsageLimitValidator>;
 
 // Normalized event for CLI message chunks (provider-agnostic semantic event)
 export const cliPlanStepStatusValidator = v.union(

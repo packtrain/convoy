@@ -130,6 +130,8 @@ export function buildProfileReconnectPatch(input: ProfileReconnectInput): Partia
   return {
     hostname: input.hostname,
     lastConnectedAt: input.now,
+    // Keys are snapshotted at connect, so a reconnect may bring a replaced one (OS-2974).
+    keyUsageLimits: undefined,
     ...(input.paths !== undefined ? { paths: input.paths } : {}),
     // An empty detection (fixture/stream mode) must not wipe the snapshot.
     ...(input.availableClis?.length ? { lastKnownClis: input.availableClis } : {}),
@@ -146,9 +148,19 @@ export async function patchProfileOnReconnect(
   await ctx.db.patch("cliProfiles", profile._id, buildProfileReconnectPatch({ ...input, now: Date.now() }));
 }
 
-/** Replace a profile's offline runtime snapshot, e.g. after a login change (OS-2654). */
-export async function setProfileLastKnownClis(ctx: MutationCtx, profileId: Id<"cliProfiles">, lastKnownClis: Doc<"cliProfiles">["lastKnownClis"]): Promise<void> {
-  await ctx.db.patch("cliProfiles", profileId, { lastKnownClis });
+/** Replace a profile's offline runtime snapshot and known usage limits after a login change (OS-2654, OS-2974). */
+export async function setProfileLastKnownClis(
+  ctx: MutationCtx,
+  profileId: Id<"cliProfiles">,
+  lastKnownClis: Doc<"cliProfiles">["lastKnownClis"],
+  keyUsageLimits: Doc<"cliProfiles">["keyUsageLimits"]
+): Promise<void> {
+  await ctx.db.patch("cliProfiles", profileId, { lastKnownClis, keyUsageLimits });
+}
+
+/** Replace the usage limits runs hit on the connection's keys (OS-2974); empty clears the field. */
+export async function setProfileKeyUsageLimits(ctx: MutationCtx, profileId: Id<"cliProfiles">, limits: Doc<"cliProfiles">["keyUsageLimits"]): Promise<void> {
+  await ctx.db.patch("cliProfiles", profileId, { keyUsageLimits: limits?.length ? limits : undefined });
 }
 
 /** Set a profile's display name. */

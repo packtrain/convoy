@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi, onTestFinished } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ThreadMessageList } from "./thread-message-list";
 import { useState, type ComponentProps } from "react";
@@ -270,6 +270,7 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     renderList({ visibleMessages: [createUserMessage(), failedMessage()] });
 
     expect(screen.getByText("Session crashed")).toBeDefined();
+    expect(screen.queryByText("Diagnostics")).toBeNull();
     expect(screen.getByRole("button", { name: /Continue/ })).toBeDefined();
     expect(screen.getByRole("button", { name: /Retry/ })).toBeDefined();
   });
@@ -323,6 +324,35 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     expect(screen.queryByRole("button", { name: "Continue on" })).toBeNull();
   });
 
+  test("a Continue on row warns of a key's known usage limit for the failed run's model (OS-2974)", () => {
+    // Only Date is faked, so the menu's own timers still run.
+    const now = 1_800_000_000_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    onTestFinished(() => void vi.useRealTimers());
+    renderList({
+      availableClis: [{ type: "claude-code", version: "2.1.325", provider: "anthropic", keys: [{ name: "team", provider: "anthropic" }, { name: "solo", provider: "anthropic" }, { name: "old", provider: "anthropic" }, { name: "pro", provider: "bedrock" }] }],
+      keyUsageLimits: [
+        { cliType: "claude-code", key: "team", resetsAt: now + 42 * 60_000, recordedAt: now },
+        // Model-only on another model, and expired: no warning.
+        { cliType: "claude-code", key: "solo", model: "sonnet-5-5", recordedAt: now },
+        { cliType: "claude-code", key: "old", resetsAt: now - 1, recordedAt: now - 60_000 },
+        { cliType: "claude-code", key: "pro", model: "opus-5-5", resetsAt: now + 130 * 60_000, recordedAt: now },
+      ],
+      visibleMessages: [createUserMessage(), createAssistantMessage({ status: "failed", errorMessage: "You've hit your limit", cliModel: "opus-5-5", failureReason: "usageLimit" })],
+    });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Continue on" }), { key: "Enter" });
+
+    // The description names the key type too, as the picker's Key rows do.
+    expect(screen.getByRole("menuitem", { name: "team", description: "This machine's Claude sign-in. Usage limit · resets in\u00a042m" })).toBeDefined();
+    // The countdown never wraps inside itself ("4h / 35m").
+    expect(screen.getByText("Usage limit · resets in 42m").textContent).toBe("Usage limit · resets in\u00a042m");
+    expect(screen.getByRole("menuitem", { name: "solo", description: "This machine's Claude sign-in" })).toBeDefined();
+    expect(screen.getByRole("menuitem", { name: "old", description: "This machine's Claude sign-in" })).toBeDefined();
+    // A model-only limit names its model.
+    expect(screen.getByRole("menuitem", { name: "pro", description: "AWS Bedrock. Opus 5.5 limit · resets in\u00a02h\u00a010m" })).toBeDefined();
+  });
+
   test("a usage limit offers no Continue on menu when the connection has no other key (OS-2837)", () => {
     renderList({
       availableClis: [{ type: "claude-code", version: "2.1.325", provider: "anthropic" }],
@@ -364,7 +394,7 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     });
   });
 
-  test("splits multi-line failure copy into headline and detail", () => {
+  test("splits multi-line failure copy into headline and detail, diagnostics collapsed below (OS-2840)", () => {
     renderList({
       visibleMessages: [
         createUserMessage(),
@@ -372,6 +402,7 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
           status: "failed",
           errorMessage:
             "Generation stopped\nThe model hit the output limit after 4,096 tokens.",
+          errorDiagnostics: "reason=sdk_error stderrTail=boom",
         }),
       ],
     });
@@ -380,6 +411,9 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     expect(
       screen.getByText("The model hit the output limit after 4,096 tokens.")
     ).toBeDefined();
+    const diagnostics = screen.getByText("reason=sdk_error stderrTail=boom").closest("details");
+    expect(diagnostics?.open).toBe(false);
+    expect(diagnostics?.querySelector("summary")?.textContent).toBe("Diagnostics");
   });
 });
 

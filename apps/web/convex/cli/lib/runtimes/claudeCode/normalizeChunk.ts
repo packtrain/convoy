@@ -855,18 +855,30 @@ function claudeStopHookFeedbackEvents(text: string, sessionId: string | undefine
   ];
 }
 
+/** Claude Code's machine-only `errors[]` entries, e.g. `[ede_diagnostic] result_type=…`. */
+const CLAUDE_DIAGNOSTIC_ERROR = /^\s*\[(?:ede_diagnostic|session_crash)\]/;
+
+/** Notice text when the result names no cause; mirrors the CLI's failure card (OS-2840). */
+const RESULT_SUBTYPE_FALLBACKS: Record<string, string> = {
+  error_max_turns: "Claude Code stopped at its turn limit. Continue to let it keep going.",
+  error_max_budget_usd: "Claude Code stopped at its spending limit for this run.",
+  error_max_structured_output_retries: "Claude Code could not produce the requested structured output.",
+};
+
 /** Result semantics match the CLI/web counterpart; see cli-sdk-integration.md. */
 function claudeResultOutcome(record: Record<string, unknown>): {
   status: "completed" | "failed" | "interrupted";
   errorText?: string;
 } {
   const reason = record.terminal_reason;
-  const errors = Array.isArray(record.errors)
+  const rawErrors = Array.isArray(record.errors)
     ? record.errors.filter((value): value is string => typeof value === "string")
     : [];
-  if (reason === "aborted_tools" || reason === "aborted_streaming" || errors.some(
+  if (reason === "aborted_tools" || reason === "aborted_streaming" || rawErrors.some(
     (error) => error.includes("[ede_diagnostic]") && error.includes("stop_reason=tool_use")
   )) return { status: "interrupted" };
+  // Blank and Claude's own diagnostic entries name no cause (OS-2840).
+  const errors = rawErrors.filter((error) => error.trim() !== "" && !CLAUDE_DIAGNOSTIC_ERROR.test(error));
   const terminalErrors: Record<string, string> = {
     blocking_limit: "Claude stopped: the conversation reached the context window limit.",
     rapid_refill_breaker: "Claude stopped: the context refilled too quickly after compaction.",
@@ -886,9 +898,11 @@ function claudeResultOutcome(record: Record<string, unknown>): {
   const failed = !!structuredError || record.is_error === true ||
     (typeof record.subtype === "string" && record.subtype !== "success");
   const resultText = typeof record.result === "string" && record.result.trim() ? record.result : undefined;
+  const cause = errors.length ? errors.join("; ") : resultText;
   return {
     status: failed ? "failed" : "completed",
-    errorText: structuredError ?? (errors.length ? errors.join("; ") : resultText),
+    // The terminal reason alone hides what the API said, as on the CLI's card (OS-2298, OS-2840).
+    errorText: structuredError && cause ? `${structuredError} ${cause}` : structuredError ?? cause,
   };
 }
 
@@ -899,7 +913,8 @@ function normalizeClaudeResultError(
   const subtype = typeof obj.subtype === "string" ? obj.subtype : undefined;
   const outcome = claudeResultOutcome(obj);
   if (outcome.status !== "failed") return null;
-  const message = outcome.errorText ?? `Claude run ended with ${subtype ?? "an error"}.`;
+  const message = outcome.errorText ??
+    (subtype && Object.hasOwn(RESULT_SUBTYPE_FALLBACKS, subtype) ? RESULT_SUBTYPE_FALLBACKS[subtype] : "Claude Code ended the run with an error but gave no details.");
 
   return {
     kind: "runtime-notice",

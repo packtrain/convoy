@@ -40,6 +40,7 @@ import {
   type CliTypeSlug,
 } from "@/lib/cli-runtime-ui/registry";
 import { loadRememberedNewThreadCliSelection } from "@/lib/threads/remembered-new-thread-cli-models";
+import { useMinuteClock } from "@/lib/threads/hooks/use-minute-clock";
 import {
   isSameCliFavoriteCombo,
   type CliFavoriteCombo,
@@ -47,6 +48,9 @@ import {
 } from "@/lib/threads/cli-favorite-combos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { formatKeyUsageLimit } from "@/lib/cli-stream-ui";
+import { findKeyUsageLimit } from "@/convex/cli/lib/keyUsageLimits";
+import type { CliKeyUsageLimit } from "@/convex/lib/contracts/validators";
 
 interface CliTypeSelectorProps {
   /** undefined = nothing selected (no check marks); the menu still scopes to the default runtime. */
@@ -55,6 +59,8 @@ interface CliTypeSelectorProps {
   cliModel?: CliModel;
   cliEffort?: string;
   availableClis?: AvailableCliInfo[];
+  /** The connection's known usage limits, shown on the Key rows (OS-2974). */
+  keyUsageLimits?: readonly CliKeyUsageLimit[];
   onCliModelChange?: (value: CliModel) => void;
   onCliEffortChange?: (value: string) => void;
   allowedCliTypes?: CliTypeSlug[];
@@ -97,6 +103,7 @@ export function CliTypeSelector({
   cliModel,
   cliEffort,
   availableClis,
+  keyUsageLimits,
   onCliModelChange,
   onCliEffortChange,
   allowedCliTypes,
@@ -112,6 +119,8 @@ export function CliTypeSelector({
 }: CliTypeSelectorProps) {
   const noticeIdBase = useId();
   const [open, setOpen] = useState(false);
+  // Only an open menu shows the countdown.
+  const now = useMinuteClock(open && Boolean(keyUsageLimits?.length));
   // Selections close the menu unless the host keeps it open as a settings surface.
   const closeOnSelect = () => {
     if (!keepOpenOnSelect) {
@@ -402,7 +411,9 @@ export function CliTypeSelector({
           const target = keyedValue(model, key) ?? (fallback === undefined ? undefined : keyedValue(keyOf(fallback).model, key));
           const keyType = getCliKeyType(slug, availableClis, key);
           const unavailable = target === undefined ? "This key doesn't offer the selected model" : undefined;
-          const description = [keyType?.title, unavailable].filter(Boolean).join(". ");
+          const limit = target === undefined ? undefined : findKeyUsageLimit(keyUsageLimits, { cliType: slug, key, model: keyOf(target).model }, now);
+          const limitText = limit && formatKeyUsageLimit(limit, now, limit.model && getCliTriggerLabel(slug, limit.model, availableClis));
+          const description = [keyType?.title, unavailable, limitText].filter(Boolean).join(". ");
           const descriptionId = `${noticeIdBase}-${slug}-key-${key ?? ""}`;
           return (
             <SheetMenuItem
@@ -425,15 +436,21 @@ export function CliTypeSelector({
               }}
             >
               {keyType && (
-                <span title={keyType.title} className="flex shrink-0">
+                <span title={keyType.title} className="mt-0.5 flex shrink-0 self-start">
                   <keyType.icon className="size-4" />
                 </span>
               )}
-              <span className="truncate">{key ?? "Default"}</span>
+              {/* The check sits on the name's line, so the limit line gets the row's full width. */}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate">{key ?? "Default"}</span>
+                  {selectedModel && selectedModel.key === key && (
+                    <CheckIcon className="ml-auto size-4 shrink-0" />
+                  )}
+                </span>
+                {limitText && <span aria-hidden className="text-xs text-warning-foreground! dark:text-warning! [overflow-wrap:anywhere]">{limitText}</span>}
+              </span>
               {description && <span id={descriptionId} className="sr-only">{description}</span>}
-              {selectedModel && selectedModel.key === key && (
-                <CheckIcon className="ml-auto size-4" />
-              )}
             </SheetMenuItem>
           );
         })}

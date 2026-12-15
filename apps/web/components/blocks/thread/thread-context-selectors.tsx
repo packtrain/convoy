@@ -102,6 +102,7 @@ export function ThreadContextSelectors({
           cliModel={cliModel}
           cliEffort={cliEffort}
           availableClis={selectedProfile?.availableClis}
+          keyUsageLimits={selectedProfile?.keyUsageLimits}
           onCliModelChange={handleCliModelChange}
           onCliEffortChange={handleCliEffortChange}
           allowedCliTypes={lockAgentContext ? [cliType] : undefined}

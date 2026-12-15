@@ -75,9 +75,14 @@ import type { UseCliMessagesResult } from "@/lib/threads/hooks/use-cli-messages"
 import { unapprovedWorktreeSetupRepoKey } from "@/lib/cli-stream-ui/runtime-notices";
 import { isInlineSteeredMessage } from "@/lib/threads/message-rows";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
-import { CLI_TYPE_MAP } from "@/lib/threads/types";
+import { CLI_TYPE_MAP, type CliModel, type CliTypeSlug } from "@/lib/threads/types";
 import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/contracts";
-import { getCliKeyType, getOtherKeyModels, splitCliModelKey } from "@/lib/cli-runtime-ui/registry";
+import { getCliKeyType, getCliTriggerLabel, getOtherKeyModels, splitCliModelKey } from "@/lib/cli-runtime-ui/registry";
+import { formatKeyUsageLimit } from "@/lib/cli-stream-ui";
+import { useMinuteClock } from "@/lib/threads/hooks/use-minute-clock";
+import { findKeyUsageLimit } from "@/convex/cli/lib/keyUsageLimits";
+import type { CliKeyUsageLimit } from "@/convex/lib/contracts/validators";
+import { ToolSurface } from "../message-parts/components/tool-surface";
 import type { ContinueOnKey } from "./use-thread-detail-message-actions";
 
 type ThreadDetailMessage = UseCliMessagesResult["envelopes"][number];
@@ -342,6 +347,8 @@ interface ThreadMessageListProps {
   ) => Promise<void> | void;
   /** The thread's connection; its other keys fill the "Continue on" menu (OS-2837). */
   availableClis?: readonly AvailableCliInfo[];
+  /** The connection's known usage limits, shown on the "Continue on" rows (OS-2974). */
+  keyUsageLimits?: readonly CliKeyUsageLimit[];
   onRetry?: (messageId: Id<"cliMessages">) => void;
   /** Retries with no confirm, for "Approve and retry" on a run blocked by a setup script (OS-2584). */
   onRetryWithoutConfirm?: (messageId: Id<"cliMessages">) => Promise<void>;
@@ -416,6 +423,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   pendingProposedPlan,
   onContinueFailedSession,
   availableClis,
+  keyUsageLimits,
   onRetry,
   onRetryWithoutConfirm,
   onBranchFromHere,
@@ -568,38 +576,15 @@ export const ThreadMessageList = memo(function ThreadMessageList({
         const failedKeyLabel = failedKey ?? ["Default", getCliKeyType(message.cliType, availableClis)?.title].filter(Boolean).join(" · ");
         // One menu of the other keys, headed by the failed one, beside Continue and Retry.
         const continueOnMenu = otherKeys.length > 0 ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" disabled={isSubmitting}>
-                <ArrowRight className="mr-1.5 size-3" />
-                Continue on
-                <ChevronDown className="ml-1 size-3" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-max max-w-80">
-              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
-                Failed on {failedKeyLabel}
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {otherKeys.map(({ key, cliModel }) => {
-                const keyType = getCliKeyType(message.cliType, availableClis, key);
-                return (
-                  <DropdownMenuItem
-                    key={key ?? ""}
-                    aria-label={key ?? "Default"}
-                    onSelect={() => void onContinueFailedSession?.(message._id, { cliModel, cliEffort: message.cliEffort })}
-                  >
-                    {keyType && (
-                      <span title={keyType.title} className="flex shrink-0">
-                        <keyType.icon className="size-4" />
-                      </span>
-                    )}
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{key ?? "Default"}</span>
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ContinueOnMenu
+            message={message}
+            otherKeys={otherKeys}
+            failedKeyLabel={failedKeyLabel}
+            availableClis={availableClis}
+            keyUsageLimits={keyUsageLimits}
+            disabled={isSubmitting}
+            onContinue={(onKey) => void onContinueFailedSession?.(message._id, onKey)}
+          />
         ) : null;
         // An agent's stop keeps the user-stop errorMessage, so the callout names the agent (OS-2875).
         const stoppedByThreadId = message.stoppedBy?.threadId;
@@ -720,9 +705,18 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                               organizationSlug={organizationSlug}
                               projectAlias={projectAlias}
                             />
-                          ) : (
-                            failure.detail || undefined
-                          )
+                          ) : failure.detail || undefined
+                        }
+                        details={
+                          // Raw reason and stderr, for troubleshooting only (OS-2840).
+                          message.errorDiagnostics ? (
+                            <details className="text-xs">
+                              <summary className="-mx-1 w-fit cursor-pointer rounded-sm px-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">Diagnostics</summary>
+                              <ToolSurface className="mt-1 max-h-48 overflow-auto p-2">
+                                <pre className="font-mono whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{message.errorDiagnostics}</pre>
+                              </ToolSurface>
+                            </details>
+                          ) : undefined
                         }
                         actions={
                           <>
@@ -932,3 +926,69 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     </div>
   );
 });
+
+/** One menu of the other keys, headed by the failed one; owns the clock so only an open menu ticks (OS-2837, OS-2974). */
+function ContinueOnMenu({
+  message,
+  otherKeys,
+  failedKeyLabel,
+  availableClis,
+  keyUsageLimits,
+  disabled,
+  onContinue,
+}: {
+  message: { _id: Id<"cliMessages">; cliType: CliTypeSlug; cliEffort?: string };
+  otherKeys: Array<{ key?: string; cliModel: CliModel }>;
+  failedKeyLabel: string;
+  availableClis?: readonly AvailableCliInfo[];
+  keyUsageLimits?: readonly CliKeyUsageLimit[];
+  disabled: boolean;
+  onContinue: (onKey: ContinueOnKey) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const now = useMinuteClock(open && Boolean(keyUsageLimits?.length));
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" disabled={disabled}>
+          <ArrowRight className="mr-1.5 size-3" />
+          Continue on
+          <ChevronDown className="ml-1 size-3" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" collisionPadding={8} className="w-max max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
+          Failed on {failedKeyLabel}
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {otherKeys.map(({ key, cliModel }) => {
+          const keyType = getCliKeyType(message.cliType, availableClis, key);
+          const limit = findKeyUsageLimit(keyUsageLimits, { cliType: message.cliType, key, model: splitCliModelKey(message.cliType, cliModel).model }, now);
+          const limitText = limit && formatKeyUsageLimit(limit, now, limit.model && getCliTriggerLabel(message.cliType, limit.model, availableClis));
+          // Described like the picker's Key rows: key type, then the limit.
+          const description = [keyType?.title, limitText].filter(Boolean).join(". ");
+          const descriptionId = `${message._id}-continue-on-${key ?? ""}-description`;
+          return (
+            <DropdownMenuItem
+              key={key ?? ""}
+              aria-label={key ?? "Default"}
+              aria-describedby={description ? descriptionId : undefined}
+              onSelect={() => onContinue({ cliModel, cliEffort: message.cliEffort })}
+            >
+              {keyType && (
+                <span title={keyType.title} className="mt-0.5 flex shrink-0 self-start">
+                  <keyType.icon className="size-4" />
+                </span>
+              )}
+              <span className="flex min-w-0 flex-col">
+                <span className="[overflow-wrap:anywhere]">{key ?? "Default"}</span>
+                {limitText && <span aria-hidden className="text-xs text-warning-foreground! dark:text-warning!">{limitText}</span>}
+              </span>
+              {description && <span id={descriptionId} className="sr-only">{description}</span>}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

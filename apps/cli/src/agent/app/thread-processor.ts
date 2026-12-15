@@ -1081,7 +1081,8 @@ export function createMessageHandler(
             break;
           }
 
-          console.error(chalk.red(`[Failed] chat ${shortId}: ${errorMessage}`));
+          const diagnostics = error instanceof RunnerExecutionError ? error.diagnostics : undefined;
+          console.error(chalk.red(`[Failed] chat ${shortId}: ${errorMessage}${diagnostics ? ` (${diagnostics})` : ""}`));
           emitConnectEvent({ event: "thread", phase: "failed", threadId: chat._id as string, error: errorMessage });
           abortRun();
 
@@ -1095,13 +1096,27 @@ export function createMessageHandler(
                   ? { continuationId: error.continuationId, ...(error.turnId ? { turnId: error.turnId } : {}) }
                   : undefined,
               failure: error instanceof RunnerExecutionError ? error.failure : undefined,
+              diagnostics,
             };
-            await client.mutation(api.cli.messages.fail, failArgs).catch(async (failError: unknown) => {
-              // A backend older than CLI 0.193.0 rejects `failure`; the run still fails, without a continuation.
-              if (!failArgs.failure || !String(failError instanceof Error ? failError.message : failError).includes("ArgumentValidationError")) throw failError;
-              console.warn(chalk.yellow(`[Usage limit] chat ${shortId}: the server is older than this CLI and can't schedule a continuation`));
-              await client.mutation(api.cli.messages.fail, { ...failArgs, failure: undefined });
-            });
+            // An older backend lacks `failure` (before CLI 0.193.0), knows only its `usageLimit` (before 0.216.0),
+            // lacks `diagnostics` (before 0.237.0) or `failure.scope`/`limitResetsAt` (before 0.238.0): resend without the field it rejects.
+            const sendFail = async (args: typeof failArgs): Promise<void> => {
+              await client.mutation(api.cli.messages.fail, args).catch(async (failError: unknown) => {
+                const text = String(failError instanceof Error ? failError.message : failError);
+                if (!text.includes("ArgumentValidationError")) throw failError;
+                if (/extra field `(scope|limitResetsAt)`/.test(text) && args.failure?.reason === "usageLimit" && (args.failure.scope || args.failure.limitResetsAt)) {
+                  const { scope: _scope, limitResetsAt: _limitResetsAt, ...unscoped } = args.failure;
+                  await sendFail({ ...args, failure: unscoped });
+                  return;
+                }
+                const named = /extra field `(failure|diagnostics)`/.exec(text)?.[1] as "failure" | "diagnostics" | undefined;
+                const field = named ?? (args.failure ? "failure" : undefined);
+                if (!field || args[field] === undefined) throw failError;
+                if (field === "failure") console.warn(chalk.yellow(`[Usage limit] chat ${shortId}: the server is older than this CLI and can't schedule a continuation`));
+                await sendFail({ ...args, [field]: undefined });
+              });
+            };
+            await sendFail(failArgs);
           } catch (markFailedError) {
             if (markFailedError instanceof Error && markFailedError.message.includes("Message not claimed by this session")) {
               console.log(chalk.dim(`[Stopped] chat ${shortId} lost message claim before fail mutation`));

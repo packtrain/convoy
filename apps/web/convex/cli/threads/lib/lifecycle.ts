@@ -468,6 +468,7 @@ function toForkedMessageInsert(message: Doc<"cliMessages">, threadId: Id<"cliThr
     status: message.status,
     errorMessage: message.errorMessage,
     failureReason: message.failureReason,
+    errorDiagnostics: message.errorDiagnostics,
     runId: message.runId,
     processedAt: message.processedAt === undefined ? undefined : now,
     steeredAt: message.steeredAt,

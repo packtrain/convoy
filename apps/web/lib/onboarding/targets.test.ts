@@ -11,6 +11,7 @@ function profile(overrides: Partial<Profile>): Profile {
   return {
     profileKey: undefined,
     hostname: undefined,
+    keyUsageLimits: undefined,
     lastConnectedAt: undefined,
     sessionStartedAt: undefined,
     appVersion: undefined,

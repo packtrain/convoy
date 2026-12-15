@@ -739,6 +739,7 @@ export function ThreadView({
         isOnline: activeProfile?.isOnline ?? false,
         appVersion: activeProfile?.appVersion,
         availableClis: activeProfileClis,
+        keyUsageLimits: activeProfile?.keyUsageLimits,
         paths: activeProfile
           ? activeProfile.paths.some((path) => path.id === chatPathId)
             ? activeProfile.paths
@@ -981,6 +982,7 @@ export function ThreadView({
       <ThreadMessageList
         threadId={chat._id}
         availableClis={activeProfileClis}
+        keyUsageLimits={activeProfile?.keyUsageLimits}
         checkoutLabel={checkoutLabel}
         taskId={chat.associatedTask?._id}
         projectId={chat.projectId}
