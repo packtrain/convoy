@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext, type TestContext } from "../../convex-testing";
+import type { CliRunFailure } from "../lib/contracts/validators";
 import {
   MAX_PENDING_SCHEDULED_MESSAGES,
   MAX_SCHEDULED_MESSAGE_CONTENT_LENGTH,
@@ -261,9 +262,8 @@ describe("usage-limit continuation (OS-2662)", () => {
     });
     const session = await ctx.cliSession(profile._id, apiKeyId);
     if (Object.keys(options).length > 0) await asUser.mutation(api.users.preferences.upsert, options);
-    // Each call is a fresh claimed run that fails.
-    const fail = async (failure?: { reason: "usageLimit" | "apiError"; resetsAt?: number }, diagnostics?: string) => {
-      await t.run((run) =>
+    const claimThread = () =>
+      t.run((run) =>
         run.db.patch("cliThreads", thread._id, {
           status: "streaming",
           claimedBySessionId: session._id,
@@ -271,11 +271,19 @@ describe("usage-limit continuation (OS-2662)", () => {
           processingState: "streaming",
         })
       );
-      const message = await ctx.cliMessage(thread._id, profile._id, {
+    // A fresh claimed run; `cliModel` is the model value the run used.
+    const startRun = async (run: { cliModel?: string; cliType?: "claude-code" | "codex"; costRecordedAt?: number; codexModelState?: { model: string; source: "runtime" } } = {}) => {
+      await claimThread();
+      return ctx.cliMessage(thread._id, profile._id, {
         role: "assistant",
         status: "streaming",
         claimedBySessionId: session._id,
+        ...run,
       });
+    };
+    // Each call is a fresh claimed run that fails.
+    const fail = async (failure?: CliRunFailure, diagnostics?: string, run?: Parameters<typeof startRun>[0]) => {
+      const message = await startRun(run);
       await t.mutation(api.cli.messages.fail, {
         messageId: message._id,
         sessionId: session._id,
@@ -286,7 +294,12 @@ describe("usage-limit continuation (OS-2662)", () => {
       });
       return message._id;
     };
-    return { ...base, fail };
+    const complete = async (message: Awaited<ReturnType<typeof startRun>>) => {
+      await claimThread();
+      await t.mutation(api.cli.messages.complete, { messageId: message._id, sessionId: session._id, apiKey });
+    };
+    const keyUsageLimits = async () => (await asUser.query(api.cli.profiles.get, { profileId: profile._id }))?.keyUsageLimits;
+    return { ...base, fail, startRun, complete, keyUsageLimits };
   }
 
   test("with the setting off (the default), a usage-limit failure schedules nothing; the message keeps the reason (OS-2837)", async () => {
@@ -303,6 +316,65 @@ describe("usage-limit continuation (OS-2662)", () => {
     expect(envelopeOf(usageLimit)?.errorDiagnostics).toBeUndefined();
     expect(envelopeOf(apiError)?.errorDiagnostics).toBe("reason=result_success detail=API Error: 529");
     expect(envelopeOf(other)?.errorDiagnostics).toHaveLength(2048);
+  });
+
+  test("a usage limit is remembered on the connection per runtime, key and model; other failures are not (OS-2974)", async () => {
+    const { fail, keyUsageLimits, ctx, user, project, profile, asUser } = await setupFailingThread();
+    const resetsAt = Date.now() + HOUR;
+    await fail({ reason: "usageLimit", resetsAt, limitResetsAt: resetsAt, scope: "account" }, undefined, { cliModel: "opus-5-5@work" });
+    await fail({ reason: "usageLimit", scope: "model" }, undefined, { cliModel: "opus-5-5" });
+    // No scope (an older CLI) counts as model-only; Codex is scoped like Claude.
+    await fail({ reason: "usageLimit" }, undefined, { cliType: "codex", cliModel: "gpt-5.3-codex-spark" });
+    // Not recorded: an API error, a value that does not parse, a model-only limit without a model.
+    await fail({ reason: "apiError" }, undefined, { cliModel: "sonnet-5-5" });
+    await fail({ reason: "usageLimit", scope: "account" }, undefined, { cliModel: "nope@bad key" });
+    await fail({ reason: "usageLimit", scope: "model" });
+    // Codex served another model than the one asked for, so a model-only limit can't be placed.
+    await fail({ reason: "usageLimit", scope: "model" }, undefined, { cliType: "codex", cliModel: "gpt-6-sol", codexModelState: { model: "gpt-6.3-astra", source: "runtime" } });
+    const recordedAt = expect.any(Number);
+    expect(await keyUsageLimits()).toEqual([
+      { cliType: "claude-code", key: "work", resetsAt, recordedAt },
+      { cliType: "claude-code", model: "opus-5-5", recordedAt },
+      { cliType: "codex", model: "gpt-5.3-codex-spark", recordedAt },
+    ]);
+    // A new composer reads the list; another connection advertising the same key name stays clean.
+    const lastKnownClis = [{ type: "claude-code" as const, version: "2.1.325", provider: "anthropic" as const, keys: [{ name: "work", provider: "anthropic" as const }] }];
+    const other = await ctx.cliProfile(user._id, project._id, { profileKey: "other", lastKnownClis });
+    const listed = await asUser.query(api.cli.profiles.listByProject, { projectId: project._id });
+    expect(listed.find((row) => row._id === profile._id)?.keyUsageLimits).toHaveLength(3);
+    const otherRow = listed.find((row) => row._id === other._id);
+    expect(otherRow?.availableClis).toEqual(lastKnownClis);
+    expect(otherRow?.keyUsageLimits).toBeUndefined();
+
+    // A newer limit on the same scope replaces the older one; expired entries go on the next write.
+    vi.setSystemTime(Date.now() + 2 * HOUR);
+    const laterReset = Date.now() + 3 * HOUR;
+    await fail({ reason: "usageLimit", limitResetsAt: laterReset, scope: "account" }, undefined, { cliModel: "sonnet-5-5@work" });
+    expect(await keyUsageLimits()).toEqual([{ cliType: "claude-code", key: "work", resetsAt: laterReset, recordedAt }]);
+  });
+
+  test("a later successful run on the same key clears the limit; older, usage-free or other-scope runs do not (OS-2974)", async () => {
+    const { fail, startRun, complete, keyUsageLimits } = await setupFailingThread();
+    const before = await startRun({ cliModel: "opus-5-5@work", costRecordedAt: Date.now() });
+    vi.setSystemTime(Date.now() + 1000);
+    await fail({ reason: "usageLimit", scope: "account" }, undefined, { cliModel: "opus-5-5@work" });
+    await fail({ reason: "usageLimit", scope: "model" }, undefined, { cliModel: "opus-5-5" });
+    const limits = await keyUsageLimits();
+    expect(limits).toHaveLength(2);
+    vi.setSystemTime(Date.now() + 1000);
+
+    // Claimed before the limit was recorded: older evidence.
+    await complete(before);
+    // No recorded usage (`/usage`, a script step); another key; another model on Default.
+    await complete(await startRun({ cliModel: "opus-5-5@work" }));
+    await complete(await startRun({ cliModel: "opus-5-5@other", costRecordedAt: Date.now() }));
+    await complete(await startRun({ cliModel: "sonnet-5-5", costRecordedAt: Date.now() }));
+    expect(await keyUsageLimits()).toEqual(limits);
+
+    // Another model on the key clears its account-wide limit; the model's own run clears its model-only one.
+    await complete(await startRun({ cliModel: "sonnet-5-5@work", costRecordedAt: Date.now() }));
+    await complete(await startRun({ cliModel: "opus-5-5", costRecordedAt: Date.now() }));
+    expect(await keyUsageLimits()).toBeUndefined();
   });
 
   test("with the setting on, it schedules a continuation 5 minutes after the reset, which fires as a usage-limit message", async () => {

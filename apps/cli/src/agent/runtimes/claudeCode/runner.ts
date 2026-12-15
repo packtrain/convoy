@@ -14,6 +14,7 @@ import {
   type Options as ClaudeAgentOptions,
   type Query,
   type SDKMessage,
+  type SDKRateLimitInfo,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
@@ -710,11 +711,15 @@ function claudeResultOutcome(record: Record<string, unknown>): {
 function usageLimitFailure(rateLimitInfo: Record<string, unknown> | undefined, lastAssistantError: unknown): RunFailure | undefined {
   if (lastAssistantError !== "rate_limit" || rateLimitInfo?.status !== "rejected" || rateLimitInfo.isUsingOverage === true) return undefined;
   const resetsAt = rateLimitInfo.resetsAt;
+  const scope = ACCOUNT_RATE_LIMIT_TYPES.has(rateLimitInfo.rateLimitType) ? "account" : "model";
   // Unix seconds on the wire.
   return typeof resetsAt === "number" && Number.isFinite(resetsAt) && resetsAt > 0
-    ? { reason: "usageLimit", resetsAt: resetsAt * 1000 }
-    : { reason: "usageLimit" };
+    ? { reason: "usageLimit", resetsAt: resetsAt * 1000, limitResetsAt: resetsAt * 1000, scope }
+    : { reason: "usageLimit", scope };
 }
+
+/** Windows that cover every model; per-model, overage and unknown ones count as model-only (OS-2974). */
+const ACCOUNT_RATE_LIMIT_TYPES = new Set<unknown>(["five_hour", "seven_day"] satisfies NonNullable<SDKRateLimitInfo["rateLimitType"]>[]);
 
 type SdkResultSummary = {
   subtype: string;

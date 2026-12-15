@@ -731,6 +731,21 @@ describe("cliProfiles", () => {
   });
 
   describe("project viewers", () => {
+    test("see no known usage limits on another member's profile (OS-2974)", async () => {
+      const ctx = createTestContext();
+      const { user, org, project, asUser } = await ctx.setupProject();
+      const viewer = await ctx.user();
+      await ctx.orgMember(org._id, viewer._id, "member");
+      await ctx.projectMember(project._id, viewer._id, "viewer");
+      const keyUsageLimits = [{ cliType: "claude-code" as const, key: "work", recordedAt: Date.now() }];
+      const profile = await ctx.cliProfile(user._id, project._id, { keyUsageLimits });
+
+      expect((await asUser.query(api.cli.profiles.get, { profileId: profile._id }))?.keyUsageLimits).toEqual(keyUsageLimits);
+      const seen = await ctx.asUser(viewer).query(api.cli.profiles.get, { profileId: profile._id });
+      expect(seen).toMatchObject({ _id: profile._id });
+      expect(seen?.keyUsageLimits).toBeUndefined();
+    });
+
     test("read profile lists and catalogs without throwing", async () => {
       const ctx = createTestContext();
       const { org, project } = await ctx.setupProject();

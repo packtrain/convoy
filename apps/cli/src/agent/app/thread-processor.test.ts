@@ -1226,6 +1226,32 @@ describe("message-handler", () => {
     }
   });
 
+  // Not in the table above: a pre-0.238.0 server keeps the failure, so nothing warns.
+  it("resends a usage limit without `scope` and `limitResetsAt` to a server that rejects them, keeping the continuation (OS-2974)", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
+      // eslint-disable-next-line no-constant-condition
+      if (false) yield { type: "assistant", data: "unreachable" };
+      throw new RunnerExecutionError("limit", { failure: { reason: "usageLimit", resetsAt: 1_800_000_000_000, limitResetsAt: 1_700_000_000_000, scope: "account" } });
+    });
+    const fallback = mockMutation.getMockImplementation() as (fn: unknown, args: unknown) => Promise<unknown>;
+    mockMutation.mockImplementation(async (fn, args) => {
+      const failure = (args as { failure?: { scope?: string; limitResetsAt?: number } }).failure;
+      // The server names the first field it rejects; both are dropped together.
+      if (getFunctionName(fn) === "cli/messages:fail" && (failure?.scope || failure?.limitResetsAt)) throw new Error(`${EXTRA_FIELD("limitResetsAt")}\nPath: .failure`);
+      return fallback(fn, args);
+    });
+
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+
+    const fails = () => mockMutation.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/messages:fail");
+    await vi.waitFor(() => expect(fails()).toHaveLength(2));
+    expect(fails()[1][1]).toMatchObject({ failure: { reason: "usageLimit", resetsAt: 1_800_000_000_000 } });
+    expect((fails()[1][1] as { failure: object }).failure).not.toHaveProperty("scope");
+    expect((fails()[1][1] as { failure: object }).failure).not.toHaveProperty("limitResetsAt");
+  });
+
   it("reports each repo's branch and PR in a multi-repo folder (OS-2523)", async () => {
     const folder = join(TEST_ROOT, "multi");
     setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });

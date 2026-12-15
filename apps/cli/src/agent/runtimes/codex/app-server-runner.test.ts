@@ -2059,13 +2059,45 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
         rateLimits: { limitId: "codex", primary: window(100, 1_800_000_000), secondary: window(40, 1_900_000_000) },
         rateLimitsByLimitId: { other: { limitId: "other", primary: window(100, 1_850_000_000) } },
       });
-      expect(await failureOf(behavior, { FAKE_RATE_LIMITS: rateLimits })).toEqual({ reason: "usageLimit", resetsAt: 1_850_000_000_000 });
+      // The general bucket is exhausted, so every model waits for its reset; the continuation waits for the latest (OS-2974).
+      expect(await failureOf(behavior, { FAKE_RATE_LIMITS: rateLimits }))
+        .toEqual({ reason: "usageLimit", resetsAt: 1_850_000_000_000, limitResetsAt: 1_800_000_000_000, scope: "account" });
     });
 
-    it("reports no reset time when no window is exhausted or the read fails", async () => {
-      expect(await failureOf("usage-limit-turn")).toEqual({ reason: "usageLimit" });
+    it("scopes the limit to the account when the general bucket holds the latest reset (OS-2974)", async () => {
+      const rateLimits = JSON.stringify({
+        rateLimits: { limitId: "codex", primary: window(100, 1_900_000_000) },
+        rateLimitsByLimitId: { codex_spark: { limitId: "codex_spark", primary: window(100, 1_850_000_000) } },
+      });
+      expect(await failureOf("usage-limit-turn", { FAKE_RATE_LIMITS: rateLimits }))
+        .toEqual({ reason: "usageLimit", resetsAt: 1_900_000_000_000, limitResetsAt: 1_900_000_000_000, scope: "account" });
+    });
+
+    it("scopes the limit to the run's model when only a model's own bucket is exhausted (OS-2974)", async () => {
+      const rateLimits = JSON.stringify({
+        rateLimits: { limitId: "codex", primary: window(40, 1_800_000_000) },
+        rateLimitsByLimitId: { codex_spark: { limitId: "codex_spark", primary: window(100, 1_850_000_000) } },
+      });
+      // A bucket can't be tied to the run's model, so the model-only warning gets no reset.
+      expect(await failureOf("usage-limit-turn", { FAKE_RATE_LIMITS: rateLimits }))
+        .toEqual({ reason: "usageLimit", resetsAt: 1_850_000_000_000, scope: "model" });
+    });
+
+    it("gives a model-only limit no reset when it can't tell which model bucket stopped the run (OS-2974)", async () => {
+      const rateLimits = JSON.stringify({
+        rateLimits: { limitId: "codex", primary: window(40, 1_800_000_000) },
+        rateLimitsByLimitId: {
+          codex_a: { limitId: "codex_a", primary: window(100, 1_850_000_000) },
+          codex_b: { limitId: "codex_b", primary: window(100, 1_860_000_000) },
+        },
+      });
+      expect(await failureOf("usage-limit-turn", { FAKE_RATE_LIMITS: rateLimits })).toEqual({ reason: "usageLimit", resetsAt: 1_860_000_000_000, scope: "model" });
+    });
+
+    it("reports no reset time, and no account scope, when no window is exhausted or the read fails", async () => {
+      expect(await failureOf("usage-limit-turn")).toEqual({ reason: "usageLimit", scope: "model" });
       expect(await failureOf("usage-limit-turn", { FAKE_ERROR_METHOD: "account/rateLimits/read", FAKE_DIAGNOSTIC: "quota unavailable" }))
-        .toEqual({ reason: "usageLimit" });
+        .toEqual({ reason: "usageLimit", scope: "model" });
     });
 
     // OS-2798: outages, overloads, and dropped streams with no status or a 429 / 5xx one.

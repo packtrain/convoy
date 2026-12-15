@@ -818,16 +818,23 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     };
 
     it("reports a rejected rate_limit_event plus error rate_limit as a usage limit, reset time in ms", async () => {
-      expect(await failureOf(limitMessages(true))).toEqual({ reason: "usageLimit", resetsAt: 1_800_000_000_000 });
+      expect(await failureOf(limitMessages(true))).toEqual({ reason: "usageLimit", resetsAt: 1_800_000_000_000, limitResetsAt: 1_800_000_000_000, scope: "account" });
     });
 
     const event = (rateLimitInfo: Record<string, unknown>) =>
       makeSdkMessage({ type: "rate_limit_event", session_id: "session-123", rate_limit_info: rateLimitInfo });
     const [session, , limitError, limitResult] = limitMessages(true);
 
+    it("scopes the limit to the run's model unless its window covers every model (OS-2974)", async () => {
+      const scopeOf = async (rateLimitType?: string) =>
+        (await failureOf([session!, event({ status: "rejected", ...(rateLimitType ? { rateLimitType } : {}) }), limitError!, limitResult!]) as { scope?: string } | undefined)?.scope;
+      expect(await Promise.all(["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage", "seven_day_overage_included", undefined].map(scopeOf)))
+        .toEqual(["account", "account", "model", "model", "model", "model", "model"]);
+    });
+
     it("decides from the latest rate_limit_event: a later one without a reset drops the old reset, an allowed one clears it", async () => {
       expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_700_000_000 }), event({ status: "rejected" }), limitError!, limitResult!]))
-        .toEqual({ reason: "usageLimit" });
+        .toEqual({ reason: "usageLimit", scope: "model" });
       expect(await failureOf([session!, event({ status: "rejected", resetsAt: 1_700_000_000 }), event({ status: "allowed" }), limitError!, limitResult!]))
         .toEqual({ reason: "apiError" });
     });
@@ -847,7 +854,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     });
 
     it.each([
-      ["uncancelled", false, { reason: "usageLimit", resetsAt: 1_800_000_000_000 }],
+      ["uncancelled", false, { reason: "usageLimit", resetsAt: 1_800_000_000_000, limitResetsAt: 1_800_000_000_000, scope: "model" }],
       // A graceful abort leaves the hard-abort signal unset until its fallback fires.
       ["gracefully cancelled", true, undefined],
     ] as const)("keeps the usage limit on an SDK throw after the signals: %s run", async (_label, cancel, expected) => {

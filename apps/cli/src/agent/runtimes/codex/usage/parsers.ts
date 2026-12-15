@@ -56,10 +56,24 @@ export function readQuotaAccount(value: unknown): { identity: string; label: str
   };
 }
 
+const exhausted = (window: QuotaWindow) => (window.usedPercent ?? 0) >= 100;
+
 /** The latest reset among windows at 100%, in Unix ms (OS-2663); Codex sends seconds. */
 export function latestExhaustedResetMs(buckets: QuotaBucket[]): number | undefined {
   const resets = buckets.flatMap(bucket => bucket.windows)
-    .filter(window => (window.usedPercent ?? 0) >= 100 && window.resetsAt)
+    .filter(window => exhausted(window) && window.resetsAt)
     .map(window => window.resetsAt! * 1000);
   return resets.length ? Math.max(...resets) : undefined;
+}
+
+/**
+ * Which models a usage limit covers and when it resets, for the key's warning (OS-2974). An exhausted general
+ * `codex` bucket covers every model, with its reset. Otherwise the limit is model-only, without a reset: no
+ * bucket can be tied to the run's model.
+ */
+export function usageLimitScope(buckets: QuotaBucket[]): { scope: "account" | "model"; limitResetsAt?: number } {
+  const general = buckets.filter(bucket => bucket.id === "codex");
+  if (!general.some(bucket => bucket.windows.some(exhausted))) return { scope: "model" };
+  const limitResetsAt = latestExhaustedResetMs(general);
+  return limitResetsAt === undefined ? { scope: "account" } : { scope: "account", limitResetsAt };
 }

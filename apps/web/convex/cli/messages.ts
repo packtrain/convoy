@@ -112,7 +112,8 @@ import {
   resolveCliRunEffort,
   resolveCliRunModel,
 } from "./lib/runtimes/registry";
-import { getCliProfileById } from "./lib/cliProfilesRepo";
+import { getCliProfileById, setProfileKeyUsageLimits } from "./lib/cliProfilesRepo";
+import { clearKeyUsageLimits, recordKeyUsageLimit, tracksKeyUsageLimits } from "./lib/keyUsageLimits";
 import { getRuntimeCatalog } from "./lib/cliRuntimeCatalogsRepo";
 import { RUNTIME_FACT_SLASH_COMMANDS, upsertRuntimeFact } from "./lib/cliRuntimeFactsRepo";
 import { getSessionById, sessionSupportsSteeringForCliType } from "./lib/cliSessionsRepo";
@@ -2436,6 +2437,13 @@ export const complete = mutation({
     );
     await settleAssistantStreamHead(ctx, args.messageId);
 
+    // A run the provider served clears its key's known usage limit (OS-2974); `/usage` and scripts record no usage.
+    if (message.role === "assistant" && message.costRecordedAt !== undefined && tracksKeyUsageLimits(message.cliType)) {
+      const startedAt = message.claimedAt ?? message.createdAt;
+      const run = { cliType: message.cliType, cliModel: message.cliModel, rerouted: message.codexModelState?.source === "runtime", startedAt };
+      await updateKeyUsageLimits(ctx, message, user._id, (limits) => clearKeyUsageLimits(limits, run, now));
+    }
+
     await cancelStreamWatchdog(ctx, chat.streamWatchdogId);
 
     const hasRemainingUnprocessed = await hasUnprocessedUserMessages(ctx, message.threadId);
@@ -2620,6 +2628,19 @@ export const cleanupMessageChunks = internalMutation({
   },
 });
 
+/** Applies `update` to the connection's known usage limits (OS-2974); writes only on change. */
+async function updateKeyUsageLimits(
+  ctx: MutationCtx,
+  message: Doc<"cliMessages">,
+  userId: Id<"users">,
+  update: (limits: Doc<"cliProfiles">["keyUsageLimits"]) => Doc<"cliProfiles">["keyUsageLimits"] | undefined
+): Promise<void> {
+  const profile = await getCliProfileById(ctx, message.profileId);
+  if (!profile || profile.isDeleted || profile.userId !== userId) return;
+  const next = update(profile.keyUsageLimits);
+  if (next) await setProfileKeyUsageLimits(ctx, profile._id, next);
+}
+
 /** The CLI sends about 1.2 KB at most; the cap bounds any other client. */
 const ERROR_DIAGNOSTICS_MAX = 2048;
 
@@ -2702,7 +2723,12 @@ export const fail = mutation({
     }
 
     if (args.failure) {
-      await ctx.runMutation(internal.cli.scheduledMessages.scheduleContinuation, { threadId: chat._id, failure: args.failure });
+      const failure = args.failure;
+      if (failure.reason === "usageLimit" && tracksKeyUsageLimits(message.cliType)) {
+        const run = { cliType: message.cliType, cliModel: message.cliModel, rerouted: message.codexModelState?.source === "runtime" };
+        await updateKeyUsageLimits(ctx, message, user._id, (limits) => recordKeyUsageLimit(limits, run, failure, now));
+      }
+      await ctx.runMutation(internal.cli.scheduledMessages.scheduleContinuation, { threadId: chat._id, failure });
     }
 
     return null;

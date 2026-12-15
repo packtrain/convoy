@@ -1099,11 +1099,16 @@ export function createMessageHandler(
               diagnostics,
             };
             // An older backend lacks `failure` (before CLI 0.193.0), knows only its `usageLimit` (before 0.216.0),
-            // or lacks `diagnostics` (before 0.237.0): resend without the field it rejects, so the run still fails.
+            // lacks `diagnostics` (before 0.237.0) or `failure.scope`/`limitResetsAt` (before 0.238.0): resend without the field it rejects.
             const sendFail = async (args: typeof failArgs): Promise<void> => {
               await client.mutation(api.cli.messages.fail, args).catch(async (failError: unknown) => {
                 const text = String(failError instanceof Error ? failError.message : failError);
                 if (!text.includes("ArgumentValidationError")) throw failError;
+                if (/extra field `(scope|limitResetsAt)`/.test(text) && args.failure?.reason === "usageLimit" && (args.failure.scope || args.failure.limitResetsAt)) {
+                  const { scope: _scope, limitResetsAt: _limitResetsAt, ...unscoped } = args.failure;
+                  await sendFail({ ...args, failure: unscoped });
+                  return;
+                }
                 const named = /extra field `(failure|diagnostics)`/.exec(text)?.[1] as "failure" | "diagnostics" | undefined;
                 const field = named ?? (args.failure ? "failure" : undefined);
                 if (!field || args[field] === undefined) throw failError;

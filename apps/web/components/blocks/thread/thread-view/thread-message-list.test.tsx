@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi, onTestFinished } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ThreadMessageList } from "./thread-message-list";
 import { useState, type ComponentProps } from "react";
@@ -322,6 +322,30 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     // Any other failure keeps the plain Continue only.
     failedOn("opus-5-5");
     expect(screen.queryByRole("button", { name: "Continue on" })).toBeNull();
+  });
+
+  test("a Continue on row warns of a key's known usage limit for the failed run's model (OS-2974)", () => {
+    // Only Date is faked, so the menu's own timers still run.
+    const now = 1_800_000_000_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    onTestFinished(() => void vi.useRealTimers());
+    renderList({
+      availableClis: [{ type: "claude-code", version: "2.1.325", provider: "anthropic", keys: [{ name: "team", provider: "anthropic" }, { name: "solo", provider: "anthropic" }, { name: "old", provider: "anthropic" }] }],
+      keyUsageLimits: [
+        { cliType: "claude-code", key: "team", resetsAt: now + 42 * 60_000, recordedAt: now },
+        // Model-only on another model, and expired: no warning.
+        { cliType: "claude-code", key: "solo", model: "sonnet-5-5", recordedAt: now },
+        { cliType: "claude-code", key: "old", resetsAt: now - 1, recordedAt: now - 60_000 },
+      ],
+      visibleMessages: [createUserMessage(), createAssistantMessage({ status: "failed", errorMessage: "You've hit your limit", cliModel: "opus-5-5", failureReason: "usageLimit" })],
+    });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Continue on" }), { key: "Enter" });
+
+    expect(screen.getByRole("menuitem", { name: "team", description: "Usage limit · resets in 42m" })).toBeDefined();
+    expect(screen.getByText("Usage limit · resets in 42m")).toBeDefined();
+    expect(screen.getByRole("menuitem", { name: "solo", description: "" })).toBeDefined();
+    expect(screen.getByRole("menuitem", { name: "old", description: "" })).toBeDefined();
   });
 
   test("a usage limit offers no Continue on menu when the connection has no other key (OS-2837)", () => {

@@ -1017,6 +1017,22 @@ describe("cliSessions", () => {
       });
     });
 
+    test("a login change forgets that runtime's Default usage limits, which may be another account's now (OS-2974)", async () => {
+      const { t, key, sessionId, profileId } = await setupLoginSession();
+      const recordedAt = Date.now();
+      await t.run((runCtx) => runCtx.db.patch("cliProfiles", profileId, { keyUsageLimits: [
+        { cliType: "codex", recordedAt },
+        { cliType: "codex", key: "work", recordedAt },
+        { cliType: "claude-code", recordedAt },
+      ] }));
+
+      await t.mutation(api.cli.sessions.updateRuntimeLoginByKey, { sessionId, apiKey: key.key, signedOut: ["claude-code", "codex"] });
+      expect((await t.run((runCtx) => runCtx.db.get("cliProfiles", profileId)))?.keyUsageLimits).toEqual([
+        { cliType: "codex", key: "work", recordedAt },
+        { cliType: "claude-code", recordedAt },
+      ]);
+    });
+
     test("writes nothing when the state is unchanged", async () => {
       const { t, key, sessionId, profileId } = await setupLoginSession();
       const before = await t.run(async (runCtx) => [await runCtx.db.get("cliSessions", sessionId), await runCtx.db.get("cliProfiles", profileId)]);

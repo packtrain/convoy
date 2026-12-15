@@ -1,4 +1,4 @@
-import type { CliNormalizedEvent } from "@/convex/lib/contracts/validators";
+import type { CliKeyUsageLimit, CliNormalizedEvent } from "@/convex/lib/contracts/validators";
 import { expandCliNormalizedEvent } from "@/convex/cli/lib/chunks/normalizedEvents";
 import type { NormalizedChunkRow, UsageLimitSeverity } from "./types";
 
@@ -136,4 +136,11 @@ export function formatUsageLimitReset(
   }
 
   return minutes > 0 ? `in ${hours}h ${minutes}m` : `in ${hours}h`;
+}
+
+/** A key's known usage limit as its menu row's second line (OS-2974). */
+export function formatKeyUsageLimit(limit: Pick<CliKeyUsageLimit, "resetsAt">, nowMs: number): string {
+  return limit.resetsAt === undefined
+    ? "Recent usage limit"
+    : `Usage limit · resets ${formatUsageLimitReset(limit.resetsAt / 1000, nowMs)}`;
 }

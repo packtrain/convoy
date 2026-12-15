@@ -23,6 +23,12 @@ describe("buildProfileReconnectPatch", () => {
     });
   });
 
+  test("forgets the connection's known usage limits, since a reconnect may bring a replaced key (OS-2974)", () => {
+    const patch = buildProfileReconnectPatch({ hostname: "my-laptop", now: 1000 });
+    expect(Object.keys(patch)).toContain("keyUsageLimits");
+    expect(patch.keyUsageLimits).toBeUndefined();
+  });
+
   test("leaves paths alone when the caller reports none", () => {
     expect(buildProfileReconnectPatch({ hostname: "my-laptop", now: 1000 })).toEqual({
       hostname: "my-laptop",

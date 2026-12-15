@@ -58,6 +58,11 @@ instead of waiting for the reset. Nothing switches keys on its own (decided
   type icon and name, as in the picker's Key section, and its accessible name
   is the key's name. No other key, no button. Replaced one button per key on
   2026-12-10: the stack pushed the title aside on a narrow pane.
+- A key with a known usage limit for the failed run's model shows it as a
+  second line on its item, which also becomes the item's accessible
+  description
+  ([cli-provider-keys.md](cli-provider-keys.md#known-usage-limits-os-2974)).
+  The item stays enabled.
 - The menu opens on its label, **Failed on <name>** or
   **Failed on Default · <type>** (the Default row's type from the picker, e.g.
   `This machine's Codex sign-in`), naming the key the run failed on. The card

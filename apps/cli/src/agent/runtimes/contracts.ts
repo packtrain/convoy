@@ -138,8 +138,14 @@ export interface RunnerExecutionResult {
   scriptResult?: ScriptResult;
 }
 
-/** Why a run failed, when the runtime can tell; `fail` takes it as `failure` (OS-2662, OS-2798). `resetsAt` is Unix ms. */
-export type RunFailure = { reason: "usageLimit"; resetsAt?: number } | { reason: "apiError" };
+/**
+ * Why a run failed, when the runtime can tell; `fail` takes it as `failure` (OS-2662, OS-2798). Times are Unix ms.
+ * `resetsAt` is the latest reset, for the continuation; `scope` says whether the limit covers every model of the
+ * credential, and `limitResetsAt` is when that limit resets, for the key's warning (OS-2974).
+ */
+export type RunFailure =
+  | { reason: "usageLimit"; resetsAt?: number; limitResetsAt?: number; scope?: "account" | "model" }
+  | { reason: "apiError" };
 
 export class RunnerExecutionError extends Error {
   continuationId?: string;

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi, onTestFinished } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { CliTypeSelector } from "./cli-type-selector";
@@ -583,6 +583,24 @@ describe("CliTypeSelector", () => {
     // A Last used row keeps the selected key, like a model pick.
     fireEvent.click(screen.getByRole("button", { name: /^Opus 5\.5\s?High$/ }));
     expect(onCliModelChange).toHaveBeenLastCalledWith("opus-5-5@work");
+
+    // A known usage limit adds a line to its key's row for the selected model; the row stays enabled (OS-2974).
+    // Only Date is faked, so the menu's own timers still run.
+    const now = 1_800_000_000_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    onTestFinished(() => void vi.useRealTimers());
+    const keyUsageLimits = [
+      { cliType: "claude-code" as const, key: "work", recordedAt: now },
+      { cliType: "claude-code" as const, model: "sonnet-5-5", resetsAt: now + 90 * 60_000, recordedAt: now },
+    ];
+    rerender(<CliTypeSelector {...props} cliModel="opus-5-5@work" keyUsageLimits={keyUsageLimits} />);
+    const workRow = screen.getByRole("menuitemradio", { name: "work key", description: "AWS Bedrock. Recent usage limit" }) as HTMLButtonElement;
+    expect(workRow.disabled).toBe(false);
+    expect(within(workRow).getByText("Recent usage limit")).toBeDefined();
+    expect(screen.getByRole("menuitemradio", { name: "Default key", description: "This machine's Claude sign-in" })).toBeDefined();
+    rerender(<CliTypeSelector {...props} cliModel="sonnet-5-5@work" keyUsageLimits={keyUsageLimits} />);
+    expect(screen.getByRole("menuitemradio", { name: "Default key", description: "This machine's Claude sign-in. Usage limit · resets in 1h 30m" })).toBeDefined();
 
     // So does a favorite, which stores no key; it reads as selected on any key.
     rerender(

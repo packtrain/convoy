@@ -112,7 +112,10 @@ where you stopped." for after the reset, if the thread's owner turned it on.
 - **Contract.** `fail` takes an optional `failure: { reason: "usageLimit",
   resetsAt? }` (`cliRunFailureValidator`), the same for both runtimes. A backend older than CLI 0.193.0
   rejects the field; the CLI warns and calls `fail` again without it, so the run
-  still fails.
+  still fails. From CLI 0.238.0 a usage limit also carries `scope` and
+  `limitResetsAt`, which decide which models the key's warning covers and
+  when it lapses
+  ([cli-provider-keys.md](cli-provider-keys.md#known-usage-limits-os-2974)).
 - **Scheduling.** `fail` calls the internal `scheduleContinuation`.
   It writes a row with `sentBy: { kind: "usageLimit" }` at `resetsAt` plus 5
   minutes, or `now` plus 5 minutes when the reset is already past. Without a
