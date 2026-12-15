@@ -8,6 +8,7 @@ const ENV_KEYS = [
   "CONVOY_BACKEND_BUILD_TIME",
   "CONVOY_BACKEND_GIT_REF",
   "CONVOY_BACKEND_VERCEL_ENV",
+  "CONVOY_UPGRADE_STOP",
   "CONVEX_SITE_URL",
 ] as const;
 
@@ -32,6 +33,7 @@ describe("appVersion.core", () => {
     process.env.CONVOY_BACKEND_BUILD_TIME = "2026-05-31T12:00:00.000Z";
     process.env.CONVOY_BACKEND_GIT_REF = "main";
     process.env.CONVOY_BACKEND_VERCEL_ENV = "production";
+    process.env.CONVOY_UPGRADE_STOP = "upgrade-stop-2026-12-15";
 
     const ctx = createTestContext();
 
@@ -40,21 +42,32 @@ describe("appVersion.core", () => {
       buildTime: "2026-05-31T12:00:00.000Z",
       gitRef: "main",
       vercelEnvironment: "production",
+      upgradeStop: "upgrade-stop-2026-12-15",
     });
   });
 
-  test("falls back to development when build id is unset", async () => {
+  test("falls back to development when build id is unset, and omits an unset upgrade stop", async () => {
     for (const key of ENV_KEYS) {
       delete process.env[key];
     }
 
     const ctx = createTestContext();
 
-    await expect(
-      ctx.t.query(api.appVersion.core.get, {})
-    ).resolves.toMatchObject({
-      buildId: "development",
-    });
+    const version = await ctx.t.query(api.appVersion.core.get, {});
+    expect(version).toMatchObject({ buildId: "development" });
+    expect(version).not.toHaveProperty("upgradeStop");
+  });
+
+  test.each([
+    ["trims a padded marker", " upgrade-stop-2026-12-14\n", "upgrade-stop-2026-12-14"],
+    ["omits a blank marker", "  ", undefined],
+  ])("%s", async (_, marker, expected) => {
+    process.env.CONVOY_UPGRADE_STOP = marker;
+
+    const ctx = createTestContext();
+
+    const version = await ctx.t.query(api.appVersion.core.get, {});
+    expect(version.upgradeStop).toBe(expected);
   });
 
   test("returns the HTTP actions origin the backend serves", async () => {

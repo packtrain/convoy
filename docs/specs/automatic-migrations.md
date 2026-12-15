@@ -361,6 +361,63 @@ starts them in place. `start.sh` removes the file after a successful run.
 releases the lock. On success it removes the 503 container before
 `up -d web`, and the stop images at the end.
 
+### The web app
+
+A frontend built from a commit after a stop can reach a backend that hasn't
+passed it, for example after `docker compose up -d --build web` without
+`start.sh`. The web app checks for that before any page renders, so before
+sign-in and app queries, and says what to do instead of failing on missing
+functions. The mockup is `/playground/backend-behind`.
+
+- `api.appVersion.core.get` returns `upgradeStop`, the marker, and leaves the
+  field out when the marker is unset. The query has been public since the
+  initial release, so an old backend answers it, without the field. No new
+  function, so no "function not found" case.
+- The frontend bundles `upgradeStops.json` and compares stops, not build IDs.
+  On Vercel the backend deploys before the new frontend is promoted, and a
+  rollback promotes an older frontend.
+- The backend is behind when `upgradeStop` is missing, or is a stop before the
+  manifest's last. A stop the manifest doesn't list is newer, so the app
+  opens: that is an older frontend, as after a rollback.
+- The gate sits inside the auth provider and wraps every page. It uses
+  `useQuery_experimental`, which returns an error instead of throwing in
+  render.
+- The auth layer still calls the backend before the gate decides: Convex
+  Auth's proxy refreshes the session, and its `SessionWatcher` queries
+  `auth:isAuthenticated`. Every backend with Convex Auth has both functions,
+  since they shipped together (OS-2492), so a backend that is behind still
+  answers them. When the backend is down, a returning visitor's session
+  refresh fails in the proxy before the page, and the unreachable screen
+  never shows. That is the proxy's outage behavior, not part of this check.
+- `next dev` and Vercel previews skip the check. `convex dev` never sets the
+  marker, and the deploy step skips the gate and the marker for a preview
+  deploy key. `next.config.ts` inlines `VERCEL_ENV` as
+  `NEXT_PUBLIC_VERCEL_ENV` for this, not the `NEXT_PUBLIC_APP_VERCEL_ENV`
+  label, which an operator can override.
+- The query trims the marker, as the deploy gate does, so a padded known stop
+  never counts as newer.
+- Once the app opens, the gate drops the subscription and never closes the
+  app again, so a later error can't unmount open work.
+
+| State | Screen |
+|---|---|
+| query loading | today's `Loading…` spinner |
+| still loading after 15 s | "Can't reach the Convoy server", with `NEXT_PUBLIC_CONVEX_URL`; Docker adds `docker compose ps backend` |
+| query failed | "Couldn't check the server version", the error and a reload button. It never says "upgrade" |
+| behind | "The server needs an upgrade". Docker shows `./start.sh`, run from `self-hosted/`; elsewhere it says to deploy the backend for this version. The footer shows both stop ids |
+
+- The screens are the same for every visitor, signed in or not, and show no
+  migration details. The only button besides reload copies a command. It is
+  hidden when `navigator.clipboard` is missing, as on plain HTTP, and the
+  command stays selectable.
+- The query is live while the gate holds, and Convex re-runs a query when an
+  environment variable it read changes. So the app opens by itself once the
+  marker catches up.
+- Docker detection is `NEXT_PUBLIC_CONVOY_INSTALL=docker`, a build argument
+  `web.Dockerfile` sets by default. Vercel never sets it.
+- No `convoy` CLI command (hard rule 19): this is a screen, not an action.
+  `convoy` already fails on its own when the backend lacks a function.
+
 ### The wait
 
 `start.sh` starts the web app, then runs `apps/web/scripts/waitForMigrations.mjs`

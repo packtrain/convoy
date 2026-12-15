@@ -113,6 +113,15 @@ The check also stops a deployment in these cases, with a message:
 
 A brand-new deployment has nothing to check and deploys straight away.
 
+The web app checks too, more simply: it compares the backend's
+`CONVOY_UPGRADE_STOP` with the last stop its own build lists. If the backend
+reports an earlier stop, or none, for example after rebuilding only the `web`
+container, every page shows "The server needs an upgrade" with both stop ids
+instead of loading. `none` means the backend reports no marker, not that a
+migration failed. Deploy the backend as above. The page opens Convoy by itself
+once `CONVOY_UPGRADE_STOP` catches up. A stop the build doesn't list counts as
+newer, so an older web build still opens against a newer backend.
+
 A restore doesn't change `CONVOY_UPGRADE_STOP`. After restoring a backup
 taken before a stop, set it to the last stop the backup had passed, or remove
 it with `npx convex env remove CONVOY_UPGRADE_STOP`. Add `--prod` when you

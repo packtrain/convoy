@@ -28,7 +28,10 @@ ARG NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/auth/callback
 ARG NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/auth/callback
 # The checkout's commit; start.sh passes it, since .git stays out of the image.
 ARG NEXT_PUBLIC_APP_BUILD_ID=development
+# Tells the backend version screen to show Docker commands; Vercel builds never set it.
+ARG NEXT_PUBLIC_CONVOY_INSTALL=docker
 ENV NEXT_PUBLIC_APP_BUILD_ID=$NEXT_PUBLIC_APP_BUILD_ID \
+    NEXT_PUBLIC_CONVOY_INSTALL=$NEXT_PUBLIC_CONVOY_INSTALL \
     NEXT_PUBLIC_CONVEX_URL=$NEXT_PUBLIC_CONVEX_URL \
     NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
     NEXT_PUBLIC_APP_ENV=$NEXT_PUBLIC_APP_ENV \

@@ -62,6 +62,8 @@ const nextConfig: NextConfig = {
       "",
     NEXT_PUBLIC_APP_VERCEL_ENV:
       process.env.NEXT_PUBLIC_APP_VERCEL_ENV ?? process.env.VERCEL_ENV ?? "",
+    // The real Vercel environment; the label above can be overridden. The backend version gate skips previews.
+    NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV ?? "",
     NEXT_PUBLIC_APP_VERSION_POLL_INTERVAL_MS:
       process.env.NEXT_PUBLIC_APP_VERSION_POLL_INTERVAL_MS ?? "",
   },
