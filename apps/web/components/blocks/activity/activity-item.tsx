@@ -347,7 +347,9 @@ export function describeActivity(activity: ActivityLog): ActivityDescriptor {
       if (changeDetails?.type === "external_link") {
         const { icon: LinkIcon, color, noun } = EXTERNAL_LINK_PRESENTATION[changeDetails.kind];
         const label = (
-          <span className="min-w-0 truncate font-medium text-foreground">{changeDetails.label}</span>
+          <span title={changeDetails.label} className="min-w-0 truncate font-medium text-foreground">
+            {changeDetails.label}
+          </span>
         );
         return {
           icon: <LinkIcon className={cn(GLYPH, color)} />,
@@ -378,7 +380,10 @@ export function describeActivity(activity: ActivityLog): ActivityDescriptor {
           icon: <Bot className={GLYPH} />,
           text: (
             <>
-              attached thread <span className="min-w-0 truncate font-medium text-foreground">{changeDetails.threadTitle}</span>
+              attached thread{" "}
+              <span title={changeDetails.threadTitle} className="min-w-0 truncate font-medium text-foreground">
+                {changeDetails.threadTitle}
+              </span>
             </>
           ),
         };

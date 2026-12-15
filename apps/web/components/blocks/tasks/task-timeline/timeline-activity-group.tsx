@@ -67,7 +67,7 @@ function TimelineActivityRow({ activity }: { activity: ActivityLog }) {
         */}
         {icon ?? <Activity className="h-3.5 w-3.5" />}
       </span>
-      <p className="flex flex-wrap items-center gap-1.5 text-sm leading-5 text-muted-foreground">
+      <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm leading-5 text-muted-foreground">
         <AuthorName
           author={{ attribution: activity.attribution, memberName: activity.userName, memberAvatarUrl: activity.userAvatarUrl }}
           className="max-w-full truncate text-foreground"
