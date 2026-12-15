@@ -29,9 +29,9 @@ other.
   automation rules) belongs inside a registered handler, not in the registry.
 - **Emit-time filtering**: `emitEvents` drops events whose type has no
   registered handler, so unconsumed types cost zero scheduled functions and
-  zero rows. Corollary: dispatch is the `events` table's only reader; never
-  build a consumer that queries the table directly, because rows only exist
-  for handled types.
+  zero rows. Corollary: dispatch and the [event key](#event-keys) lookup are
+  the `events` table's only readers; never build a consumer that queries the
+  table directly, because rows only exist for handled types.
 
 ## Data Model
 
@@ -48,13 +48,28 @@ Table `events` (`convex/schema.ts`), defined as the discriminated union
 - Payloads are minimal — ids and status literals only. Handlers load documents
   for anything richer. No denormalized names (events are short-lived, unlike
   the activity log).
-- No custom indexes and no `createdAt` field: nothing queries the table yet
-  (the janitor deletes by `_id`, `_creationTime` covers debugging). Add an
-  index only when a consumer needs a query.
+- No `createdAt` field: the janitor deletes by `_id`, and `_creationTime`
+  covers debugging. The one index is on `key` ([event keys](#event-keys)).
+  Add another only when a consumer needs a query.
 - TTL: `EVENT_TTL_MS` = 7 days (`events/lib/constants.ts`). Each ingest batch
   schedules one janitor run that deletes the batch's rows. The TTL must stay
   well under ~24.8 days — longer delays overflow Node's 32-bit `setTimeout` in
   convex-test and fire immediately.
+
+### Event keys
+
+An event may carry a `key`, a string that names what must be handled once.
+Ingest looks the key up before it stores the event. When a stored event has
+the same key, the new one is dropped: no row, and no handler sees it.
+
+- The producer builds the key. `pull_request.opened` uses
+  `pull_request.opened:<pull request id>`
+  ([Automations](automations.md#rules-every-event-passes)). An integration
+  that keeps no rows in Convoy uses the id its provider sends with the
+  event, so a delivery that arrives twice is handled once.
+- An event with no key is never dropped. A task status change has none,
+  because every change counts.
+- The bus remembers a key for as long as it keeps the row, which is the TTL.
 
 ## Event Types (v1)
 

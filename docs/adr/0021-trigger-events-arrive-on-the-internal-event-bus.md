@@ -32,6 +32,9 @@ Consequences:
   Action is a database write in a scheduled mutation, which Convex runs
   exactly once. Retries are added with the first Action that calls an
   outside service.
+- An event may carry a key, and the bus drops an event whose key it still
+  holds. That is how "opened" runs once, and how an integration with no
+  stored rows handles a delivery that arrives twice.
 - "Checks failed on a branch" has no stored row to watch. It keeps a
   provider read with retries, and emits on the bus after that read.
 

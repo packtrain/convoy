@@ -36,7 +36,7 @@ Automation.
   pair: Create a task, then Start a thread on that task.
 - Triggers and Actions are two catalogs. Any pair is allowed when the
   Trigger gives the Action what it needs ([the fit rule](#the-fit-rule)).
-- A project holds at most 50 Automations.
+- A project holds at most 200 Automations.
 
 ## The catalog
 
@@ -103,6 +103,59 @@ features need no migration.
   Start a thread. Longer chains later lift that check.
 - **Run as:** a choice, `member` or `project`
   ([Who an Automation runs as](#who-an-automation-runs-as)).
+
+### Tables and fields
+
+Two new tables. Everything else is an optional field on an existing table,
+so nothing needs a migration.
+
+**`automations`**, one row per Automation:
+
+| Field | Holds |
+|---|---|
+| `projectId`, `name` | |
+| `paused`, `pauseReason` | `pauseReason` is `run_limit` when the run limit paused it |
+| `actingUserId` | The member who last saved it |
+| `runAs` | `member` or `project` |
+| `trigger` | `kind`, named as the bus event is (`pull_request.opened`), and `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`), and `values` |
+| `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type and label. `generate_pr_guide` holds the stored composer with an empty prompt |
+| `runWindow` | When the current hour started and how many runs it has had |
+| `runCount` | How many run rows are kept, so the oldest is deleted past 100 |
+| `lastRun` | When, the outcome, and the skip reason, for the row in the list |
+
+- One index, on project, Trigger kind, and paused. An event reads by all
+  three. The settings list reads by project.
+- Condition values are strings. A thing in Convoy (repository, List, task
+  label) is stored by id, so a rename breaks nothing. A thing on GitHub
+  (label, author, branch) is stored by name.
+- The run count and the last run live on the Automation's own row. Every run
+  rewrites it, and the settings list updates live.
+- Archiving a project sets `paused` on each of its Automations, so an event
+  never reads the project.
+
+**`automationRuns`**, one row per run, skipped ones included:
+
+| Field | Holds |
+|---|---|
+| `automationId`, `projectId` | |
+| `about` | The pull request, issue, task, or commit the event was about |
+| `aboutLabel` | "#482 Fix the login redirect", kept so the row still reads when the pull request is gone |
+| `outcome`, `reason`, `missing` | `ran` or `skipped`, the skip reason, and what an `unavailable` skip found gone |
+| `threadId`, `taskId` | What came of the run |
+
+Fields on existing tables:
+
+| Table | Field | For |
+|---|---|---|
+| `cliThreads` | `automationId` | The Automation that started the thread: the "Automation" badge and the link back |
+| `cliThreads` | `automationRounds` | [The round limit](#the-round-limit): a list of Automation and count, written once at creation |
+| `cliMessages` | `sentBy` kind `automation` | The first message's badge |
+| `events` | `pull_request` and `issue` subjects, later `commit` | GitHub events on the bus |
+| `events` | `key`, with an index | "Opened" runs once. The bus drops an event whose key it still holds ([internal event bus](internal-event-bus.md#event-keys)) |
+| `events` | `automationRounds` on `task.created` | Slice 5: a task that Create a task made has no thread behind it |
+| attribution | kind `automation` | Slice 5: "Alice, by the automation Triage bugs" |
+| `integrationPullRequests`, later `integrationIssues` | `authorAssociation` | The author rule |
+| `projects` | `automations.runsPerHour` | Absent means 100 |
 
 ## Conditions
 
@@ -192,11 +245,11 @@ A run checks these in order and stops at the first that fails.
 
 | # | Rule | When it fails |
 |---|---|---|
-| 1 | The Automation is not paused and its project is not archived | Nothing, silently |
+| 1 | The Automation is not paused. Archiving a project pauses its Automations | Nothing, silently |
 | 2 | The event is fresh | Nothing, silently |
 | 3 | Every condition passes | Nothing, silently |
 | 4 | The author is one of the repository's people | Nothing, silently |
-| 5 | "Opened" runs once for each pull request or issue | Nothing, silently |
+| 5 | "Opened" runs once for each pull request or issue. The bus checks this one, before the event reaches the run | Nothing, silently |
 | 6 | The round limit | A skipped run, `round_limit` |
 | 7 | The run limit | The Automation is paused and its Acting user is notified |
 | 8 | Whoever it runs as can still act | A skipped run, `unavailable` |
@@ -219,7 +272,12 @@ is planned. Until then the rule covers issues too.
 
 **Opened once.** Reopening is not opening. A pull request that is marked
 ready, turned back into a draft, and marked ready again runs an "opened"
-Automation once.
+Automation once. The sync emits `pull_request.opened` each time with the
+key `pull_request.opened:<pull request id>`, and the bus drops the second
+one while it still holds the first
+([event keys](internal-event-bus.md#event-keys)). The bus keeps an event for
+7 days. A pull request marked ready again after more than 7 days as a draft
+runs the Automation again.
 
 **Repeats.** Outside "opened", an Automation runs each time its event
 happens. A task that goes Done, In Progress, Done runs "status changed to
