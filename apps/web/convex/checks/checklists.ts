@@ -21,7 +21,6 @@ import { errors } from "./errors";
 import { MAX_CHECKLISTS_PER_PROJECT, MAX_CHECKLIST_NAME_LENGTH } from "./lib/constants";
 import { listCheckDefinitionsByProject } from "./lib/checkDefinitionsRepo";
 import { deriveCheckRows } from "./lib/resolution";
-import { normalizeArtifactId } from "../artifacts/lib/artifactsRepo";
 import {
   deleteChecklist,
   findChecklistByNormalizedName,
@@ -318,8 +317,7 @@ async function loadChecks(
       note: result.note,
       value: result.value,
       files: result.files,
-      // Until migrations:repointCheckResultArtifacts runs, an old artifact reads as none (OS-2991).
-      artifactId: (result.artifactId && normalizeArtifactId(ctx, result.artifactId)) || undefined,
+      artifactId: result.artifactId,
       artifactName: result.artifactName,
       headSha: result.pullRequest?.headSha,
       githubPublishError: result.githubPublishError,

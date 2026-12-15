@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api, components, internal } from "./_generated/api";
-import { artifactContentCodec } from "./lib/contracts/taskDescription";
+import { internal } from "./_generated/api";
 import { migrations } from "./migrations";
 import { createTestContext } from "../convex-testing/context";
 
@@ -64,71 +63,5 @@ describe("migrations.runAll", () => {
     const after = await t.query(internal.migrations.runAllStatus, {});
     expect(after.map((m) => m.name)).toEqual(before.map((m) => m.name));
     expect(after.every((m) => m.isDone && m.state === "success")).toBe(true);
-  });
-});
-
-describe("migrations.moveTaskArtifacts", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  // OS-2991: the task keeps its artifacts, under new IDs, with bodies, comments and check results.
-  test("copies each taskArtifacts row into artifacts with its body, comments and check results", async () => {
-    const ctx = createTestContext();
-    const { t, project, user, asUser } = await ctx.setupProject();
-    const task = await ctx.task(project._id, user._id);
-    const thread = await ctx.cliThread(user._id, project._id, (await ctx.cliProfile(user._id, project._id))._id);
-    const message = await ctx.cliMessage(thread._id, thread.profileId, { role: "assistant" });
-    const row = { taskId: task._id, source: "user" as const, createdBy: user._id, updatedBy: user._id, createdAt: 1, updatedAt: 2 };
-    const old = await t.run(async (run) => {
-      const plan = await run.db.insert("taskArtifacts", { ...row, name: "Plan", fileName: "plan.md", content: "# Stale", updatedAt: 3 });
-      const page = await run.db.insert("taskArtifacts", { ...row, name: "Page", fileName: "page.html", content: "<p>Hi</p>", contentType: "html" });
-      // The live doc is ahead of the read copy.
-      const codec = artifactContentCodec();
-      await run.runMutation(components.prosemirrorSync.lib.submitSnapshot, { id: plan, version: 1, content: JSON.stringify(codec.parse("# Live")) });
-      const comment = { artifactId: plan, taskId: task._id, authorId: user._id, content: "Root", createdAt: 1, updatedAt: 1, isEdited: false };
-      const root = await run.db.insert("artifactComments", { ...comment, status: "open" });
-      await run.db.insert("artifactComments", { ...comment, content: "Reply", parentId: root });
-      await run.db.insert("checkResults", {
-        projectId: project._id,
-        taskId: task._id,
-        threadId: thread._id,
-        messageId: message._id,
-        checkKey: "plan",
-        label: "Plan",
-        status: "passed",
-        files: [],
-        artifactId: plan,
-        artifactName: "Plan",
-        threadTitle: thread.title,
-        threadOwnerId: user._id,
-        reportedAt: 1,
-      });
-      return { plan, page };
-    });
-
-    await t.mutation(internal.migrations.runAll, {});
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-
-    const artifacts = await asUser.query(api.artifacts.artifacts.listTaskArtifactsByTask, { taskId: task._id });
-    expect(artifacts.map(({ name, fileName, contentType, createdAt, updatedAt }) => ({ name, fileName, contentType, createdAt, updatedAt }))).toEqual([
-      { name: "Plan", fileName: "plan.md", contentType: "markdown", createdAt: 1, updatedAt: 3 },
-      { name: "Page", fileName: "page.html", contentType: "html", createdAt: 1, updatedAt: 2 },
-    ]);
-    const plan = artifacts.find((artifact) => artifact.name === "Plan")!._id;
-    const page = artifacts.find((artifact) => artifact.name === "Page")!._id;
-    expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: plan }))?.content).toBe("# Live");
-    expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: page }))?.content).toBe("<p>Hi</p>");
-    const comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId: plan });
-    expect(comments.map((comment) => comment.content)).toEqual(["Root", "Reply"]);
-    const checks = await asUser.query(api.checks.checklists.getForTask, { taskId: task._id });
-    expect(checks?.checks.flatMap((check) => check.results.map((result) => result.artifactId))).toEqual([plan]);
-    await t.run(async (run) => {
-      expect((await run.db.get("taskArtifacts", old.plan))?.migratedTo).toBe(plan);
-      expect((await run.runQuery(components.prosemirrorSync.lib.getSnapshot, { id: old.plan })).content).toBeNull();
-    });
   });
 });

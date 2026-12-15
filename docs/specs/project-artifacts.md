@@ -29,23 +29,22 @@ Use this only as a one-off:
 [Don't rename tables](../guidelines/convex/backend-development.md#dont-rename-tables)
 still holds.
 
-The switch takes two commits:
+The switch took two steps:
 
-1. The app reads and writes only `artifacts`. `migrations:moveTaskArtifacts`
-   copies each `taskArtifacts` row into `artifacts` and `artifactContents`,
-   under a new ID, and records it in the old row's `migratedTo`. The body
-   comes from the live doc when there is one, since the read copy can trail
-   it; the old live doc is deleted and the new artifact starts a fresh one.
-   The artifact's comments move to the new ID.
-   `migrations:repointCheckResultArtifacts` then points check results at the
-   copy. Until then, `artifactComments.artifactId` and
-   `checkResults.artifactId` accept either table's ID.
-2. The next commit drops `taskArtifacts`, `migratedTo` and the either-table
-   IDs, behind an upgrade stop tagged at the first commit.
+1. `migrations:moveTaskArtifacts` copied each `taskArtifacts` row into
+   `artifacts` and `artifactContents`, under a new ID. The body came from the
+   live doc when there was one, since the read copy can trail it; the old
+   live doc was deleted and the new artifact starts a fresh one. The
+   artifact's comments moved to the new ID, and
+   `migrations:repointCheckResultArtifacts` pointed check results at the copy.
+2. After `upgrade-stop-2026-12-15`, whose `runAll` lists both migrations, a
+   follow-up dropped `taskArtifacts` and narrowed `artifactComments.artifactId`
+   and `checkResults.artifactId` to `Id<"artifacts">`. Installs that skip
+   versions deploy the stop first, so their rows are migrated before the
+   narrowed schema arrives.
 
 Each task keeps its artifacts and `artifactCount`. Other references to an old
-ID don't move: `?artifact=` links, IDs in thread messages, CLI state. Between
-the deploy and the end of the migration, old artifacts don't show.
+ID don't move: `?artifact=` links, IDs in thread messages, CLI state.
 
 The Convex modules move from `convex/tasks/` to `convex/artifacts/`, so
 function paths change from `tasks/artifacts:*` to `artifacts/artifacts:*`

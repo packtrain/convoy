@@ -97,7 +97,6 @@ export const listByArtifact = query({
         const isAuthor = comment.authorId === user._id;
         return {
           ...comment,
-          artifactId: args.artifactId,
           authorName: author?.name ?? "Unknown",
           authorAvatarUrl: author?.avatarUrl ?? null,
           canEdit: isAuthor,

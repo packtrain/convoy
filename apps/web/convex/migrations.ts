@@ -6,8 +6,6 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import schema from "./schema";
 import { mergeThreadStreamMetadata, syncThreadAccess } from "./cli/threads/lib/cliThreadsRepo";
 import { toThreadStreamMetadata } from "./lib/contracts/validators";
-import { deleteSyncedDoc, readSyncedDoc } from "./lib/collaboration/sync";
-import { artifactContentCodec } from "./lib/contracts/taskDescription";
 
 /** Define data migrations here with `migrations.define` and list them in `runAll`. */
 export const migrations = new Migrations<DataModel, typeof schema>(components.migrations, {
@@ -36,46 +34,9 @@ export const moveThreadStreamMetadata = migrations.define({
   },
 });
 
-/** OS-2991: copy each taskArtifacts row into artifacts and artifactContents, under a new ID, and repoint its comments. */
-export const moveTaskArtifacts = migrations.define({
-  table: "taskArtifacts",
-  migrateOne: async (ctx, old) => {
-    if (old.migratedTo) return;
-    const task = await ctx.db.get("tasks", old.taskId);
-    if (!task) return;
-    const { _id, _creationTime, content, contentType = "markdown", migratedTo, ...fields } = old;
-    void _creationTime;
-    void migratedTo;
-    const artifactId = await ctx.db.insert("artifacts", { ...fields, projectId: task.projectId, contentType });
-    // The live doc can be ahead of the read copy; the new artifact starts a fresh one from the body.
-    const codec = artifactContentCodec();
-    const live = contentType === "markdown" ? await readSyncedDoc(ctx, _id, codec.schema) : null;
-    await ctx.db.insert("artifactContents", { artifactId, content: live ? codec.serialize(live) : content });
-    if (live) await deleteSyncedDoc(ctx, _id);
-    const comments = await ctx.db
-      .query("artifactComments")
-      .withIndex("by_artifact_and_createdAt", (q) => q.eq("artifactId", _id))
-      .collect();
-    for (const comment of comments) await ctx.db.patch("artifactComments", comment._id, { artifactId });
-    return { migratedTo: artifactId };
-  },
-});
-
-/** OS-2991: point check results at the artifact moveTaskArtifacts made; one with no copy loses its artifact. */
-export const repointCheckResultArtifacts = migrations.define({
-  table: "checkResults",
-  migrateOne: async (ctx, result) => {
-    const oldId = result.artifactId && ctx.db.normalizeId("taskArtifacts", result.artifactId);
-    if (!oldId) return;
-    return { artifactId: (await ctx.db.get("taskArtifacts", oldId))?.migratedTo };
-  },
-});
-
 const RUN_ALL = [
   internal.migrations.backfillThreadAccess,
   internal.migrations.moveThreadStreamMetadata,
-  internal.migrations.moveTaskArtifacts,
-  internal.migrations.repointCheckResultArtifacts,
 ];
 
 /** Every deploy calls this (docs/specs/automatic-migrations.md). An empty list throws, so keep one entry. */
