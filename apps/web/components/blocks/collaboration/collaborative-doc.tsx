@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReference } from "convex/server";
 import { Extension, type AnyExtension, type JSONContent } from "@tiptap/core";
 import { skipTrailingNodeMeta } from "@tiptap/extensions";
@@ -12,15 +12,30 @@ import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/lib/toast";
 import { getMutationErrorMessage } from "@/lib/errors";
+import { api } from "@/convex/_generated/api";
+import { PresenceFacepile } from "./presence-facepile";
+import { remoteCarets, type PresentPerson } from "./remote-carets";
+import { useDocPresence, type DocPresenceApi } from "./use-doc-presence";
 
-/** A row's sync API: the prosemirror-sync functions plus `open` (convex/lib/collaboration/sync.ts). */
-type DocSyncApi = SyncApi & { open: FunctionReference<"mutation", "public", { id: string }, null> };
+/** A row's sync API: the prosemirror-sync functions plus `open` and presence (convex/lib/collaboration/sync.ts). */
+type DocSyncApi = SyncApi & DocPresenceApi & { open: FunctionReference<"mutation", "public", { id: string }, null> };
 
 /** What an editor needs to join the live doc: extra extensions and the content to start from. */
 export type SyncedContent = { extensions: AnyExtension[]; content: JSONContent };
 
 // Each snapshot rewrites the row's read copy, so it keeps the old 3 s autosave cadence.
 const SNAPSHOT_DEBOUNCE_MS = 3000;
+// The server times a session out at 2.5× this (HEARTBEAT_INTERVAL_MS in convex/lib/collaboration/sync.ts).
+const HEARTBEAT_INTERVAL_MS = 30_000;
+// Caret and avatar ring colors, picked by user ID. White label text stays at 4.5:1 or more on each,
+// even at the read-only editor's 80% opacity.
+const PERSON_COLORS = ["#b71c1c", "#92400e", "#14532d", "#1e40af", "#6b21a8", "#9d174d", "#115e59", "#3730a3"];
+
+function personColor(userId: string) {
+  let hash = 0;
+  for (const char of userId) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  return PERSON_COLORS[Math.abs(hash) % PERSON_COLORS.length];
+}
 
 // One toast id: the library reports a failure on every edit while the server keeps rejecting them.
 function reportSyncError(error: unknown) {
@@ -56,22 +71,52 @@ export function snapshotOnClose(submit: (version: number, content: string) => vo
   });
 }
 
-/**
- * Loads a live synced doc and hands its sync extensions to `children`, which builds the editor.
- * `children` gets null when there is no doc to join (read-only, or `open` failed); it should render the read copy read-only.
- * See docs/specs/collaborative-documents.md.
- */
-export function CollaborativeDoc(props: {
+type CollaborativeDocProps = {
   syncApi: DocSyncApi;
   docId: string;
   readOnly: boolean;
   loading: ReactNode;
-  children: (synced: SyncedContent | null) => ReactNode;
-}) {
-  const { syncApi, docId, readOnly, loading, children } = props;
+  children: (synced: SyncedContent | null, presence: ReactNode) => ReactNode;
+};
+
+/**
+ * Loads a live synced doc and hands its sync extensions to `children`, which builds the editor.
+ * `children` gets null when there is no doc to join (read-only, or `open` failed); it should render the read copy read-only.
+ * `presence` shows who else is in the doc, for the editor's toolbar. See docs/specs/collaborative-documents.md.
+ */
+export function CollaborativeDoc(props: CollaborativeDocProps) {
+  // The editor's client ID names its user, so the user must be known before the editor exists.
+  const viewer = useQuery(api.users.core.current);
+  if (!viewer) return <>{props.loading}</>;
+  return <LiveDoc {...props} userId={viewer._id} />;
+}
+
+function LiveDoc(props: CollaborativeDocProps & { userId: string }) {
+  const { syncApi, docId, readOnly, loading, children, userId } = props;
   const open = useMutation(syncApi.open);
   const submitSnapshot = useMutation(syncApi.submitSnapshot);
-  const sync = useTiptapSync(syncApi, docId, { snapshotDebounceMs: SNAPSHOT_DEBOUNCE_MS, onSyncError: reportSyncError });
+  // `<userId>:<tab>`: steps then name their author, for remote carets (#remote-carets).
+  // Not crypto.randomUUID: plain-http origins (previews, LAN installs) lack it.
+  const [clientId] = useState(() => `${userId}:${Math.random().toString(36).slice(2, 10)}`);
+  const sync = useTiptapSync(syncApi, docId, { snapshotDebounceMs: SNAPSHOT_DEBOUNCE_MS, onSyncError: reportSyncError, clientId });
+  const [carets] = useState(() => remoteCarets(clientId));
+
+  // The version the server was at on open: steps up to it are history and draw no caret. Same query and
+  // args as the sync extension's own subscription, so it adds none; skipped once read, so versions don't re-render.
+  const [historyVersion, setHistoryVersion] = useState<number>();
+  const openedAtVersion = useQuery(syncApi.latestVersion, historyVersion === undefined ? { id: docId } : "skip");
+  if (historyVersion === undefined && openedAtVersion !== undefined) setHistoryVersion(openedAtVersion ?? 0);
+  useEffect(() => {
+    if (historyVersion !== undefined) carets.setHistoryVersion(historyVersion);
+  }, [carets, historyVersion]);
+
+  const present = useDocPresence(syncApi, docId, HEARTBEAT_INTERVAL_MS);
+  const others = useMemo<PresentPerson[]>(
+    () => (present ?? []).filter((person) => person.userId !== userId).map((person) => ({ ...person, color: personColor(person.userId) })),
+    [present, userId]
+  );
+  useEffect(() => carets.setPeople(others), [carets, others]);
+  const presence = <PresenceFacepile people={others} />;
 
   const [openFailed, setOpenFailed] = useState(false);
   // Creates a missing doc, and catches up a snapshot the last editor never sent.
@@ -87,8 +132,8 @@ export function CollaborativeDoc(props: {
     if (!extension || !initialContent) return null;
     const submit = (version: number, content: string) =>
       void submitSnapshot({ id: docId, version, content }).catch(() => undefined);
-    return { extensions: [extension, snapshotOnClose(submit)], content: initialContent as JSONContent };
-  }, [docId, extension, initialContent, submitSnapshot]);
+    return { extensions: [extension, snapshotOnClose(submit), carets.extension], content: initialContent as JSONContent };
+  }, [carets, docId, extension, initialContent, submitSnapshot]);
 
   if (openFailed && !synced && !readOnly) {
     return (
@@ -109,11 +154,11 @@ export function CollaborativeDoc(props: {
             Retry
           </Button>
         </div>
-        {children(null)}
+        {children(null, presence)}
       </div>
     );
   }
   if (sync.isLoading || (!synced && !readOnly)) return <>{loading}</>;
   // Remount when a read-only viewer's missing doc appears, so the editor joins it.
-  return <Fragment key={synced ? "synced" : "static"}>{children(synced)}</Fragment>;
+  return <Fragment key={synced ? "synced" : "static"}>{children(synced, presence)}</Fragment>;
 }

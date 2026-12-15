@@ -186,6 +186,15 @@ describe("TaskDescriptionEditor", () => {
     expect(screen.queryByRole("button", { name: "Copy as markdown" })).toBeNull();
   });
 
+  test("counts the toolbar's end content, such as the facepile, against the room for every action", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { width: this.hasAttribute("data-toolbar-end") ? 60 : 590 } as DOMRect;
+    });
+    render(<TaskDescriptionEditor value={null} onSave={vi.fn()} toolbarEnd={<span>Avatars</span>} />);
+
+    expect(screen.getByRole("button", { name: "More formatting" })).toBeTruthy();
+  });
+
   test("measures the toolbar once the editor exists, after a first render without it", () => {
     mockToolbarWidth(360);
     editorMocks.nullOnFirstRender = true;

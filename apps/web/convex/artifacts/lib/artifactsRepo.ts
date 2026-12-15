@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { errors } from "../errors";
-import { deleteSyncedDoc, readSyncedDoc } from "../../lib/collaboration/sync";
+import { deleteDocPresence, deleteSyncedDoc, readSyncedDoc } from "../../lib/collaboration/sync";
 import { artifactContentCodec } from "../../lib/contracts/taskDescription";
 import type { Attribution } from "../../lib/contracts/attribution";
 import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
@@ -166,6 +166,7 @@ export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"artifacts"
     await ctx.db.delete("artifactComments", comment._id);
   }
   if (canHaveLiveDoc(artifact)) await deleteSyncedDoc(ctx, artifact._id);
+  else await deleteDocPresence(ctx, artifact._id);
   const content = await getContentRow(ctx, artifact._id);
   if (content) await ctx.db.delete("artifactContents", content._id);
   await ctx.db.delete("artifacts", artifact._id);

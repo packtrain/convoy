@@ -192,10 +192,15 @@ built outside the editor.
 - `Insert table` adds a table; see [Tables](#tables). Horizontal rules render
   and can be edited, but have no insert button. They come from agents and
   paste.
-- The toolbar stays one row. Below 560px wide, undo, redo, quote, code block,
-  strike, underline, highlight, `Insert table` and `Copy as markdown` move into
-  a `More formatting` menu at the end; headings, lists, bold, italic, link and
-  image stay inline. A toolbar narrower than that scrolls horizontally.
+- The toolbar stays one row. When it has less than 560px for its actions,
+  undo, redo, quote, code block, strike, underline, highlight, `Insert table`
+  and `Copy as markdown` move into a `More formatting` menu at the end;
+  headings, lists, bold, italic, link and image stay inline. A toolbar narrower than that scrolls horizontally.
+- A live description ends the toolbar with the avatars of the other people in
+  it ([Collaborative documents → Presence](collaborative-documents.md#presence)).
+  Arrow keys reach them like the buttons; a toolbar item that isn't a button
+  joins the one Tab stop with `data-toolbar-item`. Whatever ends the toolbar
+  (avatars, the mobile table of contents) counts against that 560px.
 
 ## Tables
 

@@ -9,11 +9,9 @@ import { requireArtifactAccess, requireLiveEditableArtifact } from "./lib/permis
 import { normalizeArtifactId, patchArtifactContentCopy, readArtifactContent, updateArtifact } from "./lib/artifactsRepo";
 
 // A Markdown artifact's content (docs/specs/task-artifacts.md#live-editing).
-export const { getSnapshot, submitSnapshot, latestVersion, getSteps, submitSteps, open } = defineSyncApi({
+export const { getSnapshot, submitSnapshot, latestVersion, getSteps, submitSteps, open, heartbeat, disconnect, listPresence } = defineSyncApi({
   normalizeId: normalizeArtifactId,
-  checkRead: async (ctx, id) => {
-    await requireArtifactAccess(ctx, id, ProjectPermission.TASK_VIEW);
-  },
+  checkRead: (ctx, id) => requireArtifactAccess(ctx, id, ProjectPermission.TASK_VIEW),
   checkWrite: requireLiveEditableArtifact,
   codec: artifactContentCodec,
   // Editors reach the doc through steps and snapshots, so the data: rule holds here too.
@@ -25,7 +23,7 @@ export const { getSnapshot, submitSnapshot, latestVersion, getSteps, submitSteps
     const content = artifactContentCodec().serialize(doc);
     if (!edited) return await patchArtifactContentCopy(ctx, artifact, content);
     if (content === (await readArtifactContent(ctx, artifact))) return;
-    // Steps carry no author, so the snapshot's sender is logged as the editor.
+    // A snapshot can cover several people's steps, and agents' too; its sender is logged as the editor.
     await updateArtifact(ctx, artifact, { content }, user._id);
     await logArtifactActivity(ctx, "artifact_updated", { taskId: artifact.taskId, userId: user._id, attribution: undefined, fileName: artifact.fileName });
   },

@@ -1,0 +1,34 @@
+diff --git a/dist/tiptap/core.d.ts b/dist/tiptap/core.d.ts
+index 9a3511b90be7520afe8420e6b521ba090a0c50a8..bea02e72a86a466d96a5ce17d2b958fe4d00d451 100644
+--- a/dist/tiptap/core.d.ts
++++ b/dist/tiptap/core.d.ts
+@@ -31,6 +31,8 @@ export type UseSyncOptions = {
+      * @default true
+      */
+     warnOnUnsyncedClose?: boolean;
++    /** The collab plugin's client ID; random when omitted. */
++    clientId?: string | number;
+ };
+ /** The methods of `ConvexClient` that the extension calls. */
+ type SyncClient = Pick<ConvexClient, "query" | "mutation" | "onUpdate">;
+diff --git a/dist/tiptap/core.js b/dist/tiptap/core.js
+index f65b59dbeed9b634f461c20149746b56aafffd82..8a15b6132ef931294146166ef3dbb74b4be669c4 100644
+--- a/dist/tiptap/core.js
++++ b/dist/tiptap/core.js
+@@ -218,6 +218,7 @@ export function syncExtension(convex, id, syncApi, initialState, opts) {
+             return [
+                 collab.collab({
+                     version: initialState.initialVersion,
++                    clientID: opts?.clientId,
+                 }),
+             ];
+         },
+@@ -318,7 +319,7 @@ async function doSync(editor, convex, syncApi, id, serverVersion, initialState,
+ function receiveSteps(editor, steps, clientIds) {
+     editor.view.dispatch(collab.receiveTransaction(editor.state, steps, clientIds, {
+         mapSelectionBackward: true,
+-    }));
++    }).setMeta("convexSyncClientIds", clientIds));
+ }
+ // How many rebase rounds the post-destroy flush attempts before giving up and
+ // reporting the steps as lost. Successful submissions don't count — they always

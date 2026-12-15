@@ -57,7 +57,8 @@
     },
     "patchedDependencies": {
       "@convex-dev/auth@2.1.0": "patches/@convex-dev__auth@2.1.0.patch",
-      "@tiptap/extension-list@3.35.2": "patches/@tiptap__extension-list@3.35.2.patch"
+      "@tiptap/extension-list@3.35.2": "patches/@tiptap__extension-list@3.35.2.patch",
+      "@convex-dev/prosemirror-sync@0.3.0": "patches/@convex-dev__prosemirror-sync@0.3.0.patch"
     }
   }
 }

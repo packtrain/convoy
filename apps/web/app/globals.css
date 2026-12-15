@@ -350,6 +350,49 @@
   z-index: 50;
 }
 
+/* Remote carets in live docs (components/blocks/collaboration/remote-carets.ts). The name fades
+   3 s after the caret is drawn, so neighbouring labels don't stay stacked; the colored line stays. */
+.collaboration-caret {
+  position: relative;
+  margin-inline: -1px;
+  border-left: 2px solid var(--caret-color);
+  pointer-events: none;
+  word-break: normal;
+}
+
+.collaboration-caret::after {
+  content: attr(data-name);
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 0.25rem;
+  border-radius: 3px 3px 3px 0;
+  background: var(--caret-color);
+  color: white;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  font-style: normal;
+  line-height: 1.4;
+  white-space: nowrap;
+  user-select: none;
+  animation: collaboration-caret-label 0.3s ease 3s forwards;
+}
+
+@keyframes collaboration-caret-label {
+  to {
+    opacity: 0;
+  }
+}
+
+@media print {
+  .collaboration-caret {
+    display: none;
+  }
+}
+
 .ui-playground-admonition {
   display: flex;
   gap: 0.75rem;

@@ -35,7 +35,8 @@ Nothing in the module names a consumer.
   `ProsemirrorSync` instance and:
   - `defineSyncApi(handler)`, which returns one table's client functions
     (`getSnapshot`, `submitSnapshot`, `latestVersion`, `getSteps`,
-    `submitSteps`) plus `open`.
+    `submitSteps`) plus `open` and the presence functions (`heartbeat`,
+    `disconnect`, `listPresence`).
   - `editSyncedDocMarkdown(ctx, id, codec, edit)`, the agent edit path. It
     returns the new doc, or null when the doc does not exist yet. Storing the
     doc is the caller's job.
@@ -47,8 +48,9 @@ Nothing in the module names a consumer.
     pages through them.
 - **UI**: `components/blocks/collaboration/`. Its `index.ts` exports
   `CollaborativeDoc`, which takes the sync API, a doc ID and `readOnly`. It
-  hands the sync extensions and starting content to a render prop, and the
-  consumer builds its own editor with its own toolbar and schema extensions.
+  hands the sync extensions, the starting content and a facepile to a render
+  prop, and the consumer builds its own editor with its own toolbar and
+  schema extensions. Both consumers put the facepile at the toolbar's end.
 
 ## Consumers
 
@@ -93,7 +95,7 @@ Agent writes to a row without a doc write the read copy directly, as before.
 Rows nobody opened in the editor have no doc at all.
 
 Permanently deleting a task deletes its doc: `deleteSyncedDoc` removes the
-snapshots and schedules the step deletion. A soft delete keeps it, so restore
+snapshots and the presence room, and schedules the step deletion. A soft delete keeps it, so restore
 brings the live doc back. An artifact's doc goes with the artifact
 (`deleteArtifact` in its repo), whether the artifact or its task is deleted.
 Moving an artifact keeps its doc, since the ID doesn't change.
@@ -105,8 +107,8 @@ The row keeps a read copy (`tasks.description`) for search, emails and lists.
 - **Editor edits.** The editing client sends a snapshot 3 s after its last
   synced change, the old autosave cadence, because each snapshot rewrites the
   row and reruns every list query that reads it. `onSnapshot` writes the read
-  copy and logs the edit as the snapshot's sender, since steps carry no
-  author.
+  copy and logs the edit as the snapshot's sender. A snapshot can cover
+  several people's steps, and agents' too, so the log doesn't split them.
 - **Trailing paragraphs.** Only a local edit can make Tiptap append a
   paragraph after a final heading, list, table or other non-paragraph block.
   `CollaborativeDoc` sets `skipTrailingNodeMeta` on transactions that leave
@@ -214,6 +216,95 @@ edit then fails with `OptimisticConcurrencyControlFailure` (OS-2938).
 - The web app writes through `submitSteps`, which the sync client rebases and
   resends itself, so it needs no retry.
 
+## Presence
+
+Each open doc shows the other people in it as avatars at the toolbar's end,
+and a named caret where each of them last typed (OS-2944). You don't see
+yourself, so the facepile is empty when you are alone. Viewers count:
+`CollaborativeDoc` joins on every task view, editable or not.
+
+### Avatars
+
+The `@convex-dev/presence` component (0.4.1) stores sessions and times them
+out. The room is the doc ID. The functions come from `defineSyncApi`, and the
+client uses our own hook, `useDocPresence`, not the component's.
+
+- **Heartbeat.** A visible tab sends `heartbeat` every 30 s, and a hidden one
+  sends nothing, from mount on. It needs the table's `checkRead`
+  (`TASK_VIEW`) and records the caller's user. The server sets the interval
+  itself, so nobody can stay listed longer. A failed heartbeat is dropped and
+  the next tick tries again.
+- **Leaving.** Hiding the tab or unmounting the editor disconnects at once.
+  Each visible stretch gets its own session, so a heartbeat that returns
+  after a hide (even one sent before a quick hide and show) disconnects the
+  session it got and leaves the new one alone. A closed tab disconnects
+  through a `sendBeacon` to `disconnect` on `pagehide`, repeating any
+  disconnect from a hide that hasn't landed yet. `disconnect` takes the
+  session token and no auth, since a beacon carries none. A crashed tab drops off when its session times out, 2.5× the
+  interval (75 s), through the component's one deployment-wide worker.
+- **List.** `listPresence` takes the doc ID and runs `checkRead` each time,
+  so losing access ends the feed. It returns the online users with their
+  name and avatar. The component's own `list` takes a room token instead.
+  That token never rotates, so a saved one would keep working after access
+  is gone, and we don't use it.
+- **Deletion.** `deleteSyncedDoc` removes the room too, with every presence
+  row a viewer ever left there. An HTML artifact has no synced doc but can
+  still get a room from a heartbeat, so `deleteArtifact` removes its room
+  with `deleteDocPresence`. The removal runs in the deleting transaction: a
+  room holds one row per person who ever viewed the doc, so it stays as
+  small as the project's membership.
+- **Size.** The component lists at most 104 online people per room. A doc
+  with more open at once shows 104, and the rest get no avatar or caret.
+- The facepile shows three avatars and a `+N` count, each ringed in the
+  person's caret color, with the name in a tooltip. Each avatar and the count
+  take focus, which opens the tooltip, and the toolbar's arrow keys reach
+  them inside its one Tab stop (`data-toolbar-item`). The group's accessible
+  name lists everyone. Touch shows no names: tooltips don't open on tap.
+
+### Remote carets
+
+Carets add no writes and no subscriptions: every editor already receives
+every step.
+
+- **Client IDs name the author.** Each editor's collab client ID is
+  `<userId>:<tab>`, so every step it sends says who made it. `submitSteps`
+  rejects a client ID of that form that names someone other than the caller.
+  Agent edits keep `transform` and get no caret.
+- **The patch.** The client hands received steps to prosemirror-collab
+  without their client IDs. `patches/@convex-dev__prosemirror-sync@0.3.0.patch`
+  sets them on the transaction (`convexSyncClientIds`) and lets us pass the
+  client ID in.
+- **Placement.** For each author, the caret goes where their last received
+  step's change ends, mapped through the rest of the transaction. A received
+  batch that was rebased over local typing sits after the inverted local
+  steps (`rebased` meta). Every later transaction maps the caret along.
+  Mapping keeps a caret before text inserted right at it, so typing there
+  leaves it where its author stopped.
+- **History.** Steps up to the version the server was at when the editor
+  opened draw nothing, though the editor replays them from an older
+  snapshot. `CollaborativeDoc` reads that version once from `latestVersion`,
+  the same subscription the sync extension holds, then skips the query so
+  later versions don't re-render the editor.
+- **The label.** The name is CSS-generated from `data-name`, so it isn't
+  text in the doc: printing, Download as PDF and the table of contents read
+  the editor's text, and print hides carets altogether. The name fades 3 s
+  after each edit by its author, so labels of people typing side by side
+  don't stay stacked; the colored line stays. Someone else's typing only
+  moves the caret and doesn't bring the name back.
+- A caret shows only while its person is in the facepile, and only once they
+  have typed since you opened the doc. Two tabs of one user share a caret.
+- Colors come from the user ID, out of eight that keep white label text at
+  4.5:1 or more, even at the read-only editor's 80% opacity. On a dark
+  background the 2 px caret line is dimmer (about 2–3:1).
+- Someone who only moves their cursor or selects text doesn't move their
+  caret. Live selection carets would need throttled writes to their own table
+  and positions mapped across versions; we build them only if last-edit
+  carets fall short.
+
+### No CLI command
+
+Presence is visual only: an agent has nothing to act on (hard rule 19).
+
 ## Costs
 
 - An open editor holds one subscription, `latestVersion`, which returns one
@@ -231,6 +322,21 @@ edit then fails with `OptimisticConcurrencyControlFailure` (OS-2938).
 - An agent edit that conflicts with typing runs again, up to four more times
   ([Busy documents](#busy-documents)); each attempt costs the same reads as
   the first. A failed attempt writes nothing.
+- Each visible tab with a doc on screen sends a heartbeat every 30 s: 120
+  calls an hour. A heartbeat patches the tab's `sessions` row, which
+  `listPresence` never reads, so it re-runs nobody's subscription. 50 users with a doc
+  visible 4 hours a day for 22 days make about 530k calls a month, about $1
+  at $2 per million. The disconnect worker adds about 4 calls a minute while
+  anyone is online, whatever the user count.
+- `listPresence` is one subscription per open editor. It checks access, so
+  viewers don't share it. It re-runs when someone joins or leaves, a tab
+  hiding or showing included, and when a row its access check reads
+  changes: the task, or the artifact and its task, so every read-copy
+  snapshot too. Each run reads the access check, the room's online presence
+  rows and one user row each. With three people in a doc, one of them
+  switching tabs re-runs three small queries.
+- `heartbeat` and `submitSteps` take the caller from the access check they
+  already run, so presence adds no user read.
 - Each agent Markdown read (`get_task` with `descriptionFormat: "markdown"`)
   reads the newest snapshot and its steps. The web app never asks for
   Markdown, so it pays nothing.
@@ -248,9 +354,11 @@ edit then fails with `OptimisticConcurrencyControlFailure` (OS-2938).
   since it edits the current doc, so the `update_task` and CLI
   `--description` help point agents at it for part edits. A 3-way merge
   against the version the agent read is the follow-up ([OS-2870](https://app.convoy.build/o/opensana/OS?task=OS-2870)).
-- No remote carets or presence avatars. The component has no cursor layer.
-- prosemirror-sync is pre-1.0, documents are capped at 1 MB, and steps carry
-  no author.
+- Carets show where someone last typed, not their live cursor or selection
+  ([Remote carets](#remote-carets)).
+- prosemirror-sync and presence are pre-1.0, and documents are capped at
+  1 MB. A step's author is known only from its client ID, so snapshots still
+  log their sender as the editor.
 - An empty paragraph between two blocks that one agent edit changes is
   replaced along with them.
 - Two adjacent lists of the same kind come back from Markdown as one list, so

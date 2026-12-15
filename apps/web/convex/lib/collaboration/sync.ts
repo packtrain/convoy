@@ -1,3 +1,4 @@
+import { Presence } from "@convex-dev/presence";
 import { ProsemirrorSync } from "@convex-dev/prosemirror-sync";
 import type { JSONContent } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
@@ -6,11 +7,16 @@ import { ConvexError, v } from "convex/values";
 import { components } from "../../_generated/api";
 import { diffTopLevelBlocks } from "./blockDiff";
 import type { DataModel, Id, TableNames } from "../../_generated/dataModel";
-import { mutation, type MutationCtx, type QueryCtx } from "../../_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
+import { getUsersByIds, normalizeUserId } from "../../users/lib/usersRepo";
 
 // Live collaborative documents. See docs/specs/collaborative-documents.md.
 const prosemirrorSync = new ProsemirrorSync(components.prosemirrorSync);
 const component = components.prosemirrorSync.lib;
+// Who is in a doc; the room is the doc ID. See docs/specs/collaborative-documents.md#presence.
+const presence = new Presence(components.presence);
+// A session times out at 2.5× this; the client heartbeats at the same pace (collaborative-doc.tsx).
+const HEARTBEAT_INTERVAL_MS = 30_000;
 
 /** A doc's schema and its Markdown form, as agents read and write it. */
 export type MarkdownCodec = {
@@ -19,11 +25,14 @@ export type MarkdownCodec = {
   parse: (markdown: string) => JSONContent;
 };
 
+/** The caller, as both access checks return it. */
+type Caller = { user: { _id: Id<"users"> } };
+
 /** What a table whose rows own a synced doc provides. The doc ID is the row's ID. `checkWrite`'s result reaches the write callbacks. */
-export type SyncedDocHandler<T extends TableNames, TAccess> = {
+export type SyncedDocHandler<T extends TableNames, TAccess extends Caller> = {
   /** The table's repo helper; a string that isn't one of its IDs gives null. */
   normalizeId: (ctx: QueryCtx, id: string) => Id<T> | null;
-  checkRead: (ctx: QueryCtx, id: Id<T>) => Promise<void>;
+  checkRead: (ctx: QueryCtx, id: Id<T>) => Promise<Caller>;
   checkWrite: (ctx: MutationCtx, id: Id<T>) => Promise<TAccess>;
   codec: () => MarkdownCodec;
   /** Content of a doc created on first open, from the row's read copy. */
@@ -60,7 +69,7 @@ function parseOrThrow<T>(parse: () => T, message: string): T {
 const clientIdValidator = v.union(v.string(), v.number());
 
 /** A table's client sync API plus `open`, which creates a missing doc and catches up a stale snapshot. */
-export function defineSyncApi<T extends TableNames, TAccess>(handler: SyncedDocHandler<T, TAccess>) {
+export function defineSyncApi<T extends TableNames, TAccess extends Caller>(handler: SyncedDocHandler<T, TAccess>) {
   const rowId = (ctx: QueryCtx, id: string) => {
     const docId = handler.normalizeId(ctx, id);
     if (!docId) throw new ConvexError("Document not found");
@@ -102,7 +111,11 @@ export function defineSyncApi<T extends TableNames, TAccess>(handler: SyncedDocH
       v.object({ status: v.literal("synced") })
     ),
     handler: async (ctx, args) => {
-      await handler.checkWrite(ctx, rowId(ctx, args.id));
+      const { user } = await handler.checkWrite(ctx, rowId(ctx, args.id));
+      // A `<userId>:<tab>` client ID names the author of its steps, for remote carets.
+      if (typeof args.clientId === "string" && args.clientId.includes(":") && !args.clientId.startsWith(`${user._id}:`)) {
+        throw new ConvexError("Invalid client");
+      }
       const { schema } = handler.codec();
       for (const step of args.steps) {
         const parsed = parseOrThrow(() => Step.fromJSON(schema, JSON.parse(step)), "Invalid step");
@@ -138,7 +151,41 @@ export function defineSyncApi<T extends TableNames, TAccess>(handler: SyncedDocH
     },
   });
 
-  return { ...api, submitSteps, open };
+  // Read access is enough to be listed, under the caller's own account.
+  const heartbeat = mutation({
+    args: { id: v.string(), sessionId: v.string() },
+    returns: v.object({ sessionToken: v.string() }),
+    handler: async (ctx, { id, sessionId }) => {
+      const { user } = await handler.checkRead(ctx, rowId(ctx, id));
+      const { sessionToken } = await presence.heartbeat(ctx, id, user._id, sessionId, HEARTBEAT_INTERVAL_MS);
+      return { sessionToken };
+    },
+  });
+
+  // The session token is the credential: a closing tab's beacon sends no auth.
+  const disconnect = mutation({
+    args: { sessionToken: v.string() },
+    returns: v.null(),
+    handler: async (ctx, { sessionToken }) => {
+      await presence.disconnect(ctx, sessionToken);
+      return null;
+    },
+  });
+
+  // Checks access on every run, so losing it ends the feed (not the component's shared room token).
+  const listPresence = query({
+    args: { id: v.string() },
+    returns: v.array(v.object({ userId: v.string(), name: v.string(), image: v.optional(v.string()) })),
+    handler: async (ctx, { id }) => {
+      await handler.checkRead(ctx, rowId(ctx, id));
+      // The component caps a room at 104 online; we support fewer (docs/specs/collaborative-documents.md#avatars).
+      const online = await presence.listRoom(ctx, id, true);
+      const ids = online.map((person) => normalizeUserId(ctx, person.userId)).filter((userId) => userId !== null);
+      return (await getUsersByIds(ctx, ids)).flatMap((user) => (user ? [{ userId: user._id as string, name: user.name, image: user.avatarUrl }] : []));
+    },
+  });
+
+  return { ...api, submitSteps, open, heartbeat, disconnect, listPresence };
 }
 
 /** A synced doc at its latest version, or null when it does not exist. For reads that must not trail the read copy. */
@@ -147,9 +194,15 @@ export async function readSyncedDoc(ctx: QueryCtx, id: string, schema: Schema): 
   return loaded ? (loaded.doc.toJSON() as JSONContent) : null;
 }
 
-/** Deletes a synced doc's snapshots and steps, for a row deleted for good. */
+/** Deletes a synced doc's snapshots, steps and presence room, for a row deleted for good. */
 export async function deleteSyncedDoc(ctx: MutationCtx, id: string) {
   await ctx.runMutation(component.deleteDocument, { id });
+  await deleteDocPresence(ctx, id);
+}
+
+/** Deletes a row's presence room. Viewing alone creates one, even for a row that can have no synced doc. */
+export async function deleteDocPresence(ctx: MutationCtx, id: string) {
+  await presence.removeRoom(ctx, id);
 }
 
 /**
