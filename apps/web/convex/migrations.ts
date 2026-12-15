@@ -16,9 +16,11 @@ import {
   getThreadById,
   getThreadClaimLeaseExpiresAt,
   getThreadCodexUsageCursor,
+  mergeThreadStreamMetadata,
   setThreadCodexUsageCursor,
   syncThreadAccess,
 } from "./cli/threads/lib/cliThreadsRepo";
+import { toThreadStreamMetadata } from "./lib/contracts/validators";
 
 /** Define data migrations here with `migrations.define` and list them in `runAll`. */
 export const migrations = new Migrations<DataModel, typeof schema>(components.migrations, {
@@ -115,11 +117,25 @@ export const backfillThreadAccess = migrations.define({
   },
 });
 
+/** OS-2624: move stream-folded `metadata` into `cliThreadStreamMetadata`, leaving only `cli` on the thread. */
+export const moveThreadStreamMetadata = migrations.define({
+  table: "cliThreads",
+  migrateOne: async (ctx, thread) => {
+    if (Object.keys(toThreadStreamMetadata(thread.metadata)).length === 0) {
+      return undefined;
+    }
+    // Seeds a row from the legacy fields only when none exists; an existing row is newer.
+    await mergeThreadStreamMetadata(ctx, thread, () => ({}));
+    return { metadata: thread.metadata?.cli ? { cli: thread.metadata.cli } : undefined };
+  },
+});
+
 const RUN_ALL = [
   internal.migrations.moveAgentThreadWorkToTable,
   internal.migrations.migrateLegacySessionHeartbeats,
   internal.migrations.moveThreadClaimLeases,
   internal.migrations.backfillThreadAccess,
+  internal.migrations.moveThreadStreamMetadata,
 ];
 
 /** Every deploy calls this (docs/specs/automatic-migrations.md). An empty list throws, so keep one entry. */

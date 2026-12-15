@@ -54,7 +54,7 @@ This document defines the context-window usage meter rendered under the shared C
 - If `usedTokens <= 0` or `maxTokens <= 0`, the synthetic chunk normalizes to
   silent metadata and no context-window event is emitted.
 - The synthetic chunk is durable (not ephemeral), and its value is also
-  persisted on the thread doc (Shared State Rules below). Per-call events are
+  persisted on the stream metadata row (Shared State Rules below). Per-call events are
   not persisted there.
 - No data migration or backfill: stored `result` chunks are re-normalized on
   read, so stale cumulative-usage meters disappear immediately; threads show
@@ -125,27 +125,28 @@ This document defines the context-window usage meter rendered under the shared C
 ## Shared State Rules
 
 - The latest valid `context-window` event that carries `maxTokens` is folded
-  onto the thread doc at chunk-insert time as
-  `cliThreads.metadata.contextWindow` (OS-1889), the same fold that keeps the
+  into the thread's stream metadata row at chunk-insert time as
+  `cliThreadStreamMetadata.contextWindow` (OS-1889, OS-2624), the same fold that keeps the
   plan (`docs/specs/cli-thread-plan-progress.md` → Where the plan lives). The
   chunk window a reader loads is bounded to roughly ten messages, and the
   snapshot is emitted once per turn, so a long streaming turn pushes the
   previous turn's snapshot out of the window.
 - The thread summary that `get_thread` and `convoy threads get` return carries
-  this snapshot plus a computed `usedPercentage` (OS-2664). See
-  [mcp-server.md](mcp-server.md) → `get_thread`.
-- Max-less per-call events (OS-1900) never touch the thread doc: they would
-  patch `cliThreads` on every API call in the streaming path, which otherwise
-  never writes it.
+  this snapshot plus a computed `usedPercentage` (OS-2664). Project and group
+  lists carry it only with `convoy threads list --include-context` or MCP
+  `list_threads` `includeContext: true`. See [mcp-server.md](mcp-server.md) →
+  `get_thread`.
+- Max-less per-call events (OS-1900) are never stored: they would patch the
+  row on every API call in the streaming path.
 - The client keeps the newest stream snapshot: the latest event's `usedTokens`
   with `maxTokens` carried forward from the newest event that has one, else
-  from the previous stream snapshot, else from the thread doc. It renders that
+  from the previous stream snapshot, else from the stored snapshot. It renders that
   when the loaded chunks hold one (it is newer), and the thread snapshot
   otherwise. Without any max source the meter stays hidden. The stream
   derivation belongs to shared thread stream state, not to per-message
   assistant render state.
-- `usage-limit` snapshots follow the same rule: folded per window onto
-  `cliThreads.metadata.usageLimits`, merged under the stream-derived set.
+- `usage-limit` snapshots follow the same rule: folded per window into
+  `cliThreadStreamMetadata.usageLimits`, merged under the stream-derived set.
   New snapshots retain their chunk observation time as `reportedAt`. Old
   snapshots without this optional field keep an unknown age. Claude `/usage`
   can display these historical values below the warning threshold; see

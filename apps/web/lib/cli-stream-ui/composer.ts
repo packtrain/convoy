@@ -1012,14 +1012,14 @@ function applyEventToMessage(
 
     case "plan-progress":
     case "plan-step-update": {
-      // The plan is thread state, folded into `cliThreads.metadata.plan` at
+      // The plan is thread state, folded into `cliThreadStreamMetadata.plan` at
       // insert time and read by the composer steps chip. It never renders
       // inline: an update per step would bury the stream.
       break;
     }
 
     case "goal": {
-      // Goal state is folded into `cliThreads.metadata.goal` and read by the
+      // Goal state is folded into `cliThreadStreamMetadata.goal` and read by the
       // composer goal button; the transcript shows the paired runtime notices.
       break;
     }

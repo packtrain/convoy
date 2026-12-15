@@ -1,6 +1,7 @@
-import { expect, test, describe } from "vitest";
+import { expect, test, describe, vi } from "vitest";
 import { api } from "../../_generated/api";
 import { createTestContext, setupFakeTimers } from "../../../convex-testing";
+import { enrichThreadSummaries } from "../lib/threadSummaries";
 
 setupFakeTimers();
 
@@ -554,6 +555,56 @@ describe("listSummaries (OS-1626)", () => {
     });
   });
 
+  // New rather than extending "same fields as getSummary": the opt-in needs a snapshot, a legacy
+  // snapshot, a missing one and a container on one page, in three call shapes.
+  test("returns context windows only with includeContext, and never for containers (OS-2624)", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id, PATHS);
+    const at = (lastActivityAt: number) => ({ pathId: "path-1", path: "/repo/path-1", lastActivityAt });
+    const stored = await ctx.cliThread(user._id, project._id, profile._id, {
+      ...at(4), metadata: { contextWindow: { usedTokens: 50_000, maxTokens: 200_000 } },
+    });
+    const legacy = await ctx.cliThread(user._id, project._id, profile._id, {
+      ...at(3), metadata: { contextWindow: { usedTokens: 1, maxTokens: 4 } }, withoutStreamMetadataRow: true,
+    });
+    const none = await ctx.cliThread(user._id, project._id, profile._id, at(2));
+    const container = await ctx.cliThread(user._id, project._id, profile._id, { kind: "group", status: "completed", lastActivityAt: 1 });
+    const list = (includeContext?: boolean) => asUser.query(api.cli.threads.summaries.listSummaries, {
+      projectId: project._id, paginationOpts: PAGE, ...(includeContext === undefined ? {} : { includeContext }),
+    });
+
+    for (const result of [await list(), await list(false)]) {
+      expect(result.page.map((row) => row.threadId)).toEqual([stored._id, legacy._id, none._id, container._id]);
+      for (const row of result.page) expect(row).not.toHaveProperty("contextWindow");
+    }
+    const [storedRow, legacyRow, noneRow, containerRow] = (await list(true)).page;
+    expect(storedRow.contextWindow).toEqual({ usedTokens: 50_000, maxTokens: 200_000, usedPercentage: 25 });
+    expect(legacyRow.contextWindow).toEqual({ usedTokens: 1, maxTokens: 4, usedPercentage: 25 });
+    expect(noneRow).not.toHaveProperty("contextWindow");
+    expect(containerRow).not.toHaveProperty("contextWindow");
+    expect((await asUser.query(api.cli.threads.summaries.getSummary, { threadId: legacy._id }))?.contextWindow)
+      .toEqual(legacyRow.contextWindow);
+  });
+
+  test("a default page reads no stream metadata (OS-2624)", async () => {
+    const ctx = createTestContext();
+    const { user, project, t } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id, PATHS);
+    const thread = await ctx.cliThread(user._id, project._id, profile._id, {
+      metadata: { contextWindow: { usedTokens: 1, maxTokens: 2 } },
+    });
+    await t.run(async (c) => {
+      const doc = (await c.db.get("cliThreads", thread._id))!;
+      const query = vi.spyOn(c.db, "query");
+      await enrichThreadSummaries(c, [doc]);
+      expect(query.mock.calls.filter((call) => call[0] === "cliThreadStreamMetadata")).toEqual([]);
+      await enrichThreadSummaries(c, [doc], { includeContext: true });
+      expect(query.mock.calls.filter((call) => call[0] === "cliThreadStreamMetadata")).toHaveLength(1);
+      query.mockRestore();
+    });
+  });
+
   test("resolves online state for every row from one batched lookup", async () => {
     const ctx = createTestContext();
     const { user, project, asUser } = await ctx.setupProject();
@@ -959,6 +1010,21 @@ describe("listGroupSummaries (OS-1626)", () => {
       pathId: "path-1",
       path: "/repo/path-1",
     });
+  });
+
+  test("returns members' context windows only with includeContext (OS-2624)", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id, PATHS);
+    const container = await ctx.cliThread(user._id, project._id, profile._id, { kind: "group", status: "completed" });
+    await ctx.cliThread(user._id, project._id, profile._id, {
+      parentThreadId: container._id, metadata: { contextWindow: { usedTokens: 1, maxTokens: 2 } },
+    });
+    const list = (includeContext?: boolean) =>
+      asUser.query(api.cli.threads.summaries.listGroupSummaries, { parentThreadId: container._id, includeContext });
+
+    expect((await list())[0]).not.toHaveProperty("contextWindow");
+    expect((await list(true))[0].contextWindow).toEqual({ usedTokens: 1, maxTokens: 2, usedPercentage: 50 });
   });
 
   /**

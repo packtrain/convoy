@@ -5,6 +5,7 @@ import { gen } from "./generators";
 import { normalizeCliChunkToEvent } from "../convex/cli/lib/chunks/normalizedEvents";
 import { deriveThreadStatusProjection } from "../convex/cli/lib/watchStatus";
 import { toThreadAccessRow } from "../convex/cli/threads/lib/cliThreadsRepo";
+import { toThreadStreamMetadata } from "../convex/lib/contracts/validators";
 import { OrgRole, ProjectRole, InvitationRole, InvitationStatus } from "../lib/authz/roles";
 import { INBOX_LIST_NAME, INBOX_LIST_REF } from "../convex/tasks/lib/lists/resolution";
 import { createPersistedTaskListKey } from "../convex/lib/contracts/taskListKeys";
@@ -23,7 +24,10 @@ type CommentOverrides = Partial<Omit<Doc<"taskComments">, "_id" | "_creationTime
 type OrganizationInvitationOverrides = Partial<Omit<Doc<"organizationInvitations">, "_id" | "_creationTime">>;
 type CliProfileOverrides = Partial<Omit<Doc<"cliProfiles">, "_id" | "_creationTime">>;
 type CliSessionOverrides = Partial<Omit<Doc<"cliSessions">, "_id" | "_creationTime">>;
-type CliThreadOverrides = Partial<Omit<Doc<"cliThreads">, "_id" | "_creationTime">> & { withoutAccessRow?: true };
+type CliThreadOverrides = Partial<Omit<Doc<"cliThreads">, "_id" | "_creationTime">> & {
+  withoutAccessRow?: true;
+  withoutStreamMetadataRow?: true;
+};
 type CliMessageOverrides = Partial<Omit<Doc<"cliMessages">, "_id" | "_creationTime">>;
 type CliMessageChunkInput = {
   type: string;
@@ -356,7 +360,7 @@ export async function buildCliThread(
   userId: Id<"users">,
   projectId: Id<"projects">,
   profileId: Id<"cliProfiles">,
-  { withoutAccessRow, ...overrides }: CliThreadOverrides = {}
+  { withoutAccessRow, withoutStreamMetadataRow, ...overrides }: CliThreadOverrides = {}
 ) {
   const now = gen.now();
   const pathId = overrides.pathId ?? gen.pathId();
@@ -382,6 +386,13 @@ export async function buildCliThread(
     deletedAt: overrides.deletedAt,
     ...overrides,
   };
+  // Stream fields in `metadata` go to their own row (OS-2624); `withoutStreamMetadataRow`
+  // keeps them on the thread, modelling a thread from before `moveThreadStreamMetadata`.
+  const streamMetadata = toThreadStreamMetadata(overrides.metadata);
+  const hasStreamMetadata = !withoutStreamMetadataRow && Object.keys(streamMetadata).length > 0;
+  if (hasStreamMetadata) {
+    data.metadata = overrides.metadata?.cli ? { cli: overrides.metadata.cli } : undefined;
+  }
   // Mirror the production write seam: `statusProjection` is always derived (OS-1259).
   data.statusProjection = overrides.statusProjection ?? deriveThreadStatusProjection(data);
   const id = await db.insert("cliThreads", data);
@@ -390,7 +401,16 @@ export async function buildCliThread(
   if (!withoutAccessRow) {
     await db.insert("cliThreadAccess", toThreadAccessRow({ ...data, _id: id }));
   }
+  if (hasStreamMetadata) {
+    await db.insert("cliThreadStreamMetadata", { threadId: id, ...streamMetadata });
+  }
   return { ...data, _id: id };
+}
+
+/** A thread's stored stream metadata (OS-2624): its row, else the legacy thread `metadata`. */
+export async function readThreadStreamMetadata(db: DB, threadId: Id<"cliThreads">) {
+  const row = await db.query("cliThreadStreamMetadata").withIndex("by_threadId", (q) => q.eq("threadId", threadId)).unique();
+  return toThreadStreamMetadata(row ?? (await db.get(threadId))?.metadata);
 }
 
 // CLI Message builder

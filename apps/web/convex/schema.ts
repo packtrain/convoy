@@ -42,6 +42,7 @@ import {
   cliThreadRepoBranchValidator,
   cliThreadRepoPullRequestValidator,
   cliThreadMetadataValidator,
+  cliThreadStreamMetadataValidator,
   cliWorktreeOpKindValidator,
   cliHistoryScopeValidator,
   cliWorktreeOpStatusValidator,
@@ -1119,6 +1120,14 @@ export default defineSchema({
     checklistId: v.optional(v.id("checklists")),
   }).index("by_threadId", ["threadId"]),
 
+  // Thread state folded from the chunk stream: plan, context window, usage limits, background
+  // tasks, goal, proposed plan, stop confirmation (OS-2624). Folds write this row, so they re-run
+  // no thread list. Spec: docs/architecture/cli-bridge.md#thread-stream-metadata-row.
+  cliThreadStreamMetadata: defineTable({
+    threadId: v.id("cliThreads"),
+    ...cliThreadStreamMetadataValidator.fields,
+  }).index("by_threadId", ["threadId"]),
+
   // A thread's Agent files at creation, never changed (docs/specs/agent-files.md#snapshot). Own table so thread lists never load it.
   cliThreadAgentFiles: defineTable({
     threadId: v.id("cliThreads"),
@@ -1267,8 +1276,8 @@ export default defineSchema({
     // Denormalized thread-level state derived from the chunk stream (OS-1442) or the message
     // stream (OS-1454). Lives here because both lists are paginated: anything computed by
     // scanning what the client loaded is wrong once the source scrolls out of the window.
-    // Holds the agent's plan, the last-used CLI selection, and the latest context-window
-    // and usage-limit snapshots (OS-1889), each absent until produced.
+    // Holds the last-used CLI selection. The stream fields moved to `cliThreadStreamMetadata`
+    // (OS-2624) and are legacy here until `moveThreadStreamMetadata` has run.
     metadata: v.optional(cliThreadMetadataValidator),
     readAt: v.optional(v.number()), // When user last read this chat (null = unread)
     attentionAcknowledgedAt: v.optional(v.number()),

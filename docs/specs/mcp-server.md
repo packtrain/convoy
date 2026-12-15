@@ -1508,16 +1508,17 @@ carries no selection and runs on the machine's default model or effort. A
 container omits both. Without them, a spawner could not tell that a thread it
 created without `cliModel` fell back to the machine's default (OS-2556).
 
-It returns `contextWindow` too: `{ usedTokens, maxTokens, usedPercentage }`,
-read from `metadata.contextWindow`, so again no extra read (OS-2664). The
+It returns `contextWindow` too: `{ usedTokens, maxTokens, usedPercentage }`
+(OS-2664), read from the thread's `cliThreadStreamMetadata` row: one indexed
+read, since stream folds moved off the thread row (OS-2624). The
 snapshot is the last one the runtime reported with a max, which is where the
 stored value comes from (see
 [cli-thread-context-window-meter.md](cli-thread-context-window-meter.md)). For
 Claude Code that is the end of the last turn, so a streaming turn's value can
 lag. `usedPercentage` is `usedTokens / maxTokens * 100` rounded to one decimal
 and not clamped. The field is absent until a snapshot exists, and a container
-omits it. `convoy threads get` prints it as a `Context:` line, and
-`threads list --json` rows carry it.
+omits it. `convoy threads get` prints it as a `Context:` line. List rows carry
+it only on request; see `list_threads`.
 
 `projectId` is the thread's **own** project, carried by both branches (OS-1634).
 It is what a caller holding only a thread id must authorize a second call on — the
@@ -1587,6 +1588,7 @@ though the child carries no flag of its own (see
 | `projectId` | string | No* | — | Project ID. Not needed when `threadId` is set |
 | `threadId` | string | No | — | Container ID: list that group's members instead of the project's threads |
 | `includeDone` | boolean | No | `false` | Include threads marked done |
+| `includeContext` | boolean | No | `false` | Add each ordinary row's `contextWindow` |
 | `limit` | integer | No | `20` | Page size, 1–50. **Ignored when `threadId` is set** |
 | `cursor` | string \| null | No | `null` | Pagination cursor. Not used when `threadId` is set |
 
@@ -1611,17 +1613,26 @@ finished group lists as `{ page: [], isDone: true }`, so `/ccc` runs skipped
 `mark_thread_done` on the container. `hasMore` is `!isDone` for the project list
 and always `false` for the drill-down.
 
-**Every row is exactly what `get_thread` returns for that ID** — one validator
-(`cliThreadSummaryValidator` in `convex/cli/lib/validators.ts`), not a narrower
-list variant, so an agent can act on a row without a follow-up call. The fields a
+**Every row is what `get_thread` returns for that ID, except `contextWindow`**
+(opt-in, below) — one validator (`cliThreadSummaryValidator` in
+`convex/cli/lib/validators.ts`), not a narrower list variant, so an agent can act
+on a row without a follow-up call. The fields a
 list might have dropped as "per-row
 expensive" are not: the page's profiles are one batched load, and its online state
 is **one indexed read per distinct profile** on the page — never a project-keyed
 session scan, which would disagree with `get_thread` for a session predating
 `cliSessions.projectId` (see `getOnlineSessionsByProfiles`). Forking the tier
 would have bought an external contract where `targetOnline: undefined` means "not a
-thread" from one tool and "we didn't look" from the other. A field is absent for
-exactly one reason: the row is a container.
+thread" from one tool and "we didn't look" from the other. A target field such as
+`targetOnline` is absent for exactly one reason: the row is a container.
+
+**`contextWindow` is the one opt-in field** (OS-2624). It lives on the stream
+metadata row, so a page would pay one read per row, and the reactive web lists
+would re-run on every fold. Rows carry it only with `includeContext: true`
+(`convoy threads list --include-context`, kept in the next-page command); a
+default page does no stream metadata read. A row with no snapshot, and a
+container, omit it either way. Before OS-2624 a row carried any available
+snapshot by default, so a JSON caller that reads it from a list must now opt in.
 
 **A group is one row, not its members.** A container appears with `kind`,
 `childCount`, and `aggregateStatus` (raw, and with no `status` — same rules as

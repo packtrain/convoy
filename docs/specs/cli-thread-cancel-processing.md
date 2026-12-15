@@ -277,7 +277,7 @@ immediately. The composer separately shows "Stopping…" until the CLI confirms
 runtime shutdown. Last-known job descriptions stay available in that indicator,
 labelled as last-known rather than running or confirmed stopped.
 
-`metadata.stopConfirmation` holds one bounded record: run ID, assistant message
+The stream metadata row's `stopConfirmation` (OS-2624) holds one bounded record: run ID, assistant message
 ID, claiming session ID when present, request time, confirmation status, optional
 acknowledgment time, and the last valid jobs snapshot for that assistant. A new
 Stop replaces this record. Repeated Stop while idle preserves it. A superseding

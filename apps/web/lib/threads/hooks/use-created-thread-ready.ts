@@ -24,6 +24,11 @@ export function useCreatedThreadReady(created: CreatedThreadTarget | undefined):
     api.cli.messages.listEnvelopesByThread,
     created ? { threadId: created.threadId } : "skip"
   );
+  // `useCliThread` shows nothing until this answers too (OS-2624).
+  const streamMetadata = useQuery(
+    api.cli.threads.core.getStreamMetadata,
+    created ? { threadId: created.threadId } : "skip"
+  );
   // The first group addition creates the container in that mutation, so `getGroup`
   // subscribes from scratch and the strip would fall back to placeholders.
   const group = useQuery(
@@ -35,6 +40,7 @@ export function useCreatedThreadReady(created: CreatedThreadTarget | undefined):
     created !== undefined &&
     thread !== undefined &&
     envelopes !== undefined &&
+    streamMetadata !== undefined &&
     (created.containerId === undefined || group !== undefined)
   );
 }

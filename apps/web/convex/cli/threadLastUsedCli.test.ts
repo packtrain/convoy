@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestContext } from "../../convex-testing";
+import { createTestContext, readThreadStreamMetadata } from "../../convex-testing";
 
 /**
  * The thread's last-used runtime selection is denormalized onto
@@ -58,10 +58,7 @@ async function setup() {
   };
 
   const readPlanSteps = (threadId: Id<"cliThreads">) =>
-    t.run(async (runCtx) => {
-      const thread = await runCtx.db.get("cliThreads", threadId);
-      return thread?.metadata?.plan?.steps ?? null;
-    });
+    t.run(async (runCtx) => (await readThreadStreamMetadata(runCtx.db, threadId)).plan?.steps ?? null);
 
   return { ctx, user, project, profile, asUser, t, createThread, readSelection, readPlanSteps };
 }

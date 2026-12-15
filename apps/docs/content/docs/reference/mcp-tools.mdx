@@ -1109,12 +1109,16 @@ members of one thread group.
 | `projectId` | `string` | When not URL-configured | Project ID. Not needed when `threadId` is set. |
 | `threadId` | `string` | No | A thread group / workflow run container ID: list that group's members instead of the project's threads. |
 | `includeDone` | `boolean` | No | Include threads marked done. Default `false`. |
+| `includeContext` | `boolean` | No | Add each thread's `contextWindow`. Default `false`. |
 | `limit` | `integer` | No | Page size, 1–50. Default `20`. Ignored when `threadId` is set. |
 | `cursor` | `string \| null` | No | Pagination cursor. Default `null`. Not used when `threadId` is set. |
 
 Every row carries the same fields as [`get_thread`](#get_thread), so you
 can act on a listed thread — send it a message, spawn a Group child on its
-machine — without a second call.
+machine — without a second call. The exception is `contextWindow`, which a
+row carries only when you set `includeContext`. Rows used to include it by
+default, so a caller that reads it from a list needs to pass
+`includeContext: true`. `get_thread` still returns it.
 
 A **thread group or workflow run** appears as a single row (`kind`,
 `childCount`, `aggregateStatus`) rather than as its members, so a page of

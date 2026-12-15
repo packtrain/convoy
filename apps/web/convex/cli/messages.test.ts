@@ -3,7 +3,7 @@ import { makeFunctionReference } from "convex/server";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { errors } from "./errors";
-import { createTestContext, type TestContext } from "../../convex-testing";
+import { createTestContext, readThreadStreamMetadata, type TestContext } from "../../convex-testing";
 import { STRANDED_ASSISTANT_SCAN_LIMIT } from "./lib/cliMessagesRepo";
 import { CHUNK_DELETE_BATCH_SIZE } from "./lib/chunks/lifecycle";
 import { ENVELOPE_WINDOW_LIMIT, PENDING_UPLOAD_RETENTION_MS } from "./lib/constants";
@@ -8107,7 +8107,7 @@ describe("Codex proposed plans", () => {
       const { t, asUser, chat, message, append, session, apiKey } = await setupPlanRun();
       await append([planChunk, turnChunk("completed")]);
       expect(
-        (await t.run((ctx) => ctx.db.get("cliThreads", chat._id)))?.metadata?.proposedPlan?.ready
+        (await t.run((ctx) => readThreadStreamMetadata(ctx.db, chat._id))).proposedPlan?.ready
       ).toBe(true);
       if (end === "fail") {
         await t.mutation(api.cli.messages.fail, {
@@ -8129,7 +8129,7 @@ describe("Codex proposed plans", () => {
         });
       }
       expect(
-        (await t.run((ctx) => ctx.db.get("cliThreads", chat._id)))?.metadata?.proposedPlan
+        (await t.run((ctx) => readThreadStreamMetadata(ctx.db, chat._id))).proposedPlan
       ).toBeUndefined();
     }
   );
@@ -8145,7 +8145,7 @@ describe("Codex proposed plans", () => {
     });
     const thread = await t.run((ctx) => ctx.db.get("cliThreads", chat._id));
     expect(thread?.status).toBe("waiting_input");
-    expect(thread?.metadata?.proposedPlan).toMatchObject({ messageId: message._id, ready: true });
+    expect((await t.run((ctx) => readThreadStreamMetadata(ctx.db, chat._id))).proposedPlan).toMatchObject({ messageId: message._id, ready: true });
   });
 
   test("keeps a completed native proposal actionable after its turn ends", async () => {
@@ -8155,7 +8155,7 @@ describe("Codex proposed plans", () => {
     await finish();
     const thread = await t.run((ctx) => ctx.db.get("cliThreads", chat._id));
     expect(thread?.status).toBe("waiting_input");
-    expect(thread?.metadata?.proposedPlan).toMatchObject({
+    expect((await t.run((ctx) => readThreadStreamMetadata(ctx.db, chat._id))).proposedPlan).toMatchObject({
       messageId: message._id,
       itemId: "plan-1",
       turnId: "turn-1",
@@ -8194,7 +8194,7 @@ describe("Codex proposed plans", () => {
         expect((await ctx.db.get("cliMessages", message._id))?.cliContext?.continuationId).toBe(
           "codex-continuation"
         );
-        expect((await ctx.db.get("cliThreads", chat._id))?.metadata?.proposedPlan).toBeUndefined();
+        expect((await readThreadStreamMetadata(ctx.db, chat._id)).proposedPlan).toBeUndefined();
       });
       await expect(asUser.mutation(api.cli.messages.send, args)).rejects.toThrow(
         "This plan is no longer awaiting approval"
@@ -8241,7 +8241,7 @@ describe("Codex proposed plans", () => {
     await finish();
     const thread = await t.run((ctx) => ctx.db.get("cliThreads", chat._id));
     expect(thread?.status).toBe("completed");
-    expect(thread?.metadata?.proposedPlan).toBeUndefined();
+    expect((await t.run((ctx) => readThreadStreamMetadata(ctx.db, chat._id))).proposedPlan).toBeUndefined();
   });
 
   test("a draft or question-only turn never enables approval", async () => {
@@ -8265,7 +8265,7 @@ describe("Codex proposed plans", () => {
   });
 
   test("approval identity survives a long tail and is available from the thread query", async () => {
-    const { t, asUser, chat, message, append, finish } = await setupPlanRun();
+    const { asUser, chat, message, append, finish } = await setupPlanRun();
     await append([planChunk]);
     await append(
       Array.from({ length: 205 }, () => ({
@@ -8275,8 +8275,8 @@ describe("Codex proposed plans", () => {
     );
     await append([turnChunk("completed")]);
     await finish();
-    const thread = await t.run((ctx) => ctx.db.get("cliThreads", chat._id));
-    expect(thread?.metadata?.proposedPlan?.messageId).toBe(message._id);
+    const stream = await asUser.query(api.cli.threads.core.getStreamMetadata, { threadId: chat._id });
+    expect(stream?.proposedPlan?.messageId).toBe(message._id);
     await expect(
       asUser.mutation(api.cli.messages.send, {
         threadId: chat._id,
@@ -8297,7 +8297,7 @@ describe("Codex proposed plans", () => {
       cliMode: "plan",
     });
     await t.run(async (ctx) => {
-      expect((await ctx.db.get("cliThreads", chat._id))?.metadata?.proposedPlan).toBeUndefined();
+      expect((await readThreadStreamMetadata(ctx.db, chat._id)).proposedPlan).toBeUndefined();
       expect((await ctx.db.get("cliMessages", sentId))?.cliMode).toBe("plan");
     });
   });
@@ -8327,7 +8327,7 @@ describe("Codex proposed plans", () => {
       await finish();
       const thread = await t.run((ctx) => ctx.db.get("cliThreads", chat._id));
       expect(thread?.status).toBe("completed");
-      expect(thread?.metadata?.proposedPlan).toBeUndefined();
+      expect((await t.run((ctx) => readThreadStreamMetadata(ctx.db, chat._id))).proposedPlan).toBeUndefined();
     }
   );
 
@@ -8343,6 +8343,6 @@ describe("Codex proposed plans", () => {
     await finish();
     const thread = await t.run((ctx) => ctx.db.get("cliThreads", chat._id));
     expect(thread?.status).toBe("pending");
-    expect(thread?.metadata?.proposedPlan).toBeUndefined();
+    expect((await t.run((ctx) => readThreadStreamMetadata(ctx.db, chat._id))).proposedPlan).toBeUndefined();
   });
 });

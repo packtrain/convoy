@@ -20,7 +20,7 @@ import type {
   CliThreadGoal,
   CliThreadUsageLimit,
 } from "../../../lib/contracts/validators";
-import { toCliAccountUsage } from "../../../lib/contracts/validators";
+import { toCliAccountUsage, type CliThreadStreamMetadata } from "../../../lib/contracts/validators";
 import {
   deleteCliMessageChunk,
   insertCliMessageChunk,
@@ -36,7 +36,7 @@ import {
   setStreamHeadOrder,
 } from "../cliMessageStreamHeadsRepo";
 import { setMessageChunkOrder } from "../cliMessagesRepo";
-import { getThreadById, mergeThreadStreamMetadata } from "../../threads/lib/cliThreadsRepo";
+import { getThreadById, getThreadStreamMetadata, mergeThreadStreamMetadata } from "../../threads/lib/cliThreadsRepo";
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -138,7 +138,7 @@ export async function insertMessageChunkRows(
   if (args.message.role === "assistant" && args.message.cliType === "claude-code" &&
     normalizedEvents.some(event => event.kind === "account-usage" && event.usage.source === "unavailable")) {
     const thread = await getThreadById(ctx, args.message.threadId);
-    const limits = thread?.metadata?.usageLimits ?? [];
+    const limits = (thread && (await getThreadStreamMetadata(ctx, thread)).usageLimits) ?? [];
     if (limits.length > 0) {
       for (const [index, event] of normalizedEvents.entries()) {
         if (event.kind !== "account-usage" || event.usage.source !== "unavailable") continue;
@@ -204,48 +204,47 @@ async function applyProposedPlanEvents(
   if (indices.length === 0) return;
   const thread = await getThreadById(ctx, message.threadId);
   if (!thread) return;
-  let proposal = thread.metadata?.proposedPlan;
-  for (const index of indices) {
-    const event = events[index];
-    if (event.kind === "proposed-plan") {
-      proposal = event.text.trim()
-        ? {
-            messageId: message._id,
-            itemId: event.itemId,
-            turnId: event.turnId,
-            chunkId: chunkIds[index],
-            ready: false,
-          }
-        : undefined;
-      continue;
+  await mergeThreadStreamMetadata(ctx, thread, ({ proposedPlan: previous }) => {
+    let proposal = previous;
+    for (const index of indices) {
+      const event = events[index];
+      if (event.kind === "proposed-plan") {
+        proposal = event.text.trim()
+          ? {
+              messageId: message._id,
+              itemId: event.itemId,
+              turnId: event.turnId,
+              chunkId: chunkIds[index],
+              ready: false,
+            }
+          : undefined;
+        continue;
+      }
+      if (chunks[index].type === "turn/started") {
+        proposal = undefined;
+        continue;
+      }
+      if (!proposal || proposal.messageId !== message._id) continue;
+      let payload: unknown;
+      try {
+        payload = JSON.parse(chunks[index].data);
+      } catch {
+        continue;
+      }
+      const turn = isRecord(payload) && isRecord(payload.turn) ? payload.turn : null;
+      proposal =
+        turn?.id === proposal.turnId && turn.status === "completed"
+          ? { ...proposal, ready: true }
+          : undefined;
     }
-    if (chunks[index].type === "turn/started") {
-      proposal = undefined;
-      continue;
-    }
-    if (!proposal || proposal.messageId !== message._id) continue;
-    let payload: unknown;
-    try {
-      payload = JSON.parse(chunks[index].data);
-    } catch {
-      continue;
-    }
-    const turn = isRecord(payload) && isRecord(payload.turn) ? payload.turn : null;
-    proposal =
-      turn?.id === proposal.turnId && turn.status === "completed"
-        ? { ...proposal, ready: true }
-        : undefined;
-  }
-  const previous = thread.metadata?.proposedPlan;
-  if (
-    proposal?.messageId !== previous?.messageId ||
-    proposal?.itemId !== previous?.itemId ||
-    proposal?.turnId !== previous?.turnId ||
-    proposal?.chunkId !== previous?.chunkId ||
-    proposal?.ready !== previous?.ready
-  ) {
-    await mergeThreadStreamMetadata(ctx, thread, { proposedPlan: proposal });
-  }
+    const changed =
+      proposal?.messageId !== previous?.messageId ||
+      proposal?.itemId !== previous?.itemId ||
+      proposal?.turnId !== previous?.turnId ||
+      proposal?.chunkId !== previous?.chunkId ||
+      proposal?.ready !== previous?.ready;
+    return changed ? { proposedPlan: proposal } : undefined;
+  });
 }
 
 /** Latest snapshot per window, newest event winning (usage is state, not a log). */
@@ -315,9 +314,9 @@ function foldGoalEvents(
 }
 
 /**
- * Fold this batch's thread-level events into `cliThreads.metadata`: plan
- * (OS-1442), context window and usage limits (OS-1889), goal (OS-2276). They live on the
- * thread rather than being derived from chunks at read time because the
+ * Fold this batch's thread-level events into `cliThreadStreamMetadata` (OS-2624): plan
+ * (OS-1442), context window and usage limits (OS-1889), goal (OS-2276). They are stored
+ * rather than being derived from chunks at read time because the
  * message list is paginated: a reader may not hold the source chunks. See
  * docs/specs/cli-thread-plan-progress.md → Where the plan lives.
  */
@@ -359,51 +358,46 @@ async function applyThreadMetadataEvents(
   if (!thread) {
     return;
   }
+  await mergeThreadStreamMetadata(ctx, thread, (stored) => {
+    // Only write what changed: a no-op patch would re-run `getStreamMetadata` for every viewer.
+    const patch: Partial<Pick<CliThreadStreamMetadata, "plan" | "contextWindow" | "usageLimits" | "backgroundTasks" | "goal">> = {};
 
-  // Only write what changed: a no-op patch would put avoidable OCC contention
-  // on `cliThreads` in the streaming path, which otherwise never touches it.
-  const patch: Partial<Pick<NonNullable<typeof thread.metadata>, "plan" | "contextWindow" | "usageLimits" | "backgroundTasks" | "goal">> = {};
-
-  if (backgroundTasks && !thread.isDeleted && thread.processingState === "streaming" &&
-      thread.activeAssistantMessageId === message._id) {
-    const snapshot = { ...backgroundTasks, messageId: message._id };
-    const stored = thread.metadata?.backgroundTasks;
-    // Run init sends an empty snapshot; with nothing stored it changes nothing (OS-2623).
-    if ((stored || snapshot.totalCount > 0) && !equalMetadata(snapshot, stored)) {
-      patch.backgroundTasks = snapshot;
+    if (backgroundTasks && !thread.isDeleted && thread.processingState === "streaming" &&
+        thread.activeAssistantMessageId === message._id) {
+      const snapshot = { ...backgroundTasks, messageId: message._id };
+      // Run init sends an empty snapshot; with nothing stored it changes nothing (OS-2623).
+      if ((stored.backgroundTasks || snapshot.totalCount > 0) && !equalMetadata(snapshot, stored.backgroundTasks)) {
+        patch.backgroundTasks = snapshot;
+      }
     }
-  }
 
-  const currentSteps = thread.metadata?.plan?.steps ?? [];
-  const steps = planEvents.length > 0 ? foldPlanEvents(currentSteps, planEvents) : null;
-  if (steps && !equalMetadata(steps, currentSteps)) {
-    patch.plan = { steps };
-  }
-
-  if (contextWindow && !equalMetadata(contextWindow, thread.metadata?.contextWindow)) {
-    patch.contextWindow = contextWindow;
-  }
-
-  if (usageLimitEvents.length > 0) {
-    const current = thread.metadata?.usageLimits ?? [];
-    const usageLimits = foldUsageLimits(current, usageLimitEvents);
-    if (!equalMetadata(usageLimits, current)) {
-      patch.usageLimits = usageLimits;
+    const currentSteps = stored.plan?.steps ?? [];
+    const steps = planEvents.length > 0 ? foldPlanEvents(currentSteps, planEvents) : null;
+    if (steps && !equalMetadata(steps, currentSteps)) {
+      patch.plan = { steps };
     }
-  }
 
-  if (goalEvents.length > 0) {
-    const goal = foldGoalEvents(thread.metadata?.goal, goalEvents);
-    if (!equalMetadata(goal, thread.metadata?.goal)) {
-      patch.goal = goal;
+    if (contextWindow && !equalMetadata(contextWindow, stored.contextWindow)) {
+      patch.contextWindow = contextWindow;
     }
-  }
 
-  if (Object.keys(patch).length === 0) {
-    return;
-  }
+    if (usageLimitEvents.length > 0) {
+      const current = stored.usageLimits ?? [];
+      const usageLimits = foldUsageLimits(current, usageLimitEvents);
+      if (!equalMetadata(usageLimits, current)) {
+        patch.usageLimits = usageLimits;
+      }
+    }
 
-  await mergeThreadStreamMetadata(ctx, thread, patch);
+    if (goalEvents.length > 0) {
+      const goal = foldGoalEvents(stored.goal, goalEvents);
+      if (!equalMetadata(goal, stored.goal)) {
+        patch.goal = goal;
+      }
+    }
+
+    return Object.keys(patch).length > 0 ? patch : undefined;
+  });
 }
 
 export async function getMessageContentForRead(

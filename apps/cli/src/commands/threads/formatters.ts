@@ -20,5 +20,7 @@ export function formatThreadRow(thread: ThreadRow): string {
   }
 
   const target = `${thread.profileName ?? "Unknown"}${thread.targetOnline ? "" : " offline"}`;
-  return `${id} ${thread.title} ${chalk.dim(`[${thread.status ?? "-"} ${thread.cliType ?? "-"} ${target}]`)}${done}`;
+  // Only `threads list --include-context` rows carry it (OS-2624).
+  const context = thread.contextWindow ? ` context ${thread.contextWindow.usedPercentage}%` : "";
+  return `${id} ${thread.title} ${chalk.dim(`[${thread.status ?? "-"} ${thread.cliType ?? "-"} ${target}${context}]`)}${done}`;
 }

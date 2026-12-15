@@ -141,6 +141,8 @@ let taskSummariesQueryResult: Array<Record<string, unknown>> | undefined;
  * group already warm — the window OS-907 is about.
  */
 let createdThreadEnvelopesResult: Array<Record<string, unknown>> | undefined;
+/** The created thread's stream metadata, which the hold also waits on (OS-2624). */
+let createdThreadStreamMetadataResult: Record<string, unknown> | null | undefined;
 let threadArtifactQueryResult: Record<string, unknown> | null | undefined;
 let threadArtifactOwningTaskResult: {
   task: Record<string, unknown> | null | undefined;
@@ -749,6 +751,7 @@ describe("ThreadWorkspace", () => {
     taskSummariesQueryResult = [];
     // Warm by default, so a send that isn't about the hold sails through it.
     createdThreadEnvelopesResult = [];
+    createdThreadStreamMetadataResult = {};
     threadArtifactQueryResult = {
       _id: "artifact_1",
       name: "Implementation Plan",
@@ -780,6 +783,9 @@ describe("ThreadWorkspace", () => {
         }
         if (functionName === "cli/messages:listEnvelopesByThread") {
           return createdThreadEnvelopesResult;
+        }
+        if (functionName === "cli/threads/core:getStreamMetadata") {
+          return createdThreadStreamMetadataResult;
         }
         if (functionName === "tasks/core:getSummariesByIds") {
           return taskSummariesQueryResult;
@@ -4279,6 +4285,37 @@ describe("ThreadWorkspace", () => {
           expect.anything()
         );
         expect(document.querySelector('[data-slot="add-to-group-draft"]')).toBeNull();
+      });
+
+      test("waits for the new child's stream metadata too, then swaps (OS-2624)", async () => {
+        // `useCliThread` shows nothing until `getStreamMetadata` answers, so the
+        // hold must warm it, or the swap would land on a skeleton.
+        const source = useCliThreadMock();
+        useCliThreadMock.mockImplementation((id: string) =>
+          id === "thread_new" ? { isLoading: true, thread: null } : source
+        );
+        groupQueryResult = {
+          children: [
+            { _id: "thread_1", title: "Existing thread", lastActivityAt: 2 },
+            { _id: "thread_new", title: "New Group child", lastActivityAt: 3 },
+          ],
+          totalRowCount: 2,
+        };
+        createdThreadStreamMetadataResult = undefined;
+
+        const view = renderWorkspace();
+        fireEvent.click(screen.getByRole("button", { name: "New thread in group" }));
+        await submitAddToGroupDraftWithoutNavigating("container_1");
+        createdThreadEnvelopesResult = [];
+        view.rerender(workspaceElement());
+        await act(async () => {});
+        expect(routerPushMock).not.toHaveBeenCalled();
+
+        createdThreadStreamMetadataResult = {};
+        view.rerender(workspaceElement());
+        await vi.waitFor(() =>
+          expect(routerPushMock).toHaveBeenCalledWith(expect.stringContaining("/threads/thread_new"), expect.anything())
+        );
       });
 
       test("leaves the draft open and sendable when addThreadToGroup fails (OS-1665)", async () => {

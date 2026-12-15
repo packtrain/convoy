@@ -2,8 +2,14 @@ import type { OptimisticLocalStore } from "convex/browser";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { CliThreadStreamMetadata } from "@/convex/lib/contracts/validators";
 
-export type CliThreadDetailItem = NonNullable<FunctionReturnType<typeof api.cli.threads.core.get>>;
+type CliThreadDetail = NonNullable<FunctionReturnType<typeof api.cli.threads.core.get>>;
+
+/** `get` with its `getStreamMetadata` merged into `metadata`, as `useCliThread` returns it (OS-2624). */
+export type CliThreadDetailItem = Omit<CliThreadDetail, "metadata"> & {
+  metadata?: Partial<NonNullable<CliThreadDetail["metadata"]>> & CliThreadStreamMetadata;
+};
 export type ThreadGroup = NonNullable<FunctionReturnType<typeof api.cli.threads.groups.getGroup>>;
 export type ThreadGroupChild = ThreadGroup["children"][number];
 

@@ -1,11 +1,11 @@
 import { expect, test, describe } from "vitest";
 import { api } from "../_generated/api";
-import { createTestContext } from "../../convex-testing";
+import { createTestContext, readThreadStreamMetadata } from "../../convex-testing";
 
 /**
- * Context-window and usage-limit snapshots are denormalized onto the thread at
- * chunk-insert time (OS-1889), like the plan (OS-1442): the chunk window a
- * reader loads is bounded, so the newest snapshot may not be in it.
+ * Context-window and usage-limit snapshots are folded into the thread's stream metadata
+ * row at chunk-insert time (OS-1889, OS-2624), like the plan (OS-1442): the chunk window
+ * a reader loads is bounded, so the newest snapshot may not be in it.
  */
 
 function contextUsageChunk(usedTokens: number, maxTokens: number) {
@@ -96,11 +96,8 @@ async function setupClaimedRun(cliType: "claude-code" | "opencode" = "claude-cod
       apiKey: apiKeyResult.key,
     });
 
-  const readMetadata = async () =>
-    t.run(async (runCtx) => {
-      const thread = await runCtx.db.get("cliThreads", chat._id);
-      return thread?.metadata ?? null;
-    });
+  const readMetadata = () => t.run((runCtx) => readThreadStreamMetadata(runCtx.db, chat._id));
+  const readThread = () => t.run((runCtx) => runCtx.db.get("cliThreads", chat._id));
 
   const readReports = () => t.run(async runCtx => (await runCtx.db.query("cliMessageChunks")
     .withIndex("by_thread_and_message_and_chunkOrder", q => q.eq("threadId", chat._id).eq("messageId", started.assistantMessageId)).collect())
@@ -108,7 +105,7 @@ async function setupClaimedRun(cliType: "claude-code" | "opencode" = "claude-cod
   const seedLegacy = () => t.run(async runCtx => runCtx.db.patch("cliThreads", chat._id, {
     metadata: { usageLimits: [{ window: "weekly", isUsingOverage: true }] },
   }));
-  return { append, readMetadata, readReports, seedLegacy };
+  return { append, readMetadata, readThread, readReports, seedLegacy, asUser, chat, t };
 }
 
 describe("thread usage snapshots", () => {
@@ -207,8 +204,9 @@ describe("thread usage snapshots", () => {
     ]);
   });
 
-  test("snapshots merge into metadata without dropping the plan", async () => {
-    const { append, readMetadata } = await setupClaimedRun();
+  test("snapshots merge without dropping the plan and leave the cliThreads doc unchanged (OS-2624)", async () => {
+    const { append, readMetadata, readThread } = await setupClaimedRun();
+    const before = await readThread();
 
     await append([todoWriteChunk([{ content: "Investigate", status: "in_progress" }])]);
     await append([contextUsageChunk(50_000, 200_000), rateLimitChunk("five_hour", 0.5, 1_000)]);
@@ -217,5 +215,20 @@ describe("thread usage snapshots", () => {
     expect(metadata?.plan?.steps).toEqual([{ text: "Investigate", status: "in-progress" }]);
     expect(metadata?.contextWindow).toEqual({ usedTokens: 50_000, maxTokens: 200_000 });
     expect(metadata?.usageLimits).toEqual([{ window: "5h", utilization: 0.5, resetsAt: 1_000, reportedAt: expect.any(Number) }]);
+    expect(await readThread()).toEqual(before);
+  });
+
+  test("a thread from before the move reads its legacy fields, and its first fold keeps them (OS-2624)", async () => {
+    const { append, asUser, chat, t } = await setupClaimedRun();
+    const plan = { steps: [{ text: "Legacy step", status: "pending" as const }] };
+    await t.run((runCtx) => runCtx.db.patch("cliThreads", chat._id, { metadata: { cli: { lastUsedModel: "opus" }, plan } }));
+    expect(await asUser.query(api.cli.threads.core.getStreamMetadata, { threadId: chat._id })).toEqual({ plan });
+
+    await append([contextUsageChunk(50_000, 200_000)]);
+
+    expect(await asUser.query(api.cli.threads.core.getStreamMetadata, { threadId: chat._id })).toEqual({
+      plan,
+      contextWindow: { usedTokens: 50_000, maxTokens: 200_000 },
+    });
   });
 });

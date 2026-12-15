@@ -1927,7 +1927,7 @@ export function getToolDefinitions(
       name: "list_threads",
       description:
         "List CLI threads in a project, most recent activity first. Each row has the same fields as " +
-        "get_thread. A thread group or workflow run appears as one row (kind, childCount, " +
+        "get_thread, except contextWindow, which rows carry only with includeContext. A thread group or workflow run appears as one row (kind, childCount, " +
         "aggregateStatus) rather than as its members; pass that row's threadId back in to list the " +
         "members. Done threads are excluded unless includeDone is set. Returns { page, hasMore, " +
         "continueCursor }; hasMore is pagination only, a thread's done state is its row's isDone.",
@@ -1944,6 +1944,10 @@ export function getToolDefinitions(
           includeDone: {
             type: "boolean",
             description: "Include threads marked done (default: false)",
+          },
+          includeContext: {
+            type: "boolean",
+            description: "Include each thread's contextWindow, as get_thread returns it (default: false)",
           },
           limit: {
             type: "integer",

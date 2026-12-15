@@ -21,6 +21,7 @@ interface ListThreadsOptions extends OutputOptions, PaginationOptions {
   org?: string;
   includeDone?: boolean;
   background?: boolean;
+  includeContext?: boolean;
 }
 
 /**
@@ -34,6 +35,9 @@ function buildNextCommand(projectId: string, options: ListThreadsOptions, nextCu
   }
   if (options.background) {
     segments.push("--background");
+  }
+  if (options.includeContext) {
+    segments.push("--include-context");
   }
   if (options.limit !== undefined) {
     segments.push("--limit", shellQuote(String(options.limit)));
@@ -51,12 +55,14 @@ export const listThreadsCommand = addGlobalOptions(
         .option("--org <org>", "Organization ID or slug (used with --project alias)")
         .option("--include-done", "Include threads marked done")
         .option("--background", "List background threads (Guide and checks runs) instead")
+        .option("--include-context", "Include each thread's context window usage")
     )
   )
 ).action(async (containerId: string | undefined, options: ListThreadsOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
     const outputMode = resolveOutputMode(options);
     const includeDone = options.includeDone ?? false;
+    const includeContext = options.includeContext ? { includeContext: true } : {};
 
     // The drill-down needs no project: a container ID is globally unique and the
     // query authorizes through the container's own project.
@@ -64,6 +70,7 @@ export const listThreadsCommand = addGlobalOptions(
       const members: ThreadRow[] = await client.query(api.cli.threads.summaries.listGroupSummaries, {
         parentThreadId: parseId<"cliThreads">(containerId, "containerId"),
         includeDone,
+        ...includeContext,
       });
       // Wrapped like the MCP tool does, so JSON output has one shape either way.
       // The group is capped at 100 rows and read in one scan, so it is never partial.
@@ -77,6 +84,7 @@ export const listThreadsCommand = addGlobalOptions(
       projectId,
       includeDone,
       ...(options.background ? { background: true } : {}),
+      ...includeContext,
       paginationOpts: {
         numItems: parsePageSize(options.limit),
         cursor: parsePaginationCursor(options.cursor),

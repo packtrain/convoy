@@ -566,12 +566,11 @@ async function cancelThreadProcessing(
   if (activeAssistant) {
     const runId = activeAssistant.runId ?? crypto.randomUUID();
     if (!superseded && (chat.cliType === "claude-code" || chat.cliType === "codex")) {
-      await mergeThreadStreamMetadata(ctx, chat, { stopConfirmation: {
+      await mergeThreadStreamMetadata(ctx, chat, ({ backgroundTasks }) => ({ stopConfirmation: {
         runId, messageId: activeAssistant._id, sessionId: chat.claimedBySessionId,
         requestedAt: now, status: "stopping",
-        jobs: chat.metadata?.backgroundTasks?.messageId === activeAssistant._id
-          ? chat.metadata.backgroundTasks : undefined,
-      } });
+        jobs: backgroundTasks?.messageId === activeAssistant._id ? backgroundTasks : undefined,
+      } }));
       await ctx.scheduler.runAfter(15_000, internal.cli.threads.runControl.expireStopConfirmation, {
         threadId: chat._id, runId, requestedAt: now,
       });
@@ -834,9 +833,10 @@ export const expireStopConfirmation = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const thread = await getThreadById(ctx, args.threadId);
-    const stop = thread?.metadata?.stopConfirmation;
-    if (thread && stop?.runId === args.runId && stop.requestedAt === args.requestedAt && stop.status === "stopping") {
-      await mergeThreadStreamMetadata(ctx, thread, { stopConfirmation: { ...stop, status: "unconfirmed" } });
+    if (thread) {
+      await mergeThreadStreamMetadata(ctx, thread, ({ stopConfirmation: stop }) =>
+        stop?.runId === args.runId && stop.requestedAt === args.requestedAt && stop.status === "stopping"
+          ? { stopConfirmation: { ...stop, status: "unconfirmed" } } : undefined);
     }
     return null;
   },
@@ -855,13 +855,13 @@ export const acknowledgeStop = mutation({
     const thread = await requireThreadOwnership(ctx, user._id, args.threadId);
     await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
     await requireSessionOwnership(ctx, user._id, args.sessionId);
-    const stop = thread.metadata?.stopConfirmation;
-    if (!stop || stop.runId !== args.runId || stop.messageId !== args.messageId ||
-      stop.sessionId !== args.sessionId || stop.status === "stopped") return null;
-    const goal = thread.metadata?.goal;
-    await mergeThreadStreamMetadata(ctx, thread, {
-      stopConfirmation: { ...stop, status: "stopped", acknowledgedAt: Date.now() },
-      ...(args.goalPaused && goal?.status === "active" ? { goal: { ...goal, status: "paused" as const } } : {}),
+    await mergeThreadStreamMetadata(ctx, thread, ({ stopConfirmation: stop, goal }) => {
+      if (!stop || stop.runId !== args.runId || stop.messageId !== args.messageId ||
+        stop.sessionId !== args.sessionId || stop.status === "stopped") return undefined;
+      return {
+        stopConfirmation: { ...stop, status: "stopped", acknowledgedAt: Date.now() },
+        ...(args.goalPaused && goal?.status === "active" ? { goal: { ...goal, status: "paused" as const } } : {}),
+      };
     });
     return null;
   },

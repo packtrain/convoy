@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useCliThread } from "./use-cli-thread";
 
@@ -18,8 +19,10 @@ vi.mock("convex/react", () => ({
 /** Must match AUTO_READ_SETTLE_MS in the hook. */
 const SETTLE_MS = 1_000;
 
-function mockQueries(thread: unknown) {
-  useQueryMock.mockImplementation(() => thread);
+function mockQueries(thread: unknown, { streamMetadata }: { streamMetadata: unknown } = { streamMetadata: {} }) {
+  useQueryMock.mockImplementation((query: FunctionReference<"query">) =>
+    getFunctionName(query) === "cli/threads/core:getStreamMetadata" ? streamMetadata : thread
+  );
 }
 
 /** Advance past the auto-read settle window. */
@@ -40,6 +43,36 @@ describe("useCliThread", () => {
     useQueryMock.mockReset();
     useMutationMock.mockReset();
     markReadMutationMock.mockReset();
+  });
+
+  test("merges the stream metadata into the thread, loading until both arrive (OS-2624)", () => {
+    const thread = { _id: "chat_1", hasUnread: false, processingState: "idle", metadata: { cli: { lastUsedModel: "opus" } } };
+    const plan = { steps: [{ text: "Alpha", status: "pending" }] };
+    useMutationMock.mockReturnValue(markReadMutationMock);
+
+    mockQueries(thread, { streamMetadata: undefined });
+    const { result, rerender } = renderHook(() => useCliThread("chat_1"));
+    expect(result.current).toEqual({ thread: null, isLoading: true });
+
+    mockQueries(thread, { streamMetadata: { plan } });
+    rerender();
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.thread?.metadata).toEqual({ cli: { lastUsedModel: "opus" }, plan });
+  });
+
+  test("does not start the auto-read timer while stream metadata is loading (OS-2624)", async () => {
+    const thread = { _id: "chat_1", hasUnread: true, isOwner: true, processingState: "idle" };
+    useMutationMock.mockReturnValue(markReadMutationMock);
+    mockQueries(thread, { streamMetadata: undefined });
+
+    const { rerender } = renderHook(() => useCliThread("chat_1"));
+    await advance(SETTLE_MS);
+    expect(markReadMutationMock).not.toHaveBeenCalled();
+
+    mockQueries(thread);
+    rerender();
+    await advance(SETTLE_MS);
+    expect(markReadMutationMock).toHaveBeenCalledWith({ threadId: "chat_1" });
   });
 
   test("auto marks read when chat is unread and suppression is disabled", async () => {
