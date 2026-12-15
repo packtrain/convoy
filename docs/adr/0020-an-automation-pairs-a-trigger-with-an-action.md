@@ -4,7 +4,7 @@ Supersedes [ADR 0014](0014-a-trigger-starts-a-thread-and-its-prompt-decides.md).
 
 An Automation is a project rule with two independent halves. The Trigger is
 the "when": one event kind and its conditions. The Action is the "do this":
-start a thread, create a task in a List, or generate a Guide. Triggers and
+start a thread, create a task in a List, or generate a PR Guide. Triggers and
 Actions are two catalogs. Each Trigger says what its event is about (a pull
 request, an issue, a task, a commit) and publishes a list of named fields.
 Each Action says what it needs. Any pair is allowed when the Trigger gives
@@ -27,7 +27,7 @@ decides everything else. Three things changed.
 
 What stays from ADR 0014: the Automation stores its own thread composer and
 may name a Project agent, the thread runs as the Acting user, and Generate a
-Guide is an Action of its own because only a Guide run can submit a Guide.
+PR Guide is an Action of its own because only a Guide run can submit a Guide.
 
 The stored shape is wider than v1's UI. Conditions are stored one by one as
 field, operator, and value, and v1 requires all of them to pass. Actions are
@@ -44,7 +44,7 @@ We rejected three alternatives.
   the runs, and a settings page. One engine with two catalogs carries them
   once.
 - Letting any Trigger pair with any Action and failing at run time. A user
-  could save "when a task is created, generate a Guide" and learn it does
+  could save "when a task is created, generate a PR Guide" and learn it does
   nothing only from the run history.
 - Building chains and the condition builder now. No user has asked for a
   second step or an "or". The stored shape makes both additions, not

@@ -69,14 +69,14 @@ Every Action says what it needs and what it adds for the Action after it.
 |---|---|---|---|
 | Start a thread | nothing. It attaches the pull request, issue, or task the event is about | nothing | 1 |
 | Create a task | a pull request, an issue, or a commit | a task | 5 |
-| Generate a Guide | a pull request | nothing | 6 |
+| Generate a PR Guide | a pull request | nothing | 6 |
 
 ### The fit rule
 
 An Action fits when what it needs is what the Trigger is about, or something
 an earlier Action added.
 
-| Trigger about | Start a thread | Create a task | Generate a Guide |
+| Trigger about | Start a thread | Create a task | Generate a PR Guide |
 |---|---|---|---|
 | pull request | yes | yes | yes |
 | issue | yes | yes | no |
@@ -85,7 +85,7 @@ an earlier Action added.
 
 - The UI lists only the Actions that fit the chosen Trigger.
 - The server refuses any other pair on save, with a message that names both:
-  "Generate a Guide needs a pull request, and Task created has none."
+  "Generate a PR Guide needs a pull request, and Task created has none."
 - What a Trigger is about, what an Action needs, and what it adds live in
   one exhaustive record per catalog, keyed by kind. The table above is
   derived from them and written nowhere else.
@@ -154,7 +154,7 @@ handler there, next to notifications
    and records the Automation run.
 
 An Action that calls an outside service needs retries. The first one is
-Generate a Guide (slice 6), which reads review threads from GitHub. It runs
+Generate a PR Guide (slice 6), which reads review threads from GitHub. It runs
 as an action with the sync backoff, as the old design's evaluation did.
 
 ### GitHub transitions
@@ -442,7 +442,7 @@ Slice 5.
 - Templates for the name and description come later. They will read the
   same field list.
 
-## Generate a Guide
+## Generate a PR Guide
 
 Slice 6. A Guide cannot come from a plain thread, because
 `convoy threads submit-guide` accepts only a thread that was created as a
@@ -568,9 +568,11 @@ link to the list. Its description is the rule in words, which follows the
 form as the user changes it.
 
 - **Details:** the name.
-- **When:** the Trigger, grouped by what it is about, and its conditions.
-  "Add condition" lists the fields of the chosen Trigger that are not used
-  yet. Each condition is one row: the field, its operator, and the value.
+- **When:** the Trigger and its conditions. The Trigger and the Action are
+  each picked from a searchable dropdown with an icon per item, as the task
+  type selector is, because both lists grow with every integration. Triggers
+  are grouped by what they are about. "Add condition" lists the fields of
+  the chosen Trigger that are not used yet, each with its icon. Each condition is one row: the field, its operator, and the value.
   A value is picked, not typed: a searchable dropdown that shows each option
   as the rest of the app does (a label with its color, a status with its
   badge, a List with its icon), with several picks where the field allows
@@ -581,7 +583,7 @@ form as the user changes it.
   for Start a thread, the List selector and the task type selector that the
   task sidebar uses and the "Start a thread on the new task" checkbox for
   Create a task, and the composer's selectors without a prompt for Generate
-  a Guide.
+  a PR Guide.
   Changing the Trigger drops the conditions it does not have and falls back
   to Start a thread when the Action no longer fits.
 - **Run as:** Me, and Project once it exists.
@@ -690,7 +692,7 @@ app, with a test repository.
    "Start a thread on the new task" checkbox, and the picker that hides
    Actions that do not fit. Verify: label an issue and see a task in the
    chosen List with a thread on it.
-6. **Generate a Guide.** The Action, with the Guide prompt builder moved to
+6. **Generate a PR Guide.** The Action, with the Guide prompt builder moved to
    shared code as the first commit. Verify: open a pull request and see a
    Guide on its Guide tab.
 7. **Checks failed on a branch.** The Trigger, with its GitHub read. Verify:

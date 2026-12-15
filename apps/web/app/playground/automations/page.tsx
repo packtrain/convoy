@@ -2,7 +2,9 @@
 
 import { useState, type ReactNode } from "react";
 import {
+  AlignLeft,
   ArrowLeft,
+  BookOpen,
   ChevronDown,
   ChevronLeft,
   CircleCheck,
@@ -11,12 +13,24 @@ import {
   CircleX,
   GitBranch,
   Github,
+  GitMerge,
   GitPullRequest,
+  GitPullRequestClosed,
+  List,
+  LogIn,
+  LogOut,
+  MessageSquarePlus,
   MoreHorizontal,
   Plus,
   Settings,
-  SquareCheck,
+  Shapes,
+  SquarePlus,
+  Tag,
+  Tags,
   TriangleAlert,
+  Type,
+  User,
+  Workflow,
   X,
   Zap,
   type LucideIcon,
@@ -58,7 +72,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { Id } from "@/convex/_generated/dataModel";
 import { AppLink, routeTarget } from "@/lib/navigation";
@@ -122,41 +136,41 @@ const TASK_LABELS = [
 const LIST_OPTIONS = LIST_KEYS.map((key): Option => ({ value: key, label: LISTS[key].name, render: <TaskListIdentity list={LISTS[key]} size="compact" className="text-sm" /> }));
 
 /** `pick`: any of several values. `one`: a single value. `labels`: several, with Any of or All of. `text`: contains. */
-type Field = { key: string; label: string } & ({ kind: "pick" | "one" | "labels"; options: Option[] } | { kind: "text"; placeholder: string });
-const pick = (key: string, label: string, options: Option[]): Field => ({ key, label, kind: "pick", options });
+type Field = { key: string; label: string; icon: LucideIcon } & ({ kind: "pick" | "one" | "labels"; options: Option[] } | { kind: "text"; placeholder: string });
+const pick = (key: string, label: string, icon: LucideIcon, options: Option[]): Field => ({ key, label, icon, kind: "pick", options });
 const TEXT_FIELDS: Field[] = [
-  { key: "title", label: "Title", kind: "text", placeholder: "login" },
-  { key: "description", label: "Description", kind: "text", placeholder: "regression" },
+  { key: "title", label: "Title", icon: Type, kind: "text", placeholder: "login" },
+  { key: "description", label: "Description", icon: AlignLeft, kind: "text", placeholder: "regression" },
 ];
-const REPOSITORY = pick("repository", "Repository", REPOSITORIES);
-const LABELS: Field = { key: "labels", label: "Labels", kind: "labels", options: GITHUB_LABELS };
-const AUTHOR = pick("author", "Author", AUTHORS);
-const PR_FIELDS = [REPOSITORY, pick("targetBranch", "Target branch", BRANCHES), LABELS, AUTHOR, ...TEXT_FIELDS];
+const REPOSITORY = pick("repository", "Repository", Github, REPOSITORIES);
+const LABELS: Field = { key: "labels", label: "Labels", icon: Tags, kind: "labels", options: GITHUB_LABELS };
+const AUTHOR = pick("author", "Author", User, AUTHORS);
+const PR_FIELDS = [REPOSITORY, pick("targetBranch", "Target branch", GitBranch, BRANCHES), LABELS, AUTHOR, ...TEXT_FIELDS];
 const ISSUE_FIELDS = [REPOSITORY, LABELS, AUTHOR, ...TEXT_FIELDS];
-const TASK_FIELDS = [pick("list", "List", LIST_OPTIONS), pick("taskType", "Task type", TASK_TYPES), pick("label", "Label", TASK_LABELS), ...TEXT_FIELDS];
+const TASK_FIELDS = [pick("list", "List", List, LIST_OPTIONS), pick("taskType", "Task type", Shapes, TASK_TYPES), pick("label", "Label", Tag, TASK_LABELS), ...TEXT_FIELDS];
 
 const TRIGGERS = {
   "pr-opened": { label: "Pull request opened", group: "Pull requests", about: "pull request", icon: GitPullRequest, when: "a pull request opens", fields: PR_FIELDS },
-  "pr-merged": { label: "Pull request merged", group: "Pull requests", about: "pull request", icon: GitPullRequest, when: "a pull request is merged", fields: PR_FIELDS },
-  "pr-closed": { label: "Pull request closed", group: "Pull requests", about: "pull request", icon: GitPullRequest, when: "a pull request is closed", fields: PR_FIELDS },
+  "pr-merged": { label: "Pull request merged", group: "Pull requests", about: "pull request", icon: GitMerge, when: "a pull request is merged", fields: PR_FIELDS },
+  "pr-closed": { label: "Pull request closed", group: "Pull requests", about: "pull request", icon: GitPullRequestClosed, when: "a pull request is closed", fields: PR_FIELDS },
   "issue-opened": { label: "Issue opened", group: "Issues", about: "issue", icon: CircleDot, when: "an issue opens", fields: ISSUE_FIELDS },
-  "issue-closed": { label: "Issue closed", group: "Issues", about: "issue", icon: CircleDot, when: "an issue is closed", fields: ISSUE_FIELDS },
+  "issue-closed": { label: "Issue closed", group: "Issues", about: "issue", icon: CircleCheck, when: "an issue is closed", fields: ISSUE_FIELDS },
   "issue-labeled": {
     label: "Label added to an issue",
     group: "Issues",
     about: "issue",
-    icon: CircleDot,
+    icon: Tag,
     when: "a label is added to an issue",
-    fields: [REPOSITORY, { key: "addedLabel", label: "Added label", kind: "one", options: GITHUB_LABELS }, ...TEXT_FIELDS],
+    fields: [REPOSITORY, { key: "addedLabel", label: "Added label", icon: Tag, kind: "one", options: GITHUB_LABELS }, ...TEXT_FIELDS],
   },
-  "task-created": { label: "Task created", group: "Tasks", about: "task", icon: SquareCheck, when: "a task is created", fields: TASK_FIELDS },
+  "task-created": { label: "Task created", group: "Tasks", about: "task", icon: SquarePlus, when: "a task is created", fields: TASK_FIELDS },
   "task-status-changed": {
     label: "Task status changed",
     group: "Tasks",
     about: "task",
-    icon: SquareCheck,
+    icon: Workflow,
     when: "a task changes status",
-    fields: [pick("newStatus", "New status", STATUSES), pick("oldStatus", "Old status", STATUSES), ...TASK_FIELDS],
+    fields: [pick("newStatus", "New status", LogIn, STATUSES), pick("oldStatus", "Old status", LogOut, STATUSES), ...TASK_FIELDS],
   },
   "checks-failed": {
     label: "Checks failed on a branch",
@@ -164,20 +178,19 @@ const TRIGGERS = {
     about: "commit",
     icon: CircleX,
     when: "checks fail on a branch",
-    fields: [REPOSITORY, pick("branch", "Branch", BRANCHES)],
+    fields: [REPOSITORY, pick("branch", "Branch", GitBranch, BRANCHES)],
   },
 } satisfies Record<string, { label: string; group: string; about: About; icon: LucideIcon; when: string; fields: Field[] }>;
 type TriggerKind = keyof typeof TRIGGERS;
 const TRIGGER_KINDS = Object.keys(TRIGGERS) as TriggerKind[];
-const TRIGGER_GROUPS = [...new Set(TRIGGER_KINDS.map((kind) => TRIGGERS[kind].group))];
 const fieldsOf = (trigger: TriggerKind): Field[] => TRIGGERS[trigger].fields;
 
 // The fit rule: an Action is offered only for a Trigger whose event gives it what it needs.
 const ACTIONS = {
-  thread: { label: "Start a thread", needs: null },
-  task: { label: "Create a task", needs: ["pull request", "issue", "commit"] },
-  guide: { label: "Generate a guide", needs: ["pull request"] },
-} satisfies Record<string, { label: string; needs: About[] | null }>;
+  thread: { label: "Start a thread", icon: MessageSquarePlus, needs: null },
+  task: { label: "Create a task", icon: SquarePlus, needs: ["pull request", "issue", "commit"] },
+  guide: { label: "Generate a PR guide", icon: BookOpen, needs: ["pull request"] },
+} satisfies Record<string, { label: string; icon: LucideIcon; needs: About[] | null }>;
 type ActionKind = keyof typeof ACTIONS;
 const ACTION_KINDS = Object.keys(ACTIONS) as ActionKind[];
 const fits = (action: ActionKind, trigger: TriggerKind) => {
@@ -323,7 +336,7 @@ function ruleInWords(a: Automation) {
     a.action === "thread"
       ? "start a thread"
       : a.action === "guide"
-        ? "generate a guide"
+        ? "generate a PR guide"
         : `create a task in ${LISTS[a.list].name}${a.startThread ? " and start a thread on it" : ""}`;
   return `When ${when}${conditions ? ` ${conditions}` : ""}, ${action}`;
 }
@@ -438,6 +451,66 @@ function Picker({
   );
 }
 
+const WithIcon = ({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) => (
+  <span className="flex min-w-0 items-center gap-2">
+    <Icon className="size-4 shrink-0 text-muted-foreground" />
+    <span className="truncate">{children}</span>
+  </span>
+);
+
+type CatalogItem<T extends string> = { value: T; label: string; icon: LucideIcon; group?: string };
+
+/** The Trigger and Action lists grow with every integration: searchable, with icons, like the task type selector. */
+function CatalogPicker<T extends string>({ id, noun, items, value, onChange }: { id: string; noun: string; items: CatalogItem<T>[]; value: T; onChange: (value: T) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const matches = items.filter((item) => `${item.group ?? ""} ${item.label}`.toLowerCase().includes(needle));
+  const groups = [...new Set(matches.map((item) => item.group))];
+  const current = items.find((item) => item.value === value);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button id={id} type="button" variant="outline" className={TRIGGER_CLASS}>
+          {current ? <WithIcon icon={current.icon}>{current.label}</WithIcon> : null}
+          <ChevronDown className="size-3.5 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-64 p-0">
+        <SearchablePicker query={query} onQueryChange={setQuery} placeholder={`Search ${noun}...`} listClassName="max-h-80">
+          {groups.map((group) => (
+            <div key={group ?? ""}>
+              {group ? <div className="px-2 pb-1 pt-2 text-xs text-muted-foreground">{group}</div> : null}
+              {matches
+                .filter((item) => item.group === group)
+                .map((item) => (
+                  <SearchablePickerItem
+                    key={item.value}
+                    checked={item.value === value}
+                    onClick={() => {
+                      onChange(item.value);
+                      setOpen(false);
+                    }}
+                  >
+                    <WithIcon icon={item.icon}>{item.label}</WithIcon>
+                  </SearchablePickerItem>
+                ))}
+            </div>
+          ))}
+          {matches.length ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">No {noun} found.</div>}
+        </SearchablePicker>
+      </PopoverContent>
+    </Popover>
+  );
+}
+const TRIGGER_ITEMS = TRIGGER_KINDS.map((kind): CatalogItem<TriggerKind> => ({ value: kind, label: TRIGGERS[kind].label, icon: TRIGGERS[kind].icon, group: TRIGGERS[kind].group }));
+
 function ConditionRows({ draft, onChange }: { draft: Automation; onChange: (conditions: Condition[]) => void }) {
   const fields = fieldsOf(draft.trigger);
   const unused = fields.filter((field) => !draft.conditions.some((c) => c.field === field.key));
@@ -490,9 +563,10 @@ function ConditionRows({ draft, onChange }: { draft: Automation; onChange: (cond
               <Plus /> Add condition
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
+          <DropdownMenuContent align="start" className="w-56">
             {unused.map((field) => (
               <DropdownMenuItem key={field.key} onSelect={() => onChange([...draft.conditions, { field: field.key, values: [] }])}>
+                <field.icon className="text-muted-foreground" />
                 {field.label}
               </DropdownMenuItem>
             ))}
@@ -718,23 +792,7 @@ function AutomationForm({
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-trigger">Trigger</Label>
-            <Select value={draft.trigger} onValueChange={(value) => setTrigger(value as TriggerKind)}>
-              <SelectTrigger id="automation-trigger" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {TRIGGER_GROUPS.map((group) => (
-                  <SelectGroup key={group}>
-                    <SelectLabel>{group}</SelectLabel>
-                    {TRIGGER_KINDS.filter((kind) => TRIGGERS[kind].group === group).map((kind) => (
-                      <SelectItem key={kind} value={kind}>
-                        {TRIGGERS[kind].label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                ))}
-              </SelectContent>
-            </Select>
+            <CatalogPicker id="automation-trigger" noun="triggers" items={TRIGGER_ITEMS} value={draft.trigger} onChange={setTrigger} />
           </div>
           <ConditionRows draft={draft} onChange={(conditions) => set({ conditions })} />
         </SettingsFormGrid>
@@ -744,18 +802,13 @@ function AutomationForm({
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-action">Action</Label>
-            <Select value={draft.action} onValueChange={(value) => set({ action: value as ActionKind })}>
-              <SelectTrigger id="automation-action" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ACTION_KINDS.filter((kind) => fits(kind, draft.trigger)).map((kind) => (
-                  <SelectItem key={kind} value={kind}>
-                    {ACTIONS[kind].label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <CatalogPicker
+              id="automation-action"
+              noun="actions"
+              items={ACTION_KINDS.filter((kind) => fits(kind, draft.trigger)).map((kind) => ({ value: kind, label: ACTIONS[kind].label, icon: ACTIONS[kind].icon }))}
+              value={draft.action}
+              onChange={(action) => set({ action })}
+            />
           </div>
 
           {draft.action === "task" ? (
@@ -963,7 +1016,7 @@ export default function AutomationsPlaygroundPage() {
         />
       ) : (
         <SettingsPageContainer className="flex flex-col gap-6">
-          <SettingsPageHeader title="Automations" description="When something happens in this project, Convoy does something: starts a thread, creates a task, or generates a guide." />
+          <SettingsPageHeader title="Automations" description="When something happens in this project, Convoy does something: starts a thread, creates a task, or generates a PR guide." />
           {shown.length === 0 ? (
             <EmptyState
               icon={Zap}

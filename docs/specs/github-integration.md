@@ -494,7 +494,7 @@ guide in the corner menu.
   Reading PR data through Convoy-proxied tools instead of `gh` is a later
   version, as is running Guides automatically in a shared remote environment
   when a PR lands.
-  An [Automation](automations.md#generate-a-guide) is planned to start a
+  An [Automation](automations.md#generate-a-pr-guide) is planned to start a
   Guide run when a PR opens, on its Acting user's machine.
 
 The agent hands the Guide back with `convoy threads submit-guide <threadId>
