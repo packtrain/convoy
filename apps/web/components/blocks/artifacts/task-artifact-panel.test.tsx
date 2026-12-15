@@ -20,7 +20,7 @@ const { useIsMobileMock } = vi.hoisted(() => ({
   useIsMobileMock: vi.fn(() => false),
 }));
 
-vi.mock("@/lib/tasks/hooks/use-task-artifacts", () => ({
+vi.mock("@/lib/artifacts/hooks/use-task-artifacts", () => ({
   useTaskArtifact: (...args: unknown[]) => useTaskArtifactMock(...args),
 }));
 
@@ -29,7 +29,7 @@ const downloadMarkdownArtifactMock = vi.hoisted(() => vi.fn<(markdown: string, f
 const copyArtifactDocOnPrintMock = vi.hoisted(() => vi.fn<(getDoc: () => Element | null | undefined, title: string) => () => void>(() => () => {}));
 const printArtifactDocMock = vi.hoisted(() => vi.fn<(doc: Element, title: string) => Promise<void>>(async () => {}));
 
-vi.mock("@/lib/tasks/download-artifact", () => ({
+vi.mock("@/lib/artifacts/download-artifact", () => ({
   downloadArtifact: downloadArtifactMock,
   downloadMarkdownArtifact: downloadMarkdownArtifactMock,
   copyArtifactDocOnPrint: copyArtifactDocOnPrintMock,
@@ -48,7 +48,7 @@ function download(format: "Markdown" | "HTML" | "PDF") {
 // exercised in the browser and by convex/artifacts/artifactComments.test.ts.
 const createCommentMock = vi.hoisted(() => vi.fn());
 const commentMocks = vi.hoisted(() => ({ threads: [] as unknown[], composeMessage: null as (() => string) | null }));
-vi.mock("@/lib/tasks/hooks/comments/use-artifact-comments", () => ({
+vi.mock("@/lib/artifacts/hooks/use-artifact-comments", () => ({
   useArtifactComments: () => ({
     threads: commentMocks.threads,
     isLoading: false,
@@ -64,7 +64,7 @@ vi.mock("@/lib/auth/hooks", () => ({ useAppUser: () => ({ user: null }) }));
 vi.mock("@/lib/navigation/use-route-params", () => ({
   useRouteParams: () => ({ organizationSlug: "acme", projectAlias: "OS" }),
 }));
-vi.mock("@/components/blocks/tasks/artifact-comments/send-comments-to-thread-menu", () => ({
+vi.mock("@/components/blocks/artifacts/artifact-comments/send-comments-to-thread-menu", () => ({
   SendCommentsToThreadMenu: (props: { composeMessage: () => string }) => {
     commentMocks.composeMessage = props.composeMessage;
     return null;
@@ -83,7 +83,7 @@ const liveEditorMocks = vi.hoisted(() => ({
   toolbarHeights: null as number[] | null,
   advance: null as (() => void) | null,
 }));
-vi.mock("@/components/blocks/tasks/artifact-editor", async () => {
+vi.mock("@/components/blocks/artifacts/artifact-editor", async () => {
   const { useEffect, useRef, useState } = await import("react");
   const { Editor } = await import("@tiptap/react");
   const { ARTIFACT_SCHEMA_EXTENSIONS } = await import("@/lib/tasks/task-description-markdown");

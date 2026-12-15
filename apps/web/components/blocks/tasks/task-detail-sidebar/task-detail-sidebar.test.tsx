@@ -145,7 +145,7 @@ vi.mock("@/components/blocks/checks", () => ({
   ),
 }));
 
-vi.mock("@/components/blocks/tasks/task-artifact-panel", () => ({
+vi.mock("@/components/blocks/artifacts/task-artifact-panel", () => ({
   TaskArtifactPanel: (props: unknown) => {
     taskArtifactPanelMock(props);
     return <div>Artifact panel</div>;
@@ -194,7 +194,7 @@ vi.mock("@/lib/tasks/hooks/use-task-attachments", () => ({
   }),
 }));
 
-vi.mock("@/lib/tasks/hooks/use-task-artifacts", () => ({
+vi.mock("@/lib/artifacts/hooks/use-task-artifacts", () => ({
   useTaskArtifacts: () => ({
     artifacts: [],
     createArtifact: createArtifactMock,

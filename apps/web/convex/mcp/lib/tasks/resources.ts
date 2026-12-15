@@ -2,7 +2,7 @@ import type { ActionCtx } from "../../../_generated/server";
 import { api, internal } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import type { CheckResultStatus } from "../../../lib/contracts/validators";
-import type { McpTaskArtifactSummary, McpTaskFileSummary } from "./artifacts/formatters";
+import type { McpTaskArtifactSummary, McpTaskFileSummary } from "../artifacts/formatters";
 import type { McpTaskCommentSummary } from "./comments/formatters";
 import type { McpSubtaskSummary } from "./formatters";
 import type { TaskRecordWithId } from "./resolution";

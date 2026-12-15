@@ -10,7 +10,7 @@ import {
   showBatchDoneToast,
   showBatchProgressToast,
 } from "@/lib/batch-progress-toast";
-import { downloadArtifact } from "@/lib/tasks/download-artifact";
+import { downloadArtifact } from "@/lib/artifacts/download-artifact";
 import type { UseCliMessagesResult } from "@/lib/threads/hooks/use-cli-messages";
 import { readWholeForkPrefix, type WholeForkPrefix } from "@/lib/threads/hooks/use-fork-prefix";
 import {

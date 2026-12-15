@@ -2,14 +2,14 @@
 
 import { useCallback } from "react";
 import { NotFoundState } from "@/components/blocks/not-found-state";
-import { TaskArtifactPanel } from "@/components/blocks/tasks/task-artifact-panel";
-import { TaskArtifactPanelSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
+import { TaskArtifactPanel } from "@/components/blocks/artifacts/task-artifact-panel";
+import { TaskArtifactPanelSkeleton } from "@/components/blocks/artifacts/task-artifact-panel-skeleton";
 import { appRoute, useRouteParams, withProjectTaskArtifact } from "@/lib/navigation";
 import {
   useArtifactOwningTask,
   useTaskArtifact,
   useUpdateTaskArtifact,
-} from "@/lib/tasks/hooks/use-task-artifacts";
+} from "@/lib/artifacts/hooks/use-task-artifacts";
 
 export default function ArtifactFullPage() {
   const { organizationSlug, projectAlias, artifactId } = useRouteParams<{

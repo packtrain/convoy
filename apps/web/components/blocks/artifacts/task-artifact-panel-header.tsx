@@ -22,7 +22,7 @@ import {
   UNTITLED_ARTIFACT_NAME,
   useArtifactNameAutosave,
   type UseArtifactNameAutosaveArgs,
-} from "@/lib/tasks/hooks/detail/use-artifact-name-autosave";
+} from "@/lib/artifacts/hooks/use-artifact-name-autosave";
 import { cn } from "@/lib/utils";
 
 /** The artifact panel's header: the name, which autosaves, its save status, and the panel's actions. */

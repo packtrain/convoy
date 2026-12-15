@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import type {
   ArtifactCommentThread as Thread,
-} from "@/lib/tasks/hooks/comments/use-artifact-comments";
+} from "@/lib/artifacts/hooks/use-artifact-comments";
 import type { CommentAnchor } from "./lib/locate-anchor";
 
 import { ArtifactCommentComposer } from "./artifact-comment-composer";

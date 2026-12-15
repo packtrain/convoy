@@ -10,7 +10,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { CollaborativeDoc } from "@/components/blocks/collaboration";
 import { TaskDescriptionEditor } from "@/components/blocks/tasks/task-description-editor";
-import { ArtifactEditorSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
+import { ArtifactEditorSkeleton } from "@/components/blocks/artifacts/task-artifact-panel-skeleton";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useElementWidth } from "@/hooks/browser/use-element-width";
 import { uploadToStorage } from "@/hooks/uploads/use-storage-upload-queue";

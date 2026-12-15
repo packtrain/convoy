@@ -11,14 +11,14 @@ const useUpdateTaskArtifactMock = vi.fn();
 const useArtifactOwningTaskMock = vi.fn();
 const taskArtifactPanelMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@/components/blocks/tasks/task-artifact-panel", () => ({
+vi.mock("@/components/blocks/artifacts/task-artifact-panel", () => ({
   TaskArtifactPanel: (props: Record<string, unknown>) => {
     taskArtifactPanelMock(props);
     return <div data-testid="task-artifact-panel" />;
   },
 }));
 
-vi.mock("@/lib/tasks/hooks/use-task-artifacts", () => ({
+vi.mock("@/lib/artifacts/hooks/use-task-artifacts", () => ({
   useTaskArtifact: (...args: unknown[]) => useTaskArtifactMock(...args),
   useUpdateTaskArtifact: (...args: unknown[]) => useUpdateTaskArtifactMock(...args),
   useArtifactOwningTask: (...args: unknown[]) => useArtifactOwningTaskMock(...args),
