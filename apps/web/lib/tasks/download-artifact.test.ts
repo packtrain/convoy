@@ -3,7 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
-import { downloadArtifact, downloadMarkdownArtifact, copyArtifactDocOnPrint, type ArtifactContentType } from "./download-artifact";
+import { downloadArtifact, downloadMarkdownArtifact, copyArtifactDocOnPrint, printArtifactDoc, type ArtifactContentType } from "./download-artifact";
 
 const createObjectUrlMock = vi.fn((blob: Blob) => {
   void blob;
@@ -288,5 +288,50 @@ describe("copyArtifactDocOnPrint", () => {
     window.dispatchEvent(new Event("beforeprint"));
 
     expect(printClone()).toBeNull();
+  });
+});
+
+describe("printArtifactDoc", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.head.querySelectorAll("[data-test-style]").forEach((node) => node.remove());
+    document.documentElement.className = "";
+    document.body.replaceChildren();
+  });
+
+  // The app's window never enters print mode, so next-themes never sees the print's light color scheme.
+  test("prints a styled copy of the doc from a hidden frame, never the app's window, and removes the frame after", async () => {
+    const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/app.css" });
+    link.dataset.testStyle = "";
+    document.head.append(link);
+    document.documentElement.className = "dark font-sans";
+    const doc = document.createElement("div");
+    doc.innerHTML = "<h1>Plan</h1>";
+    document.body.append(doc);
+    const windowPrint = vi.spyOn(window, "print").mockImplementation(() => {});
+    const framePrint = vi.fn();
+    const append = document.body.append.bind(document.body);
+    vi.spyOn(document.body, "append").mockImplementation((...nodes) => {
+      append(...nodes);
+      nodes.forEach((node) => node instanceof HTMLIFrameElement && Object.defineProperty(node.contentWindow!, "print", { value: framePrint }));
+    });
+
+    const printed = printArtifactDoc(doc, "Implementation Plan");
+    const frame = document.querySelector("iframe")!;
+    const frameDoc = frame.contentDocument!;
+    expect(frameDoc.title).toBe("Implementation Plan");
+    expect(frameDoc.documentElement.className).toBe("dark font-sans");
+    expect(frameDoc.querySelector("[data-print-clone]")?.innerHTML).toBe("<div><h1>Plan</h1></div>");
+
+    // Prints only once the copied stylesheet has loaded.
+    await Promise.resolve();
+    expect(framePrint).not.toHaveBeenCalled();
+    frameDoc.head.querySelector('link[href="/app.css"]')!.dispatchEvent(new Event("load"));
+    await printed;
+    expect(framePrint).toHaveBeenCalledOnce();
+    expect(windowPrint).not.toHaveBeenCalled();
+
+    frame.contentWindow!.dispatchEvent(new Event("afterprint"));
+    expect(document.querySelector("iframe")).toBeNull();
   });
 });

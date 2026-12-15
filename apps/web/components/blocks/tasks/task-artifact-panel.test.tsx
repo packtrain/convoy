@@ -27,11 +27,13 @@ vi.mock("@/lib/tasks/hooks/use-task-artifacts", () => ({
 const downloadMarkdownArtifactMock = vi.hoisted(() => vi.fn<(markdown: string, fileName: string) => Promise<boolean>>(async () => true));
 
 const copyArtifactDocOnPrintMock = vi.hoisted(() => vi.fn<(getDoc: () => Element | null | undefined, title: string) => () => void>(() => () => {}));
+const printArtifactDocMock = vi.hoisted(() => vi.fn<(doc: Element, title: string) => Promise<void>>(async () => {}));
 
 vi.mock("@/lib/tasks/download-artifact", () => ({
   downloadArtifact: downloadArtifactMock,
   downloadMarkdownArtifact: downloadMarkdownArtifactMock,
   copyArtifactDocOnPrint: copyArtifactDocOnPrintMock,
+  printArtifactDoc: printArtifactDocMock,
 }));
 
 /** Opens the Download menu and picks a format. */
@@ -396,8 +398,10 @@ describe("TaskArtifactPanel", () => {
 
     download("PDF");
 
-    expect(print).toHaveBeenCalled();
-    // Every print pass copies the rendered doc, under the artifact's name.
+    // A hidden frame prints, so the app's theme doesn't flip; the window never does.
+    expect(printArtifactDocMock).toHaveBeenCalledWith(screen.getByTestId("live-artifact-editor"), "Plan");
+    expect(print).not.toHaveBeenCalled();
+    // Cmd/Ctrl+P still copies the rendered doc, under the artifact's name.
     const [getDoc, title] = copyArtifactDocOnPrintMock.mock.lastCall!;
     expect(getDoc()).toBe(screen.getByTestId("live-artifact-editor"));
     expect(title).toBe("Plan");

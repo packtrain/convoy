@@ -583,8 +583,18 @@ produce image-only PDFs.
   The copy must come from `beforeprint`, not from the click: Chrome renders
   the preview again when a setting changes (picking Save as PDF, say), with a
   `beforeprint`/`afterprint` pair each time, so a one-off copy is gone by the
-  second render and the app prints instead. The PDF item calls
-  `window.print()`, so it and Cmd/Ctrl+P print the same thing.
+  second render and the app prints instead. That copy serves Cmd/Ctrl+P.
+  The PDF item prints from a hidden same-origin `<iframe>` instead
+  (`printArtifactDoc`, OS-3004): Chromium evaluates `prefers-color-scheme` as
+  light while the app's window prints, and next-themes (theme System) turns
+  the whole page light behind the dialog. The frame gets copies of the
+  page's stylesheets, the `<html>` class and style (theme, `next/font`
+  variables), the `<body>` class, a `data-print-clone` copy of the doc, and
+  the artifact's name as its title. It prints once the stylesheets and fonts
+  load and is removed on its `afterprint`. Only the frame enters print mode,
+  so the app keeps its theme. Cmd/Ctrl+P still prints the app's window and
+  still flips a System theme while the dialog is open; fixing that would mean
+  replacing next-themes' system listener.
   The artifact takes the print from an open thread pane: its copy replaces the
   pane's, and the pane skips its own while the flag is set. Dark mode prints in
   light colors. The page title is the artifact's name for the print, so Save as
