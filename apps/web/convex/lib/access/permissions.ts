@@ -35,7 +35,12 @@ export function isBroadApiKeyScope(scope: ApiKeyScope | null): boolean {
 export type AuthenticatedAccess = {
   userId: Id<"users">;
   apiKeyScope: ApiKeyScope | null;
+  /** Set for a member's worker key on a team environment: it acts only through the agent bridge (cli-team-environments.md#spaces). */
+  teamWorker?: TeamWorker;
 };
+
+/** A worker key a team environment's machine key minted for one member and project. */
+export type TeamWorker = { apiKeyId: Id<"apiKeys">; sourceKeyId: Id<"apiKeys"> };
 
 export type ProjectAccessPrincipal = Id<"users"> | AuthenticatedAccess;
 

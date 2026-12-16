@@ -24,7 +24,7 @@ export const DEV_SETTINGS = {
   teamEnvironments: {
     label: "Team environments",
     description:
-      "Show Environments in Organization settings, where admins add machines the whole team's agents run on.",
+      "Show Environments in Organization and Project settings, where admins add and connect machines the whole team's agents run on.",
     storageKey: "convoy.dev-setting.team-environments",
   },
   toolCallDebug: {

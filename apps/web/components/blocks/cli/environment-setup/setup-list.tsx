@@ -5,7 +5,7 @@ import { CircleAlert, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { setupStatus, type EnvironmentSetup } from "./use-environment-setup";
+import { rowLabels, setupStatus, type EnvironmentSetup } from "./use-environment-setup";
 
 /** The no-profiles state's first step: one row per environment with Set up, or that setup's state. */
 export function SetupList({ setup }: { setup: EnvironmentSetup }) {
@@ -14,6 +14,7 @@ export function SetupList({ setup }: { setup: EnvironmentSetup }) {
     <ul ref={listRef} aria-label="Environments" tabIndex={-1} className="divide-y divide-border rounded-lg border border-border outline-none focus-visible:ring-1 focus-visible:ring-ring">
       {setup.environments.map((environment) => {
         const status = setupStatus(environment);
+        const labels = rowLabels(environment);
         const pending = status !== null && !status.failed;
         const discard = () => setup.discard(environment);
         // After the popup closes, focus the row's first action; the list if the row is gone or now pending,
@@ -26,7 +27,7 @@ export function SetupList({ setup }: { setup: EnvironmentSetup }) {
               <span className="flex min-w-0 items-center gap-2">
                 <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} aria-hidden />
                 <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
-                <span className="rounded-sm bg-muted px-1 text-[10px] capitalize text-muted-foreground">{environment.mode}</span>
+                <span className="rounded-sm bg-muted px-1 text-[10px] capitalize text-muted-foreground">{labels.badge}</span>
               </span>
               <span className={cn("mt-0.5 flex min-w-0 items-start gap-1 text-xs", status?.failed ? "text-destructive" : "text-muted-foreground")}>
                 {pending && environment.isOnline && <Loader2 className="mt-0.5 size-3 shrink-0 animate-spin" aria-hidden />}
@@ -41,10 +42,10 @@ export function SetupList({ setup }: { setup: EnvironmentSetup }) {
               size="sm"
               variant={pending ? "ghost" : "secondary"}
               className="shrink-0 cursor-pointer"
-              aria-label={pending ? `Cancel setup on ${environment.name}` : status ? `Retry setup on ${environment.name}` : `Set up ${environment.name} here`}
+              aria-label={pending ? `Cancel setup on ${environment.name}` : status ? `Retry setup on ${environment.name}` : `${labels.action} ${environment.name} here`}
               onClick={pending ? discard : start}
             >
-              {pending ? "Cancel" : status ? "Retry" : "Set up"}
+              {pending ? "Cancel" : status ? "Retry" : labels.action}
             </Button>
             {status?.failed && (
               <Button

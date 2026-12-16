@@ -225,6 +225,9 @@ it("offers and withdraws an extra Claude Code key on an isolated profile (OS-283
   expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "extra", profile: "iso", name: "team", remove: true });
   await expect(run("use", "team", "--extra", "--runtime", "codex", "--profile", "iso")).rejects.toThrow("Only Claude Code takes extra keys");
   await expect(run("unassign", "--extra", "--profile", "iso")).rejects.toThrow("Name the extra key");
+  // --team names every member workspace and --extra one profile, so together they change nothing (CR OS-2685 round 3 #8).
+  await expect(run("use", "team", "--team", "--extra", "--profile", "iso")).rejects.toThrow("--extra and --team");
+  await expect(run("unassign", "team", "--extra", "--team")).rejects.toThrow("--extra and --team");
   // Without --extra a name would otherwise be dropped and the Default disabled.
   await expect(run("unassign", "team", "--runtime", "claude-code", "--profile", "iso")).rejects.toThrow("unassign takes a name only with --extra");
   await expect(run("use", "aws", "--extra", "--profile", "a")).rejects.toThrow("already offers every [keys.*] entry");

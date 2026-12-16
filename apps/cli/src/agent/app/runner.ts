@@ -59,6 +59,8 @@ export interface AgentRunnerOptions {
   codexAppServer?: boolean;
   /** Runtimes the shared service found logged out, registered as `login: "signed-out"`. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
   signedOutClis?: LoginRuntime[];
+  /** A team environment's member workspace: organization keys only, and no Convoy MCP until OS-2686. */
+  team?: boolean;
 }
 
 export interface AgentRunner {
@@ -290,9 +292,12 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     const data = (await response.json()) as { sessionId: string; profileId: string };
     sessionId = data.sessionId;
     profileId = data.profileId;
-    convoyMcp = await resolveConvoyMcp();
-    // Overrides a `convoy` entry in the project's MCP config for thread runs (docs/specs/agent-attribution.md).
-    console.log(chalk.dim(`[MCP] Claude Code, Codex and Antigravity threads get convoy at ${convoyMcp.url}`));
+    // A team workspace's agent gets no Convoy MCP (cli-team-environments.md#agent-access-to-convoy).
+    if (!options.team) {
+      convoyMcp = await resolveConvoyMcp();
+      // Overrides a `convoy` entry in the project's MCP config for thread runs (docs/specs/agent-attribution.md).
+      console.log(chalk.dim(`[MCP] Claude Code, Codex and Antigravity threads get convoy at ${convoyMcp.url}`));
+    }
     emitConnectEvent({ event: "status", status: "online", sessionId, versions: Object.fromEntries(availableClis.map(cli => [cli.type, cli.version])) });
     console.log(chalk.green("✓") + " Agent registered");
     console.log(chalk.dim(`[Registered] Instance: ${instanceId.slice(0, 8)}..., Profile: ${profileId.slice(0, 8)}...`));
@@ -502,6 +507,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           opencodeAuth: options.opencodeAuth,
           sandbox,
           convoyMcp,
+          team: options.team,
         }),
       client!,
       sessionId!,

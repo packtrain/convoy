@@ -139,6 +139,11 @@ describe("Organization permissions", () => {
     expect(hasOrgPermission(OrgRole.MEMBER, OrgPermission.ENVIRONMENTS_MANAGE)).toBe(false);
   });
 
+  test("only project admins connect team environments", () => {
+    expect(hasProjectPermission(ProjectRole.PROJECT_ADMIN, ProjectPermission.ENVIRONMENTS_MANAGE)).toBe(true);
+    expect(hasProjectPermission(ProjectRole.MEMBER, ProjectPermission.ENVIRONMENTS_MANAGE)).toBe(false);
+  });
+
   describe("getOrgPermissions", () => {
     test("returns correct permissions for each role", () => {
       expect(getOrgPermissions(OrgRole.OWNER)).toHaveLength(12);
@@ -307,7 +312,7 @@ describe("Project permissions", () => {
 
   describe("getProjectPermissions", () => {
     test("returns correct permissions for each role", () => {
-      expect(getProjectPermissions(ProjectRole.PROJECT_ADMIN)).toHaveLength(19);
+      expect(getProjectPermissions(ProjectRole.PROJECT_ADMIN)).toHaveLength(20);
       expect(getProjectPermissions(ProjectRole.MEMBER)).toHaveLength(13);
       expect(getProjectPermissions(ProjectRole.VIEWER)).toHaveLength(2);
     });

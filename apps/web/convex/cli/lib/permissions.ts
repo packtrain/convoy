@@ -6,10 +6,11 @@ import {
   hasProjectAccess,
   requireAuthorizedProject,
   type ProjectAccessPrincipal,
+  type TeamWorker,
 } from "../../lib/access/permissions";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { ensure } from "../../lib/shared/ensure";
-import { isApiKeyValid } from "../../lib/access/auth";
+import { checkApiKey } from "../../lib/access/auth";
 import { hashApiKey } from "../../lib/access/apiKeys";
 import { findApiKeyByHash } from "../../apiKeys/lib/apiKeysRepo";
 import { getActiveTaskById } from "../../tasks/lib/tasksRepo";
@@ -20,6 +21,7 @@ import { getThreadAccess, getThreadById, type ThreadAccess } from "../threads/li
 import { errors } from "../errors";
 import { assertThreadClaimedBySession } from "./claims";
 import { isContainerThread } from "./watchStatus";
+import { getEnvironmentById, isConnectedTeamEnvironment } from "./environmentsRepo";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -31,28 +33,64 @@ export async function requireThreadClaimedBySession(
   sessionId: Id<"cliSessions">,
 ) {
   const userId = getPrincipalUserId(principal);
-  const { session, profile } = await requireSessionWithProfile(ctx, userId, sessionId);
+  const { session, profile } = await requireSessionWithProfile(ctx, principal, sessionId);
   const thread = await ensure(getThreadById(ctx, threadId)).notDeleted(errors.THREAD_NOT_FOUND);
   ensure(thread.userId).eq(userId, errors.NOT_AUTHORIZED);
   ensure(thread.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
   await assertThreadClaimedBySession(ctx, thread, sessionId);
   await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
+  await requireTeamConnection(ctx, session, thread.projectId);
   return { thread, session, profile };
+}
+
+/**
+ * A member's worker on a team environment runs only while the environment is live, allowed and connected in the
+ * project. One point read, for an environment's session only. Spec: docs/specs/cli-team-environments.md
+ */
+export async function requireTeamConnection(ctx: Ctx, session: Doc<"cliSessions">, projectId: Id<"projects">): Promise<void> {
+  if (!session.environmentId) return;
+  const environment = await getEnvironmentById(ctx, session.environmentId);
+  if (environment?.scope !== "team") return;
+  ensure(isConnectedTeamEnvironment(environment, projectId)).isTrue(errors.TEAM_ENVIRONMENT_NOT_CONNECTED);
 }
 
 export async function getAccessibleThread(
   ctx: Ctx,
-  userId: Id<"users">,
+  owner: ProjectAccessPrincipal,
   threadId: Id<"cliThreads">
 ): Promise<Doc<"cliThreads"> | null> {
   const thread = await getThreadById(ctx, threadId);
   if (!thread || thread.isDeleted) {
     return null;
   }
-  if (thread.userId !== userId) {
+  if (thread.userId !== getPrincipalUserId(owner)) {
     return null;
   }
-  return thread;
+  return (await isProfileOfKey(ctx, owner, thread.profileId)) ? thread : null;
+}
+
+/**
+ * A team worker key reaches only its member's profiles on its own environment, so other machines and teammates stay
+ * out of its reach. One profile and one environment read, for a team worker only. Spec: docs/specs/cli-team-environments.md#spaces
+ */
+export async function isProfileOfKey(ctx: Ctx, owner: ProjectAccessPrincipal, profileId: Id<"cliProfiles">): Promise<boolean> {
+  const teamWorker = typeof owner === "string" ? undefined : owner.teamWorker;
+  if (!teamWorker) return true;
+  const profile = await getCliProfileById(ctx, profileId);
+  // A teammate's Space on the same machine is not this key's (CR OS-2685 round 2 #5).
+  if (profile?.userId !== getPrincipalUserId(owner)) return false;
+  const environment = profile.environmentId ? await getEnvironmentById(ctx, profile.environmentId) : null;
+  return environment?.apiKeyId === teamWorker.sourceKeyId;
+}
+
+/** For a team worker key, the session must be one it registered; a no-op for any other key. */
+export async function requireSessionOfKey(ctx: Ctx, owner: ProjectAccessPrincipal, sessionId: Id<"cliSessions">): Promise<void> {
+  const teamWorker = typeof owner === "string" ? undefined : owner.teamWorker;
+  if (teamWorker) ensure((await getSessionById(ctx, sessionId))?.apiKeyId).eq(teamWorker.apiKeyId, errors.NOT_AUTHORIZED);
+}
+
+export async function requireProfileOfKey(ctx: Ctx, owner: ProjectAccessPrincipal, profileId: Id<"cliProfiles">): Promise<void> {
+  ensure(await isProfileOfKey(ctx, owner, profileId)).isTrue(errors.NOT_AUTHORIZED);
 }
 
 /** `getAccessibleThread` on the access row, for queries that need no hot field (OS-2615). */
@@ -167,14 +205,14 @@ export async function requireThreadSender(
 
 export async function requireThreadOwnership(
   ctx: Ctx,
-  userId: Id<"users">,
+  owner: ProjectAccessPrincipal,
   threadId: Id<"cliThreads">
 ): Promise<Doc<"cliThreads">> {
   const thread = await getThreadById(ctx, threadId);
   if (!thread || thread.isDeleted) {
     throw new ConvexError("Thread not found");
   }
-  if (thread.userId !== userId) {
+  if (thread.userId !== getPrincipalUserId(owner) || !(await isProfileOfKey(ctx, owner, thread.profileId))) {
     throw new ConvexError("Not authorized");
   }
   return thread;
@@ -204,16 +242,17 @@ export async function requireMessageOwnership(
 
 export async function requireSessionOwnership(
   ctx: Ctx,
-  userId: Id<"users">,
+  owner: ProjectAccessPrincipal,
   sessionId: Id<"cliSessions">
 ): Promise<Doc<"cliSessions">> {
-  const { session } = await requireSessionWithProfile(ctx, userId, sessionId);
+  const { session } = await requireSessionWithProfile(ctx, owner, sessionId);
   return session;
 }
 
+/** A team worker key acts only through the sessions it registered (cli-team-environments.md#spaces). */
 async function requireSessionWithProfile(
   ctx: Ctx,
-  userId: Id<"users">,
+  owner: ProjectAccessPrincipal,
   sessionId: Id<"cliSessions">
 ) {
   const session = await getSessionById(ctx, sessionId);
@@ -226,7 +265,8 @@ async function requireSessionWithProfile(
     throw new ConvexError("Profile not found");
   }
 
-  if (profile.userId !== userId) {
+  const teamWorker = typeof owner === "string" ? undefined : owner.teamWorker;
+  if (profile.userId !== getPrincipalUserId(owner) || (teamWorker && session.apiKeyId !== teamWorker.apiKeyId)) {
     throw new ConvexError("Not authorized");
   }
 
@@ -286,8 +326,10 @@ export async function requireAccessibleCliTask(
   return task;
 }
 
-/** A live agent-bridge key (not an MCP OAuth token), or null. */
-export async function findValidAgentKey(ctx: QueryCtx | MutationCtx, apiKey: string): Promise<Doc<"apiKeys"> | null> {
+/** A live agent-bridge key (not an MCP OAuth token), or null; `teamWorker` when a team environment's machine minted it. */
+export async function findValidAgentKey(ctx: QueryCtx | MutationCtx, apiKey: string): Promise<(Doc<"apiKeys"> & { teamWorker?: TeamWorker }) | null> {
   const key = await findApiKeyByHash(ctx, await hashApiKey(apiKey));
-  return key && key.kind !== "mcp-oauth" && (await isApiKeyValid(ctx, key)) ? key : null;
+  if (!key || key.kind === "mcp-oauth") return null;
+  const checked = await checkApiKey(ctx, key);
+  return checked.valid ? { ...key, ...(checked.teamWorker && { teamWorker: checked.teamWorker }) } : null;
 }

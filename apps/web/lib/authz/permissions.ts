@@ -71,6 +71,9 @@ export const ProjectPermission = {
 
   // CLI thread operations
   CLI_THREAD: "cli:thread",
+
+  // Connect a team environment the organization allows (docs/specs/cli-team-environments.md)
+  ENVIRONMENTS_MANAGE: "project_environments:manage",
 } as const;
 
 export type ProjectPermission =
@@ -133,6 +136,7 @@ const PROJECT_ROLE_PERMISSIONS: Record<
     ProjectPermission.COMMENT_DELETE_OWN,
     ProjectPermission.COMMENT_DELETE_ANY,
     ProjectPermission.CLI_THREAD,
+    ProjectPermission.ENVIRONMENTS_MANAGE,
   ],
   [ProjectRole.MEMBER]: [
     ProjectPermission.PROJECT_VIEW,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -27,7 +28,7 @@ async function enroll(t: T, asUser: AsUser, options: { hostname?: string; enviro
 }
 
 async function keyIdOf(t: T, apiKey: string): Promise<Id<"apiKeys">> {
-  const auth = await t.query(internal.apiKeys.core.validateByKey, { apiKey });
+  const auth = await t.query(internal.apiKeys.core.validateByKey, { apiKey, bridge: true });
   if (!auth) throw new Error("key invalid");
   return auth.apiKeyId;
 }
@@ -483,5 +484,329 @@ describe("team environments (docs/specs/cli-team-environments.md)", () => {
     await t.run(async (db) => {
       expect((await db.db.get("environments", environmentId))?.apiKeyId).toBeUndefined();
     });
+  });
+});
+
+/** An enrolled, online team environment for project OS, connected by its admin, with Bob a project member. */
+async function connectedTeamEnvironment(ctx: Ctx) {
+  const setup = await ctx.setupProject({ project: { alias: "OS" } });
+  const { asUser, t, org, project } = setup;
+  const { environmentId, enrollment } = await asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "Build box", projectId: project._id });
+  const enrolled = await exchange(t, enrollment.token);
+  if (enrolled.status !== "approved") throw new Error("not enrolled");
+  await t.mutation(api.cli.environments.heartbeatByKey, { apiKey: enrolled.apiKey, instanceId: "s1" });
+  await asUser.mutation(api.cli.environments.connectProject, { environmentId, projectId: project._id });
+  const bob = await ctx.setupUser();
+  await ctx.orgMember(org._id, bob.user._id, "member");
+  await ctx.projectMember(project._id, bob.user._id, "member");
+  return { ...setup, environmentId, machineKey: enrolled.apiKey, bob };
+}
+
+/** A Space's profile key: the alias and eight hex characters of the member's id. */
+const spaceKey = (userId: Id<"users">) => `os-${createHash("sha256").update(userId).digest("hex").slice(0, 8)}`;
+
+/** The service's first use for one member: mint their worker key, then register on it as the launcher's worker does. */
+async function registerWorkspace(t: T, machineKey: string, requestId: Id<"setupRequests">, userId: Id<"users">, projectId: Id<"projects">) {
+  const worker = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId });
+  const workerKeyId = await keyIdOf(t, worker.key);
+  const profileKey = spaceKey(userId);
+  const session = await t.mutation(internal.cli.sessions.register, {
+    instanceId: `w-${profileKey}`, userId, apiKeyId: workerKeyId, projectId, profileKey, paths: [{ path: `/srv/convoy-projects/${profileKey}` }],
+  });
+  return { ...session, worker, workerKeyId, profileKey };
+}
+
+/** A personal laptop profile of `userId` in the project, online on its own key, with a pending thread. */
+async function laptop(ctx: Ctx, t: T, asUser: AsUser, userId: Id<"users">, projectId: Id<"projects">) {
+  const key = await asUser.mutation(api.apiKeys.core.create, { name: "Laptop" });
+  const { sessionId, profileId } = await t.mutation(internal.cli.sessions.register, {
+    instanceId: "laptop", userId, apiKeyId: key.id, projectId, profileKey: "laptop", paths: [{ path: "/Users/me/os" }],
+  });
+  const thread = await ctx.cliThread(userId, projectId, profileId, { hasPendingUserMessages: true, status: "pending" });
+  await ctx.cliMessage(thread._id, profileId, { role: "user", content: [{ type: "text", data: "private", timestamp: 1 }], createdAt: 1, updatedAt: 1 });
+  return { key, sessionId, profileId, thread };
+}
+
+describe("team environments slice 2: connect once, a private workspace per member (OS-2685)", () => {
+  test("a project admin connects an allowed environment; a member can't; connecting sets nothing up", async () => {
+    const ctx = createTestContext();
+    const { asUser, t, org, project, user } = await ctx.setupProject({ project: { alias: "OS" } });
+    const { environmentId } = await asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "Build box", projectId: project._id });
+    const other = await ctx.project(org._id, user._id);
+    const elsewhere = await asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "Other box", projectId: other._id });
+    const member = await ctx.setupUser();
+    await ctx.orgMember(org._id, member.user._id, "member");
+    await ctx.projectMember(project._id, member.user._id, "member");
+
+    expect(await asUser.query(api.cli.environments.listForProject, { projectId: project._id })).toEqual([
+      { _id: environmentId, name: "Build box", isOnline: false, enrolled: false, connected: false },
+    ]);
+    await expect(member.asUser.query(api.cli.environments.listForProject, { projectId: project._id })).rejects.toThrow(errors.PROJECT_ENVIRONMENTS_MANAGE_REQUIRED);
+    await expect(member.asUser.mutation(api.cli.environments.connectProject, { environmentId, projectId: project._id })).rejects.toThrow(errors.PROJECT_ENVIRONMENTS_MANAGE_REQUIRED);
+    await expect(asUser.mutation(api.cli.environments.connectProject, { environmentId: elsewhere.environmentId, projectId: project._id })).rejects.toThrow(errors.TEAM_ENVIRONMENT_NOT_ALLOWED);
+
+    await asUser.mutation(api.cli.environments.connectProject, { environmentId, projectId: project._id });
+    await asUser.mutation(api.cli.environments.connectProject, { environmentId, projectId: project._id });
+    expect(await asUser.query(api.cli.environments.listForProject, { projectId: project._id })).toEqual([expect.objectContaining({ connected: true })]);
+    await t.run(async (db) => {
+      expect((await db.db.get("environments", environmentId))).toMatchObject({ connectedProjectIds: [project._id] });
+      expect(await db.db.query("setupRequests").collect()).toEqual([]);
+      expect(await db.db.query("cliProfiles").collect()).toEqual([]);
+    });
+    // Not offered before its machine enrolls.
+    expect((await member.asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments).toEqual([]);
+  });
+
+  test("each member's first use converges on one request, mints a worker key for that member alone, and registers a private profile", async () => {
+    const ctx = createTestContext();
+    const { asUser, t, org, project, user, environmentId, machineKey, bob } = await connectedTeamEnvironment(ctx);
+
+    expect((await bob.asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments).toEqual([
+      { _id: environmentId, name: "Build box", mode: "isolated", scope: "team", isOnline: true, request: null },
+    ]);
+    const [first, again] = await Promise.all([
+      asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }),
+      asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }),
+    ]);
+    expect(again).toBe(first);
+    const bobs = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey })).toEqual(expect.arrayContaining([
+      { _id: first, projectId: project._id, profileKey: spaceKey(user._id), source: "empty", executionIdentity: { kind: "member", userId: user._id } },
+      { _id: bobs, projectId: project._id, profileKey: spaceKey(bob.user._id), source: "empty", executionIdentity: { kind: "member", userId: bob.user._id } },
+    ]));
+
+    // A retry replaces the earlier key, so a member holds one per project; the answer names whose key it is.
+    const earlier = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: first });
+    expect(earlier).toMatchObject({ organizationId: org._id, projectId: project._id, executionIdentity: { kind: "member", userId: user._id } });
+    const alice = await registerWorkspace(t, machineKey, first, user._id, project._id);
+    expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: earlier.key, bridge: true })).toBeNull();
+    expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: alice.worker.key, bridge: true })).toMatchObject({
+      userId: user._id, apiKeyScope: { kind: "organization", organizationId: org._id, projectIds: [project._id] }, kind: "project-worker",
+    });
+    // Bob's request can't mint Alice's key, nor can a member's own key mint one.
+    await expect(t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: alice.worker.key, requestId: bobs })).rejects.toThrow(errors.SETUP_REQUEST_NOT_FOUND);
+
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey })).toEqual([expect.objectContaining({ _id: bobs })]);
+    expect(await asUser.query(api.cli.profiles.listByProject, { projectId: project._id })).toEqual([
+      expect.objectContaining({ _id: alice.profileId, profileKey: alice.profileKey, environmentId, environment: { name: "Build box", mode: "isolated", scope: "team" } }),
+    ]);
+    expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments).toEqual([]);
+    await expect(asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id })).rejects.toThrow(errors.SETUP_ALREADY_DONE);
+    // Bob never sees Alice's profile.
+    expect(await bob.asUser.query(api.cli.profiles.listByProject, { projectId: project._id })).toEqual([]);
+
+    // A stranger and a viewer are never offered it, and can't start a workspace.
+    const viewer = await ctx.setupUser();
+    await ctx.orgMember(org._id, viewer.user._id, "member");
+    await ctx.projectMember(project._id, viewer.user._id, "viewer");
+    expect((await viewer.asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments).toEqual([]);
+    await expect(viewer.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id })).rejects.toThrow();
+  });
+
+  test("the machine's pending list and its key mint drop a member who lost CLI_THREAD; failing or canceling a setup revokes its key", async () => {
+    const ctx = createTestContext();
+    const { t, project, environmentId, machineKey, bob } = await connectedTeamEnvironment(ctx);
+    const requestId = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    const failed = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId });
+    await t.mutation(api.cli.setupRequests.failByKey, { apiKey: machineKey, requestId, error: "boom" });
+    expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: failed.key, bridge: true })).toBeNull();
+    expect((await bob.asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0].request).toMatchObject({ status: "failed", error: "boom" });
+    expect(await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id })).toBe(requestId);
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey })).toEqual([expect.objectContaining({ _id: requestId })]);
+
+    // A key minted before Cancel is gone with the request, so a late worker can't register on it (CR round 1 #5).
+    const canceled = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId });
+    await bob.asUser.mutation(api.cli.setupRequests.remove, { requestId });
+    expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: canceled.key, bridge: true })).toBeNull();
+
+    const again = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    await t.run(async (db) => {
+      const membership = await db.db.query("projectMembers").filter((q) => q.eq(q.field("userId"), bob.user._id)).first();
+      await db.db.patch("projectMembers", membership!._id, { role: "viewer" });
+    });
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey })).toEqual([]);
+    await expect(t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: again })).rejects.toThrow(errors.SETUP_REQUEST_NOT_FOUND);
+  });
+
+  test("a Space registers only on its request's key, and no other key takes its profile; a demoted member's worker can't register (CR round 1 #2, #5)", async () => {
+    const ctx = createTestContext();
+    const { asUser, t, project, user, environmentId, machineKey, bob } = await connectedTeamEnvironment(ctx);
+    const own = await laptop(ctx, t, asUser, user._id, project._id);
+    const requestId = await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    const worker = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId });
+    const workerKeyId = await keyIdOf(t, worker.key);
+    const register = (apiKeyId: Id<"apiKeys">, profileKey: string, instanceId = profileKey) =>
+      t.mutation(internal.cli.sessions.register, { instanceId, userId: user._id, apiKeyId, projectId: project._id, profileKey, paths: [{ path: "/p" }], force: true });
+
+    // The worker key can't take the laptop's profile, nor register under a key its request didn't reserve.
+    await expect(register(workerKeyId, "laptop")).rejects.toThrow(errors.PROFILE_OF_OTHER_ENVIRONMENT);
+    await expect(register(workerKeyId, "other")).rejects.toThrow(errors.SETUP_REQUEST_NOT_FOUND);
+    const space = await register(workerKeyId, spaceKey(user._id));
+    // A personal key can't take the Space's profile.
+    await expect(register(own.key.id, spaceKey(user._id), "personal")).rejects.toThrow(errors.PROFILE_OF_OTHER_ENVIRONMENT);
+    // Reconnecting on the same key works while the member may run threads, and stops when they may not.
+    expect((await register(workerKeyId, spaceKey(user._id), "again")).profileId).toBe(space.profileId);
+    await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [] }));
+    await expect(register(workerKeyId, spaceKey(user._id), "disconnected")).rejects.toThrow(errors.TEAM_ENVIRONMENT_NOT_CONNECTED);
+    await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [project._id] }));
+
+    const bobRequest = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    const bobWorker = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: bobRequest });
+    await t.run(async (db) => {
+      const membership = await db.db.query("projectMembers").filter((q) => q.eq(q.field("userId"), bob.user._id)).first();
+      await db.db.patch("projectMembers", membership!._id, { role: "viewer" });
+    });
+    await expect(t.mutation(internal.cli.sessions.register, {
+      instanceId: "late", userId: bob.user._id, apiKeyId: await keyIdOf(t, bobWorker.key), projectId: project._id, profileKey: spaceKey(bob.user._id), paths: [{ path: "/p" }],
+    })).rejects.toThrow();
+  });
+
+  test("a Space's worker key acts only through the agent bridge, on its own sessions and profile, never as the member elsewhere (CR round 1 #1)", async () => {
+    const ctx = createTestContext();
+    const { asUser, t, project, user, environmentId, machineKey, bob } = await connectedTeamEnvironment(ctx);
+    const own = await laptop(ctx, t, asUser, user._id, project._id);
+    const requestId = await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    const space = await registerWorkspace(t, machineKey, requestId, user._id, project._id);
+    const apiKey = space.worker.key;
+
+    // Not the HTTP API, MCP, a task, or minting keys.
+    expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey })).toBeNull();
+    expect(await t.query(api.tasks.core.listTypes, { projectId: project._id, apiKey })).toEqual([]);
+    await expect(t.mutation(api.apiKeys.core.createProjectKey, { apiKey, projectId: project._id })).rejects.toThrow("Not authenticated");
+    // The bridge works on its own profile and sees only that one.
+    expect(await t.query(api.apiKeys.core.currentScope, { apiKey })).toMatchObject({ projectIds: [project._id] });
+    expect((await t.query(api.cli.profiles.listByProject, { projectId: project._id, apiKey })).map((profile) => profile._id)).toEqual([space.profileId]);
+
+    // The laptop's threads, messages and sessions stay out of its reach.
+    expect(await t.query(api.cli.threads.lists.listPendingThreads, { profileId: own.profileId, apiKey })).toEqual([]);
+    expect(await t.query(api.cli.messages.listUnprocessedUserMessages, { threadId: own.thread._id, apiKey })).toEqual([]);
+    await expect(t.mutation(api.cli.threads.runControl.claimThread, { threadId: own.thread._id, sessionId: own.sessionId, leaseMs: 60_000, apiKey })).rejects.toThrow();
+    expect(await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId: own.sessionId, apiKey })).toBe("session_not_found");
+    expect(await t.mutation(api.cli.sessions.heartbeatByKey, { sessionId: space.sessionId, apiKey })).toBe("ok");
+
+    // Draft uploads serve `convoy threads`, not the worker; a teammate's shared thread on this machine stays out (CR round 2 #5).
+    await expect(t.mutation(api.cli.messages.generateMessageAttachmentUploadUrl, { projectId: project._id, apiKey })).rejects.toThrow("Not authenticated");
+    const bobs = await registerWorkspace(t, machineKey, await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), bob.user._id, project._id);
+    const shared = await ctx.cliThread(bob.user._id, project._id, bobs.profileId, { sharedAt: 1 });
+    expect(await t.query(api.cli.threads.summaries.getSummary, { threadId: shared._id, apiKey: bobs.worker.key })).not.toBeNull();
+    expect(await t.query(api.cli.threads.summaries.getSummary, { threadId: shared._id, apiKey })).toBeNull();
+  });
+
+  // Closest is the registration test above; it registers live keys on fresh instance IDs only.
+  test("a Space's key disconnects and reconnects only its own session, fails once revoked, and dies with its Space (CR round 2 #1-#4)", async () => {
+    const ctx = createTestContext();
+    const { asUser, t, project, user, environmentId, machineKey, bob } = await connectedTeamEnvironment(ctx);
+    const own = await laptop(ctx, t, asUser, user._id, project._id);
+    const requestId = await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    const space = await registerWorkspace(t, machineKey, requestId, user._id, project._id);
+    const register = (apiKeyId: Id<"apiKeys">, profileKey: string, instanceId: string) =>
+      t.mutation(internal.cli.sessions.register, { instanceId, userId: user._id, apiKeyId, projectId: project._id, profileKey, paths: [{ path: "/p" }], force: true });
+    const disconnect = (sessionId: Id<"cliSessions">, apiKeyId: Id<"apiKeys">) =>
+      t.mutation(internal.cli.sessions.disconnect, { sessionId, userId: user._id, apiKeyId });
+    const activeProfiles = () => t.run(async (db) => (await db.db.query("cliProfiles").collect()).filter((profile) => !profile.isDeleted).map((profile) => profile._id));
+
+    // #1: the HTTP disconnect leaves the laptop's session alone.
+    expect(await disconnect(own.sessionId, space.workerKeyId)).toBe(false);
+    // #2: neither key takes the other's session by its instance ID.
+    await expect(register(space.workerKeyId, space.profileKey, "laptop")).rejects.toThrow(errors.SESSION_OF_OTHER_KEY);
+    await expect(register(own.key.id, "laptop", `w-${space.profileKey}`)).rejects.toThrow(errors.SESSION_OF_OTHER_KEY);
+    await t.run(async (db) => {
+      expect(await db.db.get("cliSessions", own.sessionId)).toMatchObject({ apiKeyId: own.key.id, profileId: own.profileId });
+      expect(await db.db.get("cliSessions", space.sessionId)).toMatchObject({ apiKeyId: space.workerKeyId, profileId: space.profileId });
+    });
+    // A legacy session that names no owner keeps it too (CR round 3 #3).
+    await t.run(async (db) => db.db.patch("cliSessions", own.sessionId, { userId: undefined }));
+    const bobKey = await bob.asUser.mutation(api.apiKeys.core.create, { name: "Laptop" });
+    await expect(t.mutation(internal.cli.sessions.register, { instanceId: "laptop", userId: bob.user._id, apiKeyId: bobKey.id, projectId: project._id, profileKey: "bobs", paths: [{ path: "/p" }] }))
+      .rejects.toThrow(errors.SESSION_OF_OTHER_KEY);
+    expect(await disconnect(space.sessionId, space.workerKeyId)).toBe(true);
+
+    // #4: deleting the Space revokes its key, so Delete → Use leaves one live key.
+    await asUser.mutation(api.cli.profiles.remove, { profileId: space.profileId });
+    expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: space.worker.key, bridge: true })).toBeNull();
+    const next = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
+    expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: next.worker.key, bridge: true })).not.toBeNull();
+
+    // #3: a key revoked after the HTTP check registers nothing.
+    await asUser.mutation(api.cli.profiles.remove, { profileId: next.profileId });
+    const late = await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    const lateKeyId = await keyIdOf(t, (await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: late })).key);
+    await asUser.mutation(api.cli.setupRequests.remove, { requestId: late });
+    await expect(register(lateKeyId, space.profileKey, "late")).rejects.toThrow(errors.API_KEY_REVOKED);
+    expect(await activeProfiles()).toEqual([own.profileId]);
+    // Nor does it disconnect the laptop (CR round 3 #1).
+    expect(await disconnect(own.sessionId, lateKeyId)).toBe(false);
+    expect(await t.run(async (db) => db.db.get("cliSessions", own.sessionId))).not.toBeNull();
+  });
+
+  // Closest is Delete → Use above; it never fills the machine, so every key is in the revocation scan.
+  test("a machine holds at most 128 worker keys, as the service runs at most 128 workspaces; a member's remint doesn't count twice (CR round 3 #2)", async () => {
+    const ctx = createTestContext();
+    const { asUser, t, org, project, environmentId, machineKey, bob } = await connectedTeamEnvironment(ctx);
+    const requestId = await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId });
+    await t.run(async (db) => {
+      const sourceKeyId = (await db.db.get("environments", environmentId))!.apiKeyId!;
+      for (let index = 0; index < 127; index++) {
+        await db.db.insert("apiKeys", { name: `w${index}`, keyHash: `h${index}`, keyPrefix: "sk", createdAt: 1, scope: undefined, kind: "project-worker", sourceKeyId, userId: bob.user._id });
+      }
+    });
+    await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId });
+    const bobs = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    await expect(t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: bobs })).rejects.toThrow(errors.TEAM_ENVIRONMENT_FULL);
+
+    // Requests are capped the same way, so the machine's pending list always reads them all (CR round 3 #7).
+    await t.run(async (db) => {
+      for (let index = 0; index < 126; index++) {
+        await db.db.insert("setupRequests", { environmentId, userId: bob.user._id, projectId: project._id, profileKey: `x${index}`, source: "empty", status: "pending" });
+      }
+    });
+    const carol = await ctx.setupUser();
+    await ctx.orgMember(org._id, carol.user._id, "member");
+    await ctx.projectMember(project._id, carol.user._id, "member");
+    await expect(carol.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id })).rejects.toThrow(errors.TEAM_ENVIRONMENT_FULL);
+    expect(await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id })).toBe(requestId);
+  });
+
+  test("a member's worker claims only their own threads, and only while the environment is connected; team runs get no thread context", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, project, user, environmentId, machineKey, bob } = await connectedTeamEnvironment(ctx);
+      const aliceRequest = await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+      const bobRequest = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+      const alice = await registerWorkspace(t, machineKey, aliceRequest, user._id, project._id);
+      const bobs = await registerWorkspace(t, machineKey, bobRequest, bob.user._id, project._id);
+      const thread = await ctx.cliThread(user._id, project._id, alice.profileId, { hasPendingUserMessages: true, status: "pending" });
+      const message = await ctx.cliMessage(thread._id, alice.profileId, { role: "user", content: [{ type: "text", data: "hi", timestamp: 1 }], createdAt: 1, updatedAt: 1 });
+      const claim = (sessionId: Id<"cliSessions">, apiKey: string) => t.mutation(api.cli.threads.runControl.claimThread, { threadId: thread._id, sessionId, leaseMs: 60_000, apiKey });
+      const start = () => t.mutation(api.cli.messages.startRunResponse, { threadId: thread._id, sessionId: alice.sessionId, userMessageIds: [message._id], apiKey: alice.worker.key });
+
+      // Bob's worker can't take Alice's thread, on his session or hers.
+      await expect(claim(bobs.sessionId, bobs.worker.key)).rejects.toThrow();
+      await expect(claim(alice.sessionId, bobs.worker.key)).rejects.toThrow();
+
+      await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [] }));
+      await expect(claim(alice.sessionId, alice.worker.key)).rejects.toThrow(errors.TEAM_ENVIRONMENT_NOT_CONNECTED);
+      await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [project._id] }));
+
+      expect(await claim(alice.sessionId, alice.worker.key)).toBe(true);
+      // Run start checks the connection too (CR round 1 #17).
+      await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [] }));
+      await expect(start()).rejects.toThrow(errors.TEAM_ENVIRONMENT_NOT_CONNECTED);
+      await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [project._id] }));
+      const started = await start();
+      expect(started.threadContext).toBeUndefined();
+
+      // Deleting the environment fails the run and removes both workspaces' profiles.
+      await asUser.mutation(api.cli.environments.remove, { environmentId });
+      await t.run(async (db) => {
+        expect(await db.db.get("cliMessages", started.assistantMessageId)).toMatchObject({ status: "failed", errorMessage: "Environment deleted" });
+        expect((await db.db.query("cliProfiles").collect()).every((profile) => profile.isDeleted)).toBe(true);
+      });
+      expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: alice.worker.key, bridge: true })).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

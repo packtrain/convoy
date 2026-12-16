@@ -103,6 +103,16 @@ describe("local project workflow", () => {
     expect(saved.profiles.a.project_isolation?.identity).toMatch(/^[a-f0-9]{64}$/);
     expect(mocks.close).toHaveBeenCalledTimes(2);
   });
+  it("registers a team workspace under its member's identity, with the machine key that minted its worker key (OS-2685)", async () => {
+    const alice = { kind: "member" as const, userId: "alice" };
+    await addProject("os", { ...options, profileKey: "os", team: { identity: alice, environmentKeyId: "machine-key-id" } });
+    expect(mocks.prepare).toHaveBeenCalledWith(expect.objectContaining({ identity: projectIdentity(options.url, "org", "project-a", alice), path: "/workspace/os" }));
+    expect(mocks.state.config.profiles.os.project_isolation).toEqual({
+      identity: projectIdentity(options.url, "org", "project-a", alice), organization_id: "org",
+      execution_identity: { kind: "member", user_id: "alice" }, environment_key_id: "machine-key-id",
+    });
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
   it("retains connection settings when refreshing an existing registration", async () => {
     await addProject("a", options);
     mocks.state.config.profiles.a.concurrency = 7;

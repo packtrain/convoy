@@ -3,9 +3,9 @@
 OS-2648. A team environment is an isolated machine that an organization owns,
 so the team's agents can run when a member's laptop is offline. An org admin
 adds it in Organization settings, allows projects to use it, and enrolls the
-machine with a one-time command. Later slices let a project admin connect it
-and give each member a private workspace on it, called a **Space**, the first
-time they use it in a project. Terms: [CONTEXT.md](../../CONTEXT.md).
+machine with a one-time command. A project admin connects it once, and each
+member gets a private workspace on it, called a **Space**, the first time they
+use it in that project. Terms: [CONTEXT.md](../../CONTEXT.md).
 
 It builds on [user environments](cli-user-environments.md): the same
 `environments` table, environment key, heartbeat, offline sweep, unenroll and
@@ -21,19 +21,20 @@ A team environment keeps four things apart from the start:
 
 | What | Who it is | Authority |
 |---|---|---|
-| The machine | The environment, through its environment key | Heartbeat and unenroll only. It never runs as a person |
+| The machine | The environment, through its environment key | Heartbeat, unenroll, and run its pending setups, minting each member's worker key. It never runs as a person |
 | The enrolling admin | Whoever added the environment (`createdBy`) | None after enrollment. Recorded for display and audit only |
-| A member run | The member who started the thread, in their Space | That member's own permissions (slice 2 on) |
+| A member run | The member who started the thread, in their Space | That member's own permissions |
 | A project run | The project's service account (OS-2921) | Only the grant the project gave it (slice 4.5 on) |
 
 The environment key belongs to the machine. Unlike a user environment's key it
 has no human owner (`apiKeys.userId` is absent), so it resolves to no user
 anywhere a key is accepted: queries and mutations that take a key, the HTTP
 API and MCP all reject it. It survives the enrolling admin leaving the
-organization. In this slice it authorizes only the two calls that resolve key
-→ environment: `cli/environments.heartbeatByKey` and `removeByKey`. Later
-slices let it mint scoped worker keys for a member or for the service account,
-never a credential an agent holds.
+organization. It authorizes only calls that resolve key → environment:
+`cli/environments.heartbeatByKey` and `removeByKey`, and the set-up calls in
+[Spaces](#spaces), where it mints one worker key per member and project. That
+key belongs to the member. The machine key is never a credential an agent
+holds. Minting for the project's service account is OS-2921.
 
 The trigger (the person who pressed Send, or the automation that fired) is
 recorded separately from the execution identity. A missing member never falls
@@ -43,7 +44,8 @@ back to the admin, the machine, or the service account.
 
 ```
 environments   scope: "user"  userId, availability          (unchanged)
-               scope: "team"  organizationId, projectIds, createdBy
+               scope: "team"  organizationId, projectIds, createdBy,
+                              connectedProjectIds (optional; OS-2685)
                both: name, hostname, mode, apiKeyId (team: absent until enrolled),
                      isOnline, lastSeenAt, serviceInstanceId, createdAt, soft delete
                index by_organizationId_and_isDeleted
@@ -51,12 +53,14 @@ apiKeys        userId optional: absent on a team environment's key
 cliLoginRequests  purpose gains "team-environment"; userCode optional (a team
                token has none); indexes by_purpose_and_expiresAt (the /start cap),
                by_purpose_and_environmentId (a team environment's token)
+setupRequests  index by_environmentId_and_projectId gains userId: one request
+               per environment, project and member (OS-2685)
 ```
 
 `projectIds` lists the projects allowed to use the environment. The form picks
 exactly one until slice 7 (OS-2690) allows several, and slice 8 (OS-2691)
-changes them after creation. Allowing a project does nothing yet: a project
-admin connects it in slice 2 (OS-2685).
+changes them after creation. Allowing a project makes the environment
+connectable there, and nothing else.
 
 A team environment's `mode` is always `isolated`. An organization has at most
 100 live team environments; Add refuses the 101st with "An organization can
@@ -139,13 +143,14 @@ exchanges the token for the environment key with no browser step, saves the
 enrollment in `~/.convoy/environment.json` as `enroll` does, and starts the
 service. With `--env <name>` it runs on the host for a managed Docker
 environment and hands the key to the container as `enroll --env` does; the
-container needs CLI 0.239.0 or newer, whose enrollment record keeps the scope
+container needs CLI 0.240.0 or newer, whose enrollment record keeps the scope
 below (an older container's strict schema refuses it).
 
-The saved enrollment carries `scope: "team"`. With it the service mints no
-worker keys from the team key, starts no registrations on it (leftover
-projects from an earlier user enrollment stay stopped), and `enroll` prints no
-worker-key renewal line.
+The saved enrollment carries `scope: "team"`. With it the service runs no
+registration on the team key itself and renews no worker key from it. It
+starts only the member workspaces that key minted, so projects left over from
+an earlier user enrollment stay stopped, and `enroll` prints no worker-key
+renewal line.
 A missing scope means a user environment, as before.
 
 `--token` is taken as given, even empty: a token that is not
@@ -209,8 +214,7 @@ the launcher enforces.
 
 `convoy environment unenroll` works as for a user environment. The service
 heartbeats and watches set-up requests on the team key as it does on a user
-environment's key; a team environment has no set-up requests, so that list is
-always empty.
+environment's key. On a team key those are the members' first uses.
 
 `unenroll` removes only the record it deleted on the backend: one another
 `enroll` saved meanwhile stays, and the service stops only when the file ends
@@ -228,6 +232,224 @@ with no enrollment.
   `https://a.convex.cloud` count as two backends. The web always prints the
   backend's own URL, so this needs a hand-typed spelling.
 
+## Connecting a project
+
+OS-2685. Project settings → Environments lists the organization's team
+environments that allow this project, shown with the **Team environments**
+developer setting on. Each row shows the name, Online or "Last seen …" or
+"Waiting for the machine", and Connect or Connected. Only a role with
+`ProjectPermission.ENVIRONMENTS_MANAGE` (project admins) sees the section;
+`listForProject` and `connectProject` refuse anyone else with "Only project
+admins can connect environments." With none allowed, the section links to
+Organization settings → Environments.
+
+Connect adds the project to `connectedProjectIds`, and that is all it does: no
+request, folder, profile or worker exists until a member's first use. It
+refuses an environment of another organization (not found) and one that does
+not allow the project: "This environment isn't allowed in this project. An
+organization admin allows projects in Organization settings → Environments."
+Connecting twice changes nothing. An environment whose machine has not
+enrolled can be connected; members see it once it has a key. Disconnecting is
+slice 8 (OS-2691), and only org admins rename or delete the environment.
+
+## Spaces
+
+A member with `CLI_THREAD` in a connected project sees the environment once,
+in the composer's group of environments not set up here
+(`cli/setupRequests.listOffered`), with a **Team** badge and **Use**. Every
+starter built on the working-directory selector gets it: the composer, quick
+thread, a task's composer, workflow runs, and the Generate guide and Run checks
+dialogs. Those two buttons open while no profile is online if an online team
+environment is offered. They read `listOffered` only in that case. Agent
+auto-submit and MCP `list_cli_profiles` read profiles, so they see the Space
+after the member's first use; it is an ordinary profile from then on. Starting
+a Space from those two is OS-3033. A
+viewer, a stranger and a member of another project never see it.
+
+**Use** sends `cli/setupRequests.createTeam` with the environment and project.
+There is no popup and nothing to choose. The backend picks the profile key:
+the project alias lowercased and eight hex characters of the SHA-256 of the
+member's id, like `os-1a2b3c4d`. It is the same on every setup of that member
+and project, so a setup after the environment is deleted and added again on
+the same machine reuses that member's old folder and registration, and it is
+never another member's. A key already taken on the environment falls back to
+the org slug in front, then a number. Concurrent first uses by one member, and Retry, land
+on the same request: Convex serializes the transactions, and `createTeam`
+returns the existing request (a failed one goes back to pending). The row
+shows "Preparing your workspace…" with a spinner, "Waiting for {environment}"
+while it is offline, or the error with Retry and Discard. When the profile
+registers, the composer selects it, as for a user environment.
+
+The machine's service sees the request through `listPendingByKey`, which on a
+team key adds `executionIdentity: { kind: "member", userId }` and drops a
+request whose member lost `CLI_THREAD` or whose project is no longer
+connected. The same typed identity is in the mint's answer, the worker's
+frame and the registration (`project_isolation.execution_identity`), and an
+unknown `kind` fails to parse, so OS-2922's service account adds a kind
+instead of changing the contract. The local enrollment's scope decides, never
+the request's shape: a personal enrollment refuses a request with an identity
+("This request is for a team workspace, but this machine is a personal
+environment on this backend. Nothing was set up."), and a team enrollment one
+without, before anything is minted or bound. The service then:
+
+1. Calls `cli/setupRequests.createWorkerKeyByKey` with the machine key and the
+   request id. The backend checks the same rules and mints a worker key owned
+   by the member, scoped to that one project, sourced from the machine key,
+   with no expiry, and records it on the request as `workerKeyId`. A retry
+   deletes the key the request holds first, so a member has one. The answer
+   names the organization, project and execution identity; the service refuses
+   a key for anyone else. `isApiKeyValid` accepts a worker whose source is an
+   ownerless environment key.
+2. Computes the sandbox identity from deployment, organization, project and
+   execution identity, and copies the team's default keys onto it (below).
+3. Runs `project add` in isolated mode on the member's worker key, into
+   `<profileKey>` under the launcher's workspace root. The launcher gives that
+   identity its own UID, private HOME and empty folder. The registration saves
+   the execution identity and the machine key's id as `environment_key_id`.
+   The service starts it only while that team enrollment is accepted and its
+   key is the one that minted it, and never renews its key from a personal
+   enrollment.
+4. The worker registers on the member's key. Register finds the environment
+   through the key's source, stamps it on the profile and session, and deletes
+   that member's request. The profile is the member's: `listByProject` shows
+   it to them alone.
+
+Register guards the profile both ways. On a team worker key it takes the
+member's existing profile on that environment, or a new one only for the
+pending request whose `workerKeyId` is this key and whose profile key matches;
+it also needs `CLI_THREAD` and a connected project. Any other key is refused
+a profile on a team environment, and a team worker key a profile on another
+machine: "This profile key belongs to a workspace on another environment. Use
+another profile key." Cancel, Discard and a reported failure delete the
+request's worker key, so a late worker can't register on it.
+
+### The worker key
+
+The member's worker key sits in the machine's `config.toml` and in the worker
+process, where the machine's operator can read it. So it acts only through
+the agent bridge. `getAuthenticatedAccess` refuses a worker whose source is a
+team environment's key unless the call passes `{ bridge: true }`, and so do
+`validateByKey` (the HTTP API and MCP) unless the agent routes ask, and
+`getAuthenticatedApiKey`. The bridge's own functions (register, heartbeat,
+claims, runs, messages, worktrees, interaction requests, `currentScope`,
+`listAccessible`, `listByProject`) pass it, and bind the key: it acts only
+through sessions it registered (`session.apiKeyId`), and reaches only profiles
+of its own member on its own environment, so `listByProject` returns the Space
+alone and the member's laptop threads, messages and sessions, and a teammate's
+shared threads on the same machine, are out of its reach. HTTP disconnect
+takes only a session the key registered, and a reconnect by instance ID keeps
+its owner (read from the profile on a legacy row) and, for a Space's session,
+its key and profile: neither side takes the other's session ("This instance ID
+belongs to another CLI session."). `register` and HTTP disconnect re-read the
+key in their own transaction, so a key revoked after the HTTP check registers
+and disconnects nothing. Draft attachment uploads serve `convoy threads`, not the
+worker, so a worker key gets none. Anything
+else, tasks, comments, artifacts, MCP and starting threads among them, answers
+as for no key.
+
+Two members in one project get two identities, so two UIDs, HOMEs, folders,
+profiles and keys. A member in two projects gets two Spaces. Nobody can read
+another member's files through Convoy, start a thread on their profile, or
+claim their threads: threads, claims and workspace calls check the profile's
+owner as for any profile, and admin status gives no transcript access.
+
+### Running threads
+
+A thread runs only on its starter's profile, so only the starter's worker
+claims it. `claimThread`, and every claimed-session call through
+`requireThreadClaimedBySession` (run start, workspace reads and writes), also
+require the team environment to be live, allowed and connected in the project
+("This environment isn't connected to this project."). That is one point read
+of the environment, for an environment's session only. `complete`, `fail` and
+`releaseClaim` skip it, so a turn still finishes after the project is
+disconnected. They still need `CLI_THREAD`, as on any environment: a member
+who loses it mid-turn loses that turn's result. Claim renewal doesn't check
+it, so the worker runs the turn to its end on the organization's key, as a
+personal environment does; only the result is refused. Only the starter stops a run or answers its questions and
+permission prompts; setup-script approvals and reported pull requests use the
+member's key, so they are the starter's. Deleting a Space deletes the machine's
+worker keys for that member and project, and so does minting a new one, so a
+Space has at most one live key. A machine holds at most 128 worker keys and
+128 setup requests, the service's workspace limit, so these scans and the
+machine's pending list always read them all; the 129th mint or request fails
+with "This environment runs at most 128 workspaces, and it is full. An
+organization admin frees one, then retry." Requests of members who lost access
+stay until they cancel or the environment is deleted. Deleting the environment fails a
+running turn with "Environment deleted", soft-deletes every Space's profile and
+deletes the machine key and every member's worker key.
+
+### Model credential
+
+A Space runs on an organization key only. On the machine, an admin assigns
+the team's default per runtime:
+
+```
+convoy keys use team-bedrock --team                    # Claude Code
+convoy keys use team-openai --team --runtime codex
+convoy keys unassign --team --runtime codex
+```
+
+`--team` stores the default in the credential store's `teamBindings` and
+binds it to every Space registered on the machine; a new Space copies it
+before `project add`, so its worker starts on it. `unassign --team` removes the
+default and those bindings. `keys remove` refuses an entry the default names.
+The entry rules match `keys use --profile`: Claude Code takes an Anthropic,
+Bedrock or Mantle entry, and so on.
+
+The worker of a Space gets `executionIdentity` in its frame. Before any runtime
+starts, a run whose runtime has no managed key fails with "Team environments
+run on an organization key. Assign one with convoy keys use." A sign-in in
+the Space's HOME is never used: the worker offers no `claude-subscription`
+key, and a runtime left on native login is refused. A Codex key on Bedrock or
+Mantle counts.
+
+The store lists, per runtime, the Spaces whose binding is a copy of the
+default (`teamCopies`). A new default, `unassign --team` and a retried setup
+change only those copies, and a Space with no binding of that runtime; a
+`--profile` assignment on a Space, even of the default's own key, takes it off
+the list and stays. A retried setup drops a default withdrawn since its last
+attempt, and one that fails before it registers gives back the copies it took.
+A removed registration keeps its bindings, as a personal one does. `--team`
+refuses `--profile`, `--extra`, an empty name and a shared environment.
+`convoy connect` refuses a team registration that names no machine key, as the
+service does. OpenCode has no team default: its keys are per provider
+slot. `keys status` doesn't list the default yet.
+
+One machine runs at most 128 workspaces, one per member and project, which is
+the service's identity limit. The 129th setup fails with "This environment
+runs at most 128 workspaces, and it is full. An organization admin frees one,
+then retry."
+
+### Agent access to Convoy
+
+Until OS-2686 a Space's agent can't call Convoy. The worker saves no profile
+in the private HOME and puts no `convoy` shim on the agent's `PATH`, runs get
+no Convoy MCP server, and run start returns no `CONVOY_THREAD_CONTEXT`. The
+worker key is still in the worker process, under the same UID; OS-2686 binds
+agent calls to the member and the active turn.
+
+### No CLI commands
+
+Rule 19 asks for a `convoy` command for every action. Connect is a one-time
+admin step next to the project's other settings, as allowing a project is in
+Organization settings. A Space starts from the web's thread starters, the
+first time a member picks the environment, and the machine's side runs in the
+service with no one at its keyboard. Once a Space exists, `convoy threads`
+commands reach it as any profile.
+
+### Not yet
+
+A worker that fails after `project add` and before it registers leaves the
+request pending, as on a user environment; Cancel and Use again start over.
+A Space's folder is named by its profile key, so re-enrolling a machine that
+kept a member's workspace from before a project alias change fails that
+setup with "This member's workspace for this project is already on this
+machine as <key>"; an admin removes it on the machine first. The worker checks
+its key's project scope at start, not its member: the service writes both
+from one checked mint, and anyone who can swap them can already read the key.
+Cloning the project's repositories and worktrees per thread are OS-2687. Admin
+inspection and offboarding are OS-2871 and OS-2772. Disconnecting is OS-2691.
+
 ## Cost
 
 Settings → Environments (admins only, while open) is one indexed read of the
@@ -243,8 +465,28 @@ rows as before, and rows awaiting the janitor no longer use up its budget. Creat
 limit. A team environment's
 heartbeat costs what a user environment's does.
 
+Slice 2: a team worker key's bridge calls read nothing extra for a session
+call (the key's source is read already); a call by profile or thread adds one
+profile and one environment read, for a team worker only. Register adds one
+indexed profile read and, for a profile on an environment, one environment
+read. The composer's `listOffered` subscription adds one indexed read of the
+organization's team environments (at most 100). It re-runs when one of them
+changes: a rename, an online flip, a connect. The Generate guide and Run checks
+buttons subscribe to it only while no profile of the member is online. Project
+settings → Environments reads the same index while open. `createTeam` reads
+the member's profiles and requests in the project and the environment's
+profiles and requests (at most 512 each) to pick a key; it runs once per
+member and project, and it reads the environment's requests (at most 128) for
+the cap. `createWorkerKeyByKey`, and deleting a Space, read the machine's
+worker keys by source (at most 128) and delete that member's for the project.
+A reconnect by instance ID on a legacy session reads its profile. Register re-reads its key and the
+key's source, and a reconnect by instance ID reads the old session's
+environment. HTTP disconnect reads the key and its source. Claims and run
+starts on an environment's session add one point read of the environment; a
+personal profile's add nothing.
+
 ## Delivery
 
-Slice 1 (OS-2684) is this spec. Later slices extend it: connect a project and
-run threads in a member's Space (OS-2685), and the rest of the list in the
-OS-2648 plan.
+Slice 1 (OS-2684): create, enroll, rename and delete. Slice 2 (OS-2685):
+connect a project and run threads in each member's Space. The rest follows the
+list in the OS-2648 plan.

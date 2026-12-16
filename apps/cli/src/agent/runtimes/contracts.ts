@@ -253,6 +253,8 @@ export interface CliRuntimeRunnerFactoryOptions {
   sandbox?: RunnerSandboxOptions;
   /** Supplied to Claude Code, Codex app-server and Antigravity runs; absent when the project could not be resolved. */
   convoyMcp?: ConvoyMcpServer;
+  /** A team environment's member workspace: a run needs an organization key (OS-2685). */
+  team?: boolean;
 }
 
 /**

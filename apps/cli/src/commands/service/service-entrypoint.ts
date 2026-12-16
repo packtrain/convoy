@@ -11,7 +11,6 @@ import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
 import { configureProject, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
 import { runService } from "./workflow.js";
 import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey } from "./enrollments.js";
-import { normalizeConvexUrl } from "../../lib/url.js";
 import type { ServiceManagement } from "./validators.js";
 
 // Closing a readiness reader must not own the daemon lifetime.
@@ -46,7 +45,7 @@ async function main() {
     if (!isProjectEnvironment()) throw new ServiceStartupError("This environment is isolated, but the project launcher registry is missing. Reinstall the launcher; isolated projects never run unsandboxed.");
     // Workers on environment-minted keys start after their enrollment's first accepted heartbeat and stop when it is
     // deleted or in use elsewhere, as shared ones do; a manual key's never wait.
-    const withheld = () => { const keys = monitor.keys(); return (url: string) => !keys.get(normalizeConvexUrl(url)); };
+    const withheld = () => { const released = monitor.released(); return (url: string, environmentKeyId: string, team: boolean) => !released(url, environmentKeyId, team); };
     snapshot = serviceSnapshot(readConfig(), inspectProjectEnvironment(), new CredentialStore().read(), withheld());
     management = { mode: "isolated",
       snapshot: async () => {

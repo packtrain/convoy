@@ -1,11 +1,11 @@
 import { v, ConvexError } from "convex/values";
-import { mutation, query, internalMutation, type QueryCtx } from "../_generated/server";
+import { mutation, query, internalMutation, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
-import { getAuthenticatedUser, isOwnedApiKey } from "../lib/access/auth";
+import { checkApiKey, getAuthenticatedUser, isOwnedApiKey } from "../lib/access/auth";
 import { API_KEY_USAGE_MIN_INTERVAL_MS } from "../lib/access/apiKeys";
-import { touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
+import { getApiKeyById, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
 import { findValidAgentKey } from "./lib/permissions";
 import {
   apiKeyPrincipalScopeValidator,
@@ -24,7 +24,7 @@ import {
 import { join } from "../lib/shared/join";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
-import { findOrCreateProfile, getActiveCliProfilesByIds, getCliProfileById, setProfileLastKnownClis } from "./lib/cliProfilesRepo";
+import { findOrCreateProfile, getActiveCliProfilesByIds, getActiveProfileByIdentity, getCliProfileById, setProfileLastKnownClis } from "./lib/cliProfilesRepo";
 import { forgetDefaultKeyUsageLimits } from "./lib/keyUsageLimits";
 import { replaceRuntimeCatalogs } from "./lib/cliRuntimeCatalogsRepo";
 import {
@@ -44,7 +44,8 @@ import {
 } from "./lib/cliSessionsRepo";
 import { disconnectSession } from "./lib/disconnectSession";
 import { deleteSetupRequest, findSetupRequest } from "./lib/setupRequestsRepo";
-import { findEnvironmentByApiKeyId, findEnvironmentOfWorkerKey, sweepOfflineEnvironments } from "./lib/environmentsRepo";
+import { findEnvironmentByApiKeyId, findEnvironmentOfWorkerKey, getEnvironmentById, isConnectedTeamEnvironment, sweepOfflineEnvironments } from "./lib/environmentsRepo";
+import { ensure } from "../lib/shared/ensure";
 
 // Validator for path entries in the paths array (shared contract includes
 // synced worktree fields)
@@ -101,6 +102,38 @@ async function resolveOwnedSession(ctx: QueryCtx, sessionId: Id<"cliSessions">, 
 }
 
 /**
+ * A Space registers only on the worker key minted for its pending request, or onto its own profile, while the member
+ * may run threads in a connected project; no other key takes a Space's profile, nor a Space key another profile.
+ * Spec: docs/specs/cli-team-environments.md#spaces
+ */
+async function requireTeamRegistration(ctx: MutationCtx, args: {
+  userId: Id<"users">; projectId: Id<"projects">; apiKeyId: Id<"apiKeys">; profileKey?: string;
+  environment: Doc<"environments"> | null; setupRequest: Doc<"setupRequests"> | null;
+}): Promise<void> {
+  const existing = await getActiveProfileByIdentity(ctx, { userId: args.userId, projectId: args.projectId, profileKey: args.profileKey });
+  const existingEnvironment = existing?.environmentId ? await getEnvironmentById(ctx, existing.environmentId) : null;
+  if (args.environment?.scope !== "team") {
+    ensure(existingEnvironment?.scope === "team").isFalse(errors.PROFILE_OF_OTHER_ENVIRONMENT);
+    return;
+  }
+  if (existing) ensure(existing.environmentId).eq(args.environment._id, errors.PROFILE_OF_OTHER_ENVIRONMENT);
+  else ensure(args.setupRequest?.workerKeyId === args.apiKeyId && args.setupRequest.profileKey === args.profileKey).isTrue(errors.SETUP_REQUEST_NOT_FOUND);
+  await requireAuthorizedProject(ctx, args.userId, args.projectId, ProjectPermission.CLI_THREAD);
+  ensure(isConnectedTeamEnvironment(args.environment, args.projectId)).isTrue(errors.TEAM_ENVIRONMENT_NOT_CONNECTED);
+}
+
+/** A process reconnects onto its own session; a Space's session keeps its key and profile (CR OS-2685 round 2 #2). */
+async function mayReconnect(ctx: MutationCtx, session: Doc<"cliSessions">, next: {
+  userId: Id<"users">; apiKeyId: Id<"apiKeys">; profileId: Id<"cliProfiles">; team: boolean;
+}): Promise<boolean> {
+  // A legacy row names its owner only through its profile.
+  const owner = session.userId ?? (await getCliProfileById(ctx, session.profileId))?.userId;
+  if (owner !== next.userId) return false;
+  const wasTeam = session.environmentId ? (await getEnvironmentById(ctx, session.environmentId))?.scope === "team" : false;
+  return !(next.team || wasTeam) || (session.apiKeyId === next.apiKeyId && session.profileId === next.profileId);
+}
+
+/**
  * Register a new CLI session or update existing one.
  * Called from HTTP route when CLI connects.
  * Returns the session ID and profile ID.
@@ -138,6 +171,9 @@ export const register = internalMutation({
     const { instanceId, userId, apiKeyId, projectId } = args;
     const force = args.force ?? false;
     const now = Date.now();
+    // The HTTP route checked the key in another transaction; a cancel since then revokes it (CR OS-2685 round 2 #3).
+    const key = await getApiKeyById(ctx, apiKeyId);
+    ensure((await checkApiKey(ctx, key)).valid && key?.userId === userId).isTrue(errors.API_KEY_REVOKED);
 
     // Check project access
     await requireAuthorizedProject(
@@ -150,9 +186,11 @@ export const register = internalMutation({
     // Model catalogs go to their own table; the hot rows keep `{ type, version,
     // provider }` (OS-1721).
     // An environment key, or an isolated worker key it minted, stamps its environment on the profile and session.
-    const environmentId = (await findEnvironmentByApiKeyId(ctx, apiKeyId) ?? await findEnvironmentOfWorkerKey(ctx, apiKeyId))?._id;
+    const environment = await findEnvironmentByApiKeyId(ctx, apiKeyId) ?? await findEnvironmentOfWorkerKey(ctx, apiKeyId);
+    const environmentId = environment?._id;
     // The registered profile is a setup's result, so its request goes (cli-user-environments.md#first-use-in-a-project).
-    const setupRequest = environmentId ? await findSetupRequest(ctx, environmentId, projectId) : null;
+    const setupRequest = environmentId ? await findSetupRequest(ctx, environmentId, projectId, userId) : null;
+    await requireTeamRegistration(ctx, { userId, projectId, apiKeyId, profileKey: args.profileKey, environment, setupRequest });
     if (setupRequest) await deleteSetupRequest(ctx, setupRequest._id);
 
     const advertised = args.availableClis ?? [];
@@ -186,6 +224,7 @@ export const register = internalMutation({
     const existingByInstance = await getSessionByInstanceId(ctx, instanceId);
 
     if (existingByInstance) {
+      ensure(await mayReconnect(ctx, existingByInstance, { userId, apiKeyId, profileId, team: environment?.scope === "team" })).isTrue(errors.SESSION_OF_OTHER_KEY);
       // Update existing session (same CLI process reconnecting)
       await updateSessionOnReconnect(ctx, existingByInstance, {
         profileId, // Update in case profile changed
@@ -253,12 +292,14 @@ export const heartbeatByKey = mutation({
   handler: async (ctx, args) => {
     // MCP OAuth keys are audience-bound to the MCP endpoint, as in `withAgentAuth`.
     const key = await findValidAgentKey(ctx, args.apiKey);
+    const teamWorker = key?.teamWorker;
     if (!isOwnedApiKey(key)) {
       return "unauthorized";
     }
 
     const session = await resolveOwnedSession(ctx, args.sessionId, key.userId);
-    if (!session) {
+    // A team worker key heartbeats only the session it registered (cli-team-environments.md#spaces).
+    if (!session || (teamWorker && session.apiKeyId !== key._id)) {
       return "session_not_found";
     }
 
@@ -282,11 +323,13 @@ export const updateRuntimeLoginByKey = mutation({
   returns: v.union(v.literal("ok"), v.literal("session_not_found"), v.literal("unauthorized")),
   handler: async (ctx, args) => {
     const key = await findValidAgentKey(ctx, args.apiKey);
+    const teamWorker = key?.teamWorker;
     if (!isOwnedApiKey(key)) {
       return "unauthorized";
     }
     const session = await resolveOwnedSession(ctx, args.sessionId, key.userId);
-    if (!session) {
+    // A team worker key heartbeats only the session it registered (cli-team-environments.md#spaces).
+    if (!session || (teamWorker && session.apiKeyId !== key._id)) {
       return "session_not_found";
     }
 
@@ -312,11 +355,15 @@ export const disconnect = internalMutation({
   args: {
     sessionId: v.id("cliSessions"),
     userId: v.id("users"),
+    apiKeyId: v.id("apiKeys"),
   },
   returns: v.boolean(),
   handler: async (ctx, args) => {
     const session = await resolveOwnedSession(ctx, args.sessionId, args.userId);
-    if (!session) {
+    // Re-checked here, as the HTTP check ran in another transaction; a team worker key disconnects only its own session.
+    const key = await getApiKeyById(ctx, args.apiKeyId);
+    const { valid, teamWorker } = await checkApiKey(ctx, key);
+    if (!session || !valid || key?.userId !== args.userId || (teamWorker && session.apiKeyId !== args.apiKeyId)) {
       return false;
     }
 

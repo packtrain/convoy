@@ -98,6 +98,22 @@ export async function deleteApiKey(ctx: MutationCtx, apiKeyId: Id<"apiKeys">): P
   await ctx.db.delete("apiKeys", apiKeyId);
 }
 
+/** A team machine's live worker keys, one per Space or pending setup; the mint keeps them under this, so a scan sees all. */
+export const MAX_MACHINE_WORKER_KEYS = 128;
+
+/**
+ * Revoke a team machine's worker keys for one member and project, so a Space has at most one, and return how many
+ * keys the machine keeps (cli-team-environments.md#the-worker-key).
+ */
+export async function deleteMemberWorkerKeys(ctx: MutationCtx, sourceKeyId: Id<"apiKeys">, userId: Id<"users">, projectId: Id<"projects">): Promise<number> {
+  let kept = 0;
+  for (const key of await takeWorkerKeysOfSource(ctx, sourceKeyId, MAX_MACHINE_WORKER_KEYS + 1)) {
+    if (key.userId === userId && key.scope?.projectIds?.includes(projectId)) await deleteApiKey(ctx, key._id);
+    else kept++;
+  }
+  return kept;
+}
+
 /**
  * Stamp `lastUsedAt` unless it was already stamped within `minIntervalMs`
  * (usage recording is high-frequency; staleness gating bounds the writes).

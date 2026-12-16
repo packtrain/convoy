@@ -1,15 +1,15 @@
 import { mutation, query, internalMutation, type MutationCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import { v } from "convex/values";
-import {
-  getAuthenticatedAccess,
+import { getAuthenticatedAccess,
   getAuthenticatedUser,
-  getOptionalAuthenticatedAccess,
-} from "../../lib/access/auth";
+  getOptionalAuthenticatedAccess, BRIDGE } from "../../lib/access/auth";
 import { requireAuthorizedProject } from "../../lib/access/permissions";
 import {
   assertThreadOwnedByUser,
   requireSessionOwnership,
+  requireTeamConnection,
+  requireSessionOfKey,
   requireThreadOwnership,
   requireThreadSender,
 } from "../lib/permissions";
@@ -184,9 +184,9 @@ export const claimThread = mutation({
   },
   returns: v.boolean(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const chat = await ensure(getThreadById(ctx, args.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
 
     ensure(chat.profileId).eq(session.profileId, errors.THREAD_CLAIM_PROFILE_MISMATCH);
@@ -197,6 +197,7 @@ export const claimThread = mutation({
     ensure(isContainerThread(chat)).isFalse(errors.CLI_ON_CONTAINER);
 
     await requireAuthorizedProject(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD);
+    await requireTeamConnection(ctx, session, chat.projectId);
 
     const now = Date.now();
     if (!chat.hasPendingUserMessages && !chat.activeAssistantMessageId && chat.processingState === "idle") {
@@ -236,7 +237,8 @@ export const heartbeatClaim = mutation({
   },
   returns: v.boolean(),
   handler: async (ctx, args) => {
-    const { user } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
+    await requireSessionOfKey(ctx, principal, args.sessionId);
 
     const chat = await ensure(getThreadById(ctx, args.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     assertThreadOwnedByUser(chat, user._id);
@@ -244,7 +246,7 @@ export const heartbeatClaim = mutation({
     // Intentionally skipped: the claim heartbeat is a high-frequency renewal for a thread
     // already claimed through an authorized entry point. Project/scope enforcement stays on
     // the claim/start gates rather than re-reading permissions every heartbeat. To re-enable,
-    // destructure `principal` above and call `requireAuthorizedProject(ctx, principal,
+    // call `requireAuthorizedProject(ctx, principal,
     // chat.projectId, ProjectPermission.CLI_THREAD)`.
 
     const now = Date.now();
@@ -285,9 +287,9 @@ export const reportExecutionBranch = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const chat = await ensure(getThreadById(ctx, args.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     ensure(chat.profileId).eq(session.profileId, errors.THREAD_CLAIM_PROFILE_MISMATCH);
 
@@ -371,9 +373,9 @@ export const reportPullRequest = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const chat = await ensure(getThreadById(ctx, args.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     ensure(chat.profileId).eq(session.profileId, errors.THREAD_CLAIM_PROFILE_MISMATCH);
 
@@ -416,9 +418,9 @@ export const releaseClaim = mutation({
   },
   returns: v.boolean(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    await requireSessionOwnership(ctx, user._id, args.sessionId);
+    await requireSessionOwnership(ctx, principal, args.sessionId);
 
     const chat = await ensure(getThreadById(ctx, args.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
 
@@ -709,14 +711,14 @@ export const isClaimActiveForSession = query({
   },
   returns: v.boolean(),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     if (!auth) {
       return false;
     }
-    const { user } = auth;
+    const { user, principal } = auth;
 
     try {
-      await requireSessionOwnership(ctx, user._id, args.sessionId);
+      await requireSessionOwnership(ctx, principal, args.sessionId);
     } catch {
       return false;
     }
@@ -851,10 +853,10 @@ export const acknowledgeStop = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
-    const thread = await requireThreadOwnership(ctx, user._id, args.threadId);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
+    const thread = await requireThreadOwnership(ctx, principal, args.threadId);
     await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
-    await requireSessionOwnership(ctx, user._id, args.sessionId);
+    await requireSessionOwnership(ctx, principal, args.sessionId);
     await mergeThreadStreamMetadata(ctx, thread, ({ stopConfirmation: stop, goal }) => {
       if (!stop || stop.runId !== args.runId || stop.messageId !== args.messageId ||
         stop.sessionId !== args.sessionId || stop.status === "stopped") return undefined;

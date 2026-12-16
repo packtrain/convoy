@@ -29,10 +29,12 @@ const mutationRefs = vi.hoisted(() => ({
   remove: { type: "remove" },
   setupCreate: { type: "setupCreate" },
   setupRemove: { type: "setupRemove" },
+  setupCreateTeam: { type: "setupCreateTeam" },
 }));
 const offered = vi.hoisted(() => ({ value: undefined as unknown }));
 const createSetupMock = vi.hoisted(() => vi.fn(async () => "request_1"));
 const removeSetupMock = vi.hoisted(() => vi.fn(async () => null));
+const createTeamSetupMock = vi.hoisted(() => vi.fn(async () => "request_team"));
 const modelSelectorContentHandlers = vi.hoisted(
   () =>
     ({
@@ -56,6 +58,7 @@ vi.mock("@/convex/_generated/api", () => ({
         listOffered: { type: "listOffered" },
         defaults: { type: "defaults" },
         create: mutationRefs.setupCreate,
+        createTeam: mutationRefs.setupCreateTeam,
         remove: mutationRefs.setupRemove,
       },
     },
@@ -64,7 +67,7 @@ vi.mock("@/convex/_generated/api", () => ({
 
 vi.mock("convex/react", () => ({
   useMutation: (mutation: unknown) =>
-    mutation === api.cli.profiles.rename ? renameProfileMock : mutation === api.cli.environments.rename ? renameEnvironmentMock : mutation === api.cli.setupRequests.create ? createSetupMock : mutation === api.cli.setupRequests.remove ? removeSetupMock : deleteProfileMock,
+    mutation === api.cli.profiles.rename ? renameProfileMock : mutation === api.cli.environments.rename ? renameEnvironmentMock : mutation === api.cli.setupRequests.create ? createSetupMock : mutation === api.cli.setupRequests.remove ? removeSetupMock : mutation === api.cli.setupRequests.createTeam ? createTeamSetupMock : deleteProfileMock,
   useQuery: (_query: unknown, args: unknown) => (args === "skip" ? undefined : offered.value),
   useConvex: () => ({ query: async () => ({ profileKey: "os", folder: "~/convoy/os" }) }),
 }));
@@ -756,7 +759,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     createSetupMock.mockClear();
     removeSetupMock.mockClear();
   });
-  const environment = { _id: "env_1" as Id<"environments">, name: "devbox", mode: "shared", isOnline: true, request: null };
+  const environment = { _id: "env_1" as Id<"environments">, name: "devbox", mode: "shared", scope: "user" as const, isOnline: true, request: null };
   const environmentProfile = {
     _id: "profile_env" as Id<"cliProfiles">,
     name: "Alpha",
@@ -806,6 +809,33 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     offered.value = { projectName: "Alpha", environments: [] };
     view.rerender(<WorkingDirectorySelector profiles={[...singleOptionProfiles, environmentProfile]} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
     expect(onChange).toHaveBeenCalledWith("profile_env", "env_path");
+  });
+
+  // The test above goes through the popup; a team environment has none.
+  test("a team environment is one Team row that starts the member's workspace without a popup, then selects it (OS-2685)", async () => {
+    const team = { ...environment, _id: "env_team" as Id<"environments">, name: "Build box", mode: "isolated", scope: "team" as const };
+    offered.value = { projectName: "Alpha", environments: [team] };
+    const onChange = vi.fn();
+    const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    expect(screen.getByText("Team")).toBeDefined();
+    await act(async () => { fireEvent.click(screen.getByText("Use")); });
+    expect(createTeamSetupMock).toHaveBeenCalledWith({ environmentId: "env_team", projectId: "project_1" });
+    expect(screen.queryByLabelText("Project folder")).toBeNull();
+
+    offered.value = { projectName: "Alpha", environments: [] };
+    const teamProfile = { ...environmentProfile, _id: "profile_team" as Id<"cliProfiles">, environmentId: "env_team" as Id<"environments">, environment: { name: "Build box", mode: "isolated" as const } };
+    view.rerender(<WorkingDirectorySelector profiles={[...singleOptionProfiles, teamProfile]} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
+    expect(onChange).toHaveBeenCalledWith("profile_team", "env_path");
+  });
+
+  // The Rename test above covers a user environment; a Space's name is the team environment's (CR round 1 #12).
+  test("a Space's profile keeps the Team badge and offers Delete but no Rename", () => {
+    const space = { ...environmentProfile, environment: { name: "Build box", mode: "isolated" as const, scope: "team" as const } };
+    render(<WorkingDirectorySelector profiles={[space]} profileId="profile_env" pathId="env_path" onChange={vi.fn()} projectId={projectId} />);
+    expect(screen.getByText("Team")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Profile options for Build box" }));
+    expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeDefined();
   });
 
   test("a setup that failed no longer switches the composer when that machine registers later (CR #12)", async () => {

@@ -9,7 +9,7 @@ import { deletePendingContinuationsForThread } from "./lib/cliScheduledMessagesR
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
 import { findWorktreeSetupApproval, findWorktreeSetupForWorkspace } from "./lib/projectWorktreeSetupsRepo";
-import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
+import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser, BRIDGE } from "../lib/access/auth";
 import {
   assertStoredAttachmentSize,
   assertValidMessageAttachments,
@@ -30,8 +30,7 @@ import {
   requireThreadClaimedBySession,
   requireThreadOwnership,
   requireThreadSender,
-  requireAccessibleCliTask,
-} from "./lib/permissions";
+  requireAccessibleCliTask, requireSessionOfKey } from "./lib/permissions";
 import { cancelStreamWatchdog } from "./lib/messages/streamWatchdog";
 import { clampPageSize, EMPTY_PAGE } from "../lib/shared/pagination";
 import { ensure } from "../lib/shared/ensure";
@@ -1410,9 +1409,9 @@ async function readThreadForResume(
   ctx: QueryCtx,
   args: { threadId: Id<"cliThreads">; apiKey?: string }
 ): Promise<Doc<"cliThreads"> | null> {
-  const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+  const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
   if (!auth) return null;
-  const chat = await getAccessibleThread(ctx, auth.user._id, args.threadId);
+  const chat = await getAccessibleThread(ctx, auth.principal, args.threadId);
   if (!chat) return null;
   const hasAccess = await hasProjectAccess(ctx, auth.principal, chat.projectId, ProjectPermission.CLI_THREAD);
   return hasAccess ? chat : null;
@@ -1463,13 +1462,13 @@ export const listUnprocessedUserMessages = query({
   },
   returns: v.array(cliMessageItemValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     if (!auth) {
       return [];
     }
-    const { user, principal } = auth;
+    const { principal } = auth;
 
-    const chat = await getAccessibleThread(ctx, user._id, args.threadId);
+    const chat = await getAccessibleThread(ctx, auth.principal, args.threadId);
     if (!chat) {
       return [];
     }
@@ -1831,13 +1830,13 @@ export const listSteerRequestedUserMessages = query({
   },
   returns: v.array(cliMessageItemValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     if (!auth) {
       return [];
     }
-    const { user, principal } = auth;
+    const { principal } = auth;
 
-    const chat = await getAccessibleThread(ctx, user._id, args.threadId);
+    const chat = await getAccessibleThread(ctx, auth.principal, args.threadId);
     if (!chat) {
       return [];
     }
@@ -1889,11 +1888,11 @@ export const consumeSteeredMessages = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     ensure(args.userMessageIds.length).gte(1, errors.RUN_REQUIRES_USER_MESSAGE);
 
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const chat = await ensure(getThreadById(ctx, args.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     ensure(chat.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
     await assertThreadClaimedBySession(ctx, chat, args.sessionId);
@@ -2034,6 +2033,8 @@ async function mintThreadContext(
   // A deleted agent falls back to the runtime's name rather than a placeholder that would stick.
   const agent = chat.projectAgentId ? await getProjectAgentById(ctx, chat.projectAgentId) : null;
   const environment = session.environmentId ? await getEnvironmentById(ctx, session.environmentId) : null;
+  // No context, so a team thread's agent can't call Convoy until OS-2686 verifies it as the member's.
+  if (environment?.scope === "team") return null;
   return signThreadContext({
     kind: "thread",
     projectId: chat.projectId,
@@ -2068,7 +2069,7 @@ type StartRunResponseArgs = {
 };
 
 async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseArgs) {
-    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     ensure(args.userMessageIds.length).gte(1, errors.RUN_REQUIRES_USER_MESSAGE);
 
@@ -2247,7 +2248,8 @@ type AppendRunContentArgs = {
 };
 
 async function appendRunContentHandler(ctx: MutationCtx, args: AppendRunContentArgs) {
-    const { user } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
+    await requireSessionOfKey(ctx, principal, args.sessionId);
 
     // Verify message is claimed by this session
     const message = await requireMessageClaimedBySession(ctx, args.messageId, args.sessionId);
@@ -2409,9 +2411,10 @@ export const complete = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     // Verify message is claimed by this session
+    await requireSessionOfKey(ctx, principal, args.sessionId);
     const message = await requireMessageClaimedBySession(ctx, args.messageId, args.sessionId);
     const chat = await ensure(getThreadById(ctx, message.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     assertThreadOwnedByUser(chat, user._id);
@@ -2663,9 +2666,10 @@ export const fail = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     // Verify message is claimed by this session
+    await requireSessionOfKey(ctx, principal, args.sessionId);
     const message = await requireMessageClaimedBySession(ctx, args.messageId, args.sessionId);
     const chat = await ensure(getThreadById(ctx, message.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     assertThreadOwnedByUser(chat, user._id);

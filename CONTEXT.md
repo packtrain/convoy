@@ -740,6 +740,7 @@ _Avoid_: Run detail page, full run view
 - An **Environment** belongs to one user and one backend; a **Team environment** belongs to one organization and one backend instead.
 - A **Team environment** is always isolated and allows one or more projects of its organization.
 - A **Space** belongs to one member, one project and one **Team environment**.
+- A **Team environment** is offered in a project only after a project admin connects it there.
 - An **Environment** has zero or more **CLI profiles**, one per project set up on it; a **CLI profile** has at most one **Environment**.
 - A **CLI profile** belongs to one user and one project.
 - A **CLI profile** has one or more known working paths.

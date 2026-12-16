@@ -53,10 +53,26 @@ export function assertDeploymentUrl(url: string): URL {
   return deployment;
 }
 
-export function projectIdentity(url: string, organizationId: string, projectId: string): string {
+/** Who a team environment's workspace runs as; OS-2922 adds the project's service account. Unknown kinds fail to parse. */
+export const executionIdentitySchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("member"), userId: z.string().min(1) }).strict()]);
+export type ExecutionIdentity = z.infer<typeof executionIdentitySchema>;
+
+/** A team workspace runs only under the machine key that minted it, so one naming none never runs. */
+export function isUnsourcedTeamRegistration(isolation: { execution_identity?: unknown; environment_key_id?: string }): boolean {
+  return isolation.execution_identity !== undefined && !isolation.environment_key_id;
+}
+
+/** A registration's execution identity, from its `project_isolation`; none for a user environment's. */
+export function executionIdentityOf(isolation?: { execution_identity?: { kind: "member"; user_id: string } }): ExecutionIdentity | undefined {
+  const saved = isolation?.execution_identity;
+  return saved && { kind: saved.kind, userId: saved.user_id };
+}
+
+/** The launcher's sandbox identity; a team environment adds the execution identity, so each member's workspace is its own (OS-2685). */
+export function projectIdentity(url: string, organizationId: string, projectId: string, identity?: ExecutionIdentity): string {
   const deployment = assertDeploymentUrl(url);
   return createHash("sha256")
-    .update(JSON.stringify([deployment.href.replace(/\/$/, ""), organizationId, projectId]))
+    .update(JSON.stringify([deployment.href.replace(/\/$/, ""), organizationId, projectId, ...(identity ? [identity.kind, identity.userId] : [])]))
     .digest("hex");
 }
 
@@ -99,6 +115,8 @@ export function validateProfileKey(key: string): void {
 export const workerConfigSchema = z.object({
   convexUrl: z.string().url(), apiKey: z.string().min(1), projectId: z.string().min(1),
   organizationId: z.string().min(1), projectIdentity: z.string(),
+  /** A team environment's workspace, part of the identity; the worker refuses native sign-in and gets no Convoy MCP (OS-2685). */
+  executionIdentity: executionIdentitySchema.optional(),
   paths: z.array(z.string()).length(1), profileKey: profileKeySchema,
   connectionName: z.string().optional(), force: z.boolean().optional(),
   concurrency: z.number().int().min(1).max(50).optional(),

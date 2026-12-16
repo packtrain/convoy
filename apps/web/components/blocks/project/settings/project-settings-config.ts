@@ -6,6 +6,7 @@ import {
   FileText,
   FolderGit2,
   GitPullRequest,
+  HardDrive,
   List,
   ListChecks,
   Plug,
@@ -110,6 +111,13 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     icon: FolderGit2,
     label: "Worktrees",
     description: "Setup scripts that run in every worktree a CLI creates for a repo.",
+  },
+  {
+    id: "environments",
+    icon: HardDrive,
+    label: "Environments",
+    description: "Team environments the organization allows here. Connect one, and each member gets a private workspace on it the first time they use it.",
+    devSettingId: "teamEnvironments",
   },
   {
     id: "customization",
@@ -228,6 +236,7 @@ const SECTION_PERMISSIONS: Partial<Record<SectionId, ProjectPermission>> = {
   workflows: ProjectPermission.TASK_UPDATE,
   lists: ProjectPermission.LIST_MANAGE,
   worktrees: ProjectPermission.CLI_THREAD,
+  environments: ProjectPermission.ENVIRONMENTS_MANAGE,
 };
 
 /** False while either role loads, so a gated section never flashes in. */

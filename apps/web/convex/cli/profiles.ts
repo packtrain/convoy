@@ -4,7 +4,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { authorizeProjectAccess, getAccessibleProjectsById, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
-import { getAuthenticatedAccess, getAuthenticatedUser } from "../lib/access/auth";
+import { getAuthenticatedAccess, getAuthenticatedUser, BRIDGE } from "../lib/access/auth";
 import {
   availableCliValidator,
   cliKeyUsageLimitValidator,
@@ -37,10 +37,11 @@ import {
   paginateSessionsByProfile,
 } from "./lib/cliSessionsRepo";
 import { disconnectSession } from "./lib/disconnectSession";
-import { requireSessionOwnership } from "./lib/permissions";
+import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_PROFILE_REPOS } from "./lib/constants";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
 import { getEnvironmentById } from "./lib/environmentsRepo";
+import { deleteMemberWorkerKeys } from "../apiKeys/lib/apiKeysRepo";
 
 const PROFILE_SESSION_CLEANUP_BATCH_SIZE = 100;
 
@@ -66,7 +67,7 @@ const cliProfileItemValidator = v.object({
   // Set when the profile is an environment's setup; the dropdown heads it with the environment
   // (cli-user-environments.md#first-use-in-a-project).
   environmentId: v.optional(v.id("environments")),
-  environment: v.optional(v.object({ name: v.string(), mode: environmentModeValidator })),
+  environment: v.optional(v.object({ name: v.string(), mode: environmentModeValidator, scope: v.union(v.literal("user"), v.literal("team")) })),
 });
 
 const userProfileItemValidator = v.object({
@@ -204,8 +205,8 @@ export const syncRepos = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     ensure(session.profileId).eq(args.profileId, errors.SESSION_PROFILE_MISMATCH);
     const profile = await requireOwnedActiveProfile(ctx, args.profileId, user._id);
     await requireAuthorizedProject(ctx, principal, profile.projectId, ProjectPermission.CLI_THREAD);
@@ -271,19 +272,22 @@ export const listByProject = query({
   },
   returns: v.array(cliProfileItemValidator),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     // Check project access
     await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_VIEW);
 
-    const profiles = await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId);
+    const owned = await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId);
+    // A team worker key sees only its own Space's profile.
+    const reachable = await Promise.all(owned.map((profile) => isProfileOfKey(ctx, principal, profile._id)));
+    const profiles = owned.filter((_, index) => reachable[index]);
 
     // The caller's own profiles only: another member's session changes never re-run this (OS-2549).
     const bestSessionByProfileId = await getOnlineSessionsByProfiles(ctx, profiles.map((profile) => profile._id));
     const environmentIds = [...new Set(profiles.flatMap((profile) => (profile.environmentId ? [profile.environmentId] : [])))];
     const environments = new Map((await Promise.all(environmentIds.map((id) => getEnvironmentById(ctx, id))))
       .filter((environment) => environment !== null && !environment.isDeleted)
-      .map((environment) => [environment!._id, { name: environment!.name, mode: environment!.mode }]));
+      .map((environment) => [environment!._id, { name: environment!.name, mode: environment!.mode, scope: environment!.scope }]));
 
     return profiles.map((profile) => {
       const session = bestSessionByProfileId.get(profile._id);
@@ -464,6 +468,9 @@ export const remove = mutation({
 
     const sessions = await listOnlineSessionsByProfile(ctx, profile._id);
     await disconnectSessions(ctx, sessions);
+    // A Space's worker key goes with it, so Delete → Use leaves one (CR OS-2685 round 2 #4).
+    const environment = profile.environmentId ? await getEnvironmentById(ctx, profile.environmentId) : null;
+    if (environment?.scope === "team" && environment.apiKeyId) await deleteMemberWorkerKeys(ctx, environment.apiKeyId, profile.userId, profile.projectId);
 
     await deleteRuntimeCatalogsByProfile(ctx, profile._id);
     await softDeleteCliProfile(ctx, profile._id, user._id);

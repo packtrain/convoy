@@ -1,12 +1,10 @@
 import { mutation, query, type MutationCtx } from "../_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import {
-  getAuthenticatedAccess,
+import { getAuthenticatedAccess,
   getAuthenticatedUser,
   getOptionalAuthenticatedAccess,
-  getOptionalAuthenticatedUser,
-} from "../lib/access/auth";
+  getOptionalAuthenticatedUser, BRIDGE } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
@@ -150,9 +148,9 @@ export const create = mutation({
   },
   returns: v.id("cliInteractionRequests"),
   handler: async (ctx, args) => {
-    const { user } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const chat = await ensure(getThreadById(ctx, args.threadId)).notDeleted(
       errors.THREAD_NOT_FOUND
     );
@@ -271,9 +269,9 @@ export const cancel = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    await requireSessionOwnership(ctx, user._id, args.sessionId);
+    await requireSessionOwnership(ctx, principal, args.sessionId);
     const request = await getInteractionRequestByRequestId(
       ctx,
       args.threadId,
@@ -369,7 +367,7 @@ export const listAnsweredBySession = query({
   },
   returns: v.array(interactionRequestItemValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     if (!auth) {
       return [];
     }
@@ -377,7 +375,8 @@ export const listAnsweredBySession = query({
     // A stale subscription from a replaced/disconnected CLI process may
     // outlive its session row — that is ownership semantics, not an error.
     const session = await getSessionById(ctx, args.sessionId);
-    if (!session || (session.userId && session.userId !== auth.user._id)) {
+    const teamWorker = auth.principal.teamWorker;
+    if (!session || (session.userId && session.userId !== auth.user._id) || (teamWorker && session.apiKeyId !== teamWorker.apiKeyId)) {
       return [];
     }
 

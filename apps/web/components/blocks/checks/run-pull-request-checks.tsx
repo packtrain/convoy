@@ -12,7 +12,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { AttachedPullRequest } from "@/convex/lib/contracts/github";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { appRoute, useNavigation } from "@/lib/navigation";
-import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
+import { useOnlineThreadTarget } from "@/lib/threads/hooks/use-cli-profiles";
 import { runChecksPrompt } from "./run-checks-menu";
 import type { TaskCheck, TaskChecks } from "./types";
 
@@ -25,7 +25,7 @@ type Target = { projectId: Id<"projects">; organizationSlug: string; projectAlia
 export function RunPullRequestChecksButton({ data, ...target }: Target & { data: TaskChecks }) {
   const [open, setOpen] = useState(false);
   const permissions = useProjectPermissions(target.projectId);
-  const { profiles, isLoading } = useCliProfiles(target.projectId);
+  const { isLoading, online } = useOnlineThreadTarget(target.projectId);
   // The popup's draft is per member, so its key waits for the viewer.
   const viewer = useQuery(api.users.core.current);
   if (!permissions.canUseThreads) return null;
@@ -36,7 +36,7 @@ export function RunPullRequestChecksButton({ data, ...target }: Target & { data:
       ? "The Pull request checklist has no checks"
       : !headSha
         ? "Convoy has not synced this pull request yet"
-        : !isLoading && !profiles.some((profile) => profile.isOnline)
+        : !isLoading && !online
           ? "No CLI profile is online"
           : null;
   return (

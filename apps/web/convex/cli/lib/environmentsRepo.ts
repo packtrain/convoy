@@ -8,6 +8,12 @@ type Ctx = QueryCtx | MutationCtx;
 export type UserEnvironment = Extract<Doc<"environments">, { scope: "user" }>;
 export type TeamEnvironment = Extract<Doc<"environments">, { scope: "team" }>;
 
+/** A team environment members of this project may run threads on: allowed by the organization and connected by the project (OS-2685). */
+export function isConnectedTeamEnvironment(environment: Doc<"environments"> | null, projectId: Id<"projects">): environment is TeamEnvironment {
+  return environment?.scope === "team" && !environment.isDeleted && environment.apiKeyId !== undefined &&
+    environment.projectIds.includes(projectId) && (environment.connectedProjectIds ?? []).includes(projectId);
+}
+
 /** An unbounded profile/session fan-out is capped by the 128-worker limit; this leaves headroom. */
 const MAX_ENVIRONMENT_FANOUT = 512;
 
@@ -94,7 +100,7 @@ export async function insertTeamEnvironment(
 export async function patchEnvironment(
   ctx: MutationCtx,
   environmentId: Id<"environments">,
-  patch: Partial<Pick<Doc<"environments">, "name" | "hostname" | "apiKeyId" | "serviceInstanceId">>
+  patch: Partial<Pick<Doc<"environments">, "name" | "hostname" | "apiKeyId" | "serviceInstanceId">> | Partial<Pick<TeamEnvironment, "connectedProjectIds">>
 ): Promise<void> {
   await ctx.db.patch("environments", environmentId, patch);
 }

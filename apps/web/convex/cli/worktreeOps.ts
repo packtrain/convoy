@@ -2,7 +2,7 @@ import { mutation, query, internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
+import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser, BRIDGE } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
@@ -11,7 +11,7 @@ import { cliHistoryScopeValidator, configuredPathOf, folderRepos, cliWorktreeOpK
 import { getCliProfileById } from "./lib/cliProfilesRepo";
 import { listOnlineSessionsByProfile } from "./lib/cliSessionsRepo";
 import { getThreadByCheckpointRef, listThreadsClaimedBySession } from "./threads/lib/cliThreadsRepo";
-import { requireSessionOwnership } from "./lib/permissions";
+import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_DOWNLOAD_FILE_BYTES, MAX_REVERT_ALL_FILES } from "./lib/constants";
 import { deleteStorageIfUnreferenced, getStorageSize, isStorageClaimed } from "../lib/storageRepo";
 import {
@@ -264,8 +264,8 @@ export const generateUploadUrl = mutation({
   },
   returns: v.string(),
   handler: async (ctx, args) => {
-    const { user } = await getAuthenticatedAccess(ctx, args.apiKey);
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const op = await ensure(getWorktreeOpById(ctx, args.opId)).notNull(errors.WORKTREE_OP_NOT_FOUND);
     ensure(op.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
     ensure(op.status).eq("pending", errors.WORKTREE_OP_NOT_PENDING);
@@ -282,14 +282,14 @@ export const listPending = query({
   },
   returns: v.array(worktreeOpItemValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     if (!auth) {
       return [];
     }
     const { user, principal } = auth;
 
     const profile = await getCliProfileById(ctx, args.profileId);
-    if (!profile || profile.isDeleted || profile.userId !== user._id) {
+    if (!profile || profile.isDeleted || profile.userId !== user._id || !(await isProfileOfKey(ctx, principal, profile._id))) {
       return [];
     }
 
@@ -315,9 +315,9 @@ export const complete = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const existing = await getWorktreeOpById(ctx, args.opId);
     // A download that lands after the op was pruned or settled has no owner
     // left: reclaim the blob and return, since a throw would roll the delete

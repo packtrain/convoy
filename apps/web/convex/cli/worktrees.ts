@@ -1,7 +1,7 @@
 import { cliWorktreeLastCommitValidator, isWorktreeParent } from "../lib/contracts/validators";
 import { mutation, query } from "../_generated/server";
 import { ConvexError, v } from "convex/values";
-import { getAuthenticatedAccess } from "../lib/access/auth";
+import { getAuthenticatedAccess, BRIDGE } from "../lib/access/auth";
 import { requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
@@ -23,7 +23,7 @@ export const getExecutionWorkspace = query({
   },
   returns: cliExecutionWorkspaceValidator,
   handler: async (ctx, args) => {
-    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     const { thread, profile } = await requireThreadClaimedBySession(ctx, principal, args.threadId, args.sessionId);
     return toExecutionWorkspace(thread, profile);
   },
@@ -43,7 +43,7 @@ export const resolveExecutionWorkspace = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     const { thread, profile } = await requireThreadClaimedBySession(ctx, principal, args.threadId, args.sessionId);
     const workspace = toExecutionWorkspace(thread, profile);
     ensure(workspace.path).eq(args.expectedPath, errors.WORKSPACE_CHANGED);
@@ -166,9 +166,9 @@ export const sync = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     ensure(session.profileId).eq(args.profileId, errors.SESSION_PROFILE_MISMATCH);
 
     const profile = await ensure(getCliProfileById(ctx, args.profileId)).notDeleted(errors.PROFILE_NOT_FOUND);
@@ -200,9 +200,9 @@ export const resolveCreated = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const thread = await ensure(getThreadById(ctx, args.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     ensure(thread.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
     ensure(thread.userId).eq(user._id, errors.NOT_AUTHORIZED);

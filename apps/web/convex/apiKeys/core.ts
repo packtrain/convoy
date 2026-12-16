@@ -6,7 +6,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireAuthorizedProject, isBroadApiKeyScope } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { mutation, query, internalMutation, internalQuery } from "../_generated/server";
-import { getAuthenticatedAccess, getAuthenticatedUser, normalizeApiKeyScope, isApiKeyValid, getAuthenticatedApiKey, isWorkerSourceKey, getWorkerKeyStatus, isOwnedApiKey } from "../lib/access/auth";
+import { getAuthenticatedAccess, getAuthenticatedUser, normalizeApiKeyScope, isApiKeyValid, checkApiKey, getAuthenticatedApiKey, isWorkerSourceKey, getWorkerKeyStatus, isOwnedApiKey } from "../lib/access/auth";
 import { hashApiKey } from "../lib/access/apiKeys";
 import { apiKeyKindValidator, apiKeyPrincipalScopeValidator, apiKeyScopeInputValidator } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
@@ -21,7 +21,7 @@ import {
   touchLastUsedAtIfStale,
   updateApiKey,
 } from "./lib/apiKeysRepo";
-import { mintApiKey } from "../lib/access/mintApiKey";
+import { mintApiKey, mintProjectWorkerKey } from "../lib/access/mintApiKey";
 import { formatScopeForList, validateScopeInput } from "./lib/scope";
 import { errors } from "./errors";
 
@@ -36,7 +36,7 @@ export const currentScope = query({
   args: { apiKey: v.string() },
   returns: v.union(apiKeyPrincipalScopeValidator, v.null()),
   handler: async (ctx, args) => {
-    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, { bridge: true });
     return principal.apiKeyScope;
   },
 });
@@ -107,8 +107,8 @@ export const list = query({
           keyPrefix: key.keyPrefix,
           kind: key.kind,
           workerStatus: key.kind === "project-worker" ? getWorkerKeyStatus(key, source) : undefined,
-          // Never name another user's key.
-          sourceKeyName: source?.userId === user._id ? source.name : undefined,
+          // Never name another user's key; a team environment's machine key has no owner and names its environment.
+          sourceKeyName: source && (source.userId === user._id || source.userId === undefined) ? source.name : undefined,
           createdAt: key.createdAt,
           lastUsedAt: key.lastUsedAt,
           expiresAt: key.expiresAt,
@@ -221,7 +221,9 @@ export const validateByHash = internalQuery({
   ),
   handler: async (ctx, args) => {
     const apiKey = await findApiKeyByHash(ctx, args.keyHash);
-    if (!isOwnedApiKey(apiKey) || !await isApiKeyValid(ctx, apiKey)) {
+    const checked = isOwnedApiKey(apiKey) ? await checkApiKey(ctx, apiKey) : null;
+    // A team worker key acts only through the agent bridge (cli-team-environments.md#spaces).
+    if (!isOwnedApiKey(apiKey) || !checked?.valid || checked.teamWorker) {
       return null;
     }
 
@@ -307,6 +309,8 @@ export const recordUsageByKeyIfStale = internalMutation({
 export const validateByKey = internalQuery({
   args: {
     apiKey: v.string(),
+    /** The agent bridge's routes, the only HTTP ones a team worker key may use. */
+    bridge: v.optional(v.boolean()),
   },
   returns: v.union(
     v.object({
@@ -321,7 +325,8 @@ export const validateByKey = internalQuery({
   handler: async (ctx, args) => {
     const keyHash = await hashApiKey(args.apiKey);
     const apiKey = await findApiKeyByHash(ctx, keyHash);
-    if (!isOwnedApiKey(apiKey) || !await isApiKeyValid(ctx, apiKey)) {
+    const checked = isOwnedApiKey(apiKey) ? await checkApiKey(ctx, apiKey) : null;
+    if (!isOwnedApiKey(apiKey) || !checked?.valid || (checked.teamWorker && !args.bridge)) {
       return null;
     }
 
@@ -348,12 +353,10 @@ export const createProjectKey = mutation({
     const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, workerPermission(source));
     const environment = source.kind === "environment";
 
-    const issued = await mintApiKey(ctx, source.userId, {
-      name: `Convoy worker ${project.alias}`,
-      kind: "project-worker",
+    const issued = await mintProjectWorkerKey(ctx, source.userId, {
+      project,
       sourceKeyId: source._id,
       expiresAt: environment ? undefined : Math.min(source.expiresAt ?? Infinity, Date.now() + MAX_EXPIRY_MS),
-      scope: { kind: "organization", organizationId: project.organizationId, projectIds: [project._id] },
     });
     return { ...issued, environmentKeyId: environment ? source._id : undefined };
   },

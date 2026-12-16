@@ -14,7 +14,7 @@ import {
   type ProviderKey,
 } from "../../lib/config/index.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
-import { awsRegionSchema, keyRuntimeSchema, type Binding, type CredentialMutation } from "../../lib/config/credentials/validators.js";
+import { awsRegionSchema, keyRuntimeSchema, managedRuntimeSchema, type Binding, type CredentialMutation } from "../../lib/config/credentials/validators.js";
 import { changeCredentials, inputSecret, managedProfile, managedStatus, printManagedStatus, runManagedCommand, targeted, via } from "./workflow.js";
 import { addGlobalOptions } from "../../cli.js";
 
@@ -64,6 +64,7 @@ function managedBind(cmd: Command, binding: Binding): CredentialMutation {
 
 /** `--extra`: offer or withdraw one more Claude Code key per message on a managed project (OS-2835). */
 async function extraKey(cmd: Command, name: string | undefined, remove?: true) {
+  if (cmd.opts().team) throw new Error("--extra and --team can't be combined: --extra changes one profile, --team every member workspace.");
   if ((cmd.opts().runtime ?? "claude-code") !== "claude-code") throw new Error("Only Claude Code takes extra keys.");
   if (!name) throw new Error("Name the extra key: convoy keys unassign <name> --extra.");
   const profile = targeted() ? undefined : resolveProfile(process.cwd(), { profile: cmd.optsWithGlobals().profile }).profile;
@@ -71,6 +72,15 @@ async function extraKey(cmd: Command, name: string | undefined, remove?: true) {
     throw new Error("This profile already offers every [keys.*] entry per message. Extra keys are for isolated and shared projects.");
   await runManagedCommand(async () =>
     changeCredentials({ action: "extra", profile: managedProfile(cmd.optsWithGlobals().profile), name, ...(remove ? { remove } : {}) }));
+}
+
+/** `--team`: the key every member workspace of a team environment runs on (cli-team-environments.md#model-credential). */
+async function teamKey(cmd: Command, change: { name: string } | { remove: true }) {
+  const runtime = managedRuntimeSchema.safeParse(cmd.opts().runtime ?? "claude-code").data;
+  if (!runtime) throw new Error(`Team keys take --runtime ${managedRuntimeSchema.options.join(", ")}. OpenCode has no team default.`);
+  if (cmd.optsWithGlobals().profile) throw new Error("--team applies to every member workspace; leave out --profile.");
+  if ("name" in change && !change.name.trim()) throw new Error("Name the key: convoy keys use <name> --team.");
+  await runManagedCommand(async () => changeCredentials({ action: "team-bind", runtime, ...change }));
 }
 
 function resolveProfileKeyOrExit(
@@ -277,8 +287,10 @@ const useCommand = addGlobalOptions(
     .argument("<name>", "Key name")
     .option("--runtime <runtime>", `Runtime to assign: ${RUNTIMES} (default Claude Code; required for managed keys)`)
     .option("--extra", "Offer the key per message beside the project's own, without changing it (isolated or shared Claude Code)")
+    .option("--team", "On a team environment, the key every member workspace runs on (default Claude Code)")
 ).action(async (name: string, _options: unknown, cmd: Command) => {
   if (cmd.opts().extra) return extraKey(cmd, name);
+  if (cmd.opts().team) return teamKey(cmd, { name });
   const ordinaryKey = ordinaryRuntimeProfile(cmd);
   const codexProfileKey = cmd.opts().runtime === "codex" ? ordinaryKey : undefined;
   if (codexProfileKey) {
@@ -316,8 +328,13 @@ const unassignCommand = addGlobalOptions(
     .option("--runtime <runtime>", `Runtime to clear: ${RUNTIMES} (default Claude Code; required for managed keys)`)
     .option("--native-login", "Explicitly restore the runtime's private native login (isolated projects)")
     .option("--extra", "Withdraw an extra key offered per message (isolated or shared Claude Code)")
+    .option("--team", "On a team environment, remove the default key; member workspaces then refuse runs")
 ).action(async (name: string | undefined, _options: unknown, cmd: Command) => {
   if (cmd.opts().extra) return extraKey(cmd, name, true);
+  if (cmd.opts().team) {
+    if (name) throw new Error("unassign --team takes no name.");
+    return teamKey(cmd, { remove: true });
+  }
   if (name) throw new Error("unassign takes a name only with --extra.");
   const ordinaryKey = ordinaryRuntimeProfile(cmd);
   const codexProfileKey = cmd.opts().runtime === "codex" ? ordinaryKey : undefined;

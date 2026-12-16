@@ -1,11 +1,11 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { getAuthenticatedUser } from "../lib/access/auth";
 import { API_KEY_USAGE_MIN_INTERVAL_MS, hashApiKey } from "../lib/access/apiKeys";
-import { requireOrgPermission } from "../lib/access/permissions";
-import { OrgPermission } from "../../lib/authz/permissions";
+import { requireAuthorizedProject, requireOrgPermission } from "../lib/access/permissions";
+import { OrgPermission, ProjectPermission } from "../../lib/authz/permissions";
 import { getProjectById, getProjectsByIds } from "../projects/lib/projectsRepo";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { generateEnrollmentToken } from "./lib/login/codes";
@@ -206,6 +206,58 @@ export const listTeam = query({
       .sort((a, b) => a.name.localeCompare(b.name));
   },
 });
+
+/** Project settings → Environments: the team environments the organization allows here. Spec: docs/specs/cli-team-environments.md */
+export const listForProject = query({
+  args: { projectId: v.id("projects") },
+  returns: v.array(
+    v.object({
+      _id: v.id("environments"),
+      name: v.string(),
+      isOnline: v.boolean(),
+      lastSeenAt: v.optional(v.number()),
+      enrolled: v.boolean(),
+      connected: v.boolean(),
+    })
+  ),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const { project } = await requireProjectEnvironmentsManage(ctx, user._id, args.projectId);
+    const environments = await listActiveEnvironmentsByOrganization(ctx, project.organizationId);
+    return environments
+      .filter((environment) => environment.projectIds.includes(project._id))
+      .map((environment) => ({
+        _id: environment._id,
+        name: environment.name,
+        isOnline: environment.isOnline === true,
+        lastSeenAt: environment.lastSeenAt,
+        enrolled: environment.apiKeyId !== undefined,
+        connected: (environment.connectedProjectIds ?? []).includes(project._id),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+/** Connect: members with CLI_THREAD see the environment from now on. Nothing is set up on the machine until first use. */
+export const connectProject = mutation({
+  args: { environmentId: v.id("environments"), projectId: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const { project } = await requireProjectEnvironmentsManage(ctx, user._id, args.projectId);
+    const environment = await ensure(getEnvironmentById(ctx, args.environmentId)).notDeleted(errors.ENVIRONMENT_NOT_FOUND);
+    // Another organization's environment reads as missing.
+    if (environment.scope !== "team" || environment.organizationId !== project.organizationId) throw new ConvexError(errors.ENVIRONMENT_NOT_FOUND);
+    ensure(environment.projectIds.includes(project._id)).isTrue(errors.TEAM_ENVIRONMENT_NOT_ALLOWED);
+    const connected = environment.connectedProjectIds ?? [];
+    if (!connected.includes(project._id)) await patchEnvironment(ctx, environment._id, { connectedProjectIds: [...connected, project._id] });
+    return null;
+  },
+});
+
+function requireProjectEnvironmentsManage(ctx: QueryCtx | MutationCtx, userId: Id<"users">, projectId: Id<"projects">) {
+  return requireAuthorizedProject(ctx, userId, projectId, ProjectPermission.ENVIRONMENTS_MANAGE, { convexErrorMessage: errors.PROJECT_ENVIRONMENTS_MANAGE_REQUIRED });
+}
 
 const enrollmentTokenValidator = v.object({ token: v.string(), expiresAt: v.number() });
 

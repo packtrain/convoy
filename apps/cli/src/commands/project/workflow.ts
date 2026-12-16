@@ -21,7 +21,7 @@ import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolveSetupProject, validateProjectSelection, type ProjectSelectionOptions } from "../setup/resolution.js";
 import { promptApiKey, promptProfileKey, promptUrl } from "../setup/prompts.js";
 import { checkLauncher, inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnvironment, prepareProject, projectRequest, projectShell } from "./launcher.js";
-import { ProjectAddError, assertChildPath, assertManagedPath, assertNoTraversal, assertDeploymentUrl, validateProfileKey, projectIdentity, registrationIdentity, requireProjectScope, requireVisibleProject, loginRuntimeLabels, type LoginRuntime, type ProjectAccounts, type ProjectEnvironment, type ProjectAddResult, type ProjectCheck } from "./validators.js";
+import { ProjectAddError, assertChildPath, assertManagedPath, assertNoTraversal, assertDeploymentUrl, validateProfileKey, projectIdentity, executionIdentityOf, type ExecutionIdentity, registrationIdentity, requireProjectScope, requireVisibleProject, loginRuntimeLabels, type LoginRuntime, type ProjectAccounts, type ProjectEnvironment, type ProjectAddResult, type ProjectCheck } from "./validators.js";
 import { projectChecks, repoLines, sharedProjectChecks, type BackendProbe } from "./formatters.js";
 import { discoverRepositories, type DiscoveredRepo } from "../../lib/git/index.js";
 import { authDescriptor } from "../../lib/config/credentials/resolution.js";
@@ -39,6 +39,8 @@ export interface ProjectAddOptions extends ProjectSelectionOptions {
   nonInteractive?: boolean;
   /** Only while the environment's mode is still open; spec: docs/specs/cli-shared-environments.md#choosing-the-mode-on-local-and-ssh-targets */
   mode?: EnvironmentMode;
+  /** A team environment's workspace: `apiKey` is its worker key, minted from `environmentKeyId` (cli-team-environments.md#spaces). */
+  team?: { identity: ExecutionIdentity; environmentKeyId: string };
 }
 
 export async function addProjectGuided(directory: string, options: ProjectAddOptions): Promise<ProjectAddResult> {
@@ -89,14 +91,17 @@ export async function addProject(directory: string, options: ProjectAddOptions, 
     const broadScope = !shared && (scope?.kind === "unscoped" || (scope?.kind === "organization" && scope.projectIds.length === 0));
     if (shared) requireVisibleProject(scope, project.organizationId, project._id);
     else if (!broadScope) requireProjectScope(scope, project.organizationId, project._id);
-    const identity = projectIdentity(url, project.organizationId, project._id);
+    if (options.team && (shared || broadScope)) throw new Error("A team workspace needs an isolated machine and the member's project worker key.");
+    const identity = projectIdentity(url, project.organizationId, project._id, options.team?.identity);
     const promptedAfterSelection = !profileKey;
     profileKey ??= await promptProfileKey(project.alias.toLowerCase());
     if (promptedAfterSelection) validateProfileKey(profileKey);
     const profile: ProjectRegistration["profile"] = {
       name: options.profileName?.trim() || project.name, url, api_key: apiKey, project_id: project._id, paths: [target],
       ...(shared ? { project_mode: "shared" as const, project_organization: project.organizationId }
-        : { project_isolation: { identity, organization_id: project.organizationId } }),
+        : { project_isolation: { identity, organization_id: project.organizationId,
+          ...(options.team && { execution_identity: { kind: options.team.identity.kind, user_id: options.team.identity.userId },
+            environment_key_id: options.team.environmentKeyId }) } }),
     };
     const registration = { key: profileKey, profile };
     const existing = validateRegistration(readConfig(), registration);
@@ -349,7 +354,7 @@ export function saveProjectRegistration(registration: ProjectRegistration, envir
   }
   const isolation = profile.project_isolation;
   const ready = environment.registrations.find((entry) => entry.identity === isolation?.identity);
-  if (!isolation || projectIdentity(profile.url, isolation.organization_id, profile.project_id) !== isolation.identity ||
+  if (!isolation || projectIdentity(profile.url, isolation.organization_id, profile.project_id, executionIdentityOf(isolation)) !== isolation.identity ||
       profile.paths.length !== 1 || !ready || ready.status === "pending" || ready.status === "removed" ||
       ready.path !== profile.paths[0] || path.dirname(ready.path) !== environment.workspace || profile.provider_key || profile.codex_provider_key) {
     throw new Error("Registration changed or preparation is incomplete. Repeat project add.");

@@ -979,6 +979,8 @@ export default defineSchema({
         organizationId: v.id("organizations"),
         // Projects allowed to use it; exactly one until OS-2690.
         projectIds: v.array(v.id("projects")),
+        // Allowed projects a project admin connected; members see it there (OS-2685).
+        connectedProjectIds: v.optional(v.array(v.id("projects"))),
         // The admin who added it: display only, never an execution identity.
         createdBy: v.id("users"),
         // Absent until the machine enrolls with its token.
@@ -1010,11 +1012,14 @@ export default defineSchema({
     folder: v.optional(v.string()), // absent in isolated mode: the key names the folder
     source: setupSourceValidator,
     cloneUrl: v.optional(v.string()), // set when source is "clone"
+    // Team environment: the worker key minted for this request; cancel and failure revoke it (OS-2685).
+    workerKeyId: v.optional(v.id("apiKeys")),
     status: setupRequestStatusValidator,
     error: v.optional(v.string()),
   })
     .index("by_environmentId_and_status", ["environmentId", "status"])
-    .index("by_environmentId_and_projectId", ["environmentId", "projectId"])
+    // A team environment has one request per member and project.
+    .index("by_environmentId_and_projectId_and_userId", ["environmentId", "projectId", "userId"])
     .index("by_userId_and_projectId", ["userId", "projectId"]),
 
   // CLI Profiles (persistent connection identity - one per user per project per profileKey)

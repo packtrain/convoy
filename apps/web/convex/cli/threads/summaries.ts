@@ -1,11 +1,11 @@
 import { query } from "../../_generated/server";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
-import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
+import { getAuthenticatedAccess, getOptionalAuthenticatedAccess, BRIDGE } from "../../lib/access/auth";
 import { requireAuthorizedProject, hasProjectAccess } from "../../lib/access/permissions";
 import { clampPageSize, EMPTY_PAGE } from "../../lib/shared/pagination";
 import { ProjectPermission } from "../../../lib/authz/permissions";
-import { getViewableThread } from "../lib/permissions";
+import { getViewableThread, isProfileOfKey } from "../lib/permissions";
 import { paginateServiceThreads } from "./lib/cliThreadsRepo";
 import { enrichServiceThreadSummaries, enrichThreadSummaries } from "../lib/threadSummaries";
 import {
@@ -40,7 +40,7 @@ export const getSummary = query({
   // Annotated rather than inferred: the two returns are disjoint field sets, and an
   // inferred union would make every field a narrowing exercise for callers.
   handler: async (ctx, args): Promise<CliThreadSummary | null> => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     if (!auth) {
       return null;
     }
@@ -51,7 +51,7 @@ export const getSummary = query({
     }
 
     const viewable = await getViewableThread(ctx, auth.principal, threadId);
-    if (!viewable) {
+    if (!viewable || !(await isProfileOfKey(ctx, auth.principal, viewable.thread.profileId))) {
       return null;
     }
     const { thread } = viewable;

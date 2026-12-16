@@ -36,7 +36,7 @@ afterEach(() => {
   toast.success.mockClear();
 });
 
-const environment = (id: string) => ({ _id: id as Id<"environments">, name: id, mode: "shared" as const, isOnline: true, request: null });
+const environment = (id: string) => ({ _id: id as Id<"environments">, name: id, mode: "shared" as const, scope: "user" as const, isOnline: true, request: null });
 const failed = { ...environment("old-mac"), request: { _id: "r1" as Id<"setupRequests">, status: "failed" as const, error: "Workspace overlaps an existing profile.", profileKey: "mfp", folder: "~/convoy/mfp", cloneUrl: undefined } };
 const projectId = "project_1" as Id<"projects">;
 

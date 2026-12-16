@@ -150,3 +150,24 @@ it("refuses a shared key that cannot see the project", async () => {
   await expect(result).rejects.toThrow("Project scope verification failed");
   expect(mocks.connect).not.toHaveBeenCalled();
 });
+
+// The shared frame above skips the profile write for another reason: it has no Linux boundary at all.
+it("runs a team workspace as its member's identity, with no private profile for the agent's convoy (OS-2685)", async () => {
+  const alice = { kind: "member" as const, userId: "alice" };
+  const identity = projectIdentity("https://example.com", "org", "a", alice);
+  vi.stubEnv("CONVOY_PROJECT_IDENTITY", identity);
+  mocks.connect.mockResolvedValue(undefined);
+  const input = new PassThrough();
+  const running = runProjectWorker(input);
+  input.write(JSON.stringify({ ...config, projectIdentity: identity, executionIdentity: alice }) + "\n");
+  await running;
+  expect(mocks.profile).not.toHaveBeenCalled();
+  expect(mocks.connect).toHaveBeenCalledWith(expect.objectContaining({ team: true, apiKey: "secret-value" }));
+  expect(mocks.connect.mock.calls[0][0]).not.toHaveProperty("executionIdentity");
+
+  // Without the member, the identity does not match the boundary.
+  const other = new PassThrough();
+  const refused = runProjectWorker(other);
+  other.write(JSON.stringify({ ...config, projectIdentity: identity }) + "\n");
+  await expect(refused).rejects.toThrow("does not match the Linux boundary");
+});

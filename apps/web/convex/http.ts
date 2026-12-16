@@ -312,6 +312,7 @@ http.route({
     const success = await ctx.runMutation(internal.cli.sessions.disconnect, {
       sessionId: body.sessionId as Id<"cliSessions">,
       userId: auth.userId,
+      apiKeyId: auth.apiKeyId,
     });
 
     if (!success) {

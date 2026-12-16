@@ -116,6 +116,7 @@ export const PROJECT_SETTINGS_SECTIONS = [
   "labels",
   "checks",
   "worktrees",
+  "environments",
   "customization",
   "templates",
   "recurring",

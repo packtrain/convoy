@@ -13,6 +13,7 @@ import { ListsSection } from "@/components/blocks/project/settings/lists-section
 import { LabelsSection } from "@/components/blocks/project/settings/labels-section";
 import { ChecksSettingsSection } from "@/components/blocks/checks";
 import { WorktreeSetupsSettingsSection } from "@/components/blocks/worktree-setups";
+import { ProjectEnvironmentsSection } from "@/components/blocks/project/settings/environments";
 import {
   AutomationsSection,
   CustomizationSection,
@@ -27,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import { appRoute, useNavigation, type ProjectSettingsSection } from "@/lib/navigation";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
+import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { useDevSettings } from "@/lib/dev-mode/use-dev-mode";
 import { resolveAvailableSectionId } from "@/components/blocks/project/settings/project-settings-config";
 
@@ -50,7 +52,7 @@ export function ProjectSettingsPageContent({
   const project = useQuery(api.projects.core.getByAlias, org ? { organizationId: org._id, alias: projectAlias } : "skip");
   const projectId = project?._id ?? null;
   const organizationId = org?._id ?? null;
-  const { canEditProject, canManageProjectAgents, canManageWorkflows } = useProjectPermissions(projectId);
+  const { canEditProject, canManageProjectAgents, canManageWorkflows, orgRole } = useProjectPermissions(projectId);
 
   if (section === "general") {
     return (
@@ -140,6 +142,16 @@ export function ProjectSettingsPageContent({
 
   if (section === "worktrees") {
     return <WorktreeSetupsSettingsSection projectId={projectId} canEdit={canEditProject} />;
+  }
+
+  if (section === "environments") {
+    return (
+      <ProjectEnvironmentsSection
+        projectId={projectId}
+        organizationSlug={organizationSlug}
+        canManageOrganizationEnvironments={hasOrgPermission(orgRole, OrgPermission.ENVIRONMENTS_MANAGE)}
+      />
+    );
   }
 
   if (section === "customization") {

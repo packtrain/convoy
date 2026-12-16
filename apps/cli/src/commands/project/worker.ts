@@ -43,7 +43,7 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
     // A shared worker runs as this account, so there is no Linux boundary to match. Spec: docs/specs/cli-shared-environments.md#execution
     const shared = config.mode === "shared";
     if (process.getuid?.() === 0 || (!shared && config.projectIdentity !== process.env.CONVOY_PROJECT_IDENTITY) ||
-        projectIdentity(config.convexUrl, config.organizationId, config.projectId) !== config.projectIdentity) {
+        projectIdentity(config.convexUrl, config.organizationId, config.projectId, config.executionIdentity) !== config.projectIdentity) {
       throw new Error("Project identity does not match the Linux boundary.");
     }
     try {
@@ -55,7 +55,8 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
       throw new Error("Project scope verification failed. Check the project-scoped API key and backend currentScope query.");
     }
     if (shutdown.signal.aborted) return;
-    if (!shared) {
+    // A team workspace saves no profile, so its agent finds no key for `convoy` until OS-2686.
+    if (!shared && !config.executionIdentity) {
       try {
         setProfile(config.profileKey, {
           name: config.profileKey, url: config.convexUrl, api_key: config.apiKey,
@@ -66,9 +67,9 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
       }
     }
     try {
-      const { mode: _mode, ...rest } = config;
+      const { mode: _mode, executionIdentity, ...rest } = config;
       await runConnect({
-        ...connectAuth(rest),
+        ...connectAuth(rest), ...(executionIdentity && { team: true }),
         nonInteractive: true, shutdownSignal: shutdown.signal, ...(shared ? { leaseHolder: "service" as const } : {}),
       });
     } catch {

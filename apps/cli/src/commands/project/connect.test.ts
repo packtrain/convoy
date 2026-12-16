@@ -51,6 +51,18 @@ describe("isolated direct connect", () => {
     expect(mocks.launch).not.toHaveBeenCalled();
     expect(mocks.runner).not.toHaveBeenCalled();
   });
+  // Closest is the override test above; its profiles are personal, which run without a machine key.
+  it("refuses a team registration that names no machine key, as the service does (CR round 3 #5)", async () => {
+    const alice = { kind: "member" as const, userId: "alice" };
+    const team = { name: "A", url: config.convexUrl, api_key: config.apiKey, project_id: config.projectId, paths: config.paths,
+      project_isolation: { identity: projectIdentity(config.convexUrl, "org", "a", alice), organization_id: "org", execution_identity: { kind: "member", user_id: "alice" } } };
+    mocks.profile.mockReturnValue(team);
+    await expect(runConnect(config)).rejects.toThrow(/machine key/);
+    expect(mocks.launch).not.toHaveBeenCalled();
+    mocks.profile.mockReturnValue({ ...team, project_isolation: { ...team.project_isolation, environment_key_id: "machine" } });
+    await runConnect(config);
+    expect(mocks.launch).toHaveBeenCalledOnce();
+  });
   it("refuses host provider overrides instead of silently ignoring them", async () => {
     await expect(connectUsingProfile({ ...config, profileName: "A", providerKey: { name: "host", key: { provider: "anthropic" } } })).rejects.toThrow(/provider/i);
     expect(mocks.launch).not.toHaveBeenCalled();

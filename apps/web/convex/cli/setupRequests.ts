@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { internalQuery, mutation, query, type QueryCtx } from "../_generated/server";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedUser, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { authorizeProjectAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission, hasProjectPermission } from "../../lib/authz/permissions";
@@ -13,14 +13,19 @@ import { listMembershipsForUser } from "../projects/lib/membersRepo";
 import { listMembershipsForUser as listOrgMembershipsForUser } from "../organizations/lib/membersRepo";
 import { errors } from "./errors";
 import { PROFILE_KEY_PATTERN } from "./lib/constants";
+import { executionIdentityValidator } from "./lib/validators";
 import { toCloneRepository, toHttpsCloneUrl } from "./lib/normalize";
 import { findLinkedRepository } from "../integrations/github/lib/integrationRepositoriesRepo";
 import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
 import { findValidAgentKey } from "./lib/permissions";
+import { mintProjectWorkerKey } from "../lib/access/mintApiKey";
+import { deleteApiKey, deleteMemberWorkerKeys, MAX_MACHINE_WORKER_KEYS } from "../apiKeys/lib/apiKeysRepo";
 import { listActiveProfilesByUserAndProject } from "./lib/cliProfilesRepo";
 import {
   findEnvironmentByApiKeyId,
   getEnvironmentById,
+  isConnectedTeamEnvironment,
+  listActiveEnvironmentsByOrganization,
   listActiveEnvironmentsByUser,
   listActiveProfilesByEnvironment,
   type UserEnvironment,
@@ -91,6 +96,8 @@ export const listOffered = query({
         _id: v.id("environments"),
         name: v.string(),
         mode: environmentModeValidator,
+        // A team environment sets up on first use, with no popup (cli-team-environments.md).
+        scope: v.union(v.literal("user"), v.literal("team")),
         isOnline: v.boolean(),
         request: v.union(requestValidator, v.null()),
       })
@@ -101,7 +108,9 @@ export const listOffered = query({
     const access = user ? await authorizeProjectAccess(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD) : null;
     if (!user || !access) return { projectName: "", projectAlias: "", environments: [] };
     const { name: projectName, alias: projectAlias } = access.project;
-    const environments = await listActiveEnvironmentsByUser(ctx, user._id);
+    const teams = (await listActiveEnvironmentsByOrganization(ctx, access.project.organizationId))
+      .filter((environment) => isConnectedTeamEnvironment(environment, access.project._id));
+    const environments = [...await listActiveEnvironmentsByUser(ctx, user._id), ...teams];
     if (environments.length === 0) return { projectName, projectAlias, environments: [] };
     const setUp = new Set((await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId)).map((profile) => profile.environmentId));
     const requests = new Map((await listSetupRequestsByUserAndProject(ctx, user._id, args.projectId)).map((request) => [request.environmentId, request]));
@@ -111,6 +120,7 @@ export const listOffered = query({
         _id: environment._id,
         name: environment.name,
         mode: environment.mode,
+        scope: environment.scope,
         isOnline: environment.isOnline === true,
         request: request ? { _id: request._id, status: request.status, error: request.error, profileKey: request.profileKey, folder: request.folder, cloneUrl: request.cloneUrl } : null,
       };
@@ -130,35 +140,49 @@ export const defaults = query({
     const user = await getAuthenticatedUser(ctx);
     const environment = await requireOwnEnvironment(ctx, user._id, args.environmentId);
     const { project } = await requireAuthorizedProject(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD);
-    const keys = await keysTakenInProject(ctx, user._id, project._id, environment._id);
     const cloneUrl = (await listActiveProfilesByUserAndProject(ctx, user._id, project._id))
       .flatMap((profile) => profile.paths).map((path) => toHttpsCloneUrl(path.gitRemoteUrl)).find((url) => url !== null) ?? undefined;
-    const folders: string[] = [];
-    for (const profile of await listActiveProfilesByEnvironment(ctx, environment._id)) {
-      if (profile.profileKey) keys.add(profile.profileKey);
-      folders.push(...profile.paths.filter(isConfiguredPath).map((path) => path.path));
-    }
-    for (const request of await listSetupRequestsByEnvironment(ctx, environment._id)) {
-      if (request.projectId === project._id) continue;
-      keys.add(request.profileKey);
-      if (request.folder) folders.push(request.folder);
-    }
-    const key = project.alias.toLowerCase();
-    // Isolated: every profile's folder is its key, so the key check covers it.
-    const isolated = environment.mode === "isolated";
-    // Profile paths are absolute and the default is `~/`-relative, so compare the tail.
-    const taken = (candidate: string) => !PROFILE_KEY_PATTERN.test(candidate) || keys.has(candidate) ||
-      (!isolated && folders.some((folder) => folder === `~/convoy/${candidate}` || folder.endsWith(`/convoy/${candidate}`)));
-    let profileKey = key;
-    if (taken(key)) {
-      const organization = await getActiveOrganizationById(ctx, project.organizationId);
-      // Bounded: each taken key or folder blocks at most one suffix.
-      const candidates = [`${organization?.slug.toLowerCase()}-${key}`, ...Array.from({ length: keys.size + folders.length + 1 }, (_, index) => `${key}-${index + 2}`)];
-      profileKey = candidates.find((candidate) => !taken(candidate)) ?? key;
-    }
-    return { profileKey, ...(!isolated && { folder: `~/convoy/${profileKey}` }), cloneUrl };
+    const profileKey = await chooseProfileKey(ctx, environment, project, user._id);
+    return { profileKey, ...(environment.mode !== "isolated" && { folder: `~/convoy/${profileKey}` }), cloneUrl };
   },
 });
+
+/** Eight hex characters of the member's id: short, and stable across setups. */
+async function memberSuffix(userId: Id<"users">): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId)));
+  return Array.from(digest.slice(0, 4), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The alias lowercased (a Space's with its member's suffix), else with the org slug in front, else numbered: a key or folder free on this environment and,
+ * for the caller, in this project. Other members' requests count, so each member's workspace gets its own folder.
+ */
+async function chooseProfileKey(ctx: QueryCtx, environment: Doc<"environments">, project: Doc<"projects">, userId: Id<"users">): Promise<string> {
+  const keys = await keysTakenInProject(ctx, userId, project._id, environment._id);
+  const folders: string[] = [];
+  for (const profile of await listActiveProfilesByEnvironment(ctx, environment._id)) {
+    if (profile.profileKey) keys.add(profile.profileKey);
+    folders.push(...profile.paths.filter(isConfiguredPath).map((path) => path.path));
+  }
+  for (const request of await listSetupRequestsByEnvironment(ctx, environment._id)) {
+    // The caller's own request here is the one being replaced.
+    if (request.projectId === project._id && request.userId === userId) continue;
+    keys.add(request.profileKey);
+    if (request.folder) folders.push(request.folder);
+  }
+  // A Space's key carries its member, so it is the same on every setup and never another member's folder.
+  const key = environment.scope === "team" ? `${project.alias.toLowerCase()}-${await memberSuffix(userId)}` : project.alias.toLowerCase();
+  // Isolated: every profile's folder is its key, so the key check covers it.
+  const isolated = environment.mode === "isolated";
+  // Profile paths are absolute and the default is `~/`-relative, so compare the tail.
+  const taken = (candidate: string) => !PROFILE_KEY_PATTERN.test(candidate) || keys.has(candidate) ||
+    (!isolated && folders.some((folder) => folder === `~/convoy/${candidate}` || folder.endsWith(`/convoy/${candidate}`)));
+  if (!taken(key)) return key;
+  const organization = await getActiveOrganizationById(ctx, project.organizationId);
+  // Bounded: each taken key or folder blocks at most one suffix.
+  const candidates = [`${organization?.slug.toLowerCase()}-${key}`, ...Array.from({ length: keys.size + folders.length + 1 }, (_, index) => `${key}-${index + 2}`)];
+  return candidates.find((candidate) => !taken(candidate)) ?? key;
+}
 
 /**
  * Set up: write a pending request for the environment's service. Retry replaces a failed one. A clone URL clones into
@@ -182,13 +206,39 @@ export const create = mutation({
     ensure(profiles.some((profile) => profile.environmentId === environment._id)).isFalse(errors.SETUP_ALREADY_DONE);
     ensure((await keysTakenInProject(ctx, user._id, args.projectId, environment._id)).has(profileKey)).isFalse(errors.SETUP_PROFILE_KEY_TAKEN);
 
-    const existing = await findSetupRequest(ctx, environment._id, args.projectId);
+    const existing = await findSetupRequest(ctx, environment._id, args.projectId, user._id);
     if (existing) {
       ensure(existing.status).notEq("pending", errors.SETUP_ALREADY_PENDING);
       await patchSetupRequest(ctx, existing._id, { profileKey, folder, source, cloneUrl, status: "pending", error: undefined });
       return existing._id;
     }
     return insertSetupRequest(ctx, { environmentId: environment._id, userId: user._id, projectId: args.projectId, profileKey, folder, source, cloneUrl });
+  },
+});
+
+/**
+ * First use of a team environment: the caller's own empty workspace, with no popup. Concurrent first uses and Retry
+ * converge on the one request per member and project. Spec: docs/specs/cli-team-environments.md
+ */
+export const createTeam = mutation({
+  args: { environmentId: v.id("environments"), projectId: v.id("projects") },
+  returns: v.id("setupRequests"),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const { project } = await requireAuthorizedProject(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD);
+    const environment = await getEnvironmentById(ctx, args.environmentId);
+    if (!isConnectedTeamEnvironment(environment, project._id)) throw new ConvexError(errors.ENVIRONMENT_NOT_FOUND);
+    const profiles = await listActiveProfilesByUserAndProject(ctx, user._id, project._id);
+    ensure(profiles.some((profile) => profile.environmentId === environment._id)).isFalse(errors.SETUP_ALREADY_DONE);
+    const existing = await findSetupRequest(ctx, environment._id, project._id, user._id);
+    if (existing) {
+      if (existing.status === "failed") await patchSetupRequest(ctx, existing._id, { status: "pending", error: undefined });
+      return existing._id;
+    }
+    // One request per workspace to be, so the machine's pending list reads them all (CR OS-2685 round 3 #7).
+    if ((await listSetupRequestsByEnvironment(ctx, environment._id)).length >= MAX_MACHINE_WORKER_KEYS) throw new ConvexError(errors.TEAM_ENVIRONMENT_FULL);
+    const profileKey = await chooseProfileKey(ctx, environment, project, user._id);
+    return insertSetupRequest(ctx, { environmentId: environment._id, userId: user._id, projectId: project._id, profileKey, source: "empty" });
   },
 });
 
@@ -200,6 +250,8 @@ export const remove = mutation({
     const user = await getAuthenticatedUser(ctx);
     const request = await getSetupRequestById(ctx, args.requestId);
     if (!request || request.userId !== user._id) return null;
+    // A Space's key minted for a canceled or discarded setup goes with it.
+    if (request.workerKeyId) await deleteApiKey(ctx, request.workerKeyId);
     await deleteSetupRequest(ctx, request._id);
     return null;
   },
@@ -250,15 +302,18 @@ export const listPendingByKey = query({
   args: { apiKey: v.string() },
   returns: v.array(v.object({
     _id: v.id("setupRequests"), projectId: v.id("projects"), profileKey: v.string(), folder: v.optional(v.string()), source: setupSourceValidator, cloneUrl: v.optional(v.string()),
+    // A team environment's request: who its workspace runs as.
+    executionIdentity: v.optional(executionIdentityValidator),
   })),
   handler: async (ctx, args) => {
     const environment = await findEnvironmentByKey(ctx, args.apiKey);
     if (!environment) return [];
     // Offered is checked on every read, so a request that waited through a demotion never registers.
     const pending = await listSetupRequestsByStatus(ctx, environment._id, "pending");
-    const allowed = await Promise.all(pending.map((request) => hasProjectAccess(ctx, environment.userId, request.projectId, ProjectPermission.CLI_THREAD)));
+    const allowed = await Promise.all(pending.map((request) => mayRunRequest(ctx, environment, request)));
     return pending.filter((_, index) => allowed[index]).map((request) => ({
       _id: request._id, projectId: request.projectId, profileKey: request.profileKey, folder: request.folder, source: request.source, cloneUrl: request.cloneUrl,
+      ...(environment.scope === "team" && { executionIdentity: { kind: "member" as const, userId: request.userId } }),
     }));
   },
 });
@@ -271,7 +326,8 @@ export const failByKey = mutation({
     const environment = await findEnvironmentByKey(ctx, args.apiKey);
     const request = await getSetupRequestById(ctx, args.requestId);
     if (!environment || !request || request.environmentId !== environment._id || request.status !== "pending") return null;
-    await patchSetupRequest(ctx, request._id, { status: "failed", error: args.error.trim().slice(0, MAX_ERROR_LENGTH) || "Setup failed" });
+    if (request.workerKeyId) await deleteApiKey(ctx, request.workerKeyId);
+    await patchSetupRequest(ctx, request._id, { status: "failed", error: args.error.trim().slice(0, MAX_ERROR_LENGTH) || "Setup failed", workerKeyId: undefined });
     return null;
   },
 });
@@ -286,7 +342,8 @@ export const cloneRepositoryByKey = internalQuery({
   handler: async (ctx, args) => {
     const environment = await findEnvironmentByKey(ctx, args.apiKey);
     const request = await getSetupRequestById(ctx, args.requestId);
-    if (!environment || environment.mode !== "isolated" || !request?.cloneUrl || request.environmentId !== environment._id || request.status !== "pending") return null;
+    // A team environment clones nothing until OS-2687.
+    if (environment?.scope !== "user" || environment.mode !== "isolated" || !request?.cloneUrl || request.environmentId !== environment._id || request.status !== "pending") return null;
     if (!(await hasProjectAccess(ctx, environment.userId, request.projectId, ProjectPermission.CLI_THREAD))) return null;
     const repository = toCloneRepository(request.cloneUrl);
     if (!repository) return null;
@@ -297,11 +354,43 @@ export const cloneRepositoryByKey = internalQuery({
   },
 });
 
-/** The user environment an environment key belongs to, for the service's calls. A team one has no set-up requests. */
-async function findEnvironmentByKey(ctx: QueryCtx, apiKey: string): Promise<UserEnvironment | null> {
+/**
+ * A team environment's workspace: the member's own isolated UID, folder and worker key, minted from the machine key for
+ * that member and project alone. A retry replaces an earlier attempt's key. Spec: docs/specs/cli-team-environments.md
+ */
+export const createWorkerKeyByKey = mutation({
+  args: { apiKey: v.string(), requestId: v.id("setupRequests") },
+  returns: v.object({
+    id: v.id("apiKeys"), key: v.string(), environmentKeyId: v.id("apiKeys"),
+    organizationId: v.id("organizations"), projectId: v.id("projects"), executionIdentity: executionIdentityValidator,
+  }),
+  handler: async (ctx, args) => {
+    const key = await findValidAgentKey(ctx, args.apiKey);
+    const environment = key ? await findEnvironmentByApiKeyId(ctx, key._id) : null;
+    const request = await getSetupRequestById(ctx, args.requestId);
+    if (!key || environment?.scope !== "team" || request?.environmentId !== environment._id || request.status !== "pending" ||
+        !(await mayRunRequest(ctx, environment, request))) throw new ConvexError(errors.SETUP_REQUEST_NOT_FOUND);
+    const project = await ensure(getProjectById(ctx, request.projectId)).notNull(errors.SETUP_REQUEST_NOT_FOUND);
+    const kept = await deleteMemberWorkerKeys(ctx, key._id, request.userId, request.projectId);
+    if (kept >= MAX_MACHINE_WORKER_KEYS) throw new ConvexError(errors.TEAM_ENVIRONMENT_FULL);
+    const issued = await mintProjectWorkerKey(ctx, request.userId, { project, sourceKeyId: key._id, expiresAt: undefined });
+    await patchSetupRequest(ctx, request._id, { workerKeyId: issued.id });
+    // The member and project the key acts as, which the machine checks against the request (OS-2685).
+    return { ...issued, environmentKeyId: key._id, organizationId: project.organizationId, projectId: project._id,
+      executionIdentity: { kind: "member" as const, userId: request.userId } };
+  },
+});
+
+/** The service may run this request: the owner, or on a team environment the member, can still run threads there. */
+async function mayRunRequest(ctx: QueryCtx, environment: Doc<"environments">, request: Doc<"setupRequests">): Promise<boolean> {
+  if (environment.scope === "team" && !isConnectedTeamEnvironment(environment, request.projectId)) return false;
+  return hasProjectAccess(ctx, environment.scope === "user" ? environment.userId : request.userId, request.projectId, ProjectPermission.CLI_THREAD);
+}
+
+/** The environment an environment key belongs to, for the service's calls. */
+async function findEnvironmentByKey(ctx: QueryCtx, apiKey: string): Promise<Doc<"environments"> | null> {
   const key = await findValidAgentKey(ctx, apiKey);
-  const environment = key ? await findEnvironmentByApiKeyId(ctx, key._id) : null;
-  return environment?.scope === "user" ? environment : null;
+  return key ? findEnvironmentByApiKeyId(ctx, key._id) : null;
 }
 
 async function requireOwnEnvironment(ctx: QueryCtx, userId: Id<"users">, environmentId: Id<"environments">): Promise<UserEnvironment> {

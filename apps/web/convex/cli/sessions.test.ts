@@ -1057,6 +1057,7 @@ describe("cliSessions", () => {
       const success = await t.mutation(internal.cli.sessions.disconnect, {
         sessionId: result.sessionId,
         userId: user._id,
+        apiKeyId: apiKeyResult.id,
       });
 
       expect(success).toBe(true);
@@ -1090,6 +1091,7 @@ describe("cliSessions", () => {
       const success = await t.mutation(internal.cli.sessions.disconnect, {
         sessionId: result.sessionId,
         userId: otherUser._id,
+        apiKeyId: apiKeyResult.id,
       });
 
       expect(success).toBe(false);
@@ -1145,6 +1147,7 @@ describe("cliSessions", () => {
       await t.mutation(internal.cli.sessions.disconnect, {
         sessionId: result.sessionId,
         userId: user._id,
+        apiKeyId: apiKeyResult.id,
       });
 
       await t.run(async (runCtx) => {
@@ -1202,6 +1205,7 @@ describe("cliSessions", () => {
       await t.mutation(internal.cli.sessions.disconnect, {
         sessionId: result.sessionId,
         userId: user._id,
+        apiKeyId: apiKeyResult.id,
       });
 
       await t.run(async (runCtx) => {
@@ -1244,6 +1248,7 @@ describe("cliSessions", () => {
       await t.mutation(internal.cli.sessions.disconnect, {
         sessionId: result.sessionId,
         userId: user._id,
+        apiKeyId: apiKeyResult.id,
       });
 
       await t.run(async (runCtx) => {

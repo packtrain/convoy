@@ -8,7 +8,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { hashApiKey, isApiKeyExpired } from "./apiKeys";
 import { getUserByTokenIdentifier } from "../../users/lib/usersRepo";
 import { normalizeEmail } from "../shared/strings";
-import type { ApiKeyScope, AuthenticatedAccess } from "./permissions";
+import type { ApiKeyScope, AuthenticatedAccess, TeamWorker } from "./permissions";
 
 export function normalizeApiKeyScope(
   apiKey: Pick<Doc<"apiKeys">, "scope">
@@ -62,11 +62,16 @@ export async function getIdentityEmail(ctx: QueryCtx | MutationCtx): Promise<str
   return email ? normalizeEmail(email) : null;
 }
 
+/** `bridge`: the agent bridge's own calls, the only ones a team worker key may make (cli-team-environments.md#spaces). */
+export type AccessOptions = { bridge?: boolean };
+export const BRIDGE: AccessOptions = { bridge: true };
+
 export async function getAuthenticatedAccess(
   ctx: MutationCtx | QueryCtx,
-  apiKey?: string
+  apiKey?: string,
+  options?: AccessOptions
 ): Promise<{ user: Doc<"users">; principal: AuthenticatedAccess }> {
-  const access = await getOptionalAuthenticatedAccess(ctx, apiKey);
+  const access = await getOptionalAuthenticatedAccess(ctx, apiKey, options);
   if (!access) {
     // User-facing (ConvexError): same message as domain catalogs'
     // NOT_AUTHENTICATED, which this shared module must not import.
@@ -77,7 +82,8 @@ export async function getAuthenticatedAccess(
 
 export async function getOptionalAuthenticatedAccess(
   ctx: QueryCtx | MutationCtx,
-  apiKey?: string
+  apiKey?: string,
+  options?: AccessOptions
 ): Promise<{ user: Doc<"users">; principal: AuthenticatedAccess } | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (identity) {
@@ -100,7 +106,8 @@ export async function getOptionalAuthenticatedAccess(
 
     // A team environment's key has no owner and acts as no user (cli-team-environments.md#identities).
     if (!isOwnedApiKey(apiKeyDoc)) return null;
-    if (!await isApiKeyValid(ctx, apiKeyDoc)) return null;
+    const checked = await checkApiKey(ctx, apiKeyDoc);
+    if (!checked.valid || (checked.teamWorker && !options?.bridge)) return null;
 
     const user = await ctx.db.get("users", apiKeyDoc.userId);
     if (!user) {
@@ -112,6 +119,7 @@ export async function getOptionalAuthenticatedAccess(
       principal: {
         userId: user._id,
         apiKeyScope: normalizeApiKeyScope(apiKeyDoc),
+        ...(checked.teamWorker && { teamWorker: checked.teamWorker }),
       },
     };
   }
@@ -159,7 +167,9 @@ export async function getOptionalAuthenticatedUser(
 /** Resolve the supplied key once, retaining JWT-owner checks when both are present. */
 export async function getAuthenticatedApiKey(ctx: QueryCtx | MutationCtx, apiKey: string) {
   const key = await findApiKeyByHash(ctx, await hashApiKey(apiKey));
-  if (!isOwnedApiKey(key) || !await isApiKeyValid(ctx, key)) throw new ConvexError("Not authenticated");
+  // A team worker key mints and reuses nothing.
+  const checked = isOwnedApiKey(key) ? await checkApiKey(ctx, key) : null;
+  if (!isOwnedApiKey(key) || !checked?.valid || checked.teamWorker) throw new ConvexError("Not authenticated");
   const user = await ctx.db.get("users", key.userId);
   if (!user) throw new ConvexError("Not authenticated");
   if (await ctx.auth.getUserIdentity()) {
@@ -190,7 +200,9 @@ export function getWorkerKeyStatus(
   if (isApiKeyExpired(key, now)) return "expired";
   if (!key.userId || !key.sourceKeyId || !key.scope || key.scope.projectIds.length !== 1) return "invalid";
   if (!source) return "source-deleted";
-  if (!isWorkerSourceKey(source) || source.userId !== key.userId) return "invalid";
+  // A team environment's machine key has no owner and mints its members' workers (cli-team-environments.md).
+  const sourceOwnerMatches = source.userId === undefined ? source.kind === "environment" : source.userId === key.userId;
+  if (!isWorkerSourceKey(source) || !sourceOwnerMatches) return "invalid";
   if (isApiKeyExpired(source, now)) return "source-expired";
   if (source.scope && (source.scope.organizationId !== key.scope.organizationId ||
       (source.scope.projectIds.length > 0 && !source.scope.projectIds.includes(key.scope.projectIds[0])))) return "source-scope";
@@ -198,8 +210,14 @@ export function getWorkerKeyStatus(
 }
 
 export async function isApiKeyValid(ctx: QueryCtx | MutationCtx, key: Doc<"apiKeys"> | null): Promise<boolean> {
-  if (!key || isApiKeyExpired(key)) return false;
-  if (key.kind !== "project-worker") return key.sourceKeyId === undefined;
+  return (await checkApiKey(ctx, key)).valid;
+}
+
+/** Validity, and whether a team environment's ownerless machine key minted it; one read of a worker's source, as before. */
+export async function checkApiKey(ctx: QueryCtx | MutationCtx, key: Doc<"apiKeys"> | null): Promise<{ valid: boolean; teamWorker?: TeamWorker }> {
+  if (!key || isApiKeyExpired(key)) return { valid: false };
+  if (key.kind !== "project-worker") return { valid: key.sourceKeyId === undefined };
   const source = key.sourceKeyId ? await getApiKeyById(ctx, key.sourceKeyId) : null;
-  return getWorkerKeyStatus(key, source) === "active";
+  if (getWorkerKeyStatus(key, source) !== "active") return { valid: false };
+  return source && source.userId === undefined ? { valid: true, teamWorker: { apiKeyId: key._id, sourceKeyId: source._id } } : { valid: true };
 }

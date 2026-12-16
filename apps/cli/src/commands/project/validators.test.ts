@@ -10,6 +10,10 @@ describe("project identities and credentials", () => {
     expect(identity).not.toBe(projectIdentity("https://example.com", "org", "b"));
     expect(identity).not.toBe(projectIdentity("https://example.com", "other", "a"));
     expect(identity).not.toBe(projectIdentity("https://different.com", "org", "a"));
+    // A team environment gives each member of a project a workspace of their own (OS-2685).
+    const member = (userId: string) => ({ kind: "member" as const, userId });
+    expect(projectIdentity("https://example.com", "org", "a", member("alice"))).not.toBe(identity);
+    expect(projectIdentity("https://example.com", "org", "a", member("alice"))).not.toBe(projectIdentity("https://example.com", "org", "a", member("bob")));
   });
   it.each(["http://example.com", "https://user:password@example.com", "https://example.com?token=x"])("rejects unsafe deployment %s", (url) => {
     expect(() => projectIdentity(url, "org", "a")).toThrow();

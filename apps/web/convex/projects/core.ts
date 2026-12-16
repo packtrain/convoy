@@ -2,12 +2,10 @@ import { mutation, query } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { v } from "convex/values";
 import type { Id, Doc } from "../_generated/dataModel";
-import {
-  getAuthenticatedUser,
+import { getAuthenticatedUser,
   getAuthenticatedAccess,
   getOptionalAuthenticatedAccess,
-  getOptionalAuthenticatedUser,
-} from "../lib/access/auth";
+  getOptionalAuthenticatedUser, BRIDGE } from "../lib/access/auth";
 import {
   hasOrgPermission,
   requireOrganizationManage,
@@ -509,7 +507,7 @@ export const listAccessible = query({
     })
   ),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     if (!auth) return [];
     const { user, principal } = auth;
 

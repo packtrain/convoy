@@ -4,7 +4,7 @@ import { query, type MutationCtx, type QueryCtx } from "../../_generated/server"
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../../lib/access/auth";
+import { getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser, BRIDGE } from "../../lib/access/auth";
 import { getAccessibleProjectsById, hasProjectAccess } from "../../lib/access/permissions";
 import { resolveTaskSummaries } from "../../lib/contracts/taskSummaries";
 import {
@@ -41,7 +41,7 @@ import {
 import { getWorkflowById } from "../../workflows/lib/workflowsRepo";
 import { getWorkflowRunById } from "../../workflows/runs/lib/runsRepo";
 import { resolvePathInfo } from "../lib/paths";
-import { isSharedForViewer } from "../lib/permissions";
+import { isSharedForViewer, isProfileOfKey } from "../lib/permissions";
 import { toAttachedIssue, toAttachedPullRequest } from "../../lib/contracts/github";
 import { toExecutionWorkspace } from "../lib/validators";
 import { resolveCliThreadAgents } from "./lib/threadAgents";
@@ -512,7 +512,7 @@ export const listPendingThreads = query({
   },
   returns: v.array(cliPendingChatItemValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     if (!auth) {
       return [];
     }
@@ -523,7 +523,7 @@ export const listPendingThreads = query({
       return [];
     }
 
-    if (profile.userId !== user._id) {
+    if (profile.userId !== user._id || !(await isProfileOfKey(ctx, principal, profile._id))) {
       return [];
     }
 

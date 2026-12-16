@@ -30,7 +30,7 @@ import { claudeSubscriptionSignedIn, launchProject, sharedRuntimeStates, watchSh
 import { environmentMode } from "../environment/resolution.js";
 import { acquireLock, leasePath, LockHeldError } from "../service/paths.js";
 import { guidance } from "../project/formatters.js";
-import { loginRuntimeSchema, projectIdentity, type LoginRuntime } from "../project/validators.js";
+import { executionIdentityOf, isUnsourcedTeamRegistration, loginRuntimeSchema, projectIdentity, type LoginRuntime } from "../project/validators.js";
 import { promptUnmatchedFolder } from "../setup/prompts.js";
 import { ConnectDiagnosticError, createAgentRunner, SessionConflictError } from "../../agent/app/runner.js";
 import { redactAuth } from "../../lib/config/convex-client.js";
@@ -98,6 +98,8 @@ interface RunConnectConfig {
   jsonEvents?: boolean;
   /** Who takes a shared registration's lease; the service's worker passes "service". */
   leaseHolder?: "service" | "connect";
+  /** A team environment's member workspace (cli-team-environments.md): organization keys only, no agent `convoy` until OS-2686. */
+  team?: boolean;
 }
 
 export const DEFAULT_CONNECT_CONCURRENCY = DEFAULT_MAX_CONCURRENT_CHATS;
@@ -357,16 +359,17 @@ export async function runConnect(config: RunConnectConfig): Promise<void> {
     const isolation = profile.project_isolation;
     if (config.convexUrl !== profile.url || config.projectId !== profile.project_id ||
         config.apiKey !== profile.api_key || config.paths?.length !== 1 || config.paths[0] !== profile.paths[0] ||
-        projectIdentity(profile.url, isolation.organization_id, profile.project_id) !== isolation.identity || config.streamFile) {
+        projectIdentity(profile.url, isolation.organization_id, profile.project_id, executionIdentityOf(isolation)) !== isolation.identity || config.streamFile) {
       throw new Error("An isolated registration cannot override its identity, credentials, workspace or execution source.");
     }
+    if (isUnsourcedTeamRegistration(isolation)) throw new Error("This team workspace names no machine key. Set it up again from the web.");
     const credentials = new CredentialStore().read();
     assertCredentialNames(credentials);
     const managedAuth = launchAuth(isolation.identity, authDescriptor(credentials,isolation.identity));
     if (managedAuth.codexAuth && config.codexAppServer === false) throw new Error("Managed Codex credentials require app-server mode.");
     await launchProject(isolation.identity, { config: {
       convexUrl: profile.url, apiKey: profile.api_key, projectId: profile.project_id,
-      organizationId: isolation.organization_id, profileKey: config.profileKey,
+      organizationId: isolation.organization_id, profileKey: config.profileKey, ...(isolation.execution_identity && { executionIdentity: executionIdentityOf(isolation) }),
       connectionName: config.connectionName, force: config.force,
       concurrency: config.concurrency, partialStreaming: config.partialStreaming,
       ...managedAuth,
@@ -440,8 +443,9 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
     enableConnectEvents();
   }
   // Agent-run `convoy` commands target this bridge's profile. Spec: docs/specs/cli-thread-agents.md#thread-identity-delivery-os-1223
-  if (config.profileKey) process.env[ENV_PROFILE] = config.profileKey;
-  exportSelfOnPath();
+  // A team workspace's agent gets neither until OS-2686 verifies its calls as the member's.
+  if (config.profileKey && !config.team) process.env[ENV_PROFILE] = config.profileKey;
+  if (!config.team) exportSelfOnPath();
   // Isolated workers report the launcher's runtime state so clients can offer logins and warn.
   const launcherList = (name: string) => (process.env[name] ?? "").split(",").filter(Boolean);
   const native: Record<LoginRuntime, boolean> = {
@@ -452,7 +456,8 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
   // A shared project asked Claude Code; an isolated one has the launcher's login-file check.
   const claudeSignedIn = claudeSubscription ??
     (launcherList("CONVOY_PROJECT_RUNTIMES").includes("claude-code") && !launcherList("CONVOY_PROJECT_LOGGED_OUT").includes("claude-code"));
-  const claudeKeys = config.claudeAuth && config.claudeAuth.mode !== "disabled" && claudeSignedIn
+  // A team workspace never runs on a sign-in (OS-2685).
+  const claudeKeys = config.claudeAuth && config.claudeAuth.mode !== "disabled" && claudeSignedIn && !config.team
     ? { [NATIVE_CLAUDE_KEY]: buildProviderKeyEnv({ provider: "anthropic" }), ...config.claudeKeyEnvs } : config.claudeKeyEnvs;
   emitConnectEvent({ event: "status", status: "connecting", ...shared && { ...shared, loggedOut: sharedLoggedOut },
     ...(process.env.CONVOY_PROJECT_RUNTIMES !== undefined ? { runtimes: launcherList("CONVOY_PROJECT_RUNTIMES"),
@@ -509,6 +514,7 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
       // Other keys need the app-server, and a managed credential pins its own (OS-2845).
       codexKeyProviders: codexAppServer && !config.codexAuth ? config.codexKeyProviders : undefined,
       signedOutClis: sharedLoggedOut,
+      team: config.team,
     });
 
     connectSpinner.succeed(`Connected to ${chalk.cyan(config.convexUrl)}`);

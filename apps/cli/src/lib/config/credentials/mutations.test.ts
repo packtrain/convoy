@@ -10,7 +10,7 @@ vi.mock("../toml.js", () => ({
   withConfigLock: (fn: (c: ConfigFile) => unknown) => fn(fixture.config),
 }));
 import { CredentialStore } from "./store.js";
-import { mutateCredentials, authDescriptor } from "./resolution.js";
+import { mutateCredentials, authDescriptor, applyTeamBindings, dropTeamBindings } from "./resolution.js";
 import type { Binding } from "./validators.js";
 import { projectIdentity } from "../../../commands/project/validators.js";
 const identity = projectIdentity("https://example.convex.cloud", "org", "project");
@@ -135,6 +135,75 @@ describe("managed AWS credentials (OS-2107)", () => {
     expect(() =>
       mutateCredentials({ action: "add", name: "work", secret: "first", aws: { ...aws, region: "eu west" } }, awsEnvironment, store)
     ).toThrow("Invalid managed credential request");
+  });
+});
+
+describe("team environment keys (OS-2685)", () => {
+  const aws = { provider: "bedrock" as const, region: "us-west-2" };
+  const claudeEnvironment = { ...environment, capabilities: ["credentials-v1", "credentials-aws-v1", "credentials-claude-v1"] };
+  const member = (userId: string) => projectIdentity("https://example.convex.cloud", "org", "project", { kind: "member", userId });
+  it("the team default binds every member workspace and each new one, guards removal, and unassigning clears every copy", () => {
+    fixture.config = { profiles: { ...fixture.config.profiles, alice: { name: "OS", url: "https://example.convex.cloud", api_key: "worker", project_id: "project",
+      paths: ["/work/os"], project_isolation: { identity: member("alice"), organization_id: "org", execution_identity: { kind: "member", user_id: "alice" } } } } };
+    mutateCredentials({ action: "add", name: "team", secret: "first", aws }, claudeEnvironment, store);
+    mutateCredentials({ action: "add", name: "own", secret: "first", aws }, claudeEnvironment, store);
+    // A user's own isolated project keeps its own binding.
+    mutateCredentials({ action: "bind", profile: "a", runtime: "claude-code", binding: { mode: "managed", name: "own" } }, claudeEnvironment, store);
+    mutateCredentials({ action: "team-bind", runtime: "claude-code", name: "team" }, claudeEnvironment, store);
+    expect(store.read().teamBindings).toEqual({ "claude-code": { mode: "managed", name: "team" } });
+    expect(store.read().claudeBindings).toEqual({ [identity]: { mode: "managed", name: "own" }, [member("alice")]: { mode: "managed", name: "team" } });
+    // Bob's setup copies the default before his workspace registers.
+    applyTeamBindings(member("bob"), store);
+    expect(authDescriptor(store.read(), member("bob"))?.claude).toMatchObject({ mode: "managed", name: "team" });
+    expect(() => mutateCredentials({ action: "remove", name: "team" }, claudeEnvironment, store)).toThrow("assigned to a project");
+
+    // Unassigning clears it from Bob's unregistered workspace too, so a retry has nothing withdrawn to run on (CR round 1 #6).
+    mutateCredentials({ action: "team-bind", runtime: "claude-code", remove: true }, claudeEnvironment, store);
+    expect(store.read().teamBindings).toEqual({});
+    expect(store.read().claudeBindings).toEqual({ [identity]: { mode: "managed", name: "own" } });
+    applyTeamBindings(member("bob"), store);
+    expect(authDescriptor(store.read(), member("bob"))).toBeUndefined();
+
+    expect(() => mutateCredentials({ action: "team-bind", runtime: "claude-code", name: "missing" }, claudeEnvironment, store)).toThrow("missing or disabled");
+    expect(() => mutateCredentials({ action: "team-bind", runtime: "claude-code", name: "" }, claudeEnvironment, store)).toThrow("Invalid managed credential request");
+    mutateCredentials({ action: "add", name: "openai", secret: "first" }, claudeEnvironment, store);
+    expect(() => mutateCredentials({ action: "team-bind", runtime: "claude-code", name: "openai" }, claudeEnvironment, store)).toThrow("Mantle or Bedrock");
+  });
+  it("only copies follow the default; an explicit choice stays through a retry, a new default and unassigning, and nothing changed writes nothing (CR round 2 #8)", () => {
+    fixture.config = { profiles: { ...fixture.config.profiles, alice: { name: "OS", url: "https://example.convex.cloud", api_key: "worker", project_id: "project",
+      paths: ["/work/os"], project_isolation: { identity: member("alice"), organization_id: "org", execution_identity: { kind: "member", user_id: "alice" } } } } };
+    const claude = (userId: string) => store.read().claudeBindings?.[member(userId)];
+    const withAlice = { ...claudeEnvironment, registrations: [...claudeEnvironment.registrations, { identity: member("alice"), path: "/work/os", uid: 20001, active: false, status: "stopped" as const }] };
+    mutateCredentials({ action: "add", name: "team", secret: "first", aws }, claudeEnvironment, store);
+    mutateCredentials({ action: "add", name: "other", secret: "first", aws }, claudeEnvironment, store);
+    mutateCredentials({ action: "team-bind", runtime: "claude-code", name: "team" }, claudeEnvironment, store);
+    applyTeamBindings(member("carol"), store);
+    // Alice's admin assigns the default's own key explicitly; it is no longer a copy.
+    mutateCredentials({ action: "bind", profile: "alice", runtime: "claude-code", binding: { mode: "managed", name: "team" } }, withAlice, store);
+    mutateCredentials({ action: "team-bind", runtime: "claude-code", name: "other" }, claudeEnvironment, store);
+    applyTeamBindings(member("alice"), store);
+    expect([claude("alice"), claude("carol")]).toEqual([{ mode: "managed", name: "team" }, { mode: "managed", name: "other" }]);
+    mutateCredentials({ action: "team-bind", runtime: "claude-code", remove: true }, claudeEnvironment, store);
+    expect([claude("alice"), claude("carol")]).toEqual([{ mode: "managed", name: "team" }, undefined]);
+    mutateCredentials({ action: "bind", profile: "alice", runtime: "claude-code", binding: { mode: "disabled" } }, withAlice, store);
+    mutateCredentials({ action: "team-bind", runtime: "claude-code", name: "team" }, claudeEnvironment, store);
+    applyTeamBindings(member("alice"), store);
+    expect(claude("alice")).toEqual({ mode: "disabled" });
+    // Carol's retry follows the new default.
+    applyTeamBindings(member("carol"), store);
+    expect(claude("carol")).toEqual({ mode: "managed", name: "team" });
+
+    const written = () => readFileSync(store.file, "utf8");
+    const before = written();
+    applyTeamBindings(member("carol"), store);
+    applyTeamBindings(member("alice"), store);
+    expect(written()).toBe(before);
+    // A failed setup gives Carol's copy back; Alice's explicit choice stays (CR round 3 #4).
+    dropTeamBindings(member("carol"), store);
+    dropTeamBindings(member("alice"), store);
+    expect([claude("alice"), claude("carol"), store.read().teamCopies?.["claude-code"]]).toEqual([{ mode: "disabled" }, undefined, []]);
+    // Team keys are for a team environment, which is isolated.
+    expect(() => mutateCredentials({ action: "team-bind", runtime: "claude-code", name: "team" }, "shared", store)).toThrow("Team keys apply to team environments");
   });
 });
 

@@ -70,6 +70,7 @@ with no row has no access to that project (OS-1536).
 | `comment:update_own` | Update own comments |
 | `comment:delete_own` | Delete own comments |
 | `comment:delete_any` | Delete any comment |
+| `project_environments:manage` | Connect a team environment the organization allows to this project ([team environments](cli-team-environments.md#connecting-a-project)) |
 
 ## Role-Permission Mappings
 
@@ -111,6 +112,7 @@ with no row has no access to that project (OS-1536).
 | `comment:update_own` | X | X | |
 | `comment:delete_own` | X | X | |
 | `comment:delete_any` | X | | |
+| `project_environments:manage` | X | | |
 
 How the web UI presents these roles (what a viewer sees hidden, disabled, or
 read-only) is in [read-only-viewer-ux.md](read-only-viewer-ux.md). This spec
@@ -538,7 +540,13 @@ too, for its isolated projects
 The same `CLI_THREAD` lets that environment's setup clone a private repository
 the project's GitHub integration links, with a one-hour read-only token
 ([cloning](cli-user-environments.md#cloning-in-an-isolated-environment)).
-`canReuseProjectKey` checks the same permission as issuance. These
+`canReuseProjectKey` checks the same permission as issuance. A team
+environment's ownerless key mints workers through
+`cli/setupRequests.createWorkerKeyByKey` instead, one per member and project,
+owned by that member and only for their pending setup in a connected project
+where they have `CLI_THREAD` ([Spaces](cli-team-environments.md#spaces)). Such a
+key authenticates only in the agent bridge's calls, on its own sessions and
+environment ([the worker key](cli-team-environments.md#the-worker-key)). These
 keys are visible and revocable in API Keys; see [API key lifecycle](#api-key-lifecycle).
 Deleting, expiring or narrowing a source invalidates workers it no longer covers.
 JWT presence does not let a restricted source issue broader credentials.

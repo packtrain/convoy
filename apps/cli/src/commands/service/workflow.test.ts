@@ -90,10 +90,23 @@ describe("startup snapshot", () => {
   it("leaves out environment-minted registrations until their enrollment is accepted; a manual key's stays (CR round 1 #2, round 2 #2)", () => {
     const { config, environment } = snapshot();
     const minted = { ...config.profiles.a, project_isolation: { ...config.profiles.a.project_isolation, environment_key_id: "k1" } };
-    const withheld = (url: string) => url === "https://example.convex.cloud";
+    const withheld = (url: string, _keyId: string, team: boolean) => url === "https://example.convex.cloud" && !team;
     expect(serviceSnapshot({ profiles: { a: minted } }, environment, undefined, withheld)).toEqual([]);
     expect(serviceSnapshot({ profiles: { a: minted } }, environment, undefined, () => false)).toHaveLength(1);
     expect(serviceSnapshot(config, environment, undefined, withheld)).toHaveLength(1);
+    // A team workspace is held by the key that minted it, and its worker gets the member (OS-2685).
+    const alice = { kind: "member" as const, userId: "alice" };
+    const identity = projectIdentity("https://example.convex.cloud", "org", "project", alice);
+    const member = { ...config.profiles.a, project_isolation: { identity, organization_id: "org", execution_identity: { kind: "member" as const, user_id: "alice" }, environment_key_id: "machine" } };
+    const registrations = [{ ...environment.registrations[0], identity }];
+    const heldBy = vi.fn((_url: string, keyId: string) => keyId !== "machine");
+    expect(serviceSnapshot({ profiles: { a: member } }, { ...environment, registrations }, undefined, heldBy)).toEqual([
+      expect.objectContaining({ identity, config: expect.objectContaining({ executionIdentity: alice }) }),
+    ]);
+    expect(heldBy).toHaveBeenCalledWith("https://example.convex.cloud", "machine", true);
+    // A team workspace that names no machine key never runs (CR round 2 #7).
+    const { environment_key_id: _unused, ...unsourced } = member.project_isolation;
+    expect(serviceSnapshot({ profiles: { a: { ...member, project_isolation: unsourced } } }, { ...environment, registrations }, undefined, () => false)).toEqual([]);
   });
   it("rejects workspace, identity, pending and provider mismatches", () => {
     for (const change of ["path", "identity", "pending", "provider", "codex-provider"]) {

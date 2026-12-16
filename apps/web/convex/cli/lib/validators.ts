@@ -33,6 +33,9 @@ import { isThreadDone } from "./watchStatus";
  */
 
 /** What the next run resumes; `forkTurnId` when Codex must fork another thread's session (OS-2073). */
+/** Who a team environment's workspace runs as: a member until OS-2922 adds the project's service account. */
+export const executionIdentityValidator = v.object({ kind: v.literal("member"), userId: v.id("users") });
+
 export const cliResumeHandleValidator = v.object({
   continuationId: v.string(),
   forkTurnId: v.optional(v.string()),

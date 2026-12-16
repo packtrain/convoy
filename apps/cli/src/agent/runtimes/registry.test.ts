@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRunnerForCliType,
   getAgentPromptDelivery,
+  hasOrganizationKey,
   getChunkStreamPolicy,
   normalizeCliRuntimeModel,
   prepareRunExecution,
@@ -34,6 +35,22 @@ describe("sandbox support (OS-1242)", () => {
       });
       await expect(execution.next()).rejects.toThrow(/does not support OS sandboxing/);
     }
+  });
+});
+
+describe("team workspaces (OS-2685)", () => {
+  it("refuse a run without an organization key, so a sign-in in the workspace is never used", async () => {
+    const refused = createRunnerForCliType("claude-code", { team: true })!.execute("/w", "prompt", { threadId: "t", cliType: "claude-code" });
+    await expect(refused.next()).rejects.toThrow("Team environments run on an organization key. Assign one with convoy keys use.");
+    const disabled = createRunnerForCliType("codex", { team: true, codexAuth: { mode: "native" } })!.execute("/w", "prompt", { threadId: "t", cliType: "codex" });
+    await expect(disabled.next()).rejects.toThrow("organization key");
+    // An AWS key bound to Codex counts, keyed or on the instance role (CR round 1 #10).
+    expect(hasOrganizationKey("codex", { codexAuth: { mode: "bedrock", secret: "s", region: "us-east-1" } })).toBe(true);
+    expect(hasOrganizationKey("codex", { codexAuth: { mode: "mantle", region: "us-east-1", auth: "iam" } })).toBe(true);
+    expect(hasOrganizationKey("codex", { codexAuth: { mode: "disabled" } })).toBe(false);
+    // A managed key runs as usual; outside a team workspace nothing changes.
+    expect(createRunnerForCliType("claude-code", { team: true, claudeAuth: { mode: "anthropic", secret: "sk-ant-api-x" } })).toHaveProperty("steer");
+    expect(createRunnerForCliType("claude-code", { team: true })).not.toHaveProperty("steer");
   });
 });
 

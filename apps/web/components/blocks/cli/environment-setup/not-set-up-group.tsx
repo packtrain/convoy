@@ -4,7 +4,7 @@ import { useRef, type ReactNode, type SyntheticEvent } from "react";
 import { ModelSelectorDropdownGroup, ModelSelectorDropdownItem } from "@/components/ai-elements/model-selector-dropdown";
 import { CircleAlert, Clock, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { setupStatus, type EnvironmentSetup, type OfferedEnvironment } from "./use-environment-setup";
+import { rowLabels, setupStatus, type EnvironmentSetup, type OfferedEnvironment } from "./use-environment-setup";
 
 // The row's first action; on the highlighted row it keeps its shape against the highlight.
 const CHIP = "bg-secondary text-secondary-foreground in-data-[selected=true]:bg-background";
@@ -36,13 +36,14 @@ function RowAction({ label, onClick, children }: { label: string; onClick: () =>
 
 function EnvironmentRow({ environment, onSetUp, onDiscard }: { environment: OfferedEnvironment; onSetUp: () => void; onDiscard: () => void }) {
   const status = setupStatus(environment);
+  const labels = rowLabels(environment);
   const discard = onDiscard;
   const pending = status !== null && !status.failed;
   // A click on a pending row's name must not cancel it; the Cancel button is the pointer's way.
   const pointer = useRef(false);
   return (
     <ModelSelectorDropdownItem
-      value={`${environment._id} ${environment.name} ${environment.mode} not set up`}
+      value={`${environment._id} ${environment.name} ${labels.badge} not set up`}
       onPointerDown={() => { pointer.current = true; }}
       onPointerLeave={() => { pointer.current = false; }}
       // Enter runs the row's action: Set up, the Retry popup, or Cancel.
@@ -61,12 +62,19 @@ function EnvironmentRow({ environment, onSetUp, onDiscard }: { environment: Offe
         <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} />
         <span className="sr-only">{environment.isOnline ? "online" : "offline"}</span>
         <span className="truncate">{environment.name}</span>
-        <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground in-data-[selected=true]:bg-background">{environment.mode}</span>
+        <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
       </span>
       <span className="ml-2 flex shrink-0 items-center gap-1.5">
         {status && <StatusIcon status={status} online={environment.isOnline} />}
-        {/* The row is the action; this shows it. A failed row opens the popup with the error, Retry and Discard. */}
-        {!status && <span className={cn("inline-flex h-6 items-center rounded-sm px-2 text-xs", CHIP)}>Set up</span>}
+        {/* The row is the action; this shows it. A failed row opens the popup with the error, Retry and Discard;
+            a team environment has no popup, so its failed row carries both. */}
+        {!status && <span className={cn("inline-flex h-6 items-center rounded-sm px-2 text-xs", CHIP)}>{labels.action}</span>}
+        {status?.failed && environment.scope === "team" && (
+          <>
+            <span className={cn("inline-flex h-6 items-center rounded-sm px-2 text-xs", CHIP)}>Retry</span>
+            <RowAction label={`Discard setup on ${environment.name}`} onClick={discard}>Discard</RowAction>
+          </>
+        )}
         {pending && <RowAction label={`Cancel setup on ${environment.name}`} onClick={discard}>Cancel</RowAction>}
       </span>
     </ModelSelectorDropdownItem>
