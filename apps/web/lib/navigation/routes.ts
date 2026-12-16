@@ -302,4 +302,5 @@ export const appRoute = {
   onboarding: () => routeTarget("/onboarding"),
   playgroundOnboarding: () => routeTarget("/playground/onboarding"),
   playground: () => routeTarget("/playground"),
+  playgroundDemo: (slug: string) => routeTarget(`/playground/${slug}`),
 } as const;
