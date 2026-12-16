@@ -20,7 +20,7 @@ import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/
 import { findValidAgentKey } from "./lib/permissions";
 import { mintProjectWorkerKey } from "../lib/access/mintApiKey";
 import { deleteApiKey, deleteMemberWorkerKeys, MAX_MACHINE_WORKER_KEYS } from "../apiKeys/lib/apiKeysRepo";
-import { listActiveProfilesByUserAndProject } from "./lib/cliProfilesRepo";
+import { listActiveProfilesByUserAndProject, listRecentDeletedProfilesByUserAndProject } from "./lib/cliProfilesRepo";
 import {
   findEnvironmentByApiKeyId,
   getEnvironmentById,
@@ -172,11 +172,28 @@ async function chooseProfileKey(ctx: QueryCtx, environment: Doc<"environments">,
   }
   // A Space's key carries its member, so it is the same on every setup and never another member's folder.
   const key = environment.scope === "team" ? `${project.alias.toLowerCase()}-${await memberSuffix(userId)}` : project.alias.toLowerCase();
+  // A removed Space's machine keeps its registration: that machine gets the key back, fallback included, and no other
+  // machine takes it. ponytail: the member's 20 newest-created deleted profiles in the project; older ones are forgotten.
+  let previous: string | undefined;
+  if (environment.scope === "team") {
+    const live = new Map<Id<"environments">, boolean>();
+    for (const profile of await listRecentDeletedProfilesByUserAndProject(ctx, userId, project._id, 20)) {
+      if (!profile.profileKey || !profile.environmentId) continue;
+      if (profile.environmentId === environment._id) { previous ??= profile.profileKey; continue; }
+      // Only a team machine still enrolled holds the registration; a deleted environment's is free again.
+      if (!live.has(profile.environmentId)) {
+        const other = await getEnvironmentById(ctx, profile.environmentId);
+        live.set(profile.environmentId, other?.scope === "team" && !other.isDeleted && other.apiKeyId !== undefined);
+      }
+      if (live.get(profile.environmentId)) keys.add(profile.profileKey);
+    }
+  }
   // Isolated: every profile's folder is its key, so the key check covers it.
   const isolated = environment.mode === "isolated";
   // Profile paths are absolute and the default is `~/`-relative, so compare the tail.
   const taken = (candidate: string) => !PROFILE_KEY_PATTERN.test(candidate) || keys.has(candidate) ||
     (!isolated && folders.some((folder) => folder === `~/convoy/${candidate}` || folder.endsWith(`/convoy/${candidate}`)));
+  if (previous && !taken(previous)) return previous;
   if (!taken(key)) return key;
   const organization = await getActiveOrganizationById(ctx, project.organizationId);
   // Bounded: each taken key or folder blocks at most one suffix.

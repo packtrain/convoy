@@ -17,7 +17,7 @@ import { ensure } from "../lib/shared/ensure";
 import { STREAM_PROFILE_DELETED_REASON } from "./lib/constants";
 import { errors } from "./errors";
 import { cliRuntimeCatalogValidator, toRuntimeCatalog } from "./lib/validators";
-import { deleteRuntimeCatalogsByProfile, listRuntimeCatalogsByProjectAndUser } from "./lib/cliRuntimeCatalogsRepo";
+import { listRuntimeCatalogsByProjectAndUser } from "./lib/cliRuntimeCatalogsRepo";
 import {
   findOrCreateProfile,
   getCliProfileById,
@@ -27,12 +27,10 @@ import {
   mergeRepoEntries,
   setProfileName,
   setProfilePathsIfChanged,
-  softDeleteCliProfile,
 } from "./lib/cliProfilesRepo";
 import {
   getOnlineSessionForProfile,
   getOnlineSessionsByProfiles,
-  listOnlineSessionsByProfile,
   listOnlineSessionsByUser,
   paginateSessionsByProfile,
 } from "./lib/cliSessionsRepo";
@@ -41,7 +39,7 @@ import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_PROFILE_REPOS } from "./lib/constants";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
 import { getEnvironmentById } from "./lib/environmentsRepo";
-import { deleteMemberWorkerKeys } from "../apiKeys/lib/apiKeysRepo";
+import { deleteProfile } from "./lib/profiles/lifecycle";
 
 const PROFILE_SESSION_CLEANUP_BATCH_SIZE = 100;
 
@@ -120,9 +118,9 @@ async function requireOwnedActiveProfile(ctx: MutationCtx, profileId: Id<"cliPro
  * Disconnect every session for a profile in the provided page: reconcile any
  * thread claims, then delete the session row.
  */
-async function disconnectSessions(ctx: MutationCtx, sessions: Doc<"cliSessions">[]): Promise<void> {
+async function disconnectSessions(ctx: MutationCtx, sessions: Doc<"cliSessions">[], reason: string): Promise<void> {
   for (const session of sessions) {
-    await disconnectSession(ctx, session._id, STREAM_PROFILE_DELETED_REASON);
+    await disconnectSession(ctx, session._id, reason);
   }
 }
 
@@ -432,6 +430,8 @@ export const cleanupDeletedProfileSessions = internalMutation({
   args: {
     profileId: v.id("cliProfiles"),
     cursor: v.optional(v.string()),
+    // What a turn still held by an offline session fails with; the profile's own Delete by default.
+    reason: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -441,12 +441,13 @@ export const cleanupDeletedProfileSessions = internalMutation({
       numItems: PROFILE_SESSION_CLEANUP_BATCH_SIZE,
     });
 
-    await disconnectSessions(ctx, page.page);
+    await disconnectSessions(ctx, page.page, args.reason ?? STREAM_PROFILE_DELETED_REASON);
 
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, {
         profileId: args.profileId,
         cursor: page.continueCursor,
+        reason: args.reason,
       });
     }
 
@@ -466,18 +467,7 @@ export const remove = mutation({
     const user = await getAuthenticatedUser(ctx);
     const profile = await requireOwnedActiveProfile(ctx, args.profileId, user._id);
 
-    const sessions = await listOnlineSessionsByProfile(ctx, profile._id);
-    await disconnectSessions(ctx, sessions);
-    // A Space's worker key goes with it, so Delete → Use leaves one (CR OS-2685 round 2 #4).
-    const environment = profile.environmentId ? await getEnvironmentById(ctx, profile.environmentId) : null;
-    if (environment?.scope === "team" && environment.apiKeyId) await deleteMemberWorkerKeys(ctx, environment.apiKeyId, profile.userId, profile.projectId);
-
-    await deleteRuntimeCatalogsByProfile(ctx, profile._id);
-    await softDeleteCliProfile(ctx, profile._id, user._id);
-
-    await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, {
-      profileId: profile._id,
-    });
+    await deleteProfile(ctx, profile, user._id, STREAM_PROFILE_DELETED_REASON);
 
     return null;
   },

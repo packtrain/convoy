@@ -49,6 +49,15 @@ export async function listActiveProfilesByUserAndProject(
     .collect();
 }
 
+/** A user's deleted profiles in a project, newest first, at most `limit`. */
+export async function listRecentDeletedProfilesByUserAndProject(ctx: Ctx, userId: Id<"users">, projectId: Id<"projects">, limit: number): Promise<Doc<"cliProfiles">[]> {
+  return ctx.db
+    .query("cliProfiles")
+    .withIndex("by_user_project_and_isDeleted_and_createdAt", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("isDeleted", true))
+    .order("desc")
+    .take(limit);
+}
+
 /** Active profiles owned by a user, ordered by newest `createdAt` first. */
 export async function listActiveProfilesByUser(ctx: Ctx, userId: Id<"users">): Promise<Doc<"cliProfiles">[]> {
   return ctx.db

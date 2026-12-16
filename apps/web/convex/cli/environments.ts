@@ -4,7 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { getAuthenticatedUser } from "../lib/access/auth";
 import { API_KEY_USAGE_MIN_INTERVAL_MS, hashApiKey } from "../lib/access/apiKeys";
-import { requireAuthorizedProject, requireOrgPermission } from "../lib/access/permissions";
+import { hasOrgPermission, hasProjectAccess, requireAuthorizedProject, requireOrgPermission } from "../lib/access/permissions";
 import { OrgPermission, ProjectPermission } from "../../lib/authz/permissions";
 import { getProjectById, getProjectsByIds } from "../projects/lib/projectsRepo";
 import { getUsersByIds } from "../users/lib/usersRepo";
@@ -12,14 +12,15 @@ import { generateEnrollmentToken } from "./lib/login/codes";
 import { CLI_LOGIN_CLEANUP_GRACE_MS, TEAM_ENROLLMENT_TOKEN_TTL_MS } from "./lib/login/constants";
 import { deleteLoginRequestIfExists, insertTeamEnrollmentRequest, listTeamEnrollmentRequests } from "./lib/login/requestsRepo";
 import { getOrgMembership } from "../lib/accessRepo";
-import { environmentModeValidator } from "../lib/contracts/validators";
+import { environmentModeValidator, setupRequestStatusValidator } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
-import { deleteApiKey, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
+import { deleteApiKey, deleteMemberWorkerKeys, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
 import { findValidAgentKey } from "./lib/permissions";
-import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON } from "./lib/constants";
+import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON, STREAM_SPACE_REMOVED_REASON } from "./lib/constants";
 import { errors } from "./errors";
 import { deleteRuntimeCatalogsByProfile } from "./lib/cliRuntimeCatalogsRepo";
-import { deleteSetupRequest, listSetupRequestsByEnvironment, listSetupRequestsByStatus } from "./lib/setupRequestsRepo";
+import { deleteSetupRequest, findSetupRequest, listSetupRequestsByEnvironment, listSetupRequestsByStatus } from "./lib/setupRequestsRepo";
+import { deleteProfile } from "./lib/profiles/lifecycle";
 import { softDeleteCliProfile } from "./lib/cliProfilesRepo";
 import { disconnectSession } from "./lib/disconnectSession";
 import {
@@ -258,6 +259,81 @@ export const connectProject = mutation({
 function requireProjectEnvironmentsManage(ctx: QueryCtx | MutationCtx, userId: Id<"users">, projectId: Id<"projects">) {
   return requireAuthorizedProject(ctx, userId, projectId, ProjectPermission.ENVIRONMENTS_MANAGE, { convexErrorMessage: errors.PROJECT_ENVIRONMENTS_MANAGE_REQUIRED });
 }
+
+/**
+ * Inspect and remove members' Spaces: an org admin on any project, a project admin on their own. Admin rights here
+ * reach who has a Space and its setup state, never its files or threads. Spec: docs/specs/cli-team-environments.md#inspecting-and-removing-spaces
+ */
+async function requireSpacesManage(ctx: QueryCtx | MutationCtx, userId: Id<"users">, environmentId: Id<"environments">, projectId?: Id<"projects">) {
+  const environment = await getEnvironmentById(ctx, environmentId);
+  // A stranger can't tell a team environment's id from any other.
+  if (environment?.scope !== "team" || environment.isDeleted || !(await getOrgMembership(ctx, userId, environment.organizationId))) {
+    throw new ConvexError(errors.ENVIRONMENT_NOT_FOUND);
+  }
+  const allowed = await hasOrgPermission(ctx, userId, environment.organizationId, OrgPermission.ENVIRONMENTS_MANAGE) ||
+    (projectId !== undefined && environment.projectIds.includes(projectId) && await hasProjectAccess(ctx, userId, projectId, ProjectPermission.ENVIRONMENTS_MANAGE));
+  ensure(allowed).isTrue(errors.SPACES_MANAGE_REQUIRED);
+  return environment;
+}
+
+/** Organization and Project settings → Environments → Workspaces: each member's Space with its setup state. */
+export const listSpaces = query({
+  args: { environmentId: v.id("environments"), projectId: v.optional(v.id("projects")) },
+  returns: v.array(v.object({
+    userId: v.id("users"),
+    userName: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+    projectId: v.id("projects"),
+    projectName: v.string(),
+    // `ready` once registered, else the setup request's status.
+    state: v.union(v.literal("ready"), setupRequestStatusValidator),
+    // The machine's setup error, written before the member's agent ever runs there.
+    error: v.optional(v.string()),
+    isOnline: v.boolean(),
+    lastConnectedAt: v.optional(v.number()),
+  })),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const environment = await requireSpacesManage(ctx, user._id, args.environmentId, args.projectId);
+    const inScope = (projectId: Id<"projects">) => args.projectId === undefined || projectId === args.projectId;
+    const profiles = (await listActiveProfilesByEnvironment(ctx, environment._id)).filter((profile) => inScope(profile.projectId));
+    const online = new Set((await listSessionsByEnvironment(ctx, environment._id)).filter((session) => session.isOnline).map((session) => session.profileId));
+    const ready = new Set(profiles.map((profile) => `${profile.userId}:${profile.projectId}`));
+    const requests = (await listSetupRequestsByEnvironment(ctx, environment._id))
+      .filter((request) => inScope(request.projectId) && !ready.has(`${request.userId}:${request.projectId}`));
+    const spaces = [
+      ...profiles.map((profile) => ({ userId: profile.userId, projectId: profile.projectId, state: "ready" as const, error: undefined, isOnline: online.has(profile._id), lastConnectedAt: profile.lastConnectedAt })),
+      ...requests.map((request) => ({ userId: request.userId, projectId: request.projectId, state: request.status, error: request.error, isOnline: false, lastConnectedAt: undefined })),
+    ];
+    const users = new Map((await getUsersByIds(ctx, [...new Set(spaces.map((space) => space.userId))])).filter((member) => member !== null).map((member) => [member._id, member]));
+    const projects = new Map((await getProjectsByIds(ctx, [...new Set(spaces.map((space) => space.projectId))])).filter((project) => project !== null && !project.isDeleted).map((project) => [project!._id, project!.name]));
+    return spaces
+      .map((space) => ({ ...space, userName: users.get(space.userId)?.name, userEmail: users.get(space.userId)?.email, projectName: projects.get(space.projectId) ?? "Deleted project" }))
+      .sort((a, b) => a.projectName.localeCompare(b.projectName) || (a.userName ?? a.userEmail ?? "").localeCompare(b.userName ?? b.userEmail ?? ""));
+  },
+});
+
+/**
+ * Remove one member's Space: its worker key, profile and setup request go, its running turns fail, and its worker
+ * stops at its next call. Files stay on the machine under the member's own identity. Their next use sets it up again,
+ * checking access as a first use does.
+ */
+export const removeSpace = mutation({
+  args: { environmentId: v.id("environments"), projectId: v.id("projects"), userId: v.id("users") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const environment = await requireSpacesManage(ctx, user._id, args.environmentId, args.projectId);
+    const profiles = (await listActiveProfilesByEnvironment(ctx, environment._id)).filter((profile) => profile.userId === args.userId && profile.projectId === args.projectId);
+    // deleteProfile revokes the Space's worker keys.
+    for (const profile of profiles) await deleteProfile(ctx, profile, user._id, STREAM_SPACE_REMOVED_REASON);
+    const request = await findSetupRequest(ctx, environment._id, args.projectId, args.userId);
+    if (request) await deleteSetupRequest(ctx, request._id);
+    // A key minted for a setup that never registered.
+    if (profiles.length === 0 && environment.apiKeyId) await deleteMemberWorkerKeys(ctx, environment.apiKeyId, args.userId, args.projectId);
+    return null;
+  },
+});
 
 const enrollmentTokenValidator = v.object({ token: v.string(), expiresAt: v.number() });
 

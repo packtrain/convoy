@@ -25,6 +25,7 @@ export const errors = {
   TEAM_ENVIRONMENT_PROJECT_INVALID: "Pick a project in this organization.",
   TEAM_ENVIRONMENT_ENROLLED: "This environment's machine has already connected. To move it to another machine, delete it and add it again.",
   TEAM_ENVIRONMENTS_LIMIT: "An organization can have at most 100 team environments. Delete one first.",
+  SPACES_MANAGE_REQUIRED: "Only organization admins, and project admins in their project, can manage members' workspaces.",
   PROJECT_ENVIRONMENTS_MANAGE_REQUIRED: "Only project admins can connect environments.",
   TEAM_ENVIRONMENT_NOT_ALLOWED: "This environment isn't allowed in this project. An organization admin allows projects in Organization settings → Environments.",
   TEAM_ENVIRONMENT_NOT_CONNECTED: "This environment isn't connected to this project.",

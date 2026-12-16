@@ -47,7 +47,7 @@ with no row has no access to that project (OS-1536).
 | `slash_commands:manage` | Create, update, and delete organization slash commands |
 | `agents:manage` | Create, update, and delete organization Agent templates |
 | `skills:manage` | Create, update, and delete organization Skills |
-| `environments:manage` | Add, enroll, rename, and delete team environments ([team environments](cli-team-environments.md)) |
+| `environments:manage` | Add, enroll, rename, and delete team environments, and list and remove members' Spaces on them ([team environments](cli-team-environments.md)) |
 
 ### Project Permissions (`ProjectPermission`)
 
@@ -70,7 +70,7 @@ with no row has no access to that project (OS-1536).
 | `comment:update_own` | Update own comments |
 | `comment:delete_own` | Delete own comments |
 | `comment:delete_any` | Delete any comment |
-| `project_environments:manage` | Connect a team environment the organization allows to this project ([team environments](cli-team-environments.md#connecting-a-project)) |
+| `project_environments:manage` | Connect a team environment the organization allows to this project, and list and remove this project's Spaces on it ([team environments](cli-team-environments.md#inspecting-and-removing-spaces)) |
 
 ## Role-Permission Mappings
 

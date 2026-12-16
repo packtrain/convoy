@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
-import { HardDrive, MoreHorizontal, Pencil, Plus, Terminal, Trash2 } from "lucide-react";
+import { HardDrive, MoreHorizontal, Pencil, Plus, Terminal, Trash2, Users } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { AddTeamEnvironmentDialog, EnrollCommandDialog, type Enrollment } from "./team-environment-dialogs";
+import { SpacesDialog } from "./spaces-dialog";
 
 type TeamEnvironment = FunctionReturnType<typeof api.cli.environments.listTeam>[number];
 
@@ -25,9 +26,10 @@ function presence({ enrolled, isOnline, lastSeenAt }: TeamEnvironment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
-function TeamEnvironmentRow({ environment, onNewCommand, onRename, onDelete }: {
+function TeamEnvironmentRow({ environment, onNewCommand, onSpaces, onRename, onDelete }: {
   environment: TeamEnvironment;
   onNewCommand: () => void;
+  onSpaces: () => void;
   onRename: () => void;
   onDelete: () => void;
 }) {
@@ -54,6 +56,7 @@ function TeamEnvironmentRow({ environment, onNewCommand, onRename, onDelete }: {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-40">
           {!environment.connected && <DropdownMenuItem onSelect={onNewCommand}><Terminal className="size-3.5" />New command</DropdownMenuItem>}
+          {environment.enrolled && <DropdownMenuItem onSelect={onSpaces}><Users className="size-3.5" />Workspaces</DropdownMenuItem>}
           <DropdownMenuItem onSelect={onRename}><Pencil className="size-3.5" />Rename</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={onDelete}><Trash2 className="size-3.5" />Delete</DropdownMenuItem>
         </DropdownMenuContent>
@@ -91,6 +94,9 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
   const [adding, setAdding] = useState(false);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [toRename, setToRename] = useState<TeamEnvironment | null>(null);
+  // By id too, so an open Workspaces follows a rename and closes when the environment goes.
+  const [spacesId, setSpacesId] = useState<Id<"environments"> | null>(null);
+  const spaces = environments?.find((environment) => environment._id === spacesId);
   // By id, so an open Delete shows the live row and closes when it goes.
   const [toDeleteId, setToDeleteId] = useState<Id<"environments"> | null>(null);
   const toDelete = environments?.find((environment) => environment._id === toDeleteId);
@@ -128,6 +134,7 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
                 key={environment._id}
                 environment={environment}
                 onNewCommand={() => void newCommand(environment)}
+                onSpaces={() => setSpacesId(environment._id)}
                 onRename={() => setToRename(environment)}
                 onDelete={() => setToDeleteId(environment._id)}
               />
@@ -151,6 +158,7 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
       {/* Unmounted on close, so a create that finishes later can't show its command in the next Add. */}
       {adding && <AddTeamEnvironmentDialog organizationId={organizationId} open onOpenChange={setAdding} />}
       <EnrollCommandDialog enrollment={enrollment} onClose={() => setEnrollment(null)} />
+      {spaces && <SpacesDialog key={spaces._id} environment={spaces} onClose={() => setSpacesId(null)} />}
       <RenameEnvironmentDialog environment={toRename} onClose={() => setToRename(null)} />
       {/* Keyed and unmounted with its row, so a typed confirmation never carries over to another row. */}
       {toDelete && (

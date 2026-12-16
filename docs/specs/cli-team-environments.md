@@ -353,6 +353,72 @@ another member's files through Convoy, start a thread on their profile, or
 claim their threads: threads, claims and workspace calls check the profile's
 owner as for any profile, and admin status gives no transcript access.
 
+### Inspecting and removing Spaces
+
+OS-2871. **Workspaces** opens the list of members' Spaces on a team
+environment: from the environment's menu in Organization settings (every
+allowed project, for owners and admins), and beside **Connected** in Project
+settings (that project only, for its project admins). It shows once the
+machine has enrolled. `cli/environments.listSpaces` and `removeSpace` refuse
+anyone else with "Only organization admins, and project admins in their
+project, can manage members' workspaces.", and a stranger gets "Environment
+not found".
+
+Each row is one member and project: the member's name, then the email so two
+members of one name differ and the project in Organization settings, then the
+state on a line of its own. Nothing is cut off; Remove and its confirm name
+the email and, in Organization settings, the project. A member with no account
+left reads "Former member" and the end of their id. The states are Online,
+"Last connected …", Offline (never connected),
+"Setting up", "Waiting for the machine" (pending while it is offline) or
+"Setup failed" with the whole error wrapped below. The error is the machine's
+setup report, written before the member's agent ever runs there; it may name
+the workspace folder. The list has no folder, profile key, thread or
+transcript field, and no admin role reaches them. A pending request whose
+member lost access still reads "Setting up": telling it apart would cost an
+access read per row. The dialog says that root on the machine can read the
+files, that the member's threads there can't continue, and that a member who
+can still run threads can set it up again. An open dialog follows the live
+row, and closes when the environment goes.
+
+**Remove** asks once, then:
+
+- deletes the member's worker keys for that project on the machine, their
+  profile on it and their setup request, so a key minted for an unfinished
+  setup goes too;
+- fails their running turns with "Workspace removed by an admin" and ends
+  their sessions, offline ones too, with the same reason. The worker's next heartbeat is refused and it exits; the service's
+  retries fail to register on the deleted key, so it stays stopped;
+- leaves other members' Spaces, sessions and turns alone.
+
+The member's old worker key, and their agent's `sk_agent_` credential, fail
+from then on. Threads queued on the removed profile stay there: no worker
+claims them, and a new Space is a new profile. The member sees them waiting,
+as after deleting a profile of their own. The files stay on the machine under
+the member's own UID, out of other members' reach.
+
+The machine keeps the rest: the registration in `config.toml` with its dead
+key, a worker the service shows as failed, the team key bindings, and the
+launcher identity, which still counts toward the 128-workspace limit. Remove
+in the web doesn't free a slot on a full machine; an admin removes the
+registration on the machine for that.
+
+A member who may still run threads gets the environment back in the
+composer's not-set-up group, and **Use** sets the Space up again with the
+profile key their removed Space had on that machine, fallback included, so the
+machine reuses the folder and registration. Until then no other team machine
+still enrolled takes that key for the member, so a first use elsewhere gets the
+next one; a deleted environment's keys are free again, so Delete and Add on the
+same machine gets the default key back. The
+backend reads the member's 20 most recently created deleted profiles in the
+project for this; a removed Space older than those is forgotten, and its
+machine gets the default key as on a first use. Setup
+checks access as a first use does, so a member removed from the project or
+organization can't set one up or register, even on a key minted before.
+
+Removing has no CLI command, like Rename and Delete: it is an admin step in
+settings, next to the list it acts on.
+
 ### Running threads
 
 A thread runs only on its starter's profile, so only the starter's worker
@@ -554,14 +620,16 @@ worker key is in the worker's memory under the Space's UID; a host that lets
 a process read a parent's memory (no Yama `ptrace_scope`) exposes it.
 A worker that fails after `project add` and before it registers leaves the
 request pending, as on a user environment; Cancel and Use again start over.
+Removing such a request, by Cancel or an admin's Remove, leaves no profile to
+remember its key by, so a first use on another machine can take that key and
+this machine's next setup then fails with "already on this machine as …".
 A Space's folder is named by its profile key, so re-enrolling a machine that
 kept a member's workspace from before a project alias change fails that
 setup with "This member's workspace for this project is already on this
 machine as <key>"; an admin removes it on the machine first. The worker checks
 its key's project scope at start, not its member: the service writes both
 from one checked mint, and anyone who can swap them can already read the key.
-Cloning the project's repositories and worktrees per thread are OS-2687. Admin
-inspection and offboarding are OS-2871 and OS-2772. Disconnecting is OS-2691.
+Cloning the project's repositories and worktrees per thread are OS-2687. Disconnecting is OS-2691.
 
 ## Cost
 
@@ -605,9 +673,17 @@ and the member. An MCP request does it once more in `validateByKey`. Personal
 keys pay nothing new. Before each team run the worker stats about 6 files per folder from the
 run's folder to `/` plus 7 in HOME, and reads only the ones that exist.
 
+Slice 3.5: a Space's setup reads at most 20 of the member's deleted profiles in
+the project, and the environment of each distinct one, once. Workspaces, while open, reads the environment's profiles (at most
+512), sessions (at most 512) and setup requests (at most 128) by index, then a
+point read per distinct member and project. It re-runs when one of them
+changes: a setup, a register, a connect or disconnect. Remove reads the same
+profiles and the machine's worker keys (at most 128). Nothing else changes.
+
 ## Delivery
 
 Slice 1 (OS-2684): create, enroll, rename and delete. Slice 2 (OS-2685):
 connect a project and run threads in each member's Space. Slice 3 (OS-2686):
-the agent uses Convoy as the agent for the member. The rest follows the
+the agent uses Convoy as the agent for the member. Slice 3.5 (OS-2772,
+OS-2871): admins inspect and remove one member's Space. The rest follows the
 list in the OS-2648 plan.

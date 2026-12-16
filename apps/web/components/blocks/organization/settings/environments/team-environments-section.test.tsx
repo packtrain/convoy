@@ -6,20 +6,22 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import { TeamEnvironmentsSection } from "./index";
 
-const queries = vi.hoisted(() => ({ role: "admin" as string | null, environments: [] as unknown[] }));
+const queries = vi.hoisted(() => ({ role: "admin" as string | null, environments: [] as unknown[], spaces: [] as unknown[] }));
+const removeSpace = vi.hoisted(() => vi.fn(async () => null));
 const createToken = vi.hoisted(() => vi.fn(async () => ({ token: "chal.ver", expiresAt: 0 })));
 const createTeam = vi.hoisted(() => vi.fn());
 const projects = vi.hoisted(() => ({ list: [{ _id: "p1", name: "Web", isArchived: false }] }));
 vi.mock("convex/react", () => ({
   useQuery: (name: string, args: unknown) => args === "skip" ? undefined : name === "getMyRole" ? queries.role : name === "listTeam" ? queries.environments
-    : name === "listAllForOrganization" ? projects.list : [],
-  useMutation: (name: string) => name === "createEnrollmentToken" ? createToken : name === "createTeam" ? createTeam : vi.fn(),
+    : name === "listAllForOrganization" ? projects.list : name === "listSpaces" ? queries.spaces : [],
+  useMutation: (name: string) => name === "createEnrollmentToken" ? createToken : name === "createTeam" ? createTeam : name === "removeSpace" ? removeSpace : vi.fn(),
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
     organizations: { members: { getMyRole: "getMyRole" } },
     projects: { core: { listAllForOrganization: "listAllForOrganization" } },
-    cli: { environments: { listTeam: "listTeam", createTeam: "createTeam", createEnrollmentToken: "createEnrollmentToken", rename: "rename", remove: "remove" } },
+    cli: { environments: { listTeam: "listTeam", createTeam: "createTeam", createEnrollmentToken: "createEnrollmentToken", rename: "rename", remove: "remove",
+      listSpaces: "listSpaces", removeSpace: "removeSpace" } },
   },
 }));
 
@@ -28,7 +30,7 @@ Element.prototype.scrollIntoView = () => {};
 Element.prototype.hasPointerCapture = () => false;
 const organizationId = "org1" as Id<"organizations">;
 const row = { _id: "e1", name: "Build box", isOnline: false, enrolled: false, connected: false, projects: [{ _id: "p1", name: "Web" }], createdByName: "Ana", createdAt: 0 };
-afterEach(() => { cleanup(); queries.role = "admin"; queries.environments = []; projects.list = [{ _id: "p1", name: "Web", isArchived: false }]; vi.clearAllMocks(); });
+afterEach(() => { cleanup(); queries.role = "admin"; queries.environments = []; queries.spaces = []; projects.list = [{ _id: "p1", name: "Web", isArchived: false }]; vi.clearAllMocks(); });
 const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name: `Environment options for ${name}` }), { button: 0, ctrlKey: false });
 
 test("a member who is not an admin sees the notice and no list", () => {
@@ -164,4 +166,56 @@ test("a picked project archived meanwhile clears the choice instead of falling b
   rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
   const submit = screen.getAllByRole("button", { name: "Add environment" }).find((button) => button.getAttribute("type") !== "button") as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
+});
+
+test("Workspaces lists each member's Space with its setup state, tells same-named members apart, and Remove asks once", async () => {
+  const online = { ...row, _id: "e2", name: "Old box", enrolled: true, connected: true, isOnline: true };
+  queries.environments = [row, online];
+  const error = "Launcher refused: ".concat("x".repeat(300));
+  queries.spaces = [
+    { userId: "u1", userName: "Alice", userEmail: "alice@x.dev", projectId: "p1", projectName: "Web", state: "ready", isOnline: true },
+    { userId: "u3", userName: "Alice", userEmail: "alice@y.dev", projectId: "p1", projectName: "Web", state: "pending", isOnline: false },
+    { userId: "u2", userEmail: "bob@x.dev", projectId: "p1", projectName: "Web", state: "failed", error, isOnline: false },
+    { userId: "xxu4abcd", projectId: "p1", projectName: "Web", state: "ready", isOnline: false },
+    // Stored empty fields count as missing (CR round 3 #3).
+    { userId: "xxu5abcd", userName: "Carol", userEmail: "", projectId: "p1", projectName: "Web", state: "ready", isOnline: false },
+    { userId: "xxu6abcd", userName: " ", userEmail: "dan@x.dev", projectId: "p1", projectName: "Web", state: "ready", isOnline: false },
+  ];
+  const view = render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  // A machine that never enrolled has no workspaces.
+  openMenu("Build box");
+  expect(screen.queryByRole("menuitem", { name: "Workspaces" })).toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+
+  openMenu("Old box");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Workspaces" }));
+  expect(await screen.findByText("Workspaces on Old box")).toBeTruthy();
+  expect(screen.getByText(/never its files or threads/)).toBeTruthy();
+  expect(screen.getByText(/remove them from the project/)).toBeTruthy();
+  expect(screen.getByText("alice@x.dev · Web")).toBeTruthy();
+  expect(screen.getByText("Online")).toBeTruthy();
+  expect(screen.getByText("Setting up")).toBeTruthy();
+  expect(screen.getByText("Setup failed")).toBeTruthy();
+  // A missing account keeps a stable, distinct label.
+  expect(screen.getByRole("button", { name: "Remove Former member u4abcd's workspace in Web" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Remove Carol (u5abcd)'s workspace in Web" })).toBeTruthy();
+  expect(screen.getByText("Carol (u5abcd)")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Remove dan@x.dev's workspace in Web" })).toBeTruthy();
+  expect(screen.getByText("dan@x.dev")).toBeTruthy();
+  // The whole error, wrapped, not only a hover title.
+  expect(screen.getByText(error)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove alice@y.dev's workspace in Web" }));
+  expect(removeSpace).not.toHaveBeenCalled();
+  expect(document.activeElement?.textContent).toBe("Cancel");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm removing alice@y.dev's workspace in Web" })); });
+  expect(removeSpace).toHaveBeenCalledWith({ environmentId: "e2", projectId: "p1", userId: "u3" });
+
+  // Offline, a pending setup waits for the machine; deleted, the dialog closes.
+  queries.environments = [row, { ...online, isOnline: false }];
+  view.rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+  expect(screen.getByText("Waiting for the machine")).toBeTruthy();
+  queries.environments = [row];
+  view.rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+  expect(screen.queryByText("Workspaces on Old box")).toBeNull();
 });

@@ -5,7 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
 import { hashApiKey } from "../lib/access/apiKeys";
 import { errors } from "./errors";
-import { ONLINE_THRESHOLD_MS } from "./lib/constants";
+import { ONLINE_THRESHOLD_MS, STREAM_SPACE_REMOVED_REASON } from "./lib/constants";
 import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
 import { AGENT, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess } from "../lib/access/permissions";
@@ -512,9 +512,10 @@ const spaceKey = (userId: Id<"users">) => `os-${createHash("sha256").update(user
 
 /** The service's first use for one member: mint their worker key, then register on it as the launcher's worker does. */
 async function registerWorkspace(t: T, machineKey: string, requestId: Id<"setupRequests">, userId: Id<"users">, projectId: Id<"projects">) {
+  // The request's own key, as the service registers it.
+  const profileKey = (await t.run(async (db) => db.db.get("setupRequests", requestId)))!.profileKey;
   const worker = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId });
   const workerKeyId = await keyIdOf(t, worker.key);
-  const profileKey = spaceKey(userId);
   const session = await t.mutation(internal.cli.sessions.register, {
     instanceId: `w-${profileKey}`, userId, apiKeyId: workerKeyId, projectId, profileKey, paths: [{ path: `/srv/convoy-projects/${profileKey}` }],
   });
@@ -974,6 +975,247 @@ describe("team environments slice 3: the agent uses Convoy as the agent for the 
       expect(await listTypes(run.credential)).toEqual([]);
       expect(await listTypes(next.credential)).not.toEqual([]);
     } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+async function setProjectRole(t: T, projectId: Id<"projects">, userId: Id<"users">, role: "project-admin" | "member") {
+  await t.run(async (db) => {
+    const membership = await db.db.query("projectMembers").withIndex("by_project_and_user", (q) => q.eq("projectId", projectId).eq("userId", userId)).first();
+    if (membership) await db.db.patch("projectMembers", membership._id, { role });
+    else await db.db.insert("projectMembers", { projectId, userId, role, addedAt: 1 });
+  });
+}
+
+describe("team environments slice 3.5: inspect and remove one member's Space (OS-2871)", () => {
+  /** An admin (the owner), and Alice and Bob, members each running a turn in their own Space. */
+  async function twoRunningSpaces(ctx: Ctx) {
+    const setup = await connectedTeamEnvironment(ctx);
+    const { t, org, project, environmentId, machineKey, bob } = setup;
+    const alice = await ctx.setupUser();
+    await ctx.orgMember(org._id, alice.user._id, "member");
+    await ctx.projectMember(project._id, alice.user._id, "member");
+    const space = async (member: typeof alice) => {
+      const requestId = await member.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+      const registered = await registerWorkspace(t, machineKey, requestId, member.user._id, project._id);
+      const thread = await ctx.cliThread(member.user._id, project._id, registered.profileId, { hasPendingUserMessages: true, status: "pending" });
+      const userMessageId = await member.asUser.mutation(api.cli.messages.send, { threadId: thread._id, content: "work", cliModel: "opus" });
+      await t.mutation(api.cli.threads.runControl.claimThread, { threadId: thread._id, sessionId: registered.sessionId, leaseMs: 60_000, apiKey: registered.worker.key });
+      const run = await t.mutation(api.cli.messages.startRunResponse, { threadId: thread._id, sessionId: registered.sessionId, userMessageIds: [userMessageId], apiKey: registered.worker.key });
+      return { ...registered, thread, run, credential: `sk_agent_${run.threadContext}` };
+    };
+    return { ...setup, alice, aliceSpace: await space(alice), bobSpace: await space(bob) };
+  }
+
+  test("admins list each member's Space and setup state, with no paths or threads; members and other projects' admins can't", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, org, project, environmentId, machineKey, alice, bob } = await twoRunningSpaces(ctx);
+      const carol = await ctx.setupUser();
+      await ctx.orgMember(org._id, carol.user._id, "member");
+      await ctx.projectMember(project._id, carol.user._id, "member");
+      const failed = await carol.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+      await t.mutation(api.cli.setupRequests.failByKey, { apiKey: machineKey, requestId: failed, error: "Launcher refused: disk full" });
+
+      const rows = await asUser.query(api.cli.environments.listSpaces, { environmentId });
+      const byMember = (list: typeof rows) => Object.fromEntries(list.map((row) => [row.userId, [row.projectName, row.state, row.isOnline, row.error]]));
+      expect(byMember(rows)).toEqual({
+        [alice.user._id]: [project.name, "ready", true, undefined],
+        [bob.user._id]: [project.name, "ready", true, undefined],
+        [carol.user._id]: [project.name, "failed", false, "Launcher refused: disk full"],
+      });
+      // Who and what state only: no folder, profile key or thread.
+      for (const row of rows) expect(Object.keys(row).filter((key) => !["userId", "userName", "userEmail", "projectId", "projectName", "state", "error", "isOnline", "lastConnectedAt"].includes(key))).toEqual([]);
+      // A project admin who is no org admin sees the project's Spaces through Project settings.
+      await setProjectRole(t, project._id, bob.user._id, "project-admin");
+      expect((await bob.asUser.query(api.cli.environments.listSpaces, { environmentId, projectId: project._id })).map((row) => row.userId).sort()).toEqual([alice.user._id, bob.user._id, carol.user._id].sort());
+      // Without a project, only an org admin; a member, and an admin of another project, see nothing.
+      await expect(bob.asUser.query(api.cli.environments.listSpaces, { environmentId })).rejects.toThrow(errors.SPACES_MANAGE_REQUIRED);
+      await expect(alice.asUser.query(api.cli.environments.listSpaces, { environmentId, projectId: project._id })).rejects.toThrow(errors.SPACES_MANAGE_REQUIRED);
+      const other = await ctx.project(org._id, carol.user._id);
+      await setProjectRole(t, other._id, carol.user._id, "project-admin");
+      await expect(carol.asUser.query(api.cli.environments.listSpaces, { environmentId, projectId: other._id })).rejects.toThrow(errors.SPACES_MANAGE_REQUIRED);
+      const stranger = await ctx.setupUser();
+      await expect(stranger.asUser.query(api.cli.environments.listSpaces, { environmentId })).rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test("removing Alice's Space while Bob works revokes only hers; she sets it up again while she may, and not once offboarded", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, project, environmentId, machineKey, alice, aliceSpace, bobSpace, bob } = await twoRunningSpaces(ctx);
+      const listTypes = (apiKey: string) => t.query(api.tasks.core.listTypes, { projectId: project._id, apiKey });
+      const queued = await ctx.cliThread(alice.user._id, project._id, aliceSpace.profileId, { hasPendingUserMessages: true, status: "pending" });
+      expect(await listTypes(aliceSpace.credential)).not.toEqual([]);
+
+      // A member can't remove a teammate's Space.
+      await expect(bob.asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: alice.user._id })).rejects.toThrow(errors.SPACES_MANAGE_REQUIRED);
+      await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: alice.user._id });
+
+      await t.run(async (db) => {
+        expect(await db.db.get("cliMessages", aliceSpace.run.assistantMessageId)).toMatchObject({ status: "failed", errorMessage: STREAM_SPACE_REMOVED_REASON });
+        expect(await db.db.get("cliProfiles", aliceSpace.profileId)).toMatchObject({ isDeleted: true });
+        expect(await db.db.get("cliMessages", bobSpace.run.assistantMessageId)).toMatchObject({ status: "streaming" });
+        expect(await db.db.get("cliProfiles", bobSpace.profileId)).toMatchObject({ isDeleted: false });
+      });
+      // Her worker key and her agent's credential fail; Bob's keep working.
+      expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: aliceSpace.worker.key, bridge: true })).toBeNull();
+      expect(await listTypes(aliceSpace.credential)).toEqual([]);
+      expect(await listTypes(bobSpace.credential)).not.toEqual([]);
+      await t.mutation(api.cli.messages.complete, { messageId: bobSpace.run.assistantMessageId, sessionId: bobSpace.sessionId, apiKey: bobSpace.worker.key });
+      expect(await asUser.query(api.cli.environments.listSpaces, { environmentId })).toEqual([expect.objectContaining({ userId: bob.user._id })]);
+
+      // Still a member: her next use sets the Space up again, in the same folder, and the queued thread stays on the old profile.
+      const again = await registerWorkspace(t, machineKey, await alice.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), alice.user._id, project._id);
+      expect(again.profileKey).toBe(aliceSpace.profileKey);
+      expect(again.profileId).not.toBe(aliceSpace.profileId);
+      await expect(t.mutation(api.cli.threads.runControl.claimThread, { threadId: queued._id, sessionId: again.sessionId, leaseMs: 60_000, apiKey: again.worker.key })).rejects.toThrow();
+
+      // Offboarded: removed and out of the project, she can't set one up or register on a key minted before.
+      await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: alice.user._id });
+      const late = await alice.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+      const lateKey = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: late });
+      await t.run(async (db) => {
+        const membership = await db.db.query("projectMembers").withIndex("by_project_and_user", (q) => q.eq("projectId", project._id).eq("userId", alice.user._id)).unique();
+        await db.db.delete("projectMembers", membership!._id);
+      });
+      await expect(alice.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id })).rejects.toThrow();
+      await expect(t.mutation(internal.cli.sessions.register, {
+        instanceId: "late", userId: alice.user._id, apiKeyId: await keyIdOf(t, lateKey.key), projectId: project._id, profileKey: aliceSpace.profileKey, paths: [{ path: "/p" }],
+      })).rejects.toThrow();
+      // Removing her pending setup as an admin also revokes the key it minted.
+      await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: alice.user._id });
+      expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: lateKey.key, bridge: true })).toBeNull();
+      expect(await t.run(async (db) => db.db.get("setupRequests", late))).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // Closest is the removal test above; it removes as the org owner only, and in one project.
+  test("removeSpace: a project admin removes in their project only; another project's admin, a stranger and a user environment get nothing", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, org, project, user, environmentId, machineKey, alice, aliceSpace, bob, bobSpace } = await twoRunningSpaces(ctx);
+      // A second allowed project, where Alice has a Space too and Carol is its admin.
+      const second = await ctx.project(org._id, user._id);
+      await t.run(async (db) => {
+        const environment = (await db.db.get("environments", environmentId))!;
+        if (environment.scope === "team") await db.db.patch("environments", environmentId, { projectIds: [project._id, second._id], connectedProjectIds: [project._id, second._id] });
+      });
+      await setProjectRole(t, second._id, alice.user._id, "member");
+      const carol = await ctx.setupUser();
+      await ctx.orgMember(org._id, carol.user._id, "member");
+      await setProjectRole(t, second._id, carol.user._id, "project-admin");
+      const aliceSecond = await registerWorkspace(t, machineKey, await alice.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: second._id }), alice.user._id, second._id);
+      const remove = (as: typeof asUser, projectId: Id<"projects">, userId: Id<"users">, environment = environmentId) =>
+        as.mutation(api.cli.environments.removeSpace, { environmentId: environment, projectId, userId });
+
+      // Carol administers the second project only.
+      await expect(remove(carol.asUser, project._id, alice.user._id)).rejects.toThrow(errors.SPACES_MANAGE_REQUIRED);
+      const stranger = await ctx.setupUser();
+      await expect(remove(stranger.asUser, project._id, alice.user._id)).rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
+      const personal = await enroll(t, asUser);
+      await expect(remove(asUser, project._id, alice.user._id, personal.environmentId as Id<"environments">)).rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
+      await remove(carol.asUser, second._id, alice.user._id);
+      expect((await t.run(async (db) => db.db.get("cliProfiles", aliceSecond.profileId)))?.isDeleted).toBe(true);
+      expect((await t.run(async (db) => db.db.get("cliProfiles", aliceSpace.profileId)))?.isDeleted).toBe(false);
+
+      // Bob, made a project admin, removes Alice's Space in the first project; his own turn finishes.
+      await setProjectRole(t, project._id, bob.user._id, "project-admin");
+      await remove(bob.asUser, project._id, alice.user._id);
+      expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: aliceSpace.worker.key, bridge: true })).toBeNull();
+      await t.mutation(api.cli.messages.complete, { messageId: bobSpace.run.assistantMessageId, sessionId: bobSpace.sessionId, apiKey: bobSpace.worker.key });
+      expect(await t.run(async (db) => db.db.get("cliMessages", bobSpace.run.assistantMessageId))).toMatchObject({ status: "completed" });
+
+      // A deleted project's Space reads as such, as listTeam drops it.
+      await t.run(async (db) => db.db.patch("projects", project._id, { isDeleted: true }));
+      expect((await asUser.query(api.cli.environments.listSpaces, { environmentId })).map((row) => row.projectName)).toEqual(["Deleted project"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // Closest is the removal test above; it sets up again on one machine, where the default key is always free.
+  test("setting up again after removal reuses the key the member's Space had on that machine, fallback included", async () => {
+    const ctx = createTestContext();
+    const { asUser, t, org, project, user, environmentId, machineKey } = await connectedTeamEnvironment(ctx);
+    const created = await asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "Second box", projectId: project._id });
+    const enrolled = await exchange(t, created.enrollment.token);
+    if (enrolled.status !== "approved") throw new Error("not enrolled");
+    await asUser.mutation(api.cli.environments.connectProject, { environmentId: created.environmentId, projectId: project._id });
+    const keyOf = async (requestId: Id<"setupRequests">) => (await t.run(async (db) => db.db.get("setupRequests", requestId)))!.profileKey;
+    /** Set up on one machine and register under the request's own key, as the service does. */
+    const setUp = async (environment: Id<"environments">, key: string) => {
+      const requestId = await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId: environment, projectId: project._id });
+      const profileKey = await keyOf(requestId);
+      const worker = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: key, requestId });
+      await t.mutation(internal.cli.sessions.register, {
+        instanceId: `w-${environment}`, userId: user._id, apiKeyId: await keyIdOf(t, worker.key), projectId: project._id, profileKey, paths: [{ path: `/srv/${profileKey}` }],
+      });
+      return profileKey;
+    };
+    expect(await setUp(environmentId, machineKey)).toBe(spaceKey(user._id));
+    const fallback = await setUp(created.environmentId, enrolled.apiKey);
+    expect(fallback).not.toBe(spaceKey(user._id));
+
+    await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: user._id });
+    await asUser.mutation(api.cli.environments.removeSpace, { environmentId: created.environmentId, projectId: project._id, userId: user._id });
+    // The second machine first: its registration is under the fallback, so that is what it asks for.
+    expect(await keyOf(await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId: created.environmentId, projectId: project._id }))).toBe(fallback);
+  });
+
+  // Closest is the test below; there the other machine stays enrolled (CR round 3 #1).
+  test("after Delete and Add again on the same machine, the member's first use gets their default key back", async () => {
+    const ctx = createTestContext();
+    const { asUser, t, org, project, user, environmentId, machineKey } = await connectedTeamEnvironment(ctx);
+    const first = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
+    await asUser.mutation(api.cli.environments.remove, { environmentId });
+    const added = await asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "Build box", projectId: project._id });
+    if ((await exchange(t, added.enrollment.token)).status !== "approved") throw new Error("not enrolled");
+    await asUser.mutation(api.cli.environments.connectProject, { environmentId: added.environmentId, projectId: project._id });
+    const requestId = await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId: added.environmentId, projectId: project._id });
+    expect((await t.run(async (db) => db.db.get("setupRequests", requestId)))?.profileKey).toBe(first.profileKey);
+  });
+
+  // Closest is the test above; there both machines are set up before either removal (CR round 2 #1).
+  test("a first use on another machine leaves the removed Space's key to its own machine", async () => {
+    const ctx = createTestContext();
+    const { asUser, t, org, project, user, environmentId, machineKey } = await connectedTeamEnvironment(ctx);
+    const created = await asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "Second box", projectId: project._id });
+    const enrolled = await exchange(t, created.enrollment.token);
+    if (enrolled.status !== "approved") throw new Error("not enrolled");
+    await asUser.mutation(api.cli.environments.connectProject, { environmentId: created.environmentId, projectId: project._id });
+    const first = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
+    await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: user._id });
+    const second = await registerWorkspace(t, enrolled.apiKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId: created.environmentId, projectId: project._id }), user._id, project._id);
+    expect(second.profileKey).not.toBe(first.profileKey);
+    // Back on the first machine, while the second stays set up.
+    const again = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
+    expect(again.profileKey).toBe(first.profileKey);
+  });
+
+  // Closest is the removal test above; there the session is online, so its turn fails in the same transaction.
+  test("a turn held by an offline session of the removed Space fails with the removal's reason, not the profile Delete's (CR round 1 #13)", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    vi.useFakeTimers();
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, project, environmentId, alice, aliceSpace } = await twoRunningSpaces(ctx);
+      await t.run(async (db) => db.db.patch("cliSessions", aliceSpace.sessionId, { isOnline: false }));
+      await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: alice.user._id });
+      // Only the cleanup removal schedules, not the lease's watchdog.
+      vi.advanceTimersByTime(1);
+      await t.finishInProgressScheduledFunctions();
+      expect(await t.run(async (db) => db.db.get("cliMessages", aliceSpace.run.assistantMessageId))).toMatchObject({ status: "failed", errorMessage: STREAM_SPACE_REMOVED_REASON });
+    } finally {
+      vi.useRealTimers();
       vi.unstubAllEnvs();
     }
   });

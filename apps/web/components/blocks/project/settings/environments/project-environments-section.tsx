@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/custom/empty-state";
 import { AppLink, appRoute } from "@/lib/navigation";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { SpacesDialog } from "@/components/blocks/organization/settings/environments";
 
 type AllowedEnvironment = FunctionReturnType<typeof api.cli.environments.listForProject>[number];
 
@@ -22,7 +23,7 @@ function presence({ enrolled, isOnline, lastSeenAt }: AllowedEnvironment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
-function EnvironmentRow({ environment, onConnect, connecting }: { environment: AllowedEnvironment; onConnect: () => void; connecting: boolean }) {
+function EnvironmentRow({ environment, onConnect, onSpaces, connecting }: { environment: AllowedEnvironment; onConnect: () => void; onSpaces: () => void; connecting: boolean }) {
   const { online, label } = presence(environment);
   return (
     <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5">
@@ -37,7 +38,10 @@ function EnvironmentRow({ environment, onConnect, connecting }: { environment: A
         </span>
       </div>
       {environment.connected ? (
-        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Check className="size-3.5" aria-hidden />Connected</span>
+        <>
+          {environment.enrolled && <Button variant="ghost" size="sm" className="shrink-0 cursor-pointer" onClick={onSpaces}>Workspaces</Button>}
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Check className="size-3.5" aria-hidden />Connected</span>
+        </>
       ) : (
         <Button variant="secondary" size="sm" className="shrink-0 cursor-pointer" disabled={connecting} onClick={onConnect}>Connect</Button>
       )}
@@ -75,6 +79,9 @@ export function ProjectEnvironmentsSection({ projectId, organizationSlug, canMan
   const environments = useQuery(api.cli.environments.listForProject, projectId ? { projectId } : "skip");
   const connect = useMutation(api.cli.environments.connectProject);
   const [connecting, setConnecting] = useState<Id<"environments"> | null>(null);
+  // By id, so an open Workspaces follows a rename and closes when the environment goes.
+  const [spacesId, setSpacesId] = useState<Id<"environments"> | null>(null);
+  const spaces = environments?.find((environment) => environment._id === spacesId && environment.connected && environment.enrolled);
 
   if (!projectId || environments === undefined) return <ProjectEnvironmentsLoading />;
   if (environments.length === 0) {
@@ -99,6 +106,7 @@ export function ProjectEnvironmentsSection({ projectId, organizationSlug, canMan
           key={environment._id}
           environment={environment}
           connecting={connecting === environment._id}
+          onSpaces={() => setSpacesId(environment._id)}
           onConnect={() => {
             setConnecting(environment._id);
             connect({ environmentId: environment._id, projectId })
@@ -107,6 +115,7 @@ export function ProjectEnvironmentsSection({ projectId, organizationSlug, canMan
           }}
         />
       ))}
+      {spaces && <SpacesDialog key={spaces._id} environment={spaces} projectId={projectId} onClose={() => setSpacesId(null)} />}
     </section>
   );
 }

@@ -37,6 +37,7 @@ export const STREAM_THREAD_DELETED_REASON =
 export const STREAM_PROFILE_DELETED_REASON =
   "CLI profile deleted";
 export const STREAM_ENVIRONMENT_DELETED_REASON = "Environment deleted";
+export const STREAM_SPACE_REMOVED_REASON = "Workspace removed by an admin";
 
 /**
  * How many message envelopes a thread view loads. Threads have no length ceiling and
