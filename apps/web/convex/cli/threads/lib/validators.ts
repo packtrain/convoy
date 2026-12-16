@@ -37,12 +37,13 @@ export type CliThreadWorkflow = Infer<typeof cliThreadWorkflowValidator>;
 
 /** Return validator for a single chat item, shared by `core.get` and the list queries. */
 /** Why a background thread exists (OS-2513), for its row badge. */
-export const cliThreadBackgroundValidator = v.union(v.literal("guide"), v.literal("checks"));
+export const cliThreadBackgroundValidator = v.union(v.literal("guide"), v.literal("checks"), v.literal("automation"));
 export type CliThreadBackground = Infer<typeof cliThreadBackgroundValidator>;
 
-/** Derived, not stored: `pullRequestChecks` is never cleared, and every other background thread is a Guide run. */
+/** Derived, not stored: `pullRequestChecks` is never cleared. A background thread that is neither an Automation's nor a checks run is a Guide run. */
 function toThreadBackground(chat: Doc<"cliThreads">): CliThreadBackground | undefined {
   if (!chat.isBackground) return undefined;
+  if (chat.automationId) return "automation";
   return chat.pullRequestChecks ? "checks" : "guide";
 }
 

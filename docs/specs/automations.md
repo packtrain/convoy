@@ -5,8 +5,9 @@ something. "When a pull request opens in contoso/convoy, start a thread that
 reviews it." "When an issue gets the label bug, create a task in the Bugs
 list and start a thread on it."
 
-Tracking: OS-2801. Status: not built. This spec replaces the Triggers design
-(OS-2643), which was never built.
+Tracking: OS-2801. Status: slice 1 built (OS-3010): Pull request opened,
+Start a thread, the settings section, and the CLI. This spec replaces the
+Triggers design (OS-2643), which was never built.
 
 Vocabulary is in [CONTEXT.md](../../CONTEXT.md): Automation, Trigger, Action,
 Trigger event, Automation run, Acting user. The decisions and what we
@@ -44,7 +45,9 @@ Automation.
 
 Every Trigger says what its event is about and publishes a list of named
 fields. Conditions, the details block of a thread's first message, and
-Create a task all read that one list. Templates will read it too.
+Create a task all read that one list. Templates will read it too. The list
+lands in the catalog with slice 2, when conditions become its second reader;
+in slice 1 the details block picks its lines itself.
 
 | Trigger | About | Fields | Slice |
 |---|---|---|---|
@@ -139,8 +142,9 @@ so nothing needs a migration.
 |---|---|
 | `automationId`, `projectId` | |
 | `about` | The pull request, issue, task, or commit the event was about |
-| `aboutLabel` | "#482 Fix the login redirect", kept so the row still reads when the pull request is gone |
+| `aboutLabel` | "contoso/convoy#482 Fix the login redirect", kept so the row still reads when the pull request is gone |
 | `outcome`, `reason`, `missing` | `ran` or `skipped`, the skip reason, and what an `unavailable` skip found gone |
+| `error` | A `failed` skip's error text |
 | `threadId`, `taskId` | What came of the run |
 
 Fields on existing tables:
@@ -154,7 +158,8 @@ Fields on existing tables:
 | `events` | `key`, with an index | "Opened" runs once. The bus drops an event whose key it still holds ([internal event bus](internal-event-bus.md#event-keys)) |
 | `events` | `automationRounds` on `task.created` | Slice 5: a task that Create a task made has no thread behind it |
 | attribution | kind `automation` | Slice 5: "Alice, by the automation Triage bugs" |
-| `integrationPullRequests`, later `integrationIssues` | `authorAssociation` | The author rule |
+| `integrationPullRequests`, later `integrationIssues` | `authorAssociation`, `authorIsBot` | The author rule |
+| `integrationPullRequests` | `fromFork` | The head branch is in another repository, so a worktree starts from the target branch |
 | `projects` | `automations.runsPerHour` | Absent means 100 |
 
 ## Conditions
@@ -195,15 +200,23 @@ handler there, next to notifications
    events from `commitSync`, where it writes the stored rows. The repos'
    `upsert` already returns the row as it was before the write, so the sync
    sees each transition without another GitHub read.
-2. **The handler matches.** It reads the project's Automations of that
-   event kind that are not paused, with one indexed read. A GitHub event is
-   matched for each project that has an active link to the repository.
-3. **Each match runs on its own.** The handler schedules one mutation per
-   matching Automation. A failing Automation cannot block another, or delay
-   notifications. A scheduled mutation runs exactly once in Convex, so there
-   are no retries to design while every Action is a database write.
-4. **The run** is one transaction: it checks
-   [the rules](#rules-every-event-passes), performs the Actions in order,
+2. **The handler fans out.** It schedules one fan-out job per event and
+   reads nothing. A sync page can hold 30 events and a project 200
+   Automations, so scheduling the runs in the bus's own mutation could pass
+   Convex's 1,000 schedules per mutation. For a GitHub event the job
+   schedules one more job per project with an active link to the
+   repository, 100 links per page with a job for the next page. The sync
+   emits each event once, under the first link, so a repository connected in
+   two projects needs this step.
+3. **Each project matches.** That job reads the project's Automations of
+   the event kind that are not paused, with one indexed read, and schedules
+   one mutation per match. A failing Automation cannot block another, or
+   delay notifications. A scheduled mutation runs exactly once in Convex, so
+   there are no retries to design while every Action is a database write.
+4. **The run** is one transaction: it checks that the project's link is
+   still active, since disconnecting keeps the repository's rows. The jobs
+   carry the link's id, so that is one read. Then it checks
+   [the rules](#rules-every-event-passes). It performs the Actions in order
    and records the Automation run.
 
 An Action that calls an outside service needs retries. The first one is
@@ -222,6 +235,8 @@ as an action with the sync backoff, as the old design's evaluation did.
 | `issue.labeled` | A stored row gains a label, once per label |
 
 - A pull request or issue first seen already closed or merged emits nothing.
+- The sync emits only a fresh transition ([rule 2](#rules-every-event-passes)),
+  so importing a repository's history writes no bus rows.
 - A draft emits nothing while it is a draft. Marked ready, it counts as
   opened.
 - The events carry ids only: the stored row, and for `issue.labeled` the
@@ -246,7 +261,7 @@ A run checks these in order and stops at the first that fails.
 | # | Rule | When it fails |
 |---|---|---|
 | 1 | The Automation is not paused. Archiving a project pauses its Automations | Nothing, silently |
-| 2 | The event is fresh | Nothing, silently |
+| 2 | The event is fresh. The sync checks this one, before it emits | Nothing, silently |
 | 3 | Every condition passes | Nothing, silently |
 | 4 | The author is one of the repository's people, unless an issue Automation has its outside authors switch on | Nothing, silently |
 | 5 | "Opened" runs once for each pull request or issue. The bus checks this one, before the event reaches the run | Nothing, silently |
@@ -263,10 +278,12 @@ last updated on GitHub.
 
 **Author.** Only a pull request from the repository's people and its
 installed Apps sets off an Automation: `author_association` is `OWNER`,
-`MEMBER`, or `COLLABORATOR`, or the author is a Bot account. Anyone can open
+`MEMBER`, or `COLLABORATOR`, or the author is a Bot account (GitHub's
+`user.type`, stored as `authorIsBot`). Anyone can open
 a pull request in a public repository, and a thread is an agent run on a
 member's machine that reads it. For a pull request this is a security rule,
-not a setting. A Pull request watch has the same rule for comments.
+not a setting. A Pull request watch has the same rule for comments, and both
+call `isTrustedAuthor` in `convex/lib/contracts/github.ts`.
 
 An issue has the same rule, with a switch on the Automation, off by default:
 **Also run for issues from people outside the repository** (slice 5). Most
@@ -285,7 +302,15 @@ key `pull_request.opened:<pull request id>`, and the bus drops the second
 one while it still holds the first
 ([event keys](internal-event-bus.md#event-keys)). The bus keeps an event for
 7 days. A pull request marked ready again after more than 7 days as a draft
-runs the Automation again.
+runs the Automation again. The bus holds the key whether or not an
+Automation ran, so a pull request that opened while its Automation was
+paused or not yet created, then went back to draft and was marked ready
+within 7 days, does not run it. That case is rare, and accepted.
+
+**Delay.** The fan-out jobs run a moment after the bus took the event. An
+Automation created or resumed in that moment can run for the event, though
+it came just before. The gap is the scheduler's, well under a second, and the
+event is fresh anyway, so nothing records when an Automation became active.
 
 **Repeats.** Outside "opened", an Automation runs each time its event
 happens. A task that goes Done, In Progress, Done runs "status changed to
@@ -416,6 +441,47 @@ validator, `storedComposerValidator` in
 `convex/lib/contracts/storedComposer.ts`. The Automation adds its Project
 agent next to it. No Workflow in an Automation's composer in v1.
 
+The prompt cannot be blank and holds at most 8,000 characters. The project's
+200 Automations are read whole when the list loads and when an event is
+matched, and the cap keeps that inside one transaction's read limit. On
+create, a blank prompt takes the Trigger's
+[default](#default-prompts): that is how the CLI asks for it, by leaving out
+`--prompt`. The form never sends one blank: Save stays off until the prompt
+has text.
+
+### Which checkout
+
+An Automation stores one profile and path, and a project can connect several
+repositories. When an event about a pull request runs, Convoy looks on the
+stored profile for a checkout of the pull request's repository. It compares
+each path's `origin` remote, as `owner/name`, ignoring case and host:
+
+1. the stored path, if it is a checkout of the repository;
+2. otherwise a repo inside the stored path, when the path is a
+   [multi-repo folder](cli-multi-repo-projects.md);
+3. otherwise any other path on the profile, in the profile's order.
+
+Worktree entries are never picked. With the worktree workspace, the path must
+be one a new worktree can branch off. The stored path need not still exist:
+when it is gone, the run checks only that the profile is the Acting user's
+and lets the match pick, as the Runs in list does. Saving still needs the
+stored path. On the page, a stored worktree Action whose path a rescan
+turned into a folder saves a rename as before, but an edit to the thread
+waits for a repository path: "This path can no longer hold a worktree", so
+the edit never switches to Work locally unasked. A path the CLI reports with no `origin` loses its stored
+remote, since the CLI reads it on every register, so a folder that stopped
+being a clone is never picked. When no path matches, the run is
+skipped as `unavailable` with `checkout` missing, and no thread starts. A
+repository connected after the Automation was saved needs no edit when the
+profile already has a clone of it.
+
+Nothing new is stored per repository. The Automation page shows the result
+under **Runs in**: one line per connected repository with the checkout's
+label, or "No checkout on this profile". It reads `automations.core.checkouts`
+for the profile and path in the form, so the list follows an unsaved edit.
+It returns labels, not full paths, since the profile may be another
+member's.
+
 ### Background thread
 
 A toggle, on by default. A background thread stays out of the project's
@@ -427,7 +493,8 @@ stores its purpose and the row's badge reads "Automation".
 
 ### The thread
 
-- Created as the Acting user on the stored CLI profile and path, through a
+- Created as the Acting user on the stored CLI profile, in the checkout
+  [picked for the event's repository](#which-checkout), through a
   new internal entry in the threads domain, `createForAutomation`, next to
   `createForRecurrence`. The automations domain never writes a thread
   itself.
@@ -438,8 +505,12 @@ stores its purpose and the row's badge reads "Automation".
 - No Pull request watch starts, so later comments and checks do not wake the
   thread. A prompt that wants that runs `convoy threads watch-pr`.
 - With the worktree workspace and a pull request, the worktree starts from
-  the remote's copy of the pull request's branch, on a new branch named from
-  the Automation's name and the PR number. A pull request from a fork has no
+  the remote's copy of the pull request's branch. The new branch is
+  `automation/<name>-<number>-<head commit>-<id>`, for example
+  `automation/review-prs-482-1a2b3c4-k57a`. The last part is four
+  characters hashed from the Automation's id and the bus event's id, so two
+  Automations whose names sanitize alike, or a later event for the same pull
+  request, even at the same commit, never share a worktree. A pull request from a fork has no
   branch on the remote, so its worktree starts from the target branch and
   the agent reads the change with `gh pr diff`.
 - The thread is an ordinary thread of the Acting user: Watch Tower,
@@ -548,8 +619,13 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
 | Reason | Cause | Shown as |
 |---|---|---|
 | `round_limit` | The Automation already ran 3 times in a row on its own work, or 20 other Automations ran on the way to this event | "Skipped, round limit reached" |
-| `unavailable` | The Acting user, CLI profile, Project agent, or List is gone | A warning that names what is gone |
+| `unavailable` | The Acting user, CLI profile, Project agent, or List is gone, or the profile has no [checkout](#which-checkout) of the event's repository | A warning that names what is gone |
 | `run_limit` | The Automation reached the project's Runs per hour | "Paused after 100 runs in an hour" |
+| `failed` | Starting the thread was refused, for example a deleted slash command in the prompt or a head branch a new worktree cannot start from. `error` keeps the message | "Failed:" and the message |
+
+A `failed` run comes from a `ConvexError` thrown by the thread's create path,
+which runs as a subtransaction, so nothing it wrote stays. Any other error
+still fails the run without a row.
 
 ## Stopping
 
@@ -559,7 +635,7 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
 | Delete | Removes the Automation and its runs. Threads and tasks it made stay |
 | Disconnect the repository | Its events stop arriving. Reconnecting resumes |
 | Archive the project | Pauses every Automation in the project. Unarchiving resumes none |
-| Delete the project | Deletes its Automations |
+| Delete the project | Deletes its Automations and their runs, 20 Automations per scheduled batch. Threads stay |
 
 ## CLI
 
@@ -571,7 +647,7 @@ convoy automations list [--json]
 convoy automations get <automationId> [--json]
 convoy automations create --name <name> --on <trigger> --do <action>
                           [--where <condition>]... [--outside-authors]
-                          --profile-id <profileId> --path-id <pathId> --cli-type <type>
+                          --profile-id <profileId> --path-id <pathId> [--cli-type <type>]
                           [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
                           [--prompt <text> | --prompt-file <path>] [--workspace worktree|local]
                           [--agent <id|name>] [--foreground]
@@ -598,11 +674,16 @@ convoy automations limit [<runsPerHour>]
 - `--foreground` turns the Background thread toggle off.
 - `--list`, `--task-type`, `--label`, and `--start-thread` are for `--do
   task`. With `--start-thread` the thread flags are required.
-- `create` without a prompt stores the Trigger's default prompt.
+- `create` without a prompt stores the Trigger's default prompt, and without
+  `--workspace` a new worktree per run, as the form does. `--workspace local`
+  stores the path as is. `update` keeps the stored workspace.
+- Without `--cli-type`, the server stores its default runtime.
 - `--profile-id` and `--path-id` must be the caller's own, so the caller
   becomes the Acting user. On `update` they are needed only when the caller
   is not the Acting user.
 - `update` keeps the stored value of every flag that is left out.
+  `--no-agent` drops the Project agent, and `--no-foreground` turns the
+  Background thread toggle back on.
 - `limit` prints the project's Runs per hour, or sets it.
 
 No MCP tool. Agents in Convoy threads have a shell, and an Automation is set
@@ -654,7 +735,8 @@ form as the user changes it.
   ([Rules every event passes](#rules-every-event-passes)).
 - **Do:** the Action, from the ones that fit the Trigger, and its settings:
   the real thread composer in config mode and the Background thread switch
-  for Start a thread, the List selector and the task type selector that the
+  for Start a thread, with the **Runs in** list under the composer
+  ([Which checkout](#which-checkout)), the List selector and the task type selector that the
   task sidebar uses and the "Start a thread on the new task" checkbox for
   Create a task, and the composer's selectors without a prompt for Generate
   a PR Guide.
@@ -681,16 +763,26 @@ Backend:
 | `convex/cli/threads/core.ts` | `createForAutomation`, the threads domain's entry for an Automation, and the thread's rounds |
 | `convex/tasks/` | An internal entry that creates a task for an Automation |
 
-Domains call each other through `internal` callables, never through another
-domain's `lib/`.
+Domains call each other through `internal` callables. Reads of another
+domain's tables go through that domain's `*Repo` files, which
+[cross-domain imports](../guidelines/convex/backend-development.md#cross-domain-imports)
+allow; nothing else in another domain's `lib/` is imported. The stored
+composer's target check, `getThreadTarget`, and the checkout match,
+`findRepositoryCheckout`, live in `convex/cli/lib/cliProfilesRepo.ts`;
+Recurrences share the first.
 
 UI: `components/blocks/automations/`, whose `index.ts` exports
-`ProjectAutomationsSection` and nothing else. Wiring outside it:
+`ProjectAutomationsSection` and `AutomationSettingsPage`. Wiring outside it:
 
-- a settings route helper in `lib/navigation/routes.ts`;
+- two settings route helpers in `lib/navigation/routes.ts`,
+  `projectAutomationNew` and `projectAutomationDetail`, and the two route
+  pages under `settings/automations/` that mount the page;
 - the project settings config, which keeps the `automations` section id and
   drops its dev-setting gate;
 - one mount line in `settings/[section]/settings-page-content.tsx`;
+- the stored composer, `StoredThreadComposer` in
+  `components/blocks/thread/stored-thread-composer.tsx`, which Recurrences
+  use too;
 - the message bubble's badge for the new `sentBy` kind, and the Background
   threads view's badge, in the thread module;
 - from slice 6, the Guide prompt builder under `apps/web/lib/`.
@@ -746,7 +838,10 @@ app, with a test repository.
    thread toggle, and Run as stored as Me. The old mock section is deleted.
    Verify: create an Automation in the UI, open a pull request, and see one
    background thread with the pull request attached. Open a draft and see
-   nothing until it is marked ready.
+   nothing until it is marked ready. It also carries [which checkout](#which-checkout) a pull
+   request runs in, the `failed` skip, and the fan-out per linked project.
+   Not released to production until slice 2's run limit lands: slice 1 has
+   no loop bound.
 2. **Conditions, run history, the run limit.** The conditions of Pull
    request opened in the form and as `--where`, the runs list and
    `automations runs`, the last result, the `unavailable` skip and its

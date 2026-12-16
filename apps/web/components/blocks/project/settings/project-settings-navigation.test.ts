@@ -103,7 +103,7 @@ describe("getProjectSettingsNavItems", () => {
       isSectionPermitted(section, "viewer", "member")
     );
 
-    expect(ids(items)).toEqual(["general", "members", "labels", "checks", "customization", "pull-requests", "integrations", "usage"]);
+    expect(ids(items)).toEqual(["general", "members", "labels", "checks", "customization", "automations", "pull-requests", "integrations", "usage"]);
   });
 
   test("a project member sees every section but Danger Zone", () => {
@@ -123,6 +123,7 @@ describe("getProjectSettingsNavItems", () => {
       "checks",
       "worktrees",
       "customization",
+      "automations",
       "pull-requests",
       "integrations",
       "usage",

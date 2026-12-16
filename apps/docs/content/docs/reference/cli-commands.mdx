@@ -315,6 +315,12 @@ both steps.
 | `worktree-setups get [repo]` | Print a repo's worktree setup script |
 | `worktree-setups set [repo]` | Save a repo's worktree setup script |
 | `worktree-setups delete [repo]` | Remove a repo's worktree setup script |
+| `automations list` | List the project's Automations with each rule in words |
+| `automations get <automationId>` | Show an Automation |
+| `automations create` | Create an Automation that runs as you |
+| `automations update <automationId>` | Change an Automation; flags left out keep their value |
+| `automations pause\|resume <automationId>` | Stop or restart an Automation |
+| `automations delete <automationId>` | Delete an Automation. The threads it started stay |
 | `lists list` | List project Lists (Backlog and friends) |
 | `lists create` | Create a project List |
 | `lists update <list>` | Rename, re-ref, recolor, or set the default view of a project List |
@@ -668,6 +674,31 @@ approves it in the web app. There is no draft: a changed script replaces the
 current one, and new worktrees for that repo fail for every teammate until
 they approve it. An agent uses your API key, so it can change a script but
 cannot make one run. There is no approve command.
+
+## Automations
+
+An Automation starts a thread when something happens in the project. The first
+Trigger is a pull request opening in a connected repository, and the first
+Action is Start a thread. The commands use the standard `--project` / `--org`
+resolution and support `--output <text|json>`.
+
+```bash
+convoy automations create --name "Review PRs" --on pr-opened --do thread \
+  --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
+  [--prompt <text> | --prompt-file <path>] [--workspace worktree|local] \
+  [--agent <id|name>] [--foreground]
+```
+
+- `--profile-id` and `--path-id` must be your own, and saving makes you the
+  member the Automation runs as. A pull request runs in the profile's checkout
+  of its own repository, found by its `origin` remote. A repository with no
+  checkout on the profile is skipped.
+- Without `--prompt`, the Trigger's default prompt is stored. Without
+  `--workspace`, each run gets a new worktree from the pull request's branch.
+- Threads stay out of the thread list and show under Background threads.
+  `--foreground` keeps them in the list.
+- `update` keeps every flag you leave out. `--no-agent` drops the Project
+  agent, and `--no-foreground` moves threads back to Background threads.
 
 ## Prompts
 

@@ -340,12 +340,14 @@ describe("threads commands", () => {
         { ...messages[0], sentBy: { kind: "usageLimit" } },
         { ...messages[0], messageId: "msg_3", sentBy: { kind: "pullRequestWatch" } },
         { ...messages[0], messageId: "msg_4", sentBy: { kind: "apiError" } },
+        { ...messages[0], messageId: "msg_5", sentBy: { kind: "automation", automationId: "auto_1" } },
       ]);
       await invoke(listThreadMessagesCommand, ["thr_1"]);
       const output = vi.mocked(console.log).mock.calls.flat().join("\n");
       expect(output).toContain("user (usage-limit continuation)");
       expect(output).toContain("user (from GitHub)");
       expect(output).toContain("user (API-error continuation)");
+      expect(output).toContain("user (from an automation)");
     });
 
     it("omits limit when not given, leaving the query's default", async () => {

@@ -141,6 +141,21 @@ export const createForRecurrence = internalMutation({
   },
 });
 
+/** An Automation run's thread, as its Acting user (docs/specs/automations.md#the-thread). Same checks as `create`. */
+export const createForAutomation = internalMutation({
+  args: { ...createThreadArgs, userId: v.id("users"), automationId: v.id("automations"), background: v.boolean() },
+  returns: v.id("cliThreads"),
+  handler: async (ctx, args) => {
+    const { userId, automationId, background, ...threadArgs } = args;
+    // The run checked the Acting user before it got here.
+    const user = await getUserById(ctx, userId);
+    if (!user) throw new Error(`Acting user ${userId} not found`);
+    const access = { user, principal: { userId: user._id, apiKeyScope: null } };
+    const { threadId } = await createThreadCore(ctx, access, threadArgs, { automation: { automationId, background } });
+    return threadId;
+  },
+});
+
 /**
  * The engine's message-less twin of `createForWorkflowLane` (OS-1920): a
  * single lane whose first script is held for approval gets its thread before

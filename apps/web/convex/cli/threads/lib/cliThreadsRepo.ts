@@ -699,6 +699,9 @@ export type ThreadInsert = {
   pullRequestChecks?: { headSha: string };
   /** A Guide run's head revision at launch (OS-2412). Set only here at creation. */
   pullRequestGuide?: { headSha: string };
+  /** The Automation that started it, and its Background thread toggle (docs/specs/automations.md#the-thread). */
+  automationId?: Id<"automations">;
+  background?: true;
   /** How the task association was initiated — recorded on the thread's `agentThreadWork` row, not on the thread. */
   agentWorkSource?: AgentThreadWorkSource;
   /**
@@ -774,7 +777,8 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     pullRequestChecks: thread.pullRequestChecks,
     pullRequestGuide: thread.pullRequestGuide,
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
-    isBackground: thread.pullRequestGuide || thread.pullRequestChecks ? true : undefined,
+    isBackground: thread.pullRequestGuide || thread.pullRequestChecks || thread.background ? true : undefined,
+    automationId: thread.automationId,
     projectAgentId: thread.projectAgentId,
     agentPromptSnapshot: thread.agentPromptSnapshot,
     ...(thread.worktree || thread.executionBranch ? {

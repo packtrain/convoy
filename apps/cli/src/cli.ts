@@ -23,6 +23,7 @@ import { taskTypesCommand } from "./commands/task-types/index.js";
 import { projectAgentsCommand } from "./commands/project-agents/index.js";
 import { agentCommand } from "./commands/agent/index.js";
 import { worktreeSetupsCommand } from "./commands/worktree-setups/index.js";
+import { automationsCommand } from "./commands/automations/index.js";
 import { promptsCommand } from "./commands/prompts/index.js";
 import { skillsCommand } from "./commands/skills/index.js";
 import { threadsCommand } from "./commands/threads/index.js";
@@ -73,6 +74,7 @@ export function registerCommands(program: Command): void {
   program.addCommand(projectAgentsCommand);
   program.addCommand(agentCommand);
   program.addCommand(worktreeSetupsCommand);
+  program.addCommand(automationsCommand);
   program.addCommand(promptsCommand);
   program.addCommand(skillsCommand);
   program.addCommand(threadsCommand);

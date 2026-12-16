@@ -8,9 +8,8 @@ import type { ThreadAgentSelectorAgent } from "@/components/blocks/thread/thread
 import type { WorkingDirectorySelectorProfile } from "@/components/blocks/thread/working-directory-selector";
 import { isWorktreeParent } from "@/convex/lib/contracts/validators";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { RecurrenceThread } from "@/convex/lib/contracts/recurrences";
 import type { WorkflowDefinition } from "@/convex/lib/contracts/workflowDefinition";
-import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
+import type { StoredComposer } from "@/convex/lib/contracts/storedComposer";
 import { DEFAULT_FALLBACK_CLI_TYPE, type CliModel, type CliTypeSlug } from "@/lib/cli-runtime-ui/registry";
 import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { buildComposerJsonFromPromptContent, createEmptyThreadComposerDocument, type ThreadComposerDocument } from "@/lib/slash-commands/composer";
@@ -18,13 +17,13 @@ import { useComposerRuntimeOverrides } from "@/lib/threads/hooks/use-composer-ru
 import { buildProjectAgentDraftPatch, workflowDraftSeed, type ThreadProjectAgentOption } from "@/lib/threads/draft-flow";
 import type { ComposerWorkflowSelection } from "@/lib/threads/hooks/use-workflow-run-composer";
 
-/** The popup's composer draft; profile and path are empty until picked. */
+/** The composer draft; profile and path are empty until picked. */
 export interface ThreadDraft {
   text: string;
   document: ThreadComposerDocument;
   profileId: string;
   pathId: string;
-  workspace?: RecurrenceThread["workspace"];
+  workspace?: StoredComposer["workspace"];
   cliType?: CliTypeSlug;
   cliModel?: CliModel;
   cliEffort?: string;
@@ -33,7 +32,10 @@ export interface ThreadDraft {
   workflow?: ComposerWorkflowSelection;
 }
 
-export function toThreadDraft(thread: RecurrenceReturn["thread"]): ThreadDraft {
+/** A stored composer as the draft the composer edits; a Recurrence's carries its Workflow. */
+export function toThreadDraft(
+  thread: (StoredComposer & { workflowId?: Id<"workflows">; workflow?: { name: string | null; color?: string } | null }) | null | undefined
+): ThreadDraft {
   if (!thread) return { text: "", document: createEmptyThreadComposerDocument(), profileId: "", pathId: "" };
   const { prompt, profileId, pathId, workspace, cliType, cliModel, cliEffort, mode, workflowId, workflow } = thread;
   return {
@@ -50,8 +52,8 @@ export function toThreadDraft(thread: RecurrenceReturn["thread"]): ThreadDraft {
   };
 }
 
-/** What `set` stores. The runtime the composer displays is stored too, so nothing changes at spawn time. */
-export function toStoredComposer(draft: ThreadDraft): RecurrenceThread {
+/** What a Recurrence or Automation stores. The runtime the composer displays is stored too, so nothing changes at spawn time. */
+export function toStoredComposer(draft: ThreadDraft): StoredComposer & { workflowId?: Id<"workflows"> } {
   return {
     prompt: { displayContent: draft.text, ...(draft.document.refs.length > 0 ? { composerDocument: draft.document } : {}) },
     profileId: draft.profileId as Id<"cliProfiles">,
@@ -73,7 +75,7 @@ export function threadDraftKey(draft: ThreadDraft): string {
   return JSON.stringify([prompt.displayContent, refs, profileId, pathId, workspace, cliType, cliModel, cliEffort, mode, workflowId]);
 }
 
-/** Whether the draft's profile and path are among the caller's own, the only ones `set` accepts. */
+/** Whether the draft's profile and path are among the caller's own, the only ones saving accepts. */
 export function isOwnTarget(draft: Pick<ThreadDraft, "profileId" | "pathId">, profiles: readonly WorkingDirectorySelectorProfile[]): boolean {
   return profiles.some((profile) => profile._id === draft.profileId && profile.paths.some((path) => path.id === draft.pathId));
 }
@@ -139,7 +141,7 @@ export function applyWorkflowSeed(
   return { draft: next, state: { text: next.text, replacedWorkspace }, seeded: true };
 }
 
-/** Whether the draft's path is a repository a new worktree can branch off, as `set` requires. */
+/** Whether the draft's path is a repository a new worktree can branch off, as saving requires. */
 export function canHoldWorktree(draft: Pick<ThreadDraft, "profileId" | "pathId">, profiles: readonly WorkingDirectorySelectorProfile[]): boolean {
   const paths = profiles.find((profile) => profile._id === draft.profileId)?.paths ?? [];
   const entry = paths.find((path) => path.id === draft.pathId);
@@ -150,9 +152,10 @@ const NOOP_SUBMIT = () => {};
 
 /**
  * The real thread composer in config mode, as Workflow Prompt steps use it (workflow-step-prompt-composer.tsx),
- * plus the working directory, the workspace and the agent. The agent is the task's delegated agent.
+ * plus the working directory, the workspace and the agent. Shared by Recurrences and Automations.
+ * Without `onWorkflowChange` it offers no Workflow.
  */
-export function RecurrenceThreadComposer({
+export function StoredThreadComposer({
   projectId,
   profiles,
   value,
@@ -161,6 +164,7 @@ export function RecurrenceThreadComposer({
   projectAgentId,
   onProjectAgentChange,
   onWorkflowChange,
+  placeholder,
 }: {
   projectId: Id<"projects">;
   profiles: WorkingDirectorySelectorProfile[];
@@ -169,7 +173,8 @@ export function RecurrenceThreadComposer({
   projectAgents: ThreadAgentSelectorAgent[];
   projectAgentId: string | undefined;
   onProjectAgentChange: (projectAgentId: string | undefined) => void;
-  onWorkflowChange: (workflow: ComposerWorkflowSelection | null) => void;
+  onWorkflowChange?: (workflow: ComposerWorkflowSelection | null) => void;
+  placeholder: string;
 }) {
   const orgProject = useOptionalCurrentOrgProject();
   // Seeded once on mount; the editor owns the content afterwards.
@@ -182,7 +187,7 @@ export function RecurrenceThreadComposer({
       projectId={projectId}
       organizationId={orgProject?.organizationId}
       onSubmit={NOOP_SUBMIT}
-      textareaPlaceholder="Prompt for every occurrence's thread. Type / to insert a saved prompt."
+      textareaPlaceholder={placeholder}
       textareaClassName="min-h-20"
       containerClassName="p-0"
       contentClassName="max-w-none"
@@ -193,7 +198,7 @@ export function RecurrenceThreadComposer({
       hideAttachmentTools
       hideSubmit
       workflowSelector={
-        orgProject?.projectAlias ? (
+        orgProject?.projectAlias && onWorkflowChange ? (
           <WorkflowSelector
             projectId={projectId}
             organizationSlug={orgProject.organizationSlug}

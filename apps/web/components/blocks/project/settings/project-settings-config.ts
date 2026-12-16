@@ -135,8 +135,7 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     id: "automations",
     icon: Zap,
     label: "Automations",
-    description: "Automate task status changes and archiving.",
-    devSettingId: "extraProjectSettings",
+    description: "When something happens in this project, Convoy does something. Today: start a thread when a pull request opens.",
   },
   {
     id: "pull-requests",

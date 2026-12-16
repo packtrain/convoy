@@ -627,7 +627,9 @@ export const cliMessageSentByValidator = v.union(
   cliMessageThreadSenderValidator,
   v.object({ kind: v.literal("pullRequestWatch") }),
   cliMessageUsageLimitSenderValidator,
-  cliMessageApiErrorSenderValidator
+  cliMessageApiErrorSenderValidator,
+  // The first message of a thread an Automation started (docs/specs/automations.md#the-first-message).
+  v.object({ kind: v.literal("automation"), automationId: v.id("automations") })
 );
 export type CliMessageSentBy = Infer<typeof cliMessageSentByValidator>;
 /** Who scheduled a `cliScheduledMessages` row; absent means a person. */

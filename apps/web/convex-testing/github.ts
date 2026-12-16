@@ -72,13 +72,15 @@ export type FakePullRequest = {
   mergeableState?: string;
   /** A fork's repository id; the head lives in the base repository by default. */
   headRepositoryId?: number;
+  /** GitHub's `author_association` on the PR; MEMBER by default. */
+  authorAssociation?: string;
   /** Who merged or closed it: `merged_by` on the PR, `closed_by` on its issue. */
   mergedBy?: FakeGithubUser;
   closedBy?: FakeGithubUser;
   mergeCommitSha?: string;
 };
 
-export type FakeGithubUser = { id: number; login: string };
+export type FakeGithubUser = { id: number; login: string; type?: "User" | "Bot" };
 
 /** An issue that is not a PR; the issues list serves PRs beside it, as GitHub does. */
 export type FakeIssue = {
@@ -318,7 +320,8 @@ export function createFakeGithub() {
       draft: pr.draft,
       labels: pr.labels.map((name) => ({ name })),
       assignees: (pr.assignees ?? []).map((login) => ({ ...githubUser(login), id: fakeUserId(login) })),
-      user: pr.author ?? { id: fakeUserId("octocat"), login: "octocat" },
+      user: pr.author ? { ...githubUser(pr.author.login), ...pr.author } : { id: fakeUserId("octocat"), login: "octocat" },
+      author_association: pr.authorAssociation ?? "MEMBER",
       head: { ref: pr.headRef, sha: pr.headSha },
       base: { ref: "main", sha: pr.baseSha },
       created_at: new Date(pr.createdAt).toISOString(),
@@ -352,6 +355,7 @@ export function createFakeGithub() {
     return {
       ...json,
       head: { ...json.head, repo: { id: pr.headRepositoryId ?? repositoryId } },
+      base: { ...json.base, repo: { id: repositoryId } },
       merged_by: pr.mergedBy ?? null,
       merge_commit_sha: pr.mergeCommitSha ?? null,
       mergeable: pr.mergeable === undefined ? true : pr.mergeable,

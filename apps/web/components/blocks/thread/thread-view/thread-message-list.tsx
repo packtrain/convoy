@@ -34,7 +34,7 @@ import { UserAskUserQuestionResponse } from "@/components/blocks/thread/message-
 import { UserMessageFooter } from "@/components/blocks/thread/message-parts/components/user-message-footer";
 import {
   AutomatedSenderBadge,
-  automatedSenderKind,
+  automatedSender as toAutomatedSender,
   MessageScheduledBySelfBadge,
   MessageSentByBadge,
   StoppedByThreadLink,
@@ -529,7 +529,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           message.role === "user" && message.sentBy?.kind === "thread"
             ? message.sentBy.threadId
             : undefined;
-        const automatedSender = message.role === "user" ? automatedSenderKind(message.sentBy) : undefined;
+        const automatedSender = message.role === "user" ? toAutomatedSender(message.sentBy) : undefined;
         const isStreaming = message.status === "streaming";
         const isFailed = message.status === "failed";
         const isPending = message.status === "pending";
@@ -866,7 +866,9 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           />
                           {/* Rightmost: the arrow points back down-left into its
                               own bubble, so it reads as a terminal accent. */}
-                          {automatedSender && <AutomatedSenderBadge kind={automatedSender} />}
+                          {automatedSender && (
+                            <AutomatedSenderBadge sentBy={automatedSender} />
+                          )}
                           {sentByThreadId === message.threadId && <MessageScheduledBySelfBadge />}
                           {sentByThreadId && sentByThreadId !== message.threadId && organizationSlug && projectAlias && (
                             <MessageSentByBadge
