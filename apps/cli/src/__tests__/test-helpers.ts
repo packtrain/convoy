@@ -92,3 +92,20 @@ export function runtimeProcesses(name: string): number {
 }
 
 export const codexProcesses = (): number => runtimeProcesses("codex");
+
+/** A folder under the temp folder, removed after the test, failed or not. */
+export function testTempDir(prefix: string): string {
+  const { mkdtempSync, rmSync } = process.getBuiltinModule("node:fs");
+  const dir = mkdtempSync(join(process.getBuiltinModule("node:os").tmpdir(), prefix));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+  return dir;
+}
+
+/** Scripts need Git Bash on Windows, which MinGit lacks. CI sets VITEST_REQUIRE_GIT_BASH, so losing it fails instead of skipping (OS-2985). */
+export async function hasScriptShell(): Promise<boolean> {
+  if (process.platform !== "win32") return true;
+  const { findGitBash } = await import("../agent/app/script-runner.js");
+  if (await findGitBash(process.cwd())) return true;
+  if (process.env.VITEST_REQUIRE_GIT_BASH) throw new Error("VITEST_REQUIRE_GIT_BASH is set, but the git on PATH has no Git Bash beside it.");
+  return false;
+}

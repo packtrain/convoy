@@ -186,3 +186,9 @@ async function removeClaimed(base: string, dir: string, info: BigIntStats, files
   }
   await rmdir(staging).catch(() => {});
 }
+
+/** Windows: a bare command name resolves on PATH only, never in the working directory, for this process and its children. Spec: docs/specs/cli-windows.md#scripts */
+export function ignoreWorkingDirectoryInCommandSearch(): void {
+  // Read by NeedCurrentDirectoryForExePathW, which libuv and cmd.exe consult; otherwise a checkout's git.exe runs first.
+  if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath = "1";
+}

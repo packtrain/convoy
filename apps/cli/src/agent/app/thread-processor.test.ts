@@ -26,7 +26,10 @@ import { inspectWorktreeMoveTarget, resolveExecutionWorkspace } from "../../lib/
 import type { ConvoyClient } from "../../lib/config/convex-client.js";
 import { lookupRepoPullRequests } from "../../lib/pull-requests.js";
 import { killThreadProcesses } from "../sdk/runtime/process-group.js";
+import { hasScriptShell, isRunning } from "../../__tests__/test-helpers.js";
 
+// Setup scripts run in Git Bash on Windows, which MinGit lacks; tests that run one skip there (OS-2985).
+const itBash = it.skipIf(!(await hasScriptShell()));
 const TEST_ROOT = mkdtempSync(join(tmpdir(), "convoy-thread-tests-"));
 mkdirSync(join(TEST_ROOT, "repo"));
 mkdirSync(join(TEST_ROOT, "repo-a"));
@@ -246,7 +249,8 @@ describe("message-handler", () => {
   afterEach(async () => {
     await Promise.all(
       attachmentCacheDirs.map(async (dir) => {
-        await rm(dir, { recursive: true, force: true });
+        // A stopped setup's run ends before Windows' ~2 s tree kill does (OS-2985), so its folder may still be held.
+        await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
       })
     );
     attachmentCacheDirs.length = 0;
@@ -534,8 +538,7 @@ describe("message-handler", () => {
     }
   });
 
-  // Setup scripts run in Bash, which MinGit lacks: slice 06 (OS-2985) brings Git Bash.
-  describe.skipIf(process.platform === "win32")("worktree setup scripts (OS-2572)", () => {
+  describe("worktree setup scripts (OS-2572)", () => {
     const BRANCH = "feat/setup";
 
     async function pendingWorktreeChat(worktreeSetup: unknown, messages: UnprocessedUserMessage[] = [makeUserMessage()]) {
@@ -614,12 +617,14 @@ describe("message-handler", () => {
       expect(mockRunner.execute).not.toHaveBeenCalled();
     });
 
-    it("runs the approved script in the new worktree with the three env vars, then the agent", async () => {
-      const repo = await pendingWorktreeChat(approved('echo "parent=$CONVOY_PARENT_PATH wt=$CONVOY_WORKTREE_PATH branch=$CONVOY_BRANCH cwd=$PWD"; touch .mcp.json'));
+    itBash("runs the approved script in the new worktree with the three env vars, then the agent", async () => {
+      // Git Bash's `pwd -W` prints C:/a/b; its $PWD would be /tmp/… for the temp folder.
+      const repo = await pendingWorktreeChat(approved('echo "parent=$CONVOY_PARENT_PATH wt=$CONVOY_WORKTREE_PATH branch=$CONVOY_BRANCH cwd=$(pwd -W 2>/dev/null || pwd)"; touch .mcp.json'));
       const result = await repo.run();
       expect(result.failure).toBeUndefined();
-      const parentRoot = (await runGit(repo.parent, ["rev-parse", "--show-toplevel"])).stdout.trim();
-      expect(result.output).toContain(`parent=${parentRoot} wt=${repo.worktreePath} branch=${BRANCH} cwd=${repo.worktreePath}`);
+      // Both paths native, as the CLI's other paths are (OS-2985).
+      const cwd = process.platform === "win32" ? repo.worktreePath.replaceAll("\\", "/") : repo.worktreePath;
+      expect(result.output).toContain(`parent=${repo.parent} wt=${repo.worktreePath} branch=${BRANCH} cwd=${cwd}`);
       const notice = result.chunks.find((chunk) => chunk.type === "convoy_notice" && JSON.parse(chunk.data).code === "worktree-setup");
       expect(JSON.parse(notice!.data).message).toBe("Running worktree setup for `packtrain/convoy`…");
       expect(existsSync(join(repo.worktreePath, ".mcp.json"))).toBe(true);
@@ -629,7 +634,7 @@ describe("message-handler", () => {
       expect(mockRunner.execute).toHaveBeenCalledWith(repo.worktreePath, expect.any(String), expect.anything());
     });
 
-    it("leaves the worktree pending when the script fails, keeping its output", async () => {
+    itBash("leaves the worktree pending when the script fails, keeping its output", async () => {
       const repo = await pendingWorktreeChat(approved("echo installing; exit 7"));
       const result = await repo.run();
       expect(result.failure).toBe("Worktree setup for packtrain/convoy exited with code 7. Retry runs it again in the same worktree.");
@@ -641,7 +646,7 @@ describe("message-handler", () => {
       expect(readFileSync(join(gitDir, "convoy-worktree-setup"), "utf8")).toBe("pending\n");
     });
 
-    it("runs again on retry after a failure, and never once the marker is written", async () => {
+    itBash("runs again on retry after a failure, and never once the marker is written", async () => {
       const repo = await pendingWorktreeChat(approved('echo run >> "$CONVOY_PARENT_PATH/../runs.txt"; test -f "$CONVOY_PARENT_PATH/../ok"'));
       expect((await repo.run()).failure).toContain("exited with code 1");
       writeFileSync(join(repo.root, "ok"), "");
@@ -682,34 +687,54 @@ describe("message-handler", () => {
       expect(mockRunner.execute).toHaveBeenCalledWith(external, expect.any(String), expect.anything());
     });
 
-    function onSetupOutput(react: () => void) {
+    function onSetupOutput(react: () => void, text = "") {
       return () => {
         const inner = mockMutation.getMockImplementation()!;
         mockMutation.mockImplementation(async (fn, args) => {
-          if (getFunctionName(fn) === "cli/messages:appendRunContent" && args.chunks.some((chunk: ContentChunk) => chunk.type === "convoy_script_output")) react();
+          if (getFunctionName(fn) === "cli/messages:appendRunContent" && args.chunks.some((chunk: ContentChunk) => chunk.type === "convoy_script_output" && chunk.data.includes(text))) react();
           return Reflect.apply(inner, undefined, [fn, args]);
         });
       };
     }
 
-    it("reports a CLI shutdown during setup as a shutdown, not a script failure", async () => {
-      const repo = await pendingWorktreeChat(approved("echo started; sleep 5"));
-      const result = await repo.run(onSetupOutput(() => void currentHandler?.shutdown()));
+    itBash("starts no setup script when shutdown lands while the worktree is announced (OS-2985)", async () => {
+      const repo = await pendingWorktreeChat(approved('touch "$CONVOY_PARENT_PATH/../ran"'));
+      const result = await repo.run(() => {
+        const inner = mockMutation.getMockImplementation()!;
+        mockMutation.mockImplementation(async (fn, args) => {
+          if (getFunctionName(fn) === "cli/messages:appendRunContent" && args.chunks.some((chunk: ContentChunk) => chunk.data.includes("worktree-create"))) void currentHandler?.shutdown();
+          return Reflect.apply(inner, undefined, [fn, args]);
+        });
+      });
       expect(result.failure).toBe("CLI stopped during response generation");
+      expect(existsSync(join(repo.root, "ran"))).toBe(false);
     });
 
-    it("kills the script once its output can no longer reach the thread", async () => {
-      const repo = await pendingWorktreeChat(approved('echo a; sleep 0.3; echo b; sleep 3; touch "$CONVOY_PARENT_PATH/../ran"'));
+    // Shutdown also waits for the script's kill: a foreground CLI exits right after, and Windows' MSYS sweep comes last (OS-2985).
+    itBash("reports a CLI shutdown during setup as a shutdown, not a script failure, once the script is gone", async () => {
+      const pid = process.platform === "win32" ? "$(cat /proc/$!/winpid)" : "$!";
+      const repo = await pendingWorktreeChat(approved(`sleep 30 & echo "pid=${pid}"; wait`));
+      const result = await repo.run(onSetupOutput(() => void currentHandler?.shutdown(), "pid="));
+      expect(result.failure).toBe("CLI stopped during response generation");
+      const child = Number(/pid=(\d+)/.exec(result.output)?.[1]);
+      expect(child).toBeGreaterThan(0);
+      expect(isRunning(child)).toBe(false);
+    });
+
+    itBash("kills the script once its output can no longer reach the thread", async () => {
+      // One line, then quiet: the rejection itself must stop the script, not a later chunk (OS-2985).
+      const repo = await pendingWorktreeChat(approved('echo first-line; sleep 10; touch "$CONVOY_PARENT_PATH/../ran"'));
       const startedAt = Date.now();
       const result = await repo.run(onSetupOutput(() => {
         throw new ConvexError("Message not claimed by this session");
-      }));
-      expect(Date.now() - startedAt).toBeLessThan(3_000);
+      }, "first-line"));
+      // Well before the 10 s sleep; the run waits for the kill, about 2 s on Windows.
+      expect(Date.now() - startedAt).toBeLessThan(8_000);
       expect(existsSync(join(repo.root, "ran"))).toBe(false);
       expect(result.calls.some((call) => call.name === "cli/worktrees:resolveCreated")).toBe(false);
     });
 
-    it("sets up a Workflow Lane's worktree before its first Bash step", async () => {
+    itBash("sets up a Workflow Lane's worktree before its first Bash step", async () => {
       const step = makeUserMessage({ scriptRequest: { script: "cat setup-done", timeoutMs: 10_000 } });
       const repo = await pendingWorktreeChat(approved("echo from-setup > setup-done"), [step]);
       const result = await repo.run();
@@ -718,6 +743,25 @@ describe("message-handler", () => {
       const complete = result.calls.find((call) => call.name === "cli/messages:complete");
       expect(complete?.args.scriptResult).toMatchObject({ exitCode: 0 });
     });
+  });
+
+  // Shutdown aborts only the runners registered so far; a Bash step whose runner comes after must not start (OS-2985).
+  it("starts no Bash step when shutdown lands while the pending messages load", async () => {
+    const script = makeUserMessage({ scriptRequest: { script: "touch ran", timeoutMs: 60_000 } });
+    setQueryResponses({ pendingRuns: [[script], []], continuationIds: [null] });
+    const query = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (fn, args) => {
+      const result = await Reflect.apply(query, undefined, [fn, args]);
+      // Runs after `handler` below is assigned: the query comes once the chat is enqueued.
+      if (getFunctionName(fn) === "cli/messages:listUnprocessedUserMessages") void handler.shutdown();
+      return result;
+    });
+    const scriptRunner: CliRuntimeRunner = { execute: vi.fn(), abort: vi.fn(), shutdown: vi.fn().mockResolvedValue(undefined) };
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { createScriptRunner: () => scriptRunner });
+    handler.enqueueChat(makePendingChat());
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
+    await handler.shutdown();
+    expect(scriptRunner.execute).not.toHaveBeenCalled();
   });
 
   it("defers recovery context for commands, delivers it once, and acknowledges completion", async () => {

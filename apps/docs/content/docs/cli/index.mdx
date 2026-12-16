@@ -74,8 +74,19 @@ not verified on Windows yet.
 
 Worktree threads need only Git: Git for Windows or MinGit, without Git Bash.
 Convoy creates the worktree next to your repo in `<repo>-worktrees`, reuses
-it for later messages, and shows its changes, history and diffs. A repo with
-a worktree setup script needs Git Bash, which isn't supported on Windows yet.
+it for later messages, and shows its changes, history and diffs.
+
+Worktree setup scripts and Workflow Bash steps run in Git Bash, which comes
+with [Git for Windows](https://git-scm.com/download/win) but not with MinGit.
+Convoy uses the Bash that belongs to the `git` first on your `PATH`, never
+WSL's `bash`. Without it, the run stops with an error saying what to install.
+After installing, open a new terminal and restart `convoy connect`. Worktree
+setup scripts receive Windows paths in `CONVOY_PARENT_PATH` and
+`CONVOY_WORKTREE_PATH`; quote them, as in `cp "$CONVOY_PARENT_PATH/.env.local" .`.
+Windows line endings in a script are fine. Stop and timeouts end the script
+and the commands it started. A process that detaches from the script's
+environment can survive; if the CLI warns that some processes may still run,
+check for them before you retry.
 
 On Windows, Convoy runs foreground connections on your own account. These
 exit with an error before changing anything: `convoy run`, managed

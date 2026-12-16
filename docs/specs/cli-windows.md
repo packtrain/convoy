@@ -1,8 +1,8 @@
 # CLI on native Windows
 
 OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0), 03
-(OS-2983, CLI 0.239.0), 04 (OS-2984, CLI 0.240.0) and 05 (OS-2781, CLI
-0.241.0).
+(OS-2983, CLI 0.239.0), 04 (OS-2984, CLI 0.240.0), 05 (OS-2781, CLI
+0.241.0) and 06 (OS-2985, CLI 0.242.0).
 Convoy runs on native Windows, not WSL, as a standard user in shared mode
 only. This spec covers what each slice has verified. It claims nothing beyond
 that. Later slices extend it.
@@ -18,7 +18,8 @@ that. Later slices extend it.
   Antigravity share the executable resolution and Stop below, but no slice
   has run them on Windows, so they are not claimed.
 - Worktree threads with Git for Windows or MinGit, without Bash (slice 05).
-  A repo with an approved setup script needs Bash (slice 06).
+  Worktree setup scripts and Workflow Bash steps run in Git Bash, which only
+  Git for Windows has (slice 06).
 - Not refused, not verified: Linux SSH targets managed from a Windows client
   (slice 12, OS-2987). Saved remotes fail today: `readRemotes` requires POSIX
   private mode bits, which Windows files don't report.
@@ -385,7 +386,7 @@ checks for the service's files.
 Slice 05. Worktree threads need only `git`: MinGit is enough. They create,
 reuse, list, diff and remove worktrees and capture checkpoints, as on POSIX
 ([cli-worktrees.md](cli-worktrees.md)). A repo whose setup script is
-approved still fails the run without Bash (slice 06).
+approved needs Git Bash ([Scripts](#scripts)).
 
 - **One spelling per path.** Git for Windows prints `C:/a/b`, with the case
   on disk, and `process.cwd()` keeps the case typed at `cd`. The server keys
@@ -439,6 +440,94 @@ approved still fails the run without Bash (slice 06).
 - **Repo-relative paths** stay `/`-separated on the wire
   (`repoRelativePath`).
 
+## Scripts
+
+Slice 06. Worktree setup scripts and Workflow Bash steps both go through
+`createScriptRunner` (`apps/cli/src/agent/app/script-runner.ts`). On Windows
+it runs them with Git for Windows' Bash, and nothing else needs Bash.
+
+- **Which Bash.** `findGitBash` asks the `git` on `PATH` for
+  `git --exec-path` (`<root>\ucrt64\libexec\git-core`, or `mingw64` or
+  `clangarm64`) and takes `<root>\bin\bash.exe` if it exists. That wrapper
+  puts Git's `usr\bin` on the script's `PATH`, so `cp`, `sed` and the rest
+  resolve. `usr\bin\bash.exe` alone would not. The CLI never runs `bash`
+  from `PATH`: `C:\Windows\System32\bash.exe` is WSL's launcher, and a
+  script there would run in Linux against a translated folder. The lookup
+  runs on each script, about 300 ms on the VM, so Git Bash installed later
+  needs no restart unless `PATH` changed.
+- **No command from the working directory.** Windows looks for a bare
+  command name in the working directory before `PATH`, so a branch holding
+  `git.exe` would run as the bridge on the next Git call and could name its
+  own `bash.exe`. Reproduced on the VM. `convoy` and the service set
+  `NoDefaultCurrentDirectoryInExePath=1` at start
+  (`ignoreWorkingDirectoryInCommandSearch`, `src/lib/paths.ts`), which libuv
+  and `cmd.exe` read through `NeedCurrentDirectoryForExePathW`. It covers
+  every spawn by name, and children inherit it: a `cmd.exe` they start
+  needs `.\tool` for a tool in its folder. `GIT_EXEC_PATH` from the user's
+  own environment is honored, as Git honors it.
+- **Without Git Bash** (MinGit has `usr\bin\sh.exe`, which is dash, but no
+  `bash.exe`), the run fails before anything starts: "Scripts run in Git
+  Bash on Windows, and the Git on PATH has none (MinGit has no Bash).
+  Install Git for Windows from https://git-scm.com/download/win, make its
+  git the first on PATH, then restart convoy connect in a new terminal." A
+  worktree is already created by then; Retry runs the setup in it.
+- **Line endings.** On Windows `\r\n` in the script becomes `\n`, so a
+  script saved from a `core.autocrlf=true` checkout runs. A lone `\r`
+  stays. POSIX keeps the script as written.
+- **Paths and encoding.** `CONVOY_PARENT_PATH` and `CONVOY_WORKTREE_PATH`
+  are native (`C:\Users\…`; the parent went through `nativeGitPath`, as Git
+  prints `C:/Users/…`). Git Bash accepts them quoted (`cd
+  "$CONVOY_WORKTREE_PATH"`). `pwd` prints `/c/Users/…`, or `/tmp/…` under
+  the temp folder, which Git Bash mounts there; `pwd -W` prints
+  `C:/Users/…`. Git Bash passes UTF-8 through; a native program's output is
+  in its own code page.
+- **Stop and timeout.** The tree kill in [Stop](#stop) alone misses most of
+  a script. When Git Bash runs an MSYS command (`sleep`, `cp`, a second
+  `bash`), it forks a bash and that fork execs the command as a new Windows
+  process and exits, so the command's Windows parent is already gone. Seen
+  on the VM: `sleep.exe`'s parent PID named no process, while a native
+  `node.exe` kept a live bash as its parent. So each Windows script runs
+  with a unique `CONVOY_SCRIPT_RUN` in its environment, and a kill has two
+  steps:
+  1. The tree kill, first, while native parents still link their native
+     children (a `node.exe` and what it spawned), which MSYS doesn't list.
+  2. A second Git Bash walks MSYS's `/proc`, reads each process's
+     environment and `kill -9`s every one carrying that value, native
+     programs included. It repeats until a pass finds none, up to five
+     passes 0.2 s apart, and warns if one survives. Builtins only, except
+     `sleep`: each MSYS spawn costs about 100 ms. It runs with `bash -p`, so
+     no `BASH_ENV` file and no function from the environment runs, and
+     without `CONVOY_API_KEY`.
+
+  A background child of a script that already exited is found too. A
+  process that clears its environment (`env -i`) escapes, and so does a
+  native grandchild whose native parent was an MSYS orphan. Other runs
+  carry other values and keep going. Abort, timeout and shutdown share one
+  kill per run, and both `execute` and the runner's `shutdown()` return only
+  after it has finished. A stopped worktree setup fails its run once that
+  kill ends (about 2 s on Windows, at once on POSIX): `prepareWorktree`
+  stops waiting at the Stop, so the thread processor awaits the setup
+  runner's `shutdown()`. Without it, a foreground `convoy connect` would
+  exit before the MSYS sweep. The child is spawned hidden, without a
+  console window.
+- **Stop before start.** A Stop is latched for the runner's life and checked
+  before and after the Git Bash lookup. One that lands before the first
+  read, during the lookup (also when the lookup then fails), or while a
+  setup waits behind another Lane ends the run with "Stopped before the
+  script started", on every platform. Shutdown aborts only the runners
+  registered when it starts, so the thread processor also stops after the
+  pending-messages query and aborts a setup runner registered after
+  shutdown began. The spawn and its listeners happen in one turn, so a
+  failed spawn is reported as "Script could not start". Install guidance is
+  only for a missing `git` or one without Bash; any other failure of the
+  lookup (a missing folder, a timeout) reads "Script could not start:
+  <reason>". Both are `launchFailed`, so the thread processor's one-time
+  workspace recovery applies, as for an agent that couldn't launch.
+- **Command-line limit.** The script goes to `bash -c` as one argument.
+  Windows caps a command line at 32,767 characters, and Node escapes each
+  `"` and the backslashes before it, so a Workflow step near its
+  32,000-character limit with many quotes fails to start. Not handled.
+
 ## Test suite
 
 `src/__tests__/setup.ts` gives every test file a disposable profile: `HOME`,
@@ -485,8 +574,14 @@ history fixtures write
 their 50-commit chains with one `git fast-import`. A test that times out while
 Git still runs in its folder fails its teardown with `EBUSY`, so that error
 usually points at the timeout. Skipped on Windows, with reasons: symlink
-reads (Developer Mode), an unreadable folder (mode bits), setup scripts
-(Bash, slice 06).
+reads (Developer Mode), an unreadable folder (mode bits). Script runner and
+setup-script tests need Git Bash and skip with MinGit alone; `findGitBash`
+and the missing-Bash refusal run everywhere (the refusal on Windows only), on
+a fake install through `GIT_EXEC_PATH`. In Git Bash `$!` is an MSYS PID, so
+tests read the Windows one from `/proc/<pid>/winpid`. Git Bash takes about a
+second to print one, so timeouts that must land after it are 1.5 s there.
+The thread processor's teardown retries a folder a stopped setup's kill
+still holds.
 
 ## Native CI
 
@@ -525,7 +620,12 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    resolution and prompts, browser login, project listing, executable
    resolution, process trees, both Codex runners, private temp folders
    (`src/lib/paths.test.ts`), the Claude Code runtime folder, and from slice
-   05 `src/lib/git`, the worktree op processor and the thread processor. From
+   05 `src/lib/git`, the worktree op processor and the thread processor, and
+   from 06 the script runner and the worktree setup queue. The runner's Git
+   for Windows has Git Bash, so the setup-script tests run there too; the
+   step sets
+   `VITEST_REQUIRE_GIT_BASH`, so a lookup that stops finding it fails the
+   step instead of skipping them. From
    `connect/workflow.test.ts` and `lib/config/toml.test.ts`, only the agent
    `convoy` tests and slice 05's folder registration tests: the rest maps
    devcontainer folders with POSIX paths, and no slice owns that yet.
@@ -661,6 +761,28 @@ Bedrock in the bridge's environment only.
 | The run's checkpoint | `README.md` +1 line and `hello ü.txt`; main checkout untouched |
 | Remove from the web, the worktree changes and history views | Not run live. The op processor test reads a linked worktree's history and changes, then removes it; the removal Windows leaves half done is covered in `worktrees.test.ts` and was seen on the VM |
 | A live multi-repo folder | Not run |
+| `cli-windows` CI job | Not run yet |
+
+Slice 06, 2026-12-15, same VM and account, over SSH, no WSL, in folders with
+spaces. MinGit 2.56.1 first; then PortableGit 2.56.1 (Git for Windows,
+`ucrt64`, installed per user without admin rights) first on `PATH`.
+Snapshot at `4c268ee5d` plus this change, hoisted install; packed CLI
+0.242.0; Claude Code 2.1.347 (native `claude.exe`) as the bridge's only
+runtime.
+
+| Check | Result |
+|---|---|
+| A script with MinGit only, before the change | "Script could not start: spawn bash ENOENT"; with a fake `bash.exe` first on `PATH`, the runner tried to run it (`EFTYPE`) |
+| The same after | The install guidance, both ways; ordinary worktree, Git and thread processor tests pass (227, 32 skipped) |
+| A `git.exe` in the checkout (Node standing in) before the fix | `git --version` there printed `v24.24.0` |
+| Process links during a Git Bash script | `sleep.exe`'s parent PID named no process; `node.exe`'s parent was a live bash; MSYS `/proc` listed both with the run's tag |
+| Script runner and thread processor tests with Git Bash, before the tagged kill | Stop left a background `sleep` running; two setup tests failed on `EBUSY` from it |
+| CI step 5 as written, with Git Bash and `VITEST_REQUIRE_GIT_BASH=1` | 771 pass, 19 skipped (31 files); with the flag and MinGit only, the script runner file fails at load |
+| Packed smoke, including connect from the install and from `npx` | Pass |
+| A Workflow Bash step from Convoy with MinGit only | The thread's run failed with the install guidance |
+| The same with Git Bash: a CRLF script printing Unicode, `pwd -W`, a native `node`, three ticks a second apart, stderr, `exit 7` | Streamed into the thread as written, no `\r` errors, `CONVOY_API_KEY` unset; the step failed with "exited with code 7" |
+| Two Workflow runs of a script with a background `sleep`, a background native `node` and a loop; Stop one from Convoy | The stopped run's tagged processes were gone; the other run's bash, `sleep`, `node` and loop kept going, then stopped the same way; no `sleep` or `bash` left, no cleanup warning |
+| A worktree setup script from Convoy | Not run live: approval needs a web session. Covered by the thread processor and setup queue tests above |
 | `cli-windows` CI job | Not run yet |
 
 The task reports on OS-2982 and OS-2780 assign each full-suite failure cause to a slice.

@@ -1221,18 +1221,24 @@ The pending-worktree block of the thread processor:
   `<repoKey>`…"), runs the script through `createScriptRunner`, and streams
   its output as `convoy_script_output` chunks, then the runner's `script-exit`
   notice.
-- The script runs as `bash -c` with the new worktree's root as cwd and the
+- The script runs as `bash -c` (Git Bash on Windows, never WSL's `bash`:
+  [cli-windows.md](cli-windows.md#scripts)) with the new worktree's root as cwd and the
   CLI's own environment plus `CONVOY_PARENT_PATH` (root of the checkout the
   worktree came from, `git rev-parse --show-toplevel` there, since a
   registered path may be a subdirectory), `CONVOY_WORKTREE_PATH` (root of the
   new worktree) and `CONVOY_BRANCH`.
 - The timeout is a fixed 30 minutes. Stop, a lost claim, and a dead output
-  stream (an append the server rejects) abort one latched signal per run. The
-  CLI checks it before creating the worktree, while waiting behind another
-  Lane, and right before spawning the script, and a running script's process
-  group is killed, as for a Workflow Bash step. A CLI shutdown during setup
-  fails the run with "CLI stopped during response generation", like an agent
-  run.
+  stream (an append the server rejects) abort one latched signal per run. A
+  rejected append aborts it as soon as the send fails for good (the flush
+  buffer's `onFailure`), so a script that printed one line and went quiet
+  stops too. The CLI checks it before creating the worktree, while waiting
+  behind another Lane, and right before spawning the script, and a running
+  script's process group is killed, as for a Workflow Bash step. A CLI
+  shutdown during setup fails the run with "CLI stopped during response
+  generation", like an agent run. A shutdown whose abort loop ran before
+  the setup runner was registered aborts it on registration, and the
+  thread processor waits for the setup script's kill before going on
+  (OS-2985).
 - A non-zero exit or a timeout fails the run ("Worktree setup for
   `<repoKey>` exited with code N. Retry runs it again in the same
   worktree."). `resolveCreated` runs only after the script succeeds, so the

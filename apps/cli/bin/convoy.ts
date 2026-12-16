@@ -19,6 +19,9 @@ import { normalizeCommandArgv } from "../src/lib/argv.js";
 import chalk from "chalk";
 import { isProjectEnvironment } from "../src/commands/project/launcher.js";
 import { refuseSavedOnWindows } from "../src/commands/environment/resolution.js";
+import { ignoreWorkingDirectoryInCommandSearch } from "../src/lib/paths.js";
+
+ignoreWorkingDirectoryInCommandSearch();
 
 // EPIPE guard: a downstream reader (`| head`, `| jq`) may close the pipe while we
 // are still writing, which would otherwise surface as an unhandled Node stack.
