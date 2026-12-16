@@ -1,7 +1,6 @@
 import React from "react";
 import { ControllerFieldState, ControllerRenderProps, UseControllerProps, UseFormStateReturn, Path } from "react-hook-form";
 import { FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "../ui/form";
-import { cn } from "@/lib/utils";
 import { Info } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 
@@ -67,10 +66,6 @@ export function FormFieldExt<TFieldValues extends Record<string, any> = Record<s
       {...props}
     />
   );
-}
-
-export function FormFieldsInline({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("flex gap-5 items-start", className)}>{children}</div>;
 }
 
 export function FormFieldHelp({ help }: { help?: string }) {
