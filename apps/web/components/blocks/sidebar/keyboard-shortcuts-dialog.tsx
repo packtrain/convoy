@@ -175,7 +175,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   },
   {
     title: "Text editor",
-    shortcuts: [{ label: "Table options (caret in a table)", write: true, hotkeys: [TABLE_MENU_SHORTCUT] }],
+    shortcuts: [{ label: "Table row menu, again for columns (caret in a table)", write: true, hotkeys: [TABLE_MENU_SHORTCUT] }],
   },
   {
     title: "Board",

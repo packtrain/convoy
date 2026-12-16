@@ -70,9 +70,16 @@ const markdownRows = (editor: Editor) =>
     .filter((line) => line.trim())
     .map((line) => line.replace(/ +/g, " ").replace(/-+/g, "-"));
 
-/** Opens the table menu from the keyboard, then picks an action. */
-async function pick(editor: Editor, label: string) {
+/** Opens the row menu from the keyboard, or the column menu with a second Shift+F10. */
+async function openMenu(editor: Editor, menu: "row" | "column") {
   fireEvent.keyDown(editor.view.dom, { key: "F10", shiftKey: true });
+  if (menu === "column") fireEvent.keyDown(await screen.findByRole("menu", { name: "Row options" }), { key: "F10", shiftKey: true });
+  return screen.findByRole("menu", { name: menu === "row" ? "Row options" : "Column options" });
+}
+
+/** Opens the menu that holds `label`, then picks it. */
+async function pick(editor: Editor, label: string) {
+  await openMenu(editor, /column/.test(label) ? "column" : "row");
   const item = await screen.findByRole("menuitem", { name: label });
   fireEvent.click(item);
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -122,7 +129,7 @@ describe("table controls", () => {
     for (const [anchor, head] of [[cellWith(editor, "B2"), after], [after, cellWith(editor, "B2")]]) {
       act(() => void editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, anchor, head))));
       fireEvent.keyDown(editor.view.dom, { key: "F10", shiftKey: true });
-      expect(screen.queryByRole("button", { name: "Table options" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Row options" })).toBeNull();
       expect(screen.queryByRole("menu")).toBeNull();
       // A table there would land inside B2, and Markdown cells can't hold one.
       expect((screen.getByRole("button", { name: "Insert table" }) as HTMLButtonElement).disabled).toBe(true);
@@ -158,20 +165,33 @@ describe("table controls", () => {
     await waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
   });
 
-  test("the button follows the caret to another cell, and its menu acts on that cell", async () => {
+  test("the outline and both buttons follow the caret to another cell, and their menus act on that cell", async () => {
     const editor = await renderEditor(GRID);
-    // jsdom has no layout: each cell gets a box by its label, column A at x 0–100, row 1 at y 0–30.
+    // jsdom has no layout: each cell gets a box by its label, column A at x 0–100, row 1 at y 0–30; the table sits at 0, 0.
     for (const cell of editor.view.dom.querySelectorAll<HTMLElement>("th, td")) {
       const [column, row] = [cell.textContent!.charCodeAt(0) - 65, Number(cell.textContent!.slice(1)) - 1];
       cell.getBoundingClientRect = () => new DOMRect(column * 100, row * 30, 100, 30);
     }
-    const buttonBox = () => screen.getByRole("button", { name: "Table options" }).parentElement!.style.transform;
+    const outline = () => screen.getByRole("button", { name: "Row options" }).closest<HTMLElement>("[data-table-cell-outline]")!.style;
+    const box = () => [outline().transform, outline().width, outline().height, outline().getPropertyValue("--table-top"), outline().getPropertyValue("--table-left")];
     await caretIn(editor, "A1");
-    await waitFor(() => expect(buttonBox()).toBe("translate(100px, 15px)"));
+    await waitFor(() => expect(box()).toEqual(["translate(0px, 0px)", "100px", "30px", "0px", "0px"]));
 
     await caretIn(editor, "C3");
-    await waitFor(() => expect(buttonBox()).toBe("translate(300px, 75px)"));
-    fireEvent.keyDown(screen.getByRole("button", { name: "Table options" }), { key: "Enter" });
+    await waitFor(() => expect(box().join(" ")).toEqual(["translate(200px, 60px)", "100px", "30px", "-60px", "-200px"].join(" ")));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Column options" }), { key: "Enter" });
+    const columnMenu = await screen.findByRole("menu", { name: "Column options" });
+    expect([...columnMenu.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual([
+      "Add column left",
+      "Add column right",
+      "Delete column",
+      "Delete table",
+    ]);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete column" }));
+    expect(markdownRows(editor)[0]).toBe("| A1 | B1 | D1 |");
+
+    await caretIn(editor, "D3");
+    fireEvent.keyDown(screen.getByRole("button", { name: "Row options" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete row" }));
     expect(markdownRows(editor).map((row) => row.split(" ")[1])).toEqual(["A1", "-", "A2", "A4"]);
   });
@@ -191,7 +211,8 @@ describe("table controls", () => {
   test("the cell menu adds rows and columns, and removes a middle row and column; the Markdown follows", async () => {
     const editor = await renderEditor(GRID);
     await caretIn(editor, "B2");
-    expect(await screen.findByRole("button", { name: "Table options" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Row options" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Column options" })).toBeTruthy();
 
     await pick(editor, "Delete row");
     await caretIn(editor, "C3");
@@ -243,22 +264,40 @@ describe("table controls", () => {
     // The caret landed in the next table; deleting that one too leaves no table and no menu button.
     await pick(editor, "Delete table");
     expect(tables()).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: "Table options" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Row options" })).toBeNull();
   });
 
-  test("the menu disables Delete row and Delete column on a table's only row or column", async () => {
+  test("Shift+F10 opens the row menu and again switches to the column menu; each disables its delete on a table's only row or column", async () => {
     const editor = await renderEditor("| H |\n| --- |");
     await caretIn(editor, "H");
-    fireEvent.keyDown(editor.view.dom, { key: "F10", shiftKey: true });
-
     const item = async (name: string) => (await screen.findByRole("menuitem", { name })).hasAttribute("data-disabled");
+
+    const rowMenu = await openMenu(editor, "row");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Add row above" })));
+    expect([...rowMenu.querySelectorAll("[role=menuitem]")].map((node) => node.textContent)).toEqual([
+      "Add row above",
+      "Add row below",
+      "Delete row",
+      "Delete table",
+    ]);
     expect(await item("Delete row")).toBe(true);
-    expect(await item("Delete column")).toBe(true);
     expect(await item("Delete table")).toBe(false);
 
+    fireEvent.keyDown(rowMenu, { key: "F10", shiftKey: true });
+    await screen.findByRole("menu", { name: "Column options" });
+    await waitFor(() => expect(screen.queryByRole("menu", { name: "Row options" })).toBeNull());
+    expect(await item("Delete column")).toBe(true);
+    // The closing row menu must not pull focus back to the editor and so close this one.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Add column left" }));
+
+    fireEvent.keyDown(screen.getByRole("menu", { name: "Column options" }), { key: "F10", shiftKey: true });
+    await screen.findByRole("menu", { name: "Row options" });
     // A row added while the menu is open, by a collaborator say, enables Delete row.
     act(() => void editor.commands.addRowAfter());
     await waitFor(async () => expect(await item("Delete row")).toBe(false));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
   });
 
   test("a read-only editor shows neither the insert button nor the menu", async () => {
@@ -267,7 +306,8 @@ describe("table controls", () => {
     fireEvent.keyDown(editor.view.dom, { key: "F10", shiftKey: true });
 
     expect(screen.queryByRole("button", { name: "Insert table" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Table options" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Row options" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Column options" })).toBeNull();
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
