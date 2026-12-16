@@ -179,7 +179,11 @@ test("hero selection, disclosure, product styles and mobile layout", async (t) =
     assert.equal(await page.getByRole("complementary", {name:"Task details"}).count(), 0);
     await page.getByRole("button", {name:"Toggle task details"}).click();
     assert(await page.getByRole("complementary", {name:"Task details"}).isVisible());
+    await page.setViewportSize({ width: 1000, height: 844 });
+    await page.getByRole("button", {name:"Project preview"}).click();
+    assert.equal(await page.getByRole("complementary", {name:"Example workspace navigation"}).isVisible(), false, "Below 1100px the project view omits navigation");
     await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.getByRole("region", {name:"Project organization preview"}).count(), 0, "Phones show only the thread view");
     const threadList = page.getByRole("complementary", {name:"Example threads"});
     const showThreads = page.getByRole("button", {name:"Show threads"});
     assert.equal(await page.getByRole("navigation", {name:"Preview navigation"}).isVisible(), false, "Mobile has no preview tabs");

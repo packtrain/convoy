@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Plus, MoreHorizontal, Bug, Layers3, Sparkles, SquareCheckBig, PanelLeft, PanelRight, Wrench, FileText } from "lucide-react";
 import { ProjectOrganizationPreview } from "./project-organization";
 import { WatchTowerPreview, watchThreads } from "./watch-tower";
@@ -27,6 +27,8 @@ type Destination = "threads" | "watch-tower" | "project";
 const tour: { destination: Destination; task?: string }[] = [{ destination: "threads" }, { destination: "project" }, { destination: "project", task: "NS-139" }, { destination: "watch-tower" }];
 const STEP_MS = 4000;
 const RESUME_MS = 10000;
+const PHONE = "(max-width: 760px)";
+const subscribePhone = (onChange: () => void) => { const query = window.matchMedia(PHONE); query.addEventListener("change", onChange); return () => query.removeEventListener("change", onChange); };
 
 // Product source references and deliberate crops: docs/specs/landing-hero.md.
 export function HeroPreview({ autoPlay = false }: { autoPlay?: boolean }) {
@@ -34,8 +36,11 @@ export function HeroPreview({ autoPlay = false }: { autoPlay?: boolean }) {
   const [projectTask, setProjectTask] = useState<string>();
   const [hold, setHold] = useState<"none" | "paused" | "cooldown">("none");
   const tourIndex = useRef(0);
+  // Phones show only the thread view: docs/specs/landing-hero.md.
+  const phone = useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE).matches, () => false);
+  const view = phone ? "threads" : destination;
   useEffect(() => {
-    if (!autoPlay || hold === "paused" || window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 760px)").matches) return;
+    if (!autoPlay || phone || hold === "paused" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const advance = () => {
       tourIndex.current = (tourIndex.current + 1) % tour.length;
       setDestination(tour[tourIndex.current].destination);
@@ -47,7 +52,7 @@ export function HeroPreview({ autoPlay = false }: { autoPlay?: boolean }) {
     }
     const id = setInterval(advance, STEP_MS);
     return () => clearInterval(id);
-  }, [autoPlay, hold]);
+  }, [autoPlay, hold, phone]);
   const holdHandlers = {
     onPointerEnter: () => setHold("paused"),
     onPointerLeave: () => setHold("cooldown"),
@@ -77,9 +82,9 @@ export function HeroPreview({ autoPlay = false }: { autoPlay?: boolean }) {
   };
 
   return (
-    <><nav {...holdHandlers} className={styles.compactNavigation} aria-label="Preview navigation"><button type="button" aria-pressed={destination === "threads"} onClick={() => setDestination("threads")}>Threads preview</button><button type="button" aria-pressed={destination === "watch-tower"} onClick={() => setDestination("watch-tower")}>Watch Tower preview</button><button type="button" aria-pressed={destination === "project"} onClick={() => setDestination("project")}>Project preview</button></nav><section {...holdHandlers} className={`${styles.preview} ${destination !== "threads" ? styles.watchTower : sidebarOpen && project === "Northstar" ? styles.withDetails : ""} ${mobileSidebarOpen ? styles.mobileDetailsOpen : ""}`} aria-label="Convoy interactive product preview">
-      <WorkspaceNavigation selectedList={selectedList} onSelectList={(name) => { setSelectedList(name); setProjectTask(undefined); setDestination("project"); }} className={styles.sidebar} destination={destination} onNavigate={(next) => { setDestination(next); if (next === "threads" && project !== "Northstar") setSelectedId(threads[0].id); }} />
-      {destination === "project" ? <ProjectOrganizationPreview key={`${selectedList}:${projectTask}`} listName={selectedList} initialMode={projectMode} initialTaskId={projectTask} onModeChange={setProjectMode} /> : destination === "watch-tower" ? <WatchTowerPreview mode={watchMode} onModeChange={setWatchMode} onOpen={(id) => { setSelectedId(id); setDestination("threads"); }} /> : <>
+    <><nav {...holdHandlers} className={styles.compactNavigation} aria-label="Preview navigation"><button type="button" aria-pressed={destination === "threads"} onClick={() => setDestination("threads")}>Threads preview</button><button type="button" aria-pressed={destination === "watch-tower"} onClick={() => setDestination("watch-tower")}>Watch Tower preview</button><button type="button" aria-pressed={destination === "project"} onClick={() => setDestination("project")}>Project preview</button></nav><section {...holdHandlers} className={`${styles.preview} ${view !== "threads" ? styles.watchTower : sidebarOpen && project === "Northstar" ? styles.withDetails : ""} ${mobileSidebarOpen ? styles.mobileDetailsOpen : ""}`} aria-label="Convoy interactive product preview">
+      <WorkspaceNavigation selectedList={selectedList} onSelectList={(name) => { setSelectedList(name); setProjectTask(undefined); setDestination("project"); }} className={styles.sidebar} destination={view} onNavigate={(next) => { setDestination(next); if (next === "threads" && project !== "Northstar") setSelectedId(threads[0].id); }} />
+      {view === "project" ? <ProjectOrganizationPreview key={`${selectedList}:${projectTask}`} listName={selectedList} initialMode={projectMode} initialTaskId={projectTask} onModeChange={setProjectMode} /> : view === "watch-tower" ? <WatchTowerPreview mode={watchMode} onModeChange={setWatchMode} onOpen={(id) => { setSelectedId(id); setDestination("threads"); }} /> : <>
       <ThreadNavigation className={`${styles.threadList} ${mobileThreadsOpen ? styles.mobileThreadsOpen : ""}`} selectedId={selectedId} onSelect={(id) => { setSelectedId(id); setMobileThreadsOpen(false); }} project={project} rows={visibleRows} />
       {mobileThreadsOpen && <button type="button" className={styles.scrim} aria-label="Close threads" onClick={() => setMobileThreadsOpen(false)} />}
 
