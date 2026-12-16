@@ -53,9 +53,10 @@ function RunBadge({ runtime, state }: { runtime: NonNullable<ProjectTask["runtim
   return <span className={styles.run} role="img" aria-label={`${runLabels[state]} run`}><RuntimeIcon runtime={runtime} /><span className={styles.runState} data-run={state}>{state === "working" && <Snake />}</span></span>;
 }
 // Product AgentThreadWorkCell: the latest thread in front, one earlier thread stacked behind it.
-export function Run({ task }: { task: ProjectTask }) {
+export function Run({ task, onOpen }: { task: ProjectTask; onOpen?: (id: string) => void }) {
   if (!task.runtime) return <span className={styles.muted}>—</span>;
-  return <span className={styles.runs}><RunBadge runtime={task.runtime} state={task.run ?? (task.status === "In Progress" ? "working" : "done")} />{task.earlierRun && <RunBadge runtime={task.earlierRun.runtime} state={task.earlierRun.run} />}</span>;
+  const badges = <><RunBadge runtime={task.runtime} state={task.run ?? (task.status === "In Progress" ? "working" : "done")} />{task.earlierRun && <RunBadge runtime={task.earlierRun.runtime} state={task.earlierRun.run} />}</>;
+  return onOpen ? <button type="button" className={`${styles.runs} ${styles.runButton}`} aria-label={`Open ${task.id} thread`} onClick={() => onOpen(task.id)}>{badges}</button> : <span className={styles.runs}>{badges}</span>;
 }
 
 export type BoardGroup = "status" | "assignee" | "owner" | "priority";
@@ -76,7 +77,7 @@ const boardColumns = (group: BoardGroup): Column[] => group === "priority"
 const tint = (color: string | undefined, percent: number) => color ? { background: `color-mix(in srgb, ${color} ${percent}%, transparent)` } : undefined;
 
 // Product table, KanbanCard and task-detail-sidebar references: landing-hero.md.
-export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMode = "table", initialTaskId, onModeChange, groupBy = "status", sections, startAt, compact = false }: { listName?: string; initialMode?: "table" | "board"; initialTaskId?: string; onModeChange?: (mode: "table" | "board") => void; groupBy?: BoardGroup; sections?: TableSection[]; startAt?: string; compact?: boolean }) {
+export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMode = "table", initialTaskId, onModeChange, groupBy = "status", sections, startAt, compact = false, phoneCrop = false, onOpenRun }: { phoneCrop?: boolean; onOpenRun?: (id: string) => void; listName?: string; initialMode?: "table" | "board"; initialTaskId?: string; onModeChange?: (mode: "table" | "board") => void; groupBy?: BoardGroup; sections?: TableSection[]; startAt?: string; compact?: boolean }) {
   const list = projectLists.find(item => item.name === listName) ?? projectLists[2];
   const [tasks, setTasks] = useState(list.tasks);
   const toggleDone = (id: string) => setTasks(items => items.map(task => task.id === id ? { ...task, status: task.status === "Done" ? "To Do" : "Done" } : task));
@@ -124,10 +125,10 @@ export function ProjectOrganizationPreview({ listName = "Milestone 1", initialMo
       {task.id === "NS-139" && <Progress subtasks={tasks.filter(item => item.parent === task.id)} />}
       <TaskRef task={task} />
     </div></td>
-    <td><Status task={task} /></td><td><Run task={task} /></td><td><Priority task={task} compact /></td><td><Assignee task={task} /></td>
+    <td><Status task={task} /></td><td><Run task={task} onOpen={onOpenRun} /></td><td><Priority task={task} compact /></td><td><Assignee task={task} /></td>
   </tr>;
 
-  return <section className={`${styles.preview} ${compact ? styles.compact : ""}`} aria-label="Project organization preview" data-project-view={mode}>
+  return <section className={`${styles.preview} ${compact ? styles.compact : ""} ${phoneCrop ? styles.phoneCrop : ""}`} aria-label="Project organization preview" data-project-view={mode}>
     <div className={styles.surface} inert={selected ? true : undefined}>
       <header className={styles.toolbar}>
         <h2>Northstar</h2>

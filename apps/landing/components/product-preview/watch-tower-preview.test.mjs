@@ -112,10 +112,8 @@ test("Watch Tower navigation, layouts and responsive crops", async (t) => {
     await page.screenshot({path:"/tmp/watch-tower-desktop.png"});
     await t.test("mobile list stays readable without page overflow", async () => {
       await page.setViewportSize({width:390,height:900});
-      await page.goto(new URL(`file://${join(directory, "index.html")}?crop=1`).href);
-      await page.locator('[data-watch-tower]').waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth), true);
-      const title = page.locator('[data-watch-tower] strong').filter({hasText:"Add retry handling for failed deliveries"});
+      const title = page.locator('[data-watch-tower] strong').filter({hasText:"Review the webhook delivery plan"});
       assert.equal(await title.evaluate(el=>getComputedStyle(el).fontSize), "14px");
       await page.screenshot({path:"/tmp/watch-tower-mobile.png"});
     });

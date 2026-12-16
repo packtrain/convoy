@@ -182,11 +182,12 @@ test("hero selection, disclosure, product styles and mobile layout", async (t) =
     await page.setViewportSize({ width: 1000, height: 844 });
     await page.getByRole("button", {name:"Project preview"}).click();
     assert.equal(await page.getByRole("complementary", {name:"Example workspace navigation"}).isVisible(), false, "Below 1100px the project view omits navigation");
+    await page.getByRole("button", {name:"Threads preview"}).click();
+    assert.equal(await page.getByRole("button", {name:"Open Northstar task list"}).count(), 0, "Wider frames keep the plain project header");
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.equal(await page.getByRole("region", {name:"Project organization preview"}).count(), 0, "Phones show only the thread view");
     const threadList = page.getByRole("complementary", {name:"Example threads"});
     const showThreads = page.getByRole("button", {name:"Show threads"});
-    assert.equal(await page.getByRole("navigation", {name:"Preview navigation"}).isVisible(), false, "Mobile has no preview tabs");
+    assert.equal(await page.getByRole("navigation", {name:"Preview navigation"}).isVisible(), false, "Phones get no preview tabs");
     assert.equal(await threadList.isVisible(), false, "Mobile hides the thread list behind a menu");
     assert(await page.getByRole("heading", { level: 2, name: "Review the webhook delivery plan" }).isVisible(), "Mobile opens on the thread view");
     await showThreads.click();
@@ -207,6 +208,21 @@ test("hero selection, disclosure, product styles and mobile layout", async (t) =
     await showThreads.click();
     await threadList.getByRole("button", {name:/NS-142/}).click();
     assert(await page.getByRole("heading", { level: 2, name: "Add retry handling for failed deliveries" }).isVisible());
+    const openTaskList = async () => { await showThreads.click(); await threadList.getByRole("button", {name:"Open Northstar task list"}).click(); };
+    await openTaskList();
+    const phoneProject = page.getByRole("region", {name:"Project organization preview"});
+    assert(await phoneProject.isVisible(), "The drawer's project name opens the task list");
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "The phone task list fits the screen");
+    assert.equal(await phoneProject.getByRole("textbox", {name:"Search project tasks"}).isVisible(), false, "Phones drop the task search");
+    assert.equal(await phoneProject.getByRole("columnheader", {name:"Assignee"}).isVisible(), false, "Phones drop the Assignee column");
+    await phoneProject.getByRole("button", {name:"Keep delivery filters in the URL", exact:true}).click();
+    assert(await page.getByRole("dialog", {name:"Task details: NS-136"}).isVisible(), "A task opens its sidebar");
+    await page.keyboard.press("Escape");
+    await phoneProject.getByRole("button", {name:"Open NS-139 thread"}).click();
+    assert(await page.getByRole("heading", { level: 2, name: "Review the webhook delivery plan" }).isVisible(), "A task run opens its thread");
+    await openTaskList();
+    await phoneProject.getByRole("button", {name:"Open NS-134 thread"}).click();
+    assert(await page.getByRole("heading", { level: 2, name: "Track delivery retry metrics" }).isVisible(), "A run without a listed thread opens its own task");
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
@@ -249,6 +265,9 @@ test("hero autoplay tours views, pauses on hover and resumes after a cooldown", 
     assert(await thread.isVisible(), "Leaving starts a cooldown longer than one step");
     await page.clock.runFor(1000);
     await project.waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.runFor(4000);
+    await details.waitFor();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByRole("region", { name: "Convoy interactive product preview" }).hover();
     await page.mouse.move(1, 1);

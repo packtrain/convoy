@@ -13,10 +13,14 @@ from the current product source without importing auth, Convex or editors.
 Users can select a thread and expand tool calls. The composer is read-only;
 the demo cannot execute agents. No network requests. The homepage hero
 adds a view tour, see [Hero autoplay](#hero-autoplay); nothing else loops.
-Below 1100px omit navigation. Below 760px show only the thread view, as phone
-apps do: a header button opens the thread list as a left drawer, and picking a
-thread or the backdrop closes it. Phones get no preview tabs. Keep conversation
-text at a readable fixed size.
+Below 1100px omit navigation; preview tabs above the frame switch views. Below
+760px there are no tabs, and the thread view works as phone apps do: a header
+button opens the thread list as a left drawer, and picking a thread or the
+backdrop closes it. The project name at the top of the drawer opens the task
+list. The phone task table uses its compact layout without the search input or
+the Assignee column. Keep conversation text at a readable fixed
+size. In the hero task table, a task title opens its task details and a Runs
+badge opens that task's thread.
 
 Validate the isolated rendering and interactions in a browser when possible.
 The existing hero PNG is an older reference. A matching capture of the current
@@ -684,8 +688,7 @@ to the next view: the thread, the project task table, the table with NS-139's
 task details open, then Watch Tower, and back to the thread. Pointer or focus
 inside the preview pauses the tour. When the pointer leaves, or focus moves
 out, it waits 10 seconds and then continues from the next view. The tour never
-moves focus. It does not run with reduced motion or below 760px, where the
-phone layout shows only the thread view. The remote-thread backdrop and the
+moves focus. It does not run with reduced motion. The remote-thread backdrop and the
 playground render `HeroPreview` without `autoPlay` and stay still.
 
 
