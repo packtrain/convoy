@@ -1,6 +1,6 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internalQuery, mutation, query, type QueryCtx } from "../_generated/server";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Id } from "../_generated/dataModel";
 import { getAuthenticatedUser, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { authorizeProjectAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission, hasProjectPermission } from "../../lib/authz/permissions";
@@ -23,6 +23,7 @@ import {
   getEnvironmentById,
   listActiveEnvironmentsByUser,
   listActiveProfilesByEnvironment,
+  type UserEnvironment,
 } from "./lib/environmentsRepo";
 import {
   deleteSetupRequest,
@@ -296,14 +297,15 @@ export const cloneRepositoryByKey = internalQuery({
   },
 });
 
-/** The environment an environment key belongs to, for the service's calls. */
-async function findEnvironmentByKey(ctx: QueryCtx, apiKey: string): Promise<Doc<"environments"> | null> {
+/** The user environment an environment key belongs to, for the service's calls. A team one has no set-up requests. */
+async function findEnvironmentByKey(ctx: QueryCtx, apiKey: string): Promise<UserEnvironment | null> {
   const key = await findValidAgentKey(ctx, apiKey);
-  return key ? await findEnvironmentByApiKeyId(ctx, key._id) : null;
+  const environment = key ? await findEnvironmentByApiKeyId(ctx, key._id) : null;
+  return environment?.scope === "user" ? environment : null;
 }
 
-async function requireOwnEnvironment(ctx: QueryCtx, userId: Id<"users">, environmentId: Id<"environments">): Promise<Doc<"environments">> {
+async function requireOwnEnvironment(ctx: QueryCtx, userId: Id<"users">, environmentId: Id<"environments">): Promise<UserEnvironment> {
   const environment = await ensure(getEnvironmentById(ctx, environmentId)).notDeleted(errors.ENVIRONMENT_NOT_FOUND);
-  ensure(environment.userId).eq(userId, errors.ENVIRONMENT_NOT_FOUND);
+  if (environment.scope !== "user" || environment.userId !== userId) throw new ConvexError(errors.ENVIRONMENT_NOT_FOUND);
   return environment;
 }

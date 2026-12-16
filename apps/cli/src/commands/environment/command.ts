@@ -9,7 +9,7 @@ import { EnvironmentController, loadEnvironment, runEnvironment } from "./workfl
 import { setTargetEnvironment } from "./resolution.js";
 import { containerName, type Environment } from "./validators.js";
 import type { LoginRuntime } from "../project/validators.js";
-import { enrollLocal, enrollManaged, enrollmentHint, enrollmentSummaries, receiveEnrollment, unenrollLocal, unenrollManaged } from "./enroll.js";
+import { requireToken, enrollLocal, enrollManaged, enrollmentHint, enrollmentSummaries, receiveEnrollment, unenrollLocal, unenrollManaged } from "./enroll.js";
 import { enrollmentSchema } from "./validators.js";
 
 async function readStdin(limit = 64 * 1024) {
@@ -70,13 +70,17 @@ export function registerEnvironmentCommands(program: Command) {
   command.command("enroll").description("Enroll this machine, or a managed environment with --env, so it is offered in every project")
     .option("--env, --environment <name>", "Managed environment to enroll from this host")
     .option("--url <url>", "Convoy backend URL")
+    .option("--token <token>", "One-time token from Organization settings → Environments: enrolls an isolated machine as a team environment, with no browser step")
     .action(options => report(async () => {
+      // Before Docker is consulted for a managed target.
+      if (options.token !== undefined) requireToken(options.token);
       if (options.environment) await enrollManaged(await loadEnvironment(options.environment), options);
       else await enrollLocal(options);
     }));
   command.command("unenroll").description("Delete this machine's environment, or a managed one with --env, from a Convoy backend")
     .option("--env, --environment <name>", "Managed environment to unenroll from this host")
     .option("--url <url>", "Convoy backend URL; needed when enrolled on more than one")
+    .option("--id <environmentId>", "Remove only if this backend's enrollment is this environment")
     .action(options => report(async () => {
       if (options.environment) await unenrollManaged(await loadEnvironment(options.environment), options);
       else await unenrollLocal(options);

@@ -321,3 +321,15 @@ it("~/ resolves to the home folder, or to /workspace in a shared managed Docker 
   expect(setupRoot(undefined, "/home/me")).toBe("/home/me");
   expect(setupRoot(["/projects"], "/home/me")).toBe("/workspace");
 });
+
+// A team key mints no worker keys, so a leftover isolated profile is never renewed from it (CR round 1 #10).
+it("offers no current key to mint from on a team enrollment", async () => {
+  const home = mkdtempSync(join(tmpdir(), "cv-enrollments-")); homes.push(home);
+  updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-t", apiKey: "key-t", scope: "team" }));
+  const monitor = new EnrollmentMonitor(home, async () => ({ status: "ok" as const, environmentId: "env-t", name: "Box", apiKeyId: "id-t" }), instancesFile(home));
+  await monitor.beat();
+  expect(monitor.accepted()).toHaveLength(1);
+  expect(monitor.current(URL_A)).toBeUndefined();
+  // Nor does it release leftover registrations that wait on this backend's key (CR round 2 #8).
+  expect(monitor.keys()).toEqual(new Map([[URL_A, null]]));
+});

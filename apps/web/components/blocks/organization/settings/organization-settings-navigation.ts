@@ -2,6 +2,7 @@ import {
   Bot,
   ClipboardList,
   FolderKanban,
+  HardDrive,
   LayoutTemplate,
   MessageSquareText,
   Settings,
@@ -95,6 +96,17 @@ export function getOrganizationSettingsNavItems(
       href: appRoute.organizationSettings(organizationSlug, "skills"),
       isActive: activeSection === "skills",
     },
+    ...(devSettings.teamEnvironments
+      ? [
+          {
+            id: "environments",
+            label: ORGANIZATION_SETTINGS_SECTION_LABELS.environments,
+            icon: HardDrive,
+            href: appRoute.organizationSettings(organizationSlug, "environments"),
+            isActive: activeSection === "environments",
+          },
+        ]
+      : []),
     ...(devSettings.showUnfinishedItems
       ? FUTURE_ORGANIZATION_SETTINGS_ITEMS.map((item) => ({
           ...item,

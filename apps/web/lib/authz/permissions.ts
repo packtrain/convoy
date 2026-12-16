@@ -26,6 +26,9 @@ export const OrgPermission = {
 
   // Skill management
   SKILLS_MANAGE: "skills:manage",
+
+  // Team environments: create, enroll, rename and delete (docs/specs/cli-team-environments.md)
+  ENVIRONMENTS_MANAGE: "environments:manage",
 } as const;
 
 export type OrgPermission = (typeof OrgPermission)[keyof typeof OrgPermission];
@@ -87,6 +90,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrgRole, readonly OrgPermission[]> = {
     OrgPermission.SLASH_COMMANDS_MANAGE,
     OrgPermission.AGENTS_MANAGE,
     OrgPermission.SKILLS_MANAGE,
+    OrgPermission.ENVIRONMENTS_MANAGE,
   ],
   [OrgRole.ADMIN]: [
     OrgPermission.ORG_UPDATE,
@@ -99,6 +103,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrgRole, readonly OrgPermission[]> = {
     OrgPermission.SLASH_COMMANDS_MANAGE,
     OrgPermission.AGENTS_MANAGE,
     OrgPermission.SKILLS_MANAGE,
+    OrgPermission.ENVIRONMENTS_MANAGE,
   ],
   [OrgRole.MEMBER]: [OrgPermission.PROJECT_CREATE],
 } as const;

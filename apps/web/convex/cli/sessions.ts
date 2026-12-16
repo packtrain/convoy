@@ -3,7 +3,7 @@ import { mutation, query, internalMutation, type QueryCtx } from "../_generated/
 import type { Doc, Id } from "../_generated/dataModel";
 import { requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
-import { getAuthenticatedUser } from "../lib/access/auth";
+import { getAuthenticatedUser, isOwnedApiKey } from "../lib/access/auth";
 import { API_KEY_USAGE_MIN_INTERVAL_MS } from "../lib/access/apiKeys";
 import { touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
 import { findValidAgentKey } from "./lib/permissions";
@@ -253,7 +253,7 @@ export const heartbeatByKey = mutation({
   handler: async (ctx, args) => {
     // MCP OAuth keys are audience-bound to the MCP endpoint, as in `withAgentAuth`.
     const key = await findValidAgentKey(ctx, args.apiKey);
-    if (!key) {
+    if (!isOwnedApiKey(key)) {
       return "unauthorized";
     }
 
@@ -282,7 +282,7 @@ export const updateRuntimeLoginByKey = mutation({
   returns: v.union(v.literal("ok"), v.literal("session_not_found"), v.literal("unauthorized")),
   handler: async (ctx, args) => {
     const key = await findValidAgentKey(ctx, args.apiKey);
-    if (!key) {
+    if (!isOwnedApiKey(key)) {
       return "unauthorized";
     }
     const session = await resolveOwnedSession(ctx, args.sessionId, key.userId);

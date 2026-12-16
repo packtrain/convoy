@@ -4,7 +4,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { getApiKeyById, findApiKeyByHash } from "../../apiKeys/lib/apiKeysRepo";
 import type { WorkerKeyStatus } from "../../apiKeys/lib/validators";
 import { env, type MutationCtx, type QueryCtx } from "../../_generated/server";
-import type { Doc } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { hashApiKey, isApiKeyExpired } from "./apiKeys";
 import { getUserByTokenIdentifier } from "../../users/lib/usersRepo";
 import { normalizeEmail } from "../shared/strings";
@@ -98,7 +98,8 @@ export async function getOptionalAuthenticatedAccess(
       .withIndex("by_keyHash", (q) => q.eq("keyHash", keyHash))
       .unique();
 
-    if (!apiKeyDoc) return null;
+    // A team environment's key has no owner and acts as no user (cli-team-environments.md#identities).
+    if (!isOwnedApiKey(apiKeyDoc)) return null;
     if (!await isApiKeyValid(ctx, apiKeyDoc)) return null;
 
     const user = await ctx.db.get("users", apiKeyDoc.userId);
@@ -158,7 +159,7 @@ export async function getOptionalAuthenticatedUser(
 /** Resolve the supplied key once, retaining JWT-owner checks when both are present. */
 export async function getAuthenticatedApiKey(ctx: QueryCtx | MutationCtx, apiKey: string) {
   const key = await findApiKeyByHash(ctx, await hashApiKey(apiKey));
-  if (!key || !await isApiKeyValid(ctx, key)) throw new ConvexError("Not authenticated");
+  if (!isOwnedApiKey(key) || !await isApiKeyValid(ctx, key)) throw new ConvexError("Not authenticated");
   const user = await ctx.db.get("users", key.userId);
   if (!user) throw new ConvexError("Not authenticated");
   if (await ctx.auth.getUserIdentity()) {
@@ -166,6 +167,13 @@ export async function getAuthenticatedApiKey(ctx: QueryCtx | MutationCtx, apiKey
     if (jwt.user._id !== key.userId) throw new ConvexError("Not authenticated");
   }
   return { key, principal: { userId: key.userId, apiKeyScope: normalizeApiKeyScope(key) } };
+}
+
+/** A key a user owns; a team environment's key has none and authenticates as nobody. */
+export type OwnedApiKey = Doc<"apiKeys"> & { userId: Id<"users"> };
+
+export function isOwnedApiKey(key: Doc<"apiKeys"> | null): key is OwnedApiKey {
+  return key?.userId !== undefined;
 }
 
 /** A manual key, or an environment key minting its isolated projects' workers (cli-user-environments.md). */
@@ -180,7 +188,7 @@ export function getWorkerKeyStatus(
   now = Date.now(),
 ): WorkerKeyStatus {
   if (isApiKeyExpired(key, now)) return "expired";
-  if (!key.sourceKeyId || !key.scope || key.scope.projectIds.length !== 1) return "invalid";
+  if (!key.userId || !key.sourceKeyId || !key.scope || key.scope.projectIds.length !== 1) return "invalid";
   if (!source) return "source-deleted";
   if (!isWorkerSourceKey(source) || source.userId !== key.userId) return "invalid";
   if (isApiKeyExpired(source, now)) return "source-expired";

@@ -1,6 +1,9 @@
 /** One TTL everywhere: challenge expiry, CLI poll timeout, janitor schedule. */
 export const CLI_LOGIN_TTL_MS = 10 * 60 * 1000;
 
+/** A team environment's enrollment token works once, within this window (cli-team-environments.md). */
+export const TEAM_ENROLLMENT_TOKEN_TTL_MS = 60 * 60 * 1000;
+
 /** Janitor grace after TTL before the row is deleted. */
 export const CLI_LOGIN_CLEANUP_GRACE_MS = 60 * 1000;
 

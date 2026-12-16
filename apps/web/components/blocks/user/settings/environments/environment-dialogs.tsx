@@ -25,7 +25,8 @@ import { showConvexErrorToast } from "@/lib/errors";
 
 const DELETE_CONFIRMATION = "delete";
 
-type EnvironmentRef = { _id: Id<"environments">; name: string; hostname?: string };
+/** `team`: unenroll is offered only once its machine connected, and names the environment so it removes no other. */
+type EnvironmentRef = { _id: Id<"environments">; name: string; hostname?: string; team?: { connected: boolean } };
 
 /** An `environment` subcommand with this backend's URL filled in. */
 function environmentCommand(subcommand: "enroll" | "unenroll") {
@@ -145,7 +146,7 @@ export function DeleteEnvironmentDialog({ environment, onClose }: { environment:
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {environment?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            Running turns stop. Files on the machine stay.
+            {environment?.team?.connected === false ? "No machine has connected with it yet." : "Running turns stop. Files on the machine stay."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label className="flex flex-col gap-2 text-sm">
@@ -154,13 +155,15 @@ export function DeleteEnvironmentDialog({ environment, onClose }: { environment:
           </span>
           <Input value={typed} onChange={(event) => setTyped(event.target.value)} aria-label="Type delete to confirm" autoComplete="off" autoFocus />
         </label>
-        <div className="min-w-0 text-sm">
-          <p>
-            {managed ? "Or run this on the host. " : "Or run this on the machine. "}
-            It also removes the enrollment there, and stops the service if nothing else uses it.
-          </p>
-          <CommandBlock command={`${environmentCommand("unenroll")}${managed ? ` --env ${managed}` : ""}`} />
-        </div>
+        {environment?.team?.connected !== false && (
+          <div className="min-w-0 text-sm">
+            <p>
+              {managed ? "Or run this on the host. " : "Or run this on the machine. "}
+              It also removes the enrollment there, and stops the service if nothing else uses it.
+            </p>
+            <CommandBlock command={`${environmentCommand("unenroll")}${managed ? ` --env ${managed}` : ""}${environment?.team ? ` --id ${environment._id}` : ""}`} />
+          </div>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel onClick={close}>Cancel</AlertDialogCancel>
           <AlertDialogAction

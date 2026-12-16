@@ -21,9 +21,13 @@ export type Environment = z.infer<typeof environmentSchema>;
 export const enrollmentSchema = z.object({
   url: z.string().url(), environmentId: z.string().min(1).max(100), apiKey: z.string().min(1).max(4096),
   name: z.string().max(100).optional(),
+  /** "team": an organization's machine, enrolled with `--token`; missing means a user environment. Spec: docs/specs/cli-team-environments.md */
+  scope: z.literal("team").optional(),
 }).strict();
 export type Enrollment = z.infer<typeof enrollmentSchema>;
-export const localEnvironmentSchema = z.object({ schema: z.literal(1), mode: environmentModeSchema, enrollments: z.array(enrollmentSchema).max(16).optional() }).strict();
+/** Backends one machine can be enrolled on. */
+export const MAX_ENROLLMENTS = 16;
+export const localEnvironmentSchema = z.object({ schema: z.literal(1), mode: environmentModeSchema, enrollments: z.array(enrollmentSchema).max(MAX_ENROLLMENTS).optional() }).strict();
 export type LocalEnvironment = z.infer<typeof localEnvironmentSchema>;
 /** What isolated mode's prerequisites depend on; `userns` holds bubblewrap's error when its probe failed. */
 export interface LauncherFacts { bwrap?: string; userns?: string; apparmor: boolean; node: string; nodeRootOwned: boolean; cli: string; cliRootOwned: boolean }

@@ -156,6 +156,7 @@ describe("appRoute", () => {
       "prompts",
       "agents",
       "skills",
+      "environments",
     ]);
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.general).toBe("General");
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.members).toBe("Members");
@@ -163,6 +164,7 @@ describe("appRoute", () => {
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.prompts).toBe("Prompts");
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.agents).toBe("Agents");
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.skills).toBe("Skills");
+    expect(ORGANIZATION_SETTINGS_SECTION_LABELS.environments).toBe("Environments");
     expect(isOrganizationSettingsSection("general")).toBe(true);
     expect(isOrganizationSettingsSection("members")).toBe(true);
     expect(isOrganizationSettingsSection("projects")).toBe(true);

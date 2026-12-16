@@ -16,6 +16,12 @@ export const errors = {
   SESSION_CONFLICT: "Another CLI session is already active for this project.",
   PROFILE_NOT_FOUND: "Profile not found",
   ENVIRONMENT_NOT_FOUND: "Environment not found",
+  ENVIRONMENTS_MANAGE_REQUIRED: "Only organization owners and admins can manage environments.",
+  TEAM_ENVIRONMENT_NEEDS_ISOLATED:
+    "Team environments need an isolated machine. On Linux, run the isolation installer (install.py); on a Mac, use a managed Docker environment (--env <name>).",
+  TEAM_ENVIRONMENT_PROJECT_INVALID: "Pick a project in this organization.",
+  TEAM_ENVIRONMENT_ENROLLED: "This environment's machine has already connected. To move it to another machine, delete it and add it again.",
+  TEAM_ENVIRONMENTS_LIMIT: "An organization can have at most 100 team environments. Delete one first.",
   ENVIRONMENT_NAME_REQUIRED: "Enter a name.",
   ENVIRONMENT_NAME_TOO_LONG: "Environment name is too long: at most 100 characters.",
   ENVIRONMENT_INSTANCE_ID_INVALID: "instanceId must be 1 to 100 characters",

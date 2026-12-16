@@ -1,0 +1,167 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import type { Id } from "@/convex/_generated/dataModel";
+import { TeamEnvironmentsSection } from "./index";
+
+const queries = vi.hoisted(() => ({ role: "admin" as string | null, environments: [] as unknown[] }));
+const createToken = vi.hoisted(() => vi.fn(async () => ({ token: "chal.ver", expiresAt: 0 })));
+const createTeam = vi.hoisted(() => vi.fn());
+const projects = vi.hoisted(() => ({ list: [{ _id: "p1", name: "Web", isArchived: false }] }));
+vi.mock("convex/react", () => ({
+  useQuery: (name: string, args: unknown) => args === "skip" ? undefined : name === "getMyRole" ? queries.role : name === "listTeam" ? queries.environments
+    : name === "listAllForOrganization" ? projects.list : [],
+  useMutation: (name: string) => name === "createEnrollmentToken" ? createToken : name === "createTeam" ? createTeam : vi.fn(),
+}));
+vi.mock("@/convex/_generated/api", () => ({
+  api: {
+    organizations: { members: { getMyRole: "getMyRole" } },
+    projects: { core: { listAllForOrganization: "listAllForOrganization" } },
+    cli: { environments: { listTeam: "listTeam", createTeam: "createTeam", createEnrollmentToken: "createEnrollmentToken", rename: "rename", remove: "remove" } },
+  },
+}));
+
+// Radix Select calls these, which jsdom lacks.
+Element.prototype.scrollIntoView = () => {};
+Element.prototype.hasPointerCapture = () => false;
+const organizationId = "org1" as Id<"organizations">;
+const row = { _id: "e1", name: "Build box", isOnline: false, enrolled: false, connected: false, projects: [{ _id: "p1", name: "Web" }], createdByName: "Ana", createdAt: 0 };
+afterEach(() => { cleanup(); queries.role = "admin"; queries.environments = []; projects.list = [{ _id: "p1", name: "Web", isArchived: false }]; vi.clearAllMocks(); });
+const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name: `Environment options for ${name}` }), { button: 0, ctrlKey: false });
+
+test("a member who is not an admin sees the notice and no list", () => {
+  queries.role = "member";
+  queries.environments = [row];
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  expect(screen.getByText("Only organization owners and admins can manage environments.")).toBeTruthy();
+  expect(screen.queryByText("Build box")).toBeNull();
+});
+
+test("a row waiting for its machine shows the project and creator, and New command shows a fresh enroll command", async () => {
+  queries.environments = [row, { ...row, _id: "e2", name: "Old box", hostname: "old", enrolled: true, connected: true, isOnline: true }];
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  expect(screen.getByText("Waiting for the machine · Web · Added by Ana")).toBeTruthy();
+  expect(screen.getByText("old · Online · Web · Added by Ana")).toBeTruthy();
+
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for Old box" }), { button: 0, ctrlKey: false });
+  expect(screen.queryByRole("menuitem", { name: "New command" })).toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for Build box" }), { button: 0, ctrlKey: false });
+  fireEvent.click(screen.getByRole("menuitem", { name: "New command" }));
+  await waitFor(() => expect(screen.getByText(/environment enroll --url .* --token chal\.ver/)).toBeTruthy());
+  expect(createToken).toHaveBeenCalledWith({ environmentId: "e1" });
+});
+
+test("Add environment lists the risks before the machine is enrolled", () => {
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  expect(screen.getByRole("dialog", { name: "Add environment" })).toBeTruthy();
+  expect(screen.getByText("Root on the machine can read every workspace on its disk.")).toBeTruthy();
+});
+
+test("Delete offers unenroll, naming the environment, only once a machine has connected (CR round 1 #5, round 2 #2)", () => {
+  queries.environments = [{ ...row, enrolled: true }, { ...row, _id: "e2", name: "Old box", enrolled: true, connected: true }];
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  openMenu("Build box");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  expect(screen.queryByText(/environment unenroll/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  openMenu("Old box");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  expect(screen.getByText(/environment unenroll --url .* --id e2$/)).toBeTruthy();
+});
+
+test("an open Delete follows the live row: it drops the command when the row goes back to waiting, and closes when the row goes (CR round 2 #2)", () => {
+  queries.environments = [{ ...row, enrolled: true, connected: true, isOnline: true }];
+  const { rerender } = render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  openMenu("Build box");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  expect(screen.getByText(/environment unenroll/)).toBeTruthy();
+
+  queries.environments = [{ ...row, enrolled: false, connected: false }];
+  rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+  expect(screen.queryByText(/environment unenroll/)).toBeNull();
+
+  queries.environments = [];
+  rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("the Add form explains that an active project is needed when there is none (CR round 2 #11)", () => {
+  projects.list = [{ _id: "p1", name: "Old", isArchived: true }];
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  expect(screen.getByText("This organization has no active project. Create one, or unarchive one, first.")).toBeTruthy();
+});
+
+test("a create that finishes after Cancel never shows its command in the next Add (CR round 1 #6)", async () => {
+  let resolve!: (value: unknown) => void;
+  createTeam.mockImplementation(() => new Promise((done) => { resolve = done; }));
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Box" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  await waitFor(() => expect(createTeam).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await act(async () => resolve({ environmentId: "e9", enrollment: { token: "old.token", expiresAt: 0 } }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  expect(screen.queryByText(/old\.token/)).toBeNull();
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+});
+
+test("New command ignores a second click while the first is pending (CR round 1 #13)", async () => {
+  let resolve!: (value: { token: string; expiresAt: number }) => void;
+  createToken.mockImplementation(() => new Promise((done) => { resolve = done; }));
+  queries.environments = [row];
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  const click = () => {
+    openMenu("Build box");
+    fireEvent.click(screen.getByRole("menuitem", { name: "New command" }));
+  };
+  click();
+  click();
+  await act(async () => resolve({ token: "chal.ver", expiresAt: 0 }));
+  expect(createToken).toHaveBeenCalledTimes(1);
+});
+
+test("a row that enrolled but never connected still offers New command (CR round 1 #3)", () => {
+  queries.environments = [{ ...row, enrolled: true }];
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  openMenu("Build box");
+  expect(screen.getByRole("menuitem", { name: "New command" })).toBeTruthy();
+});
+
+test("a Delete closed because its row went leaves no typed confirmation for the next row (CR round 3 #3)", () => {
+  queries.environments = [row, { ...row, _id: "e2", name: "Other box" }];
+  const { rerender } = render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  openMenu("Build box");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  fireEvent.change(screen.getByLabelText("Type delete to confirm"), { target: { value: "delete" } });
+
+  queries.environments = [{ ...row, _id: "e2", name: "Other box" }];
+  rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+  openMenu("Other box");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  expect((screen.getByLabelText("Type delete to confirm") as HTMLInputElement).value).toBe("");
+  expect((screen.getByRole("button", { name: "Delete environment" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("a picked project archived meanwhile clears the choice instead of falling back to the other one (CR round 3 #4)", () => {
+  projects.list = [{ _id: "p1", name: "Web", isArchived: false }, { _id: "p2", name: "API", isArchived: false }];
+  const { rerender } = render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Box" } });
+  fireEvent.click(screen.getByRole("combobox"));
+  fireEvent.click(screen.getByRole("option", { name: "Web" }));
+
+  projects.list = [{ _id: "p1", name: "Web", isArchived: true }, { _id: "p2", name: "API", isArchived: false }];
+  rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+  const submit = screen.getAllByRole("button", { name: "Add environment" }).find((button) => button.getAttribute("type") !== "button") as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+});

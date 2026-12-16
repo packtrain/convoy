@@ -6,7 +6,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireAuthorizedProject, isBroadApiKeyScope } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { mutation, query, internalMutation, internalQuery } from "../_generated/server";
-import { getAuthenticatedAccess, getAuthenticatedUser, normalizeApiKeyScope, isApiKeyValid, getAuthenticatedApiKey, isWorkerSourceKey, getWorkerKeyStatus } from "../lib/access/auth";
+import { getAuthenticatedAccess, getAuthenticatedUser, normalizeApiKeyScope, isApiKeyValid, getAuthenticatedApiKey, isWorkerSourceKey, getWorkerKeyStatus, isOwnedApiKey } from "../lib/access/auth";
 import { hashApiKey } from "../lib/access/apiKeys";
 import { apiKeyKindValidator, apiKeyPrincipalScopeValidator, apiKeyScopeInputValidator } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
@@ -221,7 +221,7 @@ export const validateByHash = internalQuery({
   ),
   handler: async (ctx, args) => {
     const apiKey = await findApiKeyByHash(ctx, args.keyHash);
-    if (!apiKey || !await isApiKeyValid(ctx, apiKey)) {
+    if (!isOwnedApiKey(apiKey) || !await isApiKeyValid(ctx, apiKey)) {
       return null;
     }
 
@@ -321,7 +321,7 @@ export const validateByKey = internalQuery({
   handler: async (ctx, args) => {
     const keyHash = await hashApiKey(args.apiKey);
     const apiKey = await findApiKeyByHash(ctx, keyHash);
-    if (!apiKey || !await isApiKeyValid(ctx, apiKey)) {
+    if (!isOwnedApiKey(apiKey) || !await isApiKeyValid(ctx, apiKey)) {
       return null;
     }
 

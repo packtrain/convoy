@@ -1,9 +1,17 @@
 import { v } from "convex/values";
-import { mutation, query, type MutationCtx } from "../_generated/server";
-import type { Doc } from "../_generated/dataModel";
+import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { getAuthenticatedUser } from "../lib/access/auth";
-import { API_KEY_USAGE_MIN_INTERVAL_MS } from "../lib/access/apiKeys";
+import { API_KEY_USAGE_MIN_INTERVAL_MS, hashApiKey } from "../lib/access/apiKeys";
+import { requireOrgPermission } from "../lib/access/permissions";
+import { OrgPermission } from "../../lib/authz/permissions";
+import { getProjectById, getProjectsByIds } from "../projects/lib/projectsRepo";
+import { getUsersByIds } from "../users/lib/usersRepo";
+import { generateEnrollmentToken } from "./lib/login/codes";
+import { CLI_LOGIN_CLEANUP_GRACE_MS, TEAM_ENROLLMENT_TOKEN_TTL_MS } from "./lib/login/constants";
+import { deleteLoginRequestIfExists, insertTeamEnrollmentRequest, listTeamEnrollmentRequests } from "./lib/login/requestsRepo";
+import { getOrgMembership } from "../lib/accessRepo";
 import { environmentModeValidator } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
 import { deleteApiKey, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
@@ -18,6 +26,8 @@ import {
   findEnvironmentByApiKeyId,
   getEnvironmentById,
   getEnvironmentHeartbeat,
+  insertTeamEnvironment,
+  listActiveEnvironmentsByOrganization,
   listActiveEnvironmentsByUser,
   listActiveProfilesByEnvironment,
   listSessionsByEnvironment,
@@ -27,6 +37,8 @@ import {
 } from "./lib/environmentsRepo";
 
 const MAX_NAME_LENGTH = 100;
+/** Team environments per organization; the settings list reads them all. */
+export const MAX_TEAM_ENVIRONMENTS = 100;
 const MAX_INSTANCE_ID_LENGTH = 100;
 
 /** Settings → Environments: the caller's environments across all organizations. */
@@ -64,17 +76,36 @@ export const listMine = query({
   },
 });
 
+function normalizeName(value: string): string {
+  const name = value.trim();
+  ensure(name).notEq("", errors.ENVIRONMENT_NAME_REQUIRED);
+  ensure(name.length).lte(MAX_NAME_LENGTH, errors.ENVIRONMENT_NAME_TOO_LONG);
+  return name;
+}
+
+/** Rename and Delete: a user environment's owner, or an organization admin for a team one. */
+async function requireManageableEnvironment(ctx: MutationCtx, userId: Id<"users">, environmentId: Id<"environments">) {
+  const environment = await ensure(getEnvironmentById(ctx, environmentId)).notDeleted(errors.ENVIRONMENT_NOT_FOUND);
+  if (environment.scope === "user") ensure(environment.userId).eq(userId, errors.ENVIRONMENT_NOT_FOUND);
+  else {
+    // A stranger can't tell a team environment's id from any other.
+    await ensure(getOrgMembership(ctx, userId, environment.organizationId)).notNull(errors.ENVIRONMENT_NOT_FOUND);
+    await requireEnvironmentsManage(ctx, userId, environment.organizationId);
+  }
+  return environment;
+}
+
+function requireEnvironmentsManage(ctx: QueryCtx | MutationCtx, userId: Id<"users">, organizationId: Id<"organizations">) {
+  return requireOrgPermission(ctx, userId, organizationId, OrgPermission.ENVIRONMENTS_MANAGE, { convexErrorMessage: errors.ENVIRONMENTS_MANAGE_REQUIRED });
+}
+
 export const rename = mutation({
   args: { environmentId: v.id("environments"), name: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
-    const environment = await ensure(getEnvironmentById(ctx, args.environmentId)).notDeleted(errors.ENVIRONMENT_NOT_FOUND);
-    ensure(environment.userId).eq(user._id, errors.ENVIRONMENT_NOT_FOUND);
-    const name = args.name.trim();
-    ensure(name).notEq("", errors.ENVIRONMENT_NAME_REQUIRED);
-    ensure(name.length).lte(MAX_NAME_LENGTH, errors.ENVIRONMENT_NAME_TOO_LONG);
-    await patchEnvironment(ctx, environment._id, { name });
+    const environment = await requireManageableEnvironment(ctx, user._id, args.environmentId);
+    await patchEnvironment(ctx, environment._id, { name: normalizeName(args.name) });
     return null;
   },
 });
@@ -88,9 +119,7 @@ export const remove = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
-    const environment = await ensure(getEnvironmentById(ctx, args.environmentId)).notDeleted(errors.ENVIRONMENT_NOT_FOUND);
-    ensure(environment.userId).eq(user._id, errors.ENVIRONMENT_NOT_FOUND);
-    await deleteEnvironment(ctx, environment);
+    await deleteEnvironment(ctx, await requireManageableEnvironment(ctx, user._id, args.environmentId));
     return null;
   },
 });
@@ -116,15 +145,131 @@ async function deleteEnvironment(ctx: MutationCtx, environment: Doc<"environment
   }
   for (const profile of await listActiveProfilesByEnvironment(ctx, environment._id)) {
     await deleteRuntimeCatalogsByProfile(ctx, profile._id);
-    await softDeleteCliProfile(ctx, profile._id, environment.userId);
+    await softDeleteCliProfile(ctx, profile._id, profile.userId);
     await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, { profileId: profile._id });
   }
   for (const request of await listSetupRequestsByEnvironment(ctx, environment._id)) {
     await deleteSetupRequest(ctx, request._id);
   }
-  await deleteApiKey(ctx, environment.apiKeyId);
-  await ctx.scheduler.runAfter(0, internal.apiKeys.core.deleteWorkersOfSource, { sourceKeyId: environment.apiKeyId });
+  await revokeEnrollmentTokens(ctx, environment._id);
+  // A team environment whose machine never enrolled has no key; its unused tokens die with it.
+  if (environment.apiKeyId) {
+    await deleteApiKey(ctx, environment.apiKeyId);
+    await ctx.scheduler.runAfter(0, internal.apiKeys.core.deleteWorkersOfSource, { sourceKeyId: environment.apiKeyId });
+  }
   await softDeleteEnvironment(ctx, environment._id);
+}
+
+/** Organization settings → Environments, for owners and admins. Spec: docs/specs/cli-team-environments.md */
+export const listTeam = query({
+  args: { organizationId: v.id("organizations") },
+  returns: v.array(
+    v.object({
+      _id: v.id("environments"),
+      name: v.string(),
+      hostname: v.optional(v.string()),
+      isOnline: v.boolean(),
+      lastSeenAt: v.optional(v.number()),
+      // False until the machine exchanges its token.
+      enrolled: v.boolean(),
+      // New command works until the first heartbeat.
+      connected: v.boolean(),
+      projects: v.array(v.object({ _id: v.id("projects"), name: v.string() })),
+      createdByName: v.optional(v.string()),
+      createdAt: v.number(),
+    })
+  ),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    await requireEnvironmentsManage(ctx, user._id, args.organizationId);
+    const environments = await listActiveEnvironmentsByOrganization(ctx, args.organizationId);
+    const projectIds = [...new Set(environments.flatMap((environment) => environment.projectIds))];
+    const creatorIds = [...new Set(environments.map((environment) => environment.createdBy))];
+    const projects = new Map((await getProjectsByIds(ctx, projectIds)).flatMap((project) => (project && !project.isDeleted ? [[project._id, project.name] as const] : [])));
+    const creators = new Map((await getUsersByIds(ctx, creatorIds)).filter((creator) => creator !== null).map((creator) => [creator._id, creator]));
+    return environments
+      .map((environment) => ({
+        _id: environment._id,
+        name: environment.name,
+        hostname: environment.hostname,
+        isOnline: environment.isOnline === true,
+        lastSeenAt: environment.lastSeenAt,
+        enrolled: environment.apiKeyId !== undefined,
+        connected: hasConnected(environment),
+        projects: environment.projectIds.flatMap((id) => {
+          const name = projects.get(id);
+          return name === undefined ? [] : [{ _id: id, name }];
+        }),
+        createdByName: creators.get(environment.createdBy)?.name,
+        createdAt: environment.createdAt,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+const enrollmentTokenValidator = v.object({ token: v.string(), expiresAt: v.number() });
+
+async function revokeEnrollmentTokens(ctx: MutationCtx, environmentId: Id<"environments">) {
+  for (const request of await listTeamEnrollmentRequests(ctx, environmentId)) await deleteLoginRequestIfExists(ctx, request._id);
+}
+
+/** The one live token, bound to the environment and approved by the admin's form; the poll exchanges it once. */
+async function issueEnrollmentToken(ctx: MutationCtx, environmentId: Id<"environments">, userId: Id<"users">) {
+  await revokeEnrollmentTokens(ctx, environmentId);
+  const { challengeId, verifier, token } = generateEnrollmentToken();
+  const expiresAt = Date.now() + TEAM_ENROLLMENT_TOKEN_TTL_MS;
+  const requestId = await insertTeamEnrollmentRequest(ctx, {
+    challengeId,
+    verifierHash: await hashApiKey(verifier),
+    expiresAt,
+    environmentId,
+    approvedByUserId: userId,
+  });
+  await ctx.scheduler.runAfter(TEAM_ENROLLMENT_TOKEN_TTL_MS + CLI_LOGIN_CLEANUP_GRACE_MS, internal.cli.login.cleanup, { requestId });
+  return { token, expiresAt };
+}
+
+/** Add environment: the row exists from here, so a lost token costs a new command, not a new environment. */
+export const createTeam = mutation({
+  args: { organizationId: v.id("organizations"), name: v.string(), projectId: v.id("projects") },
+  returns: v.object({ environmentId: v.id("environments"), enrollment: enrollmentTokenValidator }),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    await requireEnvironmentsManage(ctx, user._id, args.organizationId);
+    const name = normalizeName(args.name);
+    const project = await getProjectById(ctx, args.projectId);
+    ensure(project !== null && !project.isDeleted && !project.isArchived && project.organizationId === args.organizationId).isTrue(errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
+    const existing = await listActiveEnvironmentsByOrganization(ctx, args.organizationId);
+    ensure(existing.length).lt(MAX_TEAM_ENVIRONMENTS, errors.TEAM_ENVIRONMENTS_LIMIT);
+    const environmentId = await insertTeamEnvironment(ctx, { organizationId: args.organizationId, projectIds: [args.projectId], createdBy: user._id, name });
+    return { environmentId, enrollment: await issueEnrollmentToken(ctx, environmentId, user._id) };
+  },
+});
+
+/**
+ * New command, until the machine first connects. It replaces the earlier token, and revokes a key whose machine never
+ * heartbeated, so a lost key costs a command, not an environment. A first heartbeat in the same instant conflicts and retries.
+ */
+export const createEnrollmentToken = mutation({
+  args: { environmentId: v.id("environments") },
+  returns: enrollmentTokenValidator,
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const environment = await requireManageableEnvironment(ctx, user._id, args.environmentId);
+    ensure(environment.scope).eq("team", errors.ENVIRONMENT_NOT_FOUND);
+    ensure(hasConnected(environment)).isFalse(errors.TEAM_ENVIRONMENT_ENROLLED);
+    if (environment.apiKeyId) {
+      await deleteApiKey(ctx, environment.apiKeyId);
+      await ctx.scheduler.runAfter(0, internal.apiKeys.core.deleteWorkersOfSource, { sourceKeyId: environment.apiKeyId });
+      await patchEnvironment(ctx, environment._id, { apiKeyId: undefined, serviceInstanceId: undefined });
+    }
+    return issueEnrollmentToken(ctx, environment._id, user._id);
+  },
+});
+
+/** A heartbeat was accepted at least once. */
+function hasConnected(environment: Doc<"environments">) {
+  return environment.isOnline === true || environment.lastSeenAt !== undefined;
 }
 
 /**

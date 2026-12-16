@@ -58,7 +58,8 @@ export class EnrollmentMonitor {
   /** Backend URL → key for its shared registrations; null keeps them stopped (not yet accepted, deleted, or in use elsewhere). */
   keys(): Map<string, string | null> {
     const enrollments = this.refresh();
-    return new Map(enrollments.map(item => [normalizeConvexUrl(item.url), this.states.get(item.apiKey)?.state === "online" ? item.apiKey : null]));
+    // A team key runs no registrations yet; leftovers from a user enrollment stay stopped.
+    return new Map(enrollments.map(item => [normalizeConvexUrl(item.url), this.states.get(item.apiKey)?.state === "online" && item.scope !== "team" ? item.apiKey : null]));
   }
 
   /** Heartbeats now when an enrollment is new, instead of at the next 30 s round. */
@@ -80,9 +81,9 @@ export class EnrollmentMonitor {
     return this.read().filter(item => this.states.get(item.apiKey)?.state === "online");
   }
 
-  /** The accepted enrollment on this backend and its key's id: the key that mints worker keys now. */
+  /** The accepted enrollment on this backend and its key's id: the key that mints worker keys now. A team key mints none yet. */
   current(url: string): { apiKey: string; keyId: string } | undefined {
-    const enrollment = this.accepted().find(item => normalizeConvexUrl(item.url) === normalizeConvexUrl(url));
+    const enrollment = this.accepted().find(item => normalizeConvexUrl(item.url) === normalizeConvexUrl(url) && item.scope !== "team");
     const keyId = enrollment && this.keyIds.get(enrollment.apiKey);
     return enrollment && keyId ? { apiKey: enrollment.apiKey, keyId } : undefined;
   }

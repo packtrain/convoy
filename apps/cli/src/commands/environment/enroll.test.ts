@@ -1,17 +1,24 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
-import { enrollManaged, renewalNotice, unenrollLocal, type RemoveSend } from "./enroll.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ALREADY_ENROLLED, TEAM_NEEDS_ISOLATED, enrollLocal, enrollManaged, receiveEnrollment, renewalNotice, unenrollLocal, type RemoveSend } from "./enroll.js";
+import { ServiceUnavailableError } from "../service/errors.js";
 import { readLocalEnvironment, updateEnrollment } from "./paths.js";
 
 const docker = vi.hoisted(() => vi.fn(async (..._: unknown[]) => "[]"));
 vi.mock("./docker.js", () => ({ docker }));
 const login = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/browser-login.js", () => ({ runBrowserLogin: login, LoginStartError: class extends Error {} }));
+const exchangeToken = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/browser-login.js", () => ({ runBrowserLogin: login, exchangeEnrollmentToken: exchangeToken, LoginStartError: class extends Error {} }));
+const serviceRequest = vi.hoisted(() => vi.fn(async (..._: unknown[]) => ({})));
+const openService = vi.hoisted(() => vi.fn());
+vi.mock("../service/client.js", () => ({ serviceRequest, ServiceClient: { open: openService } }));
 
 const homes: string[] = [];
-afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
+afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); vi.clearAllMocks(); });
+// No service running unless a test says so.
+beforeEach(() => { openService.mockRejectedValue(new ServiceUnavailableError("not running")); });
 const URL_A = "https://a.convex.cloud", URL_B = "https://b.convex.cloud";
 function enrolledHome() {
   const home = mkdtempSync(join(tmpdir(), "cv-unenroll-")); homes.push(home);
@@ -68,4 +75,156 @@ it("enroll --env prints the container's renewal line on its own line after the e
     await enrollManaged(environment, { url: URL_A });
     expect(log.mock.calls).toEqual([["Environment Box enrolled. Find it in Settings → Environments."], ["1 isolated project gets a new worker key."]]);
   } finally { log.mockRestore(); }
+});
+
+describe("enroll --token (docs/specs/cli-team-environments.md#enrolling-the-machine)", () => {
+  const managed = (mode: "shared" | "isolated", version = "0.239.0") => ({ schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version, deployment: "d", domains: "", mode });
+
+  it("refuses a shared machine or managed environment before calling the backend", async () => {
+    const home = enrolledHome();
+    await expect(enrollLocal({ url: "https://c.convex.cloud", token: "c.v" }, home)).rejects.toThrow(TEAM_NEEDS_ISOLATED);
+    await expect(enrollManaged(managed("shared"), { url: URL_A, token: "c.v" })).rejects.toThrow(TEAM_NEEDS_ISOLATED);
+    expect(exchangeToken).not.toHaveBeenCalled();
+    expect(docker).not.toHaveBeenCalled();
+  });
+
+  const teamHome = (environmentId = "env-t") => {
+    const home = mkdtempSync(join(tmpdir(), "cv-team-")); homes.push(home);
+    updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId, apiKey: "key-t", name: "Build box", scope: "team" }));
+    return home;
+  };
+  const quietly = async (action: () => Promise<unknown>) => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try { return await action(); } finally { log.mockRestore(); }
+  };
+
+  it("a new command for the same team environment replaces the saved key: New command revoked it (CR round 2 #4)", async () => {
+    const home = teamHome();
+    exchangeToken.mockResolvedValue({ apiKey: "fresh", environmentId: "env-t", environmentName: "Build box" });
+    await quietly(() => enrollLocal({ url: URL_A, token: "c.v" }, home));
+    expect(readLocalEnvironment(home)?.enrollments?.[0]).toMatchObject({ apiKey: "fresh", scope: "team" });
+  });
+
+  it("a team machine given another environment's command keeps its enrollment, with nothing destructive to run (CR round 1 #2)", async () => {
+    const home = teamHome();
+    exchangeToken.mockResolvedValue({ apiKey: "other", environmentId: "env-other", environmentName: "Other" });
+    await expect(enrollLocal({ url: URL_A, token: "c.v" }, home)).rejects.toThrow(/^This machine is already enrolled as team environment Build box\.$/);
+    expect(readLocalEnvironment(home)?.enrollments?.[0]).toMatchObject({ apiKey: "key-t" });
+  });
+
+  it("plain enroll over a team environment is refused before the browser opens (CR round 2 #3)", async () => {
+    const home = teamHome();
+    await expect(enrollLocal({ url: URL_A }, home)).rejects.toThrow("already enrolled as team environment Build box");
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it("a team enrollment never overwrites one saved while its token was in flight (CR round 2 #3)", async () => {
+    const home = mkdtempSync(join(tmpdir(), "cv-team-")); homes.push(home);
+    updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-p", apiKey: "key-p" }));
+    await expect(receiveEnrollment({ url: URL_A, environmentId: "env-t", apiKey: "key-t", scope: "team" }, home)).rejects.toThrow(ALREADY_ENROLLED);
+    expect(readLocalEnvironment(home)?.enrollments?.[0]).toMatchObject({ apiKey: "key-p" });
+  });
+
+  it("an empty or malformed token is refused before any login, exchange or Docker call (CR round 2 #7)", async () => {
+    const home = mkdtempSync(join(tmpdir(), "cv-team-")); homes.push(home);
+    updateEnrollment(home, "isolated", URL_B, () => ({ url: URL_B, environmentId: "env-b", apiKey: "key-b" }));
+    await expect(enrollLocal({ url: URL_A, token: "" }, home)).rejects.toThrow("not an enrollment token");
+    await expect(enrollLocal({ url: URL_A, token: "nodot" }, home)).rejects.toThrow("not an enrollment token");
+    await expect(enrollManaged(managed("shared"), { url: URL_A, token: "" })).rejects.toThrow("not an enrollment token");
+    expect(login).not.toHaveBeenCalled();
+    expect(exchangeToken).not.toHaveBeenCalled();
+    expect(docker).not.toHaveBeenCalled();
+  });
+
+  it("refuses before spending the token while an older service, which can't read team records, is running (CR round 2 #5)", async () => {
+    const home = mkdtempSync(join(tmpdir(), "cv-team-")); homes.push(home);
+    updateEnrollment(home, "isolated", URL_B, () => ({ url: URL_B, environmentId: "env-b", apiKey: "key-b" }));
+    const close = vi.fn();
+    openService.mockResolvedValue({ hello: { capabilities: ["attach-v1"], version: "0.238.3" }, close });
+    await expect(enrollLocal({ url: URL_A, token: "c.v" }, home)).rejects.toThrow("The running Convoy service (CLI 0.238.3) can't read team environments. Stop it with convoy service stop, then run this command again.");
+    expect(exchangeToken).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("strips control characters from the admin-chosen name before it reaches the terminal (CR round 2 #9)", async () => {
+    const home = mkdtempSync(join(tmpdir(), "cv-team-")); homes.push(home);
+    updateEnrollment(home, "isolated", URL_B, () => ({ url: URL_B, environmentId: "env-b", apiKey: "key-b" }));
+    exchangeToken.mockResolvedValue({ apiKey: "k", environmentId: "env-t", environmentName: "Box\u001b[2J\nrun rm -rf ~ é" });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await enrollLocal({ url: URL_A, token: "c.v" }, home);
+      expect(readLocalEnvironment(home)?.enrollments?.find(item => item.url === URL_A)?.name).toBe("Box run rm -rf ~ é");
+      expect(log.mock.calls[0][0]).toBe("Environment Box run rm -rf ~ é enrolled. The service is running; find it in Organization settings → Environments.");
+    } finally { log.mockRestore(); }
+  });
+
+  it("checks the 16-backend limit before spending the token (CR round 1 #3)", async () => {
+    const home = mkdtempSync(join(tmpdir(), "cv-team-")); homes.push(home);
+    for (let index = 0; index < 16; index += 1) updateEnrollment(home, "isolated", `https://${index}.convex.cloud`, () => ({ url: `https://${index}.convex.cloud`, environmentId: `e${index}`, apiKey: `k${index}` }));
+    await expect(enrollLocal({ url: URL_A, token: "c.v" }, home)).rejects.toThrow("enrolled on 16 backends");
+    expect(exchangeToken).not.toHaveBeenCalled();
+  });
+
+  it("saves a team enrollment with its scope and starts the service (CR round 1 #19, #20)", async () => {
+    const home = mkdtempSync(join(tmpdir(), "cv-team-")); homes.push(home);
+    updateEnrollment(home, "isolated", URL_B, () => ({ url: URL_B, environmentId: "env-b", apiKey: "key-b" }));
+    exchangeToken.mockResolvedValue({ apiKey: "team-key", environmentId: "env-t", environmentName: "Build box" });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await enrollLocal({ url: URL_A, token: "c.v" }, home);
+      expect(readLocalEnvironment(home)?.enrollments?.find(item => item.url === URL_A)).toEqual({ url: URL_A, environmentId: "env-t", apiKey: "team-key", name: "Build box", scope: "team" });
+      expect(serviceRequest).toHaveBeenCalledWith(expect.any(String), { op: "reconcile" });
+      expect(log.mock.calls[0]).toEqual(["Environment Build box enrolled. The service is running; find it in Organization settings → Environments."]);
+    } finally { log.mockRestore(); }
+  });
+
+  it("refuses a managed container older than 0.239.0, which would drop the scope", async () => {
+    await expect(enrollManaged(managed("isolated", "0.238.3"), { url: URL_A, token: "c.v" })).rejects.toThrow("needs CLI 0.239.0 or newer");
+    expect(docker).not.toHaveBeenCalled();
+  });
+
+  it("refuses a machine already enrolled on this backend, naming unenroll", async () => {
+    const home = mkdtempSync(join(tmpdir(), "cv-team-")); homes.push(home);
+    updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-a", apiKey: "key-a" }));
+    await expect(enrollLocal({ url: URL_A, token: "c.v" }, home)).rejects.toThrow(ALREADY_ENROLLED);
+    docker.mockImplementation(async () => JSON.stringify([{ url: URL_A, environmentId: "env-a" }]));
+    await expect(enrollManaged(managed("isolated"), { url: URL_A, token: "c.v" })).rejects.toThrow(`${ALREADY_ENROLLED} --env dev`);
+    expect(exchangeToken).not.toHaveBeenCalled();
+  });
+
+  it("enrolls an isolated managed environment from the host with the exchanged key", async () => {
+    exchangeToken.mockResolvedValue({ apiKey: "team-key", environmentId: "env-t", environmentName: "Build box" });
+    docker.mockImplementation(async (args: unknown) => (args as string[]).includes("--receive") ? "" : "[]");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await enrollManaged(managed("isolated"), { url: URL_A, token: "c.v" });
+      expect(exchangeToken).toHaveBeenCalledWith(URL_A, "c.v", { mode: "isolated", hostname: expect.stringMatching(/\/dev$/) });
+      const receive = docker.mock.calls.find(([args]) => (args as string[]).includes("--receive"));
+      expect(JSON.parse((receive?.[1] as { input: string }).input)).toEqual({ url: URL_A, environmentId: "env-t", apiKey: "team-key", name: "Build box", scope: "team" });
+      expect(log.mock.calls).toEqual([["Environment Build box enrolled. Find it in Organization settings → Environments."]]);
+    } finally { log.mockRestore(); }
+  });
+});
+
+it("unenroll --id refuses a local enrollment of another environment (CR round 2 #2)", async () => {
+  const home = enrolledHome();
+  const send = vi.fn<RemoveSend>(async () => ({ status: "ok" }));
+  await expect(unenrollLocal({ url: URL_A, id: "env-team" }, home, send)).rejects.toThrow(`This machine's enrollment on ${URL_A} is environment env-a, not env-team. Nothing was removed.`);
+  expect(send).not.toHaveBeenCalled();
+  await unenrollLocal({ url: URL_A, id: "env-a" }, home, send);
+  expect(send).toHaveBeenCalledWith(URL_A, "key-a");
+});
+
+it("unenroll leaves a record that replaced the one it removed, and stops the service only when the file ends empty (CR round 3 #2)", async () => {
+  const home = mkdtempSync(join(tmpdir(), "cv-unenroll-")); homes.push(home);
+  updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-a", apiKey: "key-a" }));
+  const send = vi.fn<RemoveSend>(async () => {
+    // Another enroll lands while the removal is in flight.
+    updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-new", apiKey: "key-new", scope: "team" }));
+    return { status: "ok" };
+  });
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try { await unenrollLocal({ url: URL_A, id: "env-a" }, home, send); } finally { log.mockRestore(); }
+  expect(readLocalEnvironment(home)?.enrollments).toEqual([{ url: URL_A, environmentId: "env-new", apiKey: "key-new", scope: "team" }]);
+  expect(serviceRequest).not.toHaveBeenCalled();
 });

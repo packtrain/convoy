@@ -38,9 +38,35 @@ export async function insertLoginRequest(
   });
 }
 
-/** Bounded snapshot of live requests (rows only exist for ~TTL + grace). */
-export async function takeLiveLoginRequests(ctx: Ctx, limit: number): Promise<Doc<"cliLoginRequests">[]> {
-  return ctx.db.query("cliLoginRequests").take(limit);
+/** A team environment's enrollment request: approved by the admin's form, bound to the environment. */
+export async function insertTeamEnrollmentRequest(
+  ctx: MutationCtx,
+  props: { challengeId: string; verifierHash: string; expiresAt: number; environmentId: Id<"environments">; approvedByUserId: Id<"users"> }
+): Promise<Id<"cliLoginRequests">> {
+  return ctx.db.insert("cliLoginRequests", {
+    ...props,
+    purpose: "team-environment",
+    status: "approved" satisfies CliLoginRequestStatus,
+    createdAt: Date.now(),
+  });
+}
+
+/** Bounded snapshot of unexpired browser requests; team tokens and rows awaiting the janitor don't count. */
+export async function takeLiveLoginRequests(ctx: Ctx, limit: number, now: number): Promise<Doc<"cliLoginRequests">[]> {
+  const live = (purpose: "environment" | undefined, budget: number) => ctx.db
+    .query("cliLoginRequests")
+    .withIndex("by_purpose_and_expiresAt", (q) => q.eq("purpose", purpose).gt("expiresAt", now))
+    .take(budget);
+  const logins = await live(undefined, limit);
+  return [...logins, ...(await live("environment", limit - logins.length))];
+}
+
+/** A team environment's outstanding tokens; at most one in normal use. */
+export async function listTeamEnrollmentRequests(ctx: Ctx, environmentId: Id<"environments">): Promise<Doc<"cliLoginRequests">[]> {
+  return ctx.db
+    .query("cliLoginRequests")
+    .withIndex("by_purpose_and_environmentId", (q) => q.eq("purpose", "team-environment").eq("environmentId", environmentId))
+    .take(16);
 }
 
 export async function updateLoginRequest(

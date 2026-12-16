@@ -32,3 +32,13 @@ export function normalizeUserCode(input: string): string | null {
   if (cleaned.length !== USER_CODE_LENGTH) return null;
   return `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`;
 }
+
+/**
+ * A team environment's one-time enrollment token, `<challengeId>.<verifier>` (cli-team-environments.md).
+ * The backend keeps only the verifier's hash, as for browser login.
+ */
+export function generateEnrollmentToken(): { challengeId: string; verifier: string; token: string } {
+  const challengeId = crypto.randomUUID();
+  const verifier = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return { challengeId, verifier, token: `${challengeId}.${verifier}` };
+}

@@ -134,10 +134,15 @@ describe("Organization permissions", () => {
     });
   });
 
+  test("only owners and admins manage team environments", () => {
+    expect(hasOrgPermission(OrgRole.ADMIN, OrgPermission.ENVIRONMENTS_MANAGE)).toBe(true);
+    expect(hasOrgPermission(OrgRole.MEMBER, OrgPermission.ENVIRONMENTS_MANAGE)).toBe(false);
+  });
+
   describe("getOrgPermissions", () => {
     test("returns correct permissions for each role", () => {
-      expect(getOrgPermissions(OrgRole.OWNER)).toHaveLength(11);
-      expect(getOrgPermissions(OrgRole.ADMIN)).toHaveLength(10);
+      expect(getOrgPermissions(OrgRole.OWNER)).toHaveLength(12);
+      expect(getOrgPermissions(OrgRole.ADMIN)).toHaveLength(11);
       expect(getOrgPermissions(OrgRole.MEMBER)).toHaveLength(1);
     });
   });

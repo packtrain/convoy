@@ -77,7 +77,7 @@ export async function insertApiKey(
     kind?: Doc<"apiKeys">["kind"];
     sourceKeyId?: Id<"apiKeys">;
   },
-  userId: Id<"users">
+  userId: Id<"users"> | undefined
 ): Promise<Id<"apiKeys">> {
   return ctx.db.insert("apiKeys", {
     userId,

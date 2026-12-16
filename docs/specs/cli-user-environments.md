@@ -10,8 +10,9 @@ project.
 The environment's mode, shared or isolated, works as in
 [shared environments](cli-shared-environments.md). This spec covers what sits
 above it: the environment as a principal, where it is offered, first-use setup,
-and settings. Organization and project environments, and on-demand sandboxes,
-are out of scope. The `scope` field and the set-up request leave room for them.
+and settings. Organization-owned environments are
+[team environments](cli-team-environments.md); project environments and
+on-demand sandboxes are out of scope.
 
 Prototype: `/playground/user-environments`. Terms: [CONTEXT.md](../../CONTEXT.md).
 

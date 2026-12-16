@@ -11,7 +11,8 @@ import { jsonError, jsonResponse } from "../lib/http/responses";
  */
 
 type StartBody = { verifierHash: string; hostname?: string; purpose?: "environment"; mode?: "shared" | "isolated"; environmentId?: string };
-type PollBody = { challengeId: string; verifier: string };
+// `mode` and `hostname`: sent by `enroll --token` (cli-team-environments.md#enrolling-the-machine).
+type PollBody = { challengeId: string; verifier: string; purpose?: "team-environment"; mode?: "shared" | "isolated"; hostname?: string };
 
 function parseStartBody(body: unknown): StartBody | null {
   if (typeof body !== "object" || body === null) return null;
@@ -28,7 +29,10 @@ function parsePollBody(body: unknown): PollBody | null {
   if (typeof body !== "object" || body === null) return null;
   const record = body as Record<string, unknown>;
   if (typeof record.challengeId !== "string" || typeof record.verifier !== "string") return null;
-  return { challengeId: record.challengeId, verifier: record.verifier };
+  if (record.mode !== undefined && record.mode !== "shared" && record.mode !== "isolated") return null;
+  if (record.hostname !== undefined && typeof record.hostname !== "string") return null;
+  if (record.purpose !== undefined && record.purpose !== "team-environment") return null;
+  return { challengeId: record.challengeId, verifier: record.verifier, purpose: record.purpose, mode: record.mode, hostname: record.hostname };
 }
 
 async function readJsonBody(request: Request): Promise<unknown | undefined> {
@@ -86,6 +90,9 @@ export async function handleCliLoginPoll(ctx: ActionCtx, request: Request): Prom
     const result = await ctx.runMutation(internal.cli.login.poll, {
       challengeId: body.challengeId,
       verifier: body.verifier,
+      purpose: body.purpose,
+      mode: body.mode,
+      hostname: body.hostname,
     });
     return jsonResponse(result);
   } catch (error) {

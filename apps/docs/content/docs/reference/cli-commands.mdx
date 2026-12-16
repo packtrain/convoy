@@ -171,8 +171,8 @@ current execution environment. A manually configured VM uses the latter route.
 | Command | Options and behavior |
 | --- | --- |
 | `run` | Create/reuse a container, start its service and attach; `--env <name>` defaults to `default` |
-| `environment enroll` | Enroll this machine as an environment through the browser, then start its service. `--env <name>` enrolls a managed environment from the host; `--url <url>` picks the backend. Shared and isolated modes |
-| `environment unenroll` | Delete this machine's environment from the backend and drop its enrollment; stops the service when nothing else is registered. `--url <url>` picks the backend when enrolled on more than one; `--env <name>` unenrolls a managed environment from the host |
+| `environment enroll` | Enroll this machine as an environment through the browser, then start its service. `--env <name>` enrolls a managed environment from the host; `--url <url>` picks the backend. Shared and isolated modes. `--token <token>` enrolls an isolated machine as a team environment with the one-time command from Organization settings → Environments, with no browser step |
+| `environment unenroll` | Delete this machine's environment from the backend and drop its enrollment; stops the service when nothing else is registered. `--url <url>` picks the backend when enrolled on more than one; `--env <name>` unenrolls a managed environment from the host; `--id <environmentId>` refuses unless the enrollment is that environment |
 | `environment status` | Inspect container/service state and versions |
 | `environment stop` | Stop the service and container, retaining data volumes |
 | `environment restart` | Restart the service; `--interrupt` permits stopping active connections/work |

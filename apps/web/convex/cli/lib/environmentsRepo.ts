@@ -5,6 +5,9 @@ import { getApiKeyById } from "../../apiKeys/lib/apiKeysRepo";
 
 type Ctx = QueryCtx | MutationCtx;
 
+export type UserEnvironment = Extract<Doc<"environments">, { scope: "user" }>;
+export type TeamEnvironment = Extract<Doc<"environments">, { scope: "team" }>;
+
 /** An unbounded profile/session fan-out is capped by the 128-worker limit; this leaves headroom. */
 const MAX_ENVIRONMENT_FANOUT = 512;
 
@@ -31,11 +34,20 @@ export async function findEnvironmentOfWorkerKey(ctx: Ctx, apiKeyId: Id<"apiKeys
   return key?.kind === "project-worker" && key.sourceKeyId ? findEnvironmentByApiKeyId(ctx, key.sourceKeyId) : null;
 }
 
-export async function listActiveEnvironmentsByUser(ctx: Ctx, userId: Id<"users">): Promise<Doc<"environments">[]> {
-  return ctx.db
+export async function listActiveEnvironmentsByUser(ctx: Ctx, userId: Id<"users">): Promise<UserEnvironment[]> {
+  const environments = await ctx.db
     .query("environments")
     .withIndex("by_userId_and_isDeleted", (q) => q.eq("userId", userId).eq("isDeleted", false))
     .take(MAX_ENVIRONMENT_FANOUT);
+  return environments.filter((environment) => environment.scope === "user");
+}
+
+export async function listActiveEnvironmentsByOrganization(ctx: Ctx, organizationId: Id<"organizations">): Promise<TeamEnvironment[]> {
+  const environments = await ctx.db
+    .query("environments")
+    .withIndex("by_organizationId_and_isDeleted", (q) => q.eq("organizationId", organizationId).eq("isDeleted", false))
+    .take(MAX_ENVIRONMENT_FANOUT);
+  return environments.filter((environment) => environment.scope === "team");
 }
 
 export async function listActiveProfilesByEnvironment(ctx: Ctx, environmentId: Id<"environments">): Promise<Doc<"cliProfiles">[]> {
@@ -60,6 +72,20 @@ export async function insertEnvironment(
     ...props,
     scope: "user",
     availability: "all",
+    createdAt: Date.now(),
+    isDeleted: false,
+  });
+}
+
+/** A team environment, before its machine enrolls: no key yet, always isolated. */
+export async function insertTeamEnvironment(
+  ctx: MutationCtx,
+  props: { organizationId: Id<"organizations">; projectIds: Id<"projects">[]; createdBy: Id<"users">; name: string }
+): Promise<Id<"environments">> {
+  return ctx.db.insert("environments", {
+    ...props,
+    scope: "team",
+    mode: "isolated",
     createdAt: Date.now(),
     isDeleted: false,
   });
