@@ -9,11 +9,11 @@ import { hasProjectAccess, requireAuthorizedProject, type AuthenticatedAccess } 
 import { ensure } from "../../../lib/shared/ensure";
 import type { Attribution } from "../../../lib/contracts/attribution";
 import type { StoredComposer } from "../../../lib/contracts/storedComposer";
-import { DEFAULT_FALLBACK_CLI_TYPE, isWorktreeParent } from "../../../lib/contracts/validators";
+import { DEFAULT_FALLBACK_CLI_TYPE } from "../../../lib/contracts/validators";
 import type { RecurrenceMissing, RecurrenceThread } from "../../../lib/contracts/recurrences";
 import { deriveTaskWorktreeBranchName } from "@/lib/threads/worktree-branches";
 import { getProjectAgentById } from "../../../agents/lib/projectAgentsRepo";
-import { getCliProfileById } from "../../../cli/lib/cliProfilesRepo";
+import { getThreadTarget } from "../../../cli/lib/cliProfilesRepo";
 import { getWorkflowById } from "../../../workflows/lib/workflowsRepo";
 import { errors } from "../../errors";
 import { getUserById } from "../../../users/lib/usersRepo";
@@ -55,22 +55,6 @@ export async function getTargetList(
 /** Rule 4's member check: the Acting user can still create tasks in the project. */
 export async function isActingUserMember(ctx: QueryCtx | MutationCtx, recurrence: Pick<Recurrence, "actingUserId" | "projectId">): Promise<boolean> {
   return hasProjectAccess(ctx, recurrence.actingUserId, recurrence.projectId, ProjectPermission.TASK_CREATE);
-}
-
-/** The stored composer's CLI profile and path; `available` is false once the Acting user can no longer start a thread there. */
-export async function getThreadTarget(
-  ctx: QueryCtx | MutationCtx,
-  recurrence: Pick<Recurrence, "actingUserId" | "projectId"> & { thread: Pick<StoredComposer, "profileId" | "pathId"> }
-): Promise<{ profileName: string | null; path: string | null; available: boolean; problem: "profile" | "path" | null; worktreeParent: boolean }> {
-  const { thread } = recurrence;
-  const profile = await getCliProfileById(ctx, thread.profileId);
-  const entry = profile?.paths.find((candidate) => candidate.id === thread.pathId);
-  const path = entry?.path ?? null;
-  const ownProfile = profile !== null && !profile.isDeleted && profile.userId === recurrence.actingUserId && profile.projectId === recurrence.projectId;
-  const problem = !ownProfile ? "profile" : path === null ? "path" : null;
-  // `createThreadCore` branches a new worktree only off a repository path.
-  const worktreeParent = profile !== null && entry !== undefined && isWorktreeParent(profile.paths, entry);
-  return { profileName: profile?.name ?? null, path, available: problem === null, problem, worktreeParent };
 }
 
 /** A profile and path the caller passes: their own, in this project, with `CLI_THREAD`. Returns whether it holds a worktree. */

@@ -88,6 +88,15 @@ import {
   changeDetailsValidator,
 } from "./lib/contracts/taskActivity";
 import { appEventValidator, eventSubjectValidator } from "./lib/contracts/appEvents";
+import {
+  automationActionValidator,
+  automationMissingValidator,
+  automationRunAboutValidator,
+  automationRunAsValidator,
+  automationRunOutcomeValidator,
+  automationSkipReasonValidator,
+  automationTriggerValidator,
+} from "./lib/contracts/automations";
 import { integrationProviderValidator, integrationSetupStatusValidator } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
@@ -814,8 +823,39 @@ export default defineSchema({
     .index("by_storageId", ["storageId"]),
 
   // Transient internal event bus (OS-1123). NOT history — that's taskActivityLogs.
-  // Rows are janitor-deleted after EVENT_TTL_MS; no indexes until a consumer queries.
-  events: defineTable(appEventValidator),
+  // Rows are janitor-deleted after EVENT_TTL_MS. Ingest reads `key` to drop a repeat (docs/specs/internal-event-bus.md#event-keys).
+  events: defineTable(appEventValidator).index("by_key", ["key"]),
+
+  // One row per Automation (docs/specs/automations.md#tables-and-fields).
+  automations: defineTable({
+    projectId: v.id("projects"),
+    name: v.string(),
+    paused: v.boolean(),
+    pauseReason: v.optional(v.literal("run_limit")),
+    // The member who last saved its Trigger or Actions; its threads run as them.
+    actingUserId: v.id("users"),
+    runAs: automationRunAsValidator,
+    trigger: automationTriggerValidator,
+    actions: v.array(automationActionValidator),
+    // How many `automationRuns` rows are kept, so the oldest goes past the cap.
+    runCount: v.optional(v.number()),
+  })
+    // An event reads by all three; the settings list by project.
+    .index("by_projectId_and_triggerKind_and_paused", ["projectId", "trigger.kind", "paused"]),
+
+  // One row per run of an Automation, skipped ones included; the newest 100 are kept.
+  automationRuns: defineTable({
+    automationId: v.id("automations"),
+    projectId: v.id("projects"),
+    about: automationRunAboutValidator,
+    // "acme/web#482 Fix the login redirect", so the row reads after the pull request is gone.
+    aboutLabel: v.string(),
+    outcome: automationRunOutcomeValidator,
+    reason: v.optional(automationSkipReasonValidator),
+    missing: v.optional(automationMissingValidator),
+    error: v.optional(v.string()), // a `failed` skip's error
+    threadId: v.optional(v.id("cliThreads")),
+  }).index("by_automationId", ["automationId"]),
 
   // Per-recipient notifications (OS-1354) — the hub every delivery channel consumes.
   // Written by the bus fan-out handler; `snapshot` is frozen render data so the inbox needs
@@ -1227,6 +1267,8 @@ export default defineSchema({
     pullRequestGuide: v.optional(v.object({ headSha: v.string() })),
     // A thread Convoy starts for a feature, kept out of the thread list (OS-2513). Set at creation, never changed. Spec: cli-thread-list.md.
     isBackground: v.optional(v.literal(true)),
+    // The Automation that started the thread (docs/specs/automations.md#the-thread). Set at creation.
+    automationId: v.optional(v.id("automations")),
     // A task-less thread's own Checklist (OS-2293); unset means no Checks, since a thread has no type.
     checklistId: v.optional(v.id("checklists")),
     // Immutable Project agent binding (OS-1138): set only at thread creation,

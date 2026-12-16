@@ -7,7 +7,7 @@ import { CalendarClock, Send, Trash2 } from "lucide-react";
 import {
   AUTOMATED_SENDERS,
   AutomatedSenderBadge,
-  automatedSenderKind,
+  automatedSender,
   type AutomatedSenderKind,
 } from "@/components/blocks/thread/message-sent-by-badge";
 import { Button } from "@/components/ui/button";
@@ -79,17 +79,17 @@ export function ScheduledMessageRow({
   onSendNow: () => void;
   onDelete: () => void;
 }) {
-  const automated = automatedSenderKind(message.sentBy);
+  const automated = automatedSender(message.sentBy);
   return (
     // One line on phones too: below `sm` the time and label move into the icon's tooltip.
     <li data-id={message._id} className="flex min-w-0 max-w-full items-center gap-2 px-3 py-1.5">
-      <ScheduleIcon sendAt={message.sendAt} automated={automated} />
+      <ScheduleIcon sendAt={message.sendAt} automated={automated?.kind} />
       <span className="shrink-0 text-xs text-muted-foreground max-sm:hidden" title={formatAbsoluteTime(message.sendAt)}>
         {formatSendTime(message.sendAt)}
       </span>
       {automated && (
         <span className="shrink-0 max-sm:hidden">
-          <AutomatedSenderBadge kind={automated} />
+          <AutomatedSenderBadge sentBy={automated} />
         </span>
       )}
       <QueuedMessagePreview text={message.content} label="Scheduled message preview">

@@ -20,7 +20,9 @@ import {
   paginateRepositoriesByProviderIdentity,
   updateRepositorySync,
 } from "./lib/integrationRepositoriesRepo";
-import { markWatchesPushed, refreshLinkedIssues, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
+import { markWatchesPushed, pullRequestOpenedEvent, refreshLinkedIssues, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
+import { emitEvents } from "../../lib/events";
+import type { AppEvent } from "../../lib/contracts/appEvents";
 import { listWatchesForHead, listWatchesForPullRequest } from "./lib/integrationPullRequestWatchesRepo";
 import { listPullRequestsAfterNumber, upsertPullRequest } from "./lib/integrationPullRequestsRepo";
 import { deleteIssue, listIssuesAfterNumber, upsertIssue } from "./lib/integrationIssuesRepo";
@@ -215,12 +217,16 @@ export const commitSync = internalMutation({
     // Closed history is imported only on request, so reconciliation adds closed PRs only once history
     // started; then it keeps every closed PR updated since the covered time stored.
     const insertClosed = target.kind !== "reconcile" || repository.history !== undefined;
+    const events: AppEvent[] = [];
     for (const pullRequest of pullRequests) {
       const result = await upsertPullRequest(ctx, job.repositoryId, pullRequest, { insertClosed });
       if (!result.written) continue;
       if (pullRequest.number <= countedThrough) pullRequestCounts.move(result.previous?.state ?? null, pullRequest.state);
       await refreshLinkedIssues(ctx, job.repositoryId, result.previous, pullRequest);
+      const opened = pullRequestOpenedEvent(result, pullRequest, live.link.projectId, Date.now());
+      if (opened) events.push(opened);
     }
+    await emitEvents(ctx, events);
     // Issues count the same way, and add closed rows only once their history started.
     const issueBackfillStarts = repository.issueOpenCount === undefined || repository.issueClosedCount === undefined;
     const issuesCountedThrough = issueBackfillStarts ? 0 : (repository.issueCountedThroughNumber ?? Infinity);

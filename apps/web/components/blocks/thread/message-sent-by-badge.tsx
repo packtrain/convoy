@@ -1,6 +1,8 @@
 "use client";
 
-import { CalendarClock, CornerDownLeft, Github, ServerCrash, TimerReset, type LucideIcon } from "lucide-react";
+import { useQuery } from "convex/react";
+import { CalendarClock, CornerDownLeft, Github, ServerCrash, TimerReset, Zap, type LucideIcon } from "lucide-react";
+import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { CliMessageSentBy } from "@/convex/lib/contracts/validators";
 import { AppLink } from "@/lib/navigation/app-link";
@@ -72,10 +74,16 @@ export const AUTOMATED_SENDERS = {
   pullRequestWatch: { Icon: Github, label: "GitHub", title: "Sent by Convoy's watch on this thread's pull request" },
   usageLimit: { Icon: TimerReset, label: "Usage limit", title: "Scheduled by Convoy to continue after the usage limit resets" },
   apiError: { Icon: ServerCrash, label: "API error", title: "Scheduled by Convoy to continue after an API error" },
+  automation: { Icon: Zap, label: "Automation", title: "Sent by an automation" },
 } satisfies Record<AutomatedSenderKind, { Icon: LucideIcon; label: string; title: string }>;
 
-export function AutomatedSenderBadge({ kind }: { kind: AutomatedSenderKind }) {
-  const { Icon, label, title } = AUTOMATED_SENDERS[kind];
+/** A sender that is not a thread, as the message stores it. */
+export type AutomatedSentBy = Exclude<CliMessageSentBy, { kind: "thread" }>;
+
+/** An Automation's badge reads its name, or "Automation" once it is deleted (docs/specs/automations.md#the-first-message). */
+export function AutomatedSenderBadge({ sentBy }: { sentBy: AutomatedSentBy }) {
+  if (sentBy.kind === "automation") return <AutomationSenderBadge automationId={sentBy.automationId} />;
+  const { Icon, label, title } = AUTOMATED_SENDERS[sentBy.kind];
   return (
     <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={title}>
       <Icon className="size-3.5" />
@@ -84,6 +92,17 @@ export function AutomatedSenderBadge({ kind }: { kind: AutomatedSenderKind }) {
   );
 }
 
-export function automatedSenderKind(sentBy: CliMessageSentBy | undefined): AutomatedSenderKind | undefined {
-  return sentBy && sentBy.kind !== "thread" ? sentBy.kind : undefined;
+function AutomationSenderBadge({ automationId }: { automationId: Id<"automations"> }) {
+  const name = useQuery(api.automations.core.getName, { automationId });
+  const { Icon, label, title } = AUTOMATED_SENDERS.automation;
+  return (
+    <span className="flex min-w-0 shrink items-center gap-1 text-xs text-muted-foreground" title={name ? `Sent by the automation ${name}` : title}>
+      <Icon className="size-3.5 shrink-0" />
+      <span className="truncate">{name ?? label}</span>
+    </span>
+  );
+}
+
+export function automatedSender(sentBy: CliMessageSentBy | undefined): AutomatedSentBy | undefined {
+  return sentBy && sentBy.kind !== "thread" ? sentBy : undefined;
 }

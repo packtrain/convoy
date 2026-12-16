@@ -1,0 +1,82 @@
+import { v, type Infer } from "convex/values";
+import { storedComposerValidator } from "./storedComposer";
+
+// Stored Automation shapes and the two catalogs (docs/specs/automations.md#the-catalog).
+// The stored shape is wider than v1's UI, so conditions and chains need no migration.
+
+/** What a Trigger's event is about, and what an Action needs. */
+export type AutomationAbout = "pull_request" | "issue" | "task" | "commit";
+
+/** Trigger kinds, named as their bus events. Each arrives in its spec slice. */
+export const AUTOMATION_TRIGGER_KINDS = ["pull_request.opened"] as const;
+export type AutomationTriggerKind = (typeof AUTOMATION_TRIGGER_KINDS)[number];
+
+/** `prompt` is a new Automation's default, which the user edits freely (docs/specs/automations.md#default-prompts). */
+export const TRIGGER_CATALOG: Record<AutomationTriggerKind, { label: string; about: AutomationAbout; prompt: string }> = {
+  "pull_request.opened": {
+    label: "Pull request opened",
+    about: "pull_request",
+    prompt: [
+      "A pull request was opened in this repository. The details are below this prompt.",
+      "",
+      "1. Read the pull request and its diff with `gh pr view` and `gh pr diff`.",
+      "2. Review the change for bugs and for breaks of this repository's rules.",
+      "3. Post what you find as one review with `gh pr review --comment`. Do not push to the pull request's branch.",
+    ].join("\n"),
+  },
+};
+
+export const AUTOMATION_ACTION_KINDS = ["start_thread"] as const;
+export type AutomationActionKind = (typeof AUTOMATION_ACTION_KINDS)[number];
+
+/** `needs: null` takes any event; the Action attaches whatever the event is about. */
+export const ACTION_CATALOG: Record<AutomationActionKind, { label: string; needs: readonly AutomationAbout[] | null }> = {
+  start_thread: { label: "Start a thread", needs: null },
+};
+
+/** The fit rule: the Action needs nothing, or needs what the Trigger is about. */
+export function actionFits(action: AutomationActionKind, trigger: AutomationTriggerKind): boolean {
+  const { needs } = ACTION_CATALOG[action];
+  return needs === null || needs.includes(TRIGGER_CATALOG[trigger].about);
+}
+
+export const automationConditionValidator = v.object({
+  field: v.string(),
+  operator: v.union(v.literal("any_of"), v.literal("all_of"), v.literal("contains")),
+  values: v.array(v.string()),
+});
+
+export const automationTriggerValidator = v.object({
+  kind: v.union(...AUTOMATION_TRIGGER_KINDS.map((kind) => v.literal(kind))),
+  // All must pass. v1 stores none.
+  conditions: v.array(automationConditionValidator),
+  // Issue Triggers only (slice 5).
+  outsideAuthors: v.optional(v.boolean()),
+});
+export type AutomationTrigger = Infer<typeof automationTriggerValidator>;
+
+export const startThreadActionValidator = v.object({
+  kind: v.literal("start_thread"),
+  composer: storedComposerValidator,
+  projectAgentId: v.optional(v.id("projectAgents")),
+  // On: the thread stays out of the thread list (docs/specs/automations.md#background-thread).
+  background: v.boolean(),
+});
+export type StartThreadAction = Infer<typeof startThreadActionValidator>;
+
+export const automationActionValidator = v.union(startThreadActionValidator);
+export type AutomationAction = Infer<typeof automationActionValidator>;
+
+/** `member` is the Acting user; `project` arrives with the service account (OS-2921). */
+export const automationRunAsValidator = v.union(v.literal("member"), v.literal("project"));
+
+/** The thing an event was about, kept on its run. */
+export const automationRunAboutValidator = v.union(v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests") }));
+
+/** What an `unavailable` skip found gone. `checkout`: no path on the profile is a checkout of the event's repository. */
+export const AUTOMATION_MISSING = ["acting_user", "cli_profile", "agent", "checkout"] as const;
+export type AutomationMissing = (typeof AUTOMATION_MISSING)[number];
+
+export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"));
+export const automationSkipReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"));
+export const automationMissingValidator = v.union(...AUTOMATION_MISSING.map((missing) => v.literal(missing)));

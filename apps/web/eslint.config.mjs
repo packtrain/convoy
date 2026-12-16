@@ -79,6 +79,10 @@ const eslintConfig = defineConfig([
               message: "Import the checks module through @/components/blocks/checks.",
             },
             {
+              group: ["@/components/blocks/automations/*"],
+              message: "Import the automations module through @/components/blocks/automations.",
+            },
+            {
               group: ["@/components/blocks/worktree-setups/*"],
               message: "Import the worktree setups module through @/components/blocks/worktree-setups.",
             },

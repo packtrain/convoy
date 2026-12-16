@@ -99,6 +99,23 @@ describe("events bus core", () => {
     });
   });
 
+  test("ingest drops an event whose key a stored event holds, in the same batch or a later one", async () => {
+    const ctx = createTestContext();
+    const { user, project, t } = await ctx.setupProject();
+    const task = await ctx.task(project._id, user._id);
+    const calls: string[] = [];
+    testHandlers.push({ name: "recording", handle: async () => void calls.push("handled") });
+    const keyed = (key?: string): AppEvent => ({ type: "task.created", projectId: project._id, subject: { kind: "task", id: task._id }, payload: {}, key });
+
+    await t.mutation(internal.events.core.ingest, { events: [keyed("once"), keyed("once"), keyed()] });
+    await t.mutation(internal.events.core.ingest, { events: [keyed("once"), keyed()] });
+
+    expect(calls).toHaveLength(3);
+    await t.run(async (runCtx) => {
+      expect((await runCtx.db.query("events").collect()).map((row) => row.key ?? null)).toEqual(["once", null, null]);
+    });
+  });
+
   test("dispatch runs handlers in order and isolates failures", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {

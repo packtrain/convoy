@@ -1,4 +1,4 @@
-import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import type { FunctionArgs } from "convex/server";
 import type { api } from "../../convex/_generated/api.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
 import { parseOptionalNonEmptyString } from "../../lib/parsers.js";
@@ -271,14 +271,13 @@ function parseWorkspace(value: string | undefined): (typeof WORKSPACES)[number] 
   return workspace;
 }
 
-type StoredThread = NonNullable<NonNullable<FunctionReturnType<typeof api.tasks.recurrences.core.get>>["thread"]>;
 type ThreadArg = NonNullable<FunctionArgs<typeof api.tasks.recurrences.core.set>["thread"]>;
 
 /**
- * The `thread` patch for `recurrence set`: given flags over the stored composer, or nothing when no flag is given.
+ * The `thread` patch for `recurrence set` and `automations`: given flags over the stored composer, or nothing when no flag is given.
  * `workflowId` is the resolved `--workflow`, null for `--no-workflow`.
  */
-export function buildThreadComposer(flags: ThreadComposerFlags, stored: StoredThread | null, workflowId?: Id<"workflows"> | null): { thread?: ThreadArg } {
+export function buildThreadComposer(flags: ThreadComposerFlags, stored: ThreadArg | null, workflowId?: Id<"workflows"> | null): { thread?: ThreadArg } {
   const { prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, workspace } = flags;
   if ([prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, workspace, workflowId].every((flag) => flag === undefined)) return {};
   const resolvedProfileId = profileId ?? stored?.profileId;

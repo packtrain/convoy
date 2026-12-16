@@ -36,13 +36,13 @@ import {
   applyWorkflowSeed,
   canHoldWorktree,
   isOwnTarget,
-  RecurrenceThreadComposer,
+  StoredThreadComposer,
   threadDraftKey,
   toStoredComposer,
   toThreadDraft,
   type ThreadDraft,
   type WorkflowSeedState,
-} from "./recurrence-thread-composer";
+} from "@/components/blocks/thread/stored-thread-composer";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
 import { RunOnMachinePicker } from "./recurrence-run-picker";
 
@@ -399,8 +399,9 @@ function RecurrenceEditor({
           </label>
           {startThread ? (
             <>
-              <RecurrenceThreadComposer
+              <StoredThreadComposer
                 key={composerKey}
+                placeholder="Prompt for every occurrence's thread. Type / to insert a saved prompt."
                 projectId={projectId}
                 profiles={profiles}
                 value={threadDraft}

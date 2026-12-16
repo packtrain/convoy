@@ -252,10 +252,12 @@ export async function createThreadCore(
     workflowRunStepId?: Id<"workflowRunSteps">;
     /** A Bash step opening its lane thread (OS-1886): the first message is a script request. */
     scriptRequest?: CliScriptRequest;
+    /** An Automation's thread: its first message is sent by the Automation (docs/specs/automations.md#the-thread). */
+    automation?: { automationId: Id<"automations">; background: boolean };
   }
 ): Promise<{ threadId: Id<"cliThreads">; userMessageId: Id<"cliMessages"> }> {
   const { user } = access;
-  const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest } = lineage ?? {};
+  const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation } = lineage ?? {};
   const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args);
   const guidePullRequest = args.pullRequestGuide
     ? await requireStoredPullRequestAtHead(ctx, profile.projectId, pullRequest, args.pullRequestGuide.headSha, {
@@ -314,6 +316,8 @@ export async function createThreadCore(
       workflowRunId,
       workflowLaneId,
       workflowRunStepId: workflowLaneType === "parallel" ? workflowRunStepId : undefined,
+      automationId: automation?.automationId,
+      background: automation?.background ? true : undefined,
     },
     now
   );
@@ -360,6 +364,7 @@ export async function createThreadCore(
     runtimeCommand,
     workflowRunStepId,
     scriptRequest,
+    sentBy: automation ? { kind: "automation", automationId: automation.automationId } : undefined,
     attachments: attachments.map((attachment) => ({
       storageId: attachment.storageId,
       fileName: attachment.fileName,

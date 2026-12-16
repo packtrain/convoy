@@ -94,7 +94,7 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
 });
 
 import { RecurrenceChip, RecurrenceFields, RecurrenceMenuItems, RecurrenceOccurrences, RecurringTaskRow, RemoveRepeatDialog } from "./index";
-import { threadDraftKey } from "./recurrence-thread-composer";
+import { threadDraftKey } from "@/components/blocks/thread/stored-thread-composer";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 const taskId = "task_1" as Id<"tasks">;

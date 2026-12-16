@@ -22,14 +22,16 @@ import {
 
 type TaskEvent = Extract<DispatchedEvent, { subject: { kind: "task" } }>;
 type ThreadEvent = Extract<DispatchedEvent, { subject: { kind: "thread" } }>;
+/** The events notifications handle: GitHub events go to Automations only. */
+type NotifiedEvent = TaskEvent | ThreadEvent;
 
 // TS narrows unions only on top-level discriminants, not `subject.kind`.
-function isTaskEvent(event: DispatchedEvent): event is TaskEvent {
+function isTaskEvent(event: NotifiedEvent): event is TaskEvent {
   return event.subject.kind === "task";
 }
 
 /** Status changes to Done/Canceled surface as their own "completed" type. */
-function toNotificationType(event: DispatchedEvent): NotificationType {
+function toNotificationType(event: NotifiedEvent): NotificationType {
   if (event.type === "task.status_changed") {
     const status = event.payload.newStatus;
     if (status === "Done" || status === "Canceled") {
@@ -46,7 +48,7 @@ function toNotificationType(event: DispatchedEvent): NotificationType {
  */
 async function insertForRecipients(
   ctx: MutationCtx,
-  event: DispatchedEvent,
+  event: NotifiedEvent,
   args: {
     recipients: Set<Id<"users">>;
     organizationId: Id<"organizations">;
@@ -224,7 +226,7 @@ async function fanOutThreadEvent(ctx: MutationCtx, event: ThreadEvent): Promise<
  * Bus fan-out handler (docs/specs/notifications.md): event → per-recipient
  * notification rows with a frozen render snapshot.
  */
-export const notificationsFanout: EventHandler = {
+export const notificationsFanout: EventHandler<NotifiedEvent["type"]> = {
   name: "notifications",
   handle: async (ctx, event) => {
     if (isTaskEvent(event)) {

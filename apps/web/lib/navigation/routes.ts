@@ -223,6 +223,10 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/skills/new`),
   projectSkillDetail: (organizationSlug: string, projectAlias: string, skillId: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/skills/${skillId}`),
+  projectAutomationNew: (organizationSlug: string, projectAlias: string) =>
+    routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/automations/new`),
+  projectAutomationDetail: (organizationSlug: string, projectAlias: string, automationId: string) =>
+    routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/automations/${automationId}`),
   projectWorkflowNew: (organizationSlug: string, projectAlias: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/workflows/new`),
   projectWorkflowDetail: (organizationSlug: string, projectAlias: string, workflowId: string) =>

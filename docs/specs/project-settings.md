@@ -45,12 +45,12 @@ dashboard inside the settings shell (it is no longer a link out to a separate
 page). A "Danger zone" section is listed last. The legacy
 `/o/{organizationSlug}/{projectAlias}/usage` route redirects to
 `.../settings/usage` for bookmark compatibility. Dev-mode-gated sections
-(Templates, Recurring Tasks, Automations, Integrations, Import & Export)
+(Templates, Recurring Tasks, Import & Export)
 are hidden unless the `extraProjectSettings` dev setting is enabled, and
 render as disabled nav entries under [`Show unfinished items`](user-settings-developer-section.md#unfinished-items).
 
 A section with nothing to list (Agents, Prompts, Skills, Workflows, Labels,
-Usage) renders the shared empty state
+Automations, Usage) renders the shared empty state
 (`docs/guidelines/frontend-development.md#empty-states`) centered in the space
 below the page header, with the create action inside it.
 

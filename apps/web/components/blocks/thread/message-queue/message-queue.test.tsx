@@ -21,7 +21,7 @@ vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated:
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
 vi.mock("convex/react", () => ({
   useQuery: (reference: Parameters<typeof getFunctionName>[0]) =>
-    getFunctionName(reference).endsWith(":listLinkTargets") ? linkTargets : rows,
+    getFunctionName(reference).endsWith(":listLinkTargets") ? linkTargets : getFunctionName(reference).endsWith(":getName") ? "Review PRs" : rows,
   useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(reference).endsWith(":sendNow") ? sendNowMock : removeMock,
 }));
@@ -562,7 +562,9 @@ describe("MessageQueue: queued rows", () => {
     ["pullRequestWatch", "Sent by Convoy's watch on this thread's pull request", "GitHub"],
     ["usageLimit", "Scheduled by Convoy to continue after the usage limit resets", "Usage limit"],
     ["apiError", "Scheduled by Convoy to continue after an API error", "API error"],
-  ] as const)("a queued %s message keeps its badge", (automatedSender, title, label) => {
+    ["automation", "Sent by the automation Review PRs", "Review PRs"],
+  ] as const)("a queued %s message keeps its badge", (kind, title, label) => {
+    const automatedSender = kind === "automation" ? { kind, automationId: "auto_1" as Id<"automations"> } : { kind };
     render(
       <MessageQueue
         threadId={threadId}

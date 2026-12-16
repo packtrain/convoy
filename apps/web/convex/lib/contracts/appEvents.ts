@@ -4,9 +4,10 @@ import { statusValidator } from "./validators";
 
 const taskSubjectValidator = v.object({ kind: v.literal("task"), id: v.id("tasks") });
 const threadSubjectValidator = v.object({ kind: v.literal("thread"), id: v.id("cliThreads") });
+const pullRequestSubjectValidator = v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests") });
 
 /** Subject the event is about. One member per subject kind. */
-export const eventSubjectValidator = v.union(taskSubjectValidator, threadSubjectValidator);
+export const eventSubjectValidator = v.union(taskSubjectValidator, threadSubjectValidator, pullRequestSubjectValidator);
 
 const common = {
   // Optional so future system-originated events (automations, schedulers) fit.
@@ -14,11 +15,14 @@ const common = {
   // Set when the actor's agent did it (docs/specs/agent-attribution.md).
   attribution: v.optional(attributionValidator),
   projectId: v.optional(v.id("projects")),
+  // What must be handled once: ingest drops an event whose key a stored event holds (docs/specs/internal-event-bus.md#event-keys).
+  key: v.optional(v.string()),
 };
 // Per-kind bases so an impossible pairing (a thread event with a task
 // subject) is rejected at compile and validation time.
 const taskBase = { ...common, subject: taskSubjectValidator };
 const threadBase = { ...common, subject: threadSubjectValidator };
+const pullRequestBase = { ...common, subject: pullRequestSubjectValidator };
 
 // The run's assistant message: the fan-out reads its tail for the
 // notification's reply excerpt. Optional — some wind-down paths (browser
@@ -67,7 +71,9 @@ export const appEventValidator = v.union(
   // ones (cancel, delete) set the actor so fan-out mutes them.
   v.object({ ...threadBase, type: v.literal("thread.completed"), payload: threadLifecyclePayload }),
   v.object({ ...threadBase, type: v.literal("thread.failed"), payload: threadLifecyclePayload }),
-  v.object({ ...threadBase, type: v.literal("thread.waiting_input"), payload: threadLifecyclePayload })
+  v.object({ ...threadBase, type: v.literal("thread.waiting_input"), payload: threadLifecyclePayload }),
+  // GitHub transitions the sync sees as it writes the stored row (docs/specs/automations.md#github-transitions).
+  v.object({ ...pullRequestBase, type: v.literal("pull_request.opened"), payload: v.object({}) })
 );
 
 export type AppEvent = Infer<typeof appEventValidator>;

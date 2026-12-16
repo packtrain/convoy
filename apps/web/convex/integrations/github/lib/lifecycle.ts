@@ -1,7 +1,8 @@
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx } from "../../../_generated/server";
 import { internal } from "../../../_generated/api";
-import { WATCH_EVALUATION_DELAY_MS, WATCH_EVALUATION_STALE_MS } from "./constants";
+import { TRIGGER_EVENT_FRESH_MS, WATCH_EVALUATION_DELAY_MS, WATCH_EVALUATION_STALE_MS } from "./constants";
+import type { AppEvent } from "../../../lib/contracts/appEvents";
 import { getStalestOpenPullRequest } from "./integrationPullRequestsRepo";
 import { HISTORIES, findRepositoryByIdentity, getRepositoryById, historyFloor, listHistoryFloor, updateRepositorySync, type HistoryKind } from "./integrationRepositoriesRepo";
 import { setLinkedPullRequest, setTrackedTask } from "./integrationIssuesRepo";
@@ -14,6 +15,30 @@ import { deleteWatch, listWatchesForProjectRepository, patchWatch } from "./inte
 
 /** A reconciliation pass reads PRs updated since this far before its start time, for clock skew between GitHub and Convoy. */
 export const RECONCILE_MARGIN_MS = 5 * 60_000;
+
+/**
+ * `pull_request.opened` when this write opened the PR: first stored open and not a draft, or a stored
+ * draft marked ready. Only a fresh one (docs/specs/automations.md#github-transitions).
+ */
+export function pullRequestOpenedEvent(
+  write: { id: Id<"integrationPullRequests">; previous: LinkedPullRequest | null },
+  incoming: NormalizedPullRequest,
+  projectId: Id<"projects">,
+  now: number
+): AppEvent | null {
+  if (incoming.state !== "open" || incoming.draft) return null;
+  const { previous } = write;
+  // A draft marked ready opened when it was last updated.
+  const openedAt = previous === null ? incoming.providerCreatedAt : previous.state === "open" && previous.draft ? incoming.providerUpdatedAt : null;
+  if (openedAt === null || now - openedAt > TRIGGER_EVENT_FRESH_MS) return null;
+  return {
+    type: "pull_request.opened",
+    projectId,
+    subject: { kind: "pull_request", id: write.id },
+    key: `pull_request.opened:${write.id}`,
+    payload: {},
+  };
+}
 
 /**
  * Start a reconciliation pass under `link`: PRs changed since the last pass,

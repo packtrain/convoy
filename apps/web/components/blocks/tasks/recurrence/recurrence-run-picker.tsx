@@ -7,7 +7,7 @@ import { DialogFooter, TitledDialog } from "@/components/ui/dialog";
 import { WorkingDirectorySelector } from "@/components/blocks/thread/working-directory-selector";
 import { defaultWorkingDirectory } from "@/lib/threads/draft-flow";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
-import { isOwnTarget } from "./recurrence-thread-composer";
+import { isOwnTarget } from "@/components/blocks/thread/stored-thread-composer";
 import { useRecurrenceMutations, type RunTarget } from "./use-recurrence-mutations";
 
 /** The caller's own profile and path, prefilled as the new-thread composer prefills until they pick. */

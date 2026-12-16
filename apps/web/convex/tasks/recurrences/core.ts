@@ -13,12 +13,12 @@ import { errors } from "../errors";
 import { attributionTokenArgs, verifyThreadContext } from "../../lib/access/threadContext";
 import { getActiveTaskById, getTaskById, getTasksByIds, patchTask } from "../lib/tasksRepo";
 import { getThreadById } from "../../cli/threads/lib/cliThreadsRepo";
+import { getThreadTarget } from "../../cli/lib/cliProfilesRepo";
 import { TICK_PAGE_SIZE } from "./lib/constants";
 import {
   findUnavailable,
   getActingUserName,
   getTargetList,
-  getThreadTarget,
   getThreadWorkflow,
   isActingUserMember,
   isDelegatedAgentGone,

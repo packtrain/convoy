@@ -479,6 +479,7 @@ export const remove = mutation({
     });
     await softDeleteProject(ctx, args.id, user._id);
     await ctx.scheduler.runAfter(0, internal.integrations.github.core.disconnectProject, { projectId: args.id });
+    await ctx.scheduler.runAfter(0, internal.automations.core.removeProject, { projectId: args.id });
 
     return null;
   },

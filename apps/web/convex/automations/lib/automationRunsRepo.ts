@@ -1,0 +1,26 @@
+import type { Doc, Id } from "../../_generated/dataModel";
+import type { MutationCtx } from "../../_generated/server";
+import { MAX_AUTOMATION_RUNS } from "./constants";
+
+export type AutomationRunInsert = Omit<Doc<"automationRuns">, "_id" | "_creationTime">;
+
+/** Records a run and deletes the oldest past the cap; returns the new count to store on the Automation. */
+export async function insertAutomationRun(ctx: MutationCtx, run: AutomationRunInsert, runCount: number): Promise<number> {
+  await ctx.db.insert("automationRuns", run);
+  if (runCount < MAX_AUTOMATION_RUNS) return runCount + 1;
+  const oldest = await ctx.db
+    .query("automationRuns")
+    .withIndex("by_automationId", (q) => q.eq("automationId", run.automationId))
+    .first();
+  if (oldest) await ctx.db.delete("automationRuns", oldest._id);
+  return runCount;
+}
+
+/** Every run of the Automation, at most the cap. */
+export async function deleteAutomationRuns(ctx: MutationCtx, automationId: Id<"automations">): Promise<void> {
+  const rows = await ctx.db
+    .query("automationRuns")
+    .withIndex("by_automationId", (q) => q.eq("automationId", automationId))
+    .take(MAX_AUTOMATION_RUNS + 1);
+  for (const row of rows) await ctx.db.delete("automationRuns", row._id);
+}

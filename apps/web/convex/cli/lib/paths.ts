@@ -6,13 +6,12 @@ import type { Doc } from "../../_generated/dataModel";
 import { threadExecutionBranch } from "./watchStatus";
 
 /**
- * Extract basename from a path (last component after final slash).
- * Handles paths with trailing slashes.
+ * Extract basename from a path (last component after the final `/` or `\`).
+ * Handles trailing separators.
  */
 export function getBasename(path: string): string {
-  const trimmed = path.replace(/\/+$/, "");
-  const lastSlash = trimmed.lastIndexOf("/");
-  return lastSlash === -1 ? trimmed : trimmed.slice(lastSlash + 1);
+  const trimmed = path.replace(/[\\/]+$/, "");
+  return trimmed.slice(Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1);
 }
 
 /**
