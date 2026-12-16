@@ -26,11 +26,15 @@ to them.
 ## Viewer and edit mode
 
 - Every thread image opens today's `AttachmentLightbox`. On an image that can be
-  annotated, the lightbox shows a pencil button (Annotate) next to Close.
-- The pencil turns on edit mode in the same overlay. A toolbar appears in a band
-  at the bottom, and the image doesn't change size or position: the band is
-  reserved in both modes. Edit mode turns off the lightbox's swipe, zoom and
-  slide navigation, because they fight drawing.
+  annotated, the lightbox shows a pencil button (Annotate) next to Download and
+  Close.
+- The pencil hands the image to the annotator, an overlay with the lightbox's
+  black look, already in edit mode. The annotator has no swipe, zoom or slide
+  navigation, because they fight drawing. A toolbar appears in a band at the
+  bottom; the annotator reserves that band in view mode too, so turning edit
+  mode on or off moves nothing.
+- A composer image pill opens the annotator directly: in view mode with the
+  pencil, or in edit mode once it has marks.
 - An image more than twice as tall as it is wide is shown at a readable width
   (up to 48rem) and scrolls, in both modes. Other images fit the overlay.
 - Tools, each with a key: Select (V), Note (N), Arrow (A), Draw (D). Undo (⌘Z),
@@ -49,6 +53,9 @@ to them.
   - While you drag near the top or bottom of a scrolling image, it scrolls.
     After the drag, the view scrolls so the mark's whole crop is on screen.
   - Drawing tools show a crosshair cursor. Select shows the default one.
+  - On touch, a swipe scrolls a tall image in view mode and with Select. A
+    drawing tool draws, and a mark always drags.
+- An image that can't load says so, with Close, instead of a spinner.
 - Esc closes an open comment box first, then leaves edit mode (dropping unsaved
   changes), then closes the viewer.
 - Undo takes back one action at a time: adding, moving or deleting a mark,
@@ -74,6 +81,9 @@ to them.
 - The pill is today's `ThreadAttachmentPill`. Its name becomes
   `<name>-annotated.png`, and its tooltip adds the note count and, for a tall
   image, "sent as N crops".
+- A pill made from a thread image, or restored from a sent message, has no
+  upload behind it: it sits in the composer's pill row next to the file pills,
+  and only the annotation state holds it.
 
 ## Crops for tall images
 
@@ -82,7 +92,8 @@ around the marks are sent.
 
 - An image is **tall** when its height is more than twice its width. Other
   images go out whole with the marks on them.
-- Each mark gets a full-width band: its vertical extent plus context above and
+- Each mark gets a full-width band: its painted vertical extent (the dot's
+  ring, an arrowhead, a stroke's width) plus context above and
   below, `max(300px, width / 4)` each side, clamped to the image. A mark
   always stays whole inside one band.
 - Bands less than 120px apart merge. Marks at the top and bottom give two
@@ -107,6 +118,9 @@ around the marks are sent.
 - Each crop is an ordinary image attachment: a PNG with the marks burned in,
   named `<name>-annotated.png`, or `<name>-annotated-<n>.png` when there's more
   than one. Its `dimensions` are the crop's size.
+- A `#shot.png` reference typed before annotating still resolves in the sent
+  message, to the first crop of that image. In a restored composer it stays
+  plain text.
 - The comments are not in the message text, which is sent as you typed it. They
   travel in the attachment's `annotation` field, and the CLI writes them next to
   the image ([CLI delivery](#cli-delivery)).
@@ -123,8 +137,10 @@ around the marks are sent.
 - Send renders every annotated pill's crops on a canvas, uploads them through
   the usual message upload (`generateMessageAttachmentUploadUrl`, then
   `registerPendingUploadedAttachment`), then calls `send`. While it does that the
-  composer shows "Rendering and uploading N images…" and Send shows its pending
-  state.
+  annotated pills show a spinner and Send shows its pending state.
+- Crops uploaded at Send become the pill's crops at once: a retry after a
+  failed send reuses them, and removing the pill deletes them. A crop the
+  server refuses (over the size cap) fails Send like a failed upload.
 - If rendering or an upload fails, nothing is sent. The text, the pills and
   their marks stay, and an error toast says which image failed. Crops already
   uploaded are deleted with `deletePendingUploadedAttachment`.
@@ -132,10 +148,10 @@ around the marks are sent.
   Only the crops wait for Send.
 - The canvas loads the original with `crossOrigin="anonymous"` from its storage
   URL. A request to `/api/storage/…` on the dev deployment with an `Origin`
-  header returned a matching `access-control-allow-origin`. Implementation
-  starts by confirming that a real image can be drawn and read back with
-  `toBlob()`, on Convex cloud and on a self-hosted backend. If that fails,
-  originals are fetched through a Convex HTTP action instead.
+  header returned a matching `access-control-allow-origin`. Still unchecked on
+  a self-hosted backend. If its storage URLs lack the header, `toBlob()` throws,
+  Send shows the error toast and sends nothing. The fix then is to fetch
+  originals through a Convex HTTP action.
 
 ## Stored data
 
@@ -172,7 +188,7 @@ editing the message edits marks rather than drawing on flattened crops.
   `whole`.
 - **The original stays in storage.** `send`, `editLastResend` and `create` add
   one `cliMessageAttachmentRefs` row per group for `annotation.original.storageId`
-  on the new message. The original must be either the sender's pending upload,
+  on the new message. Branching a thread copies that row too. The original must be either the sender's pending upload,
   which is claimed (`claimPendingAttachmentUpload`), or a blob already
   referenced by a message in the same thread, such as the agent's reply.
   Anything else is rejected. The cleanup that deletes blobs nothing references
@@ -188,8 +204,10 @@ editing the message edits marks rather than drawing on flattened crops.
 ## Sent message
 
 - The bubble shows the crops, the images the agent saw, like any image
-  attachment. Under each crop is its numbered comment list: the ink-colored
-  number, then the comment, or "No comment" in muted text.
+  attachment. Under the images is one numbered comment list per annotated
+  image: the ink-colored number, then the comment, or "No comment" in muted
+  text. Numbers run across crops, so one list per image reads the same as one
+  per crop.
 - Clicking a crop opens the lightbox on that crop. Annotate opens the original
   with the stored marks, and saving adds a new composer pill. The sent message
   doesn't change.
@@ -205,6 +223,10 @@ and `editLastResend`
 - Restored attachments that share an `annotation.group` become one pill again,
   holding the original and the marks. Opening it shows the original with every
   mark, so you edit marks, not crops.
+- Edit last groups the crops from the message's metadata at once and fills in
+  the original's URL from a one-shot read. Until it arrives the pill can be
+  removed but not opened, and a late URL never brings a removed pill back. The
+  10-attachment check counts the files the edit keeps.
 - If the marks, frames and switch are unchanged at Send, the same crops are
   sent again: no render, no upload.
 - If they changed, new crops are rendered and uploaded at Send. The old crops
@@ -252,13 +274,19 @@ and `editLastResend`
 ## Code layout
 
 One feature folder, `apps/web/components/blocks/thread/image-annotations/`
-(rule 15). Its `index.ts` exports:
+(rule 15). The annotator overlay, the crop geometry and `renderAnnotatedCrops`
+stay internal. Its `index.ts` exports more than three things, because each
+wiring point below needs its own small piece:
 
-- `ImageAnnotator`: the edit-mode canvas, toolbar, crop frames and comment box,
-  rendered inside the lightbox overlay.
-- `renderAnnotatedCrops(original, marks)`: draws the crops and returns PNG
-  blobs with their `annotation` values.
-- `AnnotationNotes`: the numbered comment list under a sent crop.
+- `useAnnotationPills`: the composer state (pills, Send-time render and upload,
+  restore grouping), composed by `useThreadMessageAttachmentUpload`.
+- `ImageAnnotationsProvider`: hands one composer's state to its pills and to
+  the thread images above it.
+- `useComposerAnnotations`: the composer's side, used by its pill row, its
+  overflow menu and Send. It renders the marks-only pills and the annotator, labels your own images, and says why Send is blocked.
+  Hosts only provide the state.
+- `useThreadImageAnnotation`: the lightbox pencil for thread images.
+- `AnnotationNotes`: the numbered comment list under a sent message's images.
 
 Thin wiring points outside it:
 

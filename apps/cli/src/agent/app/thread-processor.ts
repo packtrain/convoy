@@ -16,6 +16,7 @@ import {
 import { createScriptRunner } from "./script-runner.js";
 import { prepareWorktree, unapprovedWorktreeSetupMessage, unapprovedWorktreeSetupNotice } from "./worktree-setup.js";
 import { projectFolderInstruction, repositoryContextInstruction, withPromptLine, withRunAttachmentInstructions } from "../runtimes/agent-instructions.js";
+import type { RuntimeResolvedAttachment } from "../runtimes/contracts.js";
 import type { InteractionRouter } from "./interaction-router.js";
 import { getDebugLevel } from "../runtimes/debug.js";
 import { getChunkStreamPolicy, isInlineImageAttachment, normalizeCliRuntimeModel, prepareRunExecution, signalsVcsStateChange } from "../runtimes/registry.js";
@@ -101,15 +102,7 @@ export function sliceRunMessagesAtSoloRunBoundary(messages: UnprocessedUserMessa
   return messages;
 }
 
-type ResolvedAttachment = {
-  storageId: string;
-  fileName: string;
-  contentType: string;
-  localPath: string;
-  inlineImage: boolean;
-};
-
-type ResolvedAttachmentMap = Map<string, ResolvedAttachment[]>;
+type ResolvedAttachmentMap = Map<string, RuntimeResolvedAttachment[]>;
 
 async function resolveAttachmentsForMessages(
   cliType: string,
@@ -117,10 +110,10 @@ async function resolveAttachmentsForMessages(
   messages: UnprocessedUserMessage[],
   cache: ReturnType<typeof createThreadAttachmentCache>
 ): Promise<ResolvedAttachmentMap> {
-  const resolved = new Map<string, ResolvedAttachment[]>();
+  const resolved = new Map<string, RuntimeResolvedAttachment[]>();
 
   for (const message of messages) {
-    const messageAttachments: ResolvedAttachment[] = [];
+    const messageAttachments: RuntimeResolvedAttachment[] = [];
 
     for (const attachment of message.attachments) {
       if (!attachment.url) {
@@ -150,6 +143,7 @@ async function resolveAttachmentsForMessages(
         contentType: attachment.contentType,
         localPath,
         inlineImage: isInlineImageAttachment(cliType, attachment.contentType),
+        ...(attachment.annotation ? { annotation: attachment.annotation } : {}),
       });
     }
 

@@ -47,6 +47,17 @@ export const agentThreads: FeaturePageContent = {
       ],
     },
     {
+      kind: "stage",
+      label: "Annotations",
+      title: "Mark up the agent's screenshot",
+      body: "Open an image in the thread, drop numbered notes, arrows or freehand lines on it, and add it to your next message. On a full-page screenshot, only the parts around your marks are sent.",
+      mock: <crops.AnnotateStage />,
+      cells: [
+        { title: "Your notes reach the agent as text", body: "The numbers are drawn on the image, and each comment goes in the text next to it, so the agent never has to read handwriting.", mock: <crops.AnnotationLabel /> },
+        { title: "Teammates see what you asked for", body: "The sent message keeps the marked-up image with its numbered notes under it, for anyone reading the thread.", mock: <crops.AnnotatedMessage /> },
+      ],
+    },
+    {
       kind: "split",
       side: "right",
       label: "Usage limits",

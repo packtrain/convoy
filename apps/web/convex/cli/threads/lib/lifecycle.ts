@@ -17,7 +17,7 @@ import { findLinkedPullRequest } from "../../../integrations/github/lib/integrat
 import { listActiveRepositoryLinksForProject } from "../../../integrations/github/lib/integrationRepositoryLinksRepo";
 import { getGuideById, insertGuide, restartGuide } from "../../../integrations/github/lib/integrationPullRequestGuidesRepo";
 import { errors } from "../../errors";
-import { assertValidMessageAttachments, createAttachmentRefs } from "../../lib/messages/attachments";
+import { assertValidMessageAttachments, attachmentStorageIds, createAttachmentRefs } from "../../lib/messages/attachments";
 import { createUserMessage, normalizeMessageSelection } from "../../lib/messages/normalize";
 import { requireAccessibleCliTask } from "../../lib/permissions";
 import { copyMessageChunkRows, insertMessageChunkRows } from "../../lib/chunks/lifecycle";
@@ -366,6 +366,7 @@ export async function createThreadCore(
       fileSize: attachment.fileSize,
       contentType: attachment.contentType,
       dimensions: attachment.dimensions,
+      annotation: attachment.annotation,
       uploadedAt: now,
     })),
     timestamp: now,
@@ -575,8 +576,8 @@ export async function forkThreadCore(
       afterChunkOrder: -1,
       createdAt: stamp,
     }));
-    for (const attachment of message.attachments ?? []) {
-      await insertAttachmentRef(ctx, { messageId: copyId, threadId: forkId, storageId: attachment.storageId, role: message.role }, now);
+    for (const storageId of attachmentStorageIds(message.attachments ?? [])) {
+      await insertAttachmentRef(ctx, { messageId: copyId, threadId: forkId, storageId, role: message.role }, now);
     }
   }
   const replyStamp = now + users.length;
@@ -588,8 +589,8 @@ export async function forkThreadCore(
     createdAt: replyStamp,
     messageIdMap,
   }));
-  for (const attachment of reply.attachments ?? []) {
-    await insertAttachmentRef(ctx, { messageId: replyCopyId, threadId: forkId, storageId: attachment.storageId, role: reply.role }, now);
+  for (const storageId of attachmentStorageIds(reply.attachments ?? [])) {
+    await insertAttachmentRef(ctx, { messageId: replyCopyId, threadId: forkId, storageId, role: reply.role }, now);
   }
   if (copiesInFlight > 0) {
     const fork = await getThreadById(ctx, forkId);

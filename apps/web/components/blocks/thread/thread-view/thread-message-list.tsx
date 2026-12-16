@@ -42,6 +42,7 @@ import {
 import { UserMessageText } from "@/components/blocks/thread/message-parts/components/user-message-text";
 import { QuoteSelectionButton } from "@/components/blocks/thread/thread-quotes";
 import { ResponseAttachments } from "@/components/blocks/thread/response-attachments";
+import { AnnotationNotes } from "@/components/blocks/thread/image-annotations";
 import { ThreadTaskPillLink } from "@/components/blocks/thread/thread-task-link";
 import { AttachedIssuePill, AttachedPullRequestPill } from "@/components/blocks/integrations";
 import { WorktreeSetupBlockedCallout } from "@/components/blocks/worktree-setups";
@@ -787,11 +788,14 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                             </div>
                           ) : null}
                           {!isEditingThis && message.attachments.length > 0 && (
-                            <ResponseAttachments
-                              messageId={message._id}
-                              attachments={message.attachments}
-                              className="items-end"
-                            />
+                            <>
+                              <ResponseAttachments
+                                messageId={message._id}
+                                attachments={message.attachments}
+                                className="items-end"
+                              />
+                              <AnnotationNotes attachments={message.attachments} className="max-w-sm self-end" />
+                            </>
                           )}
                           {isEditingThis && editComposerProps ? (
                             <EditLastMessage

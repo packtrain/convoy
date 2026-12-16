@@ -9,7 +9,8 @@ import { Spinner } from "@/components/custom/spinner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { AttachmentDisplay, ImageDimensions } from "@/convex/lib/contracts/validators";
+import type { AttachmentDisplay, ImageAnnotation, ImageDimensions } from "@/convex/lib/contracts/validators";
+import { useThreadImageAnnotation } from "@/components/blocks/thread/image-annotations";
 import { useAttachmentPreview } from "@/hooks/uploads/use-attachment-preview";
 import { downloadFile, getFileIcon } from "@/lib/tasks/files";
 import { cn } from "@/lib/utils";
@@ -25,9 +26,11 @@ export interface ThreadMessageAttachment {
   dimensions?: ImageDimensions;
   display?: AttachmentDisplay;
   caption?: string;
+  annotation?: ImageAnnotation;
 }
 
-type ResolvedAttachment = ThreadMessageAttachment & { url: string | null };
+type ResolvedAttachment = ThreadMessageAttachment & { url: string | null; originalUrl?: string | null; annotate?: () => void };
+type ResolvedUrls = { url: string | null; originalUrl?: string | null };
 type AttachmentGroup = { kind: "images" | "files"; items: ResolvedAttachment[] };
 
 const MAX_GALLERY_THUMBNAILS = 4;
@@ -76,14 +79,14 @@ export function ResponseAttachments({
   attachments: ThreadMessageAttachment[];
   className?: string;
   /** Replaces the thread-gated message read, e.g. task-gated check evidence. */
-  loadUrls?: () => Promise<{ storageId: string; url: string | null }[]>;
+  loadUrls?: () => Promise<({ storageId: string } & ResolvedUrls)[]>;
 }) {
   const convex = useConvex();
   const containerRef = useRef<HTMLDivElement>(null);
   const key = `${messageId}:${attachments.map((attachment) => attachment.storageId).join(",")}`;
   const [requestedKey, setRequestedKey] = useState<string | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
-  const [resolved, setResolved] = useState<{ key: string; urls: Map<string, string | null> } | null>(null);
+  const [resolved, setResolved] = useState<{ key: string; urls: Map<string, ResolvedUrls> } | null>(null);
   const [pendingStorageIds, setPendingStorageIds] = useState<ReadonlySet<string>>(() => new Set());
   const [downloadingStorageId, setDownloadingStorageId] = useState<string | null>(null);
   const [failedImageIds, setFailedImageIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -116,7 +119,7 @@ export function ResponseAttachments({
     const read = loadUrls ?? (() => convex.query(api.cli.messages.getMessageAttachmentUrls, { messageId: messageId as Id<"cliMessages"> }));
     read().then(
       (rows) => {
-        if (current) setResolved({ key, urls: new Map(rows.map((row) => [row.storageId, row.url])) });
+        if (current) setResolved({ key, urls: new Map(rows.map((row) => [row.storageId, { url: row.url, originalUrl: row.originalUrl }])) });
       },
       (error: unknown) => {
         if (!current) return;
@@ -133,9 +136,15 @@ export function ResponseAttachments({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [convex, key, messageId, shouldRead]);
 
+  const { annotate, annotator } = useThreadImageAnnotation();
   const resolvedAttachments = useMemo<ResolvedAttachment[]>(
-    () => attachments.map((attachment) => ({ ...attachment, url: urls?.get(attachment.storageId) ?? null })),
-    [attachments, urls]
+    () =>
+      attachments.map((attachment) => {
+        const resolvedUrls = urls?.get(attachment.storageId);
+        const withUrls = { ...attachment, url: resolvedUrls?.url ?? null, originalUrl: resolvedUrls?.originalUrl };
+        return { ...withUrls, annotate: annotate(withUrls) };
+      }),
+    [annotate, attachments, urls]
   );
   const previewableAttachments = useMemo(
     () => resolvedAttachments.filter((attachment) => !failedImageIds.has(attachment.storageId)),
@@ -319,6 +328,7 @@ export function ResponseAttachments({
         );
       })}
       <AttachmentLightbox {...lightboxProps} />
+      {annotator}
     </div>
   );
 }

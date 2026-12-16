@@ -19,6 +19,15 @@ export async function getAttachmentRefByStorageId(ctx: Ctx, storageId: Id<"_stor
     .first();
 }
 
+/** True when a message of this thread references the blob. */
+export async function isStorageReferencedInThread(ctx: Ctx, storageId: Id<"_storage">, threadId: Id<"cliThreads">): Promise<boolean> {
+  const ref = await ctx.db
+    .query("cliMessageAttachmentRefs")
+    .withIndex("by_storageId_and_threadId", (q) => q.eq("storageId", storageId).eq("threadId", threadId))
+    .first();
+  return ref !== null;
+}
+
 /** All attachment refs recorded for a message. */
 export async function listAttachmentRefsByMessage(
   ctx: Ctx,

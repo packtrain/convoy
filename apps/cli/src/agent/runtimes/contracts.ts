@@ -272,12 +272,20 @@ export interface ChunkStreamPolicy {
   stream?(chunk: ContentChunk): string;
 }
 
+/** The part of a crop's annotation the agent reads (docs/specs/cli-thread-image-annotations.md#cli-delivery). */
+export interface RuntimeAttachmentAnnotation {
+  original: { fileName: string; height: number };
+  crop: { y0: number; y1: number };
+  marks: Array<{ kind: string; n?: number; y?: number; comment?: string }>;
+}
+
 export interface RuntimeResolvedAttachment {
   storageId: string;
   fileName: string;
   contentType: string;
   localPath: string;
   inlineImage: boolean;
+  annotation?: RuntimeAttachmentAnnotation;
 }
 
 export interface RuntimeUserMessageInput {

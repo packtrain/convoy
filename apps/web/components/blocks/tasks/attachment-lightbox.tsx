@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download as DownloadIcon, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Download as DownloadIcon, Pencil, X, ZoomIn, ZoomOut } from "lucide-react";
 import Lightbox, {
+  IconButton,
   isImageSlide,
   type Slide,
   type SlideImage,
@@ -16,6 +17,12 @@ import {
   type TextAttachmentPreview,
 } from "@/components/blocks/tasks/text-attachment-dialog";
 
+declare module "yet-another-react-lightbox" {
+  interface Labels {
+    Annotate?: string;
+  }
+}
+
 const GALLERY_SWIPE_ANIMATION_MS = 220;
 const GALLERY_NAVIGATION_ANIMATION_MS = 180;
 /** Top band reserved for the header pill (pill height plus its padding), so it never covers the picture. */
@@ -28,6 +35,8 @@ const BACKDROP_CLASSES = ["yarl__slide", "yarl__slide_wrapper"];
 interface AttachmentSlideMeta {
   fileName: string;
   caption?: string;
+  /** Opens the annotator on this image (docs/specs/cli-thread-image-annotations.md#viewer-and-edit-mode). */
+  annotate?: () => void;
   download: {
     url: string;
     filename: string;
@@ -132,7 +141,29 @@ export function AttachmentLightbox({
         navigation: GALLERY_NAVIGATION_ANIMATION_MS,
       }}
       controller={{ closeOnBackdropClick: false }}
-      toolbar={{ buttons: ["download", "close"] }}
+      toolbar={{
+        buttons: [
+          // Hands the image to the annotator, whose edit mode has no swipe or zoom to fight drawing.
+          ...(slides[index]?.annotate
+            ? [
+                <IconButton
+                  key="annotate"
+                  label="Annotate"
+                  icon={Pencil}
+                  renderIcon={() => <Pencil className="size-5" strokeWidth={1.75} />}
+                  onClick={() => {
+                    const annotate = slides[index]?.annotate;
+                    setViewed(null);
+                    onClose();
+                    annotate?.();
+                  }}
+                />,
+              ]
+            : []),
+          "download",
+          "close",
+        ],
+      }}
       video={{ controls: true, autoPlay: true, playsInline: true }}
       styles={{
         container: {

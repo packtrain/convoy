@@ -862,6 +862,8 @@ describe("ThreadWorkspace", () => {
       syncFileParts: syncFilePartsMock,
       prepareAttachmentsForSubmit: prepareAttachmentsForSubmitMock,
       clearAfterSubmit: clearAfterSubmitMock,
+      imageAnnotations: { pills: [], rendering: null, sendBlock: () => null },
+      restoreAnnotatedAttachments: (attachments: unknown[]) => attachments,
     });
     useThreadReadStateMock.mockReturnValue(undefined);
     useThreadWorkspaceTaskSidebarMock.mockReturnValue(

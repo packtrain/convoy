@@ -35,6 +35,7 @@ import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { ThreadAttachmentMenu } from "@/components/blocks/thread/thread-attachment-menu";
 import { ThreadComposerTaskDropZone } from "@/components/blocks/thread/thread-composer-task-drop-zone";
 import { ThreadAttachmentPill } from "@/components/blocks/thread/thread-attachment-pill";
+import { useComposerAnnotations, type ComposerImage } from "@/components/blocks/thread/image-annotations";
 import { ThreadContextSelectors } from "@/components/blocks/thread/thread-context-selectors";
 import { ThreadPrBadges } from "@/components/blocks/thread/thread-pr-badge";
 import { ThreadPlanProgress } from "@/components/blocks/thread/thread-plan-progress";
@@ -305,6 +306,7 @@ interface ThreadComposerProps {
 export interface ThreadComposerPendingAttachment {
   id: string;
   filePartId?: string;
+  storageId?: Id<"_storage">;
   fileName: string;
   fileSize: number;
   contentType: string;
@@ -313,6 +315,8 @@ export interface ThreadComposerPendingAttachment {
 }
 
 interface ThreadComposerSubmitControlProps {
+  /** The selected profile, whose CLI must read annotated images' notes. */
+  annotationProfile?: { appVersion?: string };
   isSubmitting: boolean;
   submitDisabled: boolean;
   hasBlockingAttachmentState: boolean;
@@ -479,15 +483,30 @@ function isTiptapDocJsonContent(value: ThreadComposerSerializedContent | undefin
 
 function AttachmentPill({
   item,
+  image,
   onPreview,
   onRemove,
 }: {
   item: AttachmentDisplayItem;
+  image: ComposerImage | null;
   onPreview: (item: AttachmentDisplayItem) => void;
   onRemove: (id: string) => void;
 }) {
   const { file } = item;
   const { fileName, Icon, canPreview, isUploading, isError, error } = getAttachmentPresentation(item);
+  if (image) {
+    return (
+      <ThreadAttachmentPill
+        fileName={image.name}
+        icon={Icon}
+        clickLabel={`Preview ${image.name}`}
+        onClick={image.open}
+        onRemove={() => onRemove(file.id)}
+        state={image.loading ? "loading" : "idle"}
+        tooltipContent={image.tooltip}
+      />
+    );
+  }
 
   return (
     <ThreadAttachmentPill
@@ -504,10 +523,12 @@ function AttachmentPill({
 
 function MoreAttachmentsPill({
   items,
+  imageFor,
   onPreview,
   onRemove,
 }: {
   items: AttachmentDisplayItem[];
+  imageFor: (item: AttachmentDisplayItem) => ComposerImage | null;
   onPreview: (item: AttachmentDisplayItem) => void;
   onRemove: (id: string) => void;
 }) {
@@ -546,7 +567,11 @@ function MoreAttachmentsPill({
         <div className="flex flex-col gap-1">
           {items.map((item) => {
             const { file } = item;
-            const { fileName, Icon, canPreview, isUploading, isError, error } = getAttachmentPresentation(item);
+            const presentation = getAttachmentPresentation(item);
+            const { Icon, isUploading, isError, error } = presentation;
+            const image = imageFor(item);
+            const fileName = image?.name ?? presentation.fileName;
+            const canPreview = image !== null || presentation.canPreview;
 
             return (
               <div key={file.id} className="flex items-center gap-2 rounded-md px-1 py-0.5">
@@ -566,7 +591,8 @@ function MoreAttachmentsPill({
                     title={isError ? (error ?? fileName) : fileName}
                     onClick={() => {
                       setOpen(false);
-                      onPreview(item);
+                      if (image) image.open();
+                      else onPreview(item);
                     }}
                   >
                     {fileName}
@@ -775,6 +801,7 @@ function AttachmentsDisplay({
   attachedIssue,
   onRemoveIssue,
   issueBlocked,
+  annotationProfile,
   pendingAttachments,
   onAttachmentsChange,
   extraAttachmentPills,
@@ -791,11 +818,13 @@ function AttachmentsDisplay({
   onRemoveIssue?: () => void;
   /** The selected profile's CLI is too old to read the issue line. */
   issueBlocked: boolean;
+  annotationProfile?: { appVersion?: string };
   pendingAttachments: ThreadComposerPendingAttachment[];
   onAttachmentsChange?: (files: (FileUIPart & { id: string })[]) => void;
   extraAttachmentPills?: ReactNode;
 }) {
   const { files, remove } = usePromptInputAttachments();
+  const annotations = useComposerAnnotations(annotationProfile);
   const lastNotifiedFilesSignatureRef = useRef<string | null>(null);
 
   const filesSignature = useMemo(
@@ -883,11 +912,13 @@ function AttachmentsDisplay({
     [previewAttachments, tryOpenPreview]
   );
 
-  if (!attachedTask && !attachedPullRequest && !attachedIssue && files.length === 0 && !extraAttachmentPills) return null;
+  if (!attachedTask && !attachedPullRequest && !attachedIssue && files.length === 0 && !extraAttachmentPills && !annotations.hasPills) return null;
+  const imageFor = (item: AttachmentDisplayItem) => annotations.image(item.file, item.pending);
 
   return (
     <PromptInputHeader className="items-center gap-2 pt-3 pb-1">
       {extraAttachmentPills}
+      {annotations.row}
       {attachedTask ? (
         <TooltipExt
           content={`${attachedTask.refId} ${attachedTask.name}`}
@@ -940,16 +971,17 @@ function AttachmentsDisplay({
       ) : null}
       {attachedIssue ? <AttachedIssuePill issue={attachedIssue} projectId={projectId} onRemove={onRemoveIssue} /> : null}
       {issueBlocked ? <span className="text-xs text-muted-foreground">Update the Convoy CLI to {ATTACHED_ISSUE_MIN_CLI_VERSION} to send an issue.</span> : null}
+      {annotations.block ? <span className="text-xs text-muted-foreground">{annotations.block}</span> : null}
       {(attachedTask || attachedPullRequest || attachedIssue) && displayItems.length > 0 ? (
         <div className="mx-2 flex h-7 items-center">
           <div aria-hidden="true" className="bg-border h-5 w-px" />
         </div>
       ) : null}
       {visibleItems.map((item) => (
-        <AttachmentPill key={item.file.id} item={item} onPreview={handlePreview} onRemove={remove} />
+        <AttachmentPill key={item.file.id} item={item} image={imageFor(item)} onPreview={handlePreview} onRemove={remove} />
       ))}
       {groupedItems.length > 0 ? (
-        <MoreAttachmentsPill items={groupedItems} onPreview={handlePreview} onRemove={remove} />
+        <MoreAttachmentsPill items={groupedItems} imageFor={imageFor} onPreview={handlePreview} onRemove={remove} />
       ) : null}
       <AttachmentLightbox {...lightboxProps} />
     </PromptInputHeader>
@@ -957,6 +989,7 @@ function AttachmentsDisplay({
 }
 
 function ThreadComposerSubmitControl({
+  annotationProfile,
   isSubmitting,
   submitDisabled,
   hasBlockingAttachmentState,
@@ -967,8 +1000,9 @@ function ThreadComposerSubmitControl({
   onStop,
 }: ThreadComposerSubmitControlProps) {
   const { attachments, textInput } = usePromptInputController();
+  const annotations = useComposerAnnotations(annotationProfile);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const hasQueuedContent = textInput.value.trim().length > 0 || attachments.files.length > 0 || hasAttachedTask || hasExtraQueuedContent;
+  const hasQueuedContent = textInput.value.trim().length > 0 || attachments.files.length > 0 || hasAttachedTask || hasExtraQueuedContent || annotations.hasPills;
   const showStopAction = !isSubmitting && !!onStop && showStopWhenIdleInput && !hasQueuedContent;
   const canStop = showStopAction && !stopDisabled;
 
@@ -996,7 +1030,7 @@ function ThreadComposerSubmitControl({
   return (
     <PromptInputSubmit
       ref={buttonRef}
-      disabled={isSubmitting ? true : showStopAction ? stopDisabled : submitDisabled || hasBlockingAttachmentState || !hasQueuedContent}
+      disabled={isSubmitting ? true : showStopAction ? stopDisabled : submitDisabled || hasBlockingAttachmentState || annotations.block !== null || !hasQueuedContent}
       status={isSubmitting ? "submitted" : showStopAction ? "streaming" : undefined}
       onStop={showStopAction ? stop : undefined}
     />
@@ -1389,6 +1423,7 @@ function ThreadComposerContent({
       attachedIssue={attachedIssue}
       onRemoveIssue={isAttachedIssueRemovable ? () => setAttachedIssue(null) : undefined}
       issueBlocked={issueBlocked}
+      annotationProfile={selectedProfile}
       attachedTask={attachedTask}
       isAttachedTaskRemovable={isAttachedTaskRemovable}
       onOpenTask={onOpenAttachedTask}
@@ -1522,6 +1557,7 @@ function ThreadComposerContent({
                     {extraSubmitActions}
                     {!hideSubmit && (
                       <ThreadComposerSubmitControl
+                        annotationProfile={selectedProfile}
                         isSubmitting={isSubmitting}
                         submitDisabled={submitDisabled || issueBlocked}
                         hasBlockingAttachmentState={hasBlockingAttachmentState}

@@ -6,7 +6,7 @@ import {
   type PreparedRuntimeExecution,
   type RuntimeExecutionInput,
 } from "../contracts.js";
-import { formatUserMessageBlock } from "../message-format.js";
+import { formatInlineImageLabel, formatUserMessageBlock } from "../message-format.js";
 import { detectAntigravity } from "./detect.js";
 import { isAntigravityModel } from "./models.js";
 import { createAntigravityRunner } from "./runner.js";
@@ -51,7 +51,7 @@ export const antigravityRuntime: CliRuntimeDefinition = {
         }
         imageBytes += size;
         images.push(
-          { type: "text", text: `user-message-${index + 1} attachment: ${JSON.stringify(attachment.fileName)} (${attachment.contentType})` },
+          { type: "text", text: formatInlineImageLabel(attachment, `user-message-${index + 1} `) },
           { type: "image", mimeType: attachment.contentType.toLowerCase(), data: (await readFile(attachment.localPath)).toString("base64") }
         );
       }

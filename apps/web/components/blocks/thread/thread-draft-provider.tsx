@@ -11,6 +11,7 @@ import {
   type PropsWithChildren,
 } from "react";
 import {
+  draftAttachmentsSignature,
   loadProjectDrafts,
   mergeThreadDraft,
   saveProjectDrafts,
@@ -65,10 +66,6 @@ function isSameBaseRef(
   return true; // both "current"
 }
 
-function uploadedSignature(attachments: ThreadComposerDraft["attachments"]): string {
-  return (attachments?.uploaded ?? []).map((item) => `${item.filePartId}:${item.storageId}:${item.url ?? ""}`).join("|");
-}
-
 function isSameDraftValue(
   previous: ThreadComposerDraft | undefined,
   next: ThreadComposerDraft
@@ -91,8 +88,7 @@ function isSameDraftValue(
     previous.pathId === next.pathId &&
     previous.projectAgentId === next.projectAgentId &&
     isSameBaseRef(previous.baseRef, next.baseRef) &&
-    previous.attachments?.pending === next.attachments?.pending &&
-    uploadedSignature(previous.attachments) === uploadedSignature(next.attachments)
+    draftAttachmentsSignature(previous.attachments) === draftAttachmentsSignature(next.attachments)
   );
 }
 

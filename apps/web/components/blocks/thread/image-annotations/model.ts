@@ -1,0 +1,133 @@
+import type { Id } from "@/convex/_generated/dataModel";
+import type { ImageAnnotation, ImageAnnotationBand, ImageAnnotationMark } from "@/convex/lib/contracts/validators";
+
+/** Spec: docs/specs/cli-thread-image-annotations.md. Sizes below are image pixels at a 1200px-wide image. */
+export const INK = "#e11d48";
+const BASE_WIDTH = 1200;
+export const DOT_RADIUS = 15;
+export const DOT_RING = 3;
+export const DOT_FONT = 15;
+export const ARROW_STROKE = 7;
+export const PEN_STROKE = 6;
+/** Arrowhead length: marker width 4 × stroke 7. */
+export const ARROW_HEAD = 28;
+const MERGE_GAP = 120;
+export const MIN_FRAME = 120;
+/** The client drops freehand points closer than this, to stay under the server's point cap. */
+const PEN_MIN_STEP = 4;
+
+export type Point = { x: number; y: number };
+export type Shape =
+  | { kind: "note"; id: string; at: Point; comment: string }
+  | { kind: "arrow"; id: string; from: Point; to: Point }
+  | { kind: "pen"; id: string; points: Point[] };
+export type ArrowEnd = "from" | "to";
+export type Band = ImageAnnotationBand;
+/** `frames`: crop frames the user resized. `whole`: the Send whole image switch. */
+export type Marks = { shapes: Shape[]; frames?: Band[]; whole?: boolean };
+export type ImageSize = { width: number; height: number };
+/** The image the marks are drawn on. `url` loads it; `storageId` is what the server keeps. */
+export type AnnotationOriginal = ImageSize & { storageId: Id<"_storage">; fileName: string; url: string };
+
+/** Not crypto.randomUUID: plain-http origins (previews, LAN installs) lack it. */
+export const newMarkId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+export const notes = (shapes: Shape[]) => shapes.filter((s): s is Extract<Shape, { kind: "note" }> => s.kind === "note");
+/** Mark sizes grow with the image, so a retina screenshot gets proportionally bigger dots. */
+export const markScale = ({ width }: ImageSize) => width / BASE_WIDTH;
+export const annotatedName = (fileName: string, part?: number) => fileName.replace(/(\.\w+)?$/, `-annotated${part ? `-${part}` : ""}.png`);
+
+/** Taller than twice its width: only these are cut into crops. */
+export const isTall = ({ width, height }: ImageSize) => height > width * 2;
+/** Context kept above and below a mark. ponytail: both thresholds are guesses, tune them on real agent screenshots. */
+const context = ({ width }: ImageSize) => Math.max(300, width / 4);
+
+/** A mark's painted vertical bounds: the dot with its ring, an arrow's head (half its length each side), a stroke's half width. */
+export function extent(s: Shape, size: ImageSize): Band {
+  const k = markScale(size);
+  const ys = s.kind === "note" ? [s.at.y] : s.kind === "arrow" ? [s.from.y, s.to.y] : s.points.map((p) => p.y);
+  const pad = (s.kind === "note" ? DOT_RADIUS + DOT_RING : s.kind === "arrow" ? ARROW_HEAD / 2 : PEN_STROKE / 2) * k;
+  return { y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad };
+}
+export const overlaps = (a: Band, b: Band) => a.y0 < b.y1 && b.y0 < a.y1;
+
+/** Bands that overlap or nearly touch become one. */
+function merge(bands: Band[]): Band[] {
+  const out: Band[] = [];
+  for (const b of [...bands].sort((a, z) => a.y0 - z.y0)) {
+    const last = out.at(-1);
+    if (last && b.y0 - last.y1 < MERGE_GAP) last.y1 = Math.max(last.y1, b.y1);
+    else out.push({ ...b });
+  }
+  return out;
+}
+
+/** What goes to the agent: the whole image, or for a tall one full-width bands around the marks. A mark always stays whole in one band. */
+export function cropsFor(size: ImageSize, { shapes, frames = [], whole }: Marks): Band[] {
+  if (!isTall(size) || whole || !shapes.length) return [{ y0: 0, y1: size.height }];
+  const marks = shapes.map((s) => extent(s, size));
+  const kept = frames.filter((f) => marks.some((m) => overlaps(f, m)));
+  const pad = context(size);
+  const loose = marks
+    .filter((m) => !kept.some((f) => f.y0 <= m.y0 && m.y1 <= f.y1))
+    .map((m) => ({ y0: Math.max(0, m.y0 - pad), y1: Math.min(size.height, m.y1 + pad) }));
+  return merge([...kept, ...loose]);
+}
+
+/** Numbered notes inside one crop. Numbers run across the crops of one image. */
+export function notesInCrop(marks: ImageAnnotationMark[], crop: Band) {
+  return marks.flatMap((m) => (m.kind === "note" && crop.y0 <= m.y && m.y <= crop.y1 ? [{ n: m.n, comment: m.comment }] : []));
+}
+
+const round = (p: Point) => ({ x: Math.round(p.x), y: Math.round(p.y) });
+
+/** Editor shapes to the stored form: numbered notes, thinned freehand points, whole pixels. */
+export function toStoredMarks(shapes: Shape[]): ImageAnnotationMark[] {
+  let n = 0;
+  return shapes.map((s) => {
+    if (s.kind === "note") return { kind: "note", n: ++n, ...round(s.at), comment: s.comment.trim() };
+    if (s.kind === "arrow") return { kind: "arrow", from: round(s.from), to: round(s.to) };
+    const points: Point[] = [];
+    s.points.forEach((p, i) => {
+      const last = points.at(-1);
+      if (!last || i === s.points.length - 1 || Math.hypot(p.x - last.x, p.y - last.y) >= PEN_MIN_STEP) points.push(round(p));
+    });
+    return { kind: "pen", points };
+  });
+}
+
+export function fromStoredMarks(annotation: Pick<ImageAnnotation, "marks" | "frames" | "whole">): Marks {
+  const shapes = annotation.marks.map((m): Shape => {
+    if (m.kind === "note") return { kind: "note", id: newMarkId(), at: { x: m.x, y: m.y }, comment: m.comment };
+    if (m.kind === "arrow") return { kind: "arrow", id: newMarkId(), from: m.from, to: m.to };
+    return { kind: "pen", id: newMarkId(), points: m.points };
+  });
+  return { shapes, frames: annotation.frames, whole: annotation.whole };
+}
+
+/** Equal for marks that render the same crops: a restored pill sent unchanged reuses its crops. */
+export const marksSignature = ({ shapes, frames, whole }: Marks) => JSON.stringify([toStoredMarks(shapes), frames ?? [], whole ?? false]);
+
+/** Moves the whole shape, or with `end` only that end of an arrow. */
+export function moveShape(s: Shape, dx: number, dy: number, end?: ArrowEnd): Shape {
+  const m = (p: Point) => ({ x: p.x + dx, y: p.y + dy });
+  if (s.kind === "note") return { ...s, at: m(s.at) };
+  if (s.kind === "arrow") return end ? { ...s, [end]: m(s[end]) } : { ...s, from: m(s.from), to: m(s.to) };
+  return { ...s, points: s.points.map(m) };
+}
+
+/** Limits a move so the shape stays inside the image; a mark dragged off the edge would be lost. */
+export function clampMove(s: Shape, dx: number, dy: number, size: ImageSize, end?: ArrowEnd) {
+  const pts = s.kind === "note" ? [s.at] : s.kind === "arrow" ? (end ? [s[end]] : [s.from, s.to]) : s.points;
+  const r = (s.kind === "note" ? DOT_RADIUS + DOT_RING : 4) * markScale(size);
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const clamp = (d: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, d));
+  return { dx: clamp(dx, r - Math.min(...xs), size.width - r - Math.max(...xs)), dy: clamp(dy, r - Math.min(...ys), size.height - r - Math.max(...ys)) };
+}
+
+/** Where the shaft stops, so the head's tip lands exactly on `to`. */
+export function shaftEnd(from: Point, to: Point, head: number): Point {
+  const len = Math.hypot(to.x - from.x, to.y - from.y);
+  if (len <= head) return from;
+  return { x: to.x - ((to.x - from.x) / len) * head, y: to.y - ((to.y - from.y) / len) * head };
+}

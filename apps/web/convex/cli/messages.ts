@@ -12,6 +12,7 @@ import { findWorktreeSetupApproval, findWorktreeSetupForWorkspace } from "./lib/
 import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import {
   assertStoredAttachmentSize,
+  attachmentStorageIds,
   assertValidMessageAttachments,
   createAttachmentRefs,
   deleteMessageAttachmentRefs,
@@ -284,7 +285,9 @@ async function resolveMessageAttachments(ctx: MutationCtx | QueryCtx, message: D
       dimensions: attachment.dimensions,
       display: attachment.display,
       caption: attachment.caption,
+      annotation: attachment.annotation,
       url: await ctx.storage.getUrl(attachment.storageId),
+      ...(attachment.annotation ? { originalUrl: await ctx.storage.getUrl(attachment.annotation.original.storageId) } : {}),
     }))
   );
 }
@@ -400,6 +403,7 @@ function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
     dimensions: attachment.dimensions,
     display: attachment.display,
     caption: attachment.caption,
+    annotation: attachment.annotation,
   }));
   return {
     _id: msg._id,
@@ -680,6 +684,7 @@ export const send = mutation({
         fileSize: attachment.fileSize,
         contentType: attachment.contentType,
         dimensions: attachment.dimensions,
+        annotation: attachment.annotation,
         uploadedAt: now,
       })),
       timestamp: now,
@@ -1716,14 +1721,15 @@ export const editLastResend = mutation({
 
     if (args.attachments !== undefined) {
       const refs = await listAttachmentRefsByMessage(ctx, message._id);
-      const retainedIds = new Set(attachments.map((attachment) => attachment.storageId));
+      const retainedIds = new Set(attachmentStorageIds(attachments));
       const existingIds = new Set(refs.map((ref) => ref.storageId));
       await createAttachmentRefs(ctx, {
         messageId: message._id,
         threadId: message.threadId,
         role: message.role,
         owner: { userId: user._id, projectId: chat.projectId },
-        attachments: attachments.filter((attachment) => !existingIds.has(attachment.storageId)),
+        attachments,
+        existingIds,
         now,
       });
       // Retained metadata is rewritten from the caller, so it gets the same size check.

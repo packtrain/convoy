@@ -1472,6 +1472,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_storageId", ["storageId"])
+    // An annotated image's original must already be in the thread (OS-2773).
+    .index("by_storageId_and_threadId", ["storageId", "threadId"])
     .index("by_messageId", ["messageId"])
     // Evidence tab: the thread's agent files, newest first (OS-2289).
     .index("by_threadId_and_role", ["threadId", "role"]),

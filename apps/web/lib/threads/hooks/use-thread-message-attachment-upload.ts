@@ -5,9 +5,10 @@ import { useMutation } from "convex/react";
 import type { FileUIPart } from "ai";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { ImageDimensions } from "@/convex/lib/contracts/validators";
-import { useStorageUploadQueue } from "@/hooks/uploads/use-storage-upload-queue";
-import type { ThreadComposerDraftAttachment, ThreadComposerDraftAttachments } from "@/lib/threads/draft-storage";
+import type { ImageAnnotation, ImageDimensions } from "@/convex/lib/contracts/validators";
+import { useAnnotationPills } from "@/components/blocks/thread/image-annotations";
+import { uploadToStorage, useStorageUploadQueue } from "@/hooks/uploads/use-storage-upload-queue";
+import { draftAttachmentsSignature, type ThreadComposerDraftAttachment, type ThreadComposerDraftAttachments } from "@/lib/threads/draft-storage";
 import { getErrorMessage } from "@/lib/errors";
 
 export interface ThreadPendingAttachment {
@@ -27,6 +28,7 @@ export interface ThreadMessageAttachmentInput {
   fileSize: number;
   contentType: string;
   dimensions?: ImageDimensions;
+  annotation?: ImageAnnotation;
 }
 
 export type ThreadComposerFilePart = FileUIPart & { id: string };
@@ -34,11 +36,13 @@ export type ThreadComposerFilePart = FileUIPart & { id: string };
 export class ThreadAttachmentSubmitError extends Error {
   code: "uploading" | "error";
 
-  constructor(code: "uploading" | "error") {
+  /** `message` names the attachment, e.g. an annotated image that failed to render. */
+  constructor(code: "uploading" | "error", message?: string) {
     super(
-      code === "error"
-        ? "Please remove failed attachments before sending."
-        : "Please wait for uploads to finish."
+      message ??
+        (code === "error"
+          ? "Please remove failed attachments before sending."
+          : "Please wait for uploads to finish.")
     );
     this.code = code;
   }
@@ -84,10 +88,6 @@ export interface ThreadAttachmentDraftBinding {
   save: (attachments: ThreadComposerDraftAttachments) => void;
 }
 
-function draftAttachmentsSignature(attachments: ThreadComposerDraftAttachments | undefined): string {
-  const uploaded = (attachments?.uploaded ?? []).map((item) => `${item.filePartId}:${item.storageId}:${item.url ?? ""}`);
-  return [attachments?.pending === true, ...uploaded].join("|");
-}
 
 export function useThreadMessageAttachmentUpload(
   projectId: Id<"projects"> | undefined,
@@ -98,6 +98,10 @@ export function useThreadMessageAttachmentUpload(
   const [urlByStorageId, setUrlByStorageId] = useState<Record<string, string>>(() =>
     Object.fromEntries(restored.flatMap((item) => (item.url ? [[item.storageId, item.url]] : [])))
   );
+  const urlByStorageIdRef = useRef(urlByStorageId);
+  useEffect(() => {
+    urlByStorageIdRef.current = urlByStorageId;
+  }, [urlByStorageId]);
   const saveDraftRef = useRef(draft?.save);
   useEffect(() => {
     saveDraftRef.current = draft?.save;
@@ -133,6 +137,23 @@ export function useThreadMessageAttachmentUpload(
   useEffect(() => {
     cleanupUploadedStorageRef.current = cleanupUploadedStorage;
   }, [cleanupUploadedStorage]);
+
+  // Annotated crops upload only at Send (docs/specs/cli-thread-image-annotations.md#upload-only-at-send).
+  const annotations = useAnnotationPills({
+    initial: draft?.attachments?.annotated,
+    upload: useCallback(
+      async (blob: Blob) => {
+        if (!projectId) throw new Error("Project is required to upload attachments");
+        const storageId = await uploadToStorage(await generateUploadUrlMutation({ projectId }), blob, blob.type);
+        // Null: the server refused the blob (over the size cap) and already deleted it.
+        if (!(await registerPendingAttachmentMutation({ projectId, storageId }))) throw new Error("The upload was refused");
+        return storageId;
+      },
+      [generateUploadUrlMutation, projectId, registerPendingAttachmentMutation]
+    ),
+    release: cleanupUploadedStorage,
+  });
+  const annotatedPills = annotations.pills;
 
   const {
     uploads,
@@ -238,24 +259,38 @@ export function useThreadMessageAttachmentUpload(
   useEffect(() => {
     if (!isDraftBound) return;
     persistedStorageIdsRef.current = new Set(draftUploads.map((item) => item.storageId));
-    const next: ThreadComposerDraftAttachments = draftUploads.length > 0
-      ? { pending: hasAttachments, uploaded: draftUploads }
-      : { pending: hasAttachments };
+    const next: ThreadComposerDraftAttachments = {
+      pending: hasAttachments,
+      ...(draftUploads.length > 0 ? { uploaded: draftUploads } : {}),
+      ...(annotatedPills.length > 0 ? { annotated: annotatedPills } : {}),
+    };
     const signature = draftAttachmentsSignature(next);
     if (signature === lastSavedDraftRef.current) return;
     lastSavedDraftRef.current = signature;
     saveDraftRef.current?.(next);
-  }, [draftUploads, hasAttachments, isDraftBound]);
+  }, [annotatedPills, draftUploads, hasAttachments, isDraftBound]);
+
+  // Without a draft, a marks-only pill's restored crops go when the composer does.
+  const annotatedPillsRef = useRef(annotatedPills);
+  useEffect(() => {
+    annotatedPillsRef.current = annotatedPills;
+  }, [annotatedPills]);
+  const releasePill = annotations.releasePill;
+  useEffect(() => {
+    if (isDraftBound) return;
+    return () => annotatedPillsRef.current.forEach(releasePill);
+  }, [isDraftBound, releasePill]);
 
   // Refresh restored rows so the retention sweep doesn't reclaim a live draft's files.
+  const [restoredAnnotationIds] = useState(() => (draft?.attachments?.annotated ?? []).flatMap((pill) => pill.release ?? []));
   useEffect(() => {
     if (!projectId) return;
-    for (const item of restored) {
+    for (const item of [...restored, ...restoredAnnotationIds.map((storageId) => ({ storageId }))]) {
       void registerPendingAttachmentMutation({ projectId, storageId: item.storageId as Id<"_storage"> }).catch((error: unknown) => {
         console.error("[useThreadMessageAttachmentUpload] Failed to refresh restored upload", error);
       });
     }
-  }, [projectId, registerPendingAttachmentMutation, restored]);
+  }, [projectId, registerPendingAttachmentMutation, restored, restoredAnnotationIds]);
 
   const addFileParts = useCallback(
     async (fileParts: FileUIPart[]) => {
@@ -352,6 +387,7 @@ export function useThreadMessageAttachmentUpload(
     async (fileParts: ThreadComposerFilePart[]) => {
       const generation = syncGenerationRef.current;
       activeFilePartIdsRef.current = new Set(fileParts.map(file => file.id));
+      annotations.syncFileParts(activeFilePartIdsRef.current);
       for (const id of preparationErrorsRef.current.keys()) {
         if (!activeFilePartIdsRef.current.has(id)) {
           preparationErrorsRef.current.delete(id);
@@ -394,7 +430,7 @@ export function useThreadMessageAttachmentUpload(
       }
       await Promise.all([...removals, ...syncingFilePartsRef.current.values()]);
     },
-    [addFileParts, removeAttachment]
+    [addFileParts, annotations, removeAttachment]
   );
 
   const getPendingAttachmentsSnapshot = useCallback(
@@ -428,6 +464,8 @@ export function useThreadMessageAttachmentUpload(
     },
     [getUploadsSnapshot]
   );
+  const prepareAnnotations = annotations.prepare;
+  const clearAnnotations = annotations.clearAfterSubmit;
 
   const prepareAttachmentsForSubmit = useCallback(async () => {
     await Promise.allSettled(syncingFilePartsRef.current.values());
@@ -439,10 +477,15 @@ export function useThreadMessageAttachmentUpload(
     if (attachmentSnapshot.some((attachment) => attachment.status === "uploading")) {
       throw new ThreadAttachmentSubmitError("uploading");
     }
-    return getUploadedAttachmentInputs();
+    // Your own annotated image stays an upload; only its crops are sent.
+    const { inputs, originals } = await prepareAnnotations((storageId) => urlByStorageIdRef.current[storageId]).catch((error: unknown) => {
+      throw new ThreadAttachmentSubmitError("error", getErrorMessage(error, "Couldn't render an annotated image."));
+    });
+    return [...getUploadedAttachmentInputs().filter((input) => !originals.has(input.storageId)), ...inputs];
   }, [
     getPendingAttachmentsSnapshot,
     getUploadedAttachmentInputs,
+    prepareAnnotations,
     waitForInFlightUploads,
   ]);
 
@@ -473,7 +516,11 @@ export function useThreadMessageAttachmentUpload(
     filePartToUploadIdRef.current.clear();
     setUploadIdToFilePartId({});
     clearUploads();
-  }, [clearUploads]);
+    clearAnnotations();
+  }, [clearAnnotations, clearUploads]);
+
+  /** Restored crops of one image become one marks-only pill; the rest are returned to seed as uploads. */
+  const restoreAnnotatedAttachments = annotations.restore;
 
   return {
     pendingAttachments,
@@ -486,5 +533,8 @@ export function useThreadMessageAttachmentUpload(
     prepareAttachmentsForSubmit,
     clearAfterSubmit,
     draftFileParts,
+    imageAnnotations: annotations.api,
+    restoreAnnotatedAttachments,
+    setAnnotationOriginalUrls: annotations.setOriginalUrls,
   };
 }

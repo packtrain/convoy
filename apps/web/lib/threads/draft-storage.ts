@@ -3,6 +3,7 @@ import { getDefaultCliEffort, getDefaultCliModel, isSupportedCliEffort, isSuppor
 import { isCliType } from "@/lib/cli-runtime-ui/registry";
 import { isRecord } from "@/lib/type-guards";
 import type { ImageDimensions } from "@/convex/lib/contracts/validators";
+import type { AnnotatedPill } from "@/components/blocks/thread/image-annotations";
 import { readLocalJson, writeLocalJson } from "@/lib/browser/local-storage";
 import { sanitizeBaseRefSelection, type BaseRefSelection } from "./base-ref-selection";
 
@@ -28,6 +29,14 @@ export interface ThreadComposerDraftAttachment {
 export interface ThreadComposerDraftAttachments {
   pending: boolean;
   uploaded?: ThreadComposerDraftAttachment[];
+  /** Annotated images: the original and the marks, never crops (docs/specs/cli-thread-image-annotations.md#stored-data). */
+  annotated?: AnnotatedPill[];
+}
+
+/** Equal for attachment states the draft would store the same; the hook and the draft provider share it. */
+export function draftAttachmentsSignature(attachments: ThreadComposerDraftAttachments | undefined): string {
+  const uploaded = (attachments?.uploaded ?? []).map((item) => `${item.filePartId}:${item.storageId}:${item.url ?? ""}`);
+  return [attachments?.pending === true, ...uploaded, JSON.stringify(attachments?.annotated ?? [])].join("|");
 }
 
 export interface ThreadComposerDraft {
@@ -110,7 +119,22 @@ function parseAttachments(value: unknown): ThreadComposerDraftAttachments | unde
   const uploaded = Array.isArray(value.uploaded)
     ? value.uploaded.map(parseUploadedAttachment).filter((item) => item !== null)
     : [];
-  return uploaded.length > 0 ? { pending: value.pending, uploaded } : { pending: value.pending };
+  const annotated = Array.isArray(value.annotated) ? value.annotated.filter(isAnnotatedPill) : [];
+  return {
+    pending: value.pending,
+    ...(uploaded.length > 0 ? { uploaded } : {}),
+    ...(annotated.length > 0 ? { annotated } : {}),
+  };
+}
+
+/** Shape check only: the draft is this browser's own write. */
+function isAnnotatedPill(value: unknown): value is AnnotatedPill {
+  if (!isRecord(value) || typeof value.key !== "string" || typeof value.uploadBacked !== "boolean") return false;
+  const { original, marks } = value;
+  return (
+    isRecord(original) && typeof original.storageId === "string" && typeof original.url === "string" && typeof original.fileName === "string" &&
+    typeof original.width === "number" && typeof original.height === "number" && isRecord(marks) && Array.isArray(marks.shapes)
+  );
 }
 
 function sanitizeSerializedContent(value: unknown): ThreadComposerSerializedContent | undefined {
@@ -164,6 +188,7 @@ function sanitizeDraft(value: unknown, threadKey: string): ThreadComposerDraft |
   const keepsRuntime =
     text.trim().length > 0 ||
     (attachments?.uploaded?.length ?? 0) > 0 ||
+    (attachments?.annotated?.length ?? 0) > 0 ||
     projectAgentId !== undefined ||
     seededFrom !== undefined ||
     threadKey.startsWith(PULL_REQUEST_GUIDE_DRAFT_KEY_PREFIX);

@@ -7,6 +7,7 @@ import { getFunctionName } from "convex/server";
 import type { ComponentProps } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ThreadComposer } from "@/components/blocks/thread/thread-composer";
+import { ImageAnnotationsProvider } from "@/components/blocks/thread/image-annotations";
 import type { TaskSelectorOption } from "@/lib/tasks/task-selector";
 import { getDefaultTaskTypeSummary } from "@/lib/tasks/task-types";
 import { setTaskDragPayload, type TaskDragPayload } from "@/lib/tasks/task-drag";
@@ -1345,6 +1346,37 @@ describe("ThreadComposer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview design.png" }));
 
     expect(screen.getByRole("dialog", { name: "Attachment preview" })).toBeDefined();
+  });
+
+  // Beside the plain-preview test above: that one has no annotation provider and no stored uploads.
+  test("an uploaded image in the grouped attachments menu opens the annotator (OS-2773)", async () => {
+    vi.stubGlobal(
+      "Image",
+      class {
+        naturalWidth = 1200;
+        naturalHeight = 800;
+        onload: (() => void) | null = null;
+        set src(_value: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      }
+    );
+    const names = ["a.png", "b.png", "c.png"];
+    const parts = names.map((name) => ({ id: name, type: "file" as const, filename: name, mediaType: "image/png", url: `https://files.test/${name}` }));
+    const pending = names.map((name) => ({ id: name, filePartId: name, fileName: name, fileSize: 3, contentType: "image/png", status: "uploaded" as const, storageId: name as Id<"_storage"> }));
+    const api = { pills: [], rendering: null, saveThreadImage: vi.fn(), savePill: vi.fn(), removePill: vi.fn(), sendBlock: () => null };
+
+    render(
+      <ImageAnnotationsProvider value={api}>
+        <ThreadComposer onSubmit={vi.fn()} textareaPlaceholder="Type message..." selectorsProps={createSelectorsProps()} initialAttachments={parts} pendingAttachments={pending} />
+      </ImageAnnotationsProvider>
+    );
+    fireEvent.pointerDown(screen.getByRole("button", { name: "1 more attachment" }), { button: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Preview c.png" }));
+
+    expect(await screen.findByRole("button", { name: "Annotate" })).toBeDefined();
+    expect(screen.getByRole("dialog", { name: "c.png" })).toBeDefined();
+    vi.unstubAllGlobals();
   });
 
   test("shows only one inline file when a task is attached", () => {

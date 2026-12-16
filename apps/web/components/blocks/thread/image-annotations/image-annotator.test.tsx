@@ -1,0 +1,112 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { afterEach, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { ImageAnnotator } from "./image-annotator";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function stubImage() {
+  vi.stubGlobal(
+    "Image",
+    class {
+      naturalWidth = 1200;
+      naturalHeight = 800;
+      onload: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+  );
+}
+
+test("a note's Done closes its comment box and never submits the composer the viewer opened from", async () => {
+  stubImage();
+  // jsdom has no SVG geometry or pointer capture.
+  vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
+  Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
+  Object.assign(Element.prototype, { setPointerCapture: () => {} });
+  const submit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
+  const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 100, y: 100 }, comment: "Owner" }] };
+
+  render(
+    <form onSubmit={submit}>
+      <ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} startInEdit saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />
+    </form>
+  );
+  await screen.findByRole("button", { name: /Arrow/ });
+  const dot = document.querySelector("svg g circle")!;
+  fireEvent.pointerDown(dot, { clientX: 100, clientY: 100 });
+  fireEvent.pointerUp(dot.closest("svg")!, { clientX: 100, clientY: 100 });
+  fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+
+  expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+test("tool keys switch tools and never reach the page's own shortcuts (N opens a new thread there)", async () => {
+  stubImage();
+  const pageShortcut = vi.fn();
+  document.addEventListener("keydown", pageShortcut);
+
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} startInEdit saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  const arrow = await screen.findByRole("button", { name: /Arrow/ });
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "a" });
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "n" });
+
+  expect(screen.getByRole("button", { name: /Note/ }).getAttribute("aria-pressed")).toBe("true");
+  expect(arrow.getAttribute("aria-pressed")).toBe("false");
+  expect(pageShortcut).not.toHaveBeenCalled();
+  document.removeEventListener("keydown", pageShortcut);
+});
+
+test("an image that fails to load says so instead of spinning", async () => {
+  vi.stubGlobal(
+    "Image",
+    class {
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onerror?.());
+      }
+    }
+  );
+  render(<ImageAnnotator src="blob:gone" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+
+  expect(await screen.findByText("Couldn't load this image.")).toBeTruthy();
+});
+
+test("a new arrow far from the other marks scrolls its own new crop into view", async () => {
+  vi.stubGlobal(
+    "Image",
+    class {
+      naturalWidth = 1200;
+      naturalHeight = 6000;
+      onload: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+  );
+  // jsdom has no PointerEvent, so fired pointer events would carry no coordinates.
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
+  Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
+  Object.assign(Element.prototype, { setPointerCapture: () => {}, scrollBy: () => {} });
+  const scrolled: (string | null)[] = [];
+  Object.assign(Element.prototype, { scrollIntoView(this: Element) { scrolled.push(this.getAttribute("data-crop")); } });
+  const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 100, y: 100 }, comment: "top" }] };
+
+  render(<ImageAnnotator src="blob:tall" fileName="page.png" marks={marks} startInEdit saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: /Arrow/ }));
+  const svg = document.querySelector('svg[viewBox="0 0 1200 6000"]')!;
+  fireEvent.pointerDown(svg, { clientX: 100, clientY: 5000 });
+  fireEvent.pointerMove(svg, { clientX: 400, clientY: 5000 });
+  fireEvent.pointerUp(svg, { clientX: 400, clientY: 5000 });
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+
+  expect(scrolled).toEqual(["1"]);
+});
