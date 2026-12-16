@@ -33,6 +33,7 @@ import {
   getTaskGroupTarget,
   isAddTaskPlaceholder,
   isInlineTaskDraftRow,
+  isTaskSectionRow,
 } from "@/lib/tasks/types";
 import type {
   AddTaskOptions,
@@ -246,6 +247,7 @@ export function useTaskGrouping({
         mobile?: boolean;
         onNavigate?: (id: string, direction: "prev" | "next") => void;
         onFocusPrevious?: (id: string) => void;
+        registerInput?: (id: string, el: HTMLInputElement | null) => void;
       },
     ) => {
       if (row.kind === "section-add")
@@ -275,6 +277,7 @@ export function useTaskGrouping({
             style={rowStyleByGroup.get(group.id)}
             group={group}
             mobile={options?.mobile}
+            registerInput={options?.registerInput}
             onNavigate={(direction) =>
               options?.onNavigate?.(row.clientId, direction)
             }
@@ -535,9 +538,27 @@ export function useTaskGrouping({
     },
     [groups, tasks, reveal],
   );
+  // The group "Add task..." row right after a task and its subtree, if any.
+  const addRowAfter = useCallback(
+    (rows: FlattenedRow[], clientId: string) => {
+      const presented = groupRows(rows, groups, tasks, new Set(), canCreate)
+        .presented;
+      const index = presented.findIndex((row) => row.clientId === clientId);
+      if (index < 0) return undefined;
+      const depth = (presented[index] as FlattenedRow).depth;
+      const next = presented
+        .slice(index + 1)
+        .find((row) => isTaskSectionRow(row) || row.depth <= depth);
+      return next && isTaskSectionRow(next) && next.kind === "group-add"
+        ? next.clientId
+        : undefined;
+    },
+    [groups, tasks, canCreate],
+  );
   return {
     resolveDraft,
     navigate,
+    addRowAfter,
     reveal,
     collapseAll,
     enabled: groupBy !== "none",

@@ -172,6 +172,7 @@ export default function ProjectPage() {
     transformRows: grouping.enabled ? grouping.transformRows : undefined,
     resolveDraft: grouping.enabled ? grouping.resolveDraft : undefined,
     navigateGroups: grouping.enabled ? grouping.navigate : undefined,
+    groupAddRowAfter: grouping.enabled ? grouping.addRowAfter : undefined,
     revealGroupRow: grouping.enabled ? grouping.reveal : undefined,
     onCreateSection: grouping.createSection && ((name) => {
       void grouping.createSection?.(name);

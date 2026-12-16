@@ -330,6 +330,7 @@ describe("MobileTaskList", () => {
       collapseAll: vi.fn(),
       resolveDraft: vi.fn(),
       navigate: vi.fn(),
+      addRowAfter: vi.fn(),
       reveal: vi.fn(),
       enabled: true,
       isLoading: false,
