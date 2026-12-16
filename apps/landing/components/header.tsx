@@ -37,7 +37,8 @@ const links = [
   { href: `${site.docsUrl}docs`, label: "Docs" },
 ];
 
-const LINK = "transition-colors hover:text-[#f2f3f5]";
+// Full header height plus padding, so the whole box is clickable, not just the text.
+const LINK = "flex h-[61px] items-center px-3.5 transition-colors hover:text-[#f2f3f5]";
 
 export function Header() {
   return (
@@ -47,7 +48,7 @@ export function Header() {
           {/* Nudged down so the C's top and the baseline sit evenly; the box also holds the y's tail. */}
           <Logo className="h-[25px] w-auto translate-y-[2px] text-[#f2f3f5]" />
         </Link>
-        <div className="ml-10 hidden items-center gap-7 text-[14px] leading-5 text-[#8f94a1] md:flex">
+        <div className="ml-[26px] hidden items-center text-[14px] leading-5 text-[#8f94a1] md:flex">
           {links.map((link) =>
             link.label === "Features" ? (
               <FeaturesMenu key={link.label} pages={featurePages} className={LINK} />
