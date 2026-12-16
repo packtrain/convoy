@@ -16,7 +16,7 @@ const DEFAULTS = {
   threadSortBy: "lastActivity" as const,
   threadCompactLayout: true,
   threadGroupDone: true,
-  pullRequestCompactLayout: false,
+  pullRequestCompactLayout: true,
   continueAfterUsageLimit: false,
   continueAfterApiError: false,
   cliFavoriteCombos: [] as CliFavoriteCombo[],

@@ -53,10 +53,11 @@ describe("useUserPreferences loading fallback", () => {
     cleanup();
   });
 
-  test("sorts threads by last activity while preferences load", () => {
+  test("uses last activity for threads and compact rows for PRs while preferences load", () => {
     mocks.preferences = undefined;
     const { result } = renderHook(() => useUserPreferences());
 
     expect(result.current.threadSortBy).toBe("lastActivity");
+    expect(result.current.pullRequestCompactLayout).toBe(true);
   });
 });

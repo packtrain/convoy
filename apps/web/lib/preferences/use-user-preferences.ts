@@ -103,7 +103,7 @@ export function useUserPreferences() {
     threadSortBy: preferences?.threadSortBy ?? "lastActivity",
     threadCompactLayout: preferences?.threadCompactLayout ?? true,
     threadGroupDone: preferences?.threadGroupDone ?? true,
-    pullRequestCompactLayout: preferences?.pullRequestCompactLayout ?? false,
+    pullRequestCompactLayout: preferences?.pullRequestCompactLayout ?? true,
     continueAfterUsageLimit: preferences?.continueAfterUsageLimit ?? false,
     continueAfterApiError: preferences?.continueAfterApiError ?? false,
     cliFavoriteCombos: preferences?.cliFavoriteCombos,
