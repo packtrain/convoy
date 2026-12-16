@@ -244,6 +244,10 @@ freshness** below for the rule that guarantees it.
 - Right-clicking an actionable thread row opens the same action set as the
   row's `...` menu in both compact and full layouts.
 - Thread rows rendered without actions do not mount a right-click action menu.
+- While a row's right-click menu is open, the row keeps its hover background
+  (a darker tint on the active row). A long-press on a touch screen opens the
+  menu without ever hovering, so the menu's own open state drives the
+  highlight; otherwise nothing shows which row the menu acts on.
 - The dropdown and context menu share one canonical action implementation so
   availability, labels, disabled states, and callbacks stay synchronized.
 - The items sit in four separator-delimited groups, top to bottom:

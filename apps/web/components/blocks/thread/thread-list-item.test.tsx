@@ -8,6 +8,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import type { ComponentProps } from "react";
@@ -1102,9 +1103,15 @@ describe("ThreadListItem", () => {
     const renameAction = await screen.findByRole("menuitem", {
       name: "Rename",
     });
+    // A long-press never hovers, so the open menu marks its own row.
+    const row = screen.getByTitle("Context menu thread").closest(".group");
+    expect(row?.hasAttribute("data-context-menu-open")).toBe(true);
+    expect(row?.className).toContain("data-context-menu-open:bg-muted");
+
     fireEvent.click(renameAction);
 
     expect(onRenameRequest).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(row?.hasAttribute("data-context-menu-open")).toBe(false));
   });
 
   test("opens thread actions from a compact branch row right-click", async () => {
@@ -1132,6 +1139,9 @@ describe("ThreadListItem", () => {
     fireEvent.contextMenu(screen.getByTitle("Compact context menu thread"));
 
     expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeTruthy();
+    const row = screen.getByTitle("Compact context menu thread").closest(".group");
+    expect(row?.hasAttribute("data-context-menu-open")).toBe(true);
+    expect(row?.className).toContain("data-context-menu-open:bg-muted");
   });
 
   test("does not mount row context actions when actions are hidden", () => {
