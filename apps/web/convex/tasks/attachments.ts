@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
-import {
+import { AGENT,
   getAuthenticatedAccess,
   getAuthenticatedUser,
   getOptionalAuthenticatedAccess,
@@ -39,7 +39,7 @@ export const generateTaskAttachmentUploadUrl = mutation({
   args: { apiKey: v.optional(v.string()) },
   returns: v.string(),
   handler: async (ctx, args) => {
-    await getAuthenticatedUser(ctx, args.apiKey);
+    await getAuthenticatedUser(ctx, args.apiKey, AGENT);
     return await ctx.storage.generateUploadUrl();
   },
 });
@@ -56,7 +56,7 @@ export const registerPendingUploadedAttachment = mutation({
   },
   returns: v.union(v.string(), v.null()),
   handler: async (ctx, args) => {
-    const user = await getAuthenticatedUser(ctx, args.apiKey);
+    const user = await getAuthenticatedUser(ctx, args.apiKey, AGENT);
     // URL first: a missing blob must not leave a claim behind.
     const url = await ctx.storage.getUrl(args.storageId);
     if (!url) return null;
@@ -86,7 +86,7 @@ export const saveTaskAttachment = mutation({
   },
   returns: v.id("taskAttachments"),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     ensure(isSafeFileName(args.fileName)).isTrue(errors.ATTACHMENT_FILE_NAME_INVALID);
 
     // Verify task exists
@@ -104,7 +104,7 @@ export const saveTaskAttachment = mutation({
 
     // Only the uploader may attach the blob, and only once (OS-1901).
     await claimPendingUpload(ctx, user._id, args.storageId, args.fileSize);
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
 
     // Insert attachment
     const attachmentId = await insertTaskAttachment(
@@ -150,7 +150,7 @@ export const listTaskAttachmentsByTask = query({
   },
   returns: v.array(taskAttachmentRowValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return [];
     }
@@ -202,7 +202,7 @@ export const moveTaskAttachment = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
 
     const attachment = await ensure(
       getTaskAttachmentById(ctx, args.attachmentId)
@@ -237,7 +237,7 @@ export const moveTaskAttachment = mutation({
       field: "attachmentCount",
     });
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     await logTaskActivity.attachmentRemoved(ctx, {
       taskId: task._id,
       userId: user._id,
@@ -267,7 +267,7 @@ export const deleteTaskAttachment = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
 
     // Get the attachment
     const attachment = await ensure(
@@ -304,7 +304,7 @@ export const deleteTaskAttachment = mutation({
     await logTaskActivity.attachmentRemoved(ctx, {
       taskId: attachment.taskId,
       userId: user._id,
-      attribution: await verifyThreadContext(args.attributionToken, user._id),
+      attribution: await verifyThreadContext(args.attributionToken, principal),
       fileName,
     });
 

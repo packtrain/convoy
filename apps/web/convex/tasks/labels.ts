@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
-import {
+import { AGENT,
   getAuthenticatedAccess,
   getOptionalAuthenticatedAccess,
 } from "../lib/access/auth";
@@ -65,7 +65,7 @@ export const list = query({
   },
   returns: v.array(projectLabelValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return [];
     }
@@ -200,7 +200,7 @@ export const remove = mutation({
     const tasks = await listTasksByLabel(ctx, label.projectId, args.labelId);
     const oldLabel = { id: label._id, name: label.name, color: label.color };
     const newLabel = reassignTo ? { id: reassignTo._id, name: reassignTo.name, color: reassignTo.color } : undefined;
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     for (const task of tasks) {
       await patchTask(ctx, task._id, { labelId: reassignTo?._id });
       if (!task.isDeleted) {

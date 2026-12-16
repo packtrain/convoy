@@ -7,6 +7,11 @@ import { hashApiKey } from "../lib/access/apiKeys";
 import { errors } from "./errors";
 import { ONLINE_THRESHOLD_MS } from "./lib/constants";
 import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
+import { AGENT, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { hasProjectAccess } from "../lib/access/permissions";
+import { TEAM_CONTEXT_OF_OTHER_KEY } from "../lib/access/threadContext";
+import { ProjectPermission } from "../../lib/authz/permissions";
+import { errors as watchErrors } from "../integrations/github/errors";
 
 const VERIFIER = "test-verifier-secret";
 type Ctx = ReturnType<typeof createTestContext>;
@@ -768,7 +773,7 @@ describe("team environments slice 2: connect once, a private workspace per membe
     expect(await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id })).toBe(requestId);
   });
 
-  test("a member's worker claims only their own threads, and only while the environment is connected; team runs get no thread context", async () => {
+  test("a member's worker claims only their own threads, and only while the environment is connected", async () => {
     vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
     try {
       const ctx = createTestContext();
@@ -796,7 +801,8 @@ describe("team environments slice 2: connect once, a private workspace per membe
       await expect(start()).rejects.toThrow(errors.TEAM_ENVIRONMENT_NOT_CONNECTED);
       await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [project._id] }));
       const started = await start();
-      expect(started.threadContext).toBeUndefined();
+      // OS-2686: the context names Alice's worker key, so only her Space's agent can present it.
+      expect(started.threadContext).toEqual(expect.any(String));
 
       // Deleting the environment fails the run and removes both workspaces' profiles.
       await asUser.mutation(api.cli.environments.remove, { environmentId });
@@ -805,6 +811,168 @@ describe("team environments slice 2: connect once, a private workspace per membe
         expect((await db.db.query("cliProfiles").collect()).every((profile) => profile.isDeleted)).toBe(true);
       });
       expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: alice.worker.key, bridge: true })).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("team environments slice 3: the agent uses Convoy as the agent for the member (OS-2686)", () => {
+  /** Alice's Space with a running turn on a thread, and Bob's Space beside it. */
+  async function runningTurn(ctx: Ctx) {
+    const setup = await connectedTeamEnvironment(ctx);
+    const { asUser, t, project, user, environmentId, machineKey, bob } = setup;
+    const alice = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
+    const bobs = await registerWorkspace(t, machineKey, await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), bob.user._id, project._id);
+    const thread = await ctx.cliThread(user._id, project._id, alice.profileId, { hasPendingUserMessages: true, status: "pending" });
+    const task = await ctx.task(project._id, user._id);
+    const turn = async () => {
+      const userMessageId = await asUser.mutation(api.cli.messages.send, { threadId: thread._id, content: "work on the task", cliModel: "opus" });
+      await t.mutation(api.cli.threads.runControl.claimThread, { threadId: thread._id, sessionId: alice.sessionId, leaseMs: 60_000, apiKey: alice.worker.key });
+      const started = await t.mutation(api.cli.messages.startRunResponse, { threadId: thread._id, sessionId: alice.sessionId, userMessageIds: [userMessageId], apiKey: alice.worker.key });
+      if (!started.threadContext) throw new Error("no thread context");
+      return { ...started, threadContext: started.threadContext, credential: `sk_agent_${started.threadContext}` };
+    };
+    return { ...setup, alice, bobs, thread, task, turn };
+  }
+
+  test("with its run's context the agent comments and changes tasks over the CLI and MCP, credited to the agent for the member", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, org, user, task, thread, environmentId, turn, alice } = await runningTurn(ctx);
+      const run = await turn();
+      const attribution = { kind: "thread", threadId: thread._id, messageId: run.assistantMessageId, model: "opus", environment: { environmentId, name: "Build box" } };
+
+      await t.mutation(api.tasks.comments.create, { taskId: task._id, content: "CLI", apiKey: run.credential, attributionToken: run.threadContext });
+      await t.mutation(api.tasks.core.update, { id: task._id, status: "In Progress", apiKey: run.credential, attributionToken: run.threadContext });
+      await ctx.mcpCall(run.credential, "create_task_comment", { taskId: task._id, content: "MCP" }, run.threadContext);
+      await asUser.mutation(api.tasks.comments.create, { taskId: task._id, content: "Manual" });
+
+      const { page } = await asUser.query(api.tasks.comments.listByTask, { taskId: task._id, paginationOpts: { numItems: 10, cursor: null } });
+      expect(page.map((comment) => [comment.content, comment.authorId, comment.attribution])).toEqual([
+        ["Manual", user._id, undefined],
+        ["MCP", user._id, expect.objectContaining(attribution)],
+        ["CLI", user._id, expect.objectContaining(attribution)],
+      ]);
+      expect(await asUser.query(api.tasks.core.getById, { id: task._id })).toMatchObject({ status: "In Progress" });
+      // Project resolution for `convoy` takes the credential too (CR round 1 #18).
+      expect((await t.query(api.projects.core.listAccessible, { apiKey: run.credential })).map((project) => project.role.name)).toEqual(["member"]);
+
+      // MCP lists only the tools the credential works on, without the repeat it can't write (CR round 1 #5, #9).
+      const response = await t.fetch("/api/mcp", { method: "POST", headers: { Authorization: `Bearer ${run.credential}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+      const tools = ((await response.json()) as { result: { tools: { name: string; description: string; inputSchema: { properties: Record<string, unknown> } }[] } }).result.tools;
+      expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["create_task_comment", "move_tasks_to_list", "list_checklists", "list_projects"]));
+      expect(tools.map((tool) => tool.name)).not.toContain("create_thread");
+      // Neither offered nor described (CR round 2 #4).
+      for (const name of ["create_task", "update_task"]) {
+        const tool = tools.find((candidate) => candidate.name === name)!;
+        expect(tool.inputSchema.properties).not.toHaveProperty("recurrence");
+        expect(tool.description).not.toContain("`recurrence`");
+      }
+      await expect(ctx.mcpCall(run.credential, "list_threads", {})).rejects.toThrow("Unknown tool");
+
+      // On the URL the worker supplies, by task ref, credited to the agent, and stamping the worker key's use (CR round 3 #4, #5).
+      await t.run(async (db) => db.db.patch("apiKeys", alice.workerKeyId, { lastUsedAt: 1 }));
+      const scoped = (method: string, params: unknown) => t.fetch(`/api/mcp?project=${org.slug}/OS`, { method: "POST",
+        headers: { Authorization: `Bearer ${run.credential}`, "Content-Type": "application/json", "X-Convoy-Thread-Context": run.threadContext },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).then((answer) => answer.json() as Promise<{ result?: { tools?: unknown[] }; error?: unknown }>);
+      expect((await scoped("initialize", {})).result).toBeDefined();
+      expect((await scoped("tools/list", {})).result?.tools).toHaveLength(tools.length);
+      expect((await scoped("tools/call", { name: "update_task", arguments: { taskId: `OS-${task.refNumber}`, status: "In Review" } })).error).toBeUndefined();
+      expect(await asUser.query(api.tasks.core.getById, { id: task._id })).toMatchObject({ status: "In Review" });
+      const statusChanges = await t.run(async (db) => (await db.db.query("taskActivityLogs").collect()).filter((entry) => entry.eventType === "status_changed"));
+      // The run's two status changes merge into one entry, the agent's for the member.
+      expect(statusChanges.map((entry) => [entry.userId, entry.attribution?.kind, entry.attribution?.kind === "thread" && entry.attribution.messageId]))
+        .toEqual([[user._id, "thread", run.assistantMessageId]]);
+      expect((await t.run(async (db) => db.db.get("apiKeys", alice.workerKeyId)))?.lastUsedAt).toBeGreaterThan(1);
+      await expect(ctx.mcpCall(run.credential, "create_task", { title: "Repeats", recurrence: { every: "day" } })).rejects.toThrow("can't set a repeat");
+      expect(await t.run(async (db) => (await db.db.query("tasks").collect()).length)).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test("the agent never holds the bridge's key: its credential claims no thread and reads no queue (CR round 1 #1)", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { t, user, project, turn, alice } = await runningTurn(ctx);
+      const run = await turn();
+      const second = await ctx.cliThread(user._id, project._id, alice.profileId, { hasPendingUserMessages: true, status: "pending" });
+      await ctx.cliMessage(second._id, alice.profileId, { role: "user", content: [{ type: "text", data: "queued", timestamp: 1 }], createdAt: 1, updatedAt: 1 });
+
+      // The worker's own key still runs the bridge.
+      expect(await t.query(api.cli.messages.listUnprocessedUserMessages, { threadId: second._id, apiKey: alice.worker.key })).toHaveLength(1);
+      // The agent's credential does none of it, and the old `<key>~<context>` form is no key at all.
+      expect(await t.query(api.cli.messages.listUnprocessedUserMessages, { threadId: second._id, apiKey: run.credential })).toEqual([]);
+      expect(await t.query(api.cli.threads.lists.listPendingThreads, { profileId: alice.profileId, apiKey: run.credential })).toEqual([]);
+      await expect(t.mutation(api.cli.threads.runControl.claimThread, { threadId: second._id, sessionId: alice.sessionId, leaseMs: 60_000, apiKey: run.credential })).rejects.toThrow();
+      expect(await t.query(api.tasks.core.listTypes, { projectId: project._id, apiKey: `${alice.worker.key}~${run.threadContext}` })).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test("the agent acts at most as a project member, only in its own project, and reaches nothing outside tasks, artifacts, Guides and PR watches", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, org, project, user, turn } = await runningTurn(ctx);
+      const run = await turn();
+      // Alice is a project admin; her agent is not.
+      await t.run(async (db) => {
+        const access = await getOptionalAuthenticatedAccess(db, run.credential, AGENT);
+        expect(access?.principal.teamWorker?.run).toMatchObject({ messageId: run.assistantMessageId });
+        expect(await hasProjectAccess(db, user._id, project._id, ProjectPermission.PROJECT_UPDATE)).toBe(true);
+        expect(await hasProjectAccess(db, access!.principal, project._id, ProjectPermission.PROJECT_UPDATE)).toBe(false);
+        expect(await hasProjectAccess(db, access!.principal, project._id, ProjectPermission.TASK_UPDATE)).toBe(true);
+      });
+      await expect(t.mutation(api.projects.core.setArchived, { id: project._id, isArchived: true, apiKey: run.credential })).rejects.toThrow("Not authenticated");
+      // Another project of Alice's is out of reach, and so are her threads, laptop or Space.
+      const other = await ctx.project(org._id, user._id);
+      const otherTask = await ctx.task(other._id, user._id);
+      expect(await t.query(api.tasks.core.getById, { id: otherTask._id, apiKey: run.credential })).toBeNull();
+      const own = await laptop(ctx, t, asUser, user._id, project._id);
+      expect(await t.query(api.cli.threads.summaries.getSummary, { threadId: own.thread._id, apiKey: run.credential })).toBeNull();
+      await expect(t.mutation(api.integrations.github.pullRequestWatches.unwatch, { threadId: own.thread._id, apiKey: run.credential })).rejects.toThrow(watchErrors.WATCH_THREAD_NOT_FOUND);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test("a call is refused without the context, from another member's Space, after its turn or claim, and with a personal key", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, user, project, task, thread, turn, alice, bobs } = await runningTurn(ctx);
+      const run = await turn();
+      const listTypes = (apiKey: string) => t.query(api.tasks.core.listTypes, { projectId: project._id, apiKey });
+      expect(await listTypes(run.credential)).not.toEqual([]);
+      expect(await listTypes(alice.worker.key)).toEqual([]);
+      expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: run.credential })).toMatchObject({ userId: user._id, apiKeyId: alice.workerKeyId, agentThreadContext: run.threadContext });
+      // A worker key over MCP, even with a live context: Alice's own, or Bob's with hers.
+      for (const key of [alice.worker.key, bobs.worker.key]) {
+        expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: key })).toBeNull();
+        await expect(ctx.mcpCall(key, "list_tasks", {}, run.threadContext)).rejects.toThrow("Invalid or expired API key");
+      }
+      // A personal key paired with a team context.
+      const own = await laptop(ctx, t, asUser, user._id, project._id);
+      await expect(t.mutation(api.tasks.comments.create, { taskId: task._id, content: "x", apiKey: own.key.key, attributionToken: run.threadContext })).rejects.toThrow(TEAM_CONTEXT_OF_OTHER_KEY);
+      await expect(ctx.mcpCall(own.key.key, "create_task_comment", { taskId: task._id, content: "x" }, run.threadContext)).rejects.toThrow(TEAM_CONTEXT_OF_OTHER_KEY);
+
+      // A lapsed claim ends it before cleanup runs (CR round 1 #2).
+      await t.run(async (db) => extendThreadClaimLease(db, thread._id, Date.now() - 1));
+      expect(await listTypes(run.credential)).toEqual([]);
+      await t.run(async (db) => extendThreadClaimLease(db, thread._id, Date.now() + 60_000));
+
+      // The turn ends and a new one runs: the old context fails, the new one works.
+      await t.mutation(api.cli.messages.complete, { messageId: run.assistantMessageId, sessionId: alice.sessionId, apiKey: alice.worker.key });
+      expect(await listTypes(run.credential)).toEqual([]);
+      const next = await turn();
+      expect(await listTypes(run.credential)).toEqual([]);
+      expect(await listTypes(next.credential)).not.toEqual([]);
     } finally {
       vi.unstubAllEnvs();
     }

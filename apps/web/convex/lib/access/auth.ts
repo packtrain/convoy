@@ -9,6 +9,9 @@ import { hashApiKey, isApiKeyExpired } from "./apiKeys";
 import { getUserByTokenIdentifier } from "../../users/lib/usersRepo";
 import { normalizeEmail } from "../shared/strings";
 import type { ApiKeyScope, AuthenticatedAccess, TeamWorker } from "./permissions";
+import { readThreadContext } from "./threadContext";
+import { toAttribution, type ThreadContextPayload } from "../contracts/attribution";
+import { getThreadClaimLeaseExpiresAt } from "../../cli/threads/lib/cliThreadsRepo";
 
 export function normalizeApiKeyScope(
   apiKey: Pick<Doc<"apiKeys">, "scope">
@@ -62,9 +65,55 @@ export async function getIdentityEmail(ctx: QueryCtx | MutationCtx): Promise<str
   return email ? normalizeEmail(email) : null;
 }
 
-/** `bridge`: the agent bridge's own calls, the only ones a team worker key may make (cli-team-environments.md#spaces). */
-export type AccessOptions = { bridge?: boolean };
+/**
+ * What a team worker key may call (cli-team-environments.md#agent-access-to-convoy): `bridge`, the agent bridge's own
+ * calls; `agent`, the calls its agent makes with the run's thread context.
+ */
+export type AccessOptions = { bridge?: boolean; agent?: boolean };
 export const BRIDGE: AccessOptions = { bridge: true };
+export const AGENT: AccessOptions = { agent: true };
+/** Reads the bridge and the agent's `convoy` share: project resolution. */
+export const BRIDGE_OR_AGENT: AccessOptions = { bridge: true, agent: true };
+
+/** False when a Space's agent names another thread than its run's: thread-bound calls stay on its own thread. */
+export function isAgentRunThread(principal: AuthenticatedAccess, threadId: Id<"cliThreads">): boolean {
+  return !principal.teamWorker?.run || principal.teamWorker.run.threadId === threadId;
+}
+
+/**
+ * A Space's agent's credential: `sk_agent_` and its run's signed thread context, which names the worker key. The agent
+ * never holds that key, so it can't make the bridge's calls (cli-team-environments.md#agent-access-to-convoy).
+ */
+export const AGENT_CREDENTIAL_PREFIX = "sk_agent_";
+
+/** Whether the turn a context names is still running on a session of `key`: its project, environment, message and live claim. */
+async function isActiveTurn(ctx: QueryCtx | MutationCtx, payload: ThreadContextPayload, key: OwnedApiKey, thread: Doc<"cliThreads">): Promise<boolean> {
+  const projectId = key.scope?.projectIds[0];
+  if (payload.projectId !== projectId || thread.isDeleted || thread.projectId !== projectId ||
+      thread.activeAssistantMessageId !== payload.messageId || !thread.claimedBySessionId) return false;
+  const [message, session] = await Promise.all([ctx.db.get("cliMessages", payload.messageId), ctx.db.get("cliSessions", thread.claimedBySessionId)]);
+  if (message?.status !== "streaming" || message.claimedBySessionId !== thread.claimedBySessionId) return false;
+  if (session?.apiKeyId !== key._id || !session.environmentId || session.environmentId !== payload.environment?.environmentId) return false;
+  // A lapsed lease ends the turn before cleanup runs, as `assertThreadClaimedBySession` does for the bridge.
+  return ((await getThreadClaimLeaseExpiresAt(ctx, thread)) ?? 0) > Date.now();
+}
+
+/** The member a Space's agent credential acts for, with the turn it proved; null for anything else. */
+async function authenticateAgent(ctx: QueryCtx | MutationCtx, threadContext: string): Promise<{ user: Doc<"users">; principal: AuthenticatedAccess } | null> {
+  const payload = await readThreadContext(threadContext);
+  if (payload?.kind !== "thread" || !payload.workerKeyId) return null;
+  const key = await ctx.db.get("apiKeys", payload.workerKeyId);
+  if (!isOwnedApiKey(key)) return null;
+  const checked = await checkApiKey(ctx, key);
+  const thread = await ctx.db.get("cliThreads", payload.threadId);
+  if (!checked.valid || !checked.teamWorker || !thread || !(await isActiveTurn(ctx, payload, key, thread))) return null;
+  // The member: the key's, the context's and the thread's are one person.
+  if (payload.userId !== key.userId || thread.userId !== key.userId) return null;
+  const user = await ctx.db.get("users", key.userId);
+  if (!user) return null;
+  const run = { threadId: thread._id, messageId: payload.messageId, attribution: toAttribution(payload) };
+  return { user, principal: { userId: user._id, apiKeyScope: normalizeApiKeyScope(key), teamWorker: { ...checked.teamWorker, run } } };
+}
 
 export async function getAuthenticatedAccess(
   ctx: MutationCtx | QueryCtx,
@@ -95,6 +144,10 @@ export async function getOptionalAuthenticatedAccess(
       user,
       principal: { userId: user._id, apiKeyScope: null },
     };
+  }
+
+  if (apiKey?.startsWith(AGENT_CREDENTIAL_PREFIX)) {
+    return options?.agent ? authenticateAgent(ctx, apiKey.slice(AGENT_CREDENTIAL_PREFIX.length)) : null;
   }
 
   if (apiKey) {
@@ -138,9 +191,10 @@ export async function getOptionalAuthenticatedAccess(
  */
 export async function getAuthenticatedUser(
   ctx: MutationCtx | QueryCtx,
-  apiKey?: string
+  apiKey?: string,
+  options?: AccessOptions
 ): Promise<Doc<"users">> {
-  const access = await getAuthenticatedAccess(ctx, apiKey);
+  const access = await getAuthenticatedAccess(ctx, apiKey, options);
   return access.user;
 }
 

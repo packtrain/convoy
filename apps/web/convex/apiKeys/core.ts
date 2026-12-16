@@ -6,7 +6,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireAuthorizedProject, isBroadApiKeyScope } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { mutation, query, internalMutation, internalQuery } from "../_generated/server";
-import { getAuthenticatedAccess, getAuthenticatedUser, normalizeApiKeyScope, isApiKeyValid, checkApiKey, getAuthenticatedApiKey, isWorkerSourceKey, getWorkerKeyStatus, isOwnedApiKey } from "../lib/access/auth";
+import { AGENT, AGENT_CREDENTIAL_PREFIX, getAuthenticatedAccess, getOptionalAuthenticatedAccess, getAuthenticatedUser, normalizeApiKeyScope, isApiKeyValid, checkApiKey, getAuthenticatedApiKey, isWorkerSourceKey, getWorkerKeyStatus, isOwnedApiKey } from "../lib/access/auth";
 import { hashApiKey } from "../lib/access/apiKeys";
 import { apiKeyKindValidator, apiKeyPrincipalScopeValidator, apiKeyScopeInputValidator } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
@@ -286,21 +286,6 @@ export const recordUsageByKey = internalMutation({
   },
 });
 
-export const recordUsageByKeyIfStale = internalMutation({
-  args: {
-    apiKey: v.string(),
-    minIntervalMs: v.number(),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const keyHash = await hashApiKey(args.apiKey);
-    const apiKeyDoc = await findApiKeyByHash(ctx, keyHash);
-    await touchLastUsedAtIfStale(ctx, apiKeyDoc, args.minIntervalMs);
-
-    return null;
-  },
-});
-
 /**
  * Validate API key by raw key string.
  * Internal query used by HTTP handlers for authentication.
@@ -319,10 +304,20 @@ export const validateByKey = internalQuery({
       apiKeyScope: apiKeyPrincipalScopeValidator,
       kind: v.optional(apiKeyKindValidator),
       lastUsedAt: v.optional(v.number()),
+      /** A Space's agent's credential: the thread context it proved, for attribution (cli-team-environments.md#agent-access-to-convoy). */
+      agentThreadContext: v.optional(v.string()),
     }),
     v.null()
   ),
   handler: async (ctx, args) => {
+    if (args.apiKey.startsWith(AGENT_CREDENTIAL_PREFIX)) {
+      const agent = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
+      const workerKeyId = agent?.principal.teamWorker?.apiKeyId;
+      const key = workerKeyId ? await getApiKeyById(ctx, workerKeyId) : null;
+      if (!agent || !key) return null;
+      return { userId: agent.user._id, apiKeyId: key._id, apiKeyScope: normalizeApiKeyScope(key), kind: key.kind,
+        lastUsedAt: key.lastUsedAt, agentThreadContext: args.apiKey.slice(AGENT_CREDENTIAL_PREFIX.length) };
+    }
     const keyHash = await hashApiKey(args.apiKey);
     const apiKey = await findApiKeyByHash(ctx, keyHash);
     const checked = isOwnedApiKey(apiKey) ? await checkApiKey(ctx, apiKey) : null;

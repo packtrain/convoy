@@ -18,7 +18,7 @@ import { createInteractionRouter } from "./interaction-router.js";
 import { createWorktreeOpProcessor } from "./worktree-op-processor.js";
 import { getGitRemoteUrl } from "../../lib/git/index.js";
 import { buildMcpUrl, resolveConvexSiteUrl, toConvexSiteUrl } from "../../lib/url.js";
-import type { ConvoyMcpServer } from "../../lib/constants.js";
+import { AGENT_CREDENTIAL_PREFIX, type ConvoyMcpServer } from "../../lib/constants.js";
 import { getCliVersion } from "../../lib/version.js";
 import { satisfiesVersionRange } from "../sdk/versioning/provider-version.js";
 import { EXIT_FATAL, EXIT_SESSION_REPLACED, emitConnectEvent, exitAfterFlush, type ConnectFailureReason } from "../../lib/connect-events.js";
@@ -59,7 +59,7 @@ export interface AgentRunnerOptions {
   codexAppServer?: boolean;
   /** Runtimes the shared service found logged out, registered as `login: "signed-out"`. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
   signedOutClis?: LoginRuntime[];
-  /** A team environment's member workspace: organization keys only, and no Convoy MCP until OS-2686. */
+  /** A team environment's member workspace: organization keys only, and MCP configs checked before each run. */
   team?: boolean;
 }
 
@@ -190,11 +190,13 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
 
   /** The project's MCP endpoint as `convoy init` builds it; by project id when the lookup fails, which loses only the link format hints. */
   async function resolveConvoyMcp(): Promise<ConvoyMcpServer> {
-    const fallback = { url: `${httpBaseUrl}/api/mcp?project=${encodeURIComponent(projectId)}`, apiKey };
+    // A Space's runs get the agent credential, never the worker key (docs/specs/cli-team-environments.md#agent-access-to-convoy).
+    const mcpKey = options.team ? AGENT_CREDENTIAL_PREFIX : apiKey;
+    const fallback = { url: `${httpBaseUrl}/api/mcp?project=${encodeURIComponent(projectId)}`, apiKey: mcpKey };
     try {
       const projects = await client!.query(api.projects.core.listAccessible, {});
       const project = projects.find((candidate: { _id: string }) => candidate._id === projectId);
-      return project ? { url: buildMcpUrl(httpBaseUrl, project.organizationSlug, project.alias), apiKey } : fallback;
+      return project ? { url: buildMcpUrl(httpBaseUrl, project.organizationSlug, project.alias), apiKey: mcpKey } : fallback;
     } catch (error) {
       console.log(chalk.dim(`[MCP] Project lookup failed (${error instanceof Error ? error.message : String(error)}); using the project id`));
       return fallback;
@@ -292,12 +294,9 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     const data = (await response.json()) as { sessionId: string; profileId: string };
     sessionId = data.sessionId;
     profileId = data.profileId;
-    // A team workspace's agent gets no Convoy MCP (cli-team-environments.md#agent-access-to-convoy).
-    if (!options.team) {
-      convoyMcp = await resolveConvoyMcp();
-      // Overrides a `convoy` entry in the project's MCP config for thread runs (docs/specs/agent-attribution.md).
-      console.log(chalk.dim(`[MCP] Claude Code, Codex and Antigravity threads get convoy at ${convoyMcp.url}`));
-    }
+    convoyMcp = await resolveConvoyMcp();
+    // Overrides a `convoy` entry in the project's MCP config for thread runs (docs/specs/agent-attribution.md).
+    console.log(chalk.dim(`[MCP] Claude Code, Codex and Antigravity threads get convoy at ${convoyMcp.url}`));
     emitConnectEvent({ event: "status", status: "online", sessionId, versions: Object.fromEntries(availableClis.map(cli => [cli.type, cli.version])) });
     console.log(chalk.green("✓") + " Agent registered");
     console.log(chalk.dim(`[Registered] Instance: ${instanceId.slice(0, 8)}..., Profile: ${profileId.slice(0, 8)}...`));
@@ -516,6 +515,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         interactionRouter,
         syncRepos,
         syncWorktrees: worktreeOps.scanAndSync,
+        team: options.team,
       }
     );
 

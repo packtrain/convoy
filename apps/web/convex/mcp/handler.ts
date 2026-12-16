@@ -23,17 +23,19 @@ function extractDefaultProjectParam(requestUrl: string): string | undefined {
  * @param requestUrl - The full request URL, used to extract default project
  *   from `?project=<id>` or `?project=org-slug/ALIAS` query parameter.
  * @param attributionToken - Passed to every tool mutation that records an attribution.
+ * @param teamAgent - A team Space's agent, which gets only the tools its key may use.
  */
 export async function handleMcpRequest(
   ctx: ActionCtx,
   apiKey: string,
   request: unknown,
   requestUrl: string = "",
-  attributionToken?: string
+  attributionToken?: string,
+  teamAgent = false
 ): Promise<JsonRpcResponse | null> {
   const defaultProjectParam = extractDefaultProjectParam(requestUrl);
   if (!isValidMcpRequest(request)) {
     return JsonRpc.invalidRequest(null, "Invalid request");
   }
-  return dispatch(ctx, apiKey, request, defaultProjectParam, attributionToken);
+  return dispatch(ctx, apiKey, request, defaultProjectParam, attributionToken, teamAgent);
 }

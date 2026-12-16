@@ -108,6 +108,8 @@ interface ToolDefinitionOptions {
   createUpdateStatuses?: TaskStatus[];
   /** The connection project's Skills, enumerated into `load_skill`'s description. */
   projectSkills?: { name: string; description?: string }[];
+  /** A team Space's agent: no repeat to set, so `recurrence` is neither offered nor described (cli-team-environments.md#agent-access-to-convoy). */
+  teamAgent?: boolean;
 }
 
 export function getToolDefinitions(
@@ -375,6 +377,7 @@ export function getToolDefinitions(
   const recurrencePatchProperties = Object.fromEntries(
     Object.entries(recurrenceProperties).map(([field, schema]) => [field, { ...schema, description: undefined }])
   );
+  const repeats = !options.teamAgent;
   const recurringTaskNote =
     "A Recurring task is a schedule: at every slot it creates an Occurrence, a new task, as a subtask or in its Create in List. " +
     "Do the work on the Occurrences, not on the Recurring task.";
@@ -1261,7 +1264,7 @@ export function getToolDefinitions(
     },
     {
       name: "create_task",
-      description: "Create a new task in a project. Pass `recurrence` to make it a Recurring task. " + recurringTaskNote,
+      description: `Create a new task in a project. ${repeats ? "Pass `recurrence` to make it a Recurring task. " : ""}${recurringTaskNote}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -1312,12 +1315,14 @@ export function getToolDefinitions(
             ...labelIdSchema,
             description: `${labelIdSchema.description} Optional.`,
           },
-          recurrence: {
-            type: "object",
-            description: "Make the task repeat. Needs every and timezone; not with parentId.",
-            properties: recurrenceProperties,
-            additionalProperties: false,
-          },
+          ...(repeats && {
+            recurrence: {
+              type: "object",
+              description: "Make the task repeat. Needs every and timezone; not with parentId.",
+              properties: recurrenceProperties,
+              additionalProperties: false,
+            },
+          }),
         },
         required: ["name"],
       },
@@ -1351,8 +1356,10 @@ export function getToolDefinitions(
       name: "update_task",
       description:
         "Update an existing task. Pass null to clear optional fields. " +
-        "`recurrence` makes the task repeat or patches its repeat: fields left out keep their value, " +
-        "{ paused: true } pauses, { paused: false } resumes, and null removes the repeat (its Occurrences stay).",
+        (repeats
+          ? "`recurrence` makes the task repeat or patches its repeat: fields left out keep their value, " +
+            "{ paused: true } pauses, { paused: false } resumes, and null removes the repeat (its Occurrences stay)."
+          : ""),
       inputSchema: {
         type: "object",
         properties: {
@@ -1414,12 +1421,14 @@ export function getToolDefinitions(
               `${checklistIdSchema.description} Pass null for no checks. ` +
               "Picking the task type's default Checklist makes the task follow later default changes.",
           },
-          recurrence: {
-            type: ["object", "null"],
-            description: "Repeat patch with the fields of create_task's recurrence, or null to remove the repeat.",
-            properties: recurrencePatchProperties,
-            additionalProperties: false,
-          },
+          ...(repeats && {
+            recurrence: {
+              type: ["object", "null"],
+              description: "Repeat patch with the fields of create_task's recurrence, or null to remove the repeat.",
+              properties: recurrencePatchProperties,
+              additionalProperties: false,
+            },
+          }),
         },
         required: ["taskId"],
       },

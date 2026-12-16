@@ -1,7 +1,7 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
-import {
+import { AGENT,
   getAuthenticatedAccess,
   getAuthenticatedUser,
   getOptionalAuthenticatedAccess,
@@ -110,7 +110,7 @@ export const list = query({
   },
   returns: paginationResultValidator(taskListPublicValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return EMPTY_TASK_LIST_PAGE;
     }
@@ -190,7 +190,7 @@ export const resolve = query({
   },
   returns: v.union(taskListPublicValidator, v.null()),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return null;
     }

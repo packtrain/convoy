@@ -4,7 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { href } from "../../lib/navigation/target";
 import { appRoute } from "../../lib/navigation/routes";
-import { getAuthenticatedAccess } from "../lib/access/auth";
+import { AGENT, getAuthenticatedAccess } from "../lib/access/auth";
 import { requireAuthorizedProject } from "../lib/access/permissions";
 import { IMAGE_EXTENSIONS_BY_CONTENT_TYPE, MAX_ATTACHMENT_SIZE, MAX_ATTACHMENT_SIZE_MB } from "../lib/constants";
 import { ensure } from "../lib/shared/ensure";
@@ -19,7 +19,7 @@ import { getProjectFileByUnsafeId, insertProjectFile } from "./lib/projectFilesR
 
 /** Whoever can edit the task's artifacts may add files to its project. */
 async function requireTaskEditor(ctx: MutationCtx, taskId: Id<"tasks">, apiKey: string | undefined) {
-  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
+  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey, AGENT);
   const task = await ensure(getTaskById(ctx, taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
   await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
   return { user, projectId: task.projectId };

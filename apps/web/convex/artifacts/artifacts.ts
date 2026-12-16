@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { AGENT, getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { exactReplace } from "../lib/shared/strings";
@@ -52,7 +52,7 @@ async function getViewableArtifacts(
   taskId: Id<"tasks">,
   apiKey: string | undefined
 ): Promise<Doc<"artifacts">[]> {
-  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey, AGENT);
   if (!auth) {
     return [];
   }
@@ -84,7 +84,7 @@ async function getViewableArtifact(
   apiKey: string | undefined,
   { live }: { live: boolean }
 ): Promise<ReturnType<typeof toTaskArtifact> | null> {
-  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey, AGENT);
   if (!auth) {
     return null;
   }
@@ -159,7 +159,7 @@ export const createTaskArtifact = mutation({
   },
   returns: v.id("artifacts"),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
 
     const task = await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
 
@@ -172,7 +172,7 @@ export const createTaskArtifact = mutation({
     ensureNoNewDataImage(content, "", contentType);
     const runId = normalizeArtifactRunId(args.runId);
     const fileName = await generateUniqueArtifactFileName(ctx, args.taskId, name, contentType);
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
 
     const artifactId = await insertArtifact(
       ctx,
@@ -231,7 +231,7 @@ export const updateTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
+    const { user, principal, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
 
     const name = mapDefined(args.name, normalizeArtifactName);
     const fileName =
@@ -253,7 +253,7 @@ export const updateTaskArtifact = mutation({
       runId: mapClearable(args.runId, normalizeArtifactRunId),
     });
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     await updateArtifact(ctx, artifact, patch, user._id, attribution);
 
     await logArtifactActivity(ctx, "artifact_updated", {
@@ -278,7 +278,7 @@ export const replaceInTaskArtifact = mutation({
   },
   returns: exactReplaceResultValidator,
   handler: async (ctx, args) => {
-    const { user, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
+    const { user, principal, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
 
     ensure(args.oldString).notEq("", taskErrors.OLD_STRING_REQUIRED);
     let failure: ExactReplaceResult | undefined;
@@ -295,7 +295,7 @@ export const replaceInTaskArtifact = mutation({
     const content = (await editLiveContent(ctx, artifact, edit)) ?? edit(await readArtifactContent(ctx, artifact));
     if (failure) return failure;
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     await updateArtifact(ctx, artifact, { content }, user._id, attribution);
 
     await logArtifactActivity(ctx, "artifact_updated", {
@@ -318,7 +318,7 @@ export const moveTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
+    const { user, principal, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
 
     if (artifact.taskId === args.taskId) {
       return null;
@@ -336,7 +336,7 @@ export const moveTaskArtifact = mutation({
       artifact.name,
       artifact.contentType
     );
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     await moveArtifactToTask(ctx, args.artifactId, args.taskId, fileName, user._id, attribution);
 
     await transferTaskResourceCount(ctx, {
@@ -370,7 +370,7 @@ export const deleteTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
+    const { user, principal, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
 
     await deleteArtifact(ctx, artifact);
 
@@ -385,7 +385,7 @@ export const deleteTaskArtifact = mutation({
     await logArtifactActivity(ctx, "artifact_removed", {
       taskId: artifact.taskId,
       userId: user._id,
-      attribution: await verifyThreadContext(args.attributionToken, user._id),
+      attribution: await verifyThreadContext(args.attributionToken, principal),
       fileName: artifact.fileName,
     });
 

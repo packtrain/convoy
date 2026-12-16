@@ -330,7 +330,7 @@ process, where the machine's operator can read it. So it acts only through
 the agent bridge. `getAuthenticatedAccess` refuses a worker whose source is a
 team environment's key unless the call passes `{ bridge: true }`, and so do
 `validateByKey` (the HTTP API and MCP) unless the agent routes ask, and
-`getAuthenticatedApiKey`. The bridge's own functions (register, heartbeat,
+`getAuthenticatedApiKey`. Its agent uses a credential of its own, below. The bridge's own functions (register, heartbeat,
 claims, runs, messages, worktrees, interaction requests, `currentScope`,
 `listAccessible`, `listByProject`) pass it, and bind the key: it acts only
 through sessions it registered (`session.apiKeyId`), and reaches only profiles
@@ -344,8 +344,8 @@ belongs to another CLI session."). `register` and HTTP disconnect re-read the
 key in their own transaction, so a key revoked after the HTTP check registers
 and disconnects nothing. Draft attachment uploads serve `convoy threads`, not the
 worker, so a worker key gets none. Anything
-else, tasks, comments, artifacts, MCP and starting threads among them, answers
-as for no key.
+else answers as for no key; the agent's calls go through its own credential
+([below](#agent-access-to-convoy)).
 
 Two members in one project get two identities, so two UIDs, HOMEs, folders,
 profiles and keys. A member in two projects gets two Spaces. Nobody can read
@@ -422,11 +422,118 @@ then retry."
 
 ### Agent access to Convoy
 
-Until OS-2686 a Space's agent can't call Convoy. The worker saves no profile
-in the private HOME and puts no `convoy` shim on the agent's `PATH`, runs get
-no Convoy MCP server, and run start returns no `CONVOY_THREAD_CONTEXT`. The
-worker key is still in the worker process, under the same UID; OS-2686 binds
-agent calls to the member and the active turn.
+OS-2686. A Space's agent calls Convoy as the agent for the member: its `convoy`
+commands and MCP tools work on tasks, comments, artifacts, attachments,
+Guides and PR watches, and their writes read "Reviewer for Alice" or
+"Opus 4.7 for Alice" ([attribution](agent-attribution.md)). Alice gets no
+notification about her own agent's writes, as on any environment.
+
+**What the agent holds.** Not the worker key: that key runs the bridge (claims,
+queues, run start), so an agent holding it could claim the member's other
+threads and mint itself fresh contexts. The agent's credential is
+`sk_agent_<CONVOY_THREAD_CONTEXT>`, good only for its own turn. The worker
+saves the Space's profile in the private HOME with `api_key = "sk_agent_"` and
+puts `convoy` on the agent's `PATH`, a shim that runs the CLI's own
+`bin/convoy.js` beside the worker; `convoy` appends the run's
+`CONVOY_THREAD_CONTEXT` to that key. Without a context `convoy` refuses before
+calling the backend: "This team workspace's run has no Convoy context, so
+convoy can't act for it", rather than reading an empty project. Claude Code, Codex app-server and
+Antigravity runs get the Convoy MCP server with the same credential as the
+bearer, plus the usual context header, so the per-run MCP config files hold no
+worker key either. OpenCode gets no supplied server, as anywhere; its `convoy`
+commands work through the plugin. Run start returns `CONVOY_THREAD_CONTEXT` for
+a team run too, and its payload adds `workerKeyId`, the session's key. The
+worker key stays in the worker's memory and the machine's `config.toml`,
+neither of which the Space's files hold.
+
+**Every call carries the turn.** `getOptionalAuthenticatedAccess` reads an
+`sk_agent_` key as a thread context, so every function that takes `apiKey`
+checks it, reads included. The MCP endpoint takes the same bearer in
+`validateByKey`. A worker key over MCP answers 401, with a context header or
+without. An agent credential passes only when all of these hold, else it
+answers as for no key (MCP: 401):
+
+- the signature is valid and the payload is a thread context naming a
+  `workerKeyId`, a valid worker key a team environment's machine key minted;
+- the thread is live, in the key's one project, and its
+  `activeAssistantMessageId` is the payload's message;
+- that message is `streaming` and claimed by the thread's claiming session;
+- that session registered on that key, on the payload's environment, and its
+  claim lease hasn't lapsed;
+- the member: the key's, the payload's and the thread's are one person.
+
+The turn checks and the member check are separate steps, so OS-2922's project
+actor replaces only the last. The signature has no expiry, so the active turn
+is what ends a context: once the turn completes or fails, its lease lapses, or
+the next turn starts on the same thread, the old context fails. The checks
+read the key, its source, the thread, the message, the session and the lease,
+for a Space's agent only.
+
+A worker key never takes a context, and an `sk_agent_` credential is refused by
+every bridge function: the bridge and the agent are told apart by what they
+hold. A team context (one with `workerKeyId`) passed by any other key as
+`attributionToken`, or in the MCP header of a `tools/call`, fails the call with
+"This thread context belongs to a team workspace's agent. Only that
+workspace's key can use it." `initialize` and `tools/list` with such a header
+still answer, since they run no tool and skip the signature check. A personal
+thread's context keeps its old rule: a bad one never fails a write.
+
+**What it may call.** Functions opt in with `AGENT` (`lib/access/auth.ts`), as
+the bridge's do with `BRIDGE`; nothing else accepts the key. They are the task
+reads and writes `convoy tasks` and the task MCP tools use (`tasks.core`,
+`tasks.core.move`, `tasks.core.search.byProject`, comments, attachments,
+artifacts and artifact comments), the reads they resolve with (task types,
+lists, labels, checklists, projects, organizations), Guide read and submit,
+and PR watch and unwatch, plus `move_tasks_to_list`, a recurrence's read and
+`convoy tasks artifacts upload-image`. MCP `tools/list` shows only the matching
+tools (`TEAM_AGENT_TOOLS`) without their `recurrence` argument, other tools
+answer "Unknown tool", and a call that passes `recurrence` is refused before
+anything is written: "A team workspace's agent can't set a repeat." The tool
+descriptions leave the repeat out too, and `list_checklists` and
+`list_projects`, which other descriptions point to, are offered as reads. Threads,
+recurrence writes, labels and lists writes, checks, prompts, skills, agents
+and project settings stay out. Guide submit and PR watch take only the run's
+own thread. Reply attachments (`convoy threads attach`), Check reports and
+agent files don't work yet, so a team run's prompt leaves out the lines that
+offer them.
+
+**At most a member.** The key's member is the starter, and their current
+permissions are read on every call. A project admin's agent acts as a
+`member`: `getProjectAccessDecision` lowers `project-admin` for any team worker
+principal, and `projects.core.listAccessible` reports `member` too. The key is scoped to one project, so other projects and
+organization-wide records are out of reach. Other members' Spaces and threads
+were already out of reach.
+
+**Convoy keys in MCP configs.** Before each run's runtime starts, the worker
+reads the MCP configs the runtimes load: `.mcp.json`, `.cursor/mcp.json`,
+`opencode.json(c)`, `.opencode/opencode.json(c)`, `.codex/config.toml` and
+`.gemini/settings.json` in the run's folder (its real path) and every folder
+above it, so the checkout and a worktree setup's copies too; and
+`~/.claude.json`, `~/.cursor/mcp.json`, `~/.codex/config.toml`,
+`~/.gemini/settings.json`, `~/.gemini/config/mcp_config.json`,
+`~/.config/opencode/opencode.json(c)`, `~/.config/opencode/config.json` and
+`~/.opencode/opencode.json(c)`. The agent holds no `sk_user_` key of its own,
+so any decoded value holding a generated key (`sk_user_` and 32 URL-safe
+characters, standing alone, so `ask_user_question` is none), under any entry
+name, fails the run before the runtime starts:
+
+> `<file> (mcpServers.convoy-dev) holds a Convoy API key. A team workspace's
+> agent gets its own access, so remove that entry. Then send the message
+> again.`
+
+JSON files are read as JSONC: comments and trailing commas are dropped first,
+so a key only in a comment passes. A file that still doesn't parse is matched
+as text, and the message says "remove the key from that file". A Stop during
+the scan starts no runtime. A config that exists but
+can't be read fails the run too. The message never prints a key, even one used
+as an entry name. Only literal keys are caught: an entry that reads its key
+from a variable (`${VAR}`, `{env:VAR}`, `bearer_token_env_var`) passes.
+Other servers pass, and a Space with no MCP config keeps `convoy`.
+
+Without `THREAD_CONTEXT_SECRET` no context is minted, so a Space's agent can't
+call Convoy at all. Project automation (OS-2921) adds its own actor and keeps
+these checks apart: worker, project and active turn are verified first, then
+the actor's grant. Until then any other actor is refused.
 
 ### No CLI commands
 
@@ -439,6 +546,12 @@ commands reach it as any profile.
 
 ### Not yet
 
+A Space's pending uploads (`generateTaskAttachmentUploadUrl`,
+`registerPendingUploadedAttachment`) are checked against the member only, as
+for any project-scoped key; attaching one checks the project. Guide submit
+checks the turn before its GitHub read and not again when it writes. The
+worker key is in the worker's memory under the Space's UID; a host that lets
+a process read a parent's memory (no Yama `ptrace_scope`) exposes it.
 A worker that fails after `project add` and before it registers leaves the
 request pending, as on a user environment; Cancel and Use again start over.
 A Space's folder is named by its profile key, so re-enrolling a machine that
@@ -485,8 +598,16 @@ environment. HTTP disconnect reads the key and its source. Claims and run
 starts on an environment's session add one point read of the environment; a
 personal profile's add nothing.
 
+Slice 3: a Space's agent's call reads its key and the key's source, the
+thread, its running message, the claiming session and the lease (six point
+reads) and the member, where a personal key reads the key by hash, its source
+and the member. An MCP request does it once more in `validateByKey`. Personal
+keys pay nothing new. Before each team run the worker stats about 6 files per folder from the
+run's folder to `/` plus 7 in HOME, and reads only the ones that exist.
+
 ## Delivery
 
 Slice 1 (OS-2684): create, enroll, rename and delete. Slice 2 (OS-2685):
-connect a project and run threads in each member's Space. The rest follows the
+connect a project and run threads in each member's Space. Slice 3 (OS-2686):
+the agent uses Convoy as the agent for the member. The rest follows the
 list in the OS-2648 plan.

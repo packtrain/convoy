@@ -1,8 +1,13 @@
-import { pathToFileURL } from "node:url";
+import { extname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Readable } from "node:stream";
 import { api } from "../../convex/_generated/api.js";
 import { createConvexClient } from "../../lib/config/convex-client.js";
 import { setProfile } from "../../lib/config/toml.js";
+import { AGENT_CREDENTIAL_PREFIX } from "../../lib/constants.js";
+
+/** The `convoy` binary beside this worker, `.js` built or `.ts` from source: the agent's `convoy` must not re-run the worker. */
+const CLI_ENTRY = fileURLToPath(new URL(`../../../bin/convoy${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
 import { runConnect } from "../connect/workflow.js";
 import { connectAuth } from "../../lib/config/credentials/resolution.js";
 import { projectIdentity, requireProjectScope, requireVisibleProject, workerConfigSchema, type WorkerConfig } from "./validators.js";
@@ -55,11 +60,11 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
       throw new Error("Project scope verification failed. Check the project-scoped API key and backend currentScope query.");
     }
     if (shutdown.signal.aborted) return;
-    // A team workspace saves no profile, so its agent finds no key for `convoy` until OS-2686.
-    if (!shared && !config.executionIdentity) {
+    if (!shared) {
       try {
         setProfile(config.profileKey, {
-          name: config.profileKey, url: config.convexUrl, api_key: config.apiKey,
+          // A Space's agent never gets the worker key, which runs the bridge (docs/specs/cli-team-environments.md#agent-access-to-convoy).
+          name: config.profileKey, url: config.convexUrl, api_key: config.executionIdentity ? AGENT_CREDENTIAL_PREFIX : config.apiKey,
           project_id: config.projectId, paths: config.paths,
         });
       } catch {
@@ -69,7 +74,7 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
     try {
       const { mode: _mode, executionIdentity, ...rest } = config;
       await runConnect({
-        ...connectAuth(rest), ...(executionIdentity && { team: true }),
+        ...connectAuth(rest), ...(executionIdentity && { team: true }), cliEntry: CLI_ENTRY,
         nonInteractive: true, shutdownSignal: shutdown.signal, ...(shared ? { leaseHolder: "service" as const } : {}),
       });
     } catch {

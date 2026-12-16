@@ -1,5 +1,5 @@
 import { validate } from "convex-helpers/validators";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import { env } from "../../_generated/server";
 import {
@@ -8,6 +8,7 @@ import {
   type Attribution,
   type AttributionTokenPayload,
 } from "../contracts/attribution";
+import type { AuthenticatedAccess } from "./permissions";
 
 /**
  * Signed attribution tokens (docs/specs/agent-attribution.md#the-signed-cli-thread-context): a CLI thread
@@ -64,11 +65,8 @@ export async function signThreadContext(payload: AttributionTokenPayload): Promi
   return `${body}.${toBase64Url(signature)}`;
 }
 
-/** The attribution a token proves for `userId`, or undefined. Never throws: a bad token never fails a write. */
-export async function verifyThreadContext(
-  token: string | undefined,
-  userId: Id<"users">,
-): Promise<Attribution | undefined> {
+/** A signed token's payload, or undefined: bad signature, malformed, or a shape this backend doesn't know. Never throws. */
+export async function readThreadContext(token: string | undefined): Promise<AttributionTokenPayload | undefined> {
   const key = secret();
   if (!key || !token) return undefined;
   try {
@@ -78,11 +76,28 @@ export async function verifyThreadContext(
     if (!valid) return undefined;
     const payload: unknown = JSON.parse(new TextDecoder().decode(fromBase64Url(body)));
     // A token minted before a shape change must not fail the insert.
-    if (!validate(attributionTokenPayloadValidator, payload)) return undefined;
-    return payload.userId === userId ? toAttribution(payload) : undefined;
+    return validate(attributionTokenPayloadValidator, payload) ? payload : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** Who presents a token: the member, and the Space run their worker key proved (cli-team-environments.md#agent-access-to-convoy). */
+export type AttributionCaller = Pick<AuthenticatedAccess, "userId" | "teamWorker">;
+
+export const TEAM_CONTEXT_OF_OTHER_KEY = "This thread context belongs to a team workspace's agent. Only that workspace's key can use it.";
+
+/**
+ * The attribution a token proves for `caller`, or undefined: a bad token never fails a write.
+ * A team Space's context is the exception: it is refused unless its own worker key presents it.
+ */
+export async function verifyThreadContext(token: string | undefined, caller: AttributionCaller): Promise<Attribution | undefined> {
+  // The Space's context was checked against its active turn at sign-in.
+  if (caller.teamWorker?.run) return caller.teamWorker.run.attribution;
+  const payload = await readThreadContext(token);
+  if (!payload) return undefined;
+  if (payload.kind === "thread" && payload.workerKeyId !== undefined) throw new ConvexError(TEAM_CONTEXT_OF_OTHER_KEY);
+  return payload.userId === caller.userId ? toAttribution(payload) : undefined;
 }
 
 /**
@@ -92,7 +107,7 @@ export async function verifyThreadContext(
 export async function resolveMcpAttributionToken(candidates: Array<string | null | undefined>, userId: Id<"users">): Promise<string | undefined> {
   for (const candidate of candidates) {
     const context = candidate?.trim();
-    if (context && (await verifyThreadContext(context, userId))?.kind === "thread") return context;
+    if (context && (await verifyThreadContext(context, { userId }))?.kind === "thread") return context;
   }
   return (await signThreadContext({ kind: "mcpClient", userId, issuedAt: Date.now() })) ?? undefined;
 }

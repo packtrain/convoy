@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
-import {
+import { AGENT,
   getAuthenticatedAccess,
   getAuthenticatedUser,
   getOptionalAuthenticatedAccess,
@@ -55,7 +55,7 @@ export const listByArtifact = query({
   },
   returns: v.array(artifactCommentListItemValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return [];
     }
@@ -126,7 +126,7 @@ export const create = mutation({
   },
   returns: v.id("artifactComments"),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
 
     const artifact = await ensure(getArtifactById(ctx, args.artifactId)).notNull(errors.ARTIFACT_NOT_FOUND);
     ensure(artifact.contentType).eq("markdown", errors.ARTIFACT_COMMENT_MARKDOWN_ONLY);
@@ -160,7 +160,7 @@ export const create = mutation({
         taskId: artifact.taskId,
         content,
         anchor,
-        attribution: await verifyThreadContext(args.attributionToken, user._id),
+        attribution: await verifyThreadContext(args.attributionToken, principal),
       },
       user._id
     );
@@ -180,7 +180,7 @@ export const reply = mutation({
   },
   returns: v.id("artifactComments"),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
 
     const parent = await ensure(getArtifactCommentById(ctx, args.parentId)).notNull(taskErrors.COMMENT_NOT_FOUND);
     ensure(parent.parentId).isNull(errors.ARTIFACT_COMMENT_REPLY_TO_REPLY);
@@ -199,7 +199,7 @@ export const reply = mutation({
         taskId: parent.taskId,
         content,
         parentId: args.parentId,
-        attribution: await verifyThreadContext(args.attributionToken, user._id),
+        attribution: await verifyThreadContext(args.attributionToken, principal),
       },
       user._id
     );
@@ -290,7 +290,7 @@ export const setStatus = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
 
     ensure(args.commentIds.length).between(1, MAX_STATUS_BATCH, errors.ARTIFACT_COMMENT_STATUS_BATCH_SIZE);
 

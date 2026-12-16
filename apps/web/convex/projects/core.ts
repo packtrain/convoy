@@ -2,10 +2,10 @@ import { mutation, query } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { v } from "convex/values";
 import type { Id, Doc } from "../_generated/dataModel";
-import { getAuthenticatedUser,
+import { AGENT, getAuthenticatedUser,
   getAuthenticatedAccess,
   getOptionalAuthenticatedAccess,
-  getOptionalAuthenticatedUser, BRIDGE } from "../lib/access/auth";
+  getOptionalAuthenticatedUser, BRIDGE_OR_AGENT } from "../lib/access/auth";
 import {
   hasOrgPermission,
   requireOrganizationManage,
@@ -15,6 +15,7 @@ import {
   apiKeyScopeAllowsProject,
   apiKeyScopeAllowsOrganization,
   requireAuthorizedProject,
+  capAgentRole,
 } from "../lib/access/permissions";
 import { getOrgMembership } from "../lib/accessRepo";
 import { OrgPermission, ProjectPermission, hasProjectPermission } from "../../lib/authz/permissions";
@@ -231,7 +232,7 @@ export const getById = query({
       return null;
     }
 
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return null;
     }
@@ -363,7 +364,7 @@ export const getByAlias = query({
   },
   returns: v.union(projectValidator, v.null()),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return null;
     }
@@ -507,7 +508,7 @@ export const listAccessible = query({
     })
   ),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE_OR_AGENT);
     if (!auth) return [];
     const { user, principal } = auth;
 
@@ -532,7 +533,7 @@ export const listAccessible = query({
 
     // Get user's project memberships for role lookup (one query)
     const projectMemberships = await listMembershipsForUser(ctx, user._id);
-    const projectRoleMap = new Map(projectMemberships.map((m) => [m.projectId, m.role as ProjectRole]));
+    const projectRoleMap = new Map(projectMemberships.map((m) => [m.projectId, capAgentRole(principal, m.role as ProjectRole)]));
 
     // Fetch projects for all orgs in parallel
     const projectsByOrg = await Promise.all(

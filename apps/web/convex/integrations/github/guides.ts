@@ -3,7 +3,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import { ProjectPermission } from "../../../lib/authz/permissions";
-import { getAuthenticatedAccess } from "../../lib/access/auth";
+import { AGENT, getAuthenticatedAccess, isAgentRunThread } from "../../lib/access/auth";
 import { hasAuthorizedProjectPermission, requireAuthorizedProject } from "../../lib/access/permissions";
 import { GUIDE_PROMPT_MAX, guideChangesValidator, guideStepValidator, parseAttachedPullRequest, pullRequestStateValidator } from "../../lib/contracts/github";
 import { ensure } from "../../lib/shared/ensure";
@@ -88,7 +88,7 @@ export const read = query({
   returns: v.union(v.null(), readResultValidator),
   handler: async (ctx, args) => {
     const name = await ensure(parseAttachedPullRequest(args.pullRequest)).notNull(errors.PULL_REQUEST_URL_INVALID);
-    const access = await authorizeIntegrationProject(ctx, args.projectId, ProjectPermission.PROJECT_VIEW, args.apiKey);
+    const access = await authorizeIntegrationProject(ctx, args.projectId, ProjectPermission.PROJECT_VIEW, args.apiKey, AGENT);
     const linked = access ? await findLinkedRepository(ctx, await listActiveRepositoryLinksForProject(ctx, args.projectId), name) : null;
     if (!access || !linked) {
       return null;
@@ -164,9 +164,9 @@ const submitContextValidator = v.object({
 
 /** The Guide that the caller's thread `threadId` was started to write. */
 async function requireGuideRun(ctx: QueryCtx, threadId: Id<"cliThreads">, apiKey: string | undefined) {
-  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
+  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey, AGENT);
   const thread = await getThreadById(ctx, threadId);
-  if (!thread || thread.isDeleted || thread.userId !== user._id || !thread.pullRequestGuide) {
+  if (!thread || thread.isDeleted || thread.userId !== user._id || !thread.pullRequestGuide || !isAgentRunThread(principal, threadId)) {
     throw new ConvexError(errors.GUIDE_NOT_FOR_THREAD);
   }
   const guide = await ensure(getGuideByThreadId(ctx, thread._id)).notNull(errors.GUIDE_NOT_FOUND);

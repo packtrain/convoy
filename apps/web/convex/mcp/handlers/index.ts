@@ -4,6 +4,7 @@ import { createProjectIdGetter } from "../lib/projects/resolution";
 import type { ToolCallParams } from "../lib/protocol/parsers";
 import { isRecord } from "@/lib/type-guards";
 import type { ToolName } from "../tools";
+import { throwInvalidParams } from "../lib/should";
 import type { ToolHandler, ToolHandlerContext, ToolResult } from "./context";
 import { handleListCliProfiles } from "./cliProfiles";
 import { handleListProjects } from "./projects";
@@ -171,6 +172,19 @@ const HANDLERS: Record<ToolName, ToolHandler> = {
   unwatch_pull_request: handleUnwatchPullRequest,
 };
 
+/** The tools a team Space's agent gets: its key works only on tasks, artifacts, Guides and PR watches (cli-team-environments.md#agent-access-to-convoy). */
+export const TEAM_AGENT_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
+  "list_tasks", "search_tasks", "list_closed_tasks", "get_task", "get_tasks", "list_task_types", "list_task_lists", "list_task_labels",
+  "create_task", "update_task", "update_task_link", "replace_in_task_description", "move_task", "delete_task", "create_task_comment",
+  "list_task_artifacts", "get_task_artifact", "create_task_artifact", "update_task_artifact", "replace_in_task_artifact",
+  "move_task_artifact", "delete_task_artifact", "list_artifact_comments", "create_artifact_comment", "reply_to_artifact_comment",
+  "set_artifact_comment_status", "read_pull_request_guide", "submit_pull_request_guide", "watch_pull_request", "unwatch_pull_request",
+  "move_tasks_to_list", "list_checklists", "list_projects",
+]);
+
+/** A repeat is written after its task, and a team agent can't write one, so it is refused before anything is written. */
+const TEAM_AGENT_REFUSED_ARGUMENT = "recurrence";
+
 function isToolResult(result: unknown): result is ToolResult {
   if (!isRecord(result) || !Array.isArray(result.content)) {
     return false;
@@ -194,7 +208,8 @@ export async function callTool(
   apiKey: string,
   params: ToolCallParams,
   defaultProjectParam: string | undefined,
-  attributionToken?: string
+  attributionToken?: string,
+  teamAgent = false
 ): Promise<ToolResult> {
   const args = params.arguments ?? {};
   const getProjectId = createProjectIdGetter(ctx, args, defaultProjectParam, apiKey);
@@ -209,9 +224,10 @@ export async function callTool(
   };
 
   const handler = HANDLERS[params.name as ToolName];
-  if (!handler) {
+  if (!handler || (teamAgent && !TEAM_AGENT_TOOLS.has(params.name as ToolName))) {
     throw new Error(`Unknown tool: ${params.name}`);
   }
+  if (teamAgent && TEAM_AGENT_REFUSED_ARGUMENT in args) throwInvalidParams("A team workspace's agent can't set a repeat. Ask the person to set it in Convoy.");
 
   const result = await handler(toolCtx);
 

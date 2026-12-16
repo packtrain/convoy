@@ -8,7 +8,7 @@ import {
   hasOrgPermission as roleHasOrgPermission,
   hasProjectPermission,
 } from "../../../lib/authz/permissions";
-import type { OrgRole, ProjectRole } from "../../../lib/authz/roles";
+import { ProjectRole, type OrgRole } from "../../../lib/authz/roles";
 import {
   getOrgMembership,
   getProjectById,
@@ -17,6 +17,7 @@ import {
 } from "../accessRepo";
 import { getActiveOrganizationById } from "../../organizations/lib/organizationsRepo";
 import { ensure } from "../shared/ensure";
+import type { Attribution } from "../contracts/attribution";
 
 export type ProjectAccessTarget = Id<"projects"> | Doc<"projects">;
 
@@ -35,12 +36,15 @@ export function isBroadApiKeyScope(scope: ApiKeyScope | null): boolean {
 export type AuthenticatedAccess = {
   userId: Id<"users">;
   apiKeyScope: ApiKeyScope | null;
-  /** Set for a member's worker key on a team environment: it acts only through the agent bridge (cli-team-environments.md#spaces). */
+  /** Set for a member's worker key on a team environment: the agent bridge, or its agent with `run` (cli-team-environments.md#agent-access-to-convoy). */
   teamWorker?: TeamWorker;
 };
 
 /** A worker key a team environment's machine key minted for one member and project. */
-export type TeamWorker = { apiKeyId: Id<"apiKeys">; sourceKeyId: Id<"apiKeys"> };
+export type TeamWorker = { apiKeyId: Id<"apiKeys">; sourceKeyId: Id<"apiKeys">; run?: AgentRun };
+
+/** The active turn a Space's agent proved with its thread context. */
+export type AgentRun = { threadId: Id<"cliThreads">; messageId: Id<"cliMessages">; attribution: Attribution };
 
 export type ProjectAccessPrincipal = Id<"users"> | AuthenticatedAccess;
 
@@ -207,7 +211,8 @@ async function getProjectAccessDecision(
     return { ok: false, reason: "no-org-membership" };
   }
 
-  const projectMembership = await getProjectMembership(ctx, userId, project._id);
+  const membership = await getProjectMembership(ctx, userId, project._id);
+  const projectMembership = membership && { ...membership, role: capAgentRole(principal, membership.role as ProjectRole) };
   const access = { project, orgMembership, projectMembership };
 
   if (hasAuthorizedProjectPermission(access, permission)) {
@@ -219,6 +224,11 @@ async function getProjectAccessDecision(
   }
 
   return { ok: false, reason: "permission-denied" };
+}
+
+/** A Space's worker and agent act at most as a project member, whatever the starter's role (cli-team-environments.md#agent-access-to-convoy). */
+export function capAgentRole(principal: ProjectAccessPrincipal, role: ProjectRole): ProjectRole {
+  return typeof principal !== "string" && principal.teamWorker && role === ProjectRole.PROJECT_ADMIN ? ProjectRole.MEMBER : role;
 }
 
 function projectAccessErrorMessage(reason: ProjectAccessDenialReason, permission: ProjectPermission): string {

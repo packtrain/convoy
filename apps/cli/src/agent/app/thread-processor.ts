@@ -73,6 +73,8 @@ export interface MessageHandlerOptions {
   syncWorktrees?: (parentPaths: string[]) => Promise<unknown>;
   /** One per script run (OS-1886), so abort stays scoped to its chat; defaults to the real `bash -c` runner. */
   createScriptRunner?: () => CliRuntimeRunner;
+  /** A team Space: its agent can't attach to the reply, report Checks or edit agent files yet (cli-team-environments.md#agent-access-to-convoy). */
+  team?: boolean;
 }
 
 function normalizeCliMode(mode: unknown): CliMode | undefined {
@@ -509,7 +511,7 @@ export function createMessageHandler(
         }
 
         emitConnectEvent({ event: "thread", phase: "streaming", threadId: chat._id as string, runId: started.runId });
-        let runExecution = isPlainRun
+        let runExecution = isPlainRun && !options.team
           ? withRunAttachmentInstructions(runtimeExecution, {
               threadId: chat._id as string,
               messageId: started.assistantMessageId as string,
@@ -833,6 +835,7 @@ export function createMessageHandler(
               cliType: chat.cliType,
               threadId: chat._id as string,
               threadContext: started.threadContext,
+              team: options.team,
               continuationId: resume?.continuationId,
               forkTurnId: resume?.forkTurnId,
               cliMode,

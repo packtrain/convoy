@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import { ProjectPermission } from "../../../../lib/authz/permissions";
-import { getOptionalAuthenticatedAccess } from "../../../lib/access/auth";
+import { getOptionalAuthenticatedAccess, type AccessOptions } from "../../../lib/access/auth";
 import { authorizeProjectAccess, type AuthorizedProjectAccess } from "../../../lib/access/permissions";
 import { findLinkedAccount } from "./integrationLinkedAccountsRepo";
 import { getRepositoryById, normalizeRepositoryId } from "./integrationRepositoriesRepo";
@@ -17,9 +17,10 @@ export async function authorizeIntegrationProject(
   ctx: Ctx,
   projectId: Id<"projects">,
   permission: ProjectPermission,
-  apiKey?: string
+  apiKey?: string,
+  options?: AccessOptions
 ): Promise<(AuthorizedProjectAccess & { userId: Id<"users"> }) | null> {
-  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey, options);
   if (!auth) {
     return null;
   }

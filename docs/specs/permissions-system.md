@@ -546,7 +546,11 @@ environment's ownerless key mints workers through
 owned by that member and only for their pending setup in a connected project
 where they have `CLI_THREAD` ([Spaces](cli-team-environments.md#spaces)). Such a
 key authenticates only in the agent bridge's calls, on its own sessions and
-environment ([the worker key](cli-team-environments.md#the-worker-key)). These
+environment ([the worker key](cli-team-environments.md#the-worker-key)). Its
+agent holds no key: an `sk_agent_` credential, the thread context of a turn
+still running on that key, makes the task, artifact, Guide and PR watch calls,
+at most as a project member
+([agent access](cli-team-environments.md#agent-access-to-convoy)). These
 keys are visible and revocable in API Keys; see [API key lifecycle](#api-key-lifecycle).
 Deleting, expiring or narrowing a source invalidates workers it no longer covers.
 JWT presence does not let a restricted source issue broader credentials.

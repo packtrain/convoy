@@ -300,6 +300,32 @@ describe("connect command concurrency", () => {
     expect(output.trim()).toBe(JSON.stringify(["threads", "attach", "a b"]));
   });
 
+  // Closest is the test above; its bridge entry is the CLI itself.
+  it("an isolated worker's agent gets the CLI entry it names, not the worker's own (CR round 2 #1)", async () => {
+    if (process.platform === "win32") return;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-"));
+    const worker = path.join(dir, "worker.mjs");
+    const cli = path.join(dir, "convoy.mjs");
+    fs.writeFileSync(worker, "console.log('worker');\n");
+    fs.writeFileSync(cli, "console.log(JSON.stringify(process.argv.slice(2)));\n");
+    const [beforeArgv, beforePath] = [process.argv[1], process.env.PATH];
+    process.argv[1] = worker;
+    process.env.PATH = "/usr/bin:/bin";
+    let output = "";
+    createAgentRunnerMock.mockImplementationOnce(async () => {
+      try { output = execFileSync("convoy", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }); } catch (error) { output = String(error); }
+      return { run: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) };
+    });
+    try {
+      await runConnect({ convexUrl: "https://example.convex.cloud", apiKey: "sk_test", projectId: "proj_test", paths: ["/tmp/repo"], cliEntry: cli });
+    } finally {
+      process.argv[1] = beforeArgv;
+      process.env.PATH = beforePath;
+    }
+
+    expect(output.trim()).toBe(JSON.stringify(["--version"]));
+  });
+
   it("the agent's `convoy` finds a source bridge's tsconfig from any folder", async () => {
     if (process.platform === "win32") return;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-"));

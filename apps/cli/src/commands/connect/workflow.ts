@@ -98,8 +98,10 @@ interface RunConnectConfig {
   jsonEvents?: boolean;
   /** Who takes a shared registration's lease; the service's worker passes "service". */
   leaseHolder?: "service" | "connect";
-  /** A team environment's member workspace (cli-team-environments.md): organization keys only, no agent `convoy` until OS-2686. */
+  /** A team environment's member workspace (cli-team-environments.md): organization keys only. */
   team?: boolean;
+  /** The CLI's own entry for the agent's `convoy`, when this process started from another one (the isolated worker). */
+  cliEntry?: string;
 }
 
 export const DEFAULT_CONNECT_CONCURRENCY = DEFAULT_MAX_CONCURRENT_CHATS;
@@ -416,16 +418,16 @@ export async function runConnect(config: RunConnectConfig): Promise<void> {
 
 let selfBinDir: string | undefined;
 /** Agent-run `convoy` re-runs this bridge's own entry, even from source or npx. Spec: docs/specs/cli-thread-agents.md#reply-attachment-delivery-os-2091 */
-function exportSelfOnPath(): void {
+function exportSelfOnPath(entry = process.argv[1]): void {
   // ponytail: POSIX sh shim only; Windows agents still need `convoy` installed.
-  if (process.platform === "win32" || !process.argv[1]) return;
+  if (process.platform === "win32" || !entry) return;
   if (!selfBinDir) {
     const dir = selfBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-bin-"));
     process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
   }
   // tsx keeps `--tsconfig` relative to the bridge's folder; agents run `convoy` from their own.
   if (process.env.TSX_TSCONFIG_PATH) process.env.TSX_TSCONFIG_PATH = path.resolve(process.env.TSX_TSCONFIG_PATH);
-  const command = [process.execPath, ...process.execArgv, process.argv[1]].map(shellQuote).join(" ");
+  const command = [process.execPath, ...process.execArgv, entry].map(shellQuote).join(" ");
   fs.writeFileSync(path.join(selfBinDir, "convoy"), `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o755 });
   if (!(process.env.PATH ?? "").split(path.delimiter).includes(selfBinDir)) process.env.PATH = `${selfBinDir}${path.delimiter}${process.env.PATH ?? ""}`;
 }
@@ -443,9 +445,8 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
     enableConnectEvents();
   }
   // Agent-run `convoy` commands target this bridge's profile. Spec: docs/specs/cli-thread-agents.md#thread-identity-delivery-os-1223
-  // A team workspace's agent gets neither until OS-2686 verifies its calls as the member's.
-  if (config.profileKey && !config.team) process.env[ENV_PROFILE] = config.profileKey;
-  if (!config.team) exportSelfOnPath();
+  if (config.profileKey) process.env[ENV_PROFILE] = config.profileKey;
+  exportSelfOnPath(config.cliEntry);
   // Isolated workers report the launcher's runtime state so clients can offer logins and warn.
   const launcherList = (name: string) => (process.env[name] ?? "").split(",").filter(Boolean);
   const native: Record<LoginRuntime, boolean> = {

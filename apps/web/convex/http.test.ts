@@ -19,8 +19,7 @@ async function setup(lastUsedAgoMs: number | undefined) {
     await t.run((c) => c.db.patch("apiKeys", key.id, { lastUsedAt: Date.now() - lastUsedAgoMs }));
   }
   const byId = spyOnHandler(apiKeysCore.recordUsageIfStale);
-  const byKey = spyOnHandler(apiKeysCore.recordUsageByKeyIfStale);
-  const usageCalls = () => byId.mock.calls.length + byKey.mock.calls.length;
+  const usageCalls = () => byId.mock.calls.length;
   const post = (path: string, body: unknown) =>
     t.fetch(path, {
       method: "POST",

@@ -1,6 +1,6 @@
 import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
-import { getAuthenticatedAccess } from "../../lib/access/auth";
+import { AGENT, getAuthenticatedAccess } from "../../lib/access/auth";
 import { requireAuthorizedProject } from "../../lib/access/permissions";
 import { ensure } from "../../lib/shared/ensure";
 import { ProjectPermission } from "../../../lib/authz/permissions";
@@ -17,11 +17,11 @@ export async function requireArtifactAccess(
   permission: ProjectPermission,
   apiKey?: string
 ) {
-  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
+  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey, AGENT);
   const artifact = await ensure(getArtifactById(ctx, artifactId)).notNull(errors.ARTIFACT_NOT_FOUND);
   const task = await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
   await requireAuthorizedProject(ctx, principal, task.projectId, permission);
-  return { user, artifact, task };
+  return { user, principal, artifact, task };
 }
 
 /** Edit access to the artifact itself: an archived task's artifacts are read-only (docs/specs/task-artifacts.md#live-editing). */

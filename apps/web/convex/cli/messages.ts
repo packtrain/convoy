@@ -2033,8 +2033,6 @@ async function mintThreadContext(
   // A deleted agent falls back to the runtime's name rather than a placeholder that would stick.
   const agent = chat.projectAgentId ? await getProjectAgentById(ctx, chat.projectAgentId) : null;
   const environment = session.environmentId ? await getEnvironmentById(ctx, session.environmentId) : null;
-  // No context, so a team thread's agent can't call Convoy until OS-2686 verifies it as the member's.
-  if (environment?.scope === "team") return null;
   return signThreadContext({
     kind: "thread",
     projectId: chat.projectId,
@@ -2047,6 +2045,8 @@ async function mintThreadContext(
     ...(environment ? { environment: { environmentId: environment._id, name: environment.name } } : {}),
     userId: run.userId,
     issuedAt: run.now,
+    // Binds a Space's context to its worker key (cli-team-environments.md#agent-access-to-convoy).
+    ...(environment?.scope === "team" ? { workerKeyId: session.apiKeyId } : {}),
   });
 }
 

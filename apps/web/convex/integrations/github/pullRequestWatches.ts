@@ -3,7 +3,7 @@ import { action, internalAction, internalMutation, internalQuery, mutation, quer
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { ProjectPermission } from "../../../lib/authz/permissions";
-import { getAuthenticatedAccess, getOptionalAuthenticatedUser } from "../../lib/access/auth";
+import { AGENT, getAuthenticatedAccess, getOptionalAuthenticatedUser, isAgentRunThread, type AccessOptions } from "../../lib/access/auth";
 import { requireAuthorizedProject } from "../../lib/access/permissions";
 import {
   attachedPullRequestName,
@@ -228,17 +228,17 @@ const watchTargetValidator = v.object({
 });
 
 /** The caller's own live thread, in a project they can still run threads in. */
-async function requireOwnThread(ctx: QueryCtx | MutationCtx, threadId: Id<"cliThreads">, apiKey: string | undefined) {
-  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
+async function requireOwnThread(ctx: QueryCtx | MutationCtx, threadId: Id<"cliThreads">, apiKey: string | undefined, options?: AccessOptions) {
+  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey, options);
   const thread = await getThreadById(ctx, threadId);
-  if (!thread || thread.isDeleted || thread.userId !== user._id) throw new ConvexError(errors.WATCH_THREAD_NOT_FOUND);
+  if (!thread || thread.isDeleted || thread.userId !== user._id || !isAgentRunThread(principal, threadId)) throw new ConvexError(errors.WATCH_THREAD_NOT_FOUND);
   await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
   return thread;
 }
 
 /** The thread and PR `watch` may start on, or the error that refuses it. */
 async function requireWatchTarget(ctx: QueryCtx | MutationCtx, args: { threadId: Id<"cliThreads">; pullRequest?: string; apiKey?: string }) {
-  const thread = await requireOwnThread(ctx, args.threadId, args.apiKey);
+  const thread = await requireOwnThread(ctx, args.threadId, args.apiKey, AGENT);
   // A container (thread group) runs no agent.
   ensure(thread.kind === undefined).isTrue(errors.WATCH_CONTAINER);
   // A watch's run would land between a workflow's steps, unseen by its engine.
@@ -386,7 +386,7 @@ export const unwatch = mutation({
   args: { threadId: v.id("cliThreads"), apiKey: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const thread = await requireOwnThread(ctx, args.threadId, args.apiKey);
+    const thread = await requireOwnThread(ctx, args.threadId, args.apiKey, AGENT);
     const watch = await getWatchByThreadId(ctx, thread._id);
     if (watch) await endWatch(ctx, watch);
     // Also a flag no watch holds any more, so it can't keep the thread in Running.

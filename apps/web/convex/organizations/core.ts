@@ -1,6 +1,6 @@
 import { internalQuery, mutation, query } from "../_generated/server";
 import { v } from "convex/values";
-import { getAuthenticatedUser, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
+import { AGENT, getAuthenticatedUser, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { apiKeyScopeAllowsOrganization, requireOrgPermission } from "../lib/access/permissions";
 import { OrgRole } from "../../lib/authz/roles";
 import { OrgPermission } from "../../lib/authz/permissions";
@@ -31,7 +31,7 @@ export const listForUser = query({
   args: { apiKey: v.optional(v.string()) },
   returns: v.array(organizationWithRoleValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return [];
     }
@@ -97,7 +97,7 @@ export const getBySlug = query({
   args: { slug: v.string(), apiKey: v.optional(v.string()) },
   returns: v.union(organizationValidator, v.null()),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return null;
     }
@@ -131,7 +131,7 @@ export const getByRef = query({
   args: { ref: v.string(), apiKey: v.optional(v.string()) },
   returns: v.union(organizationValidator, v.null()),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return null;
     }

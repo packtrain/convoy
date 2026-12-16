@@ -145,8 +145,10 @@ Thread run and returns it to the Convoy CLI with the run.
   inside the mutation, the way GitHub account linking signs its state
   (`apps/web/convex/integrations/github/accounts.ts`).
 - **Lifetime:** none. The issue time is recorded, not enforced.
-- **Not secret:** it is signed, not encrypted. The model can read it from
-  its environment and gains nothing from it.
+- **Not secret** in a personal thread: it is signed, not encrypted. The model
+  can read it from its environment and gains nothing from it. A team Space's
+  context is that Space's agent's credential for its turn
+  ([team environments](cli-team-environments.md#agent-access-to-convoy)).
 
 Verifying a write:
 
@@ -158,10 +160,14 @@ Verifying a write:
 4. If any fails, or the context is empty or an unexpanded placeholder,
    the write is credited as if it carried none. A bad context never fails a
    write.
+5. A team Space's context names its worker key (`workerKeyId`) and is that
+   Space's agent's credential during its turn. Paired with any key, it fails
+   ([team environments](cli-team-environments.md#agent-access-to-convoy)).
 
 The backend secret is the Convex environment variable
 `THREAD_CONTEXT_SECRET`. When it is not set, no context is minted and every
-write is credited to the member. `self-hosted/start.sh` generates one on the
+write from a personal thread is credited to the member; a team Space's agent
+can't call Convoy at all. `self-hosted/start.sh` generates one on the
 first run and sets it on every deploy; the manual steps in
 `self-hosted/README.md` set it by hand. Nothing shows it.
 
@@ -235,7 +241,8 @@ The address is the one `convoy init` builds,
 `<site>/api/mcp?project=<org>/<alias>`. The connect process resolves it once
 per registration from `projects.core.listAccessible`, so a renamed project
 alias takes effect on the next connect. The key is the connect key, the same
-member the context names. If the lookup fails or misses the project, the URL
+member the context names; a team Space's runs get the agent credential
+`sk_agent_<context>` instead, never the worker key. If the lookup fails or misses the project, the URL
 uses the project id (`?project=<id>`), which keeps the tools and loses only
 the link-format hints in the server's instructions. The connect output prints
 the URL it supplies, since it overrides a `convoy` entry the project's own
@@ -378,8 +385,9 @@ their agent's, or when they come from different runs.
 
 ## Not in scope
 
-- An agent's rights. On a team environment they come from the environment's
-  key and belong to OS-2648.
+- An agent's rights. On a team environment they are the member's, capped at
+  project member (OS-2686,
+  [team environments](cli-team-environments.md#agent-access-to-convoy)).
 - Project setup rows (OS-2695).
 - Supplying the MCP server on Codex's exec transport.
 - Naming an MCP client. The API key's name is not used. A signed session id

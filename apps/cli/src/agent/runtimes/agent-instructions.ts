@@ -32,7 +32,7 @@ function agentTag(tag: string, agentName: string | undefined, body: string): str
  * system-append, `tagged` for first-message. No thread context means writes are off, so no files instructions.
  */
 export function agentInstructionsBlock(
-  options: Pick<RunnerExecutionOptions, "agentPrompt" | "agentName" | "agentFiles" | "threadContext">,
+  options: Pick<RunnerExecutionOptions, "agentPrompt" | "agentName" | "agentFiles" | "threadContext" | "team">,
   legacy: "raw" | "tagged",
 ): string | undefined {
   const { agentPrompt, agentName, agentFiles } = options;
@@ -44,7 +44,7 @@ export function agentInstructionsBlock(
     agentFiles.memory && agentTag("agent-memory", agentFiles.agentName, agentFiles.memory),
     agentFiles.files?.length &&
       agentTag("agent-files", agentFiles.agentName, agentFiles.files.map((file) => (file.heading ? `${file.path}: ${file.heading}` : file.path)).join("\n")),
-    options.threadContext && AGENT_FILES_INSTRUCTIONS,
+    options.threadContext && !options.team && AGENT_FILES_INSTRUCTIONS,
   ].filter(Boolean).join("\n\n") || undefined;
 }
 
@@ -59,7 +59,7 @@ export function withFirstMessageAgentInstructions(
   prompt: string,
   options: Pick<
     RunnerExecutionOptions,
-    "agentPrompt" | "agentName" | "agentFiles" | "threadContext" | "continuationId" | "threadId" | "workspaceNotice" | "rawRuntimeCommand"
+    "agentPrompt" | "agentName" | "agentFiles" | "threadContext" | "team" | "continuationId" | "threadId" | "workspaceNotice" | "rawRuntimeCommand"
   >,
 ): string {
   if (options.rawRuntimeCommand) return prompt;

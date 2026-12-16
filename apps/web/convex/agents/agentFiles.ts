@@ -36,7 +36,7 @@ type Ctx = QueryCtx | MutationCtx;
  */
 async function requireContextAgent(ctx: Ctx, args: { apiKey?: string; attributionToken?: string }) {
   const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
-  const attribution = await verifyThreadContext(args.attributionToken, user._id);
+  const attribution = await verifyThreadContext(args.attributionToken, principal);
   const agent = await ensure(attribution?.kind === "thread" ? attribution.agent : undefined).notNull(errors.AGENT_FILES_NEED_AGENT_THREAD);
   const projectAgent = await ensure(getProjectAgentById(ctx, agent.projectAgentId)).notDeleted(errors.PROJECT_AGENT_NOT_FOUND);
   await requireAuthorizedProject(ctx, principal, projectAgent.projectId, ProjectPermission.CLI_THREAD);
@@ -185,7 +185,7 @@ export const editForProjectAgent = mutation({
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const projectAgent = await ensure(getProjectAgentById(ctx, args.projectAgentId)).notDeleted(errors.PROJECT_AGENT_NOT_FOUND);
     await requireAuthorizedProject(ctx, principal, projectAgent.projectId, ProjectPermission.AGENTS_MANAGE);
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     return editProjectAgentFiles(ctx, projectAgent, args.edits, { userId: user._id, attribution });
   },
 });
