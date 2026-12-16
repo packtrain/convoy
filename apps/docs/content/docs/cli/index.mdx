@@ -72,6 +72,11 @@ directory that only your account, SYSTEM and Administrators can open. If
 with an error instead. Browser sign-in, ARM64 Windows and other agents are
 not verified on Windows yet.
 
+Worktree threads need only Git: Git for Windows or MinGit, without Git Bash.
+Convoy creates the worktree next to your repo in `<repo>-worktrees`, reuses
+it for later messages, and shows its changes, history and diffs. A repo with
+a worktree setup script needs Git Bash, which isn't supported on Windows yet.
+
 On Windows, Convoy runs foreground connections on your own account. These
 exit with an error before changing anything: `convoy run`, managed
 environment commands and `--env`, `--isolated`, `--mode isolated`, and a

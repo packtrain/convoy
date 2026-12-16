@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm, writeFile, readFile, realpath, mkdir, cp, rename } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile, realpath, mkdir, cp, rename, symlink } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { runGit } from "./exec.js";
 import { buildDefaultWorktreePath, createWorktree, inspectWorktreeMoveTarget, listWorktrees, parseWorktreeList, removeWorktree, resolveExecutionWorkspace } from "./worktrees.js";
 import { dedupeBranchRefs } from "../../agent/app/worktree-op-processor.js";
+import { captureRunBaseline, captureRunChanges } from "./checkpoint.js";
+import { resolveWorkspacePath } from "../../commands/setup/prompts.js";
 
 vi.mock("./exec.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./exec.js")>();
@@ -139,6 +142,121 @@ describe("execution workspace recovery (real git)", () => {
   });
 });
 
+// Closest: "execution workspace recovery (real git)", whose parent is spelled as on disk; these need an alias.
+describe("createWorktree and removeWorktree through an aliased parent (real git)", () => {
+  let root: string;
+  let real: string;
+  let repo: string;
+  /** Another spelling of a path: on Windows lower-cased, drive letter too, with forward slashes. */
+  const alias = (path: string) => process.platform === "win32" ? path.toLowerCase().replaceAll("\\", "/") : path;
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "convoy-alias-test-"));
+    real = join(root, "real ü 日");
+    await mkdir(real);
+    // Git prints the resolved path. Windows 26H2 won't traverse a standard user's junction ("untrusted mount point").
+    const linked = process.platform === "win32" ? join(real, "demo Repo") : join(root, "link", "demo Repo");
+    if (process.platform !== "win32") await symlink(real, join(root, "link"));
+    await runGit(root, ["init", "-b", "main", linked]);
+    await runGit(linked, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial"]);
+    repo = alias(linked);
+  });
+  afterEach(() => rm(root, { recursive: true, force: true }));
+
+  const listed = async (branch: string) => (await listWorktrees(repo)).find((wt) => wt.branch === branch)?.path;
+
+  it("creates <repo>-worktrees/<branch> at the path discovery lists, then reuses it", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/x" });
+    expect(created).toEqual({ path: await listed("feat/x"), reused: false, baseRef: "main" });
+    expect(created.path).toBe(normalize(created.path));
+    expect(created.path).toBe(realpathSync.native(join(real, "demo Repo-worktrees", "feat-x")));
+    expect(await createWorktree({ parentPath: repo, branch: "feat/x" })).toEqual({ path: created.path, reused: true });
+  });
+
+  it("attaches an existing branch at the path discovery lists", async () => {
+    await runGit(repo, ["branch", "feat/y"]);
+    expect(await createWorktree({ parentPath: repo, branch: "feat/y" })).toEqual({ path: await listed("feat/y"), reused: false });
+  });
+
+  it("reports a new worktree's path without listing again, so a failed listing can't fail a finished creation", async () => {
+    const actual = vi.mocked(runGit).getMockImplementation()!;
+    let lists = 0;
+    vi.mocked(runGit).mockImplementation(async (cwd, args, options) => {
+      if (args[0] === "worktree" && args[1] === "list" && ++lists > 1) throw new Error("listing failed");
+      return actual(cwd, args, options);
+    });
+    try {
+      const created = await createWorktree({ parentPath: repo, branch: "feat/x" });
+      vi.mocked(runGit).mockImplementation(actual);
+      expect(created.path).toBe(await listed("feat/x"));
+    } finally {
+      vi.mocked(runGit).mockImplementation(actual);
+    }
+  });
+
+  it("finishes a removal Git already did when Windows left the folder open", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/x" });
+    // Windows deletes the files and unregisters the worktree, but keeps a folder another process has open.
+    await runGit(repo, ["worktree", "remove", created.path]);
+    await mkdir(created.path);
+    await removeWorktree({ parentPath: repo, worktreePath: created.path });
+    expect((await listWorktrees(repo)).map((wt) => wt.branch)).toEqual(["main"]);
+  });
+
+  it("keeps a worktree run's repo label when its multi-repo folder was registered under another spelling", async () => {
+    // Closest: checkpoint.test.ts "checkpoints a worktree thread's worktree…", whose folder has one spelling.
+    const folder = resolveWorkspacePath(dirname(repo));
+    const created = await createWorktree({ parentPath: join(folder, "demo Repo"), branch: "feat/x" });
+    // The server links a repo when its path is the folder plus the run's label (relativePathInside).
+    expect(created.path).toBe(join(folder, "demo Repo-worktrees", "feat-x"));
+    const baseline = await captureRunBaseline(created.path, "thread1", "run1", { folder });
+    await writeFile(join(created.path, "edited.txt"), "run\n");
+    expect((await captureRunChanges(created.path, baseline!, "thread1", "run1"))?.repos).toEqual([{ path: "demo Repo-worktrees/feat-x" }]);
+  });
+
+  it("keeps Git's error for a locked worktree whose folder is gone", async () => {
+    // Closest: "finishes a removal Git already did…", whose folder is just as empty but no longer registered.
+    const created = await createWorktree({ parentPath: repo, branch: "feat/x" });
+    await runGit(repo, ["worktree", "lock", created.path]);
+    await rename(created.path, `${created.path}-offline`);
+    await expect(removeWorktree({ parentPath: repo, worktreePath: created.path })).rejects.toThrow("locked");
+    if (process.platform === "win32") return; // symlinks need Developer Mode on Windows
+    // A link to an empty folder at the registered name is not what Windows leaves behind.
+    await mkdir(join(root, "empty"));
+    await symlink(join(root, "empty"), created.path);
+    await expect(removeWorktree({ parentPath: repo, worktreePath: created.path })).rejects.toThrow("locked");
+  });
+
+  it("tells apart worktree folders whose names differ by a trailing carriage return", async (context) => {
+    // Closest: parseWorktreeList's trailing-space case, which can't show what real Git prints for this name.
+    context.skip(process.platform === "win32", "Windows file names can't hold a carriage return");
+    await runGit(repo, ["worktree", "add", "-b", "wrong", join(root, "wt")]);
+    await runGit(repo, ["worktree", "add", "-b", "intended", join(root, "wt\r")]);
+    expect(await listed("intended")).toBe(join(realpathSync.native(root), "wt\r"));
+    expect(await listed("wrong")).toBe(join(realpathSync.native(root), "wt"));
+  });
+
+  it("refuses a branch whose folder is another branch's worktree", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/x" });
+    await expect(createWorktree({ parentPath: repo, branch: "feat-x" })).rejects.toThrow("already exists on another branch");
+    expect(await listed("feat/x")).toBe(created.path);
+  });
+
+  it("removes a worktree named in another spelling, never the main checkout or another repository's worktree", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/x" });
+    const other = join(root, "other");
+    await runGit(root, ["init", "-b", "main", other]);
+    await runGit(other, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial"]);
+    const otherWorktree = join(root, "other-feat");
+    await runGit(other, ["worktree", "add", "-b", "feat/x", otherWorktree]);
+
+    await expect(removeWorktree({ parentPath: repo, worktreePath: repo })).rejects.toThrow("is a main working tree");
+    await expect(removeWorktree({ parentPath: repo, worktreePath: otherWorktree })).rejects.toThrow("is not a working tree");
+    await removeWorktree({ parentPath: repo, worktreePath: alias(created.path) });
+    expect((await listWorktrees(repo)).map((wt) => wt.branch)).toEqual(["main"]);
+    expect((await listWorktrees(other)).map((wt) => wt.branch)).toEqual(["main", "feat/x"]);
+  });
+});
+
 describe("inspectWorktreeMoveTarget (real git)", () => {
   let repo: string;
   let worktree: string;
@@ -177,26 +295,28 @@ describe("inspectWorktreeMoveTarget (real git)", () => {
 });
 
 describe("parseWorktreeList", () => {
-  it("parses main checkout, worktrees, and detached heads", () => {
+  // Git for Windows prints `C:/…`; a folder name may end in a space.
+  const dev = process.platform === "win32" ? "C:/home/dev" : "/home/dev";
+  it("parses main checkout, worktrees, and detached heads into native paths", () => {
     const porcelain = [
-      "worktree /home/dev/repo",
+      `worktree ${dev}/repo`,
       "HEAD 111",
       "branch refs/heads/main",
       "",
-      "worktree /home/dev/repo-worktrees/feat-a",
+      `worktree ${dev}/repo-worktrees/feat-a `,
       "HEAD 222",
       "branch refs/heads/feat/a",
       "",
-      "worktree /home/dev/detached",
+      `worktree ${dev}/detached`,
       "HEAD 333",
       "detached",
       "",
     ].join("\n");
 
     expect(parseWorktreeList(porcelain)).toEqual([
-      { path: "/home/dev/repo", branch: "main", isMain: true },
-      { path: "/home/dev/repo-worktrees/feat-a", branch: "feat/a", isMain: false },
-      { path: "/home/dev/detached", branch: null, isMain: false },
+      { path: normalize(`${dev}/repo`), branch: "main", isMain: true },
+      { path: normalize(`${dev}/repo-worktrees/feat-a `), branch: "feat/a", isMain: false },
+      { path: normalize(`${dev}/detached`), branch: null, isMain: false },
     ]);
   });
 
@@ -207,7 +327,7 @@ describe("parseWorktreeList", () => {
 
 describe("buildDefaultWorktreePath", () => {
   it("places worktrees in a sibling folder with slash-safe names", () => {
-    expect(buildDefaultWorktreePath("/home/dev/repo", "feat/fix-login")).toBe("/home/dev/repo-worktrees/feat-fix-login");
+    expect(buildDefaultWorktreePath("/home/dev/repo", "feat/fix-login")).toBe(join("/home/dev/repo-worktrees/feat-fix-login"));
   });
 });
 

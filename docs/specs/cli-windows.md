@@ -1,7 +1,8 @@
 # CLI on native Windows
 
 OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0), 03
-(OS-2983, CLI 0.239.0) and 04 (OS-2984, CLI 0.240.0).
+(OS-2983, CLI 0.239.0), 04 (OS-2984, CLI 0.240.0) and 05 (OS-2781, CLI
+0.241.0).
 Convoy runs on native Windows, not WSL, as a standard user in shared mode
 only. This spec covers what each slice has verified. It claims nothing beyond
 that. Later slices extend it.
@@ -16,6 +17,8 @@ that. Later slices extend it.
   Cursor, OpenCode and
   Antigravity share the executable resolution and Stop below, but no slice
   has run them on Windows, so they are not claimed.
+- Worktree threads with Git for Windows or MinGit, without Bash (slice 05).
+  A repo with an approved setup script needs Bash (slice 06).
 - Not refused, not verified: Linux SSH targets managed from a Windows client
   (slice 12, OS-2987). Saved remotes fail today: `readRemotes` requires POSIX
   private mode bits, which Windows files don't report.
@@ -377,6 +380,65 @@ checks for the service's files.
   launches, 1.1 s on the VM. Each sweep lists the temp folder and calls
   PowerShell only when stale folders exist.
 
+## Worktrees
+
+Slice 05. Worktree threads need only `git`: MinGit is enough. They create,
+reuse, list, diff and remove worktrees and capture checkpoints, as on POSIX
+([cli-worktrees.md](cli-worktrees.md)). A repo whose setup script is
+approved still fails the run without Bash (slice 06).
+
+- **One spelling per path.** Git for Windows prints `C:/a/b`, with the case
+  on disk, and `process.cwd()` keeps the case typed at `cd`. The server keys
+  worktree entries by the exact string, so a new worktree saved under the
+  typed spelling would be pruned by the next scan and its thread would lose
+  its path. The CLI converts every path Git prints to native separators
+  (`nativeGitPath`). Git for Windows ends lines with LF as on POSIX (checked
+  on the VM), so only `\n` is stripped and a `\r` stays part of a POSIX
+  folder name. `createWorktree` returns the new folder's realpath, which
+  Node reads from Windows with the on-disk case, as Git prints it. The same applied on POSIX to a parent
+  reached through a symlink, since Git prints the resolved path.
+- **Conflicts.** A branch whose default folder is another branch's worktree
+  is refused. The check compares Git's listing with the folder's realpath,
+  so case and drive-letter aliases count.
+- **Removal** goes through `git worktree remove` in the parent, which refuses
+  the main checkout and any folder that isn't one of that repo's worktrees,
+  whatever the spelling. When another process has the folder open (a shell
+  `cd`'d into it, an editor), Windows lets Git delete the files and
+  unregister the worktree but not the folder, and Git exits with
+  "Permission denied". Seen on the VM; a retry then got "is not a working
+  tree". The CLI counts that as removed when Git no longer has the
+  worktree registered under the requested or the on-disk spelling, even
+  with its folder gone (a locked one stays an error), and the folder is
+  empty. A link at that name doesn't count as an empty folder. The empty folder stays until that
+  process lets go.
+- **Folders are registered in the same spelling.** `convoy setup`,
+  `paths add`, `project add` and `connect` (its default folder and "Add folder to
+  existing profile") save a folder by its native realpath (`canonicalPath`,
+  `src/lib/paths.ts`). The server links a worktree to its multi-repo folder
+  by prefix (`relativePathInside`, case-sensitive), so a folder typed in
+  another case, or reached through a symlink on POSIX, would cost a worktree
+  run's card each repo's diff and revert links. Profile matching compares
+  the typed and saved paths each in its own and its on-disk spelling, and
+  the profile whose folder is fewest levels above the target wins (the first
+  one on a tie). An older entry, a typed alias and the real path all find the
+  folder's own profile before an ancestor's, however long the ancestor's
+  path. `paths add` skips a folder already saved under
+  another spelling, and `paths remove` takes the saved spelling or any
+  spelling of exactly one saved folder. Connect never rewrites a saved
+  profile, so a folder registered before 0.241.0 keeps its spelling. A saved
+  folder on an offline drive is compared as saved. Known gap: a `subst` or
+  mapped network drive, where Node and Git may resolve different spellings.
+- **Line endings.** Git for Windows sets `core.autocrlf=true` system-wide.
+  Checkpoints and their diffs follow the repo's config: a CRLF file edited by
+  a run shows only its changed lines, and Undo restores it as CRLF. Undo
+  writes files the way `git checkout` would, so with `core.autocrlf=true` a
+  file that had LF endings comes back with CRLF.
+- **Junctions.** Windows 11 26H2 refuses to traverse a junction that a
+  standard user created ("untrusted mount point"), so neither Git nor Node
+  can open a repo through one. Those aliases are not tested.
+- **Repo-relative paths** stay `/`-separated on the wire
+  (`repoRelativePath`).
+
 ## Test suite
 
 `src/__tests__/setup.ts` gives every test file a disposable profile: `HOME`,
@@ -405,10 +467,26 @@ The other fake commands are `/bin/sh` scripts. `fakeCommandPath`
 unless each fake resolves there, so a broken fake never runs the real command.
 Tests whose fakes stand in for `ssh`, `npm`, `gh`, `docker` or the
 devcontainer CLI skip on Windows (`POSIX_FAKES`), because Windows runs neither
-the scripts nor their shebangs. Each slice builds the Windows fixture for the
+the scripts nor their shebangs. Git hooks are `/bin/sh` scripts too, and MinGit
+has no `sh`, so the checkpoint tests whose hooks slow Git down skip there. Each slice builds the Windows fixture for the
 commands it delivers: Codex app-server in 02, Codex exec and Claude Code in
 03–04, Git in 05, Bash in 06, SSH in 12. Managed Docker stays refused, so
 its fakes stay POSIX-only.
+
+Git tests run the real `git`. On Windows the setup builds its folder from the
+native realpath of the temp folder, since CI's `TEMP` is an 8.3 name that
+Git prints long; the thread processor's Git fixtures resolve their own root,
+for a symlinked `TMPDIR`. The setup also sets `core.autocrlf=false` through
+`GIT_CONFIG_COUNT`, so fixtures are byte-exact everywhere; one checkpoint test
+turns it back on to cover CRLF. Every spawn costs about 300 ms on the VM, so
+on Windows the test and hook timeouts are 30 s (`vitest.config.ts`), the
+thread and worktree processors' waits get more than `vi.waitFor`'s 1 s, and
+history fixtures write
+their 50-commit chains with one `git fast-import`. A test that times out while
+Git still runs in its folder fails its teardown with `EBUSY`, so that error
+usually points at the timeout. Skipped on Windows, with reasons: symlink
+reads (Developer Mode), an unreadable folder (mode bits), setup scripts
+(Bash, slice 06).
 
 ## Native CI
 
@@ -446,9 +524,11 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    refusals (`command.test.ts`, `resolution-windows.test.ts`), setup
    resolution and prompts, browser login, project listing, executable
    resolution, process trees, both Codex runners, private temp folders
-   (`src/lib/paths.test.ts`) and the Claude Code runtime folder. From
-   `connect/workflow.test.ts`, only the agent `convoy` tests: its devcontainer
-   folder mapping uses POSIX paths and no slice owns it yet.
+   (`src/lib/paths.test.ts`), the Claude Code runtime folder, and from slice
+   05 `src/lib/git`, the worktree op processor and the thread processor. From
+   `connect/workflow.test.ts` and `lib/config/toml.test.ts`, only the agent
+   `convoy` tests and slice 05's folder registration tests: the rest maps
+   devcontainer folders with POSIX paths, and no slice owns that yet.
 6. A real Codex from npm: the gated app-server test resolves npm's shim, gets
    the real server's answers up to `account/read` (the test profile has no
    login), and leaves no `codex` process. The gated exec test detects the
@@ -558,5 +638,29 @@ on the bridge's environment only.
 | The bridge terminated (no exit handlers) during the second thread's command | Every process of that run exited; its settings folder stayed |
 | Restart, then the first Claude run | The dead bridge's folder was swept; the interrupted run failed with "CLI session replaced by a new connection"; the new message ran |
 | ARM64, browser sign-in, `cli-windows` CI job, an Administrator or elevated account, a bridge started from Git Bash or `pwsh` 7, the macOS ACL check | Not verified. The VM account is a standard user. Owners and rules are now read as full SIDs, `whoami` is no longer run, and `PSModulePath` is dropped, but none of these was run |
+
+Slice 05, 2026-12-15, same VM and account, over SSH, no WSL, MinGit 2.56.1
+only (no `bash`, no `sh`), `core.autocrlf=true` from MinGit's system config.
+Snapshot at `7fda05e16` plus this change, hoisted install, in a folder with
+spaces; packed CLI 0.241.0; Claude Code 2.1.347 (native `claude.exe`) on
+Bedrock in the bridge's environment only.
+
+| Check | Result |
+|---|---|
+| Git listing from a lower-cased parent path | `C:/Users/...` with the on-disk case, forward slashes |
+| `src/lib/git` and worktree op processor tests before the fix | The new tests and `scans each repo's worktrees…` failed: the created path was `c:\users\…`, the listing `C:/Users/…`; the conflict check missed |
+| `src/lib/git`, worktree op and thread processor tests run together after review round 1, new snapshot | 217 pass, 15 skips (hooks, symlinks, mode bits, setup scripts), twice in a row. Before the waits and the history teardown were widened, six tests failed under that load: five 1 s waits and one `EBUSY` |
+| CI step 5 as written, after review rounds 2 and 3 | 735 pass, 29 skips (28 files); the filtered connect and config run 6 pass, the count the step checks |
+| Git's porcelain and `rev-parse` output | LF line endings, no `\r` |
+| A multi-repo folder registered lower-cased, a worktree run in it | The worktree path starts with the registered folder and its run label is `demo Repo-worktrees/feat-x` |
+| Connect, setup, project and config tests, with and without folder registration by realpath | The same 95 failures both ways (service HOME permission checks, symlinks, POSIX devcontainer paths); the two new registration tests pass |
+| A junction a standard user made, as a repo's parent | Refused by Windows: "untrusted mount point" |
+| `convoy connect` started in `c:\users\…\demo repo ü` (typed lower case), a worktree thread from Convoy on `os2781/demo`, before review round 1 | Created `C:\Users\convoy.WindowsDev\…\demo repo ü-worktrees\os2781-demo`; Claude Code ran PowerShell there, committed `hello ü.txt` and left `README.md` edited |
+| The profile after the run-end rescan | One worktree entry, the thread's path id, Git's spelling |
+| A second message | Same path and path id, no creation; the agent named the first turn's file |
+| The run's checkpoint | `README.md` +1 line and `hello ü.txt`; main checkout untouched |
+| Remove from the web, the worktree changes and history views | Not run live. The op processor test reads a linked worktree's history and changes, then removes it; the removal Windows leaves half done is covered in `worktrees.test.ts` and was seen on the VM |
+| A live multi-repo folder | Not run |
+| `cli-windows` CI job | Not run yet |
 
 The task reports on OS-2982 and OS-2780 assign each full-suite failure cause to a slice.

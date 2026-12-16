@@ -2,6 +2,7 @@ import { input, password, select, Separator } from "@inquirer/prompts";
 import chalk from "chalk";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { canonicalPath } from "../../lib/paths.js";
 import { API_KEY_PREFIX, ENV_URL } from "../../lib/constants.js";
 import type { Profile } from "../../lib/config/types.js";
 
@@ -234,7 +235,7 @@ export async function promptProfileKey(prefill?: string): Promise<string> {
 
 export function resolveWorkspacePath(value: string, defaultPath = process.cwd()): string {
   const rawPath = value.trim() || defaultPath;
-  return path.resolve(rawPath);
+  return canonicalPath(path.resolve(rawPath));
 }
 
 export function validateWorkspaceDirectory(value: string): true | string {

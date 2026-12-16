@@ -891,6 +891,42 @@ describe("connect command concurrency", () => {
       expect(runnerPaths()).toEqual(["/Users/alex/other"]);
       expect(console.warn).not.toHaveBeenCalled();
     });
+
+    it("registers this folder by its on-disk spelling, then finds it again from the typed one (OS-2781)", async () => {
+      // Closest: "refuses an interactive pick…", whose "/workspace" has no second spelling to type.
+      vi.stubEnv("CONVOY_HOST_WORKSPACE", "");
+      // Worktree paths come from Git in on-disk spelling, and the server matches them to folders by prefix.
+      const real = fs.realpathSync.native(makeTmpDir());
+      // On POSIX the alias's parent is longer than the folder, so path length alone would pick the parent's profile.
+      const alias = process.platform === "win32" ? real.toLowerCase() : path.join(makeTmpDir(), "a-longer-workspace", "link");
+      fs.mkdirSync(path.join(real, "web"));
+      if (process.platform !== "win32") { fs.mkdirSync(path.dirname(alias)); fs.symlinkSync(real, alias); }
+      profiles.set("app", { ...base, paths: ["/Users/alex/other"] });
+      promptUnmatchedFolderMock.mockResolvedValue({ action: "add-folder", key: "app" });
+      await runConnectCommandAction({ repo: alias }, cmd());
+      expect(profiles.get("app")?.paths).toEqual(["/Users/alex/other", real]);
+      expect(runnerPaths()).toEqual(["/Users/alex/other", real]);
+
+      // A profile on the typed spelling's parent, listed first, must not win over the folder's own.
+      const app = profiles.get("app")!;
+      profiles.clear();
+      profiles.set("parent", { ...base, project_id: "proj_parent", paths: [path.dirname(alias)] });
+      profiles.set("app", app);
+      for (const repo of [alias, path.join(alias, "web")]) {
+        promptUnmatchedFolderMock.mockClear();
+        createAgentRunnerMock.mockClear();
+        vi.stubEnv("CONVOY_PROFILE", ""); // the first connect exported its profile for agents
+        await runConnectCommandAction({ repo }, cmd());
+        expect(promptUnmatchedFolderMock).not.toHaveBeenCalled();
+        expect(createAgentRunnerMock.mock.calls.at(-1)?.[0]).toMatchObject({ profileKey: "app", projectId: base.project_id });
+      }
+
+      const cwd = vi.spyOn(process, "cwd").mockReturnValue(alias);
+      try {
+        await runConnect({ convexUrl: base.url, apiKey: base.api_key, projectId: base.project_id });
+        expect(runnerPaths()).toEqual([real]);
+      } finally { cwd.mockRestore(); }
+    });
   });
 });
 

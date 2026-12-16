@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,13 +19,24 @@ describe("git history (real git)", () => {
     return (await runGit(repo, ["rev-parse", "HEAD"])).stdout.trim();
   }
 
+  /** `count` empty commits on HEAD in one git process: Windows spends about 300 ms per spawn. */
+  async function emptyCommits(count: number, prefix = "c", name = "Ada"): Promise<void> {
+    const branch = (await runGit(repo, ["symbolic-ref", "HEAD"])).stdout.trim();
+    const parent = (await runGit(repo, ["rev-parse", "--verify", "-q", "HEAD"], { allowNonZeroExit: true })).stdout.trim();
+    const now = Math.floor(Date.now() / 1000) - count;
+    const stream = Array.from({ length: count }, (_, index) =>
+      `commit ${branch}\ncommitter ${name} <ada@example.com> ${now + index} +0000\ndata <<END\n${prefix}${index}\nEND\n${index === 0 && parent ? `from ${parent}\n` : ""}\n`).join("");
+    execFileSync("git", ["fast-import", "--quiet"], { cwd: repo, input: stream });
+  }
+
   beforeEach(async () => {
     repo = await mkdtemp(join(tmpdir(), "convoy-history-test-"));
     await runGit(repo, ["init", "-q", "--initial-branch=main"]);
   });
 
+  // A Git killed at the output cap can still hold the folder on Windows for a moment.
   afterEach(async () => {
-    await rm(repo, { recursive: true, force: true });
+    await rm(repo, { recursive: true, force: true, maxRetries: 20 });
   });
 
   it("returns no commits on an unborn branch", async () => {
@@ -54,9 +66,7 @@ describe("git history (real git)", () => {
   });
 
   it("pages from the first page's tip, so new commits do not shift later pages", async () => {
-    for (let index = 0; index <= COMMIT_PAGE_SIZE; index++) {
-      await runGit(repo, [...IDENTITY, "commit", "-q", "--allow-empty", "-m", `c${index}`]);
-    }
+    await emptyCommits(COMMIT_PAGE_SIZE + 1);
 
     const first = await listCommits(repo);
     expect(first.commits).toHaveLength(COMMIT_PAGE_SIZE);
@@ -152,9 +162,7 @@ describe("git history (real git)", () => {
     });
 
     it("walks HEAD, origin's default branch and local main, skipping a tip on the same commit (OS-2586)", async () => {
-      for (let index = 0; index < COMMIT_PAGE_SIZE; index++) {
-        await runGit(repo, [...IDENTITY, "commit", "-q", "--allow-empty", "-m", `c${index}`]);
-      }
+      await emptyCommits(COMMIT_PAGE_SIZE);
       const remoteTip = (await runGit(repo, ["rev-parse", "HEAD"])).stdout.trim();
       await runGit(repo, ["update-ref", "refs/remotes/origin/main", remoteTip]);
       await runGit(repo, ["checkout", "-q", "-b", "feature"]);
@@ -175,9 +183,7 @@ describe("git history (real git)", () => {
     });
 
     it("pins both tips in the cursor, so a fetch while paging does not shift pages", async () => {
-      for (let index = 0; index < COMMIT_PAGE_SIZE; index++) {
-        await runGit(repo, [...IDENTITY, "commit", "-q", "--allow-empty", "-m", `c${index}`]);
-      }
+      await emptyCommits(COMMIT_PAGE_SIZE);
       const shared = (await runGit(repo, ["rev-parse", "HEAD"])).stdout.trim();
       await runGit(repo, ["checkout", "-q", "-b", "feature"]);
       await runGit(repo, [...IDENTITY, "commit", "-q", "--allow-empty", "-m", "feature"]);
@@ -199,9 +205,7 @@ describe("git history (real git)", () => {
     });
 
     it("walks one tip when the default branch is HEAD's commit", async () => {
-      for (let index = 0; index <= COMMIT_PAGE_SIZE; index++) {
-        await runGit(repo, [...IDENTITY, "commit", "-q", "--allow-empty", "-m", `c${index}`]);
-      }
+      await emptyCommits(COMMIT_PAGE_SIZE + 1);
       const head = (await runGit(repo, ["rev-parse", "HEAD"])).stdout.trim();
       await runGit(repo, ["update-ref", "refs/remotes/origin/main", head]);
 
@@ -289,9 +293,7 @@ describe("git history (real git)", () => {
       await commit("a.txt", "one\n", "base");
       const base = await rev("HEAD");
       await runGit(repo, ["checkout", "-q", "-b", "feature"]);
-      for (let index = 0; index <= COMMIT_PAGE_SIZE; index++) {
-        await runGit(repo, [...IDENTITY, "commit", "-q", "--allow-empty", "-m", `f${index}`]);
-      }
+      await emptyCommits(COMMIT_PAGE_SIZE + 1, "f");
       const head = await rev("HEAD");
 
       const first = await listCommits(repo, undefined, { scope: "branch" });
@@ -353,23 +355,20 @@ describe("git history (real git)", () => {
 
   it("keeps a page's JSON under the op budget whatever the metadata, and pages on from the cut (OS-2534 round 2 #1)", async () => {
     const name = "n".repeat(30_000);
-    for (let index = 0; index < 50; index++) {
-      await runGit(repo, ["-c", `user.name=${name}`, "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", `c${index}`]);
-    }
+    await emptyCommits(50, "c", name);
 
     const first = await listCommits(repo);
     expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(MAX_FILE_OP_BYTES);
     expect(first.commits[0].authorName.length).toBeLessThan(1_000);
 
-    await runGit(repo, [...IDENTITY, "tag", "-a", "-m", "t", `${"v".repeat(60)}/`.repeat(4) + "end"]);
+    // The ref's file path passes Windows' 260-character limit.
+    await runGit(repo, [...IDENTITY, "-c", "core.longpaths=true", "tag", "-a", "-m", "t", `${"v".repeat(60)}/`.repeat(4) + "end"]);
     const tiny = (await listCommits(repo)).commits[0];
     expect(tiny.refs.every((ref) => ref.length <= 200)).toBe(true);
   });
 
   it("returns fewer commits when the budget cuts a page, and the cursor resumes right after them", async () => {
-    for (let index = 0; index < 3; index++) {
-      await runGit(repo, [...IDENTITY, "commit", "-q", "--allow-empty", "-m", `c${index}`]);
-    }
+    await emptyCommits(3);
 
     const page = await listCommits(repo, undefined, { budgetBytes: 400 });
     expect(page.commits.length).toBeLessThan(3);

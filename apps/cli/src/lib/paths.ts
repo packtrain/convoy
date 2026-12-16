@@ -1,10 +1,22 @@
-import type { BigIntStats, Stats } from "node:fs";
+import { existsSync, realpathSync, type BigIntStats, type Stats } from "node:fs";
 import { lstat, mkdtemp, readdir, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { tmpdir, userInfo } from "node:os";
 import { promisify } from "node:util";
 import path from "node:path";
 import { runPowerShell } from "../agent/sdk/runtime/process-group.js";
+
+/** The on-disk spelling Git prints: links and case resolved through the deepest existing ancestor. Spec: docs/specs/cli-windows.md#worktrees */
+export function canonicalPath(target: string): string {
+  const missing: string[] = [];
+  let existing = target;
+  while (!existsSync(existing) && path.dirname(existing) !== existing) { missing.unshift(path.basename(existing)); existing = path.dirname(existing); }
+  try {
+    return path.join(realpathSync.native(existing), ...missing);
+  } catch {
+    return target; // A drive root that is offline or gone.
+  }
+}
 
 /** A security descriptor as Windows reports it: full SIDs and every DACL entry with its AceFlags; `dacl` null when there is none. */
 export type WindowsSecurity = { owner: string | null; dacl: Array<{ type: string; sid: string | null; flags: number }> | null };

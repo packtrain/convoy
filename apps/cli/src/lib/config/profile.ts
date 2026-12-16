@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import { ConfigError } from "./validate.js";
+import { canonicalPath } from "../paths.js";
 import type { Command } from "commander";
 import { ENV_PROFILE, ENV_URL, ENV_API_KEY } from "../constants.js";
 import type { Profile, ResolvedConfig, CliOverrides } from "./types.js";
@@ -50,25 +51,32 @@ function isPathMatch(targetPath: string, profilePath: string): boolean {
   );
 }
 
+/** How many folders below `root` the target is (0 for the folder itself, any case on Windows); undefined outside it. */
+function depthBelow(root: string, target: string): number | undefined {
+  const relative = path.relative(root, target);
+  if (relative === "") return 0;
+  return relative.startsWith("..") || path.isAbsolute(relative) ? undefined : relative.split(path.sep).length;
+}
+
+/** A path as typed and in its on-disk spelling (`canonicalPath`). */
+const spellings = (target: string) => [...new Set([path.resolve(target), canonicalPath(path.resolve(target))])];
+
 /**
- * Find a profile that matches the given path.
- * Iterates all paths in every profile, returning the most specific (longest) match.
+ * The profile whose folder holds the target most closely. Typed and saved paths are compared in both their own and
+ * their on-disk spellings, so an older entry and a typed alias still match; the first profile wins a tie.
+ * Spec: docs/specs/cli-windows.md#worktrees
  */
 function findProfileByPath(
   targetPath: string
 ): { key: string; profile: Profile } | undefined {
-  const profiles = listAllProfiles();
-  let bestMatch: { key: string; profile: Profile } | undefined;
-  let longestPath = 0;
+  const targets = spellings(targetPath);
+  let bestMatch: { key: string; profile: Profile; depth: number } | undefined;
 
-  for (const { key, profile } of profiles) {
-    for (const profilePath of profile.paths) {
-      if (isPathMatch(targetPath, profilePath)) {
-        const pathLength = path.resolve(profilePath).length;
-        if (pathLength > longestPath) {
-          longestPath = pathLength;
-          bestMatch = { key, profile };
-        }
+  for (const { key, profile } of listAllProfiles()) {
+    for (const root of profile.paths.flatMap(spellings)) {
+      for (const target of targets) {
+        const depth = depthBelow(root, target);
+        if (depth !== undefined && (!bestMatch || depth < bestMatch.depth)) bestMatch = { key, profile, depth };
       }
     }
   }

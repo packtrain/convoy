@@ -1,10 +1,14 @@
 import { getFunctionName } from "convex/server";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runGit } from "../../lib/git/exec.js";
 import { createWorktreeOpProcessor, type PendingWorktreeOp } from "./worktree-op-processor.js";
+
+// Ops run real git, which takes seconds on Windows; waitFor's default is 1 s.
+const GIT_WAIT = { timeout: 15_000 };
 
 describe("worktree op processor", () => {
   it("fails an op kind this CLI does not know with an update hint", async () => {
@@ -23,7 +27,7 @@ describe("worktree op processor", () => {
       } as unknown as PendingWorktreeOp,
     ]);
 
-    await vi.waitFor(() => expect(mutation).toHaveBeenCalled());
+    await vi.waitFor(() => expect(mutation).toHaveBeenCalled(), GIT_WAIT);
     expect(mutation.mock.calls[0][1]).toMatchObject({
       opId: "op_1",
       error: expect.stringMatching(/update @useconvoy\/cli/i),
@@ -52,7 +56,7 @@ describe("worktree op processor", () => {
 
       processor.enqueue([op(repo)]);
 
-      await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2), GIT_WAIT);
       expect(mutation.mock.calls[0][1]).toMatchObject({ opId: "op_1", sessionId: "session_1" });
       expect(fetchMock).toHaveBeenCalledWith("https://upload.test/u", expect.objectContaining({ method: "POST" }));
       expect(Buffer.from(fetchMock.mock.calls[0][1].body)).toEqual(Buffer.from([1, 2, 3]));
@@ -66,7 +70,7 @@ describe("worktree op processor", () => {
 
       processor.enqueue([op(repo)]);
 
-      await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2), GIT_WAIT);
       expect(mutation.mock.calls[1][1]).toMatchObject({ opId: "op_1", error: expect.stringMatching(/Upload failed: 500/) });
     });
   });
@@ -93,7 +97,7 @@ describe("worktree op processor", () => {
 
       processor.enqueue([op(repo, ["a.txt"])]);
 
-      await vi.waitFor(() => expect(mutation).toHaveBeenCalled());
+      await vi.waitFor(() => expect(mutation).toHaveBeenCalled(), GIT_WAIT);
       expect(mutation.mock.calls[0][1]).toMatchObject({ opId: "op_1" });
       expect(mutation.mock.calls[0][1]).not.toHaveProperty("error");
       expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("a\n");
@@ -105,7 +109,7 @@ describe("worktree op processor", () => {
 
       processor.enqueue([op(repo)]);
 
-      await vi.waitFor(() => expect(mutation).toHaveBeenCalled());
+      await vi.waitFor(() => expect(mutation).toHaveBeenCalled(), GIT_WAIT);
       expect(mutation.mock.calls[0][1]).toMatchObject({ opId: "op_1", error: "Missing file paths" });
     });
   });
@@ -130,7 +134,7 @@ describe("worktree op processor", () => {
     async function result(pending: PendingWorktreeOp): Promise<Record<string, unknown>> {
       const mutation = vi.fn().mockResolvedValue(null);
       createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1").enqueue([pending]);
-      await vi.waitFor(() => expect(mutation).toHaveBeenCalled());
+      await vi.waitFor(() => expect(mutation).toHaveBeenCalled(), GIT_WAIT);
       return mutation.mock.calls[0][1];
     }
 
@@ -157,7 +161,7 @@ describe("worktree op processor", () => {
       await runGit(repo, ["branch", "-q", "feature"]);
       const mutation = vi.fn().mockResolvedValue(null);
       createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1").enqueue([op("rescan", {})]);
-      await vi.waitFor(() => expect(mutation.mock.calls.some(([, args]) => args?.opId === "op_1")).toBe(true));
+      await vi.waitFor(() => expect(mutation.mock.calls.some(([, args]) => args?.opId === "op_1")).toBe(true), GIT_WAIT);
       const completion = mutation.mock.calls.find(([, args]) => args?.opId === "op_1")?.[1];
       const { refs } = JSON.parse(completion.resultJson as string) as { refs: Record<string, unknown>[] };
       expect(refs.find((ref) => ref.name === "main")).toEqual({ name: "main", isCurrent: true, remoteOnly: false, ahead: 1, isDefault: true });
@@ -214,6 +218,34 @@ describe("worktree op processor", () => {
     it("fails commitPatch without a commit", async () => {
       expect(await result(op("commitPatch", {}))).toMatchObject({ error: "Missing commit hash" });
     });
+
+    // The ops above run in one checkout; these must read the linked worktree, not its parent.
+    it("reads a linked worktree's history and changes, then removes it and rescans the parent", async () => {
+      const linked = `${repo}-feature`;
+      try {
+        await runGit(repo, ["worktree", "add", "-q", "-b", "feature", linked]);
+        await runGit(linked, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "linked work"]);
+        await writeFile(join(linked, "a.txt"), "edited\n");
+        const log = await result(op("gitLog", { path: linked }));
+        expect(JSON.parse(log.resultJson as string).commits[0]).toMatchObject({ subject: "linked work" });
+        const changes = await result(op("worktreeChanges", { path: linked }));
+        expect(JSON.parse(changes.resultJson as string).patch).toContain("+edited");
+        expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("a\n");
+
+        await runGit(linked, ["checkout", "--", "a.txt"]);
+        const mutation = vi.fn().mockResolvedValue(null);
+        createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1").enqueue([op("remove", { path: linked, parentPath: repo })]);
+        await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2), GIT_WAIT);
+        expect(mutation.mock.calls.map(([, args]) => args)).toEqual([
+          expect.objectContaining({ scannedParentPaths: [repo], worktrees: [] }),
+          expect.objectContaining({ opId: "op_1" }),
+        ]);
+        expect(mutation.mock.calls[1][1]).not.toHaveProperty("error");
+        expect(existsSync(linked)).toBe(false);
+      } finally {
+        await rm(linked, { recursive: true, force: true, maxRetries: 20 });
+      }
+    });
   });
 });
 
@@ -226,8 +258,9 @@ describe("syncRepos (OS-2521)", () => {
       await runGit(join(root, name), ["init", "--initial-branch=main"]);
     }
   });
+  // A test can end while its unawaited worktree scan still runs git in the folder; Windows refuses to delete it then.
   afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 20 });
   });
 
   it("answers from the local scan while the publish is still pending", async () => {
@@ -235,7 +268,7 @@ describe("syncRepos (OS-2521)", () => {
     const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
 
     expect(await processor.syncRepos(root)).toEqual(["old-app", "packages/api"]);
-    await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(1), GIT_WAIT);
     expect(mutation.mock.calls[0][1]).toMatchObject({
       path: root,
       repos: [{ path: join(root, "old-app"), relativePath: "old-app" }, { path: join(root, "packages/api"), relativePath: "packages/api" }],
@@ -248,9 +281,9 @@ describe("syncRepos (OS-2521)", () => {
 
     const publishes = () => mutation.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/profiles:syncRepos");
     await processor.syncRepos(root);
-    await vi.waitFor(() => expect(publishes()).toHaveLength(1));
+    await vi.waitFor(() => expect(publishes()).toHaveLength(1), GIT_WAIT);
     await processor.syncRepos(root);
-    await vi.waitFor(() => expect(publishes()).toHaveLength(2));
+    await vi.waitFor(() => expect(publishes()).toHaveLength(2), GIT_WAIT);
     await processor.syncRepos(root);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(publishes()).toHaveLength(2);
@@ -265,7 +298,7 @@ describe("syncRepos (OS-2521)", () => {
 
     let done = false;
     const synced = processor.syncRepos(root, { published: true }).then(() => { done = true; });
-    await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(1), GIT_WAIT);
     expect(done).toBe(false);
     publish();
     await synced;
@@ -288,7 +321,7 @@ describe("syncRepos (OS-2521)", () => {
     const hash = (await runGit(app, ["rev-parse", "HEAD"])).stdout.trim();
 
     await processor.syncRepos(root, { published: true });
-    await vi.waitFor(() => expect(names()).toEqual(["cli/profiles:syncRepos", "cli/worktrees:sync"]));
+    await vi.waitFor(() => expect(names()).toEqual(["cli/profiles:syncRepos", "cli/worktrees:sync"]), GIT_WAIT);
     expect(mutation.mock.calls[1][1]).toMatchObject({
       scannedParentPaths: [app, join(root, "packages/api")],
       // Each worktree carries its HEAD commit for the sidebar's hover card.
@@ -296,7 +329,7 @@ describe("syncRepos (OS-2521)", () => {
     });
     // The failed scan isn't remembered, so the next sync scans again (the list itself is already sent).
     await processor.syncRepos(root, { published: true });
-    await vi.waitFor(() => expect(names()).toEqual(["cli/profiles:syncRepos", "cli/worktrees:sync", "cli/worktrees:sync"]));
+    await vi.waitFor(() => expect(names()).toEqual(["cli/profiles:syncRepos", "cli/worktrees:sync", "cli/worktrees:sync"]), GIT_WAIT);
     await processor.syncRepos(root, { published: true });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(names()).toHaveLength(3);
@@ -311,11 +344,11 @@ describe("syncRepos (OS-2521)", () => {
     await mkdir(join(root, "packages/api", ".git"));
 
     await processor.syncRepos(root, { published: true });
-    await vi.waitFor(() => expect(scans()).toEqual([[join(root, "old-app")]]));
+    await vi.waitFor(() => expect(scans()).toEqual([[join(root, "old-app")]]), GIT_WAIT);
     await rm(join(root, "packages/api", ".git"), { recursive: true });
     await runGit(join(root, "packages/api"), ["init", "--initial-branch=main"]);
     await processor.syncRepos(root, { published: true });
-    await vi.waitFor(() => expect(scans()).toHaveLength(2));
+    await vi.waitFor(() => expect(scans()).toHaveLength(2), GIT_WAIT);
     expect(scans()[1]).toEqual([join(root, "old-app"), join(root, "packages/api")]);
   });
 
@@ -327,7 +360,7 @@ describe("syncRepos (OS-2521)", () => {
     const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
 
     await processor.syncRepos(root, { published: true });
-    await vi.waitFor(() => expect(pendingScans).toHaveLength(1));
+    await vi.waitFor(() => expect(pendingScans).toHaveLength(1), GIT_WAIT);
     await rm(join(root, "old-app"), { recursive: true });
     await rm(join(root, "packages"), { recursive: true });
     await processor.syncRepos(root, { published: true });
@@ -338,7 +371,7 @@ describe("syncRepos (OS-2521)", () => {
     // The restored list is published while the first scan is still out.
     await processor.syncRepos(root, { published: true });
     pendingScans[0]();
-    await vi.waitFor(() => expect(pendingScans).toHaveLength(2));
+    await vi.waitFor(() => expect(pendingScans).toHaveLength(2), GIT_WAIT);
   });
 
   it("a late scan of an older list never marks it sent", async () => {
@@ -352,7 +385,7 @@ describe("syncRepos (OS-2521)", () => {
       .map(([, args]) => (args as { repos: unknown[] }).repos.length);
 
     await processor.syncRepos(root, { published: true });
-    await vi.waitFor(() => expect(pendingScans).toHaveLength(1));
+    await vi.waitFor(() => expect(pendingScans).toHaveLength(1), GIT_WAIT);
     // Both repos leave the folder while the first scan is still out, then come back.
     await rm(join(root, "old-app"), { recursive: true });
     await rm(join(root, "packages"), { recursive: true });
@@ -365,7 +398,7 @@ describe("syncRepos (OS-2521)", () => {
     await processor.syncRepos(root, { published: true });
     expect(published()).toEqual([2, 0, 2]);
     // The returning list's worktrees are listed again: the empty publish dropped them on the server.
-    await vi.waitFor(() => expect(pendingScans).toHaveLength(2));
+    await vi.waitFor(() => expect(pendingScans).toHaveLength(2), GIT_WAIT);
   });
 
   it("a published sync doesn't wait for the worktree scan", async () => {
@@ -373,7 +406,7 @@ describe("syncRepos (OS-2521)", () => {
     const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
 
     await processor.syncRepos(root, { published: true });
-    await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2), GIT_WAIT);
   });
 
   it("a folder it can't scan publishes nothing", async () => {
@@ -390,7 +423,7 @@ describe("syncRepos (OS-2521)", () => {
     const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
 
     expect(await processor.syncRepos(join(root, "old-app"))).toEqual([]);
-    await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(1), GIT_WAIT);
     expect(mutation.mock.calls[0][1]).toMatchObject({ path: join(root, "old-app"), repos: [] });
   });
 });

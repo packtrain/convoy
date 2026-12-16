@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { canonicalPath } from "../../lib/paths.js";
 import { Command } from "commander";
 import chalk from "chalk";
 import ora from "ora";
@@ -444,7 +445,7 @@ function exportSelfOnPath(): void {
 
 async function connectAgents(config: RunConnectConfig, shared?: { runtimes: string[]; loggedOut: LoginRuntime[]; logins: Record<string, "signed-in" | "signed-out" | "unknown"> },
   claudeSubscription?: boolean): Promise<void> {
-  const paths = config.paths ?? [process.cwd()];
+  const paths = config.paths ?? [canonicalPath(process.cwd())];
   const concurrency = config.concurrency ?? DEFAULT_CONNECT_CONCURRENCY;
   // Defaults land here so every caller (connect, the bare `convoy` entry,
   // setup's auto-connect) gets them without repeating the fallback.
@@ -765,9 +766,9 @@ export async function runConnectCommandAction(
     refuseSavedOnWindows(selectedProfile.profile);
     let paths = selectedProfile.profile.paths;
     if (choice.action === "add-folder") {
-      addPathToProfile(choice.key, cwd);
-      const resolved = path.resolve(cwd);
-      if (!paths.some((profilePath) => path.resolve(profilePath) === resolved)) {
+      const resolved = canonicalPath(path.resolve(cwd));
+      addPathToProfile(choice.key, resolved);
+      if (!paths.some((profilePath) => canonicalPath(path.resolve(profilePath)) === resolved)) {
         paths = [...paths, resolved];
       }
       console.log(chalk.green("✓") + ` Added folder to profile "${choice.key}"`);
