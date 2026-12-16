@@ -223,6 +223,12 @@ and a named caret where each of them last typed (OS-2944). You don't see
 yourself, so the facepile is empty when you are alone. Viewers count:
 `CollaborativeDoc` joins on every task view, editable or not.
 
+Opening a document, sending a heartbeat or disconnecting does not trigger
+the browser's unsaved changes warning. Convex's default warning treats
+every pending request as an edit, so the web client guards all other
+mutations and actions until they settle. Tiptap also guards local steps
+that have not synced yet.
+
 ### Avatars
 
 The `@convex-dev/presence` component (0.4.1) stores sessions and times them
