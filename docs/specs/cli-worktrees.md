@@ -575,10 +575,11 @@ context bar **above** the input, right after the working-directory selector.
     hides the environment label, and two branch icons side by side read as
     one control.
     Dropdown (no search input): "Work locally" (badge shows the current
-    branch when known), the parent's worktrees (folder-git icon, each with the inline
-    two-step-confirm remove action), "New worktree" (selecting it commits a
+    branch when known), "New worktree" (selecting it commits a
     bare `{ type: "branch" }` selection — new worktree from the repo's
-    default branch with an auto-derived name), then below a separator a
+    default branch with an auto-derived name), the parent's worktrees
+    (folder-git icon, each with the inline two-step-confirm remove action),
+    then below a separator a
     **disabled "Cloud" row with a "Soon" badge** — a preview of the cloud
     execution environment, not selectable until that runtime exists. The
     row and its separator only render under [`Show unfinished items`](user-settings-developer-section.md#unfinished-items).
