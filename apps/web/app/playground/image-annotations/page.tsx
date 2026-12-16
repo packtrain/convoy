@@ -134,12 +134,12 @@ function filesFor(a: Attachment): SentFile[] {
 
 /** The text block the CLI puts before each inline image. Today it holds the quoted name and MIME type; annotated crops add where they came from and their notes. */
 function label(a: Attachment, f: SentFile) {
-  const lines = [`${JSON.stringify(f.name)} image/png`];
+  const lines = [`attachment: ${JSON.stringify(f.name)} (image/png)`];
   if (!isAnnotated(a)) return lines[0];
   const whole = f.crop.y0 === 0 && f.crop.y1 === a.image.h;
   const from = JSON.stringify(a.image.fileName);
-  lines.push(whole ? `Annotated copy of ${from}.` : `Crop of ${from}: y ${Math.round(f.crop.y0)}–${Math.round(f.crop.y1)} of ${a.image.h}px.`);
-  if (f.notes.length) lines.push("Notes, numbered as on the image:", ...f.notes.map((m) => `${m.n}. ${m.comment || "(no comment)"}`));
+  lines.push(whole ? `annotated copy of ${from}` : `crop of ${from}: y ${Math.round(f.crop.y0)}–${Math.round(f.crop.y1)} of ${a.image.h}px`);
+  if (f.notes.length) lines.push("notes, numbered as on the image:", ...f.notes.map((m) => `${m.n}. ${m.comment || "(no comment)"}`));
   return lines.join("\n");
 }
 
