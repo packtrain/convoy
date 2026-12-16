@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   Check,
   ChevronRight,
+  Copy,
   MessageCircleQuestion,
   ShieldQuestion,
   X,
@@ -91,6 +92,60 @@ function toolInputPreview(payload: Record<string, unknown>): string | undefined 
   return JSON.stringify(input, null, 2).slice(0, 600);
 }
 
+function questionsToMarkdown(questions: Question[]): string {
+  return questions
+    .map((question) =>
+      [
+        ...(question.header ? [`## ${question.header}`] : []),
+        question.question,
+        question.options
+          .map((option) =>
+            option.description
+              ? `- **${option.label}**: ${option.description}`
+              : `- **${option.label}**`
+          )
+          .join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    )
+    .join("\n\n");
+}
+
+/** Takes the header counter's place while the card is hovered or the button has keyboard focus. */
+function CopyQuestionsToolbar({ questions, counter }: { questions: Question[]; counter?: React.ReactNode }) {
+  const copy = async () => {
+    // Throws where `navigator.clipboard` is absent (plain-HTTP self-hosting) or denied.
+    try {
+      await navigator.clipboard.writeText(questionsToMarkdown(questions));
+      toast.success("Questions copied");
+    } catch {
+      toast.error("Failed to copy the questions");
+    }
+  };
+
+  return (
+    <div className="group/copy grid shrink-0 items-center justify-items-end *:[grid-area:1/1]">
+      {counter ? (
+        <span className="text-xs whitespace-nowrap text-muted-foreground group-hover/card:opacity-0 group-focus-within/copy:opacity-0">
+          {counter}
+        </span>
+      ) : null}
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        className="-my-1 cursor-pointer text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100"
+        aria-label="Copy questions as Markdown"
+        title="Copy questions as Markdown"
+        onClick={copy}
+      >
+        <Copy /> Copy
+      </Button>
+    </div>
+  );
+}
+
 function safeJsonParse(value: string): unknown {
   try {
     return JSON.parse(value) as unknown;
@@ -138,7 +193,7 @@ function CardShell({
   toolbar?: React.ReactNode;
 }) {
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-card p-3">
+    <div className="group/card min-w-0 rounded-lg border border-border bg-card p-3">
       <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
           {icon}
@@ -424,6 +479,7 @@ function QuestionCard({
       <CardShell
         icon={<MessageCircleQuestion className="size-4 shrink-0" />}
         title={title}
+        toolbar={<CopyQuestionsToolbar questions={questions} />}
       >
         {/* Body scrolls, Send stays pinned below it. */}
         <QuestionBodyScrollArea>
@@ -450,9 +506,10 @@ function QuestionCard({
       icon={<MessageCircleQuestion className="size-4 shrink-0" />}
       title={title}
       toolbar={
-        <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
-          {answers.answeredCount} of {questions.length} answered
-        </span>
+        <CopyQuestionsToolbar
+          questions={questions}
+          counter={`${answers.answeredCount} of ${questions.length} answered`}
+        />
       }
     >
       <Tabs

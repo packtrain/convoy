@@ -65,6 +65,13 @@ tool part (`message-parts/ask-user-question-part.tsx`).
   tab's `title` so a clipped label stays discoverable.
 - Each tab shows a checkmark that is dimmed until that question is answered.
   The card header shows an `N of M answered` count.
+- Interaction card only: hovering the card, or tabbing to the button,
+  replaces the header's `N of M answered` count with a `Copy` button. A
+  single-question card shows the button in the same spot. It copies every
+  question as Markdown: `## {header}` when the question has one, the question
+  text, then one `- **{label}**: {description}` bullet per option. Answers are
+  not included. There is no CLI command for this: it copies text the agent
+  already has.
 - The primary action is `Next` on every tab except the last, and
   `Send answers` on the last tab. `Send answers` stays disabled until **every**
   question has an answer, not just the visible one.

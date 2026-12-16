@@ -243,6 +243,40 @@ describe("QuestionCard tabs", () => {
     expect(screen.queryByText("Pick one option?")).toBeNull();
   });
 
+  test("copies every question and its options as Markdown", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    pendingRequests = [
+      questionRequest([
+        { ...TWO_QUESTIONS[0], options: [{ label: "Alpha", description: "First letter" }, { label: "Beta" }] },
+        TWO_QUESTIONS[1],
+      ]),
+    ];
+
+    render(<InteractionRequestCards threadId={threadId} />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy questions as Markdown" }));
+
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        [
+          "## First",
+          "",
+          "Pick one option?",
+          "",
+          "- **Alpha**: First letter",
+          "- **Beta**",
+          "",
+          "## Second",
+          "",
+          "Pick several options?",
+          "",
+          "- **Gamma**",
+          "- **Delta**",
+        ].join("\n")
+      )
+    );
+  });
+
   test("labels tabs from the header and falls back to a numbered label", () => {
     pendingRequests = [
       questionRequest([
