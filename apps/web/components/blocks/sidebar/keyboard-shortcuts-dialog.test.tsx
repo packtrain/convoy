@@ -82,7 +82,7 @@ describe("KeyboardShortcutsButton", () => {
       "Duplicate task",
       "Indent (make subtask)",
       "Reorder up / down",
-      "Table options (caret in a table)",
+      "Table row menu, again for columns (caret in a table)",
     ]) {
       expect(screen.queryByText(label) !== null).toBe(listed);
     }

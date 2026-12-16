@@ -213,21 +213,28 @@ controls (OS-2956). They live in
   caret. It is disabled while either end of the selection is in a table or a
   code block: a table there would land inside a cell, and a Markdown cell
   can't hold one.
-- While the editor has focus and the caret is in a cell, a small `Table
-  options` button sits on that cell's right border. A text range inside one
-  cell, or a selection of several cells, counts too; a range that reaches
-  outside the cell shows no button. Its menu: add row above or below, add
-  column left or right, delete row, delete column, delete table. Delete row
+- While the editor has focus and the caret is in a cell, that cell gets a
+  blue outline and two small chevron buttons appear (OS-3048): `Column
+  options` centered above the cell on the table's top edge, and `Row options`
+  centered beside it on the table's left edge. A text range inside one cell, or
+  a selection of several cells, counts too (the outline and buttons follow the
+  cell the selection's head is in); a range that reaches outside the cell
+  shows none of them. The column menu: add column left or right, delete
+  column, delete table. The row menu: add row above or below, delete row,
+  delete table. Delete table is in both so neither handle hides it. Delete row
   and delete column are disabled on the last row or column, and follow edits
-  made while the menu is open. The button moves with the caret from cell to
+  made while the menu is open. The controls move with the caret from cell to
   cell. An open menu belongs to its table: it closes when someone else
   deletes that table or the caret moves to another one.
-- `Shift+F10` opens the menu from the keyboard, focused on its first item.
-  Picking an action or pressing Escape puts focus back in the editor with the
-  caret where it was. Closing it by clicking or focusing elsewhere leaves focus
-  there. Tab stays with the table: it moves between cells and adds a row in
-  the last one. The shortcut is listed in the shortcuts dialog and in
-  [Keyboard navigation](keyboard-navigation.md).
+- Neither button sits on a column border, so dragging a border only resizes
+  the column (OS-3041) and never opens a menu.
+- `Shift+F10` opens the row menu from the keyboard, focused on its first item.
+  `Shift+F10` again inside an open menu switches to the other one, row to
+  column and back. Picking an action or pressing Escape puts focus back in
+  the editor with the caret where it was. Closing it by clicking or focusing
+  elsewhere leaves focus there. Tab stays with the table: it moves between
+  cells and adds a row in the last one. The shortcut is listed in the
+  shortcuts dialog and in [Keyboard navigation](keyboard-navigation.md).
 - The first row is always the header, since a GFM table has exactly one,
   there. After a menu action, the first row's cells become header cells and
   the rest plain cells. Adding a row above the header makes the new row the
