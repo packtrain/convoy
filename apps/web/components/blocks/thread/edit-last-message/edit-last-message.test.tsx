@@ -4,15 +4,24 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import type { ComponentProps } from "react";
+import type { Id } from "@/convex/_generated/dataModel";
 import { EditLastMessage } from "./edit-last-message";
 
 const composerMock = vi.fn();
 let isMobile = false;
 
-vi.mock("convex/react", () => ({ useQuery: () => undefined }));
+vi.mock("convex/react", () => ({ useQuery: () => undefined, useConvex: () => ({}) }));
 vi.mock("@/hooks/browser/use-mobile", () => ({ useIsMobile: () => isMobile }));
+const sendBlockMock = vi.fn<(count: number, profile: unknown) => string | null>(() => null);
 vi.mock("@/lib/threads/hooks/use-thread-message-attachment-upload", () => ({
-  useThreadMessageAttachmentUpload: () => ({ pendingAttachments: [] }),
+  useThreadMessageAttachmentUpload: () => ({ pendingAttachments: [], imageAnnotations: { pills: [], sendBlock: sendBlockMock }, restoreAnnotatedAttachments: () => [] }),
+}));
+const providedAnnotations: { current?: { sendBlock: (count: number, profile: unknown) => string | null } } = {};
+vi.mock("../image-annotations", () => ({
+  ImageAnnotationsProvider: ({ value, children }: { value: typeof providedAnnotations.current; children: unknown }) => {
+    providedAnnotations.current = value;
+    return children;
+  },
 }));
 vi.mock("../thread-composer", () => ({
   ThreadComposer: (props: unknown) => {
@@ -40,6 +49,14 @@ describe("EditLastMessage", () => {
   afterEach(() => {
     cleanup();
     composerMock.mockReset();
+  });
+
+  test("the attachment limit counts the files the edit keeps, not only the composer's (OS-2773)", () => {
+    const kept = (storageId: string) => ({ storageId: storageId as Id<"_storage">, fileName: `${storageId}.txt`, fileSize: 1, contentType: "text/plain", uploadedAt: 1 });
+    render(<EditLastMessage {...props} message={{ ...props.message, attachments: [kept("a"), kept("b")] }} />);
+
+    providedAnnotations.current?.sendBlock(1, undefined);
+    expect(sendBlockMock).toHaveBeenLastCalledWith(3, undefined);
   });
 
   test("footer selectors are icon-only on mobile (OS-2151)", () => {

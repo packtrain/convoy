@@ -39,6 +39,7 @@ const taskChecksMock = vi.hoisted(() => ({ current: undefined as unknown }));
 vi.mock("convex/react", () => ({
   useQuery: (_query: unknown, args: unknown) => (args === "skip" ? undefined : taskChecksMock.current),
   useMutation: () => vi.fn(),
+  useConvex: () => ({}),
 }));
 
 vi.mock("../thread-composer", () => ({

@@ -36,6 +36,7 @@ import type { useCliThread } from "@/lib/threads/hooks/use-cli-thread";
 import type { ThreadWorkspaceTaskTarget } from "@/lib/threads/hooks/use-open-thread-workspace-task";
 import { threadChangesRepos } from "@/lib/threads/run-diff-repos";
 import { useThreadMessageAttachmentUpload } from "@/lib/threads/hooks/use-thread-message-attachment-upload";
+import { ImageAnnotationsProvider } from "@/components/blocks/thread/image-annotations";
 import { buildHandleThreadComposerAttachmentsChange } from "@/lib/threads/message-attachments";
 import { deriveUserMessageResponseMap, findLatestRowMessage, findLatestRowUserMessage, forkDividerAnchor } from "@/lib/threads/message-rows";
 import { hasParkedExitPlanMode } from "@/lib/threads/plan-decision";
@@ -196,6 +197,8 @@ export function ThreadView({
     prepareAttachmentsForSubmit,
     clearAfterSubmit,
     draftFileParts,
+    imageAnnotations,
+    restoreAnnotatedAttachments,
   } = useThreadMessageAttachmentUpload(chat.projectId, {
     attachments: draft?.attachments,
     save: (attachments) => setDraft({ attachments }),
@@ -529,8 +532,10 @@ export function ThreadView({
         existing.trim().length > 0 ? `${existing.trimEnd()}\n\n${text}` : text;
       controller?.setInput(merged);
 
-      if (restored.length > 0) {
-        const seeds = restored.map((attachment) => ({
+      // Crops of one annotated image come back as one pill holding the original and its marks.
+      const plain = restoreAnnotatedAttachments(restored);
+      if (plain.length > 0) {
+        const seeds = plain.map((attachment) => ({
           filePartId: crypto.randomUUID(),
           storageId: attachment.storageId,
           fileName: attachment.fileName,
@@ -555,7 +560,7 @@ export function ThreadView({
 
       setDraft({ text: merged, composerContent: undefined });
     },
-    [composerControllerRef, draft?.text, seedUploadedAttachments, setDraft]
+    [composerControllerRef, draft?.text, restoreAnnotatedAttachments, seedUploadedAttachments, setDraft]
   );
 
   // Remove a queued message and restore it into the composer.
@@ -978,7 +983,7 @@ export function ThreadView({
   const pendingAssistantLabel = CLI_TYPE_MAP[chat.cliType] ?? "CLI";
 
   return (
-    <>
+    <ImageAnnotationsProvider value={readOnly ? null : imageAnnotations}>
       <ThreadMessageList
         threadId={chat._id}
         availableClis={activeProfileClis}
@@ -1085,6 +1090,6 @@ export function ThreadView({
         onOpenChange={handleRetryDialogOpenChange}
         onConfirm={() => void handleRetryConfirm()}
       />
-    </>
+    </ImageAnnotationsProvider>
   );
 }

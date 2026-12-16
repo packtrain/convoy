@@ -13,6 +13,9 @@ export const IMAGE_EXTENSIONS_BY_CONTENT_TYPE: ReadonlyMap<string, string> = new
 /** Per-message attachment count; the composer and the thread handoff check it client-side. */
 export const MAX_MESSAGE_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_CAPTION_LENGTH = 500;
+/** Per annotated image (docs/specs/cli-thread-image-annotations.md#stored-data). */
+export const MAX_ANNOTATION_MARKS = 50;
+export const MAX_ANNOTATION_PEN_POINTS = 1000;
 /** Bounds for `tasks.core.listClosed`, shared with the MCP tool (docs/specs/task-closed-at.md). */
 export const DEFAULT_CLOSED_TASKS_LIMIT = 50;
 export const MAX_CLOSED_TASKS_LIMIT = 200;

@@ -12,6 +12,7 @@ import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-sub
 import { useNewThreadComposer } from "@/lib/threads/hooks/use-new-thread-composer";
 import { useWorkflowRunComposer } from "@/lib/threads/hooks/use-workflow-run-composer";
 import { useRememberedNewThreadCliModels } from "@/lib/threads/hooks/use-remembered-new-thread-cli-models";
+import { ImageAnnotationsProvider } from "@/components/blocks/thread/image-annotations";
 import { useThreadMessageAttachmentUpload } from "@/lib/threads/hooks/use-thread-message-attachment-upload";
 import { ConversationEmptyState } from "@/components/ai-elements/conversation";
 import { DEFAULT_FALLBACK_CLI_TYPE, type CliTypeSlug } from "@/lib/threads/types";
@@ -123,7 +124,7 @@ export function NewThreadComposerView({
   const { draft, setDraft } = useThreadDraft(threadKey);
   const { rememberedCliModels, rememberedCliEfforts, rememberedCliType, rememberCliModel } =
     useRememberedNewThreadCliModels();
-  const { pendingAttachments, syncFileParts, prepareAttachmentsForSubmit, clearAfterSubmit, draftFileParts } =
+  const { pendingAttachments, syncFileParts, prepareAttachmentsForSubmit, clearAfterSubmit, draftFileParts, imageAnnotations } =
     useThreadMessageAttachmentUpload(projectId, {
     attachments: draft?.attachments,
     save: (attachments) => setDraft({ attachments }),
@@ -364,59 +365,61 @@ export function NewThreadComposerView({
           />
         </div>
       </Centered>
-      <ThreadComposer
-        projectId={projectId}
-        organizationId={organizationId}
-        onSubmit={handleComposerSubmit}
-        draftScopeKey={`${threadKey}-${composerSeedKey}`}
-        initialInput={resolvedDraftState.text}
-        initialAttachments={draftFileParts}
-        initialComposerContent={draft?.composerContent}
-        onInputChange={handleTextChange}
-        onComposerContentChange={(composerContent) => setDraft({ composerContent })}
-        onAttachmentsChange={handleAttachmentsChange}
-        pendingAttachments={pendingAttachments}
-        initialAttachedTask={threadWorkspace.attachedTask}
-        openedTask={sidebarOpen ? selectedTask : null}
-        initialAttachedPullRequest={initialAttachedPullRequest}
-        initialAttachedIssue={initialAttachedIssue}
-        onOpenAttachedTask={onOpenTask}
-        getTaskHref={threadWorkspace.taskLinkHref}
-        onAttachedTaskChange={(task) => threadWorkspace.setAttachedTask(task?.refId ?? null)}
-        onTaskDrop={(task) => threadWorkspace.setAttachedTask(task.refId)}
-        textareaDisabled={isSubmitting || isStarting}
-        submitDisabled={isSubmitting || isStarting || isWorkflowLoading}
-        isSubmitting={isSubmitting || isStarting}
-        workflowSelector={
-          <WorkflowSelector
-            projectId={projectId}
-            organizationSlug={params.organizationSlug}
-            projectAlias={params.projectAlias}
-            value={selectedWorkflow}
-            onChange={selectWorkflow}
-            disabled={isSubmitting || isStarting}
-          />
-        }
-        selectorsProps={{
-          profiles,
-          profileId: resolvedDraftState.profileId,
-          pathId: resolvedDraftState.pathId,
-          cliType: resolvedDraftState.cliType,
-          mode: resolvedDraftState.mode,
-          cliModel: resolvedDraftState.cliModel,
-          cliEffort: resolvedDraftState.cliEffort,
-          baseRef: resolvedDraftState.baseRef,
-          onBaseRefChange: handleBaseRefChange,
-          onPathChange: handleWorkingDirectoryChange,
-          onCliTypeChange: handleCliTypeChange,
-          onCliModelChange: handleCliModelChange,
-          onCliEffortChange: handleCliEffortChange,
-          onModeChange: handleModeChange,
-          projectAgents: projectAgents ?? [],
-          projectAgentId: resolvedDraftState.projectAgentId,
-          onProjectAgentChange: handleProjectAgentChange,
-        }}
-      />
+      <ImageAnnotationsProvider value={imageAnnotations}>
+        <ThreadComposer
+          projectId={projectId}
+          organizationId={organizationId}
+          onSubmit={handleComposerSubmit}
+          draftScopeKey={`${threadKey}-${composerSeedKey}`}
+          initialInput={resolvedDraftState.text}
+          initialAttachments={draftFileParts}
+          initialComposerContent={draft?.composerContent}
+          onInputChange={handleTextChange}
+          onComposerContentChange={(composerContent) => setDraft({ composerContent })}
+          onAttachmentsChange={handleAttachmentsChange}
+          pendingAttachments={pendingAttachments}
+          initialAttachedTask={threadWorkspace.attachedTask}
+          openedTask={sidebarOpen ? selectedTask : null}
+          initialAttachedPullRequest={initialAttachedPullRequest}
+          initialAttachedIssue={initialAttachedIssue}
+          onOpenAttachedTask={onOpenTask}
+          getTaskHref={threadWorkspace.taskLinkHref}
+          onAttachedTaskChange={(task) => threadWorkspace.setAttachedTask(task?.refId ?? null)}
+          onTaskDrop={(task) => threadWorkspace.setAttachedTask(task.refId)}
+          textareaDisabled={isSubmitting || isStarting}
+          submitDisabled={isSubmitting || isStarting || isWorkflowLoading}
+          isSubmitting={isSubmitting || isStarting}
+          workflowSelector={
+            <WorkflowSelector
+              projectId={projectId}
+              organizationSlug={params.organizationSlug}
+              projectAlias={params.projectAlias}
+              value={selectedWorkflow}
+              onChange={selectWorkflow}
+              disabled={isSubmitting || isStarting}
+            />
+          }
+          selectorsProps={{
+            profiles,
+            profileId: resolvedDraftState.profileId,
+            pathId: resolvedDraftState.pathId,
+            cliType: resolvedDraftState.cliType,
+            mode: resolvedDraftState.mode,
+            cliModel: resolvedDraftState.cliModel,
+            cliEffort: resolvedDraftState.cliEffort,
+            baseRef: resolvedDraftState.baseRef,
+            onBaseRefChange: handleBaseRefChange,
+            onPathChange: handleWorkingDirectoryChange,
+            onCliTypeChange: handleCliTypeChange,
+            onCliModelChange: handleCliModelChange,
+            onCliEffortChange: handleCliEffortChange,
+            onModeChange: handleModeChange,
+            projectAgents: projectAgents ?? [],
+            projectAgentId: resolvedDraftState.projectAgentId,
+            onProjectAgentChange: handleProjectAgentChange,
+          }}
+        />
+      </ImageAnnotationsProvider>
     </main>
     </ThreadWorkspaceSplitPane>
   );

@@ -248,3 +248,11 @@ test("a one-line row keeps a quote as text", () => {
   expect(container.querySelector("[data-quote-block]")).toBeNull();
   expect(container.textContent).toBe("> first\n\nWhy?");
 });
+
+test("a reference to an image you annotated still resolves: to its first crop (OS-2773)", () => {
+  const annotation = { group: "g", original: { storageId: "orig" as Id<"_storage">, fileName: "shot.png", width: 100, height: 300 }, crop: { y0: 0, y1: 150 }, marks: [] };
+  const crop = (n: number) => ({ storageId: `crop-${n}`, fileName: `shot-annotated-${n}.png`, contentType: "image/png", fileSize: 100, uploadedAt: 1, annotation });
+  render(<UserMessageText messageId="message-1" attachments={[crop(1), crop(2)]} text="Fix #shot.png please" />);
+
+  expect(screen.getByRole("button", { name: "Preview shot-annotated-1.png" }).textContent).toBe("shot.png");
+});

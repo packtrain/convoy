@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRightLeft, Bug, AtSign, Braces, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleCheckBig, Copy, CornerDownRight, Eye, FileDiff, FileDown, GitBranch, Laptop, ListEnd, LoaderCircle, MessageSquarePlus, MoreHorizontal, Pencil, Pin, Plus, RotateCcw, Send, Share2, ShieldQuestion, SquareTerminal, Terminal as TerminalIcon, TimerReset, Trash2, Wrench, X } from "lucide-react";
+import { ArrowRightLeft, ArrowUp, ArrowUpRight, Bug, AtSign, Braces, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleCheckBig, Copy, CornerDownRight, Eye, FileDiff, FileDown, GitBranch, Laptop, ListEnd, LoaderCircle, MapPin, MessageSquarePlus, MoreHorizontal, MousePointer2, Pencil, PenLine, Pin, Plus, RotateCcw, Send, Share2, ShieldQuestion, SquareTerminal, Terminal as TerminalIcon, TimerReset, Trash2, Undo2, Wrench, X } from "lucide-react";
 import { threads } from "../fixtures";
 import { Terminal, type Shell } from "../project-organization/fragments";
 import { PreviewComposer } from "../preview-composer";
@@ -312,3 +312,70 @@ export const CliCommands = () => <div className={styles.help}>
   <code>Commands:</code>
   <dl>{commands.map(([name, description]) => <div key={name}><dt>{name}</dt><dd>{description}</dd></div>)}</dl>
 </div>;
+
+// Image annotations (cli-thread-image-annotations.md): the agent's screenshot of the deliveries page, drawn as an SVG.
+const INK = "#e11d48";
+const deliveries = [["dlv_8f2a", "Delivered", "1"], ["dlv_31c9", "Retrying", "3"], ["dlv_77de", "Failed", "5"], ["dlv_0b4e", "Delivered", "2"]] as const;
+// `head` names the arrowhead marker; ids must differ between shots on one page.
+function DeliveriesShot({ head }: { head: string }) {
+  return <svg viewBox="0 0 600 340" className={styles.shot} role="img" aria-label="Webhook deliveries page with two numbered notes and an arrow">
+    <defs><marker id={head} viewBox="0 0 10 10" refX="0" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill={INK} /></marker></defs>
+    <rect width="600" height="340" fill="#fafafa" />
+    <rect width="132" height="340" fill="#f4f4f5" />
+    <rect x="16" y="18" width="20" height="20" rx="5" fill="#18181b" /><text x="44" y="33" fontSize="12" fontWeight="600" fill="#18181b">Northstar</text>
+    {["Inbox", "Webhooks", "Settings"].map((label, i) => <g key={label}><rect x="12" y={60 + i * 28} width="108" height="22" rx="4" fill={i === 1 ? "#e4e4e7" : "none"} /><text x="22" y={75 + i * 28} fontSize="11" fill="#3f3f46">{label}</text></g>)}
+    <text x="156" y="44" fontSize="18" fontWeight="600" fill="#18181b">Deliveries</text>
+    <rect x="504" y="26" width="72" height="26" rx="6" fill="#18181b" /><text x="540" y="43" fontSize="11" fill="#fff" textAnchor="middle">Retry all</text>
+    {deliveries.map(([id, status, attempts], i) => {
+      const y = 72 + i * 58;
+      const tone = status === "Delivered" ? ["#dcfce7", "#15803d"] : status === "Retrying" ? ["#fef9c3", "#a16207"] : ["#fee2e2", "#b91c1c"];
+      return <g key={id}>
+        <rect x="156" y={y} width="420" height="46" rx="6" fill="#fff" stroke="#e4e4e7" />
+        <text x="172" y={y + 27} fontSize="12" fill="#18181b" fontFamily="ui-monospace, monospace">{id}</text>
+        <text x="300" y={y + 27} fontSize="11" fill="#71717a">{attempts} {attempts === "1" ? "attempt" : "attempts"}</text>
+        <rect x="490" y={y + 13} width="70" height="20" rx="10" fill={tone[0]} /><text x="525" y={y + 27} fontSize="10" fill={tone[1]} textAnchor="middle">{status}</text>
+      </g>;
+    })}
+    <>
+      <line x1="372" y1="214" x2="336" y2="198" stroke={INK} strokeWidth="4" strokeLinecap="round" markerEnd={`url(#${head})`} />
+      <g><circle cx="388" cy="222" r="10" fill={INK} stroke="#fff" strokeWidth="2" /><text x="388" y="226" fontSize="11" fontWeight="700" fill="#fff" textAnchor="middle">1</text></g>
+      <g><circle cx="540" cy="22" r="10" fill={INK} stroke="#fff" strokeWidth="2" /><text x="540" y="26" fontSize="11" fontWeight="700" fill="#fff" textAnchor="middle">2</text></g>
+    </>
+  </svg>;
+}
+
+// The annotator in edit mode (image-annotations/image-annotator.tsx): note 1's comment box open, the toolbar below.
+export function AnnotateStage() {
+  return <div className={`${styles.stage} ${styles.annotator}`} data-fit>
+    <div className={styles.annotatorTitle}>deliveries-annotated.png</div>
+    <div className={styles.annotatorImage}>
+      <DeliveriesShot head="annotate-stage-head" />
+      <form className={styles.note} style={{ left: `${(388 / 600) * 100}%`, top: `${(222 / 340) * 100}%` }}>
+        <span>Show when the next attempt runs</span><span className={styles.noteSend}><ArrowUp /></span>
+      </form>
+    </div>
+    <div className={styles.toolbar}>
+      <span><MousePointer2 />Select</span><span data-selected><MapPin />Note</span><span><ArrowUpRight />Arrow</span><span><PenLine />Draw</span>
+      <i /><Undo2 /><Trash2 /><i />
+      <span>Cancel</span><b>Add to message</b>
+    </div>
+  </div>;
+}
+
+// The text block before the image that Claude Code reads (apps/cli runtimes/message-format.ts).
+export const AnnotationLabel = () => <div className={`${styles.help} ${styles.label}`}>
+  <code>attachment: &quot;deliveries-annotated.png&quot; (image/png)</code>
+  <code>annotated copy of &quot;deliveries.png&quot;</code>
+  <code>notes, numbered as on the image:</code>
+  <code>1. Show when the next attempt runs</code>
+  <code>2. Rename to Retry failed</code>
+</div>;
+
+// The sent message: the marked-up image and its numbered notes under it (annotation-notes.tsx).
+export function AnnotatedMessage() {
+  return <div className={`${styles.fragment} ${styles.sentAnnotation}`}>
+    <DeliveriesShot head="annotated-message-head" />
+    <ol><li><b>1</b>Show when the next attempt runs</li><li><b>2</b>Rename to Retry failed</li></ol>
+    <User>Fix these two.</User>
+  </div>;
+}

@@ -4,7 +4,7 @@ import type {
   PreparedRuntimeExecution,
   RuntimeExecutionInput,
 } from "../contracts.js";
-import { formatUserMessageBlock } from "../message-format.js";
+import { formatInlineImageLabel, formatUserMessageBlock } from "../message-format.js";
 import { detectClaudeCode } from "./detect.js";
 import { isClaudeCodeModel } from "./models.js";
 import { createClaudeCodeRunner, createFileStreamRunner } from "./runner.js";
@@ -73,7 +73,7 @@ async function buildStreamJsonBootstrapInput(
 
     for (const attachment of imageMessageAttachments) {
       const imageBuffer = await readFile(attachment.localPath);
-      content.push({ type: "text", text: `attachment: ${JSON.stringify(attachment.fileName)} (${attachment.contentType})` });
+      content.push({ type: "text", text: formatInlineImageLabel(attachment) });
       content.push({
         type: "image",
         source: {
