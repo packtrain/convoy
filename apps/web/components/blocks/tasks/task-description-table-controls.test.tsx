@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Editor, JSONContent } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
-import { CellSelection } from "@tiptap/pm/tables";
+import { CellSelection, columnResizingPluginKey } from "@tiptap/pm/tables";
 import { parseTaskDescriptionMarkdown, serializeTaskDescriptionDocAsMarkdown } from "@/lib/tasks/task-description-markdown";
 import { TaskDescriptionEditor } from "@/components/blocks/tasks/task-description-editor";
 
@@ -210,18 +210,18 @@ describe("table controls", () => {
     ]);
   });
 
-  test("the first row stays the header when it is deleted or a row goes above it", async () => {
-    const editor = await renderEditor("| H |\n| --- |\n| a |\n| b |");
+  test("the first row stays the header, with the column widths, when it is deleted or a row goes above it", async () => {
+    const editor = await renderEditor("<!-- table-widths: 120 -->\n| H |\n| --- |\n| a |\n| b |");
     const headerTexts = () => [...editor.view.dom.querySelectorAll("th")].map((cell) => cell.textContent);
     await caretIn(editor, "H");
 
     await pick(editor, "Delete row");
-    expect(markdownRows(editor)).toEqual(["| a |", "| - |", "| b |"]);
+    expect(markdownRows(editor)).toEqual(["<!- table-widths: 120 ->", "| a |", "| - |", "| b |"]);
     expect(headerTexts()).toEqual(["a"]);
 
     await caretIn(editor, "a");
     await pick(editor, "Add row above");
-    expect(markdownRows(editor)).toEqual(["| |", "| - |", "| a |", "| b |"]);
+    expect(markdownRows(editor)).toEqual(["<!- table-widths: 120 ->", "| |", "| - |", "| a |", "| b |"]);
     expect(headerTexts()).toEqual([""]);
   });
 
@@ -269,5 +269,75 @@ describe("table controls", () => {
     expect(screen.queryByRole("button", { name: "Insert table" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Table options" })).toBeNull();
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  // Not the menu tests above: these drive prosemirror-tables' resize plugin, which has no menu.
+  describe("column resizing", () => {
+    const colWidths = (editor: Editor) => [...editor.view.dom.querySelectorAll("col")].map((col) => col.style.width);
+    const resizeState = (editor: Editor) => columnResizingPluginKey.getState(editor.state)!;
+    /** Puts the resize handle on the right border of the cell reading `text`, as hovering it does. */
+    const hover = (editor: Editor, text: string) =>
+      act(() => void editor.view.dispatch(editor.state.tr.setMeta(columnResizingPluginKey, { setHandle: cellWith(editor, text) - 2 })));
+    const startDrag = (editor: Editor, text: string) => {
+      hover(editor, text);
+      fireEvent.mouseDown(editor.view.dom, { button: 0, clientX: 100 });
+      expect(resizeState(editor).dragging).toBeTruthy();
+    };
+
+    test("a column that loses its width, by undo or a column added before it, shows no width", async () => {
+      const editor = await renderEditor("<!-- table-widths: 180 auto -->\n| A | B |\n| --- | --- |\n| a | b |");
+      expect(colWidths(editor)).toEqual(["180px", ""]);
+
+      await caretIn(editor, "B");
+      act(() => void editor.commands.setCellAttribute("colwidth", [230]));
+      expect(colWidths(editor)).toEqual(["180px", "230px"]);
+      act(() => void editor.commands.undo());
+      expect(colWidths(editor)).toEqual(["180px", ""]);
+
+      await caretIn(editor, "A");
+      act(() => void editor.commands.addColumnBefore());
+      expect(colWidths(editor)).toEqual(["", "180px", ""]);
+    });
+
+    test("a drag whose table is deleted ends, and the next table resizes", async () => {
+      const editor = await renderEditor(`${GRID}\n\ntext\n\n| N1 | N2 |\n| --- | --- |\n| n1 | n2 |`);
+      startDrag(editor, "A1");
+      act(() => void editor.commands.deleteRange({ from: 0, to: editor.state.doc.firstChild!.nodeSize }));
+      expect(resizeState(editor)).toMatchObject({ activeHandle: -1, dragging: false });
+
+      fireEvent.mouseUp(window, { clientX: 150 });
+      startDrag(editor, "N1");
+      fireEvent.mouseUp(window, { clientX: 150 });
+      expect(markdownRows(editor)).toContain("<!- table-widths: 50 auto ->");
+    });
+
+    test("turning read-only drops the handle and ends a drag without resizing", async () => {
+      const editor = await renderEditor("| A | B |\n| --- | --- |\n| a | b |");
+      const setEditable = (editable: boolean) =>
+        act(() => {
+          editor.setEditable(editable, false);
+          editor.view.dispatch(editor.state.tr);
+        });
+      hover(editor, "A");
+      setEditable(false);
+      expect(resizeState(editor).activeHandle).toBe(-1);
+      expect(editor.view.dom.classList.contains("resize-cursor")).toBe(false);
+
+      setEditable(true);
+      startDrag(editor, "A");
+      fireEvent.mouseMove(window, { clientX: 200, buttons: 1, which: 1 });
+      setEditable(false);
+      fireEvent.mouseUp(window, { clientX: 200 });
+      expect(resizeState(editor)).toMatchObject({ activeHandle: -1, dragging: false });
+      expect(markdownRows(editor)[0]).toBe("| A | B |");
+      expect(colWidths(editor)).toEqual(["", ""]);
+    });
+
+    test("a widths comment with no table under it stays text with a DOM too", () => {
+      expect(parseTaskDescriptionMarkdown("<!-- table-widths: 150 -->\n\ntext").content?.[0]).toEqual({
+        type: "paragraph",
+        content: [{ type: "text", text: "<!-- table-widths: 150 -->" }],
+      });
+    });
   });
 });
