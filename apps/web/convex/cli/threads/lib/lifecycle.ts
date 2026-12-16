@@ -19,7 +19,7 @@ import { getGuideById, insertGuide, restartGuide } from "../../../integrations/g
 import { errors } from "../../errors";
 import { assertValidMessageAttachments, attachmentStorageIds, createAttachmentRefs } from "../../lib/messages/attachments";
 import { createUserMessage, normalizeMessageSelection } from "../../lib/messages/normalize";
-import { requireAccessibleCliTask } from "../../lib/permissions";
+import { requireAccessibleCliTask, requireMessageArtifacts } from "../../lib/permissions";
 import { copyMessageChunkRows, insertMessageChunkRows } from "../../lib/chunks/lifecycle";
 import { insertAttachmentRef } from "../../lib/cliMessageAttachmentRefsRepo";
 import { requireThreadOwnership } from "../../lib/permissions";
@@ -272,13 +272,14 @@ export async function createThreadCore(
 
   const now = Date.now();
   const attachments = assertValidMessageAttachments(args.attachments);
+  const artifacts = await requireMessageArtifacts(ctx, access.principal, args.artifactIds, profile.projectId);
   const trimmedContent = args.content.trim();
-  if (trimmedContent.length === 0 && attachments.length === 0 && !task && !pullRequest && !issue) {
+  if (trimmedContent.length === 0 && attachments.length === 0 && artifacts.length === 0 && !task && !pullRequest && !issue) {
     throw new ConvexError(errors.MESSAGE_CONTENT_REQUIRED);
   }
   // Same invariants as `cli.messages.send`: the command is the whole message, so
   // attachments and org-command expansion don't apply.
-  const runtimeCommand = args.runtimeCommand === true && attachments.length === 0 && trimmedContent.startsWith("/") ? true : undefined;
+  const runtimeCommand = args.runtimeCommand === true && attachments.length === 0 && artifacts.length === 0 && trimmedContent.startsWith("/") ? true : undefined;
   await requireRuntimeCommandRunner(ctx, { profileId: profile._id, cliType: args.cliType, content: trimmedContent, runtimeCommand });
   if (runtimeCommand) {
     // A fresh session's first message carries the bootstrap on some runtimes, which a
@@ -299,7 +300,7 @@ export async function createThreadCore(
   }
   // Group children share one task, so the task name would title every tab identically
   // (OS-1559) — inside a group the prompt wins, elsewhere the task name does.
-  const promptSeed = trimmedContent.length > 0 ? trimmedContent : attachments[0]?.fileName;
+  const promptSeed = trimmedContent.length > 0 ? trimmedContent : (attachments[0]?.fileName ?? artifacts[0]?.name);
   const seed = parentThreadId ? (promptSeed ?? task?.name) : (task?.name ?? promptSeed);
   const fallback = pullRequest ? attachedPullRequestName(pullRequest) : issue ? attachedIssueName(issue) : "New thread";
   const title = args.title === undefined ? deriveTitleFromSeed(seed ?? fallback) : normalizeChatTitle(args.title);
@@ -359,6 +360,7 @@ export async function createThreadCore(
     taskId: task?._id,
     pullRequest,
     issue,
+    artifacts,
     content: trimmedContent,
     processedContent,
     runtimeCommand,
@@ -466,6 +468,7 @@ function toForkedMessageInsert(message: Doc<"cliMessages">, threadId: Id<"cliThr
     taskId: message.taskId,
     pullRequest: message.pullRequest,
     issue: message.issue,
+    artifacts: message.artifacts,
     attachments: message.attachments,
     nextChunkOrder: message.nextChunkOrder,
     content: message.content,

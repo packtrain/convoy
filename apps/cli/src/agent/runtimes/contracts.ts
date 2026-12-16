@@ -298,6 +298,8 @@ export interface RuntimeUserMessageInput {
   pullRequest?: { owner: string; name: string; number: number };
   /** The message's Attached issue; the agent reads it with `gh issue view`. */
   issue?: { owner: string; name: string; number: number };
+  /** Referenced artifacts; the agent reads each with `convoy tasks artifacts get` (OS-3036). */
+  artifacts?: Array<{ artifactId: string; name: string }>;
   contentText: string;
   /**
    * Message is a runtime slash command ("/compact", "/my-skill args"). The

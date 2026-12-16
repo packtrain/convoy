@@ -145,6 +145,35 @@ copy: the artifact leaves the source task.
   hosts without project/task context render non-draggable pills. Moving is
   desktop-only — see [Resource Drops Into
   Rows](task-table-drag-and-drop.md#resource-drops-into-rows-os-1711).
+- Dropping an artifact pill on a thread composer attaches the artifact to the
+  draft by reference (OS-3036), the way a task is attached. Each dropped
+  artifact gets its own removable pill. A message carries up to 10, and
+  dropping one already attached does nothing. The composer accepts the drop
+  only for an artifact of its own project, and only while its attach controls
+  are enabled. Attachment pills are not accepted, so the composer doesn't
+  highlight for them. The drag tells the kinds apart by an
+  `application/x-convoy-resource-kind-<kind>` marker, because drag data can't
+  be read during dragover.
+- The message stores each artifact's ID and its name at send time
+  (`cliMessages.artifacts`), so the message list draws the pills without
+  reading the artifacts. A sent pill opens the artifact. The CLI adds one
+  `artifact(convoy): <artifactId> <name>` line per artifact before the message
+  body. The agent reads the current content with `convoy tasks artifacts get`
+  or `get_task_artifact`, so edits made after sending reach it. Sending
+  checks that each artifact belongs to the thread's project and that the
+  sender can view its tasks. The composer won't send artifacts to a CLI older
+  than 0.240.0, which would drop the lines. A message with artifacts is never
+  sent as a raw runtime command. The CLI folds line breaks in a name to
+  spaces, so a name can't forge another header line.
+- Edit and resend keeps the message's artifacts: the edit form shows them as
+  locked pills and takes no new artifact drops. A fork copies them. A queued
+  message's row names its artifacts, and its Edit puts them back as removable
+  pills. If they'd push the draft past 10, Edit refuses and leaves the message
+  queued. A steered message shows its artifact pills inline, where its other
+  content goes.
+- No CLI command or MCP argument sends artifacts: an agent already names an
+  artifact by its ID in the message text. The reference exists for the
+  composer drop.
 
 ## Live Editing
 

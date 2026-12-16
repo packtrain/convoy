@@ -3,6 +3,8 @@
 // artifact or attachment (OS-1711). Mirrors task-drag.ts.
 export const RESOURCE_DRAG_MIME = "application/x-convoy-resource";
 const RESOURCE_DRAG_PROJECT_MIME_PREFIX = "application/x-convoy-resource-project-";
+// Kind marker for targets that accept one kind only, e.g. the thread composer (OS-3036).
+const RESOURCE_DRAG_KIND_MIME_PREFIX = "application/x-convoy-resource-kind-";
 
 const RESOURCE_KINDS = ["artifact", "attachment"] as const;
 
@@ -32,6 +34,7 @@ export function setResourceDragPayload(
 ): void {
   dataTransfer.setData(RESOURCE_DRAG_MIME, JSON.stringify(payload));
   dataTransfer.setData(resourceDragProjectMime(payload.projectId), "");
+  dataTransfer.setData(`${RESOURCE_DRAG_KIND_MIME_PREFIX}${payload.kind}`, "");
 }
 
 export function dragHasResourceForProject(
@@ -39,6 +42,16 @@ export function dragHasResourceForProject(
   projectId: string
 ): boolean {
   return dataTransfer.types.includes(resourceDragProjectMime(projectId));
+}
+
+export function dragHasArtifactForProject(
+  dataTransfer: DataTransfer,
+  projectId: string
+): boolean {
+  return (
+    dragHasResourceForProject(dataTransfer, projectId) &&
+    dataTransfer.types.includes(`${RESOURCE_DRAG_KIND_MIME_PREFIX}artifact`)
+  );
 }
 
 /**

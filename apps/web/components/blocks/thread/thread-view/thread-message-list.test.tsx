@@ -646,6 +646,16 @@ describe("ThreadMessageList response attachments (OS-2091)", () => {
     expect(host.classList.contains("items-end")).toBe(true);
   });
 
+  // OS-3036: not the files test above, since artifacts render as reference pills, not files.
+  test("a user message shows a pill per referenced artifact", () => {
+    renderList({
+      visibleMessages: [createUserMessage({ artifacts: [{ artifactId: "artifact_1" as Id<"artifacts">, name: "Launch plan" }, { artifactId: "artifact_2" as Id<"artifacts">, name: "Notes" }] })],
+    });
+
+    expect(screen.getByText("Launch plan")).toBeTruthy();
+    expect(screen.getByText("Notes")).toBeTruthy();
+  });
+
   test("a check-only reply, with no chunks or files, still mounts the reply that hosts its checks card (OS-2291)", () => {
     taskChecksMock.current = {
       checklists: [],

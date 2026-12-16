@@ -1,4 +1,5 @@
 import { AccountUsage } from "@/components/blocks/account-usage";
+import type { SteeredUserMessage } from "@/components/blocks/thread/message-parts/steered-message-part";
 import type { ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { CODEX_AGENT_GROUP_KEY } from "@/lib/cli-stream-ui/types";
@@ -22,7 +23,6 @@ import type {
 } from "@/lib/ai-tools/ask-user-question";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
 import type { CliTypeSlug } from "@/lib/threads/types";
-import type { ThreadMessageAttachment } from "@/components/blocks/thread/response-attachments";
 import { renderDynamicToolPartElement as renderDynamicToolPartInner } from "./dynamic-tool-renderer";
 import { MemoryRecallPart } from "../memory-recall-part";
 import { PlanPart } from "../plan-part";
@@ -47,10 +47,8 @@ export type CliUiPartRenderContext = {
   onPlanDecision?: (decision: PlanDecision) => Promise<void> | void;
   showPlanDecisions?: boolean;
   pendingProposedPlan?: PlanDecision["proposedPlan"];
-  /** Resolves a user message's attachments (steered-message inline bubbles). */
-  getUserMessageAttachments?: (
-    messageId: string
-  ) => ThreadMessageAttachment[] | undefined;
+  /** Resolves a steered user message's attachments and artifacts (inline bubbles). */
+  getSteeredUserMessage?: (messageId: string) => SteeredUserMessage | undefined;
   /** The thread's project, for PR chip hover cards in steered bubbles. */
   projectId?: Id<"projects">;
   /** Opens an artifact in the host's sidebar; when omitted, links navigate. */
@@ -156,7 +154,7 @@ const renderRuntimeNoticePart: CliUiPartRenderer = ({ part, context }) => {
     return (
       <SteeredMessagePart
         part={part}
-        getUserMessageAttachments={context.getUserMessageAttachments}
+        getSteeredUserMessage={context.getSteeredUserMessage}
         projectId={context.projectId}
       />
     );

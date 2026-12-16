@@ -407,7 +407,7 @@ describe("MessageQueue: queued rows", () => {
     expect(refs[1]?.querySelector("svg.lucide-file-image")).not.toBeNull();
   });
 
-  test("files-only message shows the file name instead of an empty row (OS-1877)", () => {
+  test("files-only and artifacts-only messages show the name instead of an empty row (OS-1877, OS-3036)", () => {
     render(
       <MessageQueue
         threadId={threadId}
@@ -417,6 +417,12 @@ describe("MessageQueue: queued rows", () => {
             text: "",
             steerRequested: false,
             attachments: [{ fileName: "CleanShot 2026-09-01 at 19.40.34.png", contentType: "image/png" }],
+          },
+          {
+            _id: "queued-artifacts" as Id<"cliMessages">,
+            text: "",
+            steerRequested: false,
+            artifacts: [{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }],
           },
         ]}
         canSteer={false}
@@ -429,6 +435,7 @@ describe("MessageQueue: queued rows", () => {
     expect(
       screen.getByText("CleanShot 2026-09-01 at 19.40.34.png")
     ).toBeDefined();
+    expect(screen.getByText("Spec")).toBeDefined();
   });
 
   test("files-only message with several files shows a count (OS-1877)", () => {

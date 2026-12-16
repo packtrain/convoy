@@ -25,6 +25,7 @@ import {
   cliMessageStatusValidator,
   cliMessageContextValidator,
   cliMessageAttachmentValidator,
+  cliMessageArtifactValidator,
   checkResultStatusValidator,
   cliMessageRoleValidator,
   cliMessageSentByValidator,
@@ -1419,6 +1420,7 @@ export default defineSchema({
     pullRequest: v.optional(attachedPullRequestValidator),
     issue: v.optional(attachedIssueValidator),
     attachments: v.optional(v.array(cliMessageAttachmentValidator)),
+    artifacts: v.optional(v.array(cliMessageArtifactValidator)),
     nextChunkOrder: v.optional(v.number()),
     content: v.array(
       v.object({

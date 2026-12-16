@@ -132,6 +132,9 @@ function EditLastMessageForm({ message, initialText, context, onCancel, onSubmit
           // Kept, never swapped: the edit keeps the message's Issue (docs/specs/github-issues.md#attached-issues).
           initialAttachedIssue={message.issue}
           isAttachedIssueRemovable={false}
+          // Kept as sent, like the Issue: the resend leaves the stored artifacts in place (docs/specs/task-artifacts.md).
+          initialAttachedArtifacts={message.artifacts}
+          isAttachedArtifactsRemovable={false}
           textareaPlaceholder="Edit message..."
           textareaDisabled={saving}
           isSubmitting={saving}

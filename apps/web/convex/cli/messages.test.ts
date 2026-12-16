@@ -5488,8 +5488,13 @@ describe("cliMessages", () => {
       });
     });
 
-    test("removeQueued with preserveAttachments keeps blobs as pending uploads and returns summaries", async () => {
-      const { user, asUser, t, chat } = await setupStreamingRun();
+    test("removeQueued with preserveAttachments keeps blobs as pending uploads and returns summaries and artifacts (OS-3036)", async () => {
+      const { ctx, user, asUser, t, chat } = await setupStreamingRun();
+      const task = await ctx.task(chat.projectId, user._id);
+      const artifactId = await t.run((runCtx) => runCtx.db.insert("artifacts", {
+        projectId: task.projectId, taskId: task._id, name: "Plan", fileName: "plan.md", contentType: "markdown",
+        source: "user", createdBy: user._id, updatedBy: user._id, createdAt: Date.now(), updatedAt: Date.now(),
+      }));
       let storageId!: Id<"_storage">;
       await t.run(async (runCtx) => {
         storageId = await runCtx.storage.store(new Blob(["img"]));
@@ -5499,6 +5504,7 @@ describe("cliMessages", () => {
         threadId: chat._id,
         content: "with file",
         attachments: [{ storageId, fileName: "f.png", fileSize: 3, contentType: "image/png" }],
+        artifactIds: [artifactId],
       });
 
       const restored = await asUser.mutation(api.cli.messages.removeQueued, {
@@ -5508,6 +5514,7 @@ describe("cliMessages", () => {
 
       // Edit restores this text, not the client's possibly unloaded copy (OS-2422).
       expect(restored.text).toBe("with file");
+      expect(restored.artifacts).toEqual([{ artifactId, name: "Plan" }]);
       expect(restored.attachments).toHaveLength(1);
       expect(restored.attachments[0]).toMatchObject({
         storageId,
@@ -5674,6 +5681,19 @@ describe("cliMessages", () => {
 
       await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: "" });
       expect((await t.run((runCtx) => runCtx.db.get("cliMessages", lastMessageId)))?.issue?.ref).toBe("contoso/convoy#412");
+    });
+
+    test("keeps the message's artifacts, and artifacts alone resend (OS-3036)", async () => {
+      const { ctx, user, asUser, t, chat, lastMessageId } = await setupStoppedRun();
+      const task = await ctx.task(chat.projectId, user._id);
+      const artifacts = [{ artifactId: await t.run((runCtx) => runCtx.db.insert("artifacts", {
+        projectId: task.projectId, taskId: task._id, name: "Plan", fileName: "plan.md", contentType: "markdown",
+        source: "user", createdBy: user._id, updatedBy: user._id, createdAt: Date.now(), updatedAt: Date.now(),
+      })), name: "Plan" }];
+      await t.run((runCtx) => runCtx.db.patch("cliMessages", lastMessageId, { artifacts }));
+
+      await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: "" });
+      expect((await t.run((runCtx) => runCtx.db.get("cliMessages", lastMessageId)))?.artifacts).toEqual(artifacts);
     });
 
     test("reopens a done thread (OS-2176)", async () => {

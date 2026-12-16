@@ -71,10 +71,16 @@ describe("EditLastMessage", () => {
     expect(compactProp()).toBe(false);
   });
 
-  test("keeps the message's Attached issue as a locked pill (docs/specs/github-issues.md#attached-issues)", () => {
+  test("keeps the message's Attached issue and artifacts as locked pills (docs/specs/github-issues.md#attached-issues, OS-3036)", () => {
     const issue = { owner: "contoso", name: "convoy", number: 412, ref: "contoso/convoy#412" };
-    render(<EditLastMessage {...props} message={{ ...props.message, issue }} />);
-    expect(composerMock.mock.lastCall?.[0]).toMatchObject({ initialAttachedIssue: issue, isAttachedIssueRemovable: false });
+    const artifacts = [{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }];
+    render(<EditLastMessage {...props} message={{ ...props.message, issue, artifacts }} />);
+    expect(composerMock.mock.lastCall?.[0]).toMatchObject({
+      initialAttachedIssue: issue,
+      isAttachedIssueRemovable: false,
+      initialAttachedArtifacts: artifacts,
+      isAttachedArtifactsRemovable: false,
+    });
   });
 
   // Closest: the Attached issue test above, which reads other composer props from a message without quotes.

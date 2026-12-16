@@ -1,5 +1,6 @@
 "use client";
 
+import type { SteeredUserMessage } from "@/components/blocks/thread/message-parts/steered-message-part";
 import {
   Fragment,
   memo,
@@ -45,6 +46,7 @@ import { ResponseAttachments } from "@/components/blocks/thread/response-attachm
 import { AnnotationNotes } from "@/components/blocks/thread/image-annotations";
 import { ThreadTaskPillLink } from "@/components/blocks/thread/thread-task-link";
 import { AttachedIssuePill, AttachedPullRequestPill } from "@/components/blocks/integrations";
+import { ThreadArtifactPill } from "@/components/blocks/thread/thread-artifact-pill";
 import { WorktreeSetupBlockedCallout } from "@/components/blocks/worktree-setups";
 import { BASH_ICON_CLASS, BASH_TITLE_CLASS } from "@/components/blocks/workflows/workflow-wait-card";
 import {
@@ -321,10 +323,8 @@ interface ThreadMessageListProps {
   checkoutLabel?: string;
   /** Asks to revert one file to its pre-run state (OS-1156). */
   onRevertFile?: (file: CliRunDiffFile, diffSummary: CliRunDiffSummaryPreview) => void;
-  /** Resolves a user message's attachments (steered-message inline bubbles). */
-  getUserMessageAttachments?: (
-    messageId: string
-  ) => ThreadDetailMessage["attachments"] | undefined;
+  /** Resolves a steered user message's attachments and artifacts (inline bubbles). */
+  getSteeredUserMessage?: (messageId: string) => SteeredUserMessage | undefined;
   /** Pagination, not a write — required even for a read-only viewer. */
   onShowOlderMessages: () => void;
   /**
@@ -415,7 +415,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onQuoteSelection,
   checkoutLabel,
   onRevertFile,
-  getUserMessageAttachments,
+  getSteeredUserMessage,
   onShowOlderMessages,
   onSubmitAskUserQuestion,
   onPlanDecision,
@@ -644,7 +644,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           orphanedParkedQuestion &&
                           message._id === latestAssistantMessageId
                         }
-                        getUserMessageAttachments={getUserMessageAttachments}
+                        getSteeredUserMessage={getSteeredUserMessage}
                         projectId={projectId}
                         onOpenArtifact={onOpenArtifact}
                         onOpenTaskRef={onOpenTaskRef}
@@ -768,7 +768,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         </MessageContent>
                       ) : (
                         <>
-                          {(linkedTask || message.pullRequest || message.issue) && !isEditingThis ? (
+                          {(linkedTask || message.pullRequest || message.issue || message.artifacts?.length) && !isEditingThis ? (
                             <div className="flex flex-wrap justify-end gap-2">
                               {linkedTask ? (
                                 <ThreadTaskPillLink
@@ -785,6 +785,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                                 <AttachedPullRequestPill pullRequest={message.pullRequest} projectId={projectId} />
                               ) : null}
                               {message.issue ? <AttachedIssuePill issue={message.issue} projectId={projectId} /> : null}
+                              {message.artifacts?.map((artifact) => <ThreadArtifactPill key={artifact.artifactId} artifact={artifact} />)}
                             </div>
                           ) : null}
                           {!isEditingThis && message.attachments.length > 0 && (

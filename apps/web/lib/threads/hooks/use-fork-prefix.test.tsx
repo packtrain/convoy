@@ -216,8 +216,8 @@ describe("useForkPrefix", () => {
     const { result } = renderHook(() => useForkPrefix({ forkedFrom }));
     await waitFor(() => expect(result.current.status).toBe("loaded"));
     expect(result.current.askUserQuestionResponses).toEqual({ toolu_1: payload });
-    expect(result.current.getUserMessageAttachments("message_1")).toBe(attachments);
-    expect(result.current.getUserMessageAttachments("message_x")).toBeUndefined();
+    expect(result.current.getSteeredUserMessage("message_1")?.attachments).toBe(attachments);
+    expect(result.current.getSteeredUserMessage("message_x")).toBeUndefined();
   });
 
   test("keeps an attachment-only assistant reply, which has no chunk rows (OS-2091)", async () => {

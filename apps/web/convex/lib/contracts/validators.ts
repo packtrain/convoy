@@ -554,6 +554,11 @@ export const cliMessageAttachmentValidator = v.object({
 });
 export type CliMessageAttachment = Infer<typeof cliMessageAttachmentValidator>;
 
+/** An artifact a message references, named as it was at send time (docs/specs/task-artifacts.md, OS-3036). */
+export const cliMessageArtifactValidator = v.object({ artifactId: v.id("artifacts"), name: v.string() });
+export type CliMessageArtifact = Infer<typeof cliMessageArtifactValidator>;
+export const MAX_MESSAGE_ARTIFACTS = 10;
+
 /** A Check result's status (docs/specs/task-checks.md → Statuses). */
 export const CHECK_RESULT_STATUSES = ["passed", "warning", "failed", "not_performed"] as const;
 export const checkResultStatusValidator = v.union(...CHECK_RESULT_STATUSES.map((status) => v.literal(status)));

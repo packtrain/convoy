@@ -3,7 +3,7 @@
 import { MAX_ATTACHMENT_SIZE, MAX_MESSAGE_ATTACHMENTS } from "@/convex/lib/constants";
 import { dedupeAttachmentFileName } from "@/lib/threads/message-attachments";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type Dispatch, type SetStateAction, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { FileUIPart } from "ai";
 import type { JSONContent } from "@tiptap/react";
@@ -11,7 +11,7 @@ import { ChevronDown, FolderGit2, GitBranch, Laptop, Paperclip, TriangleAlert, X
 import { toast } from "sonner";
 import { BackgroundTasksPill } from "@/components/blocks/background-tasks";
 import type { CliThreadBackgroundTasks, CliStopConfirmation, CliThreadGoal, CliThreadRepoBranch } from "@/convex/lib/contracts/validators";
-import { folderRepos, isWorktreeParent } from "@/convex/lib/contracts/validators";
+import { folderRepos, isWorktreeParent, MAX_MESSAGE_ARTIFACTS, type CliMessageArtifact } from "@/convex/lib/contracts/validators";
 import {
   PromptInput,
   PromptInputFooter,
@@ -35,6 +35,7 @@ import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { ThreadAttachmentMenu } from "@/components/blocks/thread/thread-attachment-menu";
 import { ThreadComposerTaskDropZone } from "@/components/blocks/thread/thread-composer-task-drop-zone";
 import { ThreadAttachmentPill } from "@/components/blocks/thread/thread-attachment-pill";
+import { ThreadArtifactPill } from "@/components/blocks/thread/thread-artifact-pill";
 import { useComposerAnnotations, type ComposerImage } from "@/components/blocks/thread/image-annotations";
 import { ThreadContextSelectors } from "@/components/blocks/thread/thread-context-selectors";
 import { ThreadPrBadges } from "@/components/blocks/thread/thread-pr-badge";
@@ -73,7 +74,13 @@ import type { ThreadComposerSerializedContent } from "@/lib/threads/draft-storag
 import type { FileMentionContext } from "@/lib/threads/hooks/use-file-mention-search";
 import { getModelMentions, type ModelMention } from "@/lib/threads/model-mentions";
 import type { PlanProgress } from "@/lib/threads/plan-progress";
-import { ATTACHED_ISSUE_MIN_CLI_VERSION, supportsAttachedIssue, supportsAttachedPullRequest } from "@/lib/threads/cli-version";
+import {
+  ATTACHED_ISSUE_MIN_CLI_VERSION,
+  MESSAGE_ARTIFACTS_MIN_CLI_VERSION,
+  supportsAttachedIssue,
+  supportsAttachedPullRequest,
+  supportsMessageArtifacts,
+} from "@/lib/threads/cli-version";
 import type { ThreadPullRequest } from "@/lib/threads/pull-request";
 import { threadBranchLabel } from "@/lib/threads/repo-branches";
 import { isRecord } from "@/lib/type-guards";
@@ -111,6 +118,8 @@ export interface ThreadComposerSubmitMessage {
   pullRequestUrl?: string;
   /** The message's Attached issue, as a github.com URL. */
   issueUrl?: string;
+  /** Artifacts the message references, by ID (OS-3036). */
+  artifactIds?: Id<"artifacts">[];
   /** Whole message is a runtime slash command ("/compact args") — forward raw to the agent. */
   runtimeCommand?: boolean;
 }
@@ -133,6 +142,10 @@ export interface ThreadComposerControllerApi {
    * edited queued message's already-uploaded attachments).
    */
   addFileParts: (parts: (FileUIPart & { id: string })[]) => void;
+  /** The attached artifacts (OS-3036), e.g. to check room before restoring a queued message's. */
+  getArtifacts: () => CliMessageArtifact[];
+  /** Attach artifacts after the current ones, skipping any already attached. */
+  addArtifacts: (artifacts: CliMessageArtifact[]) => void;
 }
 
 /**
@@ -166,9 +179,13 @@ function ThreadComposerSeedSync({
 function ThreadComposerControllerBridge({
   controllerRef,
   mentionApiRef,
+  attachedArtifacts,
+  setAttachedArtifacts,
 }: {
   controllerRef: RefObject<ThreadComposerControllerApi | null>;
   mentionApiRef: RefObject<PromptInputMentionApi | null>;
+  attachedArtifacts: CliMessageArtifact[];
+  setAttachedArtifacts: Dispatch<SetStateAction<CliMessageArtifact[]>>;
 }) {
   const controller = usePromptInputController();
 
@@ -180,11 +197,17 @@ function ThreadComposerControllerBridge({
       insertQuote: (markdown: string) => mentionApiRef.current?.insertQuote(markdown),
       focus: () => mentionApiRef.current?.focus(),
       addFileParts: (parts) => controller.attachments.addParts(parts),
+      getArtifacts: () => attachedArtifacts,
+      addArtifacts: (added) =>
+        setAttachedArtifacts((current) => [
+          ...current,
+          ...added.filter((artifact) => !current.some((attached) => attached.artifactId === artifact.artifactId)),
+        ]),
     };
     return () => {
       controllerRef.current = null;
     };
-  }, [controller, controllerRef, mentionApiRef]);
+  }, [attachedArtifacts, controller, controllerRef, mentionApiRef, setAttachedArtifacts]);
 
   return null;
 }
@@ -220,6 +243,10 @@ interface ThreadComposerProps {
   isAttachedPullRequestRemovable?: boolean;
   /** False locks the issue pill, as in the issue reader's composer. */
   isAttachedIssueRemovable?: boolean;
+  /** Artifacts the composer opens with (OS-3036), e.g. an edited message's. */
+  initialAttachedArtifacts?: CliMessageArtifact[];
+  /** False locks the artifact pills and refuses artifact drops, as when editing a sent message. */
+  isAttachedArtifactsRemovable?: boolean;
   onOpenAttachedTask?: (task: ThreadComposerAttachedTask) => void;
   getTaskHref?: (task: Pick<TaskSelectorOption, "refId" | "isArchived">) => string;
   onAttachedTaskChange?: (task: ThreadComposerAttachedTask | null) => void;
@@ -801,6 +828,9 @@ function AttachmentsDisplay({
   attachedIssue,
   onRemoveIssue,
   issueBlocked,
+  attachedArtifacts,
+  onRemoveArtifact,
+  artifactsBlocked,
   annotationProfile,
   pendingAttachments,
   onAttachmentsChange,
@@ -818,6 +848,10 @@ function AttachmentsDisplay({
   onRemoveIssue?: () => void;
   /** The selected profile's CLI is too old to read the issue line. */
   issueBlocked: boolean;
+  attachedArtifacts: CliMessageArtifact[];
+  onRemoveArtifact?: (artifactId: Id<"artifacts">) => void;
+  /** The selected profile's CLI is too old to read the artifact lines. */
+  artifactsBlocked: boolean;
   annotationProfile?: { appVersion?: string };
   pendingAttachments: ThreadComposerPendingAttachment[];
   onAttachmentsChange?: (files: (FileUIPart & { id: string })[]) => void;
@@ -874,7 +908,8 @@ function AttachmentsDisplay({
       return { file, pending };
     });
   }, [files, pendingAttachments]);
-  const maxVisibleFiles = attachedTask || attachedPullRequest || attachedIssue ? 1 : 2;
+  const hasReferencePills = Boolean(attachedTask || attachedPullRequest || attachedIssue) || attachedArtifacts.length > 0;
+  const maxVisibleFiles = hasReferencePills ? 1 : 2;
   const visibleItems = displayItems.length > maxVisibleFiles ? displayItems.slice(0, maxVisibleFiles) : displayItems;
   const groupedItems = displayItems.length > maxVisibleFiles ? displayItems.slice(maxVisibleFiles) : [];
   const previewAttachments = useMemo(
@@ -912,7 +947,7 @@ function AttachmentsDisplay({
     [previewAttachments, tryOpenPreview]
   );
 
-  if (!attachedTask && !attachedPullRequest && !attachedIssue && files.length === 0 && !extraAttachmentPills && !annotations.hasPills) return null;
+  if (!hasReferencePills && files.length === 0 && !extraAttachmentPills && !annotations.hasPills) return null;
   const imageFor = (item: AttachmentDisplayItem) => annotations.image(item.file, item.pending);
 
   return (
@@ -971,8 +1006,12 @@ function AttachmentsDisplay({
       ) : null}
       {attachedIssue ? <AttachedIssuePill issue={attachedIssue} projectId={projectId} onRemove={onRemoveIssue} /> : null}
       {issueBlocked ? <span className="text-xs text-muted-foreground">Update the Convoy CLI to {ATTACHED_ISSUE_MIN_CLI_VERSION} to send an issue.</span> : null}
+      {attachedArtifacts.map((artifact) => (
+        <ThreadArtifactPill key={artifact.artifactId} artifact={artifact} onRemove={onRemoveArtifact ? () => onRemoveArtifact(artifact.artifactId) : undefined} />
+      ))}
+      {artifactsBlocked ? <span className="text-xs text-muted-foreground">Update the Convoy CLI to {MESSAGE_ARTIFACTS_MIN_CLI_VERSION} to send artifacts.</span> : null}
       {annotations.block ? <span className="text-xs text-muted-foreground">{annotations.block}</span> : null}
-      {(attachedTask || attachedPullRequest || attachedIssue) && displayItems.length > 0 ? (
+      {hasReferencePills && displayItems.length > 0 ? (
         <div className="mx-2 flex h-7 items-center">
           <div aria-hidden="true" className="bg-border h-5 w-px" />
         </div>
@@ -1066,6 +1105,8 @@ type ThreadComposerContentProps = ThreadComposerProps & {
   setAttachedPullRequest: (pullRequest: AttachedPullRequest | null) => void;
   attachedIssue: AttachedIssue | null;
   setAttachedIssue: (issue: AttachedIssue | null) => void;
+  attachedArtifacts: CliMessageArtifact[];
+  setAttachedArtifacts: Dispatch<SetStateAction<CliMessageArtifact[]>>;
 };
 
 function ThreadComposerContent({
@@ -1086,8 +1127,11 @@ function ThreadComposerContent({
   attachedPullRequest,
   setAttachedPullRequest,
   isAttachedIssueRemovable = true,
+  isAttachedArtifactsRemovable = true,
   attachedIssue,
   setAttachedIssue,
+  attachedArtifacts,
+  setAttachedArtifacts,
   onOpenAttachedTask,
   getTaskHref,
   onAttachedTaskChange,
@@ -1161,7 +1205,8 @@ function ThreadComposerContent({
   const { open, focusHandlers } = useCollapsibleComposer({
     enabled: collapsible,
     // `initialInput` too: a host's seed (a PR card's Fix) lands without an editor change.
-    hasDraft: hasText || initialInput.trim() !== "" || pendingAttachments.length > 0,
+    // Dropped artifacts too: a drop lands without focus, and the pills live in the tray.
+    hasDraft: hasText || initialInput.trim() !== "" || pendingAttachments.length > 0 || attachedArtifacts.length > 0,
     onOpenChange,
   });
   const controlsDisabled = isSubmitting || selectorsProps.disabled === true;
@@ -1181,6 +1226,22 @@ function ThreadComposerContent({
       onAttachedTaskChange?.(task);
     },
     [onAttachedTaskChange]
+  );
+
+  const handleArtifactDrop = useCallback(
+    (dropped: { artifactId: string; name: string }) => {
+      if (attachedArtifacts.some((attached) => attached.artifactId === dropped.artifactId)) return;
+      if (attachedArtifacts.length >= MAX_MESSAGE_ARTIFACTS) {
+        toast.error(`A message can reference up to ${MAX_MESSAGE_ARTIFACTS} artifacts`);
+        return;
+      }
+      setAttachedArtifacts([...attachedArtifacts, { artifactId: dropped.artifactId as Id<"artifacts">, name: dropped.name }]);
+    },
+    [attachedArtifacts, setAttachedArtifacts]
+  );
+  const removeArtifact = useCallback(
+    (artifactId: Id<"artifacts">) => setAttachedArtifacts(attachedArtifacts.filter((artifact) => artifact.artifactId !== artifactId)),
+    [attachedArtifacts, setAttachedArtifacts]
   );
 
   const handleTaskDrop = useCallback(
@@ -1207,6 +1268,7 @@ function ThreadComposerContent({
   const selectedPath = selectedProfile?.paths.find((path) => path.id === selectorsProps.pathId);
   // An older CLI drops the issue line, so an issue-only message would reach the agent empty.
   const issueBlocked = attachedIssue !== null && selectedProfile !== undefined && !supportsAttachedIssue(selectedProfile.appVersion);
+  const artifactsBlocked = attachedArtifacts.length > 0 && selectedProfile !== undefined && !supportsMessageArtifacts(selectedProfile.appVersion);
   const workspaceSummary = readOnlyWorkspace ?? (selectedPath ? {
     kind: selectedPath.kind === "worktree" ? "worktree" as const : "local" as const,
     branch: selectedPath.kind === "worktree" ? selectedPath.branch : undefined,
@@ -1288,8 +1350,9 @@ function ThreadComposerContent({
     refocusAfterSendRef.current = containerRef.current?.contains(document.activeElement) ?? false;
     // Runtime command = whole message is "/name args" with a known agent
     // command and nothing attached; it is forwarded to the runtime raw.
-    // An attached issue rides the message envelope, which a raw command skips.
-    const runtimeCommand = message.files.length === 0 && !attachedIssue && isRuntimeCommandMessage(message.text, runtimeSlashCommands ?? []);
+    // An attached issue or artifact rides the message envelope, which a raw command skips.
+    const runtimeCommand =
+      message.files.length === 0 && !attachedIssue && attachedArtifacts.length === 0 && isRuntimeCommandMessage(message.text, runtimeSlashCommands ?? []);
     await onSubmit({
       text: message.text,
       composerDocument: composerDocumentRef.current,
@@ -1298,12 +1361,14 @@ function ThreadComposerContent({
       attachedTask,
       ...(attachedPullRequest ? { pullRequestUrl: attachedPullRequestUrl(attachedPullRequest) } : {}),
       ...(attachedIssue ? { issueUrl: attachedIssueUrl(attachedIssue) } : {}),
+      ...(attachedArtifacts.length > 0 ? { artifactIds: attachedArtifacts.map((artifact) => artifact.artifactId) } : {}),
       ...(runtimeCommand ? { runtimeCommand } : {}),
     });
     composerDocumentRef.current = createEmptyThreadComposerDocument();
     setAttachedTask(null);
     if (isAttachedPullRequestRemovable) setAttachedPullRequest(null);
     if (isAttachedIssueRemovable) setAttachedIssue(null);
+    if (isAttachedArtifactsRemovable) setAttachedArtifacts([]);
     onAttachedTaskChange?.(null);
   };
 
@@ -1423,6 +1488,9 @@ function ThreadComposerContent({
       attachedIssue={attachedIssue}
       onRemoveIssue={isAttachedIssueRemovable ? () => setAttachedIssue(null) : undefined}
       issueBlocked={issueBlocked}
+      attachedArtifacts={attachedArtifacts}
+      onRemoveArtifact={isAttachedArtifactsRemovable ? removeArtifact : undefined}
+      artifactsBlocked={artifactsBlocked}
       annotationProfile={selectedProfile}
       attachedTask={attachedTask}
       isAttachedTaskRemovable={isAttachedTaskRemovable}
@@ -1455,7 +1523,7 @@ function ThreadComposerContent({
     >
       <div className={cn("mx-auto max-w-3xl", contentClassName)}>
         <PromptInputProvider key={draftScopeKey} initialInput={initialInput} initialFiles={initialAttachments}>
-          {controllerRef ? <ThreadComposerControllerBridge controllerRef={controllerRef} mentionApiRef={mentionApiRef} /> : null}
+          {controllerRef ? <ThreadComposerControllerBridge controllerRef={controllerRef} mentionApiRef={mentionApiRef} attachedArtifacts={attachedArtifacts} setAttachedArtifacts={setAttachedArtifacts} /> : null}
           <ThreadComposerSeedSync seedKey={seedKey} seedText={initialInput} />
           <div className={cn("flex flex-col", collapsible && "relative")}>
             {collapsible ? (
@@ -1470,8 +1538,9 @@ function ThreadComposerContent({
             ) : null}
             <ThreadComposerTaskDropZone
               projectId={projectId ?? null}
-              disabled={!isAttachedTaskRemovable}
+              taskDropDisabled={!isAttachedTaskRemovable}
               onDropTask={handleTaskDrop}
+              onDropArtifact={hideAttachmentTools || attachmentActionsDisabled || !isAttachedArtifactsRemovable ? undefined : handleArtifactDrop}
             >
               {droppedTaskId ? (
                 <DroppedTaskResolver taskId={droppedTaskId} onResolved={handleDroppedTaskResolved} />
@@ -1559,9 +1628,9 @@ function ThreadComposerContent({
                       <ThreadComposerSubmitControl
                         annotationProfile={selectedProfile}
                         isSubmitting={isSubmitting}
-                        submitDisabled={submitDisabled || issueBlocked}
+                        submitDisabled={submitDisabled || issueBlocked || artifactsBlocked}
                         hasBlockingAttachmentState={hasBlockingAttachmentState}
-                        hasAttachedTask={attachedTask !== null || attachedPullRequest !== null || attachedIssue !== null}
+                        hasAttachedTask={attachedTask !== null || attachedPullRequest !== null || attachedIssue !== null || attachedArtifacts.length > 0}
                         hasExtraQueuedContent={extraAttachmentPills != null}
                         showStopWhenIdleInput={showStopWhenIdleInput}
                         stopDisabled={stopDisabled}
@@ -1598,6 +1667,13 @@ export function ThreadComposer(props: ThreadComposerProps) {
     setInitialIssueRef(initialIssue?.ref);
     setAttachedIssue(initialIssue);
   }
+  // Artifacts live here too, so a task's remount keeps them; a new draft scope starts over.
+  const [attachedArtifacts, setAttachedArtifacts] = useState(props.initialAttachedArtifacts ?? []);
+  const [artifactsScopeKey, setArtifactsScopeKey] = useState(draftScopeKey);
+  if (draftScopeKey !== artifactsScopeKey) {
+    setArtifactsScopeKey(draftScopeKey);
+    setAttachedArtifacts(props.initialAttachedArtifacts ?? []);
+  }
 
   return (
     <ThreadComposerContent
@@ -1608,6 +1684,8 @@ export function ThreadComposer(props: ThreadComposerProps) {
       setAttachedPullRequest={setAttachedPullRequest}
       attachedIssue={attachedIssue}
       setAttachedIssue={setAttachedIssue}
+      attachedArtifacts={attachedArtifacts}
+      setAttachedArtifacts={setAttachedArtifacts}
     />
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import type { CliMessageArtifact } from "@/convex/lib/contracts/validators";
 import { CornerDownRight, ListEnd, Paperclip, Pencil, Send, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { type AttachmentFile, UserMessageText } from "@/components/blocks/thread/message-parts/components/user-message-text";
@@ -19,6 +20,8 @@ export interface QueuedStripMessage {
   queueFirst?: boolean;
   /** The message's attachments — fallback label + count badge (OS-1877), and `#name` ref labels. */
   attachments?: readonly AttachmentFile[];
+  /** Referenced artifacts (OS-3036), named beside the files. */
+  artifacts?: readonly CliMessageArtifact[];
   /** Sent by Convoy (a Pull request watch, a usage-limit continuation): the row keeps the badge it shows once processed. */
   automatedSender?: AutomatedSentBy;
 }
@@ -50,7 +53,7 @@ export function QueuedMessageRow({
   onSendNow,
 }: QueuedRowActions & { message: QueuedStripMessage; first: boolean }) {
   const attachments = message.attachments ?? NO_ATTACHMENTS;
-  const fileNames = attachments.map((attachment) => attachment.fileName);
+  const fileNames = [...attachments.map((attachment) => attachment.fileName), ...(message.artifacts ?? []).map((artifact) => artifact.name)];
   return (
     <li data-id={message._id} className="flex min-w-0 max-w-full items-center gap-2 px-3 py-1.5">
       <ListEnd className="size-4 shrink-0 text-muted-foreground" />

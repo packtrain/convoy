@@ -170,6 +170,9 @@ export function useWorkflowRunComposer({
       if (message.issueUrl) {
         throw fail("An attached issue can't start a workflow run yet. Deselect the workflow.");
       }
+      if (message.artifactIds?.length) {
+        throw fail("Artifacts can't start a workflow run yet. Remove them or deselect the workflow.");
+      }
       if (!workflow) {
         throw fail("The workflow is still loading — try again in a moment.");
       }

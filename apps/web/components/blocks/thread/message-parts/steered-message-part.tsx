@@ -5,14 +5,19 @@ import type { RuntimeNoticePart as RuntimeNoticePartModel } from "@/lib/cli-stre
 import { ResponseAttachments, type ThreadMessageAttachment } from "@/components/blocks/thread/response-attachments";
 import { AnnotationNotes } from "@/components/blocks/thread/image-annotations";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { CliMessageArtifact } from "@/convex/lib/contracts/validators";
+import { ThreadArtifactPill } from "@/components/blocks/thread/thread-artifact-pill";
 import { UserMessageText } from "./components/user-message-text";
+
+export interface SteeredUserMessage {
+  attachments: ThreadMessageAttachment[];
+  artifacts?: CliMessageArtifact[];
+}
 
 interface SteeredMessagePartProps {
   part: RuntimeNoticePartModel;
-  /** Resolves the steered user message's attachments (fresh signed URLs). */
-  getUserMessageAttachments?: (
-    messageId: string
-  ) => ThreadMessageAttachment[] | undefined;
+  /** Resolves the steered user message's attachments (fresh signed URLs) and artifacts. */
+  getSteeredUserMessage?: (messageId: string) => SteeredUserMessage | undefined;
   /** The thread's project, for PR chip hover cards. */
   projectId?: Id<"projects">;
 }
@@ -40,22 +45,27 @@ function parseSteeredMessageId(detailsJson: string | undefined): string | null {
  * A user message steered into the active run, rendered as a user-style bubble inline
  * in the assistant stream at its injection position. The standalone user bubble is hidden
  * once `steeredAt` is set, so this part is its visible representation — attachments
- * included (metadata from the hidden envelope; rendered like a reply's files).
+ * and artifacts included (metadata from the hidden envelope; rendered like a reply's files).
  */
 export function SteeredMessagePart({
   part,
-  getUserMessageAttachments,
+  getSteeredUserMessage,
   projectId,
 }: SteeredMessagePartProps) {
   const messageId = useMemo(
     () => parseSteeredMessageId(part.detailsJson),
     [part.detailsJson]
   );
-  const attachments =
-    (messageId ? getUserMessageAttachments?.(messageId) : undefined) ?? [];
+  const steered = messageId ? getSteeredUserMessage?.(messageId) : undefined;
+  const attachments = steered?.attachments ?? [];
 
   return (
     <div className="ml-auto flex w-fit max-w-[85%] flex-col items-end gap-2">
+      {steered?.artifacts?.length ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          {steered.artifacts.map((artifact) => <ThreadArtifactPill key={artifact.artifactId} artifact={artifact} />)}
+        </div>
+      ) : null}
       {messageId && attachments.length > 0 && (
         <>
           <ResponseAttachments

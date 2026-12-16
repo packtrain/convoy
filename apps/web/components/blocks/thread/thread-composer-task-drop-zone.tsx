@@ -6,48 +6,60 @@ import {
   dragHasTasksForProject,
   readTaskDragPayload,
 } from "@/lib/tasks/task-drag";
+import {
+  dragHasArtifactForProject,
+  readResourceDragPayload,
+} from "@/lib/tasks/resource-drag";
+
+type DropKind = "task" | "artifact";
 
 interface ThreadComposerTaskDropZoneProps {
   projectId: string | null;
   /** First root task of the drag; the composer holds at most one attached task. */
   onDropTask: (task: { id: string; refId: string }) => void;
-  disabled?: boolean;
+  /** Artifact pill dropped from a task's Resources; omit to ignore artifact drags (OS-3036). */
+  onDropArtifact?: (artifact: { artifactId: string; name: string }) => void;
+  taskDropDisabled?: boolean;
   children: ReactNode;
   className?: string;
 }
 
 /**
- * Drop target that attaches a task dragged from a task table (e.g. the thread
- * sidebar's Tasks panel) to the thread composer — the drag counterpart of the
- * "+" menu's "Attach task". Gates on the cross-surface task-drag MIME, so file
- * drags fall through to the composer's own file handling untouched.
+ * Drop target that attaches a dragged task row or artifact pill to the thread
+ * composer. Gates on the cross-surface drag MIMEs, so file drags fall through
+ * to the composer's own file handling untouched.
  */
 export function ThreadComposerTaskDropZone({
   projectId,
   onDropTask,
-  disabled = false,
+  onDropArtifact,
+  taskDropDisabled = false,
   children,
   className,
 }: ThreadComposerTaskDropZoneProps) {
-  const [isDragOver, setIsDragOver] = useState(false);
+  const [dragKind, setDragKind] = useState<DropKind | null>(null);
+
+  const acceptedKind = (dataTransfer: DataTransfer): DropKind | null => {
+    if (!projectId) return null;
+    if (!taskDropDisabled && dragHasTasksForProject(dataTransfer, projectId)) return "task";
+    if (onDropArtifact && dragHasArtifactForProject(dataTransfer, projectId)) return "artifact";
+    return null;
+  };
 
   const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
-    if (
-      disabled ||
-      !projectId ||
-      !dragHasTasksForProject(event.dataTransfer, projectId)
-    ) {
+    const kind = acceptedKind(event.dataTransfer);
+    if (!kind) {
       return;
     }
     event.preventDefault();
-    // Task drags must not reach the Tiptap editor below: its ProseMirror
+    // These drags must not reach the Tiptap editor below: its ProseMirror
     // dragover/drop handling would show a text drop cursor and insert the
     // drag's text/plain id as editor content.
     event.stopPropagation();
-    // Must stay within the drag's effectAllowed ("move", set by the task
-    // table) — a disallowed effect makes the browser cancel the drop.
+    // Must stay within the drag's effectAllowed ("move", set by both sources)
+    // — a disallowed effect makes the browser cancel the drop.
     event.dataTransfer.dropEffect = "move";
-    setIsDragOver(true);
+    setDragKind(kind);
   };
 
   const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
@@ -55,16 +67,13 @@ export function ThreadComposerTaskDropZone({
     if (related instanceof Node && event.currentTarget.contains(related)) {
       return;
     }
-    setIsDragOver(false);
+    setDragKind(null);
   };
 
   const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
-    setIsDragOver(false);
-    if (disabled || !projectId) {
-      return;
-    }
-    const payload = readTaskDragPayload(event.dataTransfer);
-    if (!payload || payload.projectId !== projectId) {
+    setDragKind(null);
+    const kind = acceptedKind(event.dataTransfer);
+    if (!kind) {
       return;
     }
     // stopPropagation in the capture phase keeps the drop away from both the
@@ -73,8 +82,16 @@ export function ThreadComposerTaskDropZone({
     // listener (which would treat it as a row reorder).
     event.preventDefault();
     event.stopPropagation();
-    const refId = payload.taskRefIds?.[0];
-    if (!refId) {
+    if (kind === "artifact") {
+      const payload = readResourceDragPayload(event.dataTransfer);
+      if (payload?.kind === "artifact" && payload.projectId === projectId) {
+        onDropArtifact?.({ artifactId: payload.resourceId, name: payload.name });
+      }
+      return;
+    }
+    const payload = readTaskDragPayload(event.dataTransfer);
+    const refId = payload?.projectId === projectId ? payload.taskRefIds?.[0] : undefined;
+    if (!payload || !refId) {
       return;
     }
     onDropTask({ id: payload.taskIds[0], refId });
@@ -88,13 +105,13 @@ export function ThreadComposerTaskDropZone({
       onDropCapture={handleDrop}
     >
       {children}
-      {isDragOver && (
+      {dragKind && (
         <div
           data-testid="thread-composer-task-drop-overlay"
           className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary/50 bg-primary/5"
         >
           <span className="rounded-lg bg-background/90 px-4 py-2 text-sm font-medium text-foreground">
-            Drop to attach task
+            {dragKind === "task" ? "Drop to attach task" : "Drop to attach artifact"}
           </span>
         </div>
       )}

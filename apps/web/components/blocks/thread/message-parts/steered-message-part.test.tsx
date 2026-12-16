@@ -38,7 +38,7 @@ const basePart = {
 };
 
 describe("SteeredMessagePart", () => {
-  test("renders the steered user message's attachments from the lookup", () => {
+  test("renders the steered user message's attachments and artifacts from the lookup (OS-3036)", () => {
     render(
       <SteeredMessagePart
         part={{
@@ -46,17 +46,20 @@ describe("SteeredMessagePart", () => {
           message: "steer me #design.png",
           detailsJson: JSON.stringify({ messageId: "user-message-1" }),
         }}
-        getUserMessageAttachments={(messageId) =>
+        getSteeredUserMessage={(messageId) =>
           messageId === "user-message-1"
-            ? [
-                {
-                  storageId: "storage-1",
-                  fileName: "design.png",
-                  fileSize: 1234,
-                  contentType: "image/png",
-                  uploadedAt: 1,
-                },
-              ]
+            ? {
+                attachments: [
+                  {
+                    storageId: "storage-1",
+                    fileName: "design.png",
+                    fileSize: 1234,
+                    contentType: "image/png",
+                    uploadedAt: 1,
+                  },
+                ],
+                artifacts: [{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }],
+              }
             : undefined
         }
       />
@@ -67,6 +70,7 @@ describe("SteeredMessagePart", () => {
     expect(host.getAttribute("data-message-id")).toBe("user-message-1");
     expect(host.textContent).toBe("design.png");
     expect(host.classList.contains("items-end")).toBe(true);
+    expect(screen.getByText("Spec")).toBeDefined();
   });
 
   test("renders text-only for legacy markers without a messageId", () => {

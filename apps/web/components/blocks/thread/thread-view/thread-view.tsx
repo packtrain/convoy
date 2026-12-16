@@ -15,7 +15,7 @@ import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { CliMessageAttachmentSummary } from "@/convex/lib/contracts/validators";
+import { MAX_MESSAGE_ARTIFACTS, type CliMessageAttachmentSummary } from "@/convex/lib/contracts/validators";
 import type {
   CliRunDiffFile,
   CliRunDiffSummaryPreview,
@@ -566,6 +566,14 @@ export function ThreadView({
   // Remove a queued message and restore it into the composer.
   const handleEditQueued = useCallback(
     async (messageId: Id<"cliMessages">) => {
+      // Checked before the delete: a queued message's artifacts that don't fit would be lost (OS-3036).
+      const controller = (composerControllerRef ?? localControllerRef).current;
+      const queuedArtifacts = envelopesById.get(messageId)?.artifacts ?? [];
+      const artifactIds = new Set([...(controller?.getArtifacts() ?? []), ...queuedArtifacts].map((artifact) => artifact.artifactId));
+      if (artifactIds.size > MAX_MESSAGE_ARTIFACTS) {
+        toast.error(`A message can reference up to ${MAX_MESSAGE_ARTIFACTS} artifacts. Remove some from the composer first.`);
+        return;
+      }
       let restored;
       try {
         restored = await removeQueuedMessage(messageId, { preserveAttachments: true });
@@ -577,8 +585,9 @@ export function ThreadView({
       }
 
       restoreMessageToComposer(restored.text, restored.attachments);
+      controller?.addArtifacts(restored.artifacts);
     },
-    [removeQueuedMessage, restoreMessageToComposer]
+    [composerControllerRef, envelopesById, removeQueuedMessage, restoreMessageToComposer]
   );
 
   // Fork from here (OS-1397): fork at the reply's run, then open the fork.
@@ -642,11 +651,10 @@ export function ThreadView({
     [envelopes]
   );
 
-  // Steered-message inline bubbles resolve attachments from the hidden user
-  // message envelope so signed URLs stay fresh.
-  const getUserMessageAttachments = useCallback(
-    (messageId: string) =>
-      envelopesById.get(messageId as Id<"cliMessages">)?.attachments,
+  // Steered-message inline bubbles resolve attachments and artifacts from the
+  // hidden user message envelope so signed URLs stay fresh.
+  const getSteeredUserMessage = useCallback(
+    (messageId: string) => envelopesById.get(messageId as Id<"cliMessages">),
     [envelopesById]
   );
 
@@ -698,6 +706,7 @@ export function ThreadView({
         runtimeCommand: message.runtimeCommand,
         queueFirst: message.queueFirst,
         attachments: message.attachments,
+        artifacts: message.artifacts,
         automatedSender: automatedSender(message.sentBy),
       }));
   }, [envelopes, isQueueHeld, isThreadStreaming, userTextById]);
@@ -1021,7 +1030,7 @@ export function ThreadView({
         onOpenDiffFile={onOpenDiffFile}
         onRevertRun={onRevertRun}
         onRevertFile={onRevertFile}
-        getUserMessageAttachments={getUserMessageAttachments}
+        getSteeredUserMessage={getSteeredUserMessage}
         onShowOlderMessages={handleShowOlderMessages}
         showPlanDecisions={showPlanDecisions}
         orphanedParkedQuestion={orphanedParkedQuestion}

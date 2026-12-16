@@ -3,7 +3,7 @@ import {
   normalizeCliEffortForStorage,
   normalizeCliModelForStorage,
 } from "../runtimes/registry";
-import type { CliEffort, CliMessageSentBy, CliModel, CliScriptRequest, CliType, ImageDimensions } from "../../../lib/contracts/validators";
+import type { CliEffort, CliMessageArtifact, CliMessageSentBy, CliModel, CliScriptRequest, CliType, ImageDimensions } from "../../../lib/contracts/validators";
 import type { AttachedIssue, AttachedPullRequest } from "../../../lib/contracts/github";
 import type { CliMessageSelection } from "../lastUsedCli";
 
@@ -45,6 +45,7 @@ export function createUserMessage(args: {
   taskId?: Id<"tasks">;
   pullRequest?: AttachedPullRequest;
   issue?: AttachedIssue;
+  artifacts?: CliMessageArtifact[];
   content: string;
   processedContent?: string;
   runtimeCommand?: boolean;
@@ -78,6 +79,7 @@ export function createUserMessage(args: {
     taskId: args.taskId,
     pullRequest: args.pullRequest,
     issue: args.issue,
+    ...(args.artifacts?.length ? { artifacts: args.artifacts } : {}),
     attachments,
     nextChunkOrder: 0,
     content: [],

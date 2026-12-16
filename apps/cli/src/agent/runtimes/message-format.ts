@@ -84,6 +84,8 @@ export function formatUserMessageBlock(args: {
     formatTaskRefLine(message.taskRef),
     formatPullRequestLine(message.pullRequest),
     formatIssueLine(message.issue),
+    // A name is user text: folding line breaks keeps it from forging another header line.
+    ...(message.artifacts ?? []).map((artifact) => `artifact(convoy): ${artifact.artifactId} ${artifact.name.replace(/\s+/g, " ")}`),
     "content:",
     message.contentText || "(empty)",
     ...formatAttachmentLines(args.attachments ?? []),

@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { setTaskDragPayload, type TaskDragPayload } from "@/lib/tasks/task-drag";
+import { setResourceDragPayload, type ResourceDragKind } from "@/lib/tasks/resource-drag";
 import { ThreadComposerTaskDropZone } from "./thread-composer-task-drop-zone";
 
 function createDataTransfer(): DataTransfer {
@@ -26,19 +27,27 @@ function taskDataTransfer(payload: TaskDragPayload): DataTransfer {
   return dataTransfer;
 }
 
+function resourceDataTransfer(kind: ResourceDragKind, projectId = "project_1"): DataTransfer {
+  const dataTransfer = createDataTransfer();
+  setResourceDragPayload(dataTransfer, { kind, projectId, resourceId: "artifact_1", taskId: "task_1", name: "Spec" });
+  return dataTransfer;
+}
+
 function renderZone(props: Partial<Parameters<typeof ThreadComposerTaskDropZone>[0]> = {}) {
   const onDropTask = vi.fn();
+  const onDropArtifact = vi.fn();
   render(
     <ThreadComposerTaskDropZone
       projectId="project_1"
       onDropTask={onDropTask}
+      onDropArtifact={onDropArtifact}
       {...props}
     >
       <div data-testid="composer">composer</div>
     </ThreadComposerTaskDropZone>
   );
   const zone = screen.getByTestId("composer").parentElement as HTMLElement;
-  return { onDropTask, zone };
+  return { onDropTask, onDropArtifact, zone };
 }
 
 describe("ThreadComposerTaskDropZone", () => {
@@ -107,8 +116,41 @@ describe("ThreadComposerTaskDropZone", () => {
     expect(onDropTask).not.toHaveBeenCalled();
   });
 
+  test("attaches a dropped artifact and ignores attachment drags (OS-3036)", () => {
+    const { onDropArtifact, onDropTask, zone } = renderZone();
+    const dataTransfer = resourceDataTransfer("artifact");
+
+    fireEvent.dragOver(zone, { dataTransfer });
+    expect(screen.getByText("Drop to attach artifact")).toBeDefined();
+
+    const dropEvent = new Event("drop", { bubbles: true, cancelable: true }) as Event & { dataTransfer?: DataTransfer };
+    dropEvent.dataTransfer = dataTransfer;
+    const stopPropagation = vi.spyOn(dropEvent, "stopPropagation");
+    fireEvent(zone, dropEvent);
+
+    expect(onDropArtifact).toHaveBeenCalledWith({ artifactId: "artifact_1", name: "Spec" });
+    expect(onDropTask).not.toHaveBeenCalled();
+    expect(dropEvent.defaultPrevented).toBe(true);
+    expect(stopPropagation).toHaveBeenCalled();
+    expect(screen.queryByTestId("thread-composer-task-drop-overlay")).toBeNull();
+
+    for (const ignored of [resourceDataTransfer("attachment"), resourceDataTransfer("artifact", "project_2")]) {
+      fireEvent.dragOver(zone, { dataTransfer: ignored });
+      expect(screen.queryByTestId("thread-composer-task-drop-overlay")).toBeNull();
+      fireEvent.drop(zone, { dataTransfer: ignored });
+    }
+    expect(onDropArtifact).toHaveBeenCalledTimes(1);
+  });
+
+  test("ignores artifact drags without an onDropArtifact handler", () => {
+    const { zone } = renderZone({ onDropArtifact: undefined });
+
+    fireEvent.dragOver(zone, { dataTransfer: resourceDataTransfer("artifact") });
+    expect(screen.queryByTestId("thread-composer-task-drop-overlay")).toBeNull();
+  });
+
   test("is inert when disabled", () => {
-    const { onDropTask, zone } = renderZone({ disabled: true });
+    const { onDropTask, zone } = renderZone({ taskDropDisabled: true });
     const dataTransfer = taskDataTransfer({
       projectId: "project_1",
       taskIds: ["task_1"],

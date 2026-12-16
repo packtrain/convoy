@@ -32,6 +32,7 @@ import {
   requireThreadOwnership,
   requireThreadSender,
   requireAccessibleCliTask,
+  requireMessageArtifacts,
 } from "./lib/permissions";
 import { cancelStreamWatchdog } from "./lib/messages/streamWatchdog";
 import { clampPageSize, EMPTY_PAGE } from "../lib/shared/pagination";
@@ -75,6 +76,7 @@ import {
   type CliRunDiffRepoPreview,
   type CliRunDiffSummary,
   type CliRunDiffSummaryPreview,
+  cliMessageArtifactValidator,
 } from "../lib/contracts/validators";
 import type { Doc, Id } from "../_generated/dataModel";
 import { clampChars } from "../lib/shared/strings";
@@ -200,6 +202,7 @@ const cliMessageItemFields = {
   task: v.optional(taskSummaryValidator),
   pullRequest: v.optional(attachedPullRequestValidator),
   issue: v.optional(attachedIssueValidator),
+  artifacts: v.optional(v.array(cliMessageArtifactValidator)),
   attachments: v.array(cliMessageAttachmentSummaryValidator),
   content: v.array(contentBlockValidator),
   status: cliMessageStatusValidator,
@@ -240,6 +243,7 @@ const cliMessageEnvelopeFields = {
   task: v.optional(taskSummaryValidator),
   pullRequest: v.optional(attachedPullRequestValidator),
   issue: v.optional(attachedIssueValidator),
+  artifacts: v.optional(v.array(cliMessageArtifactValidator)),
   // Metadata only — signed URLs resolve lazily (OS-1600).
   attachments: v.array(cliMessageAttachmentMetadataValidator),
   status: cliMessageStatusValidator,
@@ -326,6 +330,7 @@ async function toMessageItem(
     ...(task ? { task } : {}),
     ...(msg.pullRequest ? { pullRequest: msg.pullRequest } : {}),
     ...(msg.issue ? { issue: msg.issue } : {}),
+    ...(msg.artifacts ? { artifacts: msg.artifacts } : {}),
     attachments,
     content,
     status: msg.status,
@@ -420,6 +425,7 @@ function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
     ...(task ? { task } : {}),
     ...(msg.pullRequest ? { pullRequest: msg.pullRequest } : {}),
     ...(msg.issue ? { issue: msg.issue } : {}),
+    ...(msg.artifacts ? { artifacts: msg.artifacts } : {}),
     attachments,
     status: msg.status,
     claimedBySessionId: msg.claimedBySessionId,
@@ -568,6 +574,8 @@ export const send = mutation({
     pullRequestUrl: v.optional(v.string()),
     /** A github.com issue URL; the thread keeps the first one (docs/specs/github-issues.md#attached-issues). */
     issueUrl: v.optional(v.string()),
+    /** Artifacts referenced by ID, not copied (docs/specs/task-artifacts.md, OS-3036). */
+    artifactIds: v.optional(v.array(v.id("artifacts"))),
     runtimeCommand: v.optional(v.boolean()),
     /** Deliver this runtime command before every queued message (OS-2339). */
     queueFirst: v.optional(v.boolean()),
@@ -612,18 +620,19 @@ export const send = mutation({
     const task = args.taskId ? await requireAccessibleCliTask(ctx, principal, args.taskId, thread.projectId) : null;
     const pullRequest = requireAttachedPullRequest(args.pullRequestUrl);
     const issue = requireAttachedIssue(args.issueUrl);
+    const artifacts = await requireMessageArtifacts(ctx, principal, args.artifactIds, thread.projectId);
     if (args.sourceProposedPlan) {
       ensure(args.cliMode === "auto" || args.cliMode === "default" || args.cliMode === "agent").isTrue(errors.PROPOSED_PLAN_APPROVAL_INVALID);
-      ensure(Boolean(args.composerDocument || args.runtimeCommand || args.steer || args.sentBy || args.taskId || pullRequest || issue) || attachments.length > 0).isFalse(errors.PROPOSED_PLAN_APPROVAL_INVALID);
+      ensure(Boolean(args.composerDocument || args.runtimeCommand || args.steer || args.sentBy || args.taskId || pullRequest || issue) || attachments.length > 0 || artifacts.length > 0).isFalse(errors.PROPOSED_PLAN_APPROVAL_INVALID);
     }
     const trimmedContent = args.sourceProposedPlan
       ? await approvedPlanContent(ctx, thread, args.sourceProposedPlan)
       : args.content.trim();
-    ensure(trimmedContent.length > 0 || attachments.length > 0 || Boolean(task) || Boolean(pullRequest) || Boolean(issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
+    ensure(trimmedContent.length > 0 || attachments.length > 0 || artifacts.length > 0 || Boolean(task) || Boolean(pullRequest) || Boolean(issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
     // A runtime command is the whole message ("/name args"), delivered raw as its own
     // run. Attachments and org-command expansion don't apply; the runtime itself is
     // the authority on unknown command names.
-    const runtimeCommand = args.runtimeCommand === true && attachments.length === 0 && trimmedContent.startsWith("/") ? true : undefined;
+    const runtimeCommand = args.runtimeCommand === true && attachments.length === 0 && artifacts.length === 0 && trimmedContent.startsWith("/") ? true : undefined;
     await requireRuntimeCommandRunner(ctx, { profileId: thread.profileId, cliType: thread.cliType, content: trimmedContent, runtimeCommand });
     const hasSlashCommandRefs = !runtimeCommand && (args.composerDocument?.refs.length ?? 0) > 0;
     let processedContent: string | undefined;
@@ -671,6 +680,7 @@ export const send = mutation({
       taskId: task?._id,
       pullRequest,
       issue,
+      artifacts,
       content: trimmedContent,
       processedContent,
       runtimeCommand,
@@ -1577,6 +1587,8 @@ export const removeQueued = mutation({
     /** The message's text, read before deletion so Edit never restores a partial client copy (OS-2422). */
     text: v.string(),
     attachments: v.array(cliMessageAttachmentSummaryValidator),
+    /** Its artifact references, so Edit restores them as pills (OS-3036). */
+    artifacts: v.array(cliMessageArtifactValidator),
   }),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
@@ -1607,7 +1619,7 @@ export const removeQueued = mutation({
     const hasRemainingUnprocessed = await hasUnprocessedUserMessages(ctx, message.threadId);
     await setThreadPendingUserMessages(ctx, message.threadId, hasRemainingUnprocessed, now);
 
-    return { text, attachments };
+    return { text, attachments, artifacts: message.artifacts ?? [] };
   },
 });
 
@@ -1691,8 +1703,9 @@ export const editLastResend = mutation({
       await requireAccessibleCliTask(ctx, user._id, taskId, chat.projectId);
     }
     const pullRequest = args.pullRequestUrl === undefined ? message.pullRequest : requireAttachedPullRequest(args.pullRequestUrl ?? undefined);
-    // The message's Issue stays as it was (docs/specs/github-issues.md#attached-issues).
-    ensure(trimmedContent.length > 0 || attachments.length > 0 || Boolean(taskId) || Boolean(pullRequest) || Boolean(message.issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
+    // The message's Issue and artifacts stay as they were (docs/specs/github-issues.md#attached-issues).
+    const hasArtifacts = (message.artifacts?.length ?? 0) > 0;
+    ensure(trimmedContent.length > 0 || attachments.length > 0 || hasArtifacts || Boolean(taskId) || Boolean(pullRequest) || Boolean(message.issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
     const selection = normalizeMessageSelection({
       cliType: message.cliType,
       cliMode: args.cliMode === undefined ? message.cliMode : args.cliMode ?? undefined,
@@ -1700,7 +1713,7 @@ export const editLastResend = mutation({
       cliEffort: args.cliEffort === undefined ? message.cliEffort : args.cliEffort ?? undefined,
     });
     const runtimeCommand = (args.runtimeCommand ?? message.runtimeCommand) === true &&
-      attachments.length === 0 && trimmedContent.startsWith("/") ? true : undefined;
+      attachments.length === 0 && !hasArtifacts && trimmedContent.startsWith("/") ? true : undefined;
     await requireRuntimeCommandRunner(ctx, { profileId: chat.profileId, cliType: message.cliType ?? chat.cliType, content: trimmedContent, runtimeCommand });
     let processedContent: string | undefined;
     if (!runtimeCommand && (args.composerDocument?.refs.length ?? 0) > 0) {

@@ -304,6 +304,8 @@ export const createThreadArgs = {
   // delivered raw instead of as prose. Spec: `docs/specs/cli-runtime-commands.md`.
   runtimeCommand: v.optional(v.boolean()),
   attachments: v.optional(v.array(cliMessageAttachmentInputValidator)),
+  /** The first message's artifacts, by ID (docs/specs/task-artifacts.md, OS-3036). */
+  artifactIds: v.optional(v.array(v.id("artifacts"))),
   /** Write a Guide of the attached PR at this head, which must still be its stored one (OS-2412). `retryGuideId` rewrites a failed one (OS-2413). */
   // `guidePrompt`: the project's Guide prompt the composer was seeded with; unset is the built-in default.
   // `baseGuideId`: Update guide's base, a ready Guide of the PR (OS-2417).

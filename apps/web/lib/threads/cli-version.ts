@@ -4,6 +4,8 @@ export const ATTACHED_PULL_REQUEST_MIN_CLI_VERSION = "0.142.0";
 export const ATTACHED_ISSUE_MIN_CLI_VERSION = "0.228.0";
 /** First @useconvoy/cli that writes an annotated image's notes next to it (docs/specs/cli-thread-image-annotations.md#cli-delivery). */
 export const ANNOTATED_IMAGE_MIN_CLI_VERSION = "0.239.0";
+/** First @useconvoy/cli that reads a message's `artifact(convoy):` lines (docs/specs/task-artifacts.md, OS-3036). */
+export const MESSAGE_ARTIFACTS_MIN_CLI_VERSION = "0.240.0";
 
 function parts(version: string): number[] {
   return version.split(".").map((part) => Number.parseInt(part, 10) || 0);
@@ -34,4 +36,8 @@ export function supportsAttachedIssue(appVersion: string | undefined): boolean {
 
 export function supportsAnnotatedImages(appVersion: string | undefined): boolean {
   return isCliVersionAtLeast(appVersion, ANNOTATED_IMAGE_MIN_CLI_VERSION);
+}
+
+export function supportsMessageArtifacts(appVersion: string | undefined): boolean {
+  return isCliVersionAtLeast(appVersion, MESSAGE_ARTIFACTS_MIN_CLI_VERSION);
 }

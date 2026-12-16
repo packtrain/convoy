@@ -60,6 +60,8 @@ export const errors = {
   PROJECT_NOT_FOUND: "Project not found",
   MESSAGE_NOT_FOUND: "Message not found",
   CHAT_NOT_CLAIMED_BY_SESSION: "Chat not claimed by this session",
+  MESSAGE_ARTIFACT_NOT_FOUND: "Artifact not found",
+  TOO_MANY_MESSAGE_ARTIFACTS: "A message can reference up to 10 artifacts",
   MESSAGE_CONTENT_REQUIRED: "Message content or attachments are required",
   ATTACHMENT_UPLOAD_NOT_OWNED: "Upload not found. Register the upload before attaching it",
   ATTACHMENT_SIZE_MISMATCH: "Attachment fileSize does not match the uploaded file",

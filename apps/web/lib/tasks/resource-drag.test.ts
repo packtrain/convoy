@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   RESOURCE_DRAG_MIME,
+  dragHasArtifactForProject,
   dragHasResourceForProject,
   readResourceDragPayload,
   setResourceDragPayload,
@@ -33,6 +34,9 @@ describe("resource drag payload", () => {
 
       expect(dragHasResourceForProject(dataTransfer, "project_1")).toBe(true);
       expect(dragHasResourceForProject(dataTransfer, "project_2")).toBe(false);
+      // The composer accepts artifacts only, and must tell them apart on dragover (OS-3036).
+      expect(dragHasArtifactForProject(dataTransfer, "project_1")).toBe(kind === "artifact");
+      expect(dragHasArtifactForProject(dataTransfer, "project_2")).toBe(false);
       expect(readResourceDragPayload(dataTransfer)).toEqual({
         kind,
         projectId: "project_1",
