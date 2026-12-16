@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { runGit } from "../../lib/git/exec.js";
 import { createWorktree } from "../../lib/git/worktrees.js";
 import { createScriptRunner } from "./script-runner.js";
-import { prepareWorktree } from "./worktree-setup.js";
+import { prepareWorktree, withBranchQueue } from "./worktree-setup.js";
 
 const roots: string[] = [];
 afterAll(() => Promise.all(roots.map((root) => rm(root, { recursive: true, force: true }))));
@@ -80,5 +80,24 @@ describe("worktree setup queue", () => {
     await stopped;
     await setUp(r, `echo run >> "${runs}"`);
     expect(readFileSync(runs, "utf8")).toBe("run\n");
+  });
+
+  it("cleanup's hold on the branch makes a Lane wait, and a Stop still returns at once", async () => {
+    const r = await repo();
+    let release!: () => void;
+    const held = withBranchQueue(r.parent, "feat/q", () => new Promise<void>((resolve) => { release = resolve; }));
+    const stop = new AbortController();
+    const stopped = expect(setUp(r, "true", stop.signal)).rejects.toThrow("aborted");
+    stop.abort();
+    await stopped;
+    let created = false;
+    const waiting = setUp(r, "true").then(() => { created = true; });
+    await Promise.resolve();
+    expect(created).toBe(false);
+    expect(existsSync(join(r.root, "repo-worktrees", "feat-q"))).toBe(false);
+    release();
+    await held;
+    await waiting;
+    expect(created).toBe(true);
   });
 });

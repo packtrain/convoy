@@ -526,7 +526,7 @@ the user's environments across all organizations.
 
 Each row shows name, mode, online or last seen, how many projects are set up,
 and how many setups failed, in red. The hostname shows only when it differs from
-the name. The mode badge explains the mode on hover. Rename and Delete are in the row menu. Add environment, above the
+the name. The mode badge explains the mode on hover. Rename, Worktree cleanup and Delete are in the row menu. Worktree cleanup is off on a user's own environment until they turn it on ([automatic cleanup](cli-worktrees.md#automatic-cleanup)); a row whose worktrees were too large to clean up says how many and how large. Add environment, above the
 list or in the empty state, opens a dialog with
 `npx @useconvoy/cli environment enroll --url <this backend>` for this machine
 and the same with `--env <name>` for a managed environment.

@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
@@ -12,11 +12,11 @@ import { generateEnrollmentToken } from "./lib/login/codes";
 import { CLI_LOGIN_CLEANUP_GRACE_MS, TEAM_ENROLLMENT_TOKEN_TTL_MS } from "./lib/login/constants";
 import { deleteLoginRequestIfExists, insertTeamEnrollmentRequest, listTeamEnrollmentRequests } from "./lib/login/requestsRepo";
 import { getOrgMembership } from "../lib/accessRepo";
-import { environmentModeValidator, setupRequestStatusValidator } from "../lib/contracts/validators";
+import { environmentModeValidator, environmentWorktreeCleanupValidator, setupRequestStatusValidator, toWorktreeCleanup } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
 import { deleteApiKey, deleteMemberWorkerKeys, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
 import { findValidAgentKey } from "./lib/permissions";
-import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON, STREAM_SPACE_REMOVED_REASON } from "./lib/constants";
+import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON, STREAM_SPACE_REMOVED_REASON, WORKTREE_CLEANUP_MAX_IDLE_DAYS } from "./lib/constants";
 import { errors } from "./errors";
 import { deleteRuntimeCatalogsByProfile } from "./lib/cliRuntimeCatalogsRepo";
 import { deleteSetupRequest, findSetupRequest, listSetupRequestsByEnvironment, listSetupRequestsByStatus } from "./lib/setupRequestsRepo";
@@ -42,6 +42,14 @@ const MAX_NAME_LENGTH = 100;
 export const MAX_TEAM_ENVIRONMENTS = 100;
 const MAX_INSTANCE_ID_LENGTH = 100;
 
+// Worktrees cleanup left because their changes are too large to save: a count and size, never paths.
+const oversizedSummaryValidator = v.object({ count: v.number(), bytes: v.number() });
+
+function toOversizedSummary(profiles: Doc<"cliProfiles">[]): Infer<typeof oversizedSummaryValidator> | undefined {
+  const worktrees = profiles.flatMap((profile) => profile.oversizedWorktrees ?? []);
+  return worktrees.length > 0 ? { count: worktrees.length, bytes: worktrees.reduce((sum, worktree) => sum + worktree.bytes, 0) } : undefined;
+}
+
 /** Settings → Environments: the caller's environments across all organizations. */
 export const listMine = query({
   args: {},
@@ -55,6 +63,8 @@ export const listMine = query({
       lastSeenAt: v.optional(v.number()),
       projectCount: v.number(),
       failedCount: v.number(),
+      worktreeCleanup: environmentWorktreeCleanupValidator,
+      oversizedWorktrees: v.optional(oversizedSummaryValidator),
       createdAt: v.number(),
     })
   ),
@@ -62,17 +72,22 @@ export const listMine = query({
     const user = await getAuthenticatedUser(ctx);
     const environments = await listActiveEnvironmentsByUser(ctx, user._id);
     return Promise.all(
-      environments.map(async (environment) => ({
-        _id: environment._id,
-        name: environment.name,
-        hostname: environment.hostname,
-        mode: environment.mode,
-        isOnline: environment.isOnline === true,
-        lastSeenAt: environment.lastSeenAt,
-        projectCount: new Set((await listActiveProfilesByEnvironment(ctx, environment._id)).map((p) => p.projectId)).size,
-        failedCount: (await listSetupRequestsByStatus(ctx, environment._id, "failed")).length,
-        createdAt: environment.createdAt,
-      }))
+      environments.map(async (environment) => {
+        const profiles = await listActiveProfilesByEnvironment(ctx, environment._id);
+        return {
+          _id: environment._id,
+          name: environment.name,
+          hostname: environment.hostname,
+          mode: environment.mode,
+          isOnline: environment.isOnline === true,
+          lastSeenAt: environment.lastSeenAt,
+          projectCount: new Set(profiles.map((p) => p.projectId)).size,
+          failedCount: (await listSetupRequestsByStatus(ctx, environment._id, "failed")).length,
+          worktreeCleanup: toWorktreeCleanup(environment),
+          oversizedWorktrees: toOversizedSummary(profiles),
+          createdAt: environment.createdAt,
+        };
+      })
     );
   },
 });
@@ -107,6 +122,19 @@ export const rename = mutation({
     const user = await getAuthenticatedUser(ctx);
     const environment = await requireManageableEnvironment(ctx, user._id, args.environmentId);
     await patchEnvironment(ctx, environment._id, { name: normalizeName(args.name) });
+    return null;
+  },
+});
+
+/** Idle worktree cleanup, by the people who may rename it. Spec: docs/specs/cli-worktrees.md#automatic-cleanup */
+export const setWorktreeCleanup = mutation({
+  args: { environmentId: v.id("environments"), enabled: v.boolean(), idleDays: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const environment = await requireManageableEnvironment(ctx, user._id, args.environmentId);
+    ensure(Number.isInteger(args.idleDays) && args.idleDays >= 1 && args.idleDays <= WORKTREE_CLEANUP_MAX_IDLE_DAYS).isTrue(errors.WORKTREE_CLEANUP_IDLE_DAYS_INVALID);
+    await patchEnvironment(ctx, environment._id, { worktreeCleanup: { enabled: args.enabled, idleDays: args.idleDays } });
     return null;
   },
 });
@@ -177,6 +205,7 @@ export const listTeam = query({
       connected: v.boolean(),
       projects: v.array(v.object({ _id: v.id("projects"), name: v.string() })),
       createdByName: v.optional(v.string()),
+      worktreeCleanup: environmentWorktreeCleanupValidator,
       createdAt: v.number(),
     })
   ),
@@ -202,6 +231,7 @@ export const listTeam = query({
           return name === undefined ? [] : [{ _id: id, name }];
         }),
         createdByName: creators.get(environment.createdBy)?.name,
+        worktreeCleanup: toWorktreeCleanup(environment),
         createdAt: environment.createdAt,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -291,6 +321,7 @@ export const listSpaces = query({
     error: v.optional(v.string()),
     isOnline: v.boolean(),
     lastConnectedAt: v.optional(v.number()),
+    oversizedWorktrees: v.optional(oversizedSummaryValidator),
   })),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
@@ -302,8 +333,11 @@ export const listSpaces = query({
     const requests = (await listSetupRequestsByEnvironment(ctx, environment._id))
       .filter((request) => inScope(request.projectId) && !ready.has(`${request.userId}:${request.projectId}`));
     const spaces = [
-      ...profiles.map((profile) => ({ userId: profile.userId, projectId: profile.projectId, state: "ready" as const, error: undefined, isOnline: online.has(profile._id), lastConnectedAt: profile.lastConnectedAt })),
-      ...requests.map((request) => ({ userId: request.userId, projectId: request.projectId, state: request.status, error: request.error, isOnline: false, lastConnectedAt: undefined })),
+      ...profiles.map((profile) => ({
+        userId: profile.userId, projectId: profile.projectId, state: "ready" as const, error: undefined, isOnline: online.has(profile._id), lastConnectedAt: profile.lastConnectedAt,
+        oversizedWorktrees: toOversizedSummary([profile]),
+      })),
+      ...requests.map((request) => ({ userId: request.userId, projectId: request.projectId, state: request.status, error: request.error, isOnline: false, lastConnectedAt: undefined, oversizedWorktrees: undefined })),
     ];
     const users = new Map((await getUsersByIds(ctx, [...new Set(spaces.map((space) => space.userId))])).filter((member) => member !== null).map((member) => [member._id, member]));
     const projects = new Map((await getProjectsByIds(ctx, [...new Set(spaces.map((space) => space.projectId))])).filter((project) => project !== null && !project.isDeleted).map((project) => [project!._id, project!.name]));

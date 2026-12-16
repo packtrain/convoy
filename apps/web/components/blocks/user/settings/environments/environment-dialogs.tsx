@@ -19,9 +19,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { ActionButton } from "@/components/custom/action-button";
 import { CommandBlock } from "@/components/blocks/thread/no-profiles-state";
 import { showConvexErrorToast } from "@/lib/errors";
+import { WORKTREE_CLEANUP_DEFAULT_IDLE_DAYS, WORKTREE_CLEANUP_MAX_IDLE_DAYS, WORKTREE_CLEANUP_PROJECT_CAP } from "@/convex/cli/lib/constants";
 
 const DELETE_CONFIRMATION = "delete";
 
@@ -108,6 +110,81 @@ export function RenameEnvironmentDialog({ environment, onClose }: { environment:
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>Cancel</Button>
             <ActionButton busy={saving} disabled={!name.trim()}>Save</ActionButton>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type CleanupTarget = { _id: Id<"environments">; name: string; worktreeCleanup: { enabled: boolean; idleDays: number } };
+
+/** Idle worktree cleanup for one environment. Spec: docs/specs/cli-worktrees.md#automatic-cleanup */
+export function WorktreeCleanupDialog({ environment, onClose }: { environment: CleanupTarget | null; onClose: () => void }) {
+  const save = useMutation(api.cli.environments.setWorktreeCleanup);
+  const [enabled, setEnabled] = useState(false);
+  const [days, setDays] = useState("7");
+  const [saving, setSaving] = useState(false);
+  const [openedFor, setOpenedFor] = useState<Id<"environments"> | null>(null);
+  if (environment && openedFor !== environment._id) {
+    setOpenedFor(environment._id);
+    setEnabled(environment.worktreeCleanup.enabled);
+    setDays(String(environment.worktreeCleanup.idleDays));
+  }
+  const close = () => {
+    setOpenedFor(null);
+    onClose();
+  };
+  const typedDays = Number(days);
+  // Days matter only while cleanup is on; turning it off keeps the saved value.
+  const valid = !enabled || (Number.isInteger(typedDays) && typedDays >= 1 && typedDays <= WORKTREE_CLEANUP_MAX_IDLE_DAYS);
+  const idleDays = enabled ? typedDays : (environment?.worktreeCleanup.idleDays ?? WORKTREE_CLEANUP_DEFAULT_IDLE_DAYS);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!environment || saving || !valid) return;
+    setSaving(true);
+    try {
+      await save({ environmentId: environment._id, enabled, idleDays });
+      toast.success("Worktree cleanup saved");
+      close();
+    } catch (error) {
+      showConvexErrorToast(error, "Failed to save worktree cleanup");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={environment !== null} onOpenChange={(open) => { if (!open) close(); }}>
+      <DialogContent>
+        <form onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>Worktree cleanup on {environment?.name}</DialogTitle>
+            <DialogDescription>
+              Convoy removes a thread&apos;s worktree a day after the thread is marked done, after it sits idle, when the disk is almost full,
+              or when a project has more than {WORKTREE_CLEANUP_PROJECT_CAP}. The branch stays, and uncommitted changes are saved on the machine;
+              both come back with the thread&apos;s next message. Ignored files, such as .env, are not saved. A worktree whose changes Convoy
+              can&apos;t save, or that a running or queued thread uses, is left alone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="worktree-cleanup-enabled">Remove idle worktrees</Label>
+              <Switch id="worktree-cleanup-enabled" checked={enabled} onCheckedChange={setEnabled} />
+            </div>
+            <div>
+              <Label htmlFor="worktree-cleanup-days">Idle days before removal</Label>
+              <Input
+                id="worktree-cleanup-days" type="number" inputMode="numeric" min={1} max={WORKTREE_CLEANUP_MAX_IDLE_DAYS} step={1} value={days}
+                onChange={(event) => setDays(event.target.value)} className="mt-2 w-24" disabled={!enabled} aria-invalid={!valid}
+              />
+              <p className="mt-1.5 text-xs text-muted-foreground">From 1 to {WORKTREE_CLEANUP_MAX_IDLE_DAYS} days without a run.</p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+            <ActionButton busy={saving} disabled={!valid}>Save</ActionButton>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -11,6 +11,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Skeleton } from "@/components/ui/skeleton";
 import { Empty } from "@/components/custom/empty-state";
 import { showConvexErrorToast } from "@/lib/errors";
+import { formatFileSize } from "@/lib/tasks/files";
+import { WORKTREE_SAVED_CHANGES_MAX_BYTES } from "@/convex/cli/lib/constants";
 import { cn } from "@/lib/utils";
 
 type Space = FunctionReturnType<typeof api.cli.environments.listSpaces>[number];
@@ -56,6 +58,13 @@ function SpaceRow({ space, showProject, target }: { space: Space; showProject: b
         {identity && <span className="mt-0.5 block text-xs [overflow-wrap:anywhere] text-muted-foreground">{identity}</span>}
         <span className={cn("mt-0.5 block text-xs", space.state === "failed" ? "text-destructive" : "text-muted-foreground")}>{stateLabel(space, target.environment.isOnline)}</span>
         {space.state === "failed" && space.error && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-destructive">{space.error}</p>}
+        {space.oversizedWorktrees && (
+          <span className="mt-0.5 block text-xs text-warning">
+            {space.oversizedWorktrees.count === 1 ? "1 worktree wasn't" : `${space.oversizedWorktrees.count} worktrees weren't`} cleaned up: their uncommitted
+            changes ({formatFileSize(space.oversizedWorktrees.bytes)}) are over the {formatFileSize(WORKTREE_SAVED_CHANGES_MAX_BYTES)} Convoy saves.
+            The member can commit them or remove the worktree.
+          </span>
+        )}
       </div>
       {confirming ? (
         <span className="flex shrink-0 items-center gap-1.5">

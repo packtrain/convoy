@@ -16,6 +16,7 @@ import type { DetectedCli } from "../runtimes/contracts.js";
 import { createMessageHandler, type MessageHandler } from "./thread-processor.js";
 import { createInteractionRouter } from "./interaction-router.js";
 import { createWorktreeOpProcessor } from "./worktree-op-processor.js";
+import { startWorktreeCleanup } from "./worktree-cleanup.js";
 import { getGitRemoteUrl } from "../../lib/git/index.js";
 import { buildMcpUrl, resolveConvexSiteUrl, toConvexSiteUrl } from "../../lib/url.js";
 import { AGENT_CREDENTIAL_PREFIX, type ConvoyMcpServer } from "../../lib/constants.js";
@@ -520,7 +521,18 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     );
 
     const unsubscribe = subscribeToPendingChats();
+    // Idle worktree cleanup; the backend says whether this environment has it on (docs/specs/cli-worktrees.md#automatic-cleanup).
+    const handler = messageHandler;
+    const stopCleanup = paths[0]
+      ? startWorktreeCleanup({
+          client: client!,
+          sessionId: sessionId!,
+          runExclusive: (threadIds, fn) => handler.runExclusive(threadIds, fn),
+          syncWorktrees: worktreeOps.scanAndSync,
+        }, paths)
+      : () => undefined;
     return () => {
+      stopCleanup();
       unsubscribe();
       unsubscribeInteractions();
       unsubscribeWorktreeOps();

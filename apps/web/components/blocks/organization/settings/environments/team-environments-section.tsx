@@ -4,14 +4,14 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
-import { HardDrive, MoreHorizontal, Pencil, Plus, Terminal, Trash2, Users } from "lucide-react";
+import { Eraser, HardDrive, MoreHorizontal, Pencil, Plus, Terminal, Trash2, Users } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyState } from "@/components/custom/empty-state";
-import { DeleteEnvironmentDialog, RenameEnvironmentDialog } from "@/components/blocks/user/settings/environments";
+import { DeleteEnvironmentDialog, RenameEnvironmentDialog, WorktreeCleanupDialog } from "@/components/blocks/user/settings/environments";
 import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -26,11 +26,12 @@ function presence({ enrolled, isOnline, lastSeenAt }: TeamEnvironment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
-function TeamEnvironmentRow({ environment, onNewCommand, onSpaces, onRename, onDelete }: {
+function TeamEnvironmentRow({ environment, onNewCommand, onSpaces, onRename, onCleanup, onDelete }: {
   environment: TeamEnvironment;
   onNewCommand: () => void;
   onSpaces: () => void;
   onRename: () => void;
+  onCleanup: () => void;
   onDelete: () => void;
 }) {
   const { online, label } = presence(environment);
@@ -54,10 +55,11 @@ function TeamEnvironmentRow({ environment, onNewCommand, onSpaces, onRename, onD
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuContent align="end" className="w-44">
           {!environment.connected && <DropdownMenuItem onSelect={onNewCommand}><Terminal className="size-3.5" />New command</DropdownMenuItem>}
           {environment.enrolled && <DropdownMenuItem onSelect={onSpaces}><Users className="size-3.5" />Workspaces</DropdownMenuItem>}
           <DropdownMenuItem onSelect={onRename}><Pencil className="size-3.5" />Rename</DropdownMenuItem>
+          <DropdownMenuItem onSelect={onCleanup}><Eraser className="size-3.5" />Worktree cleanup</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={onDelete}><Trash2 className="size-3.5" />Delete</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -94,6 +96,7 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
   const [adding, setAdding] = useState(false);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [toRename, setToRename] = useState<TeamEnvironment | null>(null);
+  const [toClean, setToClean] = useState<TeamEnvironment | null>(null);
   // By id too, so an open Workspaces follows a rename and closes when the environment goes.
   const [spacesId, setSpacesId] = useState<Id<"environments"> | null>(null);
   const spaces = environments?.find((environment) => environment._id === spacesId);
@@ -136,6 +139,7 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
                 onNewCommand={() => void newCommand(environment)}
                 onSpaces={() => setSpacesId(environment._id)}
                 onRename={() => setToRename(environment)}
+                onCleanup={() => setToClean(environment)}
                 onDelete={() => setToDeleteId(environment._id)}
               />
             ))}
@@ -160,6 +164,7 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
       <EnrollCommandDialog enrollment={enrollment} onClose={() => setEnrollment(null)} />
       {spaces && <SpacesDialog key={spaces._id} environment={spaces} onClose={() => setSpacesId(null)} />}
       <RenameEnvironmentDialog environment={toRename} onClose={() => setToRename(null)} />
+      <WorktreeCleanupDialog environment={toClean} onClose={() => setToClean(null)} />
       {/* Keyed and unmounted with its row, so a typed confirmation never carries over to another row. */}
       {toDelete && (
         <DeleteEnvironmentDialog key={toDelete._id} environment={{ ...toDelete, team: { connected: toDelete.connected } }} onClose={() => setToDeleteId(null)} />

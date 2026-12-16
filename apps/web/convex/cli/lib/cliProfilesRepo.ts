@@ -2,7 +2,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { sameStoredValue } from "../../lib/shared/patch";
 import { getBasename } from "./paths";
-import { isConfiguredPath, isInsideRelativePath, isWorktreeParent, type CliWorktreeLastCommit } from "../../lib/contracts/validators";
+import { isConfiguredPath, isInsideRelativePath, isWorktreeParent, type CliWorktreeLastCommit, type OversizedWorktree } from "../../lib/contracts/validators";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -180,6 +180,11 @@ export async function setProfileName(ctx: MutationCtx, profileId: Id<"cliProfile
 /** Replace a profile's path entries. */
 export async function setProfilePaths(ctx: MutationCtx, profileId: Id<"cliProfiles">, paths: ProfilePathEntry[]): Promise<void> {
   await ctx.db.patch("cliProfiles", profileId, { paths });
+}
+
+/** The worktrees cleanup left because their changes are too large to save; absent when none. */
+export async function setOversizedWorktrees(ctx: MutationCtx, profileId: Id<"cliProfiles">, worktrees: OversizedWorktree[]): Promise<void> {
+  await ctx.db.patch("cliProfiles", profileId, { oversizedWorktrees: worktrees.length > 0 ? worktrees : undefined });
 }
 
 /**

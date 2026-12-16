@@ -195,6 +195,12 @@ describe("cli/environments", () => {
     expect(await asUser.query(api.cli.environments.listMine, {})).toEqual([
       expect.objectContaining({ _id: environmentId, name: "devbox", mode: "shared", projectCount: 1, failedCount: 0 }),
     ]);
+    // Worktrees cleanup kept as too large to save, summed over the environment's profiles.
+    await t.run(async (db) => {
+      const profiles = await db.db.query("cliProfiles").withIndex("by_environmentId_and_isDeleted", (q) => q.eq("environmentId", environmentId).eq("isDeleted", false)).collect();
+      for (const profile of profiles) await db.db.patch("cliProfiles", profile._id, { oversizedWorktrees: [{ path: `/${profile._id}`, bytes: 6_000_000 }] });
+    });
+    expect(await asUser.query(api.cli.environments.listMine, {})).toEqual([expect.objectContaining({ oversizedWorktrees: { count: 2, bytes: 12_000_000 } })]);
     // A failed setup counts on the row, so it shows without expanding (OS-2298).
     const beta = await ctx.project(project.organizationId, user._id, { name: "Beta" });
     const requestId = await asUser.mutation(api.cli.setupRequests.create, { environmentId, projectId: beta._id, profileKey: "b", folder: "~/convoy/b" });
@@ -419,7 +425,13 @@ describe("team environments (docs/specs/cli-team-environments.md)", () => {
     const ctx = createTestContext();
     const { asUser, t, org, environmentId, token } = await setupTeamEnvironment(ctx);
     await asUser.mutation(api.cli.environments.rename, { environmentId, name: "CI box" });
-    expect(await asUser.query(api.cli.environments.listTeam, { organizationId: org._id })).toEqual([expect.objectContaining({ name: "CI box" })]);
+    expect(await asUser.query(api.cli.environments.listTeam, { organizationId: org._id })).toEqual([expect.objectContaining({ name: "CI box", worktreeCleanup: { enabled: true, idleDays: 7 } })]);
+    // Worktree cleanup (docs/specs/cli-worktrees.md#automatic-cleanup): 1 to 30 idle days, and it can be turned off.
+    await asUser.mutation(api.cli.environments.setWorktreeCleanup, { environmentId, enabled: false, idleDays: 30 });
+    expect(await asUser.query(api.cli.environments.listTeam, { organizationId: org._id })).toEqual([expect.objectContaining({ worktreeCleanup: { enabled: false, idleDays: 30 } })]);
+    for (const idleDays of [0, 31, 2.5]) {
+      await expect(asUser.mutation(api.cli.environments.setWorktreeCleanup, { environmentId, enabled: true, idleDays })).rejects.toThrow(errors.WORKTREE_CLEANUP_IDLE_DAYS_INVALID);
+    }
     const result = await exchange(t, token);
     if (result.status !== "approved") throw new Error("not enrolled");
     const waiting = await asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "Waiting", projectId: (await t.run((db) => db.db.query("projects").first()))!._id });
@@ -453,6 +465,7 @@ describe("team environments (docs/specs/cli-team-environments.md)", () => {
     await expect(member.asUser.query(api.cli.environments.listTeam, { organizationId: org._id })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
     await expect(member.asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "x", projectId: project._id })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
     await expect(member.asUser.mutation(api.cli.environments.rename, { environmentId, name: "x" })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
+    await expect(member.asUser.mutation(api.cli.environments.setWorktreeCleanup, { environmentId, enabled: false, idleDays: 7 })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
     await expect(member.asUser.mutation(api.cli.environments.remove, { environmentId })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
     await expect(member.asUser.mutation(api.cli.environments.createEnrollmentToken, { environmentId })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
 
@@ -1020,7 +1033,13 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
       const failed = await carol.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
       await t.mutation(api.cli.setupRequests.failByKey, { apiKey: machineKey, requestId: failed, error: "Launcher refused: disk full" });
 
+      // Cleanup left two worktrees in Alice's Space: admins see how many and how large, not where.
+      await t.run(async (db) => {
+        const profile = await db.db.query("cliProfiles").withIndex("by_environmentId_and_isDeleted", (q) => q.eq("environmentId", environmentId).eq("isDeleted", false)).filter((q) => q.eq(q.field("userId"), alice.user._id)).first();
+        await db.db.patch("cliProfiles", profile!._id, { oversizedWorktrees: [{ path: "/a", bytes: 6_000_000 }, { path: "/b", bytes: 7_000_000 }] });
+      });
       const rows = await asUser.query(api.cli.environments.listSpaces, { environmentId });
+      expect(rows.find((row) => row.userId === alice.user._id)?.oversizedWorktrees).toEqual({ count: 2, bytes: 13_000_000 });
       const byMember = (list: typeof rows) => Object.fromEntries(list.map((row) => [row.userId, [row.projectName, row.state, row.isOnline, row.error]]));
       expect(byMember(rows)).toEqual({
         [alice.user._id]: [project.name, "ready", true, undefined],
@@ -1028,7 +1047,7 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
         [carol.user._id]: [project.name, "failed", false, "Launcher refused: disk full"],
       });
       // Who and what state only: no folder, profile key or thread.
-      for (const row of rows) expect(Object.keys(row).filter((key) => !["userId", "userName", "userEmail", "projectId", "projectName", "state", "error", "isOnline", "lastConnectedAt"].includes(key))).toEqual([]);
+      for (const row of rows) expect(Object.keys(row).filter((key) => !["userId", "userName", "userEmail", "projectId", "projectName", "state", "error", "isOnline", "lastConnectedAt", "oversizedWorktrees"].includes(key))).toEqual([]);
       // A project admin who is no org admin sees the project's Spaces through Project settings.
       await setProjectRole(t, project._id, bob.user._id, "project-admin");
       expect((await bob.asUser.query(api.cli.environments.listSpaces, { environmentId, projectId: project._id })).map((row) => row.userId).sort()).toEqual([alice.user._id, bob.user._id, carol.user._id].sort());

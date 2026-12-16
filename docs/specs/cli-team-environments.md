@@ -375,7 +375,9 @@ the email and, in Organization settings, the project. A member with no account
 left reads "Former member" and the end of their id. The states are Online,
 "Last connected …", Offline (never connected),
 "Setting up", "Waiting for the machine" (pending while it is offline) or
-"Setup failed" with the whole error wrapped below. The error is the machine's
+"Setup failed" with the whole error wrapped below. A Space with worktrees
+[cleanup](cli-worktrees.md#automatic-cleanup) kept because their changes are
+over 5 MB adds how many and their total size, never their paths. The error is the machine's
 setup report, written before the member's agent ever runs there; it may name
 the workspace folder. The list has no folder, profile key, thread or
 transcript field, and no admin role reaches them. A pending request whose
@@ -781,8 +783,8 @@ A repository linked after a member's setup isn't cloned into their Space.
 login made there, is OS-3047. Until then, with two or more linked repositories
 the Space's folder is a plain folder, so a repository the agent clones into it
 shows up through multi-repo detection with no command; with one, the folder is
-itself a repository and nothing cloned inside it is detected. Idle worktrees
-stay until OS-2832.
+itself a repository and nothing cloned inside it is detected. Idle worktrees are cleaned up as
+[automatic cleanup](cli-worktrees.md#automatic-cleanup) says (OS-2832).
 
 ## Cost
 
@@ -840,6 +842,11 @@ action: the six point reads of an agent call, the project's links and their
 repositories, and one GitHub call. Creating a thread reads its profile's
 environment when it has one. No subscription changes.
 
+Slice 4.1: worktree cleanup costs each worker one plan mutation an hour, and a
+few more while the disk is under 15% free; see
+[automatic cleanup](cli-worktrees.md#automatic-cleanup). Workspaces reads
+nothing new: the oversized worktrees are on the profile it already reads.
+
 ## Delivery
 
 Slice 1 (OS-2684): create, enroll, rename and delete. Slice 2 (OS-2685):
@@ -847,4 +854,7 @@ connect a project and run threads in each member's Space. Slice 3 (OS-2686):
 the agent uses Convoy as the agent for the member. Slice 3.5 (OS-2772,
 OS-2871): admins inspect and remove one member's Space. Slice 4 (OS-2687): the
 project's repositories are cloned, and each thread gets a worktree from a fresh
-fetch. The rest follows the list in the OS-2648 plan.
+fetch. Slice 4.1 (OS-2832): idle worktrees are removed, their branch kept and
+their uncommitted changes saved in git on the machine, then restored on the
+thread's next message. The rest follows the list in the
+OS-2648 plan.

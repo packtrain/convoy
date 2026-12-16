@@ -33,6 +33,7 @@ export const errors = {
   PROFILE_OF_OTHER_ENVIRONMENT: "This profile key belongs to a workspace on another environment. Use another profile key.",
   ENVIRONMENT_NAME_REQUIRED: "Enter a name.",
   ENVIRONMENT_NAME_TOO_LONG: "Environment name is too long: at most 100 characters.",
+  WORKTREE_CLEANUP_IDLE_DAYS_INVALID: "Idle days must be a whole number from 1 to 30.",
   ENVIRONMENT_INSTANCE_ID_INVALID: "instanceId must be 1 to 100 characters",
   SETUP_PROFILE_KEY_INVALID: "Use at most 80 lowercase letters, digits, underscores or hyphens, starting with a letter.",
   SETUP_FOLDER_INVALID: "Enter an absolute folder or one starting with ~/, without . or .. parts.",

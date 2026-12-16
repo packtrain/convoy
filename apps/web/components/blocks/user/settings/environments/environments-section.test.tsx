@@ -6,9 +6,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { EnvironmentsSection } from "./index";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
-vi.mock("convex/react", () => ({ useQuery: useQueryMock, useMutation: () => vi.fn() }));
+const mutationMock = vi.hoisted(() => vi.fn(async () => null));
+vi.mock("convex/react", () => ({ useQuery: useQueryMock, useMutation: () => mutationMock }));
 vi.mock("@/convex/_generated/api", () => ({
-  api: { cli: { environments: { listMine: "listMine", rename: "rename", remove: "remove" }, setupRequests: { listProjects: "listProjects" } } },
+  api: { cli: { environments: { listMine: "listMine", rename: "rename", remove: "remove", setWorktreeCleanup: "setWorktreeCleanup" }, setupRequests: { listProjects: "listProjects" } } },
 }));
 
 afterEach(() => {
@@ -50,6 +51,43 @@ test("Cancel drops the rename draft, so reopening shows the saved name (OS-2297)
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   openRename();
   expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Box");
+});
+
+test("Worktree cleanup starts from the saved setting, off on a personal machine, and saves 1 to 30 idle days", async () => {
+  useQueryMock.mockReturnValue([{
+    _id: "e1", name: "Box", hostname: "box", mode: "shared", projectCount: 0, createdAt: 0, worktreeCleanup: { enabled: false, idleDays: 7 },
+    oversizedWorktrees: { count: 1, bytes: 6 * 1024 * 1024 },
+  }]);
+  // The Switch measures itself.
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  render(<EnvironmentsSection />);
+  expect(screen.getByText(/1 worktree wasn't cleaned up/)).toBeTruthy();
+  const open = () => {
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for Box" }), { button: 0, ctrlKey: false });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Worktree cleanup" }));
+  };
+  open();
+  const enabled = screen.getByRole("switch", { name: "Remove idle worktrees" });
+  expect(enabled.getAttribute("aria-checked")).toBe("false");
+  // Said before anyone turns it on: these files are gone once the worktree is.
+  expect(screen.getByText(/Ignored files, such as \.env, are not saved/)).toBeTruthy();
+  expect((screen.getByLabelText("Idle days before removal") as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(enabled);
+  fireEvent.change(screen.getByLabelText("Idle days before removal"), { target: { value: "31" } });
+  expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  // Turning it off again needs no valid days: the saved value is kept.
+  fireEvent.click(enabled);
+  expect(screen.getByLabelText("Idle days before removal").getAttribute("aria-invalid")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(mutationMock).toHaveBeenCalledWith({ environmentId: "e1", enabled: false, idleDays: 7 }));
+
+  await vi.waitFor(() => expect(screen.queryByRole("switch")).toBeNull());
+  open();
+  fireEvent.click(screen.getByRole("switch", { name: "Remove idle worktrees" }));
+  fireEvent.change(screen.getByLabelText("Idle days before removal"), { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(mutationMock).toHaveBeenCalledWith({ environmentId: "e1", enabled: true, idleDays: 3 }));
+  vi.unstubAllGlobals();
 });
 
 test("the empty state offers Add environment, which opens the enroll commands", () => {

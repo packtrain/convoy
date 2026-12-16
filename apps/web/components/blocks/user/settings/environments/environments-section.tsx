@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
-import { ChevronRight, HardDrive, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Eraser, HardDrive, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +13,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { EmptyState } from "@/components/custom/empty-state";
 import { cn } from "@/lib/utils";
-import { AddEnvironmentDialog, DeleteEnvironmentDialog, RenameEnvironmentDialog } from "./environment-dialogs";
+import { formatFileSize } from "@/lib/tasks/files";
+import { WORKTREE_SAVED_CHANGES_MAX_BYTES } from "@/convex/cli/lib/constants";
+
+const SAVED_CHANGES_LIMIT = formatFileSize(WORKTREE_SAVED_CHANGES_MAX_BYTES);
+import { AddEnvironmentDialog, DeleteEnvironmentDialog, RenameEnvironmentDialog, WorktreeCleanupDialog } from "./environment-dialogs";
 
 type Environment = FunctionReturnType<typeof api.cli.environments.listMine>[number];
 type EnvironmentProject = FunctionReturnType<typeof api.cli.setupRequests.listProjects>[number];
@@ -81,7 +85,7 @@ function EnvironmentProjects({ environment }: { environment: Environment }) {
   );
 }
 
-function EnvironmentRow({ environment, onRename, onDelete }: { environment: Environment; onRename: () => void; onDelete: () => void }) {
+function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { environment: Environment; onRename: () => void; onCleanup: () => void; onDelete: () => void }) {
   const { online, label } = presence(environment);
   const [open, setOpen] = useState(false);
   const projects = environment.projectCount === 1 ? "1 project set up" : `${environment.projectCount} projects set up`;
@@ -107,6 +111,13 @@ function EnvironmentRow({ environment, onRename, onDelete }: { environment: Envi
             {label} · {projects}
             {environment.failedCount > 0 && <> · <span className="text-destructive">{environment.failedCount} failed</span></>}
           </span>
+          {environment.oversizedWorktrees && (
+            <span className="mt-0.5 block text-xs text-warning">
+              {environment.oversizedWorktrees.count === 1 ? "1 worktree wasn't" : `${environment.oversizedWorktrees.count} worktrees weren't`} cleaned up:
+              their uncommitted changes ({formatFileSize(environment.oversizedWorktrees.bytes)}) are over the {SAVED_CHANGES_LIMIT} Convoy saves.
+              Commit them or remove the worktree.
+            </span>
+          )}
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -114,8 +125,9 @@ function EnvironmentRow({ environment, onRename, onDelete }: { environment: Envi
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-36">
+          <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuItem onSelect={onRename}><Pencil className="size-3.5" />Rename</DropdownMenuItem>
+            <DropdownMenuItem onSelect={onCleanup}><Eraser className="size-3.5" />Worktree cleanup</DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onSelect={onDelete}><Trash2 className="size-3.5" />Delete</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -151,6 +163,7 @@ export function EnvironmentsSection() {
   const [adding, setAdding] = useState(false);
   const [toRename, setToRename] = useState<Environment | null>(null);
   const [toDelete, setToDelete] = useState<Environment | null>(null);
+  const [toClean, setToClean] = useState<Environment | null>(null);
 
   return (
     <div className="min-w-0 space-y-6">
@@ -183,6 +196,7 @@ export function EnvironmentsSection() {
               key={environment._id}
               environment={environment}
               onRename={() => setToRename(environment)}
+              onCleanup={() => setToClean(environment)}
               onDelete={() => setToDelete(environment)}
             />
           ))}
@@ -192,6 +206,7 @@ export function EnvironmentsSection() {
       <AddEnvironmentDialog open={adding} onOpenChange={setAdding} />
       <RenameEnvironmentDialog environment={toRename} onClose={() => setToRename(null)} />
       <DeleteEnvironmentDialog environment={toDelete} onClose={() => setToDelete(null)} />
+      <WorktreeCleanupDialog environment={toClean} onClose={() => setToClean(null)} />
     </div>
   );
 }

@@ -374,6 +374,14 @@ export async function getWorkflowRunContainer(ctx: Ctx, runId: Id<"workflowRuns"
   return rows.find((row) => isContainerThread(row) && !row.isDeleted) ?? null;
 }
 
+/** Live threads whose checkout is this path entry; at most `limit`. */
+export async function listThreadsByProfilePath(ctx: Ctx, profileId: Id<"cliProfiles">, pathId: string, limit: number): Promise<Doc<"cliThreads">[]> {
+  return ctx.db
+    .query("cliThreads")
+    .withIndex("by_profileId_and_pathId_and_isDeleted", (q) => q.eq("profileId", profileId).eq("pathId", pathId).eq("isDeleted", false))
+    .take(limit);
+}
+
 /** Every thread currently claimed by a session (deleted ones included — caller filters). */
 export async function listThreadsClaimedBySession(ctx: Ctx, sessionId: Id<"cliSessions">): Promise<Doc<"cliThreads">[]> {
   return ctx.db

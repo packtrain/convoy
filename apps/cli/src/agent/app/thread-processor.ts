@@ -21,7 +21,8 @@ import { getDebugLevel } from "../runtimes/debug.js";
 import { getChunkStreamPolicy, isInlineImageAttachment, normalizeCliRuntimeModel, prepareRunExecution, signalsVcsStateChange } from "../runtimes/registry.js";
 import { createChunkFlushBuffer, type ChunkFlushBuffer } from "./chunk-flush-buffer.js";
 import { createThreadAttachmentCache } from "./thread-attachment-cache.js";
-import { captureRunBaseline, captureRunChanges, createWorktree, folderRepoPaths, getCurrentBranch, readRepoBranches, type RunBaseline, type RunDiffSummary } from "../../lib/git/index.js";
+import { captureRunBaseline, captureRunChanges, createWorktree, folderRepoPaths, getCurrentBranch, readRepoBranches, restoreSavedChanges, type RestoreWorktreeResult, type RunBaseline, type RunDiffSummary } from "../../lib/git/index.js";
+import { restoreNoticeMessage } from "./worktree-cleanup.js";
 import { lookupRepoPullRequests, lookupThreadPullRequest } from "../../lib/pull-requests.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS, MESSAGE_HANDLER_SHUTDOWN_TIMEOUT_MS } from "./runtime-config.js";
 import { emitConnectEvent } from "../../lib/connect-events.js";
@@ -58,6 +59,8 @@ export interface MessageHandler {
   syncPendingChats(chats: PendingChat[]): void;
   /** Whether a chat is currently being processed */
   isProcessing(): boolean;
+  /** Run `fn` while none of these threads can start (their pickups wait); null, without running it, when one is running or queued. */
+  runExclusive<T>(threadIds: string[], fn: () => Promise<T>): Promise<T | null>;
   /** Cleanup background resources. */
   shutdown(): Promise<void>;
 }
@@ -226,6 +229,8 @@ export function createMessageHandler(
   const queue: PendingChat[] = [];
   const queuedChatIds = new Set<string>();
   const activeChatIds = new Set<string>();
+  // Threads worktree cleanup holds (docs/specs/cli-worktrees.md#automatic-cleanup): their pickups defer like an active one's.
+  const exclusiveChatIds = new Set<string>();
   // Threads that flipped back to pending while their worker was still
   // running (edit-resend, OS-1374): the pending-list subscription fires once
   // at that moment and not again after the worker exits, so remember the
@@ -646,13 +651,31 @@ export function createMessageHandler(
             const prepared = await prepareWorktree({
               parentPath: workingDirectory,
               branch: spec.branch,
-              create: () => createWorktree({
-                parentPath: workingDirectory,
-                branch: spec.branch,
-                baseRef: spec.baseRef,
-                startFromOrigin: spec.startFromOrigin,
-                ...(started.threadContext && { fetchEnv: { [ENV_THREAD_CONTEXT]: started.threadContext } }),
-              }),
+              create: async () => {
+                const created = await createWorktree({
+                  parentPath: workingDirectory,
+                  branch: spec.branch,
+                  baseRef: spec.baseRef,
+                  startFromOrigin: spec.startFromOrigin,
+                  ...(started.threadContext && { fetchEnv: { [ENV_THREAD_CONTEXT]: started.threadContext } }),
+                });
+                // Saved changes belong to the branch: whichever thread brings its worktree back restores them
+                // (docs/specs/cli-worktrees.md#automatic-cleanup). Said now, before setup or resolution can fail.
+                const outcome: RestoreWorktreeResult = await restoreSavedChanges(created.path, spec.branch)
+                  .catch((error: unknown) => ({ kept: `git failed: ${error instanceof Error ? error.message : String(error)}` }));
+                // A reused worktree with nothing to restore was never removed (cleanup kept it), or a sibling restored it.
+                if (outcome !== "none" || (spec.restore && !created.reused)) {
+                  // Never fails the creation: a throw here, before setup marks the worktree, would skip setup on Retry.
+                  await client.mutation(api.cli.messages.appendRunContent, {
+                    messageId: started.assistantMessageId,
+                    sessionId: typedSessionId,
+                    chunks: [{ type: "convoy_notice", data: JSON.stringify({
+                      code: "worktree-restored", title: "Worktree", message: restoreNoticeMessage(spec.restore, outcome, spec.branch),
+                    }) }],
+                  }).catch((error: unknown) => console.warn(chalk.yellow(`[Worktree] restore notice not sent: ${error instanceof Error ? error.message : String(error)}`)));
+                }
+                return created;
+              },
               setup: setup?.status === "approved" ? setup : undefined,
               signal: runAbort.signal,
               threadId: chat._id as string,
@@ -1233,7 +1256,7 @@ export function createMessageHandler(
     }
 
     const threadId = chat._id as string;
-    if (activeChatIds.has(threadId)) {
+    if (activeChatIds.has(threadId) || exclusiveChatIds.has(threadId)) {
       deferredChats.set(threadId, chat);
       return;
     }
@@ -1263,6 +1286,23 @@ export function createMessageHandler(
 
     isProcessing(): boolean {
       return activeChatIds.size > 0 || queue.length > 0;
+    },
+
+    async runExclusive<T>(threadIds: string[], fn: () => Promise<T>): Promise<T | null> {
+      if (shuttingDown || threadIds.some((id) => activeChatIds.has(id) || queuedChatIds.has(id) || exclusiveChatIds.has(id))) return null;
+      for (const id of threadIds) exclusiveChatIds.add(id);
+      try {
+        return await fn();
+      } finally {
+        for (const id of threadIds) {
+          exclusiveChatIds.delete(id);
+          const deferred = deferredChats.get(id);
+          if (deferred) {
+            deferredChats.delete(id);
+            enqueueChat(deferred);
+          }
+        }
+      }
     },
 
     async shutdown(): Promise<void> {

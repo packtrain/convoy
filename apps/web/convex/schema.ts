@@ -49,6 +49,8 @@ import {
   cliLoginRequestStatusValidator,
   apiKeyKindValidator,
   environmentModeValidator,
+  environmentWorktreeCleanupValidator,
+  oversizedWorktreeValidator,
   setupRequestStatusValidator,
   setupSourceValidator,
   threadSortByValidator,
@@ -120,6 +122,8 @@ const environmentFields = {
   lastSeenAt: v.optional(v.number()),
   // The service process holding the environment; a different live one is a conflict.
   serviceInstanceId: v.optional(v.string()),
+  // Idle worktree cleanup (docs/specs/cli-worktrees.md#automatic-cleanup); absent is the scope's default.
+  worktreeCleanup: v.optional(environmentWorktreeCleanupValidator),
   createdAt: v.number(),
   isDeleted: v.boolean(),
   deletedAt: v.optional(v.number()),
@@ -1054,6 +1058,8 @@ export default defineSchema({
     keyUsageLimits: v.optional(v.array(cliKeyUsageLimitValidator)),
     // Set when the profile registered on an environment key (cli-user-environments.md).
     environmentId: v.optional(v.id("environments")),
+    // Worktrees cleanup left in place because their changes are too large to save; shown to admins as a count and size.
+    oversizedWorktrees: v.optional(v.array(oversizedWorktreeValidator)),
     isDeleted: v.boolean(),
     deletedAt: v.optional(v.number()),
     deletedBy: v.optional(v.id("users")),
@@ -1388,7 +1394,9 @@ export default defineSchema({
     // unset `sharedAt` sorts before every number, so the range excludes
     // unshared rows — then `.order("desc")` for most recently shared first.
     .index("by_user_project_deleted_sharedAt", ["userId", "projectId", "isDeleted", "sharedAt"])
-    .index("by_claimedBySessionId", ["claimedBySessionId"]),
+    .index("by_claimedBySessionId", ["claimedBySessionId"])
+    // Worktree cleanup: the threads in one checkout (docs/specs/cli-worktrees.md#automatic-cleanup).
+    .index("by_profileId_and_pathId_and_isDeleted", ["profileId", "pathId", "isDeleted"]),
 
   // CLI Messages (individual messages in threads)
   cliMessages: defineTable({

@@ -7,10 +7,10 @@ import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permis
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
 import { errors } from "./errors";
-import { cliHistoryScopeValidator, configuredPathOf, folderRepos, cliWorktreeOpKindValidator, cliWorktreeOpStatusValidator, type CliProfilePathEntry } from "../lib/contracts/validators";
+import { cliHistoryScopeValidator, cliWorktreeOpKindValidator, cliWorktreeOpStatusValidator } from "../lib/contracts/validators";
 import { getCliProfileById } from "./lib/cliProfilesRepo";
-import { listOnlineSessionsByProfile } from "./lib/cliSessionsRepo";
-import { getThreadByCheckpointRef, listThreadsClaimedBySession } from "./threads/lib/cliThreadsRepo";
+import { getThreadByCheckpointRef } from "./threads/lib/cliThreadsRepo";
+import { isPathInUse } from "./lib/claims";
 import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_DOWNLOAD_FILE_BYTES, MAX_REVERT_ALL_FILES } from "./lib/constants";
 import { deleteStorageIfUnreferenced, getStorageSize, isStorageClaimed } from "../lib/storageRepo";
@@ -77,26 +77,6 @@ function toWorktreeOpItem(doc: Doc<"cliWorktreeOps">) {
     resultJson: doc.resultJson,
     createdAt: doc.createdAt,
   };
-}
-
-/**
- * Whether any active session holds a claim on a thread in this path (with `folder`, anywhere in its multi-repo
- * folder), or still running in it after an agent move (OS-2622).
- */
-async function isPathInUse(
-  ctx: Parameters<typeof listOnlineSessionsByProfile>[0],
-  profile: Doc<"cliProfiles">,
-  entry: Pick<CliProfilePathEntry, "id" | "path" | "kind" | "parentPathId">,
-  scope: "path" | "folder"
-): Promise<boolean> {
-  const sessions = await listOnlineSessionsByProfile(ctx, profile._id);
-  const claimedPerSession = await Promise.all(sessions.map((session) => listThreadsClaimedBySession(ctx, session._id)));
-  // For a revert, a thread anywhere in a multi-repo folder can edit each of its repos (cli-multi-repo-projects.md#checkpoints).
-  const folder = scope === "folder" ? configuredPathOf(profile.paths, entry.id) : undefined;
-  const folderId = folder && folderRepos(profile.paths, folder.id).length > 0 ? folder.id : undefined;
-  return claimedPerSession.flat().some((thread) => !thread.isDeleted && (thread.pathId === entry.id ||
-    (folderId !== undefined && configuredPathOf(profile.paths, thread.pathId)?.id === folderId) ||
-    (thread.git?.movedByAgent === true && thread.git.previousWorkingDirectory === entry.path)));
 }
 
 /**

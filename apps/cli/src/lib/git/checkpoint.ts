@@ -53,7 +53,7 @@ function timeLeft(deadline: number | undefined, fallback?: number): number | und
 }
 
 // Snapshot commits need an ident even in repos without user.name/email.
-const IDENT_ARGS = ["-c", "user.name=convoy", "-c", "user.email=cli@convoy.build"];
+export const IDENT_ARGS = ["-c", "user.name=convoy", "-c", "user.email=cli@convoy.build"];
 
 export function checkpointRef(threadId: string, runId: string, phase: "pre" | "post"): string {
   return `refs/convoy/checkpoints/${threadId}/${runId}/${phase}`;

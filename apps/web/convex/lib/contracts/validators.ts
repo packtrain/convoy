@@ -6,7 +6,8 @@ import { BOARD_GROUP_BY_VALUES } from "../../../lib/navigation/constants";
 import { isRecord } from "../../../lib/type-guards";
 import { deriveUniqueWorktreeBranchName } from "../../../lib/threads/worktree-branches";
 import { v, type Infer } from "convex/values";
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { WORKTREE_CLEANUP_DEFAULT_IDLE_DAYS } from "../../cli/lib/constants";
 import { Status } from "../../../lib/tasks/status";
 import { Priority } from "../../../lib/tasks/priority";
 import { isCatalogCliType, type CatalogCliRuntimeSlug, type CliRuntimeSlug as RuntimeCliType } from "../../cli/lib/runtimes/contracts";
@@ -1165,6 +1166,31 @@ export const cliThreadWorktreeSpecValidator = v.object({
 });
 export type CliThreadWorktreeSpec = Infer<typeof cliThreadWorktreeSpecValidator>;
 
+// Why Convoy removed a thread's worktree (docs/specs/cli-worktrees.md#automatic-cleanup).
+export const cliWorktreeCleanupReasonValidator = v.union(v.literal("done"), v.literal("idle"), v.literal("disk"), v.literal("cap"));
+export type CliWorktreeCleanupReason = Infer<typeof cliWorktreeCleanupReasonValidator>;
+
+// Set when cleanup removed the worktree, for the notice the next run shows; the changes stay in git on the machine.
+export const cliWorktreeRestoreValidator = v.object({
+  reason: cliWorktreeCleanupReasonValidator,
+  idleDays: v.optional(v.number()),
+  removedAt: v.number(),
+});
+export type CliWorktreeRestore = Infer<typeof cliWorktreeRestoreValidator>;
+
+// Per environment; absent means on (7 days) for a team environment, off for a user one.
+export const environmentWorktreeCleanupValidator = v.object({ enabled: v.boolean(), idleDays: v.number() });
+export type EnvironmentWorktreeCleanup = Infer<typeof environmentWorktreeCleanupValidator>;
+
+/** An environment's worktree cleanup with its scope's default. */
+export function toWorktreeCleanup(environment: Pick<Doc<"environments">, "scope" | "worktreeCleanup">): EnvironmentWorktreeCleanup {
+  return environment.worktreeCleanup ?? { enabled: environment.scope === "team", idleDays: WORKTREE_CLEANUP_DEFAULT_IDLE_DAYS };
+}
+
+// A worktree cleanup left because its changes are over the cap; admins see the count and size.
+export const oversizedWorktreeValidator = v.object({ path: v.string(), bytes: v.number() });
+export type OversizedWorktree = Infer<typeof oversizedWorktreeValidator>;
+
 export const cliThreadWorktreeValidator = v.object({
   parentPathId: v.string(),
   parentPath: v.optional(v.string()),
@@ -1175,6 +1201,7 @@ export const cliThreadWorktreeValidator = v.object({
   baseRef: v.optional(v.string()),
   startFromOrigin: v.optional(v.boolean()),
   status: cliThreadWorktreeStatusValidator,
+  restore: v.optional(cliWorktreeRestoreValidator),
 });
 export type CliThreadWorktree = Infer<typeof cliThreadWorktreeValidator>;
 

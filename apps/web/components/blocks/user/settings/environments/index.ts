@@ -1,2 +1,2 @@
 export { EnvironmentsSection } from "./environments-section";
-export { DeleteEnvironmentDialog, RenameEnvironmentDialog } from "./environment-dialogs";
+export { DeleteEnvironmentDialog, RenameEnvironmentDialog, WorktreeCleanupDialog } from "./environment-dialogs";

@@ -650,6 +650,201 @@ describe("cli worktrees", () => {
     });
   });
 
+  describe("automatic cleanup", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+
+    async function setupCleanup(scope: "team" | "user" = "team") {
+      const s = await setup();
+      const environmentId = await s.t.run((db) => db.db.insert("environments", scope === "team"
+        ? { scope, organizationId: s.project.organizationId, projectIds: [s.project._id], connectedProjectIds: [s.project._id], createdBy: s.user._id, name: "Box", mode: "isolated", createdAt: 0, isDeleted: false }
+        : { scope, userId: s.user._id, apiKeyId: s.session.apiKeyId, availability: "all", name: "Laptop", mode: "isolated", createdAt: 0, isDeleted: false }));
+      await s.t.run((db) => db.db.patch("cliProfiles", s.profile._id, { environmentId }));
+      return { ...s, environmentId };
+    }
+
+    async function worktreeWithThread(s: Awaited<ReturnType<typeof setup>>, branch: string, thread: Parameters<typeof s.ctx.cliThread>[3] = {}) {
+      const entry = buildPathEntry({ path: `/home/dev/repo-worktrees/${branch}`, kind: "worktree", parentPathId: s.repoPath.id, branch });
+      await s.t.run(async (db) => {
+        const profile = await db.db.get("cliProfiles", s.profile._id);
+        await db.db.patch("cliProfiles", s.profile._id, { paths: [...profile!.paths, entry] });
+      });
+      const created = await s.ctx.cliThread(s.user._id, s.project._id, s.profile._id, {
+        pathId: entry.id, path: entry.path,
+        git: { worktree: { parentPathId: s.repoPath.id, parentPath: s.repoPath.path, branch, baseRef: "main", startFromOrigin: true, status: "created" } },
+        ...thread,
+      });
+      return { entry, thread: created };
+    }
+
+    const plan = (s: Awaited<ReturnType<typeof setup>>, freePercent = 50) =>
+      s.t.mutation(api.cli.worktrees.planCleanup, { sessionId: s.session._id, apiKey: s.apiKey, freePercent });
+
+    test("is off without an environment and on a user's own environment by default, and then clears the oversized flag", async () => {
+      const s = await setup();
+      await worktreeWithThread(s, "feat/old", { lastActivityAt: Date.now() - 30 * DAY });
+      expect(await plan(s, 1)).toEqual({ enabled: false, worktrees: [] });
+
+      const personal = await setupCleanup("user");
+      await worktreeWithThread(personal, "feat/old", { lastActivityAt: Date.now() - 30 * DAY });
+      await personal.t.run((db) => db.db.patch("cliProfiles", personal.profile._id, { oversizedWorktrees: [{ path: "/x", bytes: 9 }] }));
+      expect(await plan(personal, 1)).toEqual({ enabled: false, worktrees: [] });
+      expect((await personal.t.run((db) => db.db.get("cliProfiles", personal.profile._id)))?.oversizedWorktrees).toBeUndefined();
+      await personal.asUser.mutation(api.cli.environments.setWorktreeCleanup, { environmentId: personal.environmentId, enabled: true, idleDays: 3 });
+      expect((await plan(personal)).worktrees).toMatchObject([{ reason: "idle" }]);
+    });
+
+    test("picks done and idle worktrees, never a busy one, and under disk pressure every one unused for an hour", async () => {
+      const s = await setupCleanup();
+      const done = await worktreeWithThread(s, "feat/done", { doneAt: Date.now() - 2 * DAY, isMarkedDone: true, lastActivityAt: Date.now() - 2 * DAY });
+      const idle = await worktreeWithThread(s, "feat/idle", { lastActivityAt: Date.now() - 8 * DAY });
+      const recent = await worktreeWithThread(s, "feat/recent", { lastActivityAt: Date.now() - DAY });
+      const older = await worktreeWithThread(s, "feat/older", { lastActivityAt: Date.now() - 3 * DAY });
+      await worktreeWithThread(s, "feat/just-used", { lastActivityAt: Date.now() - 30 * 60_000 });
+      await worktreeWithThread(s, "feat/queued", { lastActivityAt: Date.now() - 9 * DAY, hasPendingUserMessages: true });
+      await worktreeWithThread(s, "feat/running", { lastActivityAt: Date.now() - 9 * DAY, claimedBySessionId: s.session._id, claimLeaseExpiresAt: Date.now() + 60_000 });
+
+      expect((await plan(s)).worktrees).toEqual([
+        { pathId: done.entry.id, path: done.entry.path, parentPath: s.repoPath.path, branch: "feat/done", threadIds: [done.thread._id], reason: "done" },
+        expect.objectContaining({ pathId: idle.entry.id, reason: "idle" }),
+      ]);
+      expect((await plan(s, 10)).worktrees.map((worktree) => [worktree.pathId, worktree.reason])).toEqual([
+        [done.entry.id, "done"], [idle.entry.id, "idle"], [older.entry.id, "disk"], [recent.entry.id, "disk"],
+      ]);
+    });
+
+    test("deleted threads don't count toward a worktree's thread limit", async () => {
+      const s = await setupCleanup();
+      const { entry } = await worktreeWithThread(s, "feat/busy-history", { lastActivityAt: Date.now() - 8 * DAY });
+      for (let index = 0; index < 51; index += 1) {
+        await s.ctx.cliThread(s.user._id, s.project._id, s.profile._id, { pathId: entry.id, path: entry.path, isDeleted: true });
+      }
+      expect((await plan(s)).worktrees).toMatchObject([{ pathId: entry.id, reason: "idle" }]);
+    });
+
+    test("over the project's cap, each profile removes its share of the excess, after its done and idle picks, oversized ones taking no slot", async () => {
+      const s = await setupCleanup();
+      const otherEntries = ["a", "b"].map((name) => buildPathEntry({ path: `/other/${name}`, kind: "worktree", parentPathId: s.repoPath.id, branch: `feat/${name}` }));
+      await s.ctx.cliProfile(s.user._id, s.project._id, { paths: [s.repoPath, ...otherEntries], environmentId: s.environmentId });
+      const own: Awaited<ReturnType<typeof worktreeWithThread>>[] = [];
+      for (let index = 0; index < 30; index += 1) {
+        own.push(await worktreeWithThread(s, `feat/w${index}`, { lastActivityAt: Date.now() - DAY + index }));
+      }
+      // A worktree made in a shell counts too: every profile is counted by its entries.
+      const shell = buildPathEntry({ path: "/home/dev/repo-worktrees/shell", kind: "worktree", parentPathId: s.repoPath.id, branch: "shell" });
+      await s.t.run(async (db) => {
+        const profile = await db.db.get("cliProfiles", s.profile._id);
+        await db.db.patch("cliProfiles", s.profile._id, {
+          paths: [...profile!.paths, shell],
+          oversizedWorktrees: [own[0]!, own[1]!].map(({ entry }) => ({ path: entry.path, bytes: 9_000_000 })),
+        });
+        await db.db.patch("cliThreads", own[0]!.thread._id, { isMarkedDone: true, doneAt: Date.now() - 2 * DAY, lastActivityAt: Date.now() - 2 * DAY });
+        await db.db.patch("cliThreads", own[1]!.thread._id, { lastActivityAt: Date.now() - 5 * DAY });
+        await db.db.patch("cliThreads", own[2]!.thread._id, { lastActivityAt: Date.now() - 4 * DAY });
+        await db.db.patch("cliThreads", own[3]!.thread._id, { lastActivityAt: Date.now() - 3 * DAY });
+      });
+      // 31 own + 2 other = 33, 3 over: this profile's share is all 3. The done one and the oldest are too large to save,
+      // so they are tried but take no slot.
+      expect((await plan(s)).worktrees.map((worktree) => [worktree.pathId, worktree.reason])).toEqual([
+        [own[0]!.entry.id, "done"], [own[1]!.entry.id, "cap"], [own[2]!.entry.id, "cap"], [own[3]!.entry.id, "cap"], [own[4]!.entry.id, "cap"],
+      ]);
+    });
+
+    test("the cap's shares add up to the excess, so two profiles never both remove one", async () => {
+      const s = await setupCleanup();
+      const otherEntries = Array.from({ length: 16 }, (_, index) => buildPathEntry({ path: `/other/${index}`, kind: "worktree", parentPathId: s.repoPath.id, branch: `feat/o${index}` }));
+      await s.ctx.cliProfile(s.user._id, s.project._id, { paths: [s.repoPath, ...otherEntries], environmentId: s.environmentId });
+      const own: Awaited<ReturnType<typeof worktreeWithThread>>[] = [];
+      for (let index = 0; index < 15; index += 1) own.push(await worktreeWithThread(s, `feat/w${index}`, { lastActivityAt: Date.now() - DAY }));
+      // 31, one over: the profile with 16 takes it.
+      expect((await plan(s)).worktrees).toEqual([]);
+      expect(await s.t.mutation(api.cli.worktrees.removeForCleanup, { sessionId: s.session._id, apiKey: s.apiKey, pathId: own[0]!.entry.id, reason: "cap" })).toBe(false);
+    });
+
+    test("removal points every thread of the worktree back at its parent with a spec that recreates it", async () => {
+      const s = await setupCleanup();
+      const { entry, thread } = await worktreeWithThread(s, "feat/idle", { lastActivityAt: Date.now() - 8 * DAY });
+      const second = await s.ctx.cliThread(s.user._id, s.project._id, s.profile._id, { pathId: entry.id, path: entry.path, lastActivityAt: Date.now() - 9 * DAY });
+
+      // The plan said done; the rule that holds now is idle, and the notice says so.
+      expect(await s.t.mutation(api.cli.worktrees.removeForCleanup, { sessionId: s.session._id, apiKey: s.apiKey, pathId: entry.id, reason: "done" })).toBe(true);
+      // No new thread can pick the folder while it is being deleted.
+      expect((await s.t.run((db) => db.db.get("cliProfiles", s.profile._id)))?.paths.map((path) => path.id)).not.toContain(entry.id);
+      for (const id of [thread._id, second._id]) {
+        const stored = await s.t.run((db) => db.db.get("cliThreads", id));
+        expect(stored).toMatchObject({ pathId: s.repoPath.id, path: s.repoPath.path, git: { worktree: {
+          parentPathId: s.repoPath.id, parentPath: s.repoPath.path, branch: "feat/idle", baseRef: "main", startFromOrigin: true, status: "pending",
+          restore: { reason: "idle", idleDays: 7, removedAt: expect.any(Number) },
+        } } });
+      }
+    });
+
+    test("removal refuses once a message is queued, the rule no longer holds, or cleanup was turned off", async () => {
+      const s = await setupCleanup();
+      const { entry, thread } = await worktreeWithThread(s, "feat/idle", { lastActivityAt: Date.now() - 8 * DAY });
+      const args = { sessionId: s.session._id, apiKey: s.apiKey, pathId: entry.id, reason: "idle" as const };
+      const kept = async () => expect(await s.t.run((db) => db.db.get("cliThreads", thread._id))).toMatchObject({ pathId: entry.id });
+
+      await s.t.run((db) => db.db.patch("cliThreads", thread._id, { hasPendingUserMessages: true }));
+      expect(await s.t.mutation(api.cli.worktrees.removeForCleanup, args)).toBe(false);
+      await s.t.run((db) => db.db.patch("cliThreads", thread._id, { hasPendingUserMessages: false, lastActivityAt: Date.now() - 60_000 }));
+      // Used a minute ago, between the plan and its turn: no rule holds.
+      expect(await s.t.mutation(api.cli.worktrees.removeForCleanup, args)).toBe(false);
+      expect(await s.t.mutation(api.cli.worktrees.removeForCleanup, { ...args, reason: "disk" })).toBe(false);
+      await s.t.run((db) => db.db.patch("cliThreads", thread._id, { lastActivityAt: Date.now() - 8 * DAY }));
+      // A workflow lane on the same branch is being set up on the parent: it may be reusing this folder.
+      const lane = await s.ctx.cliThread(s.user._id, s.project._id, s.profile._id, {
+        pathId: s.repoPath.id, path: s.repoPath.path, claimedBySessionId: s.session._id, claimLeaseExpiresAt: Date.now() + 60_000,
+        git: { worktree: { parentPathId: s.repoPath.id, parentPath: s.repoPath.path, branch: "feat/idle", status: "pending" } },
+      });
+      expect(await s.t.mutation(api.cli.worktrees.removeForCleanup, args)).toBe(false);
+      await s.t.run((db) => db.db.patch("cliThreads", lane._id, { claimedBySessionId: undefined }));
+      await s.asUser.mutation(api.cli.environments.setWorktreeCleanup, { environmentId: s.environmentId, enabled: false, idleDays: 7 });
+      expect(await s.t.mutation(api.cli.worktrees.removeForCleanup, args)).toBe(false);
+      await kept();
+    });
+
+    test("resolving the recreated worktree drops its restore", async () => {
+      const s = await setupCleanup();
+      const { entry, thread } = await worktreeWithThread(s, "feat/idle", { lastActivityAt: Date.now() - 8 * DAY });
+      await s.t.mutation(api.cli.worktrees.removeForCleanup, { sessionId: s.session._id, apiKey: s.apiKey, pathId: entry.id, reason: "idle" });
+      await s.t.run(async (db) => {
+        await db.db.patch("cliThreads", thread._id, { claimedBySessionId: s.session._id });
+        await db.db.insert("cliThreadClaimLeases", { threadId: thread._id, expiresAt: Date.now() + 60_000 });
+      });
+      await s.t.mutation(api.cli.worktrees.resolveCreated, { threadId: thread._id, sessionId: s.session._id, apiKey: s.apiKey, path: entry.path, branch: "feat/idle" });
+      const stored = await s.t.run((db) => db.db.get("cliThreads", thread._id));
+      expect(stored?.git?.worktree).toMatchObject({ status: "created" });
+      expect(stored?.git?.worktree).not.toHaveProperty("restore");
+    });
+
+    test("oversized worktrees are kept on the profile only while they are its worktrees, and only what a sweep checked changes", async () => {
+      const s = await setupCleanup();
+      const { entry } = await worktreeWithThread(s, "feat/big");
+      const { entry: other } = await worktreeWithThread(s, "feat/other");
+      const report = (checked: string[], worktrees: { path: string; bytes: number }[]) =>
+        s.t.mutation(api.cli.worktrees.reportOversizedWorktrees, { sessionId: s.session._id, apiKey: s.apiKey, checked, worktrees });
+      const flagged = async () => (await s.t.run((db) => db.db.get("cliProfiles", s.profile._id)))?.oversizedWorktrees;
+      await report([entry.path, "/elsewhere"], [{ path: entry.path, bytes: 9_000_000 }, { path: "/elsewhere", bytes: 1 }]);
+      expect(await flagged()).toEqual([{ path: entry.path, bytes: 9_000_000 }]);
+      // A sweep that only reached the other worktree leaves this flag alone.
+      await report([other.path], []);
+      expect(await flagged()).toEqual([{ path: entry.path, bytes: 9_000_000 }]);
+      await report([entry.path], []);
+      expect(await flagged()).toBeUndefined();
+    });
+
+    test("a path whose checkout moved to another branch since its threads ran there is never planned", async () => {
+      const s = await setupCleanup();
+      const { entry } = await worktreeWithThread(s, "feat/a", { lastActivityAt: Date.now() - 8 * DAY });
+      // A shell replaced the worktree with another one at the same path; the scan kept the path's ID.
+      await s.t.run(async (db) => {
+        const profile = await db.db.get("cliProfiles", s.profile._id);
+        await db.db.patch("cliProfiles", s.profile._id, { paths: profile!.paths.map((path) => (path.id === entry.id ? { ...path, branch: "feat/b" } : path)) });
+      });
+      expect((await plan(s)).worktrees).toEqual([]);
+    });
+  });
+
   describe("path merge helpers", () => {
     test("mergeProfilePaths preserves worktrees of surviving parents", () => {
       const parent = buildPathEntry({ path: "/repo" });
