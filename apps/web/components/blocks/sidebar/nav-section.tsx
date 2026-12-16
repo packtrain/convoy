@@ -1,10 +1,8 @@
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { ChevronRight } from "lucide-react";
-import { ElementType, useState } from "react";
+import { ElementType } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 export function NavSection({
@@ -31,55 +29,6 @@ export function NavSection({
         {actions}
       </div>
       <SidebarGroupContent>{children}</SidebarGroupContent>
-    </SidebarGroup>
-  );
-}
-
-export type NavSectionVariant = "default" | "menu-item";
-
-export function NavSectionCollapsible({
-  Icon,
-  title,
-  children,
-  variant = "default",
-  className,
-  classNameChildContainer,
-  classNameLabel,
-  actions,
-  defaultOpen = false,
-  showChevron: showChevronProp = true,
-  ...props
-}: {
-  showChevron?: boolean;
-  Icon?: ElementType;
-  title: string;
-  children: React.ReactNode;
-  variant?: NavSectionVariant;
-  className?: string;
-  classNameChildContainer?: string;
-  classNameLabel?: string;
-  actions?: React.ReactNode;
-} & React.ComponentPropsWithoutRef<typeof Collapsible>) {
-  const showChevron = showChevronProp && children && Icon;
-  const [open, setOpen] = useState(defaultOpen);
-
-  return (
-    <SidebarGroup className={className}>
-      <Collapsible defaultOpen={defaultOpen} onOpenChange={setOpen} {...props}>
-        <div className="cursor-pointer hover:bg-sidebar-accent hover:text-sidebar-accent-foreground rounded-md flex justify-between items-center w-full group/section">
-          <CollapsibleTrigger asChild>
-            <SidebarGroupLabel className={cn("flex-1", variant === "menu-item" && "text-sidebar-foreground text-sm font-normal", classNameLabel)}>
-              {Icon && <Icon className={cn("size-4 shrink-0 mr-2", showChevron && "group-hover/section:hidden")} />}
-              {showChevron && <ChevronRight className={cn("size-4 shrink-0 mr-2 transition-transform duration-200 hidden group-hover/section:block", showChevron && open && "rotate-90")} />}
-              {title}
-            </SidebarGroupLabel>
-          </CollapsibleTrigger>
-          {actions}
-        </div>
-        <CollapsibleContent>
-          <SidebarGroupContent className={cn(variant === "menu-item" && "pl-0", classNameChildContainer)}>{children}</SidebarGroupContent>
-        </CollapsibleContent>
-      </Collapsible>
     </SidebarGroup>
   );
 }
