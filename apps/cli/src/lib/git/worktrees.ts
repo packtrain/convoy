@@ -163,6 +163,8 @@ export interface CreateWorktreeInput {
   branch: string;
   baseRef?: string;
   startFromOrigin?: boolean;
+  /** Extra environment for the fetch: a Space's run context, which its credential helper sends (OS-2687). */
+  fetchEnv?: Record<string, string>;
 }
 
 export interface CreateWorktreeResult {
@@ -205,8 +207,10 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
 
   let baseRef = input.baseRef ?? (await getDefaultBranch(parentPath)) ?? "HEAD";
   if (input.startFromOrigin && baseRef !== "HEAD") {
+    // No one answers a prompt on a worker: a missing login fails the fetch, and so the thread start.
     await runGit(parentPath, ["fetch", "origin", baseRef], {
       timeoutMs: 120_000,
+      env: { GIT_TERMINAL_PROMPT: "0", ...input.fetchEnv },
     });
     baseRef = `origin/${baseRef}`;
   }

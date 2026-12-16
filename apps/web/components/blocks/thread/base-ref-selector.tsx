@@ -550,7 +550,10 @@ function UnpushedBaseDialog({
   );
 }
 
-export type WorkspaceSelectorsProps = Omit<BaseRefSelectorProps, "compact" | "iconOnly">;
+export type WorkspaceSelectorsProps = Omit<BaseRefSelectorProps, "compact" | "iconOnly"> & {
+  /** A team Space: every thread starts in a new worktree from origin, so there is no "Work locally" (cli-team-environments.md). */
+  worktreeOnly?: boolean;
+};
 
 /**
  * Split environment + branch selectors for the composer top bar (OS-1218): "Start in"
@@ -563,10 +566,14 @@ export function WorkspaceSelectors({
   pathId,
   paths,
   isProfileOnline,
-  value,
+  value: selected,
   onChange,
   disabled = false,
+  worktreeOnly = false,
 }: WorkspaceSelectorsProps) {
+  // The submit turns "Work locally" into a new worktree from origin, so the selector shows that.
+  const value = useMemo((): BaseRefSelection | undefined => worktreeOnly && (!selected || selected.type === "current")
+    ? { type: "branch", baseRef: undefined, startFromOrigin: true, branch: undefined } : selected, [selected, worktreeOnly]);
   const [envOpen, setEnvOpen] = useState(false);
   const [branchOpen, setBranchOpen] = useState(false);
   const [branchDialogOpen, setBranchDialogOpen] = useState(false);
@@ -575,29 +582,33 @@ export function WorkspaceSelectors({
   const parentEntry = paths.find((path) => path.id === pathId && isWorktreeParent(paths, path));
   const worktrees = useMemo(() => paths.filter((path) => path.kind === "worktree" && path.parentPathId === pathId), [paths, pathId]);
 
-  const { refs, refsLoading, currentBranch } = useBaseRefScan({
+  const { refs: scannedRefs, refsLoading, currentBranch } = useBaseRefScan({
     profileId,
     pathId,
     enabled: isProfileOnline && Boolean(parentEntry) && !disabled,
     open: envOpen || branchOpen,
   });
+  // A Space fetches its base from GitHub, so a branch only this machine has can't be one.
+  const refs = useMemo(() => worktreeOnly ? scannedRefs.filter((ref) => ref.remoteOnly || ref.onOrigin) : scannedRefs, [scannedRefs, worktreeOnly]);
   const { confirmRemovePathId, setConfirmRemovePathId, handleRemoveClick } = useWorktreeRemoval({ profileId, value, onChange });
 
   const branchSelection = value?.type === "branch" ? value : undefined;
-  const startFromOrigin = branchSelection?.startFromOrigin ?? false;
+  const startFromOrigin = worktreeOnly || (branchSelection?.startFromOrigin ?? false);
   const [pendingUnpushed, setPendingUnpushed] = useState<{ selection: BranchSelection; ref: ScannedRef } | null>(null);
 
   // Every new-worktree change goes through here: it remembers the toggle and
   // asks first when a local base has unpushed commits (cli-worktrees.md).
   const applyBranch = useCallback(
     (selection: BranchSelection) => {
-      persistStartFromOrigin(selection.startFromOrigin);
+      if (!worktreeOnly) persistStartFromOrigin(selection.startFromOrigin);
       onChange(selection);
     },
-    [onChange]
+    [onChange, worktreeOnly]
   );
   const chooseBranch = useCallback(
-    (selection: BranchSelection) => {
+    (chosen: BranchSelection) => {
+      // A Space always starts from origin, so the personal preference and the unpushed-commits question don't apply.
+      const selection = worktreeOnly ? { ...chosen, startFromOrigin: true } : chosen;
       const ref = refs.find((candidate) => (selection.baseRef ? candidate.name === selection.baseRef : candidate.isDefault));
       if (!selection.startFromOrigin && ref?.ahead) {
         setBranchOpen(false);
@@ -606,7 +617,7 @@ export function WorkspaceSelectors({
       }
       applyBranch(selection);
     },
-    [applyBranch, refs]
+    [applyBranch, refs, worktreeOnly]
   );
 
   const handleDialogCreate = useCallback(
@@ -681,7 +692,7 @@ export function WorkspaceSelectors({
         <ModelSelectorDropdownContent className="[&_[data-slot=command]]:p-0" sheetTitle="Start in">
           <ModelSelectorDropdownList>
             <ModelSelectorDropdownGroup heading="Start in">
-              <ModelSelectorDropdownItem
+              {!worktreeOnly && <ModelSelectorDropdownItem
                 value="work locally"
                 onSelect={() => {
                   onChange(undefined);
@@ -692,7 +703,7 @@ export function WorkspaceSelectors({
                 <Laptop className="size-3.5 shrink-0 opacity-70" />
                 <ModelSelectorDropdownName>Work locally</ModelSelectorDropdownName>
                 <RowEnd checked={environment === "local"}>{currentBranch && <RefBadge>{currentBranch}</RefBadge>}</RowEnd>
-              </ModelSelectorDropdownItem>
+              </ModelSelectorDropdownItem>}
               {worktrees.map((worktree) => (
                 <ModelSelectorDropdownItem
                   key={worktree.id}
@@ -795,7 +806,7 @@ export function WorkspaceSelectors({
             </ModelSelectorDropdownList>
             <div className="border-t border-border px-2 py-1.5 pt-2.5 text-xs text-muted-foreground">
               {!isProfileOnline && <p className="pb-1">CLI offline. Branch list is unavailable.</p>}
-              <label className="flex items-center justify-between gap-2 cursor-pointer">
+              {worktreeOnly ? <p>Starts from origin.</p> : <label className="flex items-center justify-between gap-2 cursor-pointer">
                 <span>Start from origin</span>
                 <Switch
                   checked={startFromOrigin}
@@ -808,7 +819,7 @@ export function WorkspaceSelectors({
                     })
                   }
                 />
-              </label>
+              </label>}
             </div>
             <div className="p-1">
               <button

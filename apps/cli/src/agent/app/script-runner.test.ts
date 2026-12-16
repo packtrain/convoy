@@ -34,6 +34,15 @@ describe("script runner (OS-1886)", () => {
     expect(result.scriptResult?.outputTail).toContain("feat/x:has-path\n");
   });
 
+  // Closest is the env test above; the run's context comes from the run options, not the request.
+  it("hands the script its run's thread context, so a Space's git helper and `convoy` work there (OS-2687)", async () => {
+    const execution = createScriptRunner().execute(process.cwd(), 'echo "ctx=${CONVOY_THREAD_CONTEXT:-none}"', {
+      cliType: "claude-code", threadId: "t", threadContext: "signed", scriptRequest: { script: 'echo "ctx=${CONVOY_THREAD_CONTEXT:-none}"', timeoutMs: 10_000 } });
+    let next = await execution.next();
+    while (!next.done) next = await execution.next();
+    expect(next.value.scriptResult?.outputTail).toContain("ctx=signed\n");
+  });
+
   it("never hands the script the CLI's Convoy API key (OS-2705)", async () => {
     vi.stubEnv("CONVOY_API_KEY", "sk_user_secret");
     try {

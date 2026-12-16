@@ -160,7 +160,7 @@ describe("worktree op processor", () => {
       await vi.waitFor(() => expect(mutation.mock.calls.some(([, args]) => args?.opId === "op_1")).toBe(true));
       const completion = mutation.mock.calls.find(([, args]) => args?.opId === "op_1")?.[1];
       const { refs } = JSON.parse(completion.resultJson as string) as { refs: Record<string, unknown>[] };
-      expect(refs.find((ref) => ref.name === "main")).toEqual({ name: "main", isCurrent: true, remoteOnly: false, ahead: 1, isDefault: true });
+      expect(refs.find((ref) => ref.name === "main")).toEqual({ name: "main", isCurrent: true, remoteOnly: false, ahead: 1, isDefault: true, onOrigin: true });
       expect(refs.find((ref) => ref.name === "feature")).toEqual({ name: "feature", isCurrent: false, remoteOnly: false });
     });
 

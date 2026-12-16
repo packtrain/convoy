@@ -215,6 +215,13 @@ type CloneToken = (url: string, apiKey: string, requestId: PendingSetup["_id"]) 
 const fetchCloneToken: CloneToken = async (url, apiKey, requestId) =>
   (await createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey, timeoutMs: 30_000 }).action(api.integrations.github.cloneTokens.mintByKey, { apiKey, requestId }))?.token ?? null;
 
+type TeamClones = (url: string, apiKey: string, requestId: PendingSetup["_id"]) => Promise<Array<{ url: string; folder: string; token: string }> | null>;
+/** A team setup's clones: each repository the project links, with its own read-only token (OS-2687). */
+const fetchTeamClones: TeamClones = (url, apiKey, requestId) =>
+  createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey, timeoutMs: 60_000 }).action(api.integrations.github.cloneTokens.mintTeamByKey, { apiKey, requestId });
+
+const LAUNCHER_PREDATES_CLONES = "This environment's project launcher predates clones from the web. Rerun install.py with the same arguments, or for a managed Docker environment run convoy environment update on the host, then retry.";
+
 type MemberKey = (url: string, apiKey: string, requestId: PendingSetup["_id"]) => Promise<FunctionReturnType<typeof api.cli.setupRequests.createWorkerKeyByKey>>;
 /** A team request's worker key, minted by the backend for that member and project from the machine key. */
 const mintMemberKey: MemberKey = (url, apiKey, requestId) =>
@@ -249,8 +256,9 @@ export function setupRoot(mounts = managedMounts(), home = homedir()): string {
  */
 export async function runSetupRequest(url: string, apiKey: string, request: PendingSetup,
   { add = addProject, report = reportFailure, root = setupRoot(), mode = environmentMode(), profiles = () => readConfig().profiles, token = fetchCloneToken,
-    launcher = inspectProjectEnvironmentAsync, memberKey = mintMemberKey, teamKeys = applyTeamBindings, dropTeamKeys = dropTeamBindings, scope = "user" }:
-  { add?: typeof addProject; report?: SetupReport; root?: string; mode?: EnvironmentMode; profiles?: () => ConfigFile["profiles"]; token?: CloneToken;
+    launcher = inspectProjectEnvironmentAsync, memberKey = mintMemberKey, teamKeys = applyTeamBindings, dropTeamKeys = dropTeamBindings, scope = "user",
+    teamClones = fetchTeamClones }:
+  { add?: typeof addProject; report?: SetupReport; root?: string; mode?: EnvironmentMode; profiles?: () => ConfigFile["profiles"]; token?: CloneToken; teamClones?: TeamClones;
     launcher?: () => Promise<{ capabilities?: string[] }>; memberKey?: MemberKey; teamKeys?: (identity: string) => void; dropTeamKeys?: (identity: string) => void;
     /** The local enrollment's scope, which decides a team request, never the request's own shape (OS-2685). */
     scope?: "user" | "team" } = {}): Promise<boolean> {
@@ -264,7 +272,8 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
     profile.project_isolation && profile.project_id === request.projectId && normalizeConvexUrl(profile.url) === normalizeConvexUrl(url) &&
     executionIdentityOf(profile.project_isolation)?.userId === identity?.userId)?.[0] : undefined;
   // A newer backend may ask for a source this CLI predates; never set up an empty folder instead.
-  if (identity === null || (request.source !== "empty" && !(request.source === "clone" && request.cloneUrl && !team))) {
+  // A team request's "clone" names no URL: it means the project's linked repositories.
+  if (identity === null || (request.source !== "empty" && !(request.source === "clone" && Boolean(request.cloneUrl) !== team))) {
     failure = new Error(`This CLI can't set up this workspace. Update the CLI on the environment, then retry.`);
   } else if (team !== (identity !== undefined)) {
     // A personal enrollment never takes a team request, nor a team one a personal request, so team keys stay in team workspaces.
@@ -285,11 +294,13 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
     const result: ProjectAddResult = { ok: false, registered: false, applied: false, retrySafe: true, phase: "validation" };
     let sandbox: string | undefined;
     try {
-      const isolatedClone = mode === "isolated" && request.source === "clone";
+      const isolatedClone = mode === "isolated" && request.source === "clone" && !team;
       // An older launcher keeps a failed clone pinned to its URL and drops the token.
-      if (isolatedClone && !(await launcher()).capabilities?.includes("clone-v2")) {
-        throw new Error("This environment's project launcher predates clones from the web. Rerun install.py with the same arguments, or for a managed Docker environment run convoy environment update on the host, then retry.");
-      }
+      if (isolatedClone && !(await launcher()).capabilities?.includes("clone-v2")) throw new Error(LAUNCHER_PREDATES_CLONES);
+      // A team workspace clones every repository the project links (OS-2687).
+      const repositories = team ? await teamClones(url, apiKey, request._id) : undefined;
+      if (repositories === null) throw new Error("This setup no longer runs on this environment. Nothing was set up.");
+      if (repositories?.length && !(await launcher()).capabilities?.includes("clone-repositories-v1")) throw new Error(LAUNCHER_PREDATES_CLONES);
       // A private GitHub repository clones with a token the backend mints for this request only.
       const cloneToken = isolatedClone ? await token(url, apiKey, request._id) : null;
       // A team workspace runs on its own worker key, in a sandbox of its own, on the team's default keys.
@@ -300,7 +311,8 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
       if (worker && identity) teamKeys(sandbox = projectIdentity(url, worker.organizationId, request.projectId, identity));
       await add(folder, { url, apiKey: worker?.key ?? apiKey, project: request.projectId, profileKey: request.profileKey, nonInteractive: true, mode,
         ...(worker && identity && { team: { identity, environmentKeyId: worker.environmentKeyId } }),
-        ...(request.source === "clone" && { clone: request.cloneUrl }), ...(cloneToken && { cloneToken }) }, result);
+        ...(request.cloneUrl && { clone: request.cloneUrl }), ...(cloneToken && { cloneToken }),
+        ...(repositories?.length && { repositories }) }, result);
       return true;
     } catch (error) {
       // A workspace that never registered gives back the default's copies, so failed setups don't fill the store.

@@ -30,6 +30,7 @@ import { workflowsCommand } from "./commands/workflows/index.js";
 import { profilesCommand } from "./commands/profiles/index.js";
 import { updateCommand } from "./commands/update/command.js";
 import { serviceCommand } from "./commands/service/command.js";
+import { gitCredentialCommand } from "./commands/git-credential/command.js";
 
 /**
  * Add global CLI options (--profile, --url, --api-key, --project) to a command.
@@ -58,6 +59,8 @@ export function registerCommands(program: Command): void {
   program.addCommand(serviceCommand);
   program.addCommand(attachCommand);
   program.addCommand(tuiCommand);
+  // Hidden: git runs it in a team Space (docs/specs/cli-team-environments.md#git-in-a-space).
+  program.addCommand(gitCredentialCommand, { hidden: true });
 
   // Integration commands
   program.addCommand(initCommand);

@@ -1329,6 +1329,7 @@ function ThreadComposerContent({
           value={selectorsProps.baseRef}
           onChange={onBaseRefChange}
           disabled={controlsDisabled}
+          worktreeOnly={baseRefProfile.environment?.scope === "team"}
         />
       )}
       {showWorkspaceSummary && workspaceSummary ? (

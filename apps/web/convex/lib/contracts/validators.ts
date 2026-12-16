@@ -4,6 +4,7 @@ import { BOARD_GROUP_BY_VALUES } from "../../../lib/navigation/constants";
  * Import these validators to ensure consistency across schema.ts and task modules.
  */
 import { isRecord } from "../../../lib/type-guards";
+import { deriveUniqueWorktreeBranchName } from "../../../lib/threads/worktree-branches";
 import { v, type Infer } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import { Status } from "../../../lib/tasks/status";
@@ -1113,6 +1114,22 @@ export function relativePathInside(folder: string, path: string): string | undef
 /** A worktree can branch from a detected repo or a configured path without repos (cli-multi-repo-projects.md#picking-a-repo). */
 export function isWorktreeParent<T extends { id: string; kind?: CliProfilePathKind; parentPathId?: string }>(paths: readonly T[], entry: T): boolean {
   return entry.kind === "repo" || (entry.kind === undefined && folderRepos(paths, entry.id).length === 0);
+}
+
+/**
+ * A Space thread's or workflow run's worktree: always new from origin in a repository, on a branch no other has unless
+ * named; none in an empty Space; null for the folder holding several. Spec: docs/specs/cli-team-environments.md#threads-run-in-worktrees
+ */
+export function spaceWorktree<T extends { id: string; kind?: CliProfilePathKind; parentPathId?: string; gitRemoteUrl?: string }>(
+  paths: readonly T[], entry: T, worktree: CliThreadWorktreeSpec | undefined, seed: string
+): CliThreadWorktreeSpec | undefined | null {
+  if (entry.gitRemoteUrl && isWorktreeParent(paths, entry)) {
+    // A base of `HEAD` would skip the fetch, so it means the default branch.
+    return worktree
+      ? { ...worktree, baseRef: worktree.baseRef === "HEAD" ? undefined : worktree.baseRef, startFromOrigin: true }
+      : { parentPathId: entry.id, branch: deriveUniqueWorktreeBranchName(seed), startFromOrigin: true };
+  }
+  return paths.some((path) => path.gitRemoteUrl && isWorktreeParent(paths, path)) ? null : undefined;
 }
 
 /** A worktree's HEAD commit as of the CLI's last scan, for the sidebar hover card (cli-worktrees.md#core-model). */

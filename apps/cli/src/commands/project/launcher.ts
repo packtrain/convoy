@@ -117,9 +117,12 @@ export function inspectProjectEnvironment() {
   return projectEnvironmentSchema.parse(projectRequest({ action: "list" }));
 }
 
-/** Off the calling thread, so a service clone keeps its heartbeats; the launcher bounds preparation at 300 s. */
+/** Off the calling thread, so a service clone keeps its heartbeats; the launcher bounds each clone at 300 s. */
 export async function prepareProject(request: Record<string, unknown>) {
-  return projectRegistrationSchema.parse(await launcherRequestAsync({ ...request, action: "add" }, 330_000, "Linux project launcher unavailable. Follow the project-isolation setup instructions."));
+  // The launcher starts no clone after 50 minutes, when a team setup's tokens near their hour.
+  const clones = Array.isArray(request.repositories) ? request.repositories.length : 1;
+  const timeoutMs = Math.min(30_000 + 300_000 * Math.max(1, clones), 56 * 60_000);
+  return projectRegistrationSchema.parse(await launcherRequestAsync({ ...request, action: "add" }, timeoutMs, "Linux project launcher unavailable. Follow the project-isolation setup instructions."));
 }
 
 /** Shared invocation; callers choose output routing and own the control pipe. */

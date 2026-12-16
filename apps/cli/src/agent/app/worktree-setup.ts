@@ -37,6 +37,8 @@ export interface PrepareWorktreeInput {
   /** Stop, claim loss and CLI shutdown; latched, so an abort before the spawn still counts. */
   signal: AbortSignal;
   threadId: string;
+  /** The run's context, for a Space's git credential helper in the script (OS-2687). */
+  threadContext?: string;
   cliType: string;
   runner: CliRuntimeRunner;
   emit: (chunk: ContentChunk) => void;
@@ -109,6 +111,7 @@ async function prepareUnlocked(input: PrepareWorktreeInput): Promise<CreateWorkt
     const execution = input.runner.execute(created.path, setup.script, {
       cliType: input.cliType,
       threadId: input.threadId,
+      threadContext: input.threadContext,
       scriptRequest: { script: setup.script, timeoutMs: WORKTREE_SETUP_TIMEOUT_MS, env },
     });
     let next = await execution.next();

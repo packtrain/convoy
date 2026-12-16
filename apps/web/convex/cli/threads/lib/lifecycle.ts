@@ -4,7 +4,7 @@ import type { MutationCtx } from "../../../_generated/server";
 import { ConvexError, type ObjectType } from "convex/values";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import { requireAuthorizedProject, type AuthenticatedAccess } from "../../../lib/access/permissions";
-import { isWorktreeParent, type CliScriptRequest } from "../../../lib/contracts/validators";
+import { isWorktreeParent, spaceWorktree, type CliScriptRequest } from "../../../lib/contracts/validators";
 import { ensure } from "../../../lib/shared/ensure";
 import { resolveSlashCommandComposerContent } from "../../../lib/slashCommands/composer";
 import { ProjectPermission } from "../../../../lib/authz/permissions";
@@ -25,6 +25,7 @@ import { insertAttachmentRef } from "../../lib/cliMessageAttachmentRefsRepo";
 import { requireThreadOwnership } from "../../lib/permissions";
 import { canForkReply, cliTypeSupportsFirstMessageRuntimeCommand, cliTypeSupportsFork } from "../../lib/runtimes/registry";
 import { getCliProfileById } from "../../lib/cliProfilesRepo";
+import { getEnvironmentById } from "../../lib/environmentsRepo";
 import {
   getMessageById,
   insertCliMessage,
@@ -60,7 +61,9 @@ import type { createThreadArgs, threadSelectionArgs } from "./validators";
 async function resolveThreadSelection(
   ctx: MutationCtx,
   access: { user: Doc<"users">; principal: AuthenticatedAccess },
-  args: ObjectType<typeof threadSelectionArgs>
+  args: ObjectType<typeof threadSelectionArgs>,
+  /** What a Space's derived branch is named after; defaults to the title. */
+  branchSeed = args.title ?? ""
 ): Promise<{
   profile: Doc<"cliProfiles">;
   task: Doc<"tasks"> | null;
@@ -90,6 +93,12 @@ async function resolveThreadSelection(
 
   await requireAuthorizedProject(ctx, principal, profile.projectId, ProjectPermission.CLI_THREAD);
 
+  const team = profile.environmentId ? (await getEnvironmentById(ctx, profile.environmentId))?.scope === "team" : false;
+  // A Space's thread runs in a new worktree from origin, never on its checkout (cli-team-environments.md#threads-run-in-worktrees).
+  const resolvedWorktree = team && pathEntry.kind !== "worktree" ? spaceWorktree(profile.paths, pathEntry, args.worktree, branchSeed) : args.worktree;
+  ensure(resolvedWorktree).notEq(null, errors.TEAM_THREAD_NEEDS_WORKTREE);
+  const newWorktree = resolvedWorktree ?? undefined;
+
   // Bind the Project agent (OS-1138) and snapshot its prompt; an agent without a
   // prompt is still bindable (attribution only).
   let agentPromptSnapshot: string | undefined;
@@ -109,9 +118,9 @@ async function resolveThreadSelection(
   const pullRequestChecks = args.pullRequestChecks
     ? await requirePullRequestChecksHead(ctx, profile.projectId, pullRequest, args.pullRequestChecks.headSha)
     : undefined;
-  const parent = args.worktree ? pathEntry : profile.paths.find((path) => path.id === pathEntry.parentPathId);
-  const worktree = args.worktree
-    ? { ...args.worktree, status: "pending" as const }
+  const parent = newWorktree ? pathEntry : profile.paths.find((path) => path.id === pathEntry.parentPathId);
+  const worktree = newWorktree
+    ? { ...newWorktree, status: "pending" as const }
     : pathEntry.kind === "worktree" && parent && pathEntry.branch
       ? { parentPathId: parent.id, branch: pathEntry.branch, status: "created" as const }
       : undefined;
@@ -135,7 +144,7 @@ async function resolveThreadSelection(
       projectAgentId: args.projectAgentId,
       agentPromptSnapshot,
       agentFilesSnapshot,
-      executionBranch: !args.worktree && pathEntry.kind !== "worktree" ? normalizeExecutionBranch(args.initialBranch) : undefined,
+      executionBranch: !newWorktree && pathEntry.kind !== "worktree" ? normalizeExecutionBranch(args.initialBranch) : undefined,
       worktree: worktree ? { ...worktree, parentPath: parent?.path, parentGitRemoteUrl: parent?.gitRemoteUrl } : undefined,
       // The creating selection, denormalized as the thread's last-used one (OS-1454).
       lastUsedCliSelection: normalizeMessageSelection({
@@ -256,7 +265,7 @@ export async function createThreadCore(
 ): Promise<{ threadId: Id<"cliThreads">; userMessageId: Id<"cliMessages"> }> {
   const { user } = access;
   const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest } = lineage ?? {};
-  const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args);
+  const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args, args.title ?? args.content);
   const guidePullRequest = args.pullRequestGuide
     ? await requireStoredPullRequestAtHead(ctx, profile.projectId, pullRequest, args.pullRequestGuide.headSha, {
         notConnected: errors.GUIDE_NEEDS_CONNECTED_PULL_REQUEST,

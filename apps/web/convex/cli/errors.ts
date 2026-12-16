@@ -29,6 +29,7 @@ export const errors = {
   PROJECT_ENVIRONMENTS_MANAGE_REQUIRED: "Only project admins can connect environments.",
   TEAM_ENVIRONMENT_NOT_ALLOWED: "This environment isn't allowed in this project. An organization admin allows projects in Organization settings → Environments.",
   TEAM_ENVIRONMENT_NOT_CONNECTED: "This environment isn't connected to this project.",
+  TEAM_THREAD_NEEDS_WORKTREE: "A team environment runs each thread in a worktree of one of its repositories. Pick a repository, not the folder that holds them.",
   PROFILE_OF_OTHER_ENVIRONMENT: "This profile key belongs to a workspace on another environment. Use another profile key.",
   ENVIRONMENT_NAME_REQUIRED: "Enter a name.",
   ENVIRONMENT_NAME_TOO_LONG: "Environment name is too long: at most 100 characters.",

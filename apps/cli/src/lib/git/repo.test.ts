@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runGit } from "./exec.js";
-import { discoverRepositories, folderRepoPaths, getCurrentBranch, listRepositoryPaths, readRepoBranches } from "./repo.js";
+import { discoverRepositories, folderRepoPaths, getCurrentBranch, listBranchRefs, listRepositoryPaths, readRepoBranches } from "./repo.js";
 
 describe("getCurrentBranch (real git)", () => {
   let repo: string;
@@ -38,6 +39,19 @@ describe("getCurrentBranch (real git)", () => {
 
   it("returns null for a missing directory", async () => {
     expect(await getCurrentBranch(join(repo, "missing"))).toBeNull();
+  });
+
+  // No closer test: listBranchRefs had none; worktree-op-processor.test.ts covers `ahead` on a few refs only.
+  it("caps local and origin branches separately, so new local branches never push origin's out (CR OS-2687 round 3 #1)", async () => {
+    const git = (...args: string[]) => runGit(repo, ["-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+    await git("update-ref", "refs/remotes/origin/release", "HEAD");
+    await git("commit", "--allow-empty", "-m", "newer", "--date=2030-01-01T00:00:00Z");
+    execFileSync("git", ["update-ref", "--stdin"], { cwd: repo, input: Array.from({ length: 500 }, (_, n) => `create refs/heads/local-${n} HEAD\n`).join("") });
+    const refs = await listBranchRefs(repo);
+    expect(refs.filter((ref) => !ref.isRemote)).toHaveLength(500);
+    expect(refs.find((ref) => ref.name === "origin/release")).toBeDefined();
+    // Still newest first across both.
+    expect(refs.at(-1)?.name).toBe("origin/release");
   });
 });
 

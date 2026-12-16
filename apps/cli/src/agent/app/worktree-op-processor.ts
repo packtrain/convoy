@@ -41,6 +41,8 @@ export interface WorktreeOpRef {
   ahead?: number;
   /** The branch a new worktree without a base starts from. */
   isDefault?: boolean;
+  /** A local branch `origin/<name>` also exists for; a team Space lists only those and remote-only ones. */
+  onOrigin?: true;
 }
 
 export interface WorktreeOpProcessor {
@@ -58,6 +60,7 @@ export interface WorktreeOpProcessor {
  */
 export function dedupeBranchRefs(refs: BranchRef[], defaultBranch?: string | null): WorktreeOpRef[] {
   const localNames = new Set(refs.filter((ref) => !ref.isRemote).map((ref) => ref.name));
+  const originNames = new Set(refs.filter((ref) => ref.isRemote).map((ref) => ref.name.slice("origin/".length)));
   const seen = new Set<string>();
   const deduped: WorktreeOpRef[] = [];
 
@@ -73,6 +76,7 @@ export function dedupeBranchRefs(refs: BranchRef[], defaultBranch?: string | nul
       remoteOnly: ref.isRemote,
       ...(ref.ahead !== undefined ? { ahead: ref.ahead } : {}),
       ...(name === defaultBranch ? { isDefault: true } : {}),
+      ...(!ref.isRemote && originNames.has(name) ? { onOrigin: true as const } : {}),
     });
   }
 

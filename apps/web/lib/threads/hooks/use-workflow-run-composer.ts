@@ -45,7 +45,7 @@ interface UseWorkflowRunComposerOptions {
   onStarted?: (containerId: Id<"cliThreads">, runId: Id<"workflowRuns">) => void | Promise<void>;
   organizationSlug: string;
   projectAlias: string;
-  profiles: Array<{ _id: Id<"cliProfiles">; paths: BaseRefPathEntry[] }>;
+  profiles: Array<{ _id: Id<"cliProfiles">; paths: BaseRefPathEntry[]; environment?: { scope?: "user" | "team" } }>;
   draftState: { profileId: string; pathId: string; baseRef: BaseRefSelection | undefined };
   draft: ThreadComposerDraft | undefined;
   setDraft: (patch: ThreadDraftPatch) => void;
@@ -191,11 +191,14 @@ export function useWorkflowRunComposer({
         // The derived-branch fallback seeds from the prompt (per the spec),
         // suffixed so repeat runs of one workflow don't collide on the name.
         const promptFirstLine = text.split("\n").find((line) => line.trim().length > 0)?.trim() ?? workflow.name;
+        // A Space's runs never share a branch, so the task doesn't name it (cli-team-environments.md#threads-run-in-worktrees).
+        const team = selectedProfile.environment?.scope === "team";
         const target = resolveThreadTarget({
-          selection: withTaskBranchFallback(draftState.baseRef, task),
+          selection: team ? draftState.baseRef : withTaskBranchFallback(draftState.baseRef, task),
           pathId: draftState.pathId,
           paths: selectedProfile.paths,
           messageSeed: `${promptFirstLine} ${Date.now().toString(36).slice(-4)}`,
+          worktreeOnly: team,
         });
         const definitionPrompt = firstPromptStepOf(workflow.draftDefinition)?.action.content.displayContent;
         // No prompt step to override → typed text becomes the run's Kickoff step.

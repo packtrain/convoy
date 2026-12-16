@@ -326,6 +326,36 @@ describe("connect command concurrency", () => {
     expect(output.trim()).toBe(JSON.stringify(["--version"]));
   });
 
+  // Closest is the test above, which a team worker extends with git's environment.
+  it("a team worker's runs get git credentials from `convoy git-credential`, and a personal worker's don't (OS-2687)", async () => {
+    if (process.platform === "win32") return;
+    const before = { ...process.env };
+    // Git config the bridge inherits stays first; the helper entries follow it (CR round 2 #7).
+    for (const inherited of [0, 1]) {
+      const seen: string[] = [];
+      createAgentRunnerMock.mockImplementation(async () => {
+        const helper = process.env[`GIT_CONFIG_VALUE_${inherited + 1}`];
+        seen.push(`${process.env.GIT_CONFIG_COUNT} ${process.env.GIT_CONFIG_VALUE_0} ${process.env.GIT_TERMINAL_PROMPT} ${helper}`);
+        return { run: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) };
+      });
+      try {
+        for (const team of [false, true]) {
+          for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
+          if (inherited) Object.assign(process.env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.autocrlf", GIT_CONFIG_VALUE_0: "false" });
+          await runConnect({ convexUrl: "https://example.convex.cloud", apiKey: "sk_test", projectId: "proj_test", paths: ["/tmp/repo"], team });
+        }
+      } finally {
+        createAgentRunnerMock.mockReset();
+        for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+        Object.assign(process.env, before);
+      }
+      const kept = inherited ? "1 false" : "undefined undefined";
+      expect(seen[0]).toBe(`${kept} undefined undefined`);
+      // With nothing inherited, slot 0 is the empty value that resets github.com's helpers.
+      expect(seen[1]).toMatch(new RegExp(`^${inherited + 3} ${inherited ? "false" : ""} 0 !'.*convoy-bin-[^/]+/convoy' git-credential$`));
+    }
+  });
+
   it("the agent's `convoy` finds a source bridge's tsconfig from any folder", async () => {
     if (process.platform === "win32") return;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-"));

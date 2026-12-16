@@ -367,7 +367,7 @@ it("a team setup runs project add on the member's worker key, after copying the 
   const bobs = { os: { name: "OS", url: URL_A, api_key: "worker-bob", project_id: "p1", paths: ["/srv/projects/os"],
     project_isolation: { identity: "b".repeat(64), organization_id: "o1", execution_identity: { kind: "member" as const, user_id: "bob" } } } };
   const run = (overrides: Parameters<typeof runSetupRequest>[3] = {}, pending = request) =>
-    runSetupRequest(URL_A, "key-t", pending, { add, report, mode: "isolated", profiles: () => bobs, memberKey, teamKeys, scope: "team", ...overrides });
+    runSetupRequest(URL_A, "key-t", pending, { add, report, mode: "isolated", profiles: () => bobs, memberKey, teamKeys, scope: "team", teamClones: async () => [], ...overrides });
   expect(await run()).toBe(true);
   expect(memberKey).toHaveBeenCalledWith(URL_A, "key-t", "r1");
   expect(teamKeys).toHaveBeenCalledWith(projectIdentity(URL_A, "o1", "p1", alice));
@@ -416,4 +416,46 @@ it("a team setup runs project add on the member's worker key, after copying the 
   const older = { "os-1": { ...bobs.os, api_key: "worker-alice", project_isolation: { ...bobs.os.project_isolation, execution_identity: { kind: "member" as const, user_id: "alice" } } } };
   expect(await run({ profiles: () => older })).toBe(false);
   expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("already on this machine as os-1. An organization admin removes it"));
+});
+
+// The OS-2685 test above covers the worker key with no linked repository; cloning needs its own launcher and token fakes.
+it("a team setup clones the project's linked repositories with their tokens, on a launcher that can (OS-2687)", async () => {
+  const add = vi.fn(async (..._args: unknown[]) => {});
+  const report = vi.fn(async () => {});
+  const alice = { kind: "member" as const, userId: "alice" };
+  const memberKey = async () => ({ id: "k1", key: "worker-alice", environmentKeyId: "id-t", organizationId: "o1", projectId: "p1", executionIdentity: alice });
+  const repositories = [{ url: "https://github.com/acme/app.git", folder: "app", token: "ghs_a" }, { url: "https://github.com/acme/api.git", folder: "api", token: "ghs_b" }];
+  const teamClones = vi.fn(async () => repositories);
+  const launcher = vi.fn(async () => ({ capabilities: ["clone-v2", "clone-repositories-v1"] }));
+  // A team request's "clone" names no URL.
+  const request = { _id: "r1", projectId: "p1", profileKey: "os-2", source: "clone", executionIdentity: alice } as unknown as PendingSetup;
+  const run = (overrides: Parameters<typeof runSetupRequest>[3] = {}, pending = request) =>
+    runSetupRequest(URL_A, "key-t", pending, { add, report, mode: "isolated", profiles: () => ({}), memberKey, teamKeys: () => {}, scope: "team", teamClones, launcher, ...overrides });
+
+  expect(await run()).toBe(true);
+  expect(teamClones).toHaveBeenCalledWith(URL_A, "key-t", "r1");
+  expect(add).toHaveBeenLastCalledWith("os-2", expect.objectContaining({ apiKey: "worker-alice", repositories }), expect.anything());
+  expect(add.mock.lastCall?.[1]).not.toHaveProperty("clone");
+  // A request from before cloning, stored as "empty", clones too.
+  expect(await run({}, { ...request, source: "empty" } as PendingSetup)).toBe(true);
+  expect(add).toHaveBeenLastCalledWith("os-2", expect.objectContaining({ repositories }), expect.anything());
+
+  // A launcher without the capability fails with the update command; nothing is added.
+  add.mockClear();
+  expect(await run({ launcher: async () => ({ capabilities: ["clone-v2"] }) })).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("Rerun install.py with the same arguments, or for a managed Docker environment run convoy environment update"));
+  // No linked repository: an empty folder, whatever the launcher.
+  expect(await run({ teamClones: async () => [], launcher: async () => ({ capabilities: [] }) })).toBe(true);
+  expect(add.mock.lastCall?.[1]).not.toHaveProperty("repositories");
+  // The backend no longer runs it here.
+  add.mockClear();
+  expect(await run({ teamClones: async () => null })).toBe(false);
+  expect(add).not.toHaveBeenCalled();
+  // A team request naming a URL, or a personal one naming none, is a shape this CLI doesn't know.
+  expect(await run({}, { ...request, cloneUrl: "https://github.com/acme/app.git" } as PendingSetup)).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("Update the CLI"));
+  expect(await runSetupRequest(URL_A, "key-a", { _id: "r2", projectId: "p1", profileKey: "os", source: "clone" } as unknown as PendingSetup,
+    { add, report, mode: "isolated", profiles: () => ({}), launcher })).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r2", expect.stringContaining("Update the CLI"));
+  expect(add).not.toHaveBeenCalled();
 });

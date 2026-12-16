@@ -96,7 +96,8 @@ and retry re-attempts creation.
   (`baseRef` ignored).
 - Otherwise a new branch is created from `baseRef` → repo default branch
   (`origin/HEAD`) → `HEAD`. With `startFromOrigin`, the CLI fetches and bases
-  on `origin/<baseRef>`; fetch failure fails creation (retryable).
+  on `origin/<baseRef>`; fetch failure fails creation (retryable). The fetch
+  never prompts (`GIT_TERMINAL_PROMPT=0`): a missing login fails it.
 - Location (v1, not configurable): sibling folder
   `<repoDirname>/<repoName>-worktrees/<branch-with-slashes-as-dashes>`.
 - A target directory that exists as a worktree of another branch is an error.
@@ -162,12 +163,15 @@ after 1h TTL; 10 min for file ops, whose results carry file contents).
 ### Rescan
 
 Fired when the base-ref selector opens (deduped). The CLI returns
-`resultJson = { refs: [{ name, isCurrent, remoteOnly, ahead?, isDefault? }] }` — local branches
+`resultJson = { refs: [{ name, isCurrent, remoteOnly, ahead?, isDefault?, onOrigin? }] }` — local branches
 plus `origin/*` branches deduped onto local names, most recent committer date
-first, capped at 500 — and re-syncs the parent's worktrees. `ahead` (CLI
+first, local and origin branches capped at 500 each so new local branches never push origin's out — and re-syncs the parent's worktrees. `ahead` (CLI
 0.235.0+) counts a local branch's commits that aren't on `origin/<name>`, read
 from its upstream; a branch whose upstream isn't `origin/<name>` has none.
-`isDefault` marks the branch a new worktree without a `baseRef` starts from. Refs are
+`isDefault` marks the branch a new worktree without a `baseRef` starts from.
+`onOrigin` (CLI 0.242.0+) marks a local branch that `origin/<name>` also
+exists for, whatever it tracks; a [team Space](cli-team-environments.md#threads-run-in-worktrees)
+lists only those and the remote-only ones. Refs are
 deliberately NOT stored in `cliProfiles` (realtime-subscribed doc; hundreds of
 entries would churn it).
 

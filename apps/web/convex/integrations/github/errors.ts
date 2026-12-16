@@ -38,6 +38,7 @@ export const errors = {
   COMMIT_NOT_FOUND: "GitHub has no commit with this SHA in the connected repository",
   ACCESS_REMOVED: "GitHub access to this repository was removed",
   CLONE_TOKEN_REFUSED: "GitHub refused Convoy access to clone this repository. Check its connection in Integrations settings, then retry.",
+  cloneTokenRefusedFor: (repository: string) => `GitHub refused Convoy access to ${repository}. Check its connection in Integrations settings, then retry.`,
   CHECK_RUN_REFUSED: "GitHub refused the check run. The Convoy GitHub App needs Checks: write on this repository.",
   CURSOR_INVALID: "Invalid repository list cursor",
   ACCOUNT_LINK_INVALID: "This GitHub connection request is no longer valid. Connect GitHub again.",

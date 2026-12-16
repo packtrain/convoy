@@ -1011,7 +1011,8 @@ export default defineSchema({
     profileKey: v.string(),
     folder: v.optional(v.string()), // absent in isolated mode: the key names the folder
     source: setupSourceValidator,
-    cloneUrl: v.optional(v.string()), // set when source is "clone"
+    // Set when a user environment's source is "clone"; a team request's "clone" has none: the project's linked repositories (OS-2687).
+    cloneUrl: v.optional(v.string()),
     // Team environment: the worker key minted for this request; cancel and failure revoke it (OS-2685).
     workerKeyId: v.optional(v.id("apiKeys")),
     status: setupRequestStatusValidator,

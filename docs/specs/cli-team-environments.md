@@ -54,7 +54,9 @@ cliLoginRequests  purpose gains "team-environment"; userCode optional (a team
                token has none); indexes by_purpose_and_expiresAt (the /start cap),
                by_purpose_and_environmentId (a team environment's token)
 setupRequests  index by_environmentId_and_projectId gains userId: one request
-               per environment, project and member (OS-2685)
+               per environment, project and member (OS-2685); a team request's
+               source is "clone" with no cloneUrl: the project's linked
+               repositories (OS-2687)
 ```
 
 `projectIds` lists the projects allowed to use the environment. The form picks
@@ -143,8 +145,9 @@ exchanges the token for the environment key with no browser step, saves the
 enrollment in `~/.convoy/environment.json` as `enroll` does, and starts the
 service. With `--env <name>` it runs on the host for a managed Docker
 environment and hands the key to the container as `enroll --env` does; the
-container needs CLI 0.240.0 or newer, whose enrollment record keeps the scope
-below (an older container's strict schema refuses it).
+container needs CLI 0.242.0 or newer, whose enrollment record keeps the scope
+below (an older container's strict schema refuses it) and whose launcher
+clones the project's repositories.
 
 The saved enrollment carries `scope: "team"`. With it the service runs no
 registration on the team key itself and renews no worker key from it. It
@@ -304,7 +307,8 @@ without, before anything is minted or bound. The service then:
    execution identity, and copies the team's default keys onto it (below).
 3. Runs `project add` in isolated mode on the member's worker key, into
    `<profileKey>` under the launcher's workspace root. The launcher gives that
-   identity its own UID, private HOME and empty folder. The registration saves
+   identity its own UID, private HOME and folder, and clones the project's
+   repositories into it ([below](#cloning-the-projects-repositories)). The registration saves
    the execution identity and the machine key's id as `environment_key_id`.
    The service starts it only while that team enrollment is accepted and its
    key is the one that minted it, and never renews its key from a personal
@@ -444,6 +448,147 @@ stay until they cancel or the environment is deleted. Deleting the environment f
 running turn with "Environment deleted", soft-deletes every Space's profile and
 deletes the machine key and every member's worker key.
 
+### Cloning the project's repositories
+
+OS-2687. `createTeam` stores the request with source `clone` and no URL,
+meaning every repository the project's GitHub integration links. An older CLI
+refuses that shape ("Update the CLI on the environment") instead of setting up
+an empty folder; a request stored as `empty` before this slice clones too. The
+service calls `integrations/github/cloneTokens.mintTeamByKey` with the machine
+key and the request. It checks what `createWorkerKeyByKey` checks and answers,
+for each linked github.com repository, its HTTPS URL, a folder and a token for
+that repository alone: contents and metadata read only, valid one hour. Any
+other caller gets null, and the setup fails with "This setup no longer runs on
+this environment."
+
+- One linked repository is cloned into the Space's folder itself.
+- Several are each cloned into a subfolder named after the repository, so
+  [multi-repo detection](cli-multi-repo-projects.md) makes the Space a
+  multi-repo project, with the repo picker and a worktree per repo. A name
+  another repository already took (case aside), one the launcher refuses (a
+  leading `.` or `-`, over 100 characters) or one detection skips
+  (`node_modules`, `*-worktrees`) gets `<owner>-<name>`, else `repo-<id>`,
+  else `repo-<id>-2`, `-3` and so on (`integrations/github/lib/naming.ts`).
+- None: the folder stays empty, as in slice 2.
+
+The service passes them to the launcher's `repositories` field
+([project isolation](cli-project-isolation.md)), which needs the
+`clone-repositories-v1` capability. A launcher without it fails the setup with
+the existing message: rerun `install.py`, or `convoy environment update` for a
+managed Docker environment. A failed clone of any repository removes them all,
+and Retry starts over. GitHub refusing a token names the repository. A Space
+set up again after **Remove** keeps the clones it has. The tokens are minted
+together before the first clone and last an hour, so the launcher starts no
+clone after 50 minutes ("Cloning the project's repositories took longer than
+50 minutes…"); each clone may take 300 s. The launcher holds its registry lock
+for the whole add, as for one clone: meanwhile other launcher requests on the
+machine (another member's connect, `convoy service status`) wait 10 s and fail
+with "Project registry is busy", and the service runs the next member's setup
+after this one. Nothing is cloned when the project admin connects the
+environment, only on a member's first use.
+
+### Git in a Space
+
+The worker of a Space sets git's environment for itself, every runtime it
+starts, workflow Bash steps and worktree setup scripts, and writes no git
+config file:
+
+```
+GIT_TERMINAL_PROMPT=0
+GIT_CONFIG_COUNT=3
+credential.https://github.com.helper = ""         # drops every helper a config file names
+credential.https://github.com.helper = "!'<the worker's convoy>' git-credential"
+credential.https://github.com.useHttpPath = true  # git names the repository
+```
+
+The entries go after any `GIT_CONFIG_*` the worker already had. Command and
+environment config come after every config file, so a helper a run planted in
+`~/.gitconfig`, `store` included, is never asked for github.com and never
+receives a token. Other hosts keep the helpers and logins the Space has. Every
+runtime's child environment starts from the worker's. A Codex config that
+sets `shell_environment_policy` to drop `GIT_CONFIG_KEY_*` but keep the count
+breaks git in that Codex run.
+
+This guards against config files only. The helper's path is a shim in the
+worker's temporary folder, which the Space's own user can write to while the
+worker runs, as it can its HOME. A run that rewrites it gains nothing today:
+the token is read only, and the agent can ask for it anyway. Slice 5's push
+token must not rely on it.
+
+`convoy git-credential get` (hidden) reads git's request. For
+`https://github.com/<owner>/<name>` it calls
+`integrations/github/credentials.mintForRun` with the agent's credential
+(`sk_agent_` and the run's context) and prints `username=x-access-token`, the
+token and `password_expiry_utc`. The backend answers only while that turn
+runs, for a member with `CLI_THREAD` and a repository the thread's project
+links, with a token for that repository alone, read only, valid one hour. The
+worker key, personal keys and an ended turn get nothing, and the helper prints
+why on stderr as an `error:` line; git then fails without prompting, and the
+worker reports that line, not git's prompt failure, when its own fetch fails. `store` and `erase` do
+nothing: the token is never written to disk. Git asks again on every command,
+so a long run can fetch and pull for as long as it runs. A push is refused by
+GitHub: the token is read only (pushing is slice 5).
+
+The worker's own `git fetch` when it creates a worktree uses the same helper,
+with the run's context, which exists by then; so do workflow Bash steps and
+worktree setup scripts, which get `CONVOY_THREAD_CONTEXT` like a runtime. Every
+fetch from a worker sets `GIT_TERMINAL_PROMPT=0`. A failed fetch fails the
+thread start, as before; there is no fallback to the local copy. GitHub
+refusing the app (suspended, uninstalled) prints "GitHub refused Convoy access
+to &lt;owner&gt;/&lt;name&gt;". A github.com path the helper can't read as a
+repository says so. It reads `owner/name`, with `.git`, a trailing slash or
+git-lfs's `/info/lfs…`.
+
+Every `get` mints a new token: one action and one GitHub call. Nothing caps
+how many a run asks for, so a run that runs git in a tight loop spends the
+GitHub App's rate limit, which sync, Guides and checks share. A cap per run
+needs stored state, a follow-up.
+
+No transcript scrub looks for the token. Git reads it from the helper's
+output, and nothing prints it. An agent that runs the helper itself can print
+the token in any encoding, so a pattern scrub would catch only the plain one.
+
+### Threads run in worktrees
+
+On a Space every thread starts in a new worktree from what is on GitHub at
+that moment. The composer offers no "Work locally" for a Space's repository
+and no "Start from origin" switch: it reads "Starts from origin." The base
+branch list shows only branches GitHub has: the worker's scan marks a local
+branch `onOrigin` when `origin/<name>` exists, whatever it tracks, and the
+list keeps those and the origin-only ones, since the fetch could not find the
+others. It never asks about unpushed commits. `resolveThreadTarget` turns a "Work locally"
+selection, kept from another profile, into a new worktree, so every starter
+built on it (the composer, a task's composer, workflow runs, Generate guide,
+Run checks) sends one. A derived branch gets five random characters, as in
+`feat/fix-login-4k2qz`, so two threads with one first line, or on one task,
+never share a branch, and neither reuses the other's worktree. A Space never
+names the branch after the attached task, in a thread or a workflow run. A branch the
+member types stays as typed, and an existing worktree the member picks is
+reused.
+
+The backend enforces it for every starter, MCP `create_thread`, `convoy threads
+create` and recurrences included. A Space thread on a repository that names no
+worktree gets one, on a branch derived from its title, or its prompt when it
+has none, with the same suffix. It
+sets `startFromOrigin` on every Space thread's worktree, whatever the starter
+sent, and drops a base of `HEAD`, which would skip the fetch. An existing
+worktree path, as a fork uses, passes. A Space with no repository runs in its
+folder, even when a workflow or Project agent seeded a worktree. The folder that holds several repositories is refused: "A team
+environment runs each thread in a worktree of one of its repositories. Pick a
+repository, not the folder that holds them." This is one point read of the
+environment for a profile on an environment.
+
+A workflow run gets its worktree once, when it starts (`spaceWorktree` in
+`lib/contracts/validators.ts`, shared with thread creation), with a branch
+derived from the workflow's name, as in `feat/ship-it-4k2qz`. The run stores
+it, so every lane thread works in that one checkout, as
+[workflows](workflows.md) requires, and the next run gets a new one.
+
+The worker reports a multi-repo Space's repositories in the background after
+it registers, so a thread sent to the folder in those first seconds runs
+there, on clones made moments before. A recurrence saved on that folder fails
+at every slot; recurring tasks on a Space are slice 14 (OS-2924).
+
 ### Model credential
 
 A Space runs on an organization key only. On the machine, an admin assigns
@@ -550,8 +695,9 @@ reads and writes `convoy tasks` and the task MCP tools use (`tasks.core`,
 `tasks.core.move`, `tasks.core.search.byProject`, comments, attachments,
 artifacts and artifact comments), the reads they resolve with (task types,
 lists, labels, checklists, projects, organizations), Guide read and submit,
-and PR watch and unwatch, plus `move_tasks_to_list`, a recurrence's read and
-`convoy tasks artifacts upload-image`. MCP `tools/list` shows only the matching
+and PR watch and unwatch, plus `move_tasks_to_list`, a recurrence's read,
+`convoy tasks artifacts upload-image` and the git credential helper's token
+([Git in a Space](#git-in-a-space)). MCP `tools/list` shows only the matching
 tools (`TEAM_AGENT_TOOLS`) without their `recurrence` argument, other tools
 answer "Unknown tool", and a call that passes `recurrence` is refused before
 anything is written: "A team workspace's agent can't set a repeat." The tool
@@ -629,7 +775,14 @@ setup with "This member's workspace for this project is already on this
 machine as <key>"; an admin removes it on the machine first. The worker checks
 its key's project scope at start, not its member: the service writes both
 from one checked mint, and anyone who can swap them can already read the key.
-Cloning the project's repositories and worktrees per thread are OS-2687. Disconnecting is OS-2691.
+Disconnecting is OS-2691.
+A repository linked after a member's setup isn't cloned into their Space.
+`convoy project add <folder>` in a Space, to register a folder cloned with a
+login made there, is OS-3047. Until then, with two or more linked repositories
+the Space's folder is a plain folder, so a repository the agent clones into it
+shows up through multi-repo detection with no command; with one, the folder is
+itself a repository and nothing cloned inside it is detected. Idle worktrees
+stay until OS-2832.
 
 ## Cost
 
@@ -680,10 +833,18 @@ point read per distinct member and project. It re-runs when one of them
 changes: a setup, a register, a connect or disconnect. Remove reads the same
 profiles and the machine's worker keys (at most 128). Nothing else changes.
 
+Slice 4: a Space's setup reads the project's repository links (at most 100)
+and each linked repository, once, and makes one GitHub call per repository.
+Each git command a run makes that needs github.com credentials costs one
+action: the six point reads of an agent call, the project's links and their
+repositories, and one GitHub call. Creating a thread reads its profile's
+environment when it has one. No subscription changes.
+
 ## Delivery
 
 Slice 1 (OS-2684): create, enroll, rename and delete. Slice 2 (OS-2685):
 connect a project and run threads in each member's Space. Slice 3 (OS-2686):
 the agent uses Convoy as the agent for the member. Slice 3.5 (OS-2772,
-OS-2871): admins inspect and remove one member's Space. The rest follows the
-list in the OS-2648 plan.
+OS-2871): admins inspect and remove one member's Space. Slice 4 (OS-2687): the
+project's repositories are cloned, and each thread gets a worktree from a fresh
+fetch. The rest follows the list in the OS-2648 plan.

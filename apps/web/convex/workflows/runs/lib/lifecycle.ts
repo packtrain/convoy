@@ -12,10 +12,11 @@ import { MAX_GROUP_CHILDREN } from "../../../../lib/threads/constants";
 import { isValidWorktreeBranchName } from "../../../../lib/threads/worktree-branches";
 import { requireAuthorizedProject, type AuthenticatedAccess } from "../../../lib/access/permissions";
 import { parseAttachedPullRequest } from "../../../lib/contracts/github";
-import { isWorktreeParent } from "../../../lib/contracts/validators";
+import { isWorktreeParent, spaceWorktree } from "../../../lib/contracts/validators";
 import { ensure } from "../../../lib/shared/ensure";
 import { errors as cliErrors } from "../../../cli/errors";
 import { getCliProfileById } from "../../../cli/lib/cliProfilesRepo";
+import { getEnvironmentById } from "../../../cli/lib/environmentsRepo";
 import { getActiveTaskById } from "../../../tasks/lib/tasksRepo";
 import { getMessageById, listRunMessages } from "../../../cli/lib/cliMessagesRepo";
 import { getOnlineSessionForProfile } from "../../../cli/lib/cliSessionsRepo";
@@ -722,6 +723,11 @@ export async function startWorkflowRun(
       ensure(isValidWorktreeBranchName(args.worktree.baseRef)).isTrue(cliErrors.WORKTREE_BRANCH_INVALID);
     }
   }
+  // A Space's run gets one worktree from origin here, so its lanes share it and the next run doesn't.
+  const team = profile.environmentId ? (await getEnvironmentById(ctx, profile.environmentId))?.scope === "team" : false;
+  const resolvedWorktree = team && pathEntry.kind !== "worktree" ? spaceWorktree(profile.paths, pathEntry, args.worktree, workflow.name) : args.worktree;
+  ensure(resolvedWorktree).notEq(null, cliErrors.TEAM_THREAD_NEEDS_WORKTREE);
+  const worktree = resolvedWorktree ?? undefined;
   // Same rule as `requireAccessibleCliTask`: the task must live in the run's
   // project; a foreign or deleted id answers "not found", not "forbidden".
   const task = args.taskId ? await getActiveTaskById(ctx, args.taskId) : null;
@@ -749,7 +755,7 @@ export async function startWorkflowRun(
       attachedPullRequest: pullRequest,
       selection: {
         profileId: args.profileId,
-        workspace: { pathId: args.pathId, pathSnapshot: pathEntry.path, worktree: args.worktree },
+        workspace: { pathId: args.pathId, pathSnapshot: pathEntry.path, worktree },
       },
     },
     now

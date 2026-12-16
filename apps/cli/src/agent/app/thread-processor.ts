@@ -28,6 +28,7 @@ import { emitConnectEvent } from "../../lib/connect-events.js";
 import { killThreadProcesses } from "../sdk/runtime/process-group.js";
 import { formatWorkspaceNotice, resolveRunWorkspace } from "./workspace-resolution.js";
 import { resolveExecutionWorkspace, workingDirectoryExists } from "../../lib/git/worktrees.js";
+import { ENV_THREAD_CONTEXT } from "../../lib/constants.js";
 
 const CLAIM_LEASE_MS = 120_000;
 
@@ -650,10 +651,12 @@ export function createMessageHandler(
                 branch: spec.branch,
                 baseRef: spec.baseRef,
                 startFromOrigin: spec.startFromOrigin,
+                ...(started.threadContext && { fetchEnv: { [ENV_THREAD_CONTEXT]: started.threadContext } }),
               }),
               setup: setup?.status === "approved" ? setup : undefined,
               signal: runAbort.signal,
               threadId: chat._id as string,
+              threadContext: started.threadContext,
               cliType: chat.cliType,
               runner: setupRunner,
               emit: (chunk) => {

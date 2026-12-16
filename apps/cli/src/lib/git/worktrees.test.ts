@@ -105,6 +105,18 @@ describe("execution workspace recovery (real git)", () => {
     await expect(resolveExecutionWorkspace(checkout, saved)).rejects.toThrow("replaced by another checkout");
   });
 
+  // The setup above has no remote; this one fetches from a bare one, as a Space's worktree does.
+  it("a worktree from origin fetches with no prompt and the caller's fetch environment (OS-2687)", async () => {
+    const remote = join(parent, "remote.git");
+    await runGit(parent, ["clone", "--bare", parent, remote]);
+    await runGit(parent, ["remote", "add", "origin", remote]);
+    const created = await createWorktree({ parentPath: parent, branch: "fresh", baseRef: "main", startFromOrigin: true, fetchEnv: { CONVOY_THREAD_CONTEXT: "ctx" } });
+    expect(created.baseRef).toBe("origin/main");
+    const fetch = vi.mocked(runGit).mock.calls.find(([, args]) => args[0] === "fetch");
+    expect(fetch?.[2]?.env).toEqual({ GIT_TERMINAL_PROMPT: "0", CONVOY_THREAD_CONTEXT: "ctx" });
+    await rm(dirname(created.path), { recursive: true, force: true });
+  });
+
   it("lists only worktrees whose directory exists on this machine", async () => {
     await runGit(parent, ["worktree", "add", "-b", "locked", join(parent, "locked")]);
     await runGit(parent, ["worktree", "lock", join(parent, "locked")]);
@@ -231,9 +243,23 @@ describe("dedupeBranchRefs", () => {
         { name: "origin/feat/b", isCurrent: false, isRemote: true },
       ])
     ).toEqual([
-      { name: "main", isCurrent: true, remoteOnly: false },
+      { name: "main", isCurrent: true, remoteOnly: false, onOrigin: true },
       { name: "feat/a", isCurrent: false, remoteOnly: false },
       { name: "feat/b", isCurrent: false, remoteOnly: true },
+    ]);
+  });
+
+  // A team Space lists only branches origin has, so a local `release` that tracks nothing must still say so (CR OS-2687 round 2 #5).
+  it("marks a local branch origin also has, whatever it tracks", () => {
+    expect(
+      dedupeBranchRefs([
+        { name: "release", isCurrent: false, isRemote: false },
+        { name: "scratch", isCurrent: false, isRemote: false },
+        { name: "origin/release", isCurrent: false, isRemote: true },
+      ])
+    ).toEqual([
+      { name: "release", isCurrent: false, remoteOnly: false, onOrigin: true },
+      { name: "scratch", isCurrent: false, remoteOnly: false },
     ]);
   });
 });

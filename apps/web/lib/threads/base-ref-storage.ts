@@ -9,6 +9,8 @@ export interface ScannedRef {
   ahead?: number;
   /** The base a new worktree without one starts from. */
   isDefault?: boolean;
+  /** A local branch origin also has; a Space lists only these and remote-only ones. */
+  onOrigin?: true;
 }
 
 export function parseScannedRefs(resultJson: string | undefined): ScannedRef[] {

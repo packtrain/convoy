@@ -249,13 +249,14 @@ export const createTeam = mutation({
     ensure(profiles.some((profile) => profile.environmentId === environment._id)).isFalse(errors.SETUP_ALREADY_DONE);
     const existing = await findSetupRequest(ctx, environment._id, project._id, user._id);
     if (existing) {
-      if (existing.status === "failed") await patchSetupRequest(ctx, existing._id, { status: "pending", error: undefined });
+      if (existing.status === "failed") await patchSetupRequest(ctx, existing._id, { status: "pending", error: undefined, source: "clone" });
       return existing._id;
     }
     // One request per workspace to be, so the machine's pending list reads them all (CR OS-2685 round 3 #7).
     if ((await listSetupRequestsByEnvironment(ctx, environment._id)).length >= MAX_MACHINE_WORKER_KEYS) throw new ConvexError(errors.TEAM_ENVIRONMENT_FULL);
     const profileKey = await chooseProfileKey(ctx, environment, project, user._id);
-    return insertSetupRequest(ctx, { environmentId: environment._id, userId: user._id, projectId: project._id, profileKey, source: "empty" });
+    // "clone" with no URL: the project's linked repositories, read when the machine sets it up (OS-2687).
+    return insertSetupRequest(ctx, { environmentId: environment._id, userId: user._id, projectId: project._id, profileKey, source: "clone" });
   },
 });
 
@@ -359,7 +360,7 @@ export const cloneRepositoryByKey = internalQuery({
   handler: async (ctx, args) => {
     const environment = await findEnvironmentByKey(ctx, args.apiKey);
     const request = await getSetupRequestById(ctx, args.requestId);
-    // A team environment clones nothing until OS-2687.
+    // A team request clones the project's repositories instead (cloneTokens.mintTeamByKey).
     if (environment?.scope !== "user" || environment.mode !== "isolated" || !request?.cloneUrl || request.environmentId !== environment._id || request.status !== "pending") return null;
     if (!(await hasProjectAccess(ctx, environment.userId, request.projectId, ProjectPermission.CLI_THREAD))) return null;
     const repository = toCloneRepository(request.cloneUrl);
@@ -368,6 +369,19 @@ export const cloneRepositoryByKey = internalQuery({
     // `host` keeps a port, so `github.com:8443` is never github.com.
     if (!linked || linked.repository.host !== repository.host) return null;
     return { installationId: linked.link.github.installationId, providerRepositoryId: linked.repository.providerRepositoryId };
+  },
+});
+
+/** The project a team request clones, while the machine may still run it; its repositories come from the GitHub integration. */
+export const teamCloneProjectByKey = internalQuery({
+  args: { apiKey: v.string(), requestId: v.id("setupRequests") },
+  returns: v.union(v.id("projects"), v.null()),
+  handler: async (ctx, args) => {
+    const environment = await findEnvironmentByKey(ctx, args.apiKey);
+    const request = await getSetupRequestById(ctx, args.requestId);
+    if (environment?.scope !== "team" || request?.environmentId !== environment._id || request.status !== "pending" ||
+        !(await mayRunRequest(ctx, environment, request))) return null;
+    return request.projectId;
   },
 });
 

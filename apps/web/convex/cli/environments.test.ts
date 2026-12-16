@@ -11,7 +11,8 @@ import { AGENT, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess } from "../lib/access/permissions";
 import { TEAM_CONTEXT_OF_OTHER_KEY } from "../lib/access/threadContext";
 import { ProjectPermission } from "../../lib/authz/permissions";
-import { errors as watchErrors } from "../integrations/github/errors";
+import { errors as watchErrors, errors as githubErrors } from "../integrations/github/errors";
+import { connectedProject, stubGithubAppEnv } from "../../convex-testing/github";
 
 const VERIFIER = "test-verifier-secret";
 type Ctx = ReturnType<typeof createTestContext>;
@@ -493,8 +494,8 @@ describe("team environments (docs/specs/cli-team-environments.md)", () => {
 });
 
 /** An enrolled, online team environment for project OS, connected by its admin, with Bob a project member. */
-async function connectedTeamEnvironment(ctx: Ctx) {
-  const setup = await ctx.setupProject({ project: { alias: "OS" } });
+async function connectedTeamEnvironment(ctx: Ctx, existing?: Awaited<ReturnType<Ctx["setupProject"]>>) {
+  const setup = existing ?? await ctx.setupProject({ project: { alias: "OS" } });
   const { asUser, t, org, project } = setup;
   const { environmentId, enrollment } = await asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "Build box", projectId: project._id });
   const enrolled = await exchange(t, enrollment.token);
@@ -577,8 +578,8 @@ describe("team environments slice 2: connect once, a private workspace per membe
     expect(again).toBe(first);
     const bobs = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
     expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey })).toEqual(expect.arrayContaining([
-      { _id: first, projectId: project._id, profileKey: spaceKey(user._id), source: "empty", executionIdentity: { kind: "member", userId: user._id } },
-      { _id: bobs, projectId: project._id, profileKey: spaceKey(bob.user._id), source: "empty", executionIdentity: { kind: "member", userId: bob.user._id } },
+      { _id: first, projectId: project._id, profileKey: spaceKey(user._id), source: "clone", executionIdentity: { kind: "member", userId: user._id } },
+      { _id: bobs, projectId: project._id, profileKey: spaceKey(bob.user._id), source: "clone", executionIdentity: { kind: "member", userId: bob.user._id } },
     ]));
 
     // A retry replaces the earlier key, so a member holds one per project; the answer names whose key it is.
@@ -1217,6 +1218,175 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
     } finally {
       vi.useRealTimers();
       vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("team environments slice 4: the project's repositories are cloned, and each thread gets a worktree from GitHub (OS-2687)", () => {
+  /** A connected team environment in a project whose GitHub integration links acme/repo-1. */
+  async function linkedSpace() {
+    await stubGithubAppEnv();
+    const linked = await connectedProject([]);
+    const team = await connectedTeamEnvironment(linked.ctx, linked);
+    /** Links one more of the installation's repositories, as Integrations settings does. */
+    const link = async (id: number) => {
+      linked.github.addRepository({ id });
+      await team.t.run(async (db) => {
+        const first = (await db.db.get("integrationRepositoryLinks", linked.repositoryLinkId))!;
+        const repositoryId = await db.db.insert("integrationRepositories", { organizationId: team.org._id, provider: "github", host: "github.com", providerRepositoryId: id,
+          owner: "acme", name: `repo-${id}`, isPrivate: true, htmlUrl: `https://github.com/acme/repo-${id}`, syncStatus: "synced" });
+        await db.db.insert("integrationRepositoryLinks", { organizationId: first.organizationId, projectId: first.projectId, repositoryId, provider: "github",
+          github: first.github, status: "active", generation: first.generation, connectedBy: first.connectedBy, connectedAt: first.connectedAt });
+      });
+    };
+    return { ...team, ctx: linked.ctx, github: linked.github, link };
+  }
+
+  test("a Space's setup clones every linked repository, one at the root or each in its folder, with a read-only token for it alone", async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, asUser, project, environmentId, machineKey, bob, github, link } = await linkedSpace();
+      const requestId = await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+      // "clone" with no URL: the old CLI refuses it instead of setting up an empty folder.
+      expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey })).toEqual([expect.objectContaining({ _id: requestId, source: "clone" })]);
+      expect((await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey }))[0]).not.toHaveProperty("cloneUrl");
+      const mint = (key = machineKey, id = requestId) => t.action(api.integrations.github.cloneTokens.mintTeamByKey, { apiKey: key, requestId: id });
+
+      expect(await mint()).toEqual([{ url: "https://github.com/acme/repo-1.git", folder: ".", token: expect.stringMatching(/^installation-77-/) }]);
+      expect(JSON.parse(String(github.fetchMock.mock.lastCall?.[1]?.body))).toEqual({ repository_ids: [1], permissions: { contents: "read", metadata: "read" } });
+      await link(2);
+      const tokens = (await mint())!;
+      expect(tokens.map(({ url, folder }) => [url, folder])).toEqual([["https://github.com/acme/repo-1.git", "repo-1"], ["https://github.com/acme/repo-2.git", "repo-2"]]);
+      expect(new Set(tokens.map(({ token }) => token)).size).toBe(2);
+      github.state.failures.push({ match: /access_tokens$/, status: 422 });
+      await expect(mint()).rejects.toThrow("GitHub refused Convoy access to acme/repo-");
+
+      // Another machine's key, a personal key, a failed request and a member who lost CLI_THREAD get nothing.
+      const personal = await asUser.mutation(api.apiKeys.core.create, { name: "Laptop" });
+      expect(await mint(personal.key)).toBeNull();
+      const bobRequest = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+      await t.mutation(api.cli.setupRequests.failByKey, { apiKey: machineKey, requestId: bobRequest, error: "boom" });
+      expect(await mint(machineKey, bobRequest)).toBeNull();
+      // Retry makes a request stored before cloning (source "empty") a clone.
+      await t.run(async (db) => db.db.patch("setupRequests", bobRequest, { source: "empty" }));
+      await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+      expect(await t.run(async (db) => (await db.db.get("setupRequests", bobRequest))?.source)).toBe("clone");
+      await t.run(async (db) => {
+        const membership = await db.db.query("projectMembers").withIndex("by_project_and_user", (q) => q.eq("projectId", project._id).eq("userId", bob.user._id)).first();
+        await db.db.patch("projectMembers", membership!._id, { role: "viewer" });
+      });
+      expect(await mint(machineKey, bobRequest)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("the Space's git asks for a token per command: a linked repository's, only while its turn runs and only with the agent's credential", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const { t, asUser, project, user, environmentId, machineKey, github, ctx } = await linkedSpace();
+      const alice = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
+      const thread = await ctx.cliThread(user._id, project._id, alice.profileId, { hasPendingUserMessages: true, status: "pending" });
+      const userMessageId = await asUser.mutation(api.cli.messages.send, { threadId: thread._id, content: "git log -1" });
+      await t.mutation(api.cli.threads.runControl.claimThread, { threadId: thread._id, sessionId: alice.sessionId, leaseMs: 60_000, apiKey: alice.worker.key });
+      const started = await t.mutation(api.cli.messages.startRunResponse, { threadId: thread._id, sessionId: alice.sessionId, userMessageIds: [userMessageId], apiKey: alice.worker.key });
+      const credential = `sk_agent_${started.threadContext}`;
+      const ask = (apiKey: string, name = "repo-1", owner = "acme") => t.action(api.integrations.github.credentials.mintForRun, { apiKey, owner, name });
+
+      expect(await ask(credential)).toEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number) });
+      expect(JSON.parse(String(github.fetchMock.mock.lastCall?.[1]?.body))).toEqual({ repository_ids: [1], permissions: { contents: "read", metadata: "read" } });
+      // Names match as GitHub's do; a repository the project doesn't link gets nothing.
+      expect(await ask(credential, "REPO-1", "Acme")).not.toBeNull();
+      expect(await ask(credential, "elsewhere")).toBeNull();
+      // GitHub refusing the app says so, naming the repository (CR round 1 #16).
+      github.state.failures.push({ match: /access_tokens$/, status: 422 });
+      await expect(ask(credential)).rejects.toThrow(githubErrors.cloneTokenRefusedFor("acme/repo-1"));
+      // The bridge's worker key and a personal key prove no run.
+      expect(await ask(alice.worker.key)).toBeNull();
+      expect(await ask((await asUser.mutation(api.apiKeys.core.create, { name: "Laptop" })).key)).toBeNull();
+      // Once the turn ends, its context gets nothing.
+      await t.mutation(api.cli.messages.complete, { messageId: started.assistantMessageId, sessionId: alice.sessionId, apiKey: alice.worker.key });
+      expect(await ask(credential)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a Space's thread always runs in a new worktree from origin, on a branch of its own; only the folder holding its repositories is refused", async () => {
+    const ctx = createTestContext();
+    const { t, asUser, project, user, environmentId, machineKey } = await connectedTeamEnvironment(ctx);
+    const alice = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
+    const profile = (await t.run(async (db) => db.db.get("cliProfiles", alice.profileId)))!;
+    const root = profile.paths[0];
+    const create = (worktree?: { parentPathId: string; branch: string; baseRef?: string; startFromOrigin?: boolean }, pathId = root.id) =>
+      asUser.mutation(api.cli.threads.core.create, { profileId: alice.profileId, pathId, cliType: "claude-code", content: "hi", title: "Fix login", ...(worktree && { worktree }) });
+    const worktreeOf = async (threadId: Id<"cliThreads">) => (await t.run(async (db) => db.db.get("cliThreads", threadId)))?.git?.worktree;
+
+    // An empty Space (no repository yet) has nothing to fetch, whatever a workflow or agent seeded (CR round 2 #3).
+    expect(await worktreeOf(await create())).toBeUndefined();
+    expect(await worktreeOf(await create({ parentPathId: root.id, branch: "feat/seeded" }))).toBeUndefined();
+    const remote = "https://github.com/acme/repo-1.git";
+    await t.run(async (db) => db.db.patch("cliProfiles", alice.profileId, { paths: [{ ...root, gitRemoteUrl: remote }] }));
+    // Any starter that names no worktree (MCP, `convoy threads create`, a recurrence) gets one, on a branch no other thread has.
+    const first = await worktreeOf(await create());
+    const second = await worktreeOf(await create());
+    expect(first).toMatchObject({ parentPathId: root.id, startFromOrigin: true, status: "pending", branch: expect.stringMatching(/^feat\/fix-login-[a-z0-9]{5}$/) });
+    expect(second?.branch).not.toBe(first?.branch);
+    // Without a title, as `convoy threads create` sends, the prompt names the branch (CR round 3 #3).
+    const untitled = await asUser.mutation(api.cli.threads.core.create, { profileId: alice.profileId, pathId: root.id, cliType: "claude-code", content: "Fix signup" });
+    expect((await worktreeOf(untitled))?.branch).toMatch(/^feat\/fix-signup-[a-z0-9]{5}$/);
+    // A named worktree starts from origin whatever the starter sent, and never from the local HEAD.
+    const named = await worktreeOf(await create({ parentPathId: root.id, branch: "feat/x", baseRef: "HEAD", startFromOrigin: false }));
+    expect(named).toMatchObject({ branch: "feat/x", startFromOrigin: true });
+    expect(named).not.toHaveProperty("baseRef");
+
+    // An existing worktree path, as a fork uses, passes; the folder holding several repositories is refused.
+    await t.run(async (db) => db.db.patch("cliProfiles", alice.profileId, { paths: [
+      { ...root, gitRemoteUrl: undefined },
+      { id: "repo-a", path: `${root.path}/repo-1`, label: "repo-1", kind: "repo", parentPathId: root.id, gitRemoteUrl: remote },
+      { id: "wt", path: `${root.path}-worktrees/feat-x`, label: "feat/x", kind: "worktree", parentPathId: "repo-a", branch: "feat/x", gitRemoteUrl: remote },
+    ] }));
+    await expect(create()).rejects.toThrow(errors.TEAM_THREAD_NEEDS_WORKTREE);
+    expect(await worktreeOf(await create(undefined, "repo-a"))).toMatchObject({ parentPathId: "repo-a", startFromOrigin: true });
+    expect(await worktreeOf(await create(undefined, "wt"))).toMatchObject({ status: "created", branch: "feat/x" });
+  });
+
+  // No closer test: workflows/runs/lifecycle.test.ts has no team environment, and its shared-checkout test supplies the worktree.
+  test("a workflow run started in a Space without a worktree gets one, shared by its lanes and new for each run (CR round 2 #2)", async () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = createTestContext();
+      const { t, asUser, project, user, environmentId, machineKey } = await connectedTeamEnvironment(ctx);
+      const alice = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
+      const root = (await t.run(async (db) => db.db.get("cliProfiles", alice.profileId)))!.paths[0];
+      await t.run(async (db) => {
+        await db.db.patch("cliProfiles", alice.profileId, { paths: [{ ...root, gitRemoteUrl: "https://github.com/acme/repo-1.git" }] });
+        await db.db.patch("cliSessions", alice.sessionId, { availableClis: [{ type: "claude-code", version: "2.0.0" }] });
+      });
+      const lane = (laneId: string) => ({ laneId, name: laneId, type: "single" as const, defaults: { cliType: "claude-code" as const, mode: "act" as const } });
+      const step = (laneId: string) => ({ stepId: `step-${laneId}`, laneId, action: { type: "prompt" as const, content: { displayContent: "go" } } });
+      const workflowId = await asUser.mutation(api.workflows.core.create, { projectId: project._id, name: "Ship it",
+        definition: { lanes: [lane("a"), lane("b")], stages: [{ stageId: "s1", name: "Work", steps: [step("a"), step("b")] }] } });
+      const laneBranches = async () => {
+        const { runId } = await asUser.mutation(api.workflows.runs.core.start, { workflowId, profileId: alice.profileId, pathId: root.id });
+        await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+        return t.run(async (db) => {
+          const threads = await db.db.query("cliThreads").filter((q) => q.eq(q.field("workflowRunId"), runId)).collect();
+          return threads.filter((thread) => thread.kind !== "group").map((thread) => thread.git?.worktree);
+        });
+      };
+      const first = await laneBranches();
+      expect(first).toHaveLength(2);
+      expect(first[0]).toMatchObject({ branch: expect.stringMatching(/^feat\/ship-it-[a-z0-9]{5}$/), startFromOrigin: true, status: "pending" });
+      expect(first[1]?.branch).toBe(first[0]?.branch);
+      expect((await laneBranches())[0]?.branch).not.toBe(first[0]?.branch);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

@@ -455,14 +455,35 @@ def emit_failure(reason, **fields):
     print(json.dumps({"v": 1, "ts": int(time.time() * 1000), "event": "status", "status": "failed", "reason": reason, **fields}), flush=True)
 
 
+def https_url(url):
+    parsed = urlparse(url) if isinstance(url, str) else None
+    return bool(parsed and parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password)
+
+
+REPOSITORY_FOLDER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
+
+
+def validate_repositories(repositories):
+    """A team setup's clones (clone-repositories-v1): one at the folder itself, or each in its own subfolder."""
+    require(isinstance(repositories, list) and 0 < len(repositories) <= 100, "Invalid repositories")
+    folders = [item.get("folder") if isinstance(item, dict) else None for item in repositories]
+    for item, folder in zip(repositories, folders):
+        require(isinstance(item, dict) and set(item) == {"url", "folder", "token"} and https_url(item["url"]) and valid_token(item["token"]), "Invalid repositories")
+        require(folder == "." if len(repositories) == 1 else isinstance(folder, str) and REPOSITORY_FOLDER.fullmatch(folder), "Invalid repositories")
+    require(len(set(folders)) == len(folders), "Invalid repositories")
+
+
 def add(config, registry, request):
     identity = request["identity"]
-    clone, token = request.get("clone"), request.get("token")
+    clone, token, repositories = request.get("clone"), request.get("token"), request.get("repositories")
     if clone:
-        parsed = urlparse(clone)
-        require(parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password,
-                "Clone requires an HTTPS URL without embedded credentials")
+        require(https_url(clone), "Clone requires an HTTPS URL without embedded credentials")
     require(token is None or clone and valid_token(token), "Invalid clone token")
+    if repositories is not None:
+        require(not clone, "Invalid repositories")
+        validate_repositories(repositories)
+        # The first URL marks the pending clone, so a launcher that died mid-clone starts over.
+        clone = repositories[0]["url"]
     # A retained UID must not belong to a system account now; the cleanup below runs as it.
     allocate_uid(registry, identity)
     entry = registry.get(identity)
@@ -472,7 +493,8 @@ def add(config, registry, request):
         entry = None
     target = validate_target(config, registry, identity, request["path"])
     if entry and entry.get("ready"):
-        require(not clone or clone == entry.get("clone"), "Project already exists with a different clone source")
+        # A team workspace set up again keeps the clones it has (repositories linked later are a follow-up).
+        require(not clone or repositories or clone == entry.get("clone"), "Project already exists with a different clone source")
         private_directory(target, entry["uid"])
         entry["enabled"] = True
         save_registry(config, registry)
@@ -501,7 +523,12 @@ def add(config, registry, request):
         run_bounded(config, entry, ["/bin/true"])
         if clone:
             require(not any(target.iterdir()), "Clone target is not empty; inspect retained files before retrying")
-            clone_into(config, entry, clone, target, token)
+            started = time.monotonic()
+            for item in repositories or [{"url": clone, "folder": ".", "token": token}]:
+                # The tokens were minted together and last an hour.
+                require(time.monotonic() - started < CLONE_TOKEN_SECONDS, "Cloning the project's repositories took longer than 50 minutes,"
+                        " and their tokens expire after an hour. Nothing was kept; retry, or link fewer or smaller repositories.")
+                clone_into(config, entry, item["url"], target if item["folder"] == "." else target / item["folder"], item["token"])
     except BaseException:
         # A failed clone leaves nothing, so a retry may pick another source or folder.
         if clone and owned:
@@ -516,6 +543,10 @@ def add(config, registry, request):
     return entry
 
 
+# A setup's tokens last an hour; the last clone must start with room to finish (clone_into allows it 5 minutes).
+CLONE_TOKEN_SECONDS = 50 * 60
+
+
 def clone_into(config, entry, clone, target, token):
     try:
         run_bounded(config, entry, ["/usr/bin/git", "-c", "protocol.file.allow=never", "clone", "--", clone, str(target)],
@@ -523,12 +554,13 @@ def clone_into(config, entry, clone, target, token):
     except subprocess.TimeoutExpired:
         raise ValueError("git clone took longer than 5 minutes. Try a smaller repository, or clone it in a project shell.") from None
     except (ValueError, OSError, subprocess.SubprocessError):
-        raise ValueError("git clone failed. Check the URL, and that the repository is public or connected to this project"
+        raise ValueError(f"git clone failed for {clone}. Check the URL, and that the repository is public or connected to this project"
                          " in Integrations settings, then retry.") from None
 
 
 # clone-v2: a failed clone leaves nothing, and a web setup's clone token reaches the clone (OS-2675).
-CAPABILITIES = ["clone-v2", "credentials-v1", "credentials-aws-v1", "credentials-claude-v1", "credentials-anthropic-v1", "credentials-cursor-v1",
+# clone-repositories-v1: a team setup clones each linked repository, into subfolders when there are several (OS-2687).
+CAPABILITIES = ["clone-v2", "clone-repositories-v1", "credentials-v1", "credentials-aws-v1", "credentials-claude-v1", "credentials-anthropic-v1", "credentials-cursor-v1",
                 "credentials-opencode-v1", "credentials-opencode-v2", "credentials-antigravity-v1", "credentials-iam-v1",
                 "credentials-claude-keys-v1"]
 AWS_REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-[0-9]{1,2}")

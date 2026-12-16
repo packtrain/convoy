@@ -225,6 +225,13 @@ it("repeats a live clone registration without reacquiring its execution lease", 
   mocks.prepare.mockClear();
   await addProject("a", { ...options, clone: "https://example.com/repo.git" });
   expect(mocks.prepare).not.toHaveBeenCalled();
+  // A team workspace's clones (OS-2687) go the same way, each with its own token.
+  const repositories = [{ url: "https://github.com/acme/app.git", folder: "app", token: "ghs_app" }, { url: "https://github.com/acme/api.git", folder: "api", token: "ghs_api" }];
+  mocks.state.config.profiles = {};
+  mocks.inspect.mockReturnValue({ workspace: "/workspace", registrations: [] });
+  await addProject("a", { ...options, repositories });
+  expect(mocks.prepare).toHaveBeenCalledWith(expect.objectContaining({ repositories }));
+  expect(JSON.stringify(mocks.state.config)).not.toContain("ghs_");
 });
 
 

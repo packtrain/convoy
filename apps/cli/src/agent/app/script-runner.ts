@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import os from "node:os";
 import type { Readable } from "node:stream";
 import { killProcessGroup } from "../sdk/runtime/process-group.js";
+import { ENV_THREAD_CONTEXT } from "../../lib/constants.js";
 import {
   RunnerExecutionError,
   type CliRuntimeRunner,
@@ -99,7 +100,8 @@ export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntim
         });
       };
 
-      const child = spawnImpl(request.script, workingDirectory, request.env);
+      // The run's context: a Space's git credential helper and `convoy` need it (docs/specs/cli-team-environments.md#git-in-a-space).
+      const child = spawnImpl(request.script, workingDirectory, { ...request.env, ...(runOptions.threadContext && { [ENV_THREAD_CONTEXT]: runOptions.threadContext }) });
       active = child;
       pump(child.stdout);
       pump(child.stderr);

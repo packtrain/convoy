@@ -6,6 +6,7 @@ import chalk from "chalk";
 import ora from "ora";
 import { confirm } from "@inquirer/prompts";
 import { canPromptToConnect } from "./prompts.js";
+import { spaceGitEnv } from "../../lib/git/index.js";
 import {
   resolveProfile,
   resolveConfigFromProfileCommand,
@@ -447,6 +448,11 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
   // Agent-run `convoy` commands target this bridge's profile. Spec: docs/specs/cli-thread-agents.md#thread-identity-delivery-os-1223
   if (config.profileKey) process.env[ENV_PROFILE] = config.profileKey;
   exportSelfOnPath(config.cliEntry);
+  // Every runtime and the worker's own fetch inherit it; nothing is written to the Space's HOME (OS-2687).
+  if (config.team) {
+    if (!selfBinDir) throw new Error("A team workspace's worker needs its own convoy on PATH for git, and this platform has none.");
+    Object.assign(process.env, spaceGitEnv(path.join(selfBinDir, "convoy")));
+  }
   // Isolated workers report the launcher's runtime state so clients can offer logins and warn.
   const launcherList = (name: string) => (process.env[name] ?? "").split(",").filter(Boolean);
   const native: Record<LoginRuntime, boolean> = {
