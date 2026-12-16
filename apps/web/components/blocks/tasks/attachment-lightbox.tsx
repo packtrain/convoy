@@ -135,6 +135,7 @@ export function AttachmentLightbox({
       on={{ view: ({ index: viewIndex }) => setViewed({ from: initialIndex, index: viewIndex }) }}
       slides={slides}
       plugins={[Zoom, Video, DownloadPlugin]}
+      zoom={{ maxZoomPixelRatio: 4 }}
       carousel={{ imageFit: "contain", finite: true }}
       animation={{
         swipe: GALLERY_SWIPE_ANIMATION_MS,

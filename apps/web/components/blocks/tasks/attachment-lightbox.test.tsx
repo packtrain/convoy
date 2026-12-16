@@ -84,6 +84,7 @@ describe("AttachmentLightbox", () => {
     expect(lightboxSpy).toHaveBeenCalled();
     const props = lightboxSpy.mock.calls.at(-1)?.[0] as {
       plugins: unknown[];
+      zoom?: { maxZoomPixelRatio: number };
       slides: Array<{ src: string }>;
       carousel: { finite: boolean; imageFit: string };
       animation: { swipe: number; navigation: number };
@@ -98,6 +99,7 @@ describe("AttachmentLightbox", () => {
       };
     };
     expect(props.plugins).toContain(zoomPlugin);
+    expect(props.zoom?.maxZoomPixelRatio ?? 1).toBe(4);
     expect(props.plugins).toContain(videoPlugin);
     expect(props.plugins).toContain(downloadPlugin);
     expect(props.slides).toEqual([
