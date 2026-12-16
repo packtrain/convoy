@@ -181,7 +181,7 @@ export function ArtifactDocEditor(props: {
         loading={<ArtifactEditorSkeleton fullWidth={fullWidth} tocPinned={pinned} />}
       >
         {/* No live doc (a viewer, or `open` failed): the read copy, read-only, since nothing would save edits. */}
-        {(sync) => (
+        {(sync, presence) => (
           <TaskDescriptionEditor
             sync={sync}
             value={sync ? null : readCopyDoc()}
@@ -197,7 +197,12 @@ export function ArtifactDocEditor(props: {
               pinned || cramped ? "md:pl-10" : "md:pl-19",
               !fullWidth && "mx-auto w-full max-w-240"
             )}
-            toolbarEnd={isMobile ? <MobileTableOfContents {...toc} /> : null}
+            toolbarEnd={
+              <>
+                {presence}
+                {isMobile ? <MobileTableOfContents {...toc} /> : null}
+              </>
+            }
             onEditor={sync ? onLiveEditor : setEditor}
             uploadImage={uploadImage}
           />

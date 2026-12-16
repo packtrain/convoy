@@ -238,7 +238,10 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const toolbarWidth = useElementWidth(toolbarRef);
-  const compactToolbar = toolbarWidth !== null && toolbarWidth < TOOLBAR_OVERFLOW_WIDTH_PX;
+  // The end content (a facepile, say) takes room from the actions.
+  const toolbarEndRef = useRef<HTMLDivElement>(null);
+  const toolbarEndWidth = useElementWidth(toolbarEndRef) ?? 0;
+  const compactToolbar = toolbarWidth !== null && toolbarWidth - toolbarEndWidth < TOOLBAR_OVERFLOW_WIDTH_PX;
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // undefined = no pending save; null = pending "clear description"; string = pending JSON string
@@ -688,7 +691,11 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
             </ToolbarGroup>
 
             <Spacer />
-            {toolbarEnd}
+            {toolbarEnd ? (
+              <div ref={toolbarEndRef} data-toolbar-end className="flex items-center">
+                {toolbarEnd}
+              </div>
+            ) : null}
             </Fragment>
           </Toolbar>
         ) : null}
@@ -749,7 +756,7 @@ export function SyncedTaskDescriptionEditor(props: {
   return (
     <CollaborativeDoc key={taskId} syncApi={api.tasks.sync} docId={taskId} readOnly={disabled} loading={loading}>
       {/* No live doc (a viewer, or `open` failed): the read copy, read-only, since nothing would save edits. */}
-      {(sync) => <TaskDescriptionEditor sync={sync} value={value} disabled={disabled || !sync} collapsible />}
+      {(sync, presence) => <TaskDescriptionEditor sync={sync} value={value} disabled={disabled || !sync} collapsible toolbarEnd={presence} />}
     </CollaborativeDoc>
   );
 }

@@ -55,6 +55,26 @@ describe("Toolbar", () => {
     outside.remove()
   })
 
+  test("a non-button item marked data-toolbar-item shares the one Tab stop", () => {
+    render(
+      <Toolbar aria-label="Formatting">
+        <button type="button" tabIndex={-1}>Bold</button>
+        <span data-toolbar-item tabIndex={0} aria-label="Ola" />
+        <span data-toolbar-item tabIndex={0} aria-label="Bob" />
+      </Toolbar>
+    )
+    const bold = screen.getByRole("button", { name: "Bold" })
+    const [ola, bob] = [screen.getByLabelText("Ola"), screen.getByLabelText("Bob")]
+
+    expect([bold.tabIndex, ola.tabIndex, bob.tabIndex]).toEqual([0, -1, -1])
+    act(() => bold.focus())
+    fireEvent.keyDown(bold, { key: "ArrowRight" })
+    expect(document.activeElement).toBe(ola)
+    fireEvent.keyDown(ola, { key: "ArrowRight" })
+    expect(document.activeElement).toBe(bob)
+    expect([bold.tabIndex, ola.tabIndex, bob.tabIndex]).toEqual([-1, -1, 0])
+  })
+
   test("a DOM change that keeps the same buttons leaves the item list alone", async () => {
     render(
       <Toolbar aria-label="Formatting">

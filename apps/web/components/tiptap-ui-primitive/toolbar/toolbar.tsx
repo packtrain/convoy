@@ -22,7 +22,7 @@ const useToolbarNavigation = (
     if (!toolbarRef.current) return []
     return Array.from(
       toolbarRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [role="button"]:not([disabled]), [tabindex="0"]:not([disabled])'
+        'button:not([disabled]), [role="button"]:not([disabled]), [tabindex="0"]:not([disabled]), [data-toolbar-item]'
       )
     )
   }, [toolbarRef])
@@ -58,9 +58,10 @@ const useToolbarNavigation = (
   const [tabStop, setTabStop] = useState<HTMLElement | null>(null)
   useEffect(() => {
     const current = tabStop && items.includes(tabStop) ? tabStop : items[0]
-    // Disabled buttons too, so one re-enabled later can't become a second stop.
+    // Disabled buttons too, so one re-enabled later can't become a second stop. `data-toolbar-item` marks a
+    // focusable non-button (the presence facepile), found again at tabIndex -1.
     toolbarRef.current
-      ?.querySelectorAll<HTMLElement>('button, [role="button"]')
+      ?.querySelectorAll<HTMLElement>('button, [role="button"], [data-toolbar-item]')
       .forEach((item) => (item.tabIndex = item === current ? 0 : -1))
   }, [items, tabStop, toolbarRef])
 

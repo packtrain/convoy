@@ -312,4 +312,15 @@ describe("artifacts.artifactSync", () => {
     await withScheduled(t, () => t.mutation(internal.tasks.core.permanentlyDelete, { taskId: task._id }));
     expect(await docVersion(second)).toBeNull();
   });
+
+  test("deleting an artifact removes its presence room, an HTML artifact's too", async () => {
+    const { asUser, task, t } = await setup();
+    const html = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Report", content: "<p>hi</p>", contentType: "html" });
+    await asUser.mutation(api.artifacts.artifactSync.heartbeat, { id: html, sessionId: "a" });
+
+    await withScheduled(t, () => asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId: html }));
+
+    const room = await t.run((runCtx) => runCtx.runQuery(components.presence.public.listRoom, { roomId: html }));
+    expect(room).toEqual([]);
+  });
 });
