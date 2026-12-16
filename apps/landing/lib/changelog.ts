@@ -9,12 +9,51 @@ export type ChangelogEntry = {
   title: string;
   summary: string;
   sections: ChangelogSection[];
-  /** Screenshot of the headline change, at public/images/changelog/<date>-<slug>.png. */
+  /** Screenshot of the headline change, at public/images/changelog/<date>-<slug>.png, or a .gif recording. */
   image?: { src: string; alt: string };
 };
 
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
+  {
+    date: "2026-12-16",
+    title: "Mark up images for the agent",
+    summary:
+      "Draw on any image in a thread and send it back. The agent gets the marked-up picture and each note as text.",
+    image: {
+      src: "/images/changelog/2026-12-16-image-annotations.gif",
+      alt: "Recording: notes added to two crops of a tall settings page screenshot, sent with Add to message, and the agent's reply fixing both rows",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Open a thread image and click the pencil to add numbered notes, arrows and freehand marks. Save adds it to your message.",
+          "On a tall screenshot, the agent gets crops around your marks instead of the whole page.",
+          "Project settings have an Automations section. The first one starts a background thread when a pull request opens, and `convoy automations` manages them.",
+          "Live task descriptions and Markdown artifacts show who else has them open, with avatars in the toolbar and a named caret at each person's last edit.",
+          "Drag a table column's border to resize it. The selected cell gets Row options and Column options buttons.",
+          "Hover an agent's question card and click Copy to get its questions and options as Markdown.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "New worktree now sits right after Work locally in the Start in menu.",
+          "The pull request list sidebar uses compact rows by default.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed the browser warning about unsaved changes when you reloaded a page with a task description or artifact open.",
+          "Fixed Enter after a group's last task opening an empty draft instead of the group's Add task row.",
+          "Fixed a long-press on a thread row on mobile not showing which thread the menu was for.",
+          "Fixed oversized headings in the slash-command preview card.",
+        ],
+      },
+    ],
+  },
   {
     date: "2026-12-15",
     title: "Usage limit warnings on keys",
@@ -38,6 +77,7 @@ export const changelog: ChangelogEntry[] = [
         items: [
           "A failed Claude Code run says what went wrong in plain words. The raw detail sits under Diagnostics on the card.",
           "`convoy threads list` and the MCP `list_threads` tool leave out context window usage. Pass `--include-context` or `includeContext` to get it.",
+          "A self-hosted app whose backend is behind its upgrade stops shows a screen with the fix, such as running `./start.sh`, instead of loading.",
         ],
       },
       {
