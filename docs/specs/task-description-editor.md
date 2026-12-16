@@ -89,6 +89,7 @@ as Markdown (OS-2850, [ADR 0019](../adr/0019-task-descriptions-stay-on-tiptap-wi
 | Hard break | `\` at the line end; `<br>` in a table cell |
 | Task list | `- [ ]` / `- [x]`, nested by indent. A list mixing `- [ ]` and plain `-` items splits into a task list and a bullet list. |
 | Table | GFM pipe table; the first row is the header |
+| Table column widths | `<!-- table-widths: 240 auto -->` on the line above the table, once a column is resized |
 | Horizontal rule | `---` |
 | Strike | `~~text~~` |
 | Highlight | `==text==` (one color) |
@@ -112,8 +113,8 @@ as Markdown (OS-2850, [ADR 0019](../adr/0019-task-descriptions-stay-on-tiptap-wi
 - `@tiptap/markdown`'s `MarkdownManager` parses, on its own `marked` instance.
   It runs in the Convex default runtime (checked on a preview deployment with
   `tasks/core:update` then `getById`). There is no DOM, so raw HTML stays
-  literal text, except the tags the serializer writes: `<u>`, `<em>`,
-  `<strong>` and `<br>`.
+  literal text, except what the serializer writes: `<u>`, `<em>`,
+  `<strong>`, `<br>`, and the `table-widths` comment above a table.
 - The schema and the manager are built on first use. Every function in
   `tasks/core.ts` still imports Tiptap and marked; loading that bundle takes
   about 20 ms on a cold isolate, and building them about 7 ms more.
@@ -235,10 +236,34 @@ controls (OS-2956). They live in
   as it was. There is no header on/off toggle: a table without a header has
   no Markdown form, and the Markdown would gain an empty header row the
   screen doesn't show.
-- Read-only editors show neither control. Column resizing is off, because
-  widths have no Markdown form.
-- No CLI command: agents edit tables as Markdown pipe rows, through the
+- Read-only editors show neither control.
+- No CLI command: agents edit tables, widths included, as Markdown, through the
   existing description and artifact writes.
+
+### Column widths
+
+- Dragging a column's right border resizes it (OS-3041). Read-only editors
+  show the widths but have no handle. A drag ends without resizing when its
+  table is deleted (by a collaborator, say) or the editor turns read-only. A width is in pixels, the unit Tiptap
+  resizes in. A table wider than its editor scrolls sideways, so a table sized
+  in the expanded artifact view scrolls in the narrower description sidebar.
+- The widths are written as an HTML comment on the line above the table:
+  `<!-- table-widths: 240 160 auto -->`. Each entry is one column's `colwidth`,
+  and `auto` is a column nobody resized, which sizes itself. A table with no
+  resized column gets no comment, so existing descriptions and tables agents
+  write keep their Markdown.
+- Reading, the comment joins the table on the next line; only a line that
+  holds nothing but the comment counts. Missing entries are `auto`, extra ones
+  are dropped, and an entry that is not a positive whole number is `auto`. A
+  comment with no table under it, or with another comment under it, stays
+  literal text, in the browser's parser too.
+  GitHub and other Markdown renderers hide the comment.
+- Agents keep the widths because the comment is part of the Markdown they
+  read: `replace_in_task_description` on a cell leaves it alone, and an
+  `update_task` rewrite copies it. An agent adding a column adds `auto`.
+- Rejected: widths from the dash count in the `| --- |` row, as Pandoc does.
+  The serializer already pads that row to the cell text, so every existing
+  table would gain widths, and a `|---|` rewrite would drop them unseen.
 
 ## Heading Menu
 

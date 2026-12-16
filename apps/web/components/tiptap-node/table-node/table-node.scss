@@ -45,6 +45,16 @@
     background-color: var(--table-header-bg);
   }
 
+  .column-resize-handle {
+    position: absolute;
+    top: 0;
+    right: -2px;
+    bottom: -1px;
+    width: 3px;
+    pointer-events: none;
+    background-color: var(--tt-brand-color-500);
+  }
+
   .selectedCell::after {
     content: "";
     position: absolute;
