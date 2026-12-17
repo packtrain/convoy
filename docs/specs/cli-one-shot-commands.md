@@ -41,10 +41,10 @@ Commands covered:
 - `convoy tasks attachments download <taskId> <attachmentId> [--output <path>] [--force]`
 - `convoy tasks attachments move <taskId> <attachmentId> --to-task <taskId>`
 - `convoy tasks attachments delete <taskId> <attachmentId> [--yes]`
-- `convoy artifacts list [<taskId|ref> | --task <ref>]`
+- `convoy artifacts list [<taskId|ref> | --task <ref> | --private | --team]`
 - `convoy artifacts get <artifactId>`
-- `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] ...`
-- `convoy artifacts update <artifactId> ...`
+- `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] ...`
+- `convoy artifacts update <artifactId> [--private | --team] ...`
 - `convoy artifacts move <artifactId> --to-task <taskId|ref>`
 - `convoy artifacts delete <artifactId>`
 - `convoy artifacts upload-image <taskId|ref> <file>`
@@ -604,8 +604,9 @@ does not repeat". `--limit` takes a whole number from 1.
 - With a task (`<taskId>` or `--task`), calls `artifacts.artifacts.listTaskArtifactsByTask`.
   The task accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
 - Without one, reads every page of `artifacts.artifacts.listProjectArtifacts` for the
-  project (`--project`, else the configured one).
-- Returns artifact summaries only (no content). `--json` includes each `preview` there is; the text output shows names and IDs.
+  project (`--project`, else the configured one): the team's artifacts and your private ones.
+  `--private` (`owner: "private"`) or `--team` (`owner: "team"`) narrows it; neither combines with a task.
+- Returns artifact summaries only (no content). `--json` includes each `preview` there is; the text output shows names and IDs, and `private` on private ones.
 - An empty task value fails instead of listing the project.
 
 ### `artifacts get`
@@ -617,8 +618,10 @@ does not repeat". `--limit` takes a whole number from 1.
 
 - Calls `artifacts.artifacts.createTaskArtifact`, then refetches via `artifacts.artifacts.getTaskArtifact`.
 - The task (`<taskId>` or `--task`) accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
-- Without a task, `--project` (bare or with an ID or alias) creates a team project artifact.
-  Neither fails, and so does an empty task value.
+- Without a task, `--project` (bare or with an ID or alias) creates a project artifact, Team unless
+  `--private`. `--private` or `--team` without a task means `--project`; they conflict with each other.
+- Neither a task nor `--project` sends no target, and the server applies the agent default
+  (docs/specs/project-artifacts.md#agent-defaults): it fails outside a Convoy thread. An empty task value fails.
 - Supports `--name`, `--content`, `--content-file`, `--content-type`, `--preview`, and `--run-id`.
   The server rejects `--preview` for Markdown.
 - `--content` and `--content-file` are mutually exclusive.
@@ -626,7 +629,7 @@ does not repeat". `--limit` takes a whole number from 1.
 ### `artifacts update`
 
 - Calls `artifacts.artifacts.updateTaskArtifact`, then refetches via `artifacts.artifacts.getTaskArtifact`.
-- Supports `--name`, `--content`, `--content-file`, `--clear-content`, `--preview` (html only), `--run-id`, and `--clear-run-id`.
+- Supports `--name`, `--content`, `--content-file`, `--clear-content`, `--preview` (html only), `--private`/`--team` (a project artifact's owner only), `--run-id`, and `--clear-run-id`.
 - `--content`, `--content-file`, and `--clear-content` are mutually exclusive.
 - `--run-id` and `--clear-run-id` are mutually exclusive.
 - Empty updates fail fast.

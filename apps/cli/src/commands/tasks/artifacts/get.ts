@@ -11,6 +11,7 @@ import {
   type OutputOptions,
 } from "../../../lib/output.js";
 
+import { formatArtifactPlacement } from "../formatters.js";
 import { parseCommentStatus } from "./comments/parsers.js";
 import {
   groupCommentThreads,
@@ -65,7 +66,7 @@ export const getTaskArtifactCommand = addGlobalOptions(
       (value) => {
         console.log(chalk.bold(`\n${value.name}`));
         console.log(`  ID: ${value._id}`);
-        console.log(value.taskId ? `  Task ID: ${value.taskId}` : "  Project artifact");
+        console.log(`  ${formatArtifactPlacement(value)}`);
         console.log(`  File: ${value.fileName}`);
         console.log(`  Type: ${value.contentType ?? "markdown"}`);
         console.log(`  Source: ${value.source}`);

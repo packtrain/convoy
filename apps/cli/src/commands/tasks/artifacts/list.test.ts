@@ -103,6 +103,25 @@ describe("tasks artifacts list command", () => {
     expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual([{ _id: "a1" }, { _id: "a2" }]);
   });
 
+  it("--private and --team pick the project list's owner filter, and need no task", async () => {
+    const run = async (flag: "private" | "team", taskId?: string) => {
+      query.mockReset();
+      query.mockResolvedValueOnce(accessibleProjects).mockResolvedValueOnce({ page: [], isDone: true, continueCursor: "" });
+      listTaskArtifactsCommand.setOptionValue(flag, true);
+      try {
+        await Reflect.get(listTaskArtifactsCommand, "_actionHandler").call(listTaskArtifactsCommand, [taskId]);
+      } finally {
+        listTaskArtifactsCommand.setOptionValue(flag, undefined);
+      }
+      return query.mock.calls[1]?.[1];
+    };
+    listTaskArtifactsCommand.setOptionValue("json", true);
+
+    expect(await run("private")).toEqual({ projectId: "proj_default", owner: "private", paginationOpts: { numItems: 100, cursor: null } });
+    expect(await run("team")).toEqual({ projectId: "proj_default", owner: "team", paginationOpts: { numItems: 100, cursor: null } });
+    await expect(run("private", "task_1")).rejects.toThrow("--private and --team filter project artifacts");
+  });
+
   it("resolves a bare task ref before listing", async () => {
     Reflect.set(listTaskArtifactsCommand, "optsWithGlobals", () => ({ project: "WEB" }));
     query.mockReset();

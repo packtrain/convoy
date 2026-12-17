@@ -131,14 +131,14 @@ describe("artifacts", () => {
       expect(await previewOf("<p>x</p>", "html", `${"a".repeat(499)}${emoji}`)).toBe("a".repeat(499));
     });
 
-    test("takes exactly one of taskId or projectId", async () => {
+    test("takes at most one of taskId or projectId, and one of them outside a thread", async () => {
       const ctx = createTestContext();
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
       await expect(asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { name: "Neither" })).rejects.toThrow(errors.ARTIFACT_TARGET_REQUIRED);
       await expect(
         asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { name: "Both", taskId: task._id, projectId: project._id })
-      ).rejects.toThrow(errors.ARTIFACT_TARGET_REQUIRED);
+      ).rejects.toThrow(errors.ARTIFACT_TARGET_AMBIGUOUS);
     });
 
     test("HTML keeps the writer's preview until a new one; Markdown rejects one and re-derives on save", async () => {
@@ -263,6 +263,210 @@ describe("artifacts", () => {
 
       await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
       expect(await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId })).toBeNull();
+    });
+  });
+
+  // docs/specs/project-artifacts.md#permissions: a private artifact exists only for its owner and the owner's agents.
+  describe("private artifacts", () => {
+    const page = { numItems: 20, cursor: null };
+
+    async function setupMembers() {
+      const ctx = createTestContext();
+      const setup = await ctx.setupProject();
+      const { org, project } = setup;
+      const member = await ctx.user();
+      await ctx.orgMember(org._id, member._id, "member");
+      await ctx.projectMember(project._id, member._id, "member");
+      const admin = await ctx.user();
+      await ctx.orgMember(org._id, admin._id, "admin");
+      await ctx.projectMember(project._id, admin._id, "project-admin");
+      return { ctx, ...setup, member, asMember: ctx.asUser(member), asAdmin: ctx.asUser(admin) };
+    }
+
+    test("another member's agent and an admin get not found on every path; the owner's agent reads, lists and comments", async () => {
+      const { ctx, project, asUser, asMember, asAdmin } = await setupMembers();
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
+        projectId: project._id,
+        name: "Plan",
+        content: "Secret steps",
+        visibility: "private",
+      });
+      const expiresAt = Date.now() + 86_400_000;
+      const { key: ownerKey } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt });
+      const { key: memberKey } = await asMember.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt });
+
+      expect(await ctx.mcpCall(ownerKey, "get_task_artifact", { artifactId })).toMatchObject({ name: "Plan", visibility: "private" });
+      expect(await ctx.mcpCall(ownerKey, "list_task_artifacts", { projectId: project._id })).toMatchObject([{ _id: artifactId }]);
+      const { commentId } = (await ctx.mcpCall(ownerKey, "create_artifact_comment", { artifactId, content: "Mine", anchorText: "Secret" })) as {
+        commentId: Id<"artifactComments">;
+      };
+      // The member's comment from while it was Team, so update and remove reach the access check.
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, visibility: "team" });
+      const memberComment = await asMember.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Mine too" });
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, visibility: "private" });
+
+      expect(await ctx.mcpCall(memberKey, "get_task_artifact", { artifactId })).toBeNull();
+      expect(await ctx.mcpCall(memberKey, "list_task_artifacts", { projectId: project._id })).toEqual([]);
+      await expect(ctx.mcpCall(memberKey, "create_artifact_comment", { artifactId, content: "Hi", anchorText: "Secret" })).rejects.toThrow(errors.ARTIFACT_NOT_FOUND);
+      expect(await ctx.mcpCall(memberKey, "list_artifact_comments", { artifactId })).toEqual({ threads: [] });
+
+      for (const as of [asMember, asAdmin]) {
+        expect(await as.query(api.artifacts.artifacts.getTaskArtifact, { artifactId })).toBeNull();
+        expect(await as.query(api.artifacts.artifacts.getTaskArtifactSafe, { artifactId })).toBeNull();
+        for (const owner of ["anyone", "you", "sharedWithYou", "sharedByYou", "private", "team"] as const) {
+          for (const search of [undefined, "plan"]) {
+            const listed = await as.query(api.artifacts.artifacts.listProjectArtifacts, { projectId: project._id, owner, search, paginationOpts: page });
+            expect(listed.page).toEqual([]);
+          }
+        }
+        expect(await as.query(api.artifacts.artifactComments.listByArtifact, { artifactId })).toEqual([]);
+        const denied = [
+          () => as.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, name: "Mine" }),
+          () => as.mutation(api.artifacts.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Secret", newString: "Open" }),
+          () => as.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId }),
+          () => as.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Hi" }),
+          () => as.mutation(api.artifacts.artifactComments.reply, { parentId: commentId, content: "Hi" }),
+          () => as.mutation(api.artifacts.artifactComments.setStatus, { commentIds: [commentId], status: "resolved" }),
+          () => as.query(api.artifacts.artifactSync.getSnapshot, { id: artifactId }),
+          () => as.mutation(api.artifacts.artifactComments.update, { commentId: memberComment, content: "Edited" }),
+          () => as.mutation(api.artifacts.artifactComments.remove, { commentId: memberComment }),
+        ];
+        for (const call of denied) await expect(call()).rejects.toThrow(errors.ARTIFACT_NOT_FOUND);
+      }
+    });
+
+    test("the owner filter lists team, own, others', and own private artifacts, with and without a search", async () => {
+      vi.useFakeTimers();
+      try {
+        const { project, asUser, asMember } = await setupMembers();
+        const create = async (as: typeof asUser, name: string, visibility: "private" | "team") => {
+          vi.advanceTimersByTime(1000);
+          return as.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name, visibility });
+        };
+        await create(asUser, "Ours doc", "team");
+        await create(asMember, "Theirs doc", "team");
+        await create(asUser, "Mine doc", "private");
+        await create(asMember, "Hidden doc", "private");
+        const names = async (as: typeof asUser, owner: "anyone" | "you" | "sharedWithYou" | "sharedByYou" | "private" | "team") => {
+          const listed: string[] = [];
+          let cursor: string | null = null;
+          // One row a page, so merged ranges page across their boundary.
+          for (let done = false; !done; ) {
+            const result: { page: { name: string }[]; isDone: boolean; continueCursor: string } = await as.query(
+              api.artifacts.artifacts.listProjectArtifacts,
+              { projectId: project._id, owner, paginationOpts: { numItems: 1, cursor } }
+            );
+            listed.push(...result.page.map((artifact) => artifact.name));
+            done = result.isDone;
+            cursor = result.continueCursor;
+          }
+          return listed;
+        };
+
+        expect(await names(asUser, "anyone")).toEqual(["Mine doc", "Theirs doc", "Ours doc"]);
+        expect(await names(asUser, "you")).toEqual(["Mine doc", "Ours doc"]);
+        expect(await names(asUser, "sharedWithYou")).toEqual(["Theirs doc"]);
+        expect(await names(asUser, "sharedByYou")).toEqual(["Ours doc"]);
+        expect(await names(asUser, "private")).toEqual(["Mine doc"]);
+        expect(await names(asUser, "team")).toEqual(["Theirs doc", "Ours doc"]);
+        expect(await names(asMember, "anyone")).toEqual(["Hidden doc", "Theirs doc", "Ours doc"]);
+        // A search is one page, whatever numItems says: your private matches, then the team's.
+        const searched = async (owner: "anyone" | "you" | "sharedWithYou" | "sharedByYou" | "private") => {
+          const result = await asUser.query(api.artifacts.artifacts.listProjectArtifacts, {
+            projectId: project._id,
+            owner,
+            search: "doc",
+            paginationOpts: { numItems: 1, cursor: null },
+          });
+          expect(result.isDone).toBe(true);
+          return result.page.map((artifact) => artifact.name);
+        };
+        const anyone = await searched("anyone");
+        expect(anyone[0]).toBe("Mine doc");
+        expect(anyone.slice(1).sort()).toEqual(["Ours doc", "Theirs doc"]);
+        expect(await searched("you")).toEqual(["Mine doc", "Ours doc"]);
+        expect(await searched("sharedWithYou")).toEqual(["Theirs doc"]);
+        expect(await searched("sharedByYou")).toEqual(["Ours doc"]);
+        expect(await searched("private")).toEqual(["Mine doc"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // The page's hook pins each page's end; a filtered page that outgrows its read budget splits inside that end.
+    test("a pinned filtered page that splits still covers its whole range", async () => {
+      const { project, user, member, asUser, t } = await setupMembers();
+      const insert = (createdBy: Id<"users">, name: string, at: number) =>
+        t.run((run) =>
+          run.db.insert("artifacts", {
+            projectId: project._id, visibility: "team", name, nameSortKey: name.toLowerCase(), fileName: `${name}.md`,
+            contentType: "markdown", source: "user", createdBy, updatedBy: createdBy, createdAt: at, updatedAt: at,
+          })
+        );
+      // 42 teammate rows, then 459 newer rows of the caller's that "Shared with you" reads past.
+      for (let i = 0; i < 42; i++) await insert(member._id, `theirs-${String(i).padStart(2, "0")}`, 1_000 - i);
+      for (let i = 0; i < 459; i++) await insert(user._id, `mine-${i}`, 10_000 + i);
+      type Page = { page: { name: string }[]; isDone: boolean; continueCursor: string; splitCursor?: string | null; pageStatus?: string | null };
+      const list = (paginationOpts: { numItems: number; cursor: string | null; endCursor?: string | null }): Promise<Page> =>
+        asUser.query(api.artifacts.artifacts.listProjectArtifacts, { projectId: project._id, owner: "sharedWithYou", paginationOpts });
+
+      const first = await list({ numItems: 40, cursor: null });
+      expect(first.page).toHaveLength(40);
+      // Two more rows the filter skips push the pinned reread past 500 reads.
+      await insert(user._id, "mine-new-1", 20_000);
+      await insert(user._id, "mine-new-2", 20_001);
+      const reread = await list({ numItems: 40, cursor: null, endCursor: first.continueCursor });
+      expect(reread.pageStatus).toBe("SplitRequired");
+      // As the hook splits it: [start, split] and [split, end].
+      const left = await list({ numItems: 40, cursor: null, endCursor: reread.splitCursor });
+      const right = await list({ numItems: 40, cursor: reread.splitCursor!, endCursor: reread.continueCursor });
+      const rest = await list({ numItems: 40, cursor: first.continueCursor });
+      const names = [...left.page, ...right.page, ...rest.page].map((artifact) => artifact.name);
+      expect(names).toEqual(Array.from({ length: 42 }, (_, i) => `theirs-${String(i).padStart(2, "0")}`));
+    });
+
+    test("only the owner switches a project artifact; comments stay through Team → Private → Team", async () => {
+      const { ctx, project, user, asUser, asMember, t } = await setupMembers();
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Plan", content: "Steps" });
+      await asMember.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Looks good" });
+      const memberSees = async () => (await asMember.query(api.artifacts.artifacts.getTaskArtifact, { artifactId })) !== null;
+      await expect(asMember.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, visibility: "private" })).rejects.toThrow(
+        errors.ARTIFACT_VISIBILITY_OWNER_ONLY
+      );
+      // Naming the current visibility writes nothing, and a switch isn't an edit: neither moves "Last updated".
+      const stamp = async () => {
+        const row = await t.run((run) => run.db.get("artifacts", artifactId));
+        return { updatedAt: row?.updatedAt, updatedBy: row?.updatedBy, visibility: row?.visibility };
+      };
+      const before = await stamp();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await asMember.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, visibility: "team" });
+      expect(await stamp()).toEqual(before);
+
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, visibility: "private" });
+      expect(await stamp()).toEqual({ ...before, visibility: "private" });
+      expect(await memberSees()).toBe(false);
+      expect(await asMember.query(api.artifacts.artifactComments.listByArtifact, { artifactId })).toEqual([]);
+      expect(await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId })).toHaveLength(1);
+
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, visibility: "team" });
+      expect(await memberSees()).toBe(true);
+      expect(await asMember.query(api.artifacts.artifactComments.listByArtifact, { artifactId })).toMatchObject([{ content: "Looks good" }]);
+
+      const task = await ctx.task(project._id, user._id);
+      await expect(
+        asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Notes", visibility: "private" })
+      ).rejects.toThrow(errors.ARTIFACT_PRIVATE_PROJECT_ONLY);
+      const taskArtifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Notes", visibility: "team" });
+      // `team` on a task artifact changes nothing, so it logs no edit.
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: taskArtifactId, visibility: "team" });
+      await t.finishAllScheduledFunctions(() => {});
+      const logs = await t.run((run) => run.db.query("taskActivityLogs").collect());
+      expect(logs.map((log) => log.eventType)).toEqual(["artifact_added"]);
+      await expect(asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: taskArtifactId, visibility: "private" })).rejects.toThrow(
+        errors.ARTIFACT_PRIVATE_PROJECT_ONLY
+      );
+      expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: taskArtifactId }))?.visibility).toBeUndefined();
     });
   });
 
@@ -1187,6 +1391,43 @@ describe("artifacts", () => {
         [target._id, "artifact_added", attribution],
         [target._id, "artifact_removed", attribution],
       ]));
+    });
+
+    // docs/specs/project-artifacts.md#agent-defaults
+    test("with no target, an agent's artifact goes on the thread's task, else it is a private artifact of the thread's project", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const onTask = await ctx.cliThread(user._id, project._id, profile._id, { associatedTaskId: task._id });
+      const { token: taskThread } = await ctx.threadContext(user._id, project._id, onTask._id);
+      const { token: bareThread } = await ctx.threadContext(user._id, project._id);
+      const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      const read = (artifactId: Id<"artifacts">) => asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId });
+
+      const taskArtifact = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { name: "Plan", attributionToken: taskThread });
+      expect(await read(taskArtifact)).toMatchObject({ taskId: task._id });
+      const privateArtifact = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { name: "Notes", attributionToken: bareThread });
+      expect(await read(privateArtifact)).toMatchObject({ projectId: project._id, visibility: "private" });
+      expect(await read(privateArtifact)).not.toHaveProperty("taskId");
+      const viaMcp = (await ctx.mcpCall(key, "create_task_artifact", { name: "Scratch" }, bareThread)) as Id<"artifacts">;
+      expect(await read(viaMcp)).toMatchObject({ visibility: "private" });
+
+      // The attached task deleted: the thread has no live task, so the artifact is private.
+      await t.run((run) => run.db.patch("tasks", task._id, { isDeleted: true }));
+      const afterDelete = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { name: "Later", attributionToken: taskThread });
+      expect(await read(afterDelete)).toMatchObject({ visibility: "private" });
+      // Another user's context proves nothing for this caller.
+      const other = await ctx.user();
+      const { token: othersThread } = await ctx.threadContext(other._id, project._id);
+      await expect(asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { name: "Theirs", attributionToken: othersThread })).rejects.toThrow(
+        errors.ARTIFACT_TARGET_REQUIRED
+      );
+
+      // A visibility without a target names no project.
+      await expect(
+        asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { name: "Shared", visibility: "team", attributionToken: bareThread })
+      ).rejects.toThrow(errors.ARTIFACT_TARGET_REQUIRED);
     });
 
     test("the artifact and artifact comment MCP tools credit the run from the context header", async () => {

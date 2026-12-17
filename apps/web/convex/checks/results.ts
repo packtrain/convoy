@@ -9,7 +9,7 @@ import { checkReportInputValidator, checkResultStatusValidator, cliMessageAttach
 import { ensure } from "../lib/shared/ensure";
 import { getViewableThread } from "../cli/lib/permissions";
 import { getActiveTaskById } from "../tasks/lib/tasksRepo";
-import { getArtifactById, normalizeArtifactId } from "../artifacts/lib/artifactsRepo";
+import { getVisibleArtifactById, normalizeArtifactId } from "../artifacts/lib/artifactsRepo";
 import { errors } from "./errors";
 import { MAX_CHECK_NOTE_LENGTH, MAX_CHECK_VALUE_LENGTH, MAX_PULL_REQUEST_LIST_CHECKS, MAX_PULL_REQUEST_LIST_REFS } from "./lib/constants";
 import { findCheckDefinitionByKey, listCheckDefinitionsByProject } from "./lib/checkDefinitionsRepo";
@@ -92,7 +92,7 @@ async function requireReportableArtifact(
   owner: { projectId: Id<"projects">; threadOwnerId: Id<"users"> }
 ): Promise<Doc<"artifacts">> {
   const id = normalizeArtifactId(ctx, rawId);
-  const artifact = id ? await getArtifactById(ctx, id) : null;
+  const artifact = id ? await getVisibleArtifactById(ctx, id, owner.threadOwnerId) : null;
   // Mirrors artifacts/lib/permissions getReadableArtifact, which this domain can't import; keep the two in step.
   const onLiveTask = artifact && (!artifact.taskId || (await getActiveTaskById(ctx, artifact.taskId)));
   // Readability first, so the project error never confirms an artifact the owner cannot see.
@@ -100,6 +100,8 @@ async function requireReportableArtifact(
     throw new ConvexError(errors.checkArtifactNotFound(rawId));
   }
   ensure(artifact.projectId === owner.projectId).isTrue(errors.CHECK_ARTIFACT_DIFFERENT_PROJECT);
+  // Only the owner gets this far with a private one; the result would show its name to every viewer.
+  ensure(artifact.visibility !== "private").isTrue(errors.checkArtifactPrivate(rawId));
   return artifact;
 }
 

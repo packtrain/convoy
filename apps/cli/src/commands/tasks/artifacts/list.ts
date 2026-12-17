@@ -12,9 +12,9 @@ import {
 import { formatArtifactSummaryLine, type TaskArtifactSummary } from "../formatters.js";
 import { resolveTaskIdForCommand } from "../resolve.js";
 import { resolveProjectFromCommand } from "../../../lib/project-resolution.js";
-import { resolveTaskArgument } from "./parsers.js";
+import { resolveTaskArgument, resolveVisibility, type ArtifactVisibilityOptions } from "./parsers.js";
 
-interface ListTaskArtifactsOptions extends OutputOptions {
+interface ListTaskArtifactsOptions extends OutputOptions, ArtifactVisibilityOptions {
   org?: string;
   task?: string;
 }
@@ -24,15 +24,20 @@ const PROJECT_PAGE_SIZE = 100;
 export const listTaskArtifactsCommand = addGlobalOptions(
   addOutputOptions(
     new Command("list")
-      .description("List a task's artifacts, or without a task the project's own artifacts")
+      .description("List a task's artifacts, or without a task the project's own artifacts you can see (the team's and your private ones)")
       .argument("[taskId]", "Task ID or ref (same as --task)")
       .option("--task <ref>", "Task ID or ref")
+      .option("--private", "Only your private project artifacts")
+      .option("--team", "Only the project's team artifacts")
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
   )
 ).action(async (taskId: string | undefined, options: ListTaskArtifactsOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
     const outputMode = resolveOutputMode(options);
     const taskRef = resolveTaskArgument(taskId, options.task);
+    const visibility = resolveVisibility(options);
+    // Task artifacts are always Team, so a visibility only filters the project list.
+    if (taskRef && visibility) throw new Error("--private and --team filter project artifacts; leave out the task.");
     let artifacts: TaskArtifactSummary[];
     let title: string;
     if (taskRef) {
@@ -46,7 +51,7 @@ export const listTaskArtifactsCommand = addGlobalOptions(
       for (;;) {
         const result: { page: TaskArtifactSummary[]; isDone: boolean; continueCursor: string } = await client.query(
           api.artifacts.artifacts.listProjectArtifacts,
-          { projectId, paginationOpts: { numItems: PROJECT_PAGE_SIZE, cursor } }
+          { projectId, ...(visibility && { owner: visibility }), paginationOpts: { numItems: PROJECT_PAGE_SIZE, cursor } }
         );
         artifacts.push(...result.page);
         if (result.isDone) break;

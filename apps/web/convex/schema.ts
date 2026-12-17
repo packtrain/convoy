@@ -808,6 +808,10 @@ export default defineSchema({
     .index("by_project_and_visibility_and_updatedAt", ["projectId", "visibility", "updatedAt"])
     .index("by_project_and_visibility_and_createdAt", ["projectId", "visibility", "createdAt"])
     .index("by_project_and_visibility_and_nameSortKey", ["projectId", "visibility", "nameSortKey"])
+    // An owner's artifacts of one visibility: Private, Shared by you, and the owner halves of the merged lists.
+    .index("by_project_and_createdBy_and_visibility_and_updatedAt", ["projectId", "createdBy", "visibility", "updatedAt"])
+    .index("by_project_and_createdBy_and_visibility_and_createdAt", ["projectId", "createdBy", "visibility", "createdAt"])
+    .index("by_project_and_createdBy_and_visibility_and_nameSortKey", ["projectId", "createdBy", "visibility", "nameSortKey"])
     .searchIndex("search_name", { searchField: "name", filterFields: ["projectId", "visibility", "createdBy", "contentType"] }),
 
   // One row per artifact, so list reads don't load bodies.

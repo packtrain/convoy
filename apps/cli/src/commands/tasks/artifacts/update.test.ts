@@ -74,8 +74,19 @@ describe("tasks artifacts update command", () => {
     updateTaskArtifactCommand.setOptionValue("runId", undefined);
     updateTaskArtifactCommand.setOptionValue("clearRunId", false);
     updateTaskArtifactCommand.setOptionValue("preview", undefined);
+    updateTaskArtifactCommand.setOptionValue("private", undefined);
+    updateTaskArtifactCommand.setOptionValue("team", undefined);
     updateTaskArtifactCommand.setOptionValue("json", false);
     updateTaskArtifactCommand.setOptionValue("output", "text");
+  });
+
+  it("takes --private or --team, not both", async () => {
+    updateTaskArtifactCommand.setOptionValue("private", true);
+    updateTaskArtifactCommand.setOptionValue("team", true);
+    await expect(Reflect.get(updateTaskArtifactCommand, "_actionHandler").call(updateTaskArtifactCommand, ["artifact_1"])).rejects.toThrow(
+      "Pass --private or --team, not both"
+    );
+    expect(mutation).not.toHaveBeenCalled();
   });
 
   it("updates an artifact and refetches it", async () => {
@@ -87,6 +98,7 @@ describe("tasks artifacts update command", () => {
     updateTaskArtifactCommand.setOptionValue("runId", undefined);
     updateTaskArtifactCommand.setOptionValue("clearRunId", true);
     updateTaskArtifactCommand.setOptionValue("preview", "New summary");
+    updateTaskArtifactCommand.setOptionValue("private", true);
     updateTaskArtifactCommand.setOptionValue("json", true);
 
     await Reflect.get(updateTaskArtifactCommand, "_actionHandler").call(
@@ -100,6 +112,7 @@ describe("tasks artifacts update command", () => {
       name: "Updated Plan",
       content: "# File plan",
       preview: "New summary",
+      visibility: "private",
       runId: null,
       attributionToken: "signed.context",
     });

@@ -5,6 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
 import { connectedProject, drain, stubGithubAppEnv } from "../../convex-testing/github";
 import { errors as githubErrors } from "../integrations/github/errors";
+import { errors } from "./errors";
 import { getAppUrlBase } from "../lib/shared/appUrl";
 import { deleteStorageIfUnreferenced } from "../lib/storageRepo";
 
@@ -381,6 +382,18 @@ describe("a result's artifact (OS-2385)", () => {
     const doomedTask = await ctx.task(project._id, user._id);
     const onDeletedTask = await createArtifact(asUser, doomedTask._id, "Gone");
     await t.run((runCtx) => runCtx.db.patch("tasks", doomedTask._id, { isDeleted: true }));
+    const member = await ctx.user();
+    await ctx.orgMember(org._id, member._id, "member");
+    await ctx.projectMember(project._id, member._id, "member");
+    const theirPrivate = await ctx.asUser(member).mutation(api.artifacts.artifacts.createTaskArtifact, {
+      projectId: project._id,
+      name: "Private",
+      visibility: "private",
+    });
+    await expect(attach({ key: "tests", status: "passed", artifactId: theirPrivate })).rejects.toThrow(`Artifact '${theirPrivate}' was not found`);
+    // The owner's own private artifact would show its name to every viewer of the result.
+    const ownPrivate = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Mine", visibility: "private" });
+    await expect(attach({ key: "tests", status: "passed", artifactId: ownPrivate })).rejects.toThrow(errors.checkArtifactPrivate(ownPrivate));
 
     await expect(attach({ key: "tests", status: "passed", artifactId: elsewhere })).rejects.toThrow("Artifact must belong to this project");
     await expect(attach({ key: "tests", status: "passed", artifactId: hidden })).rejects.toThrow(`Artifact '${hidden}' was not found`);

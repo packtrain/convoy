@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { usePaginatedQuery, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
+// Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
+import { usePaginatedQuery } from "convex-helpers/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowDownWideNarrow, ChevronDown, FileCode, FileText, LayoutGrid, List, Plus } from "lucide-react";
+import { ArrowDownWideNarrow, ChevronDown, FileCode, FileLock, FileText, LayoutGrid, List, Lock, Plus } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NoAccess } from "@/components/blocks/no-access";
@@ -42,6 +44,14 @@ const TYPES = { all: "All types", markdown: "Markdown", html: "HTML" } as const;
 type TypeFilter = keyof typeof TYPES;
 const SORTS = { updatedAt: "Last updated", createdAt: "Date created", name: "Name" } as const;
 type Sort = keyof typeof SORTS;
+const OWNERS = {
+  anyone: "Owned by anyone",
+  you: "Owned by you",
+  sharedWithYou: "Shared with you",
+  sharedByYou: "Shared by you",
+  private: "Private",
+} as const;
+type Owner = keyof typeof OWNERS;
 
 const readLayout = (): Layout => (readLocalString(LAYOUT_STORAGE_KEY) === "list" ? "list" : "grid");
 
@@ -62,12 +72,13 @@ export function ProjectArtifactsPage() {
   const [query, setQuery] = useState("");
   const [type, setType] = useState<TypeFilter>("all");
   const [sort, setSort] = useState<Sort>("updatedAt");
+  const [owner, setOwner] = useState<Owner>("anyone");
   // The server searches letter and digit runs only (normalizeArtifactSearch); punctuation alone is no search.
   const search = useDebounce(/[\p{L}\p{N}]/u.test(query) ? query.trim() : "", 200);
   const { results, status, loadMore } = usePaginatedQuery(
     api.artifacts.artifacts.listProjectArtifacts,
     projectId
-      ? { projectId, sort, ...(type !== "all" && { contentType: type }), ...(search && { search }) }
+      ? { projectId, owner, sort, ...(type !== "all" && { contentType: type }), ...(search && { search }) }
       : "skip",
     { initialNumItems: PAGE_SIZE }
   );
@@ -102,7 +113,10 @@ export function ProjectArtifactsPage() {
   const showCreate = myRole === undefined || readOnlyReason === null;
   const canCreate = projectId !== undefined && readOnlyReason === null && !isCreating;
   const open = (artifactId: Id<"artifacts">) => navigation.push(appRoute.projectArtifact(organizationSlug, projectAlias, artifactId));
-  const create = async (args: () => Promise<{ name: string; content?: string; contentType?: "markdown" | "html" }>, failure: string) => {
+  const create = async (
+    args: () => Promise<{ name: string; content?: string; contentType?: "markdown" | "html"; visibility?: "private" }>,
+    failure: string
+  ) => {
     if (!projectId || isCreating) return;
     setIsCreating(true);
     try {
@@ -129,7 +143,7 @@ export function ProjectArtifactsPage() {
     return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this project." />;
   }
 
-  const isFiltered = search !== "" || type !== "all";
+  const isFiltered = search !== "" || type !== "all" || owner !== "anyone";
   return (
     <main className="flex min-h-screen flex-col bg-background text-foreground">
       <header className="flex h-14 shrink-0 items-center border-b px-4">
@@ -168,6 +182,7 @@ export function ProjectArtifactsPage() {
               })}
             </div>
             <RadioDropdown label="Filter by type" options={TYPES} value={type} onChange={setType} />
+            <RadioDropdown label="Filter by owner" options={OWNERS} value={owner} onChange={setOwner} />
             <RadioDropdown label="Sort" options={SORTS} value={sort} onChange={setSort} icon={<ArrowDownWideNarrow />} disabled={search !== ""} />
             {showCreate ? (
               <ButtonGroup className="shrink-0">
@@ -182,6 +197,11 @@ export function ProjectArtifactsPage() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem
+                      onSelect={() => void create(async () => ({ name: "Untitled", visibility: "private" }), "Could not create the document")}
+                    >
+                      <FileLock /> Private document
+                    </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
                       <FileCode /> Upload .md or .html
                     </DropdownMenuItem>
@@ -197,7 +217,7 @@ export function ProjectArtifactsPage() {
             <EmptyState
               icon={FileText}
               title={isFiltered ? "No artifacts match" : "No artifacts yet"}
-              description={isFiltered ? "Try another name or type." : "Documents the team and its agents write for the whole project show up here."}
+              description={isFiltered ? "Try another name, type, or owner." : "Documents the team and its agents write for the whole project show up here."}
             />
           ) : layout === "grid" ? (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
@@ -262,6 +282,15 @@ function ArtifactIcon({ contentType, className }: { contentType: ArtifactSummary
   return <Icon className={cn("size-4 shrink-0 text-muted-foreground", className)} aria-hidden="true" />;
 }
 
+function PrivateLock({ artifact }: { artifact: ArtifactSummary }) {
+  if (artifact.visibility !== "private") return null;
+  return (
+    <TooltipExt content="Private: only you and your agents">
+      <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="Private" />
+    </TooltipExt>
+  );
+}
+
 function updatedLabel(updatedAt: number) {
   const ago = formatCompactRelativeTime(updatedAt);
   return ago === "now" ? "Updated just now" : `Updated ${ago} ago`;
@@ -274,10 +303,13 @@ function ArtifactCard({ artifact, href }: ItemProps) {
   return (
     <AppLink
       href={href}
-      aria-label={artifact.name}
+      aria-label={artifact.visibility === "private" ? `${artifact.name}, private` : artifact.name}
       className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <ArtifactIcon contentType={artifact.contentType} />
+      <span className="flex items-center gap-1.5">
+        <ArtifactIcon contentType={artifact.contentType} />
+        <PrivateLock artifact={artifact} />
+      </span>
       <span title={artifact.name} className="mt-2.5 line-clamp-2 text-sm font-medium">
         {artifact.name}
       </span>
@@ -293,7 +325,10 @@ function ArtifactRow({ artifact, href }: ItemProps) {
   return (
     <AppLink href={href} className="flex items-center gap-3 px-4 py-3 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
       <ArtifactIcon contentType={artifact.contentType} />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">{artifact.name}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>
+        <PrivateLock artifact={artifact} />
+      </span>
       <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{formatCompactRelativeTime(artifact.updatedAt)}</span>
     </AppLink>
   );

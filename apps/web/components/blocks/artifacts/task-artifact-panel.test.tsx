@@ -61,6 +61,19 @@ vi.mock("@/lib/artifacts/hooks/use-artifact-comments", () => ({
 }));
 
 vi.mock("@/lib/auth/hooks", () => ({ useAppUser: () => ({ user: null }) }));
+// The header's Private/Team menu reads the viewer and saves through updateTaskArtifact.
+const updateArtifactMock = vi.hoisted(() => vi.fn(async (_args: unknown) => null));
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
+  const { api } = await import("@/convex/_generated/api");
+  return {
+    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => {
+      if (getFunctionName(fn) !== getFunctionName(api.users.core.current)) throw new Error(`Unmocked query ${getFunctionName(fn)}`);
+      return { _id: "user_owner" };
+    },
+    useMutation: () => updateArtifactMock,
+  };
+});
 vi.mock("@/lib/navigation/use-route-params", () => ({
   useRouteParams: () => ({ organizationSlug: "acme", projectAlias: "OS" }),
 }));
@@ -732,6 +745,27 @@ describe("TaskArtifactPanel", () => {
     );
 
     expect(screen.queryByTestId("live-artifact-editor")).toBeNull();
+  });
+
+  // docs/specs/project-artifacts.md#visibility
+  test("the owner of a project artifact switches it between Private and Team; others and task artifacts get no menu", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    const projectArtifact = { _id: "artifact_p", projectId: "project_1", name: "Plan", content: "x", contentType: "markdown", visibility: "private" };
+    const renderPanel = (artifact: Record<string, unknown>) => {
+      cleanup();
+      useTaskArtifactMock.mockReturnValue(artifact);
+      render(<TaskArtifactPanel selectedArtifactId="artifact_p" onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn().mockResolvedValue(undefined)} />);
+    };
+
+    renderPanel({ ...projectArtifact, createdBy: "user_owner" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Visibility: Private" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /Team/ }));
+    expect(updateArtifactMock).toHaveBeenCalledWith({ artifactId: "artifact_p", visibility: "team" });
+
+    renderPanel({ ...projectArtifact, createdBy: "user_other", visibility: "team" });
+    expect(screen.queryByRole("button", { name: /Visibility/ })).toBeNull();
+    renderPanel({ ...projectArtifact, createdBy: "user_owner", visibility: undefined, taskId: "task_1" });
+    expect(screen.queryByRole("button", { name: /Visibility/ })).toBeNull();
   });
 
   test("applies provided CSS width token to loading state wrapper", () => {

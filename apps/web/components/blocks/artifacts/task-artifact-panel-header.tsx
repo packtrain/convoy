@@ -2,20 +2,33 @@
 
 import {
   ChevronLeft,
+  ChevronDown,
   Download,
   FileCode2,
   FilePenLine,
   FileText,
   FoldHorizontal,
+  Lock,
   Maximize2,
   MessageSquareText,
   Minimize2,
   UnfoldHorizontal,
+  Users,
   X,
 } from "lucide-react";
+import { useMutation, useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import { showConvexErrorToast } from "@/lib/errors";
 import { Spinner } from "@/components/custom/spinner";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import {
@@ -24,7 +37,7 @@ import {
   type UseArtifactNameAutosaveArgs,
 } from "@/lib/artifacts/hooks/use-artifact-name-autosave";
 import { cn } from "@/lib/utils";
-import type { Id } from "@/convex/_generated/dataModel";
+import type { Doc, Id } from "@/convex/_generated/dataModel";
 
 /** The artifact panel's header: the name, which autosaves, its save status, and the panel's actions. */
 export function TaskArtifactPanelHeader({
@@ -50,7 +63,7 @@ export function TaskArtifactPanelHeader({
   taskBreadcrumb,
   taskRefId,
 }: Omit<UseArtifactNameAutosaveArgs, "artifact"> & {
-  artifact: UseArtifactNameAutosaveArgs["artifact"] & { taskId?: Id<"tasks"> };
+  artifact: UseArtifactNameAutosaveArgs["artifact"] & { taskId?: Id<"tasks">; visibility?: ArtifactVisibility; createdBy: Id<"users"> };
   isHtml: boolean;
   isSourceMode: boolean;
   onToggleSourceMode: () => void;
@@ -180,6 +193,9 @@ export function TaskArtifactPanelHeader({
             </Button>
           </TooltipExt>
         ) : null}
+        {!disabled && !artifact.taskId && artifact.visibility ? (
+          <ArtifactVisibilityMenu artifactId={artifact._id} visibility={artifact.visibility} ownerId={artifact.createdBy} />
+        ) : null}
         {/* PDF goes through the print dialog (docs/specs/task-artifacts.md#download-as-pdf). */}
         <DropdownMenu>
           <TooltipExt content="Download artifact">
@@ -229,5 +245,53 @@ export function TaskArtifactPanelHeader({
         )}
       </div>
     </div>
+  );
+}
+
+type ArtifactVisibility = NonNullable<Doc<"artifacts">["visibility"]>;
+
+const VISIBILITY = {
+  private: { label: "Private", icon: Lock, description: "Only you and your agents" },
+  team: { label: "Team", icon: Users, description: "Everyone in the project" },
+} as const satisfies Record<ArtifactVisibility, unknown>;
+
+/** A project artifact's Private/Team switch, for its owner only (docs/specs/project-artifacts.md#visibility). */
+function ArtifactVisibilityMenu({ artifactId, visibility, ownerId }: { artifactId: Id<"artifacts">; visibility: ArtifactVisibility; ownerId: Id<"users"> }) {
+  const viewer = useQuery(api.users.core.current);
+  const updateArtifact = useMutation(api.artifacts.artifacts.updateTaskArtifact);
+  if (viewer?._id !== ownerId) return null;
+  const { label, icon: Icon } = VISIBILITY[visibility];
+  const choose = (next: ArtifactVisibility) => {
+    if (next === visibility) return;
+    updateArtifact({ artifactId, visibility: next }).catch((error) => showConvexErrorToast(error, "Could not change who can see this artifact"));
+  };
+  return (
+    <DropdownMenu>
+      <TooltipExt content="Who can see this">
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" className="h-7 cursor-pointer gap-1 px-2 text-xs text-muted-foreground" aria-label={`Visibility: ${label}`}>
+            <Icon className="size-3.5" />
+            {label}
+            <ChevronDown className="size-3" />
+          </Button>
+        </DropdownMenuTrigger>
+      </TooltipExt>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuRadioGroup value={visibility} onValueChange={(next) => choose(next as ArtifactVisibility)}>
+          {(Object.keys(VISIBILITY) as ArtifactVisibility[]).map((key) => {
+            const option = VISIBILITY[key];
+            return (
+              <DropdownMenuRadioItem key={key} value={key} className="items-start">
+                <option.icon className="mt-0.5" />
+                <span className="flex flex-col">
+                  <span>{option.label}</span>
+                  <span className="text-xs text-muted-foreground">{option.description}</span>
+                </span>
+              </DropdownMenuRadioItem>
+            );
+          })}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

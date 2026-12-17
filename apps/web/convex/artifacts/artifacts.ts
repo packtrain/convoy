@@ -12,6 +12,8 @@ import { ensure } from "../lib/shared/ensure";
 import { buildPatch, mapClearable, mapDefined } from "../lib/shared/patch";
 import { logArtifactActivity } from "./lib/logger";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
+import type { Attribution } from "../lib/contracts/attribution";
+import { getThreadAccess } from "../cli/threads/lib/cliThreadsRepo";
 import { getActiveTaskById, getTaskById, patchTask, transferTaskResourceCount } from "../tasks/lib/tasksRepo";
 import {
   deleteArtifact,
@@ -24,6 +26,7 @@ import {
   paginateProjectArtifacts,
   readArtifactContent,
   readArtifactMarkdown,
+  setArtifactVisibility,
   updateArtifact,
   type TaskArtifactPatch,
 } from "./lib/artifactsRepo";
@@ -38,6 +41,8 @@ import {
 import {
   artifactContentTypeValidator,
   artifactListSortValidator,
+  artifactOwnerFilterValidator,
+  artifactVisibilityValidator,
   canHaveLiveDoc,
   taskArtifactSummaryValidator,
   taskArtifactValidator,
@@ -116,11 +121,13 @@ export const listTaskArtifactsByTask = query({
   },
 });
 
-/** The project's own team artifacts, a page at a time, without content (docs/specs/project-artifacts.md#artifacts-page). */
+/** The project's own artifacts the caller can see, a page at a time, without content (docs/specs/project-artifacts.md#artifacts-page). */
 export const listProjectArtifacts = query({
   args: {
     projectId: v.id("projects"),
     paginationOpts: paginationOptsValidator,
+    /** Default `anyone`: the team's artifacts and the caller's private ones. */
+    owner: v.optional(artifactOwnerFilterValidator),
     sort: v.optional(artifactListSortValidator),
     contentType: v.optional(artifactContentTypeValidator),
     search: v.optional(v.string()),
@@ -134,7 +141,14 @@ export const listProjectArtifacts = query({
     }
     const result = await paginateProjectArtifacts(
       ctx,
-      { projectId: args.projectId, sort: args.sort ?? "updatedAt", contentType: args.contentType, search: normalizeArtifactSearch(args.search) },
+      {
+        projectId: args.projectId,
+        userId: auth.user._id,
+        owner: args.owner ?? "anyone",
+        sort: args.sort ?? "updatedAt",
+        contentType: args.contentType,
+        search: normalizeArtifactSearch(args.search),
+      },
       args.paginationOpts
     );
     return { ...result, page: result.page.map(toTaskArtifactSummary) };
@@ -168,11 +182,27 @@ export const getTaskArtifactSafe = query({
   },
 });
 
-/** Creates a task artifact, or a team project artifact when `projectId` is given instead of `taskId`. */
+/**
+ * Where an artifact with no explicit target goes (docs/specs/project-artifacts.md#agent-defaults): the thread's
+ * attached task, else a private artifact of the thread's project. Null outside a thread.
+ */
+async function resolveDefaultTarget(ctx: MutationCtx, attribution: Attribution | undefined) {
+  if (attribution?.kind !== "thread") return null;
+  const thread = await getThreadAccess(ctx, attribution.threadId);
+  const task = thread?.associatedTaskId ? await getActiveTaskById(ctx, thread.associatedTaskId) : null;
+  return task ? { task, visibility: undefined } : { task: null, projectId: thread?.projectId ?? attribution.projectId, visibility: "private" as const };
+}
+
+/**
+ * Creates a task artifact, or a project artifact when `projectId` is given instead of `taskId` (Team unless
+ * `visibility` says otherwise). With neither, an agent in a thread gets the agent default.
+ */
 export const createTaskArtifact = mutation({
   args: {
     taskId: v.optional(v.id("tasks")),
     projectId: v.optional(v.id("projects")),
+    /** Project artifacts only; `private` on a task is rejected. */
+    visibility: v.optional(artifactVisibilityValidator),
     name: v.string(),
     content: v.optional(v.string()),
     contentType: v.optional(artifactContentTypeValidator),
@@ -184,10 +214,17 @@ export const createTaskArtifact = mutation({
   returns: v.id("artifacts"),
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
-    ensure((args.taskId === undefined) !== (args.projectId === undefined)).isTrue(errors.ARTIFACT_TARGET_REQUIRED);
+    ensure(args.taskId === undefined || args.projectId === undefined).isTrue(errors.ARTIFACT_TARGET_AMBIGUOUS);
+    ensure(args.taskId === undefined || args.visibility !== "private").isTrue(errors.ARTIFACT_PRIVATE_PROJECT_ONLY);
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
 
-    const task = args.taskId ? await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND) : null;
-    const projectId = task?.projectId ?? args.projectId!;
+    const explicitTask = args.taskId ? await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND) : null;
+    const target =
+      explicitTask || args.projectId
+        ? { task: explicitTask, projectId: args.projectId, visibility: args.visibility }
+        : await ensure(args.visibility === undefined ? resolveDefaultTarget(ctx, attribution) : null).notNull(errors.ARTIFACT_TARGET_REQUIRED);
+    const { task } = target;
+    const projectId = task?.projectId ?? target.projectId!;
 
     await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_UPDATE);
 
@@ -200,14 +237,13 @@ export const createTaskArtifact = mutation({
     const runId = normalizeArtifactRunId(args.runId);
     const owner = task ? { projectId, taskId: task._id } : { projectId };
     const fileName = await generateUniqueArtifactFileName(ctx, owner, name, contentType);
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
 
     const artifactId = await insertArtifact(
       ctx,
       {
         ...owner,
         // Project artifacts always store visibility; the list indexes rely on it.
-        ...(!task && { visibility: "team" as const }),
+        ...(!task && { visibility: target.visibility ?? "team" }),
         name,
         fileName,
         content,
@@ -259,6 +295,8 @@ export const updateTaskArtifact = mutation({
     content: v.optional(v.string()),
     /** Non-Markdown only; an update without one keeps the stored preview. */
     preview: v.optional(v.string()),
+    /** The owner's, on a project artifact (docs/specs/project-artifacts.md#visibility). */
+    visibility: v.optional(artifactVisibilityValidator),
     runId: v.optional(v.union(v.string(), v.null())),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
@@ -266,6 +304,17 @@ export const updateTaskArtifact = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { user, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
+    const visibility = args.visibility !== undefined && args.visibility !== (artifact.visibility ?? "team") ? args.visibility : undefined;
+    if (visibility !== undefined) {
+      ensure(artifact.taskId === undefined).isTrue(errors.ARTIFACT_PRIVATE_PROJECT_ONLY);
+      ensure(artifact.createdBy === user._id).isTrue(errors.ARTIFACT_VISIBILITY_OWNER_ONLY);
+    }
+    // A visibility-only call isn't an edit (docs/specs/project-artifacts.md#visibility).
+    const edits = [args.name, args.content, args.preview, args.runId];
+    if (args.visibility !== undefined && edits.every((value) => value === undefined)) {
+      if (visibility !== undefined) await setArtifactVisibility(ctx, artifact._id, visibility);
+      return null;
+    }
 
     const name = mapDefined(args.name, normalizeArtifactName);
     const fileName =
@@ -285,6 +334,8 @@ export const updateTaskArtifact = mutation({
       fileName,
       content: await resolveContentWrite(ctx, artifact, args.content),
       preview: mapDefined(args.preview, (raw) => normalizeArtifactPreview(raw, artifact.contentType)),
+      // Comments stay put either way: they follow the artifact's access.
+      visibility,
       runId: mapClearable(args.runId, normalizeArtifactRunId),
     });
 

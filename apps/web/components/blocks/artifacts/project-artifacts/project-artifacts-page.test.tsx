@@ -23,11 +23,14 @@ const push = vi.fn();
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) =>
     getFunctionName(fn) === getFunctionName(api.projects.core.getByAlias) ? { _id: "project_1" } : withProjectRole(role)(fn, args),
+  useMutation: () => createArtifact,
+}));
+// The helpers' hook pins each loaded page's end, so a rerun can't skip or repeat rows across pages.
+vi.mock("convex-helpers/react", () => ({
   usePaginatedQuery: (_fn: unknown, args: unknown) => {
     paginatedArgs(args);
     return { results, status: pageStatus, loadMore };
   },
-  useMutation: () => createArtifact,
 }));
 vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
@@ -57,16 +60,18 @@ const artifact = (id: string, name: string, extra: Record<string, unknown> = {})
 });
 
 describe("ProjectArtifactsPage", () => {
-  test("cards show name, time, and the stored preview, and link to the full page", () => {
-    results = [artifact("a1", "Runbook", { preview: "Deploy steps" }), artifact("a2", "Report", { contentType: "html" })];
+  test("cards show name, time, and the stored preview, and link to the full page; private ones carry a lock", () => {
+    results = [artifact("a1", "Runbook", { preview: "Deploy steps" }), artifact("a2", "Report", { contentType: "html", visibility: "private" })];
     render(<ProjectArtifactsPage />);
+    expect(screen.getAllByLabelText("Private")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Report, private" })).toBeTruthy();
 
     const runbook = screen.getByRole("link", { name: /Runbook/ });
     expect(runbook.textContent).toContain("Updated just now");
     expect(runbook.textContent).toContain("Deploy steps");
     expect(runbook.getAttribute("href")).toBe(appRoute.projectArtifact("org", "WEB", "a1").pathname);
     expect(screen.getByRole("link", { name: /Report/ })).toBeTruthy();
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", sort: "updatedAt" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt" });
   });
 
   test("type, sort, and search go to the server", async () => {
@@ -78,19 +83,22 @@ describe("ProjectArtifactsPage", () => {
       fireEvent.click(await screen.findByRole("menuitemradio", { name: item }));
     };
     await pick("Filter by type", "HTML");
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", sort: "updatedAt", contentType: "html" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", contentType: "html" });
     await pick("Sort", "Name");
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", sort: "name", contentType: "html" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", contentType: "html" });
+    await pick("Filter by owner", "Shared with you");
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "sharedWithYou", sort: "name", contentType: "html" });
+    await pick("Filter by owner", "Owned by anyone");
     await pick("Filter by type", "All types");
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: " run " } });
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", sort: "name", search: "run" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", search: "run" });
     // Search ranks by relevance, so Sort waits until it clears.
     expect(screen.getByRole("button", { name: "Sort" }).hasAttribute("disabled")).toBe(true);
 
     // Punctuation holds no search terms, so the server lists everything sorted.
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "-- /" } });
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", sort: "name" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name" });
     expect(screen.getByRole("button", { name: "Sort" }).hasAttribute("disabled")).toBe(false);
   });
 
@@ -113,6 +121,15 @@ describe("ProjectArtifactsPage", () => {
 
     await waitFor(() => expect(push).toHaveBeenCalledWith(appRoute.projectArtifact("org", "WEB", "artifact_new")));
     expect(createArtifact).toHaveBeenCalledWith({ projectId: "project_1", name: "Untitled" });
+  });
+
+  test("New → Private document creates a private document and opens it", async () => {
+    render(<ProjectArtifactsPage />);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "More ways to create an artifact" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Private document" }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith(appRoute.projectArtifact("org", "WEB", "artifact_new")));
+    expect(createArtifact).toHaveBeenCalledWith({ projectId: "project_1", name: "Untitled", visibility: "private" });
   });
 
   test("a double click creates one document", async () => {

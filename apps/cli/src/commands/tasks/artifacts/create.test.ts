@@ -85,6 +85,8 @@ describe("tasks artifacts create command", () => {
     createTaskArtifactCommand.setOptionValue("runId", undefined);
     createTaskArtifactCommand.setOptionValue("preview", undefined);
     createTaskArtifactCommand.setOptionValue("task", undefined);
+    createTaskArtifactCommand.setOptionValue("private", undefined);
+    createTaskArtifactCommand.setOptionValue("team", undefined);
     createTaskArtifactCommand.setOptionValue("json", false);
     createTaskArtifactCommand.setOptionValue("output", "text");
   });
@@ -161,12 +163,50 @@ describe("tasks artifacts create command", () => {
     Reflect.deleteProperty(createTaskArtifactCommand, "optsWithGlobals");
   });
 
-  it("needs a task or --project, once, and never an empty one", async () => {
+  // docs/specs/project-artifacts.md#agent-defaults
+  it("with neither a task nor --project, sends no target; --private or --team implies the configured project", async () => {
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+    createTaskArtifactCommand.setOptionValue("name", "Notes");
+    createTaskArtifactCommand.setOptionValue("json", true);
+    const run = async (flag?: "private" | "team") => {
+      query.mockReset();
+      // Projects for --private/--team, and a stand-in for the reload.
+      query.mockResolvedValue(accessibleProjects);
+      mutation.mockReset().mockResolvedValueOnce("artifact_1");
+      if (flag) createTaskArtifactCommand.setOptionValue(flag, true);
+      try {
+        await Reflect.get(createTaskArtifactCommand, "_actionHandler").call(createTaskArtifactCommand, [undefined]);
+      } finally {
+        if (flag) createTaskArtifactCommand.setOptionValue(flag, undefined);
+      }
+      return mutation.mock.calls[0]?.[1];
+    };
+
+    expect(await run()).toEqual({ name: "Notes", attributionToken: "signed.context" });
+    expect(await run("private")).toEqual({ projectId: "proj_default", name: "Notes", visibility: "private", attributionToken: "signed.context" });
+    expect(await run("team")).toEqual({ projectId: "proj_default", name: "Notes", visibility: "team", attributionToken: "signed.context" });
+    vi.unstubAllEnvs();
+  });
+
+  it("says where a targetless create went, and outside a thread asks for a target before calling the server", async () => {
+    createTaskArtifactCommand.setOptionValue("name", "Notes");
+    const run = () => Reflect.get(createTaskArtifactCommand, "_actionHandler").call(createTaskArtifactCommand, [undefined]);
+    await expect(run()).rejects.toThrow("Pass a task (<taskId> or --task <ref>) or --project");
+    expect(mutation).not.toHaveBeenCalled();
+
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+    query.mockReset().mockResolvedValueOnce({ _id: "artifact_1", name: "Notes", visibility: "private", projectId: "proj_default" });
+    const log = vi.spyOn(console, "log");
+    await run();
+    expect(log.mock.calls.map(([line]) => String(line))).toContain("  Private project artifact: only you and your agents see it");
+    vi.unstubAllEnvs();
+  });
+
+  it("takes the task once, and never an empty one", async () => {
     createTaskArtifactCommand.setOptionValue("name", "Plan");
     createTaskArtifactCommand.setOptionValue("json", true);
     const run = (taskId?: string) => Reflect.get(createTaskArtifactCommand, "_actionHandler").call(createTaskArtifactCommand, [taskId]);
 
-    await expect(run()).rejects.toThrow("Pass a task (<taskId> or --task <ref>), or --project for a project artifact.");
     // An empty "$TASK" with --project must not fall through to the project.
     Reflect.set(createTaskArtifactCommand, "optsWithGlobals", () => ({ project: "WEB" }));
     await expect(run("")).rejects.toThrow("The task is empty");

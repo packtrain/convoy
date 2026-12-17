@@ -13,7 +13,7 @@ import { isApiKeyValid } from "../../lib/access/auth";
 import { hashApiKey } from "../../lib/access/apiKeys";
 import { findApiKeyByHash } from "../../apiKeys/lib/apiKeysRepo";
 import { getActiveTaskById } from "../../tasks/lib/tasksRepo";
-import { getArtifactById } from "../../artifacts/lib/artifactsRepo";
+import { getVisibleArtifactById } from "../../artifacts/lib/artifactsRepo";
 import { MAX_MESSAGE_ARTIFACTS, type CliMessageArtifact } from "../../lib/contracts/validators";
 import { getMessageById } from "./cliMessagesRepo";
 import { getCliProfileById } from "./cliProfilesRepo";
@@ -301,7 +301,8 @@ export async function requireMessageArtifacts(
   await requireAuthorizedProject(ctx, principal, expectedProjectId, ProjectPermission.TASK_VIEW, {
     convexErrorMessage: errors.MESSAGE_ARTIFACT_NOT_FOUND,
   });
-  const fetched = await Promise.all(uniqueIds.map((artifactId) => getArtifactById(ctx, artifactId)));
+  const userId = getPrincipalUserId(principal);
+  const fetched = await Promise.all(uniqueIds.map((artifactId) => getVisibleArtifactById(ctx, artifactId, userId)));
   const artifacts = fetched.filter((artifact): artifact is Doc<"artifacts"> => artifact?.projectId === expectedProjectId);
   ensure(artifacts.length === uniqueIds.length).isTrue(errors.MESSAGE_ARTIFACT_NOT_FOUND);
   // Mirrors artifacts/lib/permissions getReadableArtifact, batched: several artifacts of one task share its read.

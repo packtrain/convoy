@@ -444,8 +444,8 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `run_recurring_task` | Run now: create an Occurrence of a Recurring task immediately | Sometimes** |
 | `list_task_artifacts` | List a task's document artifacts, or without `taskId` the project's own (first 100); each with its `preview`, if any | Sometimes** |
 | `get_task_artifact` | Get one artifact by ID, optionally with comment threads | No |
-| `create_task_artifact` | Create a document artifact (markdown or html) on a task, or with `project: true` on the project; `preview` for html | Sometimes** |
-| `update_task_artifact` | Update artifact name, content, and html `preview` | No |
+| `create_task_artifact` | Create a document artifact (markdown or html) on a task, or with `project: true` or `visibility` on the project; with neither in a thread, the agent default; `preview` for html | Sometimes** |
+| `update_task_artifact` | Update artifact name, content, html `preview`, and a project artifact's `visibility` (owner only) | No |
 | `replace_in_task_artifact` | Replace an exact string in artifact content | No |
 | `move_task_artifact` | Move an artifact to another task in the same project | Sometimes** |
 | `delete_task_artifact` | Delete an artifact | No |
@@ -1285,14 +1285,17 @@ Returns full artifact document including `content` and `contentType` (`markdown`
 
 | Param | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `taskId` | string | Yes | — | Task ID or ref (e.g. `ABC-5`) |
+| `taskId` | string | No | — | Task ID or ref (e.g. `ABC-5`) |
+| `project` | boolean | No | `false` | Create a project artifact; not with `taskId` |
+| `visibility` | string | No | `team` | `private` or `team`; implies `project` |
+| `preview` | string | No | — | Card summary, html only |
 | `projectId` | string | No | — | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 | `name` | string | Yes | — | Artifact title |
 | `content` | string | No | `""` | Artifact content |
 | `contentType` | string | No | `markdown` | `markdown` or `html`. Immutable after creation |
 | `runId` | string | No | — | Optional agent run identifier |
 
-`source` is automatically set to `"agent"` for MCP calls.
+`source` is automatically set to `"agent"` for MCP calls. A `projectId` alone, without `taskId`, `project` or `visibility`, is rejected, so the default can't land in another project. With neither `taskId` nor `project`, the server reads the call's thread context: the thread's attached task, else a private artifact of the thread's project, else an error ([project-artifacts.md](project-artifacts.md#agent-defaults)).
 
 #### update_task_artifact
 
@@ -1301,6 +1304,8 @@ Returns full artifact document including `content` and `contentType` (`markdown`
 | `artifactId` | string | Yes | Artifact document ID |
 | `name` | string | No | New title |
 | `content` | string | No | New content (content type cannot be changed) |
+| `preview` | string | No | New card summary, html only |
+| `visibility` | string | No | `private` or `team`; the owner of a project artifact only |
 | `runId` | string \| null | No | Optional run identifier (pass `null` to clear) |
 
 Only provided fields are updated. An artifact on an archived task is read-only: the call fails with "Artifacts on an archived task are read-only" and writes nothing.

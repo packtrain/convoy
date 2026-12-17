@@ -4886,7 +4886,7 @@ describe("handleMcpRequest artifact tools", () => {
     expect(JSON.parse((response?.result as { content: { text: string }[] }).content[0].text)).toEqual([{ _id: "artifact_1", preview: "Steps" }]);
   });
 
-  test("create_task_artifact with project: true creates a project artifact with its preview", async () => {
+  test("create_task_artifact with project: true or a visibility creates a project artifact; with neither the backend picks the target", async () => {
     const runMutation = vi.fn().mockResolvedValue("artifact_new");
     const ctx = { runQuery: vi.fn(), runMutation } as unknown as ActionCtx;
     const call = (args: Record<string, unknown>) =>
@@ -4908,9 +4908,30 @@ describe("handleMcpRequest artifact tools", () => {
       apiKey: "sk_user_test",
     });
 
+    // A visibility implies project; neither target leaves the agent default to the backend.
     runMutation.mockClear();
-    expect((await call({}))?.error?.code).toBe(-32602);
+    await call({ visibility: "private" });
+    await call({});
+    expect(runMutation.mock.calls.map(([, args]) => args)).toEqual([
+      { projectId: "url_project_456", visibility: "private", name: "Report", apiKey: "sk_user_test" },
+      { name: "Report", apiKey: "sk_user_test" },
+    ]);
+
+    // With a task, visibility passes through for the backend to judge.
+    runMutation.mockClear();
+    await call({ visibility: "team", taskId: "task_1" });
+    expect(runMutation.mock.calls[0]?.[1]).toMatchObject({ taskId: "task_1", visibility: "team" });
+
+    // A projectId alone names a project without picking a target, so the default can't quietly go elsewhere.
+    runMutation.mockClear();
+    expect((await call({ projectId: "project_b" }))?.error?.message).toContain("pass project: true or visibility");
+    expect(runMutation).not.toHaveBeenCalled();
+    await call({ projectId: "project_b", project: true });
+    expect(runMutation.mock.calls[0]?.[1]).toMatchObject({ projectId: "project_b" });
+
+    runMutation.mockClear();
     expect((await call({ project: true, taskId: "task_1" }))?.error?.code).toBe(-32602);
+    expect((await call({ visibility: "secret" }))?.error?.code).toBe(-32602);
     expect(runMutation).not.toHaveBeenCalled();
   });
 
@@ -5070,6 +5091,7 @@ describe("handleMcpRequest artifact tools", () => {
           name: "Updated Name",
           content: "Updated",
           preview: "Short",
+          visibility: "private",
         },
       },
     });
@@ -5080,6 +5102,7 @@ describe("handleMcpRequest artifact tools", () => {
       name: "Updated Name",
       content: "Updated",
       preview: "Short",
+      visibility: "private",
       apiKey: "sk_user_test",
     });
   });

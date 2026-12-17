@@ -9,6 +9,19 @@ export type TaskArtifactContentType = Infer<typeof artifactContentTypeValidator>
 
 export const artifactVisibilityValidator = v.union(v.literal("private"), v.literal("team"));
 
+export type ArtifactVisibility = Infer<typeof artifactVisibilityValidator>;
+
+/** The page's owner filter (docs/specs/project-artifacts.md#artifacts-page); `team` is every member's team artifacts, for the CLI. */
+export const artifactOwnerFilterValidator = v.union(
+  v.literal("anyone"),
+  v.literal("you"),
+  v.literal("sharedWithYou"),
+  v.literal("sharedByYou"),
+  v.literal("private"),
+  v.literal("team")
+);
+export type ArtifactOwnerFilter = Infer<typeof artifactOwnerFilterValidator>;
+
 export const artifactListSortValidator = v.union(v.literal("updatedAt"), v.literal("createdAt"), v.literal("name"));
 export type ArtifactListSort = Infer<typeof artifactListSortValidator>;
 

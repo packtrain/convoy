@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { getAuthenticatedAccess } from "../../lib/access/auth";
 import {
   authorizeProjectAccess,
+  getPrincipalUserId,
   requireAuthorizedProject,
   type AuthorizedProjectAccess,
   type ProjectAccessPrincipal,
@@ -11,13 +12,13 @@ import { ensure } from "../../lib/shared/ensure";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { errors } from "../errors";
 import { errors as taskErrors } from "../../tasks/errors";
-import { getArtifactById } from "./artifactsRepo";
+import { getVisibleArtifactById, isArtifactVisibleTo } from "./artifactsRepo";
 import { getActiveTaskById, getTaskById } from "../../tasks/lib/tasksRepo";
 import { canHaveLiveDoc } from "./validators";
 
 /**
- * Throws unless the artifact exists (on a live task, for a task artifact) and the principal has `permission`
- * on its project (docs/specs/project-artifacts.md#permissions). `task` is null for a project artifact.
+ * Throws unless the artifact exists for the principal (on a live task, for a task artifact; its owner's, if private)
+ * and the principal has `permission` on its project (docs/specs/project-artifacts.md#permissions). `task` is null for a project artifact.
  */
 export async function requireArtifactAccess(
   ctx: QueryCtx | MutationCtx,
@@ -36,14 +37,15 @@ export async function requireArtifactAccessAs(
   artifactId: Id<"artifacts">,
   permission: ProjectPermission
 ) {
-  const artifact = await ensure(getArtifactById(ctx, artifactId)).notNull(errors.ARTIFACT_NOT_FOUND);
+  const artifact = await ensure(getVisibleArtifactById(ctx, artifactId, getPrincipalUserId(principal))).notNull(errors.ARTIFACT_NOT_FOUND);
   const task = artifact.taskId ? await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND) : null;
   await requireAuthorizedProject(ctx, principal, artifact.projectId, permission);
   return { artifact, task };
 }
 
 /**
- * Read access without throwing: null when the artifact, its live task, or `TASK_VIEW` on its project is missing.
+ * Read access without throwing: null when the artifact, its live task, or `TASK_VIEW` on its project is missing,
+ * or the artifact is someone else's private one.
  * `access` is the project authorization, for callers that check more permissions on it.
  */
 export async function getReadableArtifact(
@@ -51,7 +53,7 @@ export async function getReadableArtifact(
   principal: ProjectAccessPrincipal,
   artifact: Doc<"artifacts"> | null
 ): Promise<{ artifact: Doc<"artifacts">; access: AuthorizedProjectAccess } | null> {
-  if (!artifact) return null;
+  if (!artifact || !isArtifactVisibleTo(artifact, getPrincipalUserId(principal))) return null;
   if (artifact.taskId && !(await getActiveTaskById(ctx, artifact.taskId))) return null;
   const access = await authorizeProjectAccess(ctx, principal, artifact.projectId, ProjectPermission.TASK_VIEW);
   return access ? { artifact, access } : null;

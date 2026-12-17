@@ -129,6 +129,11 @@ convoy threads attach debug.png    # plain evidence, no check
   renamed artifact keeps its old name on older results; a moved one still
   resolves. Deleting the artifact or its task leaves the result alone, and
   the pill then opens the artifact page's not-found state.
+- A private artifact ([project-artifacts.md](project-artifacts.md#visibility))
+  can't be evidence: everyone who sees the result would see its name. Another
+  member's is "not found"; the owner's own fails with a hint to share it. An
+  artifact switched to Private later keeps its name on older results, and its
+  pill opens "not found" for everyone but the owner.
 - `--value` and `--artifact` need `--check`.
 
 | Error | When |
@@ -137,8 +142,9 @@ convoy threads attach debug.png    # plain evidence, no check
 | `Check '<key>' is not in the catalog, so it needs a label` | Unknown key, no `--label` |
 | `--value needs --check` / `--artifact needs --check` | CLI, either flag with no `--check` |
 | `Check value can be at most 500 characters` | Value too long |
-| `Artifact '<id>' was not found` | Unknown or malformed ID, its task deleted, or the thread owner cannot read its task |
+| `Artifact '<id>' was not found` | Unknown or malformed ID, its task deleted, the thread owner cannot read its task, or another member's private artifact |
 | `Artifact must belong to this project` | A readable artifact in another project |
+| `Artifact '<id>' is private, …` | The thread owner's own private artifact; share it with `convoy artifacts update <id> --team` |
 | `Check key must start with a lowercase letter or digit and use only a-z, 0-9, - and _` | Bad key format |
 
 ## Requesting a run

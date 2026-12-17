@@ -106,12 +106,12 @@ Indexes. Each list index exists once per sort key `S`: `updatedAt`,
   among the project's own artifacts. `projectId` is already required, so it
   replaced `by_task_and_fileName`.
 - `search_name` on `name`, filter fields `projectId`, `visibility`,
-  `createdBy`, `contentType`: name search, one team search plus one private
-  search. A search ranks by relevance, so the sort is ignored while it runs.
+  `createdBy`, `contentType`: name search, one search per range above. A
+  search is a single page: each range's best 100 matches by relevance, your
+  private matches first, then the team's. "Shared with you" drops your own
+  rows from its 100. The sort is ignored while it runs.
   The server keeps the query's first 16 runs of letters and digits, the terms
   Convex reads and its limit. A query of only punctuation lists everything.
-- OS-2860 ships the team index per sort key. The `createdBy` indexes come with
-  Private artifacts, the first reader of them.
 - a task's artifacts: unchanged, `by_task_and_updatedAt`.
 
 The Type filter is a stream filter, not an index field.
@@ -162,6 +162,11 @@ artifact's visibility check. Comment rows keep everything else.
   owner have the owner's access. Every other caller gets "not found", never
   "forbidden", so its existence doesn't leak.
 - Only the owner changes visibility.
+- **Known hint:** file names are unique among all of a project's own
+  artifacts, private ones included. A member who creates "Plan" while someone
+  has a private "Plan" gets `plan-2.md`, which tells them some artifact of that
+  name exists, not whose or what it holds. v1 accepts this; scoping private
+  file names to their owner is a follow-up.
 - **Pins** are team-wide. Anyone who can see a Team artifact can pin or
   unpin it. Private artifacts can't be pinned, and Team → Private clears the
   pin.
@@ -174,8 +179,12 @@ artifact's visibility check. Comment rows keep everything else.
   - moving a task artifact to the project keeps it Team;
   - moving a private artifact into a task makes it Team, and the Move option in
     the dialog says so.
+- A switch isn't an edit: it changes who sees the artifact, not what it says,
+  so `updatedAt` and `updatedBy` stay and the card keeps its place under "Last
+  updated". Sending the current visibility changes nothing.
 - **Team → Private** keeps comments. Other members lose access, and their
-  comments stay stored.
+  comments stay stored. It will clear the pin once pins exist
+  ([OS-2863](#pins)).
 - **Private → Team** makes the artifact and its comments visible to members.
 - **Other members' private artifacts never appear** in lists, search, the
   sidebar, `@` mentions, MCP, or the CLI.
@@ -231,7 +240,11 @@ Route: `/o/<org>/<alias>/artifacts`, built with `appRoute` (hard rule 17). The
 sidebar's **Artifacts** sub-item sits under Threads.
 
 - **Pagination:** the grid and the list load pages as you scroll
-  (`usePaginatedQuery`). Sort, owner, type and search run on the server. A
+  (`convex-helpers/react`'s `usePaginatedQuery`, which pins each loaded page's
+  end, so a rerun can't skip or repeat rows across pages; stream pages don't
+  record their end the way native ones do). A filtered page reread up to its
+  pinned end that runs out of read budget splits, and both halves together
+  still reach that end. Sort, owner, type and search run on the server. A
   type filter reads at most 500 rows a page, so a page can come back empty
   with more to read: the page keeps loading and says "No artifacts match"
   only once the list ends.
@@ -265,9 +278,10 @@ sidebar's **Artifacts** sub-item sits under Threads.
 - **HTML artifacts** open on the full page read-only, as on a task: they are
   renamed there, their content changes through the CLI or MCP, and they take
   no comments ([task artifacts](task-artifacts.md)).
-- OS-2860 ships search, the layout toggle, Type, Sort, New document, and
-  Upload. Viewers see no create actions. The owner filter, Private document, pins, and the `...` menu come
-  with their slices.
+- OS-2860 shipped search, the layout toggle, Type, Sort, New document, and
+  Upload; OS-2861 the owner filter, Private document, the lock, and the
+  header's Private/Team menu. Viewers see no create actions. Pins and the
+  `...` menu come with their slices.
 - **The header** shows the Private/Team menu (owner only), pin,
   version history, comments, Download, and Send to thread.
 
@@ -301,6 +315,16 @@ When `create` gets no explicit target:
 2. Otherwise it becomes a **Private** project artifact owned by the agent's
    user.
 
+The server decides from the signed thread context the agent's `convoy` command
+or MCP call carries ([agent-attribution.md](agent-attribution.md)): the
+thread's `associatedTaskId`, if that task is live, else the thread's project.
+The default needs that context, so it needs `THREAD_CONTEXT_SECRET` on the
+backend (self-hosted `start.sh` sets one). Without a thread context, as for a
+person at a terminal or an MCP client outside Convoy, `create` needs a task or
+a project; the CLI says so before calling the server. A visibility with neither
+also needs one; the CLI and MCP treat `--private`/`--team` and `visibility` as
+naming the configured project.
+
 Tool descriptions tell the agent to pass the task when the user mentions one,
 and to pass `project` to create a project artifact in a thread that has a task.
 
@@ -322,9 +346,15 @@ alias for existing scripts.
   project. With a task (`<taskId>` or
   `--task`), `--project` only scopes the ref as before. Without one, it names
   the project the artifact goes to: the configured project when bare.
-- Until the agent defaults ship with Private artifacts, `create` with neither
-  a task nor `--project` fails and says to pass one.
-- `list` without a task reads every page of the team list.
+- `create` with neither a task nor `--project` follows the
+  [agent defaults](#agent-defaults). `--private` or `--team` without a task
+  means `--project`; on a task, `--private` fails.
+- `list` without a task reads every page of the "Owned by anyone" list.
+  `--private` lists only your private artifacts and `--team` only the team's;
+  neither combines with a task.
+- Text output marks a private artifact with `private` in `list`, and `get`,
+  `create` and `update` print where it lives: its task, or a Team or Private
+  project artifact.
 - `upload-image` still takes a task: project files belong to the project, so
   any task of it works for a project artifact's images.
 - `replace <id> …` (unchanged rules)
@@ -349,10 +379,11 @@ agent context, and agents already know these names.
 - `list_task_artifacts` returns `preview` in each summary that has one, so
   agents can scan artifacts without fetching content.
 - `move_task_artifact`: `taskId: null` moves to the project.
-- OS-2860 ships `create_task_artifact`'s `project` and `preview`, `preview` on
+- OS-2860 shipped `create_task_artifact`'s `project` and `preview`, `preview` on
   `update_task_artifact`, and the project list, which returns its first 100
-  artifacts. Until the agent defaults ship, `create_task_artifact` needs
-  `taskId` or `project: true`.
+  artifacts. OS-2861 added `visibility` to both, which on create implies
+  `project`, and the agent default when neither `taskId` nor `project` is
+  passed.
 - New tool: `list_task_artifact_versions { artifactId }`.
 - **No MCP tools for pins or restore.** Pinning arranges the sidebar for
   people, and restore is a human decision after reading history. Both stay

@@ -899,8 +899,9 @@ Artifacts are durable document deliverables (markdown or html) attached to a tas
 
 ### `list_task_artifacts`
 
-List artifacts for a task, or without `taskId` the project's own artifacts,
-most recently updated first (at most 100). A summary carries `preview` when it
+List artifacts for a task, or without `taskId` the project's own artifacts
+you can see (the team's and your private ones), most recently updated first
+(at most 100). A summary carries `preview` when it
 has one, a plain-text summary of up to 500 characters, so you can scan
 artifacts without fetching their content. HTML uploaded in the app has none.
 
@@ -922,13 +923,16 @@ includes their latest typing.
 
 ### `create_task_artifact`
 
-Create a document artifact on a task, or with `project: true` a team artifact
-owned by the project.
+Create a document artifact on a task, or with `project: true` an artifact
+owned by the project. With neither, a call from a Convoy thread puts it on the
+thread's attached task, or, when the thread has none, makes it a private
+project artifact only you and your agents see. Outside a thread, pass one.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
-| `taskId` | `string` | Unless `project` | Task ID or ref. |
-| `project` | `boolean` | No | `true` creates a project artifact. Don't pass `taskId` with it. |
+| `taskId` | `string` | No | Task ID or ref. |
+| `project` | `boolean` | No | `true` creates a project artifact, Team by default. Don't pass `taskId` with it. |
+| `visibility` | `string` | No | `private` (only you and your agents) or `team`. Implies `project`. |
 | `preview` | `string` | No | Plain-text card summary, up to 500 characters. Pass it for `html`; Markdown derives its own and rejects one. |
 | `name` | `string` | Yes | Artifact title. |
 | `content` | `string` | No | Artifact body. Default empty string. Markdown shows an image as `![alt](/files/<id>)`, from `convoy tasks artifacts upload-image`. A `data:` image URL in Markdown is rejected, here and in every artifact write. |
@@ -945,6 +949,7 @@ Patch an existing artifact. Only provided fields are changed.
 | `name` | `string` | No | |
 | `content` | `string` | No | |
 | `preview` | `string` | No | New card summary, `html` only. Without one, new content keeps the old preview. |
+| `visibility` | `string` | No | `private` or `team`, on a project artifact you own. Comments stay either way. |
 | `runId` | `string` \| `null` | No | `null` clears an existing `runId`. |
 
 When people are editing a Markdown artifact in the web app at the same time,

@@ -1635,7 +1635,7 @@ export function getToolDefinitions(
     {
       name: "list_task_artifacts",
       description:
-        "List document artifacts (markdown or html) of a task, or without taskId the project's own team artifacts (most recently updated first, at most 100). " +
+        "List document artifacts (markdown or html) of a task, or without taskId the project's own artifacts you can see: the team's and your private ones (most recently updated first, at most 100). " +
         "Most summaries have a plain-text preview, so you can scan artifacts without fetching their content; html uploaded in the app has none.",
       inputSchema: {
         type: "object",
@@ -1682,19 +1682,25 @@ export function getToolDefinitions(
     {
       name: "create_task_artifact",
       description:
-        "Create a document artifact (markdown or html) on a task, or with project: true a team artifact owned by the project. " +
-        "Pass the task when the user mentions one; pass project: true for a document that belongs to the whole project.",
+        "Create a document artifact (markdown or html) on a task, or with project: true an artifact owned by the project. " +
+        "Pass the task when the user mentions one; pass project: true for a document that belongs to the whole project, even in a thread that has a task. " +
+        "With neither, in a Convoy thread it goes on the thread's attached task, or, when the thread has none, becomes a private project artifact only you see.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: {
             type: "string",
             description:
-              "Task ID or ref (e.g. 'ABC-5'). Required unless project is true.",
+              "Task ID or ref (e.g. 'ABC-5'). Don't pass project with it.",
           },
           project: {
             type: "boolean",
-            description: "Create a team artifact owned by the project instead of a task. Don't pass taskId with it.",
+            description: "Create an artifact owned by the project instead of a task (Team unless visibility says private). Don't pass taskId with it.",
+          },
+          visibility: {
+            type: "string",
+            enum: ["private", "team"],
+            description: "Project artifacts only, and implies project: private (only you and your agents) or team (every project member).",
           },
           preview: {
             type: "string",
@@ -1704,7 +1710,7 @@ export function getToolDefinitions(
           projectId: {
             type: "string",
             description:
-              "Project ID. Optional if configured via ?project= URL parameter.",
+              "Project ID. Optional if configured via ?project= URL parameter. Without taskId, pass it only with project or visibility.",
           },
           name: {
             type: "string",
@@ -1755,6 +1761,11 @@ export function getToolDefinitions(
             type: "string",
             description:
               "New plain-text card summary (at most 500 characters), html only. Pass it with new html content; without one the old preview stays.",
+          },
+          visibility: {
+            type: "string",
+            enum: ["private", "team"],
+            description: "Project artifacts you own only: private (only you and your agents) or team (every project member). Comments stay either way.",
           },
           runId: {
             type: ["string", "null"],

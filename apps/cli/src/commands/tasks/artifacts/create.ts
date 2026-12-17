@@ -11,9 +11,10 @@ import {
   type OutputOptions,
 } from "../../../lib/output.js";
 import { resolveTaskIdForCommand } from "../resolve.js";
-import { resolveArtifactContent, resolveTaskArgument } from "./parsers.js";
+import { resolveArtifactContent, resolveTaskArgument, resolveVisibility, type ArtifactVisibilityOptions } from "./parsers.js";
 import { resolveProjectFromCommand } from "../../../lib/project-resolution.js";
 import { threadAttributionArgs } from "../../../lib/constants.js";
+import { formatArtifactPlacement } from "../formatters.js";
 
 const ARTIFACT_CONTENT_TYPES = ["markdown", "html"] as const;
 type ArtifactContentType = (typeof ARTIFACT_CONTENT_TYPES)[number];
@@ -28,7 +29,7 @@ function parseContentType(value: string | undefined): ArtifactContentType | unde
   return value as ArtifactContentType;
 }
 
-interface CreateTaskArtifactOptions extends OutputOptions {
+interface CreateTaskArtifactOptions extends OutputOptions, ArtifactVisibilityOptions {
   org?: string;
   task?: string;
   name: string;
@@ -42,7 +43,7 @@ interface CreateTaskArtifactOptions extends OutputOptions {
 export const createTaskArtifactCommand = addGlobalOptions(
   addOutputOptions(
     new Command("create")
-      .description("Create a document artifact (markdown or html) on a task, or with --project a team artifact of the project")
+      .description("Create a document artifact (markdown or html) on a task, or with --project an artifact of the project")
       .argument("[taskId]", "Task ID or ref (same as --task)")
       .option("--task <ref>", "Task ID or ref")
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
@@ -54,8 +55,14 @@ export const createTaskArtifactCommand = addGlobalOptions(
         "Artifact content type: markdown or html (default: markdown)"
       )
       .option("--preview <text>", "Plain-text card summary, up to 500 characters; html only (Markdown derives its own)")
+      .option("--private", "A project artifact only you and your agents see")
+      .option("--team", "A project artifact every project member sees (the default with --project)")
       .option("--run-id <id>", "Optional run identifier")
-      .addHelpText("after", "\nWithout a task, --project (bare, or with a project ID or alias) creates a team artifact owned by the project.")
+      .addHelpText(
+        "after",
+        "\nWithout a task, --project (bare, or with a project ID or alias) creates an artifact owned by the project; --private or --team implies it." +
+          "\nWith neither, inside a Convoy thread it goes on the thread's attached task, or becomes a private project artifact when the thread has none."
+      )
   ),
   "--project [id]"
 ).action(async (taskId: string | undefined, options: CreateTaskArtifactOptions, cmd: Command) => {
@@ -66,18 +73,25 @@ export const createTaskArtifactCommand = addGlobalOptions(
     const taskRef = resolveTaskArgument(taskId, options.task);
     // A bare --project parses as true (docs/specs/project-artifacts.md#cli).
     const projectFlag: unknown = Reflect.get(cmd.optsWithGlobals(), "project");
-    if (!taskRef && projectFlag === undefined) {
-      throw new Error("Pass a task (<taskId> or --task <ref>), or --project for a project artifact.");
+    const visibility = resolveVisibility(options);
+    const attribution = threadAttributionArgs();
+    // Only a thread run's context lets the server pick the target.
+    if (!taskRef && projectFlag === undefined && visibility === undefined && !attribution.attributionToken) {
+      throw new Error("Pass a task (<taskId> or --task <ref>) or --project. Outside a Convoy thread there is no default target.");
     }
+    // Neither a task nor a project: the backend applies the agent default (docs/specs/project-artifacts.md#agent-defaults).
     const target = taskRef
       ? { taskId: await resolveTaskIdForCommand({ client, config, cmd, taskIdOrRef: taskRef, org: options.org }) }
-      : { projectId: (await resolveProjectFromCommand(client, config, cmd, options.org)).projectId };
+      : projectFlag !== undefined || visibility !== undefined
+        ? { projectId: (await resolveProjectFromCommand(client, config, cmd, options.org)).projectId }
+        : {};
     const createArgs: Omit<
       FunctionArgs<typeof api.artifacts.artifacts.createTaskArtifact>,
       "apiKey"
     > = {
       ...target,
       name: options.name,
+      ...(visibility !== undefined && { visibility }),
     };
 
     if (content !== undefined) {
@@ -95,7 +109,7 @@ export const createTaskArtifactCommand = addGlobalOptions(
 
     const artifactId = await client.mutation(
       api.artifacts.artifacts.createTaskArtifact,
-      { ...createArgs, ...threadAttributionArgs() }
+      { ...createArgs, ...attribution }
     );
 
     const artifact = await client.query(api.artifacts.artifacts.getTaskArtifact, {
@@ -115,6 +129,7 @@ export const createTaskArtifactCommand = addGlobalOptions(
       console.log(chalk.green("✓") + " Artifact created");
       console.log(`  ${value.artifact.name}`);
       console.log(`  ID: ${value.artifactId}`);
+      console.log(`  ${formatArtifactPlacement(value.artifact)}`);
       console.log();
     });
   });

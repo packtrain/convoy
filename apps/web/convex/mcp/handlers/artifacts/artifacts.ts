@@ -6,6 +6,7 @@ import type { ToolHandler, ToolResult } from "../context";
 import { fetchArtifactCommentThreads } from "./artifactComments";
 
 const MAX_LISTED_PROJECT_ARTIFACTS = 100;
+const VISIBILITIES = ["private", "team"] as const;
 
 export const handleListTaskArtifacts: ToolHandler = async ({
   ctx,
@@ -67,11 +68,20 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
   getProjectId,
 }) => {
   const taskIdentifier = should.beOptionalString(args, "taskId");
-  const project = should.beOptionalBoolean(args, "project") === true;
-  if (project === (taskIdentifier !== undefined)) throwInvalidParams("Pass taskId, or project: true, but not both");
-  const target = project
-    ? { projectId: await getProjectId() }
-    : { taskId: await resolveTaskIdOrRef(ctx, apiKey, taskIdentifier!, "taskId", getProjectId) };
+  const visibility = should.beOptionalEnum(args, "visibility", VISIBILITIES);
+  const explicitProject = should.beOptionalBoolean(args, "project") === true;
+  if (explicitProject && taskIdentifier !== undefined) throwInvalidParams("Pass taskId, or project: true, but not both");
+  if (taskIdentifier === undefined && !explicitProject && visibility === undefined && should.beOptionalString(args, "projectId") !== undefined) {
+    throwInvalidParams("projectId alone picks no target: pass project: true or visibility for a project artifact, or leave projectId out for the default");
+  }
+  // Without a task a visibility means the project; neither leaves the agent default to the backend
+  // (docs/specs/project-artifacts.md#agent-defaults). With one, the backend rejects `private`.
+  const target =
+    taskIdentifier !== undefined
+      ? { taskId: await resolveTaskIdOrRef(ctx, apiKey, taskIdentifier, "taskId", getProjectId) }
+      : explicitProject || visibility !== undefined
+        ? { projectId: await getProjectId() }
+        : {};
   const name = should.beTrimmedString(args, "name");
   const content = should.beOptionalString(args, "content");
   const contentType = should.beOptionalEnum(args, "contentType", ["markdown", "html"] as const);
@@ -80,6 +90,7 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
 
   return ctx.runMutation(api.artifacts.artifacts.createTaskArtifact, {
     ...target,
+    ...(visibility !== undefined && { visibility }),
     name,
     ...(preview !== undefined && { preview }),
     ...(content !== undefined && { content }),
@@ -95,6 +106,7 @@ export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attri
   const name = should.beOptionalString(args, "name");
   const content = should.beOptionalString(args, "content");
   const preview = should.beOptionalString(args, "preview");
+  const visibility = should.beOptionalEnum(args, "visibility", VISIBILITIES);
   const runId = should.beNullableString(args, "runId");
 
   return retryOnWriteConflict(() =>
@@ -103,6 +115,7 @@ export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attri
       ...(name !== undefined && { name }),
       ...(content !== undefined && { content }),
       ...(preview !== undefined && { preview }),
+      ...(visibility !== undefined && { visibility }),
       ...(runId !== undefined && { runId }),
       apiKey,
       attributionToken,

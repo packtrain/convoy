@@ -6,10 +6,16 @@ import { deleteDocPresence, deleteSyncedDoc, readSyncedDoc } from "../../lib/col
 import { artifactContentCodec } from "../../lib/contracts/taskDescription";
 import type { Attribution } from "../../lib/contracts/attribution";
 import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
-import { canHaveLiveDoc, type ArtifactListSort, type TaskArtifactContentType } from "./validators";
+import {
+  canHaveLiveDoc,
+  type ArtifactListSort,
+  type ArtifactOwnerFilter,
+  type ArtifactVisibility,
+  type TaskArtifactContentType,
+} from "./validators";
 import { deriveMarkdownPreview } from "./normalize";
 import type { PaginationOptions, PaginationResult } from "convex/server";
-import { stream } from "convex-helpers/server/stream";
+import { mergedStream, stream } from "convex-helpers/server/stream";
 import schema from "../../schema";
 
 const ARTIFACT_FILE_EXTENSIONS: Record<TaskArtifactContentType, string> = {
@@ -27,6 +33,17 @@ export async function getArtifactById(ctx: Ctx, artifactId: Id<"artifacts">): Pr
   return ctx.db.get("artifacts", artifactId);
 }
 
+/** A private artifact exists only for its owner and the owner's agents (docs/specs/project-artifacts.md#permissions). */
+export function isArtifactVisibleTo(artifact: Doc<"artifacts">, userId: Id<"users">): boolean {
+  return artifact.visibility !== "private" || artifact.createdBy === userId;
+}
+
+/** `getArtifactById`, null for another member's private artifact, so other domains can't leak one. */
+export async function getVisibleArtifactById(ctx: Ctx, artifactId: Id<"artifacts">, userId: Id<"users">): Promise<Doc<"artifacts"> | null> {
+  const artifact = await getArtifactById(ctx, artifactId);
+  return artifact && isArtifactVisibleTo(artifact, userId) ? artifact : null;
+}
+
 export async function listArtifactsByTaskNewestFirst(ctx: Ctx, taskId: Id<"tasks">): Promise<Doc<"artifacts">[]> {
   return ctx.db
     .query("artifacts")
@@ -41,35 +58,88 @@ const LIST_INDEX = {
   name: "by_project_and_visibility_and_nameSortKey",
 } as const satisfies Record<ArtifactListSort, string>;
 
-/** A page of the project's team artifacts; a search ranks by relevance and ignores `sort`. */
+const OWNER_LIST_INDEX = {
+  updatedAt: "by_project_and_createdBy_and_visibility_and_updatedAt",
+  createdAt: "by_project_and_createdBy_and_visibility_and_createdAt",
+  name: "by_project_and_createdBy_and_visibility_and_nameSortKey",
+} as const satisfies Record<ArtifactListSort, string>;
+
+const SORT_FIELD = { updatedAt: "updatedAt", createdAt: "createdAt", name: "nameSortKey" } as const satisfies Record<ArtifactListSort, string>;
+
+/** One index range of the project list: a visibility, of the caller only, or of everyone but the caller. */
+type ListRange = { visibility: ArtifactVisibility; owner?: "caller" | "others" };
+
+// Private ranges are always the caller's own: nobody lists another member's. A search reads them in this order.
+const OWNER_RANGES = {
+  anyone: [{ visibility: "private", owner: "caller" }, { visibility: "team" }],
+  you: [{ visibility: "private", owner: "caller" }, { visibility: "team", owner: "caller" }],
+  sharedWithYou: [{ visibility: "team", owner: "others" }],
+  sharedByYou: [{ visibility: "team", owner: "caller" }],
+  private: [{ visibility: "private", owner: "caller" }],
+  team: [{ visibility: "team" }],
+} as const satisfies Record<ArtifactOwnerFilter, readonly ListRange[]>;
+
+type ProjectListArgs = {
+  projectId: Id<"projects">;
+  userId: Id<"users">;
+  owner: ArtifactOwnerFilter;
+  sort: ArtifactListSort;
+  contentType?: TaskArtifactContentType;
+  search?: string;
+};
+
+/** A page of the project's artifacts the caller can see under `owner`; two ranges merge by the sort key. */
 export async function paginateProjectArtifacts(
   ctx: Ctx,
-  {
-    projectId,
-    sort,
-    contentType,
-    search,
-  }: { projectId: Id<"projects">; sort: ArtifactListSort; contentType?: TaskArtifactContentType; search?: string },
+  args: ProjectListArgs,
   paginationOpts: PaginationOptions
 ): Promise<PaginationResult<Doc<"artifacts">>> {
-  if (search) {
-    return ctx.db
-      .query("artifacts")
-      .withSearchIndex("search_name", (q) => {
-        const scoped = q.search("name", search).eq("projectId", projectId).eq("visibility", "team");
-        return contentType ? scoped.eq("contentType", contentType) : scoped;
-      })
-      .paginate(paginationOpts);
-  }
-  const ordered = stream(ctx.db, schema)
-    .query("artifacts")
-    .withIndex(LIST_INDEX[sort], (q) => q.eq("projectId", projectId).eq("visibility", "team"))
-    .order(sort === "name" ? "asc" : "desc");
-  if (!contentType) return ordered.paginate(paginationOpts);
-  // The Type filter is a stream filter with a read budget; a sparse type returns short pages, not a long scan.
-  return ordered
-    .filterWith(async (artifact) => artifact.contentType === contentType)
+  const ranges: readonly ListRange[] = OWNER_RANGES[args.owner];
+  if (args.search) return { page: await searchProjectArtifacts(ctx, { ...args, search: args.search }, ranges), isDone: true, continueCursor: "" };
+  const { projectId, userId, sort, contentType } = args;
+  const streams = ranges.map((range) => {
+    const query = stream(ctx.db, schema).query("artifacts");
+    const ranged =
+      range.owner === "caller"
+        ? query.withIndex(OWNER_LIST_INDEX[sort], (q) => q.eq("projectId", projectId).eq("createdBy", userId).eq("visibility", range.visibility))
+        : query.withIndex(LIST_INDEX[sort], (q) => q.eq("projectId", projectId).eq("visibility", range.visibility));
+    return ranged.order(sort === "name" ? "asc" : "desc");
+  });
+  const ordered = streams.length === 1 ? streams[0] : mergedStream(streams, [SORT_FIELD[sort], "_creationTime", "_id"]);
+  const othersOnly = ranges.some((range) => range.owner === "others");
+  if (!contentType && !othersOnly) return ordered.paginate(paginationOpts);
+  // Stream filters with a read budget; a sparse match returns short pages, not a long scan.
+  const result = await ordered
+    .filterWith(async (artifact) => (!contentType || artifact.contentType === contentType) && (!othersOnly || artifact.createdBy !== userId))
     .paginate({ ...paginationOpts, maximumRowsRead: FILTERED_MAX_ROWS_READ });
+  // A pinned page that runs out of budget ends where it stopped reading; its split must still reach the pinned end.
+  return paginationOpts.endCursor ? { ...result, continueCursor: paginationOpts.endCursor } : result;
+}
+
+// ponytail: a name search is one page of each range's best matches; paginate it if 100 stops being enough.
+const SEARCH_LIMIT_PER_RANGE = 100;
+
+/** Each range's best name matches by relevance, range by range, so your private matches come first. */
+async function searchProjectArtifacts(
+  ctx: Ctx,
+  { projectId, userId, contentType, search }: ProjectListArgs & { search: string },
+  ranges: readonly ListRange[]
+): Promise<Doc<"artifacts">[]> {
+  const pages = await Promise.all(
+    ranges.map(async (range) => {
+      const matches = await ctx.db
+        .query("artifacts")
+        .withSearchIndex("search_name", (q) => {
+          const scoped = q.search("name", search).eq("projectId", projectId).eq("visibility", range.visibility);
+          const owned = range.owner === "caller" ? scoped.eq("createdBy", userId) : scoped;
+          return contentType ? owned.eq("contentType", contentType) : owned;
+        })
+        .take(SEARCH_LIMIT_PER_RANGE);
+      // The search index can't exclude an owner, so "others" drops the caller's own.
+      return range.owner === "others" ? matches.filter((artifact) => artifact.createdBy !== userId) : matches;
+    })
+  );
+  return pages.flat();
 }
 
 const FILTERED_MAX_ROWS_READ = 500;
@@ -163,7 +233,7 @@ export async function insertArtifact(
   { content, preview, ...props }: {
     projectId: Id<"projects">;
     taskId?: Id<"tasks">;
-    visibility?: "team";
+    visibility?: ArtifactVisibility;
     name: string;
     fileName: string;
     content: string;
@@ -198,10 +268,17 @@ export type TaskArtifactPatch = {
   content?: string;
   /** Non-Markdown only; Markdown derives it from `content` in `patchArtifactContentCopy`. */
   preview?: string;
+  /** Project artifacts only. */
+  visibility?: ArtifactVisibility;
   // An explicitly `undefined` runId clears the field (Convex removes fields
   // patched to `undefined`).
   runId?: string;
 };
+
+/** A visibility switch only: who can see it changes, not what it says, so "Last updated" stays put. */
+export async function setArtifactVisibility(ctx: MutationCtx, artifactId: Id<"artifacts">, visibility: ArtifactVisibility): Promise<void> {
+  await ctx.db.patch("artifacts", artifactId, { visibility });
+}
 
 /** Patch an artifact, stamping `updatedBy`/`updatedAt`. */
 export async function updateArtifact(

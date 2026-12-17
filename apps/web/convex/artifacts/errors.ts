@@ -14,7 +14,11 @@ export const errors = {
   ARTIFACT_COMMENT_MARKDOWN_ONLY: "Comments are only supported on markdown artifacts",
   ARTIFACT_COMMENT_CONTENT_REQUIRED: "Comment text is required",
   ARTIFACT_PREVIEW_MARKDOWN: "Markdown artifacts derive their preview; pass preview only for HTML",
-  ARTIFACT_TARGET_REQUIRED: "Pass exactly one of taskId or projectId",
+  ARTIFACT_TARGET_REQUIRED:
+    "Pass a task or a project. Leaving both out works only inside a Convoy thread run, whose context picks the thread's task or a private artifact",
+  ARTIFACT_TARGET_AMBIGUOUS: "Pass a task or a project, not both",
+  ARTIFACT_PRIVATE_PROJECT_ONLY: "Only project artifacts can be private; task artifacts are always Team",
+  ARTIFACT_VISIBILITY_OWNER_ONLY: "Only the artifact's owner can change its visibility",
   ARTIFACT_NOT_ON_TASK: "Only task artifacts can be moved for now",
   ARTIFACT_NAME_REQUIRED: "Artifact name is required",
   ARTIFACT_FILENAME_ALLOCATION_FAILED: "Could not allocate a unique artifact filename",

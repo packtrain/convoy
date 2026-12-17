@@ -52,3 +52,14 @@ export function resolveTaskArgument(positional: string | undefined, option: stri
   if (task !== undefined && task.trim() === "") throw new Error("The task is empty. Pass a task ID or ref, or leave it out for the project.");
   return task;
 }
+
+export interface ArtifactVisibilityOptions {
+  private?: boolean;
+  team?: boolean;
+}
+
+/** `--private` or `--team`, at most one (docs/specs/project-artifacts.md#cli). */
+export function resolveVisibility(options: ArtifactVisibilityOptions): "private" | "team" | undefined {
+  validateNoConflict(options.private === true, options.team === true, "Pass --private or --team, not both");
+  return options.private ? "private" : options.team ? "team" : undefined;
+}
