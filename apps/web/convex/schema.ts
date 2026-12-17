@@ -749,6 +749,8 @@ export default defineSchema({
     thread: v.optional(recurrenceThreadValidator),
     // Prefix each Occurrence's name with its slot time; unset means on.
     datePrefix: v.optional(v.boolean()),
+    // Start each Occurrence's thread as a background thread; unset means off. A Workflow run ignores it.
+    backgroundThread: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -1280,6 +1282,8 @@ export default defineSchema({
     isBackground: v.optional(v.literal(true)),
     // The Automation that started the thread (docs/specs/automations.md#the-thread). Set at creation.
     automationId: v.optional(v.id("automations")),
+    // The Recurrence that started the thread (docs/specs/recurring-tasks.md#starting-the-thread). Set at creation.
+    recurrenceId: v.optional(v.id("taskRecurrences")),
     // A task-less thread's own Checklist (OS-2293); unset means no Checks, since a thread has no type.
     checklistId: v.optional(v.id("checklists")),
     // Immutable Project agent binding (OS-1138): set only at thread creation,

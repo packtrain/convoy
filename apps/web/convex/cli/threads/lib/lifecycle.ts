@@ -254,10 +254,12 @@ export async function createThreadCore(
     scriptRequest?: CliScriptRequest;
     /** An Automation's thread: its first message is sent by the Automation (docs/specs/automations.md#the-thread). */
     automation?: { automationId: Id<"automations">; background: boolean };
+    /** A Recurrence's thread on a new Occurrence (docs/specs/recurring-tasks.md#starting-the-thread). */
+    recurrence?: { recurrenceId: Id<"taskRecurrences">; background: boolean };
   }
 ): Promise<{ threadId: Id<"cliThreads">; userMessageId: Id<"cliMessages"> }> {
   const { user } = access;
-  const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation } = lineage ?? {};
+  const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation, recurrence } = lineage ?? {};
   const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args);
   const guidePullRequest = args.pullRequestGuide
     ? await requireStoredPullRequestAtHead(ctx, profile.projectId, pullRequest, args.pullRequestGuide.headSha, {
@@ -318,7 +320,8 @@ export async function createThreadCore(
       workflowLaneId,
       workflowRunStepId: workflowLaneType === "parallel" ? workflowRunStepId : undefined,
       automationId: automation?.automationId,
-      background: automation?.background ? true : undefined,
+      recurrenceId: recurrence?.recurrenceId,
+      background: automation?.background || recurrence?.background ? true : undefined,
     },
     now
   );

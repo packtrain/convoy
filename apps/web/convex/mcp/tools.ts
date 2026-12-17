@@ -361,6 +361,7 @@ export function getToolDefinitions(
     list: { type: ["string", "null"], description: "Create Occurrences at the top of this List (ID, ref, or BACKLOG); null creates them as subtasks of the task, the default." },
     datePrefix: { type: "boolean", description: "Start each Occurrence's name with its slot time, e.g. \"[2026-12-31 23:59] Weekly review\" (default true)." },
     startThread: { type: "boolean", description: "Start a thread on every Occurrence. Needs a stored or given profileId and pathId." },
+    backgroundThread: { type: "boolean", description: "Keep each Occurrence's thread out of the thread list, in Background threads (default false). A Workflow run ignores it." },
     prompt: { type: "string", description: "The thread's first message; may be empty." },
     profileId: { type: "string", description: "One of your own CLI profiles in this project, from list_cli_profiles. Makes you the Acting user." },
     pathId: { type: "string", description: "Working path on that profile." },

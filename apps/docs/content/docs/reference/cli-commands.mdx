@@ -549,6 +549,8 @@ repeats, flags you leave out keep their value.
 | `--under-task` | Create each copy as a subtask of the task again (the default) |
 | `--start-thread` | Start a thread on every copy; needs a CLI profile and path, stored or given |
 | `--no-start-thread` | Stop starting threads; the prompt and settings are kept |
+| `--background` | Start each thread as a background thread: it shows under Background threads, not in the thread list. Off by default, doesn't turn on `--start-thread`, and a Workflow run ignores it |
+| `--no-background` | Start threads in the thread list again |
 | `--prompt <text>` | First message of each thread; may be empty |
 | `--profile-id <id>` | One of your CLI profiles (`convoy profiles list`); the repeat then acts as you |
 | `--path-id <id>` | Working path on that profile |
@@ -1056,7 +1058,7 @@ list that group's members instead.
 | Flag | Purpose |
 |---|---|
 | `--include-done` | Include threads marked done (default: off) |
-| `--background` | List background threads (Guide and checks runs) instead of your own |
+| `--background` | List background threads (Guide, checks, Automation and Recurring task runs) instead of your own |
 | `--include-context` | Add each thread's context window usage to its row (JSON `contextWindow`). Default: off |
 | `--limit <n>` | Page size, 1–50 (default: 20). Ignored for a group's members |
 | `--cursor <cursor>` | Pagination cursor. Not used for a group's members |

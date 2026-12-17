@@ -16,6 +16,7 @@ interface SetRecurrenceOptions extends OutputOptions, RecurrenceRuleFlags, Threa
   list?: string;
   underTask?: boolean;
   datePrefix?: boolean;
+  background?: boolean;
   startThread?: boolean;
   // false for --no-workflow.
   workflow?: string | false;
@@ -39,6 +40,8 @@ export const setRecurrenceCommand = addGlobalOptions(
       .option("--no-date-prefix", "Name Occurrences after the task alone")
       .option("--start-thread", "Start a thread on every Occurrence; needs a stored or given --profile-id and --path-id")
       .option("--no-start-thread", "Stop starting threads; the stored composer is kept")
+      .option("--background", "Start each thread as a background thread, out of the thread list; a Workflow run ignores it")
+      .option("--no-background", "Start each thread in the thread list, the default")
       .option("--prompt <text>", "The thread's first message; may be empty")
       .option("--profile-id <profileId>", "Your CLI profile to start threads on (see `profiles list`); makes you the Acting user")
       .option("--path-id <pathId>", "Working path on that profile")
@@ -69,6 +72,7 @@ export const setRecurrenceCommand = addGlobalOptions(
       ...(targetList !== undefined ? { targetList } : {}),
       ...(options.datePrefix !== undefined ? { datePrefix: options.datePrefix } : {}),
       ...(options.startThread !== undefined ? { startThread: options.startThread } : {}),
+      ...(options.background !== undefined ? { backgroundThread: options.background } : {}),
       ...buildThreadComposer(options, existing?.thread ?? null, workflowId),
     });
     await printRecurrence(client, id, options, chalk.green("✓") + (existing ? " Recurrence updated" : " Task is now recurring"));

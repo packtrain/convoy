@@ -106,6 +106,8 @@ export const set = mutation({
     delegatedToAgentId: v.optional(v.union(v.id("projectAgents"), v.null())),
     // Prefix Occurrence names with their slot time.
     datePrefix: v.optional(v.boolean()),
+    // Start each Occurrence's thread as a background thread.
+    backgroundThread: v.optional(v.boolean()),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
@@ -146,6 +148,7 @@ export const set = mutation({
 
     const startThread = args.startThread ?? existing?.startThread ?? false;
     const datePrefix = args.datePrefix ?? existing?.datePrefix;
+    const backgroundThread = args.backgroundThread ?? existing?.backgroundThread;
     // The stored runtime never follows a default that changes after the save.
     const thread = args.thread ? { ...args.thread, cliType: args.thread.cliType ?? DEFAULT_FALLBACK_CLI_TYPE } : existing?.thread;
     if (args.thread) {
@@ -170,7 +173,7 @@ export const set = mutation({
 
     if (existing) {
       const pauseReason = paused ? existing.pauseReason : undefined;
-      const patch = { rule, timezone, paused, pauseReason, firstSlotAt, nextFireAt, targetListKey, startThread, thread, datePrefix, actingUserId };
+      const patch = { rule, timezone, paused, pauseReason, firstSlotAt, nextFireAt, targetListKey, startThread, thread, datePrefix, backgroundThread, actingUserId };
       await patchRecurrence(ctx, existing._id, { ...patch, savedAt: now });
     } else {
       await insertRecurrence(ctx, {
@@ -188,6 +191,7 @@ export const set = mutation({
         startThread,
         thread,
         datePrefix,
+        backgroundThread,
         savedAt: now,
       });
     }

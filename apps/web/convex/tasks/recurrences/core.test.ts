@@ -930,6 +930,39 @@ describe("tasks.recurrences.core", () => {
         })
       );
       expect((await get())?.occurrences[0]).toMatchObject({ _id: result.occurrenceId, threadStatus: "pending" });
+      expect(started.isBackground).toBeUndefined();
+      expect(await get()).toMatchObject({ backgroundThread: false });
+    });
+
+    // Not folded into the Run now case: this one runs two Occurrences and groups one.
+    test("with Background thread on, the Occurrence's thread and its group stay in Background threads until it is turned off", async () => {
+      const { asUser, task, project, profile, path, runNow, threadsOn, get, readRow } = await setupThread();
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, backgroundThread: true });
+      expect(await get()).toMatchObject({ backgroundThread: true });
+
+      const result = await runNow();
+      if (!result.ok) throw new Error(result.message);
+      const [started] = await threadsOn(result.occurrenceId);
+      expect(started).toMatchObject({ isBackground: true, recurrenceId: (await readRow())?._id });
+      expect((await asUser.query(api.cli.threads.core.get, { threadId: started._id }))?.background).toBe("recurrence");
+
+      // The agent starts a sibling: the new group takes the thread's place in Background threads.
+      const { containerId } = await asUser.mutation(api.cli.threads.groups.addThreadToGroup, {
+        sourceThreadId: started._id, profileId: profile._id, pathId: path.id, cliType: "codex", content: "Sibling",
+      });
+      const list = (background: boolean) =>
+        asUser.query(api.cli.threads.lists.listByProject, { projectId: project._id, background, paginationOpts: { numItems: 10, cursor: null } });
+      expect((await list(false)).page).toEqual([]);
+      expect((await list(true)).page.map((row) => [row._id, row.background])).toEqual([[containerId, "recurrence"]]);
+
+      // Turned off, the next Occurrence's thread is a normal one, and the earlier group stays put.
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, backgroundThread: false });
+      const next = await runNow();
+      if (!next.ok) throw new Error(next.message);
+      const [plain] = await threadsOn(next.occurrenceId);
+      expect(plain.isBackground).toBeUndefined();
+      expect((await list(false)).page.map((row) => row._id)).toEqual([plain._id]);
+      expect((await list(true)).page.map((row) => row._id)).toEqual([containerId]);
     });
 
     test("an empty prompt still starts a thread, and with the switch off none starts and the composer is kept", async () => {

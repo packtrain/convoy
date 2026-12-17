@@ -449,6 +449,9 @@ kept `occurrences`. Plain tasks make no extra query.
 - `--date-prefix` and `--no-date-prefix` send `datePrefix`: whether an
   Occurrence's name starts with its slot time. Without either, the stored
   choice stays; a new Recurrence has it on.
+- `--background` and `--no-background` send `backgroundThread`: whether each
+  Occurrence's thread is a background thread. Without either, the stored
+  choice stays; a new Recurrence has it off.
 - `--start-thread` and `--no-start-thread` send `startThread`. `--prompt
   <text>`, `--profile-id`, `--path-id`, `--workspace local|worktree`,
   `--cli-type`, `--cli-model`, `--cli-effort` and `--cli-mode` send `thread`: the given flags over the
@@ -760,7 +763,7 @@ does not repeat". `--limit` takes a whole number from 1.
   output wraps it in the same `{ page, isDone: true, continueCursor: "" }` envelope
   the flat list returns.
 - Supports `--include-done` (default off) and cursor pagination on the flat list.
-- `--background` lists background threads (Guide and checks runs) instead of the
+- `--background` lists background threads (Guide, checks, Automation and Recurring task runs) instead of the
   normal list, which leaves them out (OS-2513, see
   [cli-thread-list.md](cli-thread-list.md#background-threads-view-os-2513)).
 - Text output prints one row per unit of work: a thread group shows its child count

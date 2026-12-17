@@ -701,6 +701,8 @@ export type ThreadInsert = {
   pullRequestGuide?: { headSha: string };
   /** The Automation that started it, and its Background thread toggle (docs/specs/automations.md#the-thread). */
   automationId?: Id<"automations">;
+  /** The Recurrence that started it; with `background`, a Recurring task background thread. */
+  recurrenceId?: Id<"taskRecurrences">;
   background?: true;
   /** How the task association was initiated — recorded on the thread's `agentThreadWork` row, not on the thread. */
   agentWorkSource?: AgentThreadWorkSource;
@@ -779,6 +781,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
     isBackground: thread.pullRequestGuide || thread.pullRequestChecks || thread.background ? true : undefined,
     automationId: thread.automationId,
+    recurrenceId: thread.recurrenceId,
     projectAgentId: thread.projectAgentId,
     agentPromptSnapshot: thread.agentPromptSnapshot,
     ...(thread.worktree || thread.executionBranch ? {
@@ -846,8 +849,8 @@ function containerChildFields(container: Doc<"cliThreads">, children: Doc<"cliTh
 }
 
 /**
- * Insert a group container, snapshotting identity — and any pin or share — from
- * its first child (OS-1474, OS-1579). Both follow the list row, and neither
+ * Insert a group container, snapshotting identity — and any pin, share or
+ * background placement — from its first child (OS-1474, OS-1579, OS-3060). Both follow the list row, and neither
  * index is parent-aware, so the caller clears them on the source after
  * reparenting; the share must move for the owner's link to survive group creation.
  * Containers have no lifecycle of their own: status is terminal from birth.
@@ -864,6 +867,10 @@ export async function insertGroupContainer(ctx: MutationCtx, source: Doc<"cliThr
     isPinned: source.isPinned,
     pinnedAt: source.pinnedAt,
     sharedAt: source.sharedAt,
+    // The group replaces the source's list row, so it keeps its Background threads place and badge.
+    isBackground: source.isBackground,
+    automationId: source.automationId,
+    recurrenceId: source.recurrenceId,
     kind: "group",
     status: "completed",
     processingState: "idle",
