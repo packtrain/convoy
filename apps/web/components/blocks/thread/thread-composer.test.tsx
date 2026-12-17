@@ -571,6 +571,8 @@ describe("ThreadComposer", () => {
       />
     );
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText("Update the Convoy CLI to 0.228.0 to send an issue.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
     expect(screen.getByText("Update the Convoy CLI to 0.228.0 to send an issue.")).toBeTruthy();
   });
 
@@ -611,6 +613,8 @@ describe("ThreadComposer", () => {
     );
     dropArtifact("artifact_1", "Spec");
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText("Update the Convoy CLI to 0.240.0 to send artifacts.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
     expect(screen.getByText("Update the Convoy CLI to 0.240.0 to send artifacts.")).toBeTruthy();
   });
 
