@@ -10,15 +10,19 @@ import {
   FileText,
   FoldHorizontal,
   History,
+  Link2,
   Lock,
   Maximize2,
   MessageSquareText,
   Minimize2,
+  MoreHorizontal,
   Pin,
+  Trash2,
   UnfoldHorizontal,
   Users,
   X,
 } from "lucide-react";
+import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { showConvexErrorToast } from "@/lib/errors";
@@ -31,10 +35,16 @@ import {
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
-import { AppLink, type RouteTarget } from "@/lib/navigation";
+import { AppLink, useNavigation, type RouteTarget } from "@/lib/navigation";
+import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
+import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import {
   UNTITLED_ARTIFACT_NAME,
   useArtifactNameAutosave,
@@ -97,6 +107,10 @@ export function TaskArtifactPanelHeader({
   taskRefId?: string;
 }) {
   const { nameInputValue, setNameInputValue, saveState, saveStatusText } = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
+  const navigation = useNavigation();
+  const [isDeleting, setIsDeleting] = useState(false);
+  // Members delete project artifacts here; a task artifact's delete is on its task (docs/specs/project-artifacts.md#artifacts-page).
+  const canDelete = !disabled && !artifact.taskId;
   const pinFor = useProjectArtifactPins(artifact.projectId, { canEdit: !disabled });
   const pin = pinFor?.(artifact) ?? null;
   // A private project artifact keeps the pin's slot, disabled, so the header doesn't shift on a switch.
@@ -168,32 +182,6 @@ export function TaskArtifactPanelHeader({
             isPinned={pin?.isPinned ?? false}
           />
         ) : null}
-        {!isHtml && !isViewingVersion ? (
-          <>
-            <TooltipExt content={isSourceMode ? "Rich text" : "Markdown source"}>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="cursor-pointer"
-                onClick={onToggleSourceMode}
-                aria-label={isSourceMode ? "Rich text" : "Markdown source"}
-              >
-                {isSourceMode ? <FilePenLine /> : <FileCode2 />}
-              </Button>
-            </TooltipExt>
-            {showWidthToggle && <TooltipExt content={isFullWidth ? "Narrow width" : "Full width"}>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="cursor-pointer"
-                onClick={onToggleFullWidth}
-                aria-label={isFullWidth ? "Narrow width" : "Full width"}
-              >
-                {isFullWidth ? <FoldHorizontal /> : <UnfoldHorizontal />}
-              </Button>
-            </TooltipExt>}
-          </>
-        ) : null}
         {!fullPage && fullPageHref ? (
           <TooltipExt content="Open full page">
             <Button
@@ -235,32 +223,6 @@ export function TaskArtifactPanelHeader({
             </Button>
           </TooltipExt>
         ) : null}
-        {/* PDF goes through the print dialog (docs/specs/task-artifacts.md#download-as-pdf). */}
-        <DropdownMenu>
-          <TooltipExt content="Download artifact">
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="Download artifact" disabled={isViewingVersion}>
-                <Download />
-              </Button>
-            </DropdownMenuTrigger>
-          </TooltipExt>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={onDownload}>{isHtml ? "HTML" : "Markdown"}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={onDownloadPdf}>PDF</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <TooltipExt content={isHistoryOpen ? "Hide version history" : "Version history"}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={cn("cursor-pointer", isHistoryOpen && "bg-accent text-foreground")}
-            onClick={onToggleHistory}
-            aria-label={isHistoryOpen ? "Hide version history" : "Version history"}
-            aria-pressed={isHistoryOpen}
-          >
-            <History />
-          </Button>
-        </TooltipExt>
         {showCommentsToggle ? (
           <TooltipExt content={isCommentsOpen ? "Hide comments" : "Show comments"}>
             <Button
@@ -281,6 +243,67 @@ export function TaskArtifactPanelHeader({
               )}
             </Button>
           </TooltipExt>
+        ) : null}
+        <DropdownMenu>
+          <TooltipExt content="More actions">
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="More actions">
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipExt>
+          <DropdownMenuContent align="end" className="w-52">
+            {!isHtml && !isViewingVersion ? (
+              <DropdownMenuItem onSelect={onToggleSourceMode}>
+                {isSourceMode ? <FilePenLine /> : <FileCode2 />}
+                {isSourceMode ? "Rich text" : "Markdown source"}
+              </DropdownMenuItem>
+            ) : null}
+            {showWidthToggle && !isHtml && !isViewingVersion ? (
+              <DropdownMenuItem onSelect={onToggleFullWidth}>
+                {isFullWidth ? <FoldHorizontal /> : <UnfoldHorizontal />}
+                {isFullWidth ? "Narrow width" : "Full width"}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem onSelect={onToggleHistory}>
+              <History />
+              {isHistoryOpen ? "Hide version history" : "Version history"}
+            </DropdownMenuItem>
+            {/* PDF goes through the print dialog (docs/specs/task-artifacts.md#download-as-pdf). */}
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger disabled={isViewingVersion}>
+                <Download />
+                Download
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem onSelect={onDownload}>{isHtml ? "HTML" : "Markdown"}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={onDownloadPdf}>PDF</DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            {fullPageHref ? (
+              <DropdownMenuItem onSelect={() => void copyArtifactLink(fullPageHref)}>
+                <Link2 />
+                Copy link
+              </DropdownMenuItem>
+            ) : null}
+            {canDelete ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={() => setIsDeleting(true)}>
+                  <Trash2 />
+                  Delete…
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {canDelete ? (
+          <DeleteArtifactDialog
+            artifact={isDeleting ? artifact : null}
+            onOpenChange={setIsDeleting}
+            // A deleted artifact's page leaves for the Artifacts page; a panel closes.
+            onDelete={() => (taskBreadcrumb ? navigation.replace(taskBreadcrumb) : onClose())}
+          />
         ) : null}
         {!fullPage && (
           <TooltipExt content="Close">

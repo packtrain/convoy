@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 // Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
 import { usePaginatedQuery } from "convex-helpers/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowDownWideNarrow, ChevronDown, Copy, FileCode, FileLock, FileText, LayoutGrid, List, Lock, MoreHorizontal, Pin, PinOff, Plus } from "lucide-react";
+import { ArrowDownWideNarrow, ChevronDown, Copy, FileCode, FileLock, FileText, LayoutGrid, List, Lock, Link2, MoreHorizontal, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -22,6 +22,7 @@ import {
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -35,9 +36,11 @@ import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
 import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { showConvexErrorToast } from "@/lib/errors";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
-import { AppLink, appRoute, useNavigation, useRouteParams } from "@/lib/navigation";
+import { AppLink, appRoute, href, useNavigation, useRouteParams } from "@/lib/navigation";
+import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { cn } from "@/lib/utils";
+import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
 
 const PAGE_SIZE = 40;
 const LAYOUT_STORAGE_KEY = "project-artifacts-layout";
@@ -144,6 +147,7 @@ export function ProjectArtifactsPage() {
   const canMove = projectId !== undefined && readOnlyReason === null;
   const moveDrop = useArtifactMoveDrop({ projectId: canMove ? projectId : undefined, to: "project" });
   const pinFor = useProjectArtifactPins(projectId, { canEdit: canMove });
+  const [deleteTarget, setDeleteTarget] = useState<ArtifactSummary | null>(null);
   const dragProps = (artifact: ArtifactSummary) =>
     canMove
       ? {
@@ -202,7 +206,8 @@ export function ProjectArtifactsPage() {
                 onClear={() => setQuery("")}
                 className="order-1 w-auto flex-1 @5xl:mr-auto @5xl:w-64 @5xl:flex-none"
               />
-              <div className="order-3 flex w-full flex-wrap items-center gap-2 @5xl:order-2 @5xl:w-auto">
+              {/* Wrapped under search, the controls keep to the right edge, as they do beside it. */}
+              <div className="order-3 flex w-full flex-wrap items-center justify-end gap-2 @5xl:order-2 @5xl:w-auto">
                 {/* The project header's List/Board switch. */}
                 <div role="group" aria-label="Layout" className="flex w-fit items-center gap-0.5">
                   {(Object.keys(LAYOUTS) as Layout[]).map((key) => {
@@ -291,6 +296,7 @@ export function ProjectArtifactsPage() {
                   key={artifact._id}
                   artifact={artifact}
                   pin={pinFor?.(artifact) ?? null}
+                  onDelete={canMove ? () => setDeleteTarget(artifact) : null}
                   href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
                   dragProps={dragProps(artifact)}
                 />
@@ -303,6 +309,7 @@ export function ProjectArtifactsPage() {
                   key={artifact._id}
                   artifact={artifact}
                   pin={pinFor?.(artifact) ?? null}
+                  onDelete={canMove ? () => setDeleteTarget(artifact) : null}
                   href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
                   dragProps={dragProps(artifact)}
                 />
@@ -310,6 +317,7 @@ export function ProjectArtifactsPage() {
             </div>
           )}
           <div ref={sentinelRef} className="h-px" />
+          <DeleteArtifactDialog artifact={deleteTarget} onOpenChange={() => setDeleteTarget(null)} />
           {status === "LoadingMore" && !isPending ? <ArtifactsSkeleton layout={layout} count={layout === "grid" ? 6 : 3} className="mt-3" /> : null}
         </div>
       </div>
@@ -389,6 +397,8 @@ type ItemProps = {
   artifact: ArtifactSummary;
   /** Null for viewers, task artifacts and private ones (docs/specs/project-artifacts.md#pins). */
   pin: ArtifactPin | null;
+  /** Null for viewers. */
+  onDelete: (() => void) | null;
   href: ReturnType<typeof appRoute.projectArtifact>;
   dragProps: { draggable?: boolean; onDragStart?: (event: DragEvent<HTMLElement>) => void };
 };
@@ -412,7 +422,21 @@ async function copyArtifactId(artifactId: string) {
  * Pin and `...`, shown on hover; a pinned artifact keeps its pin in view (docs/specs/project-artifacts.md#artifacts-page).
  * A row passes `time`, which holds the `...` slot until then.
  */
-function ArtifactActions({ artifact, pin, time, className }: { artifact: ArtifactSummary; pin: ArtifactPin | null; time?: number; className?: string }) {
+function ArtifactActions({
+  artifact,
+  link,
+  pin,
+  onDelete,
+  time,
+  className,
+}: {
+  artifact: ArtifactSummary;
+  link: ItemProps["href"];
+  pin: ArtifactPin | null;
+  onDelete: (() => void) | null;
+  time?: number;
+  className?: string;
+}) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const PinIcon = pin?.isPinned ? PinOff : Pin;
   return (
@@ -454,9 +478,20 @@ function ArtifactActions({ artifact, pin, time, className }: { artifact: Artifac
               <PinIcon /> {pin.label}
             </DropdownMenuItem>
           ) : null}
+          <DropdownMenuItem onSelect={() => void copyArtifactLink(href(link))}>
+            <Link2 /> Copy link
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void copyArtifactId(artifact._id)}>
             <Copy /> Copy ID
           </DropdownMenuItem>
+          {onDelete ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                <Trash2 /> Delete…
+              </DropdownMenuItem>
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -464,7 +499,7 @@ function ArtifactActions({ artifact, pin, time, className }: { artifact: Artifac
 }
 
 /** A card, clickable anywhere: name, "Updated …", and the preview fading out. */
-function ArtifactCard({ artifact, pin, href, dragProps }: ItemProps) {
+function ArtifactCard({ artifact, pin, onDelete, href, dragProps }: ItemProps) {
   return (
     <div className="group relative">
       <AppLink
@@ -487,12 +522,12 @@ function ArtifactCard({ artifact, pin, href, dragProps }: ItemProps) {
           <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground mask-b-from-60%">{artifact.preview}</p>
         ) : null}
       </AppLink>
-      <ArtifactActions artifact={artifact} pin={pin} className="absolute top-2 right-2" />
+      <ArtifactActions artifact={artifact} link={href} pin={pin} onDelete={onDelete} className="absolute top-2 right-2" />
     </div>
   );
 }
 
-function ArtifactRow({ artifact, pin, href, dragProps }: ItemProps) {
+function ArtifactRow({ artifact, pin, onDelete, href, dragProps }: ItemProps) {
   return (
     <div className="group relative transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
       {/* The right padding keeps the name clear of the actions and time. */}
@@ -504,7 +539,7 @@ function ArtifactRow({ artifact, pin, href, dragProps }: ItemProps) {
           <PrivateLock artifact={artifact} />
         </span>
       </AppLink>
-      <ArtifactActions artifact={artifact} pin={pin} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />
+      <ArtifactActions artifact={artifact} link={href} pin={pin} onDelete={onDelete} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />
     </div>
   );
 }
