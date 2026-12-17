@@ -51,6 +51,15 @@ export function parseWorktreeChangesTarget(search: string): WorktreeChangesTarge
   return { profileId, pathId, view, commit: view === "history" ? query.get("commit") : null, repo: query.get("repo") };
 }
 
+const THREAD_SIDEBAR_VIEW_KINDS = ["shared", "background"] as const;
+export type ThreadSidebarView = (typeof THREAD_SIDEBAR_VIEW_KINDS)[number];
+
+/** `?sidebar=shared|background` opens that thread list view (docs/specs/cli-thread-list.md); null otherwise. */
+export function parseThreadSidebarView(search: string): ThreadSidebarView | null {
+  const view = new URLSearchParams(search).get("sidebar");
+  return THREAD_SIDEBAR_VIEW_KINDS.find((known) => known === view) ?? null;
+}
+
 /** `?new=1`, or an agent preselection that is not the changes view: on mobile both open the composer full-screen. */
 export function isNewThreadComposerTarget(search: string): boolean {
   const query = new URLSearchParams(search);
@@ -261,6 +270,8 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/${projectAlias}/watch-tower`),
   projectThreads: (organizationSlug: string, projectAlias: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/threads`),
+  projectThreadsView: (organizationSlug: string, projectAlias: string, view: ThreadSidebarView) =>
+    withQuery(`/o/${organizationSlug}/${projectAlias}/threads`, { sidebar: view }),
   projectThreadsWithPreselection: (
     organizationSlug: string,
     projectAlias: string,

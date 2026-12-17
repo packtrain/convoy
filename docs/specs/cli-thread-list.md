@@ -193,6 +193,10 @@ tab, the Checks card), so in the thread list they are noise. They are
   above (desktop only, header with X, Escape, flat list, Load more, live), backed
   by `listByProject` with `background: true` and ordered by last activity.
   Empty reads **No background threads**.
+- `?sidebar=background` (or `shared`) on the threads page opens that view on
+  load, so other pages can link to it (`appRoute.projectThreadsView`). The
+  page then drops the parameter, so closing the view or reloading leaves the
+  normal list.
 - Background threads still appear everywhere else: Watch Tower and the desktop
   attention feed, the pull request page's thread list, a task's threads, the
   Pinned section if the user pins one, the Shared view if they share one, and by

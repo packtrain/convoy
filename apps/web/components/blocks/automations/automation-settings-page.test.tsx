@@ -18,6 +18,7 @@ vi.mock("convex/react", () => ({
 vi.mock("@/convex/_generated/api", () => ({
   api: {
     projects: { core: { getByAlias: "project" } },
+    users: { core: { current: "viewer" } },
     agents: { projectAgents: { listByProject: "agents" } },
     automations: { core: { get: "automation", hasConnectedRepository: "hasRepository", checkouts: "checkouts", create: "create", update: "update", remove: "remove" } },
   },
@@ -99,6 +100,29 @@ describe("AutomationSettingsPage", () => {
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/can no longer hold a worktree/)).toBeTruthy();
     live.paths = [{ id: "path_1", kind: "repo" }];
+  });
+
+  test("Background thread links to Watch Tower and the Background threads view, and Run as names the Acting user", () => {
+    live.automation = stored;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByRole("link", { name: "Watch Tower" }).getAttribute("href")).toBe("/o/acme/WEB/watch-tower");
+    expect(screen.getByRole("link", { name: "Background threads" }).getAttribute("href")).toBe("/o/acme/WEB/threads?sidebar=background");
+    expect(screen.getByLabelText("Run as").textContent).toContain("Alice");
+  });
+
+  test("the Trigger picker groups and searches Triggers, and a planned one is listed but cannot be picked", () => {
+    live.automation = stored;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.click(screen.getByLabelText("Trigger"));
+    expect(screen.getByText("Pull requests")).toBeTruthy();
+    expect(screen.getByText("GitHub Issues")).toBeTruthy();
+    const planned = screen.getByRole("button", { name: /Issue opened/ }) as HTMLButtonElement;
+    expect(planned.disabled).toBe(true);
+    expect(planned.textContent).toContain("Soon");
+
+    fireEvent.change(screen.getByPlaceholderText("Search triggers..."), { target: { value: "merged" } });
+    expect(screen.queryByRole("button", { name: /Issue opened/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Pull request merged/ })).toBeTruthy();
   });
 
   test("lists where each repository's pull requests run", () => {

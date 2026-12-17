@@ -310,6 +310,8 @@ interface ThreadComposerProps {
   extraSubmitActions?: ReactNode;
   /** New-thread composers' workflow picker, rendered in the top context bar (docs/specs/workflows.md → Start). */
   workflowSelector?: ReactNode;
+  /** A config composer's stored Work locally / New worktree picker, in the context bar in place of the workspace summary. */
+  workspaceSelector?: ReactNode;
   /** Extra pills in the attachment row above the input (e.g. pending review comments); counts as queued content for send. */
   extraAttachmentPills?: ReactNode;
   /**
@@ -1170,6 +1172,7 @@ function ThreadComposerContent({
   extraSelectorTools,
   extraSubmitActions,
   workflowSelector,
+  workspaceSelector,
   extraAttachmentPills,
   readOnlyAgent,
   readOnlyWorkspace,
@@ -1273,7 +1276,7 @@ function ThreadComposerContent({
     kind: selectedPath.kind === "worktree" ? "worktree" as const : "local" as const,
     branch: selectedPath.kind === "worktree" ? selectedPath.branch : undefined,
   } : undefined);
-  const showWorkspaceSummary = !showWorkspaceSelectors && Boolean(workspaceSummary);
+  const showWorkspaceSummary = !showWorkspaceSelectors && !workspaceSelector && Boolean(workspaceSummary);
   const workspaceSummaryTooltip = !onBaseRefChange || selectedPath?.kind === "worktree"
     ? undefined
     : selectedProfile && folderRepos(selectedProfile.paths, selectedPath?.id).length > 0
@@ -1287,6 +1290,7 @@ function ThreadComposerContent({
     showTopBarWorkingDirectory ||
     showWorkspaceSelectors ||
     showWorkspaceSummary ||
+    Boolean(workspaceSelector) ||
     Boolean(pullRequests?.length) ||
     showTopBarAgentSelector ||
     showReadOnlyAgent ||
@@ -1433,6 +1437,7 @@ function ThreadComposerContent({
       {showWorkspaceSummary && workspaceSummary ? (
         <ThreadComposerWorkspaceSummary {...workspaceSummary} tooltip={workspaceSummaryTooltip} />
       ) : null}
+      {workspaceSelector}
       {pullRequests && pullRequests.length > 1 ? (
         // One badge and +N below 2xl, so the meters keep their room (UX OS-2523 round 2).
         <>

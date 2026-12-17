@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
-import type { LucideIcon } from "lucide-react";
+import { ChevronDown, type LucideIcon } from "lucide-react";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { NotFoundState } from "@/components/blocks/not-found-state";
 import {
@@ -22,9 +22,13 @@ import {
   SettingsPageHeader,
   SettingsTwoColumnSection,
 } from "@/components/custom/settings-layout";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -43,7 +47,7 @@ import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
-import { ACTION_UI, TRIGGER_UI, ruleInWords } from "./automation-catalog";
+import { ACTION_UI, PLANNED_ACTIONS, PLANNED_TRIGGERS, TRIGGER_UI, ruleInWords } from "./automation-catalog";
 
 type Props = { mode: "create" } | { mode: "detail"; automationId: string };
 
@@ -85,6 +89,8 @@ export function AutomationSettingsPage(props: Props) {
         automation={automation ?? null}
         listHref={listHref}
         integrationsHref={appRoute.projectSettings(organizationSlug, projectAlias ?? "", "integrations")}
+        watchTowerHref={appRoute.projectWatchTower(organizationSlug, projectAlias ?? "")}
+        backgroundThreadsHref={appRoute.projectThreadsView(organizationSlug, projectAlias ?? "", "background")}
       />
     </main>
   );
@@ -101,11 +107,15 @@ function AutomationForm({
   automation,
   listHref,
   integrationsHref,
+  watchTowerHref,
+  backgroundThreadsHref,
 }: {
   projectId: Id<"projects">;
   automation: AutomationReturn | null;
   listHref: ReturnType<typeof appRoute.projectSettings>;
   integrationsHref: ReturnType<typeof appRoute.projectSettings>;
+  watchTowerHref: ReturnType<typeof appRoute.projectWatchTower>;
+  backgroundThreadsHref: ReturnType<typeof appRoute.projectThreadsView>;
 }) {
   const navigation = useNavigation();
   const { canUseThreads } = useProjectPermissions(projectId);
@@ -135,6 +145,9 @@ function AutomationForm({
   const { profiles, isLoading: profilesLoading } = useCliProfiles(projectId, { withModelCatalogs: true });
   const projectAgents = useQuery(api.agents.projectAgents.listByProject, { projectId });
   const hasRepository = useQuery(api.automations.core.hasConnectedRepository, { projectId });
+  // A new Automation runs as its creator.
+  const viewer = useQuery(api.users.core.current, automation ? "skip" : {});
+  const runAsUser = automation?.actingUser ?? (viewer ? { name: viewer.name, avatarUrl: viewer.avatarUrl } : null);
   const create = useMutation(api.automations.core.create);
   const update = useMutation(api.automations.core.update);
   const remove = useMutation(api.automations.core.remove);
@@ -209,7 +222,7 @@ function AutomationForm({
     }
   };
 
-  const triggerItems = Object.entries(TRIGGER_CATALOG).map(([kind, entry]) => ({ value: kind as AutomationTriggerKind, label: entry.label, icon: TRIGGER_UI[kind as AutomationTriggerKind].icon }));
+  const triggerItems = Object.entries(TRIGGER_CATALOG).map(([kind, entry]) => ({ value: kind as AutomationTriggerKind, label: entry.label, ...TRIGGER_UI[kind as AutomationTriggerKind] }));
   const actionItems = Object.entries(ACTION_CATALOG).map(([kind, entry]) => ({ value: kind as AutomationActionKind, label: entry.label, icon: ACTION_UI[kind as AutomationActionKind].icon }));
 
   return (
@@ -233,7 +246,7 @@ function AutomationForm({
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-trigger">Trigger</Label>
-            <CatalogSelect id="automation-trigger" items={triggerItems} value={triggerKind} onChange={setTriggerKind} disabled={!canEditRule} />
+            <TriggerPicker id="automation-trigger" items={triggerItems} value={triggerKind} onChange={setTriggerKind} disabled={!canEditRule} />
             {hasRepository === false ? (
               <p className="text-xs text-muted-foreground">
                 No repository is connected yet.{" "}
@@ -251,7 +264,7 @@ function AutomationForm({
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-action">Action</Label>
-            <CatalogSelect id="automation-action" items={actionItems} value={actionKind} onChange={setActionKind} disabled={!canEditRule} />
+            <CatalogSelect id="automation-action" items={actionItems} planned={PLANNED_ACTIONS} value={actionKind} onChange={setActionKind} disabled={!canEditRule} />
           </div>
           <div className="col-span-full space-y-2">
             <Label>Thread</Label>
@@ -266,9 +279,9 @@ function AutomationForm({
                 projectAgentId={agentId}
                 onProjectAgentChange={changeAgent}
                 placeholder="Prompt for every thread. Type / to insert a saved prompt."
+                compactSelectors={false}
               />
             </div>
-            <p className="text-xs text-muted-foreground">The pull request&apos;s details are added below the prompt, and the pull request is attached to the thread.</p>
             {(profileProblem ?? worktreeProblem ?? promptProblem) && canEditRule ? (
               <p className="text-xs text-destructive">{profileProblem ?? worktreeProblem ?? promptProblem}</p>
             ) : null}
@@ -288,15 +301,22 @@ function AutomationForm({
                   </li>
                 ))}
               </ul>
-              <p className="text-xs text-muted-foreground">
-                A pull request runs in the profile&apos;s checkout of its repository. One with no checkout is skipped.
-              </p>
             </div>
           ) : null}
           <div className="col-span-full flex items-start justify-between gap-4">
             <div className="space-y-1">
               <Label htmlFor="automation-background">Background thread</Label>
-              <p className="text-sm text-muted-foreground">Keeps the thread out of the project&apos;s thread list. It still shows in Watch Tower and in Background threads.</p>
+              <p className="text-sm text-muted-foreground">
+                Keeps the thread out of the project&apos;s thread list. It still shows in{" "}
+                <AppLink href={watchTowerHref} className="underline underline-offset-4 hover:text-foreground">
+                  Watch Tower
+                </AppLink>{" "}
+                and in{" "}
+                <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
+                  Background threads
+                </AppLink>
+                .
+              </p>
             </div>
             <Switch id="automation-background" className="shrink-0" checked={background} disabled={!canEditRule} onCheckedChange={setBackground} />
           </div>
@@ -312,13 +332,24 @@ function AutomationForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="member">{automation ? `Member: ${automation.actingUser.name}` : "Me"}</SelectItem>
+                <SelectItem value="member">
+                  {runAsUser ? (
+                    <span className="flex items-center gap-2">
+                      <Avatar className="size-5">
+                        <AvatarImage src={runAsUser.avatarUrl} alt="" />
+                        <AvatarFallback className="text-[10px]">{runAsUser.name.slice(0, 2).toUpperCase()}</AvatarFallback>
+                      </Avatar>
+                      {runAsUser.name}
+                    </span>
+                  ) : (
+                    "Me"
+                  )}
+                </SelectItem>
                 <SelectItem value="project" disabled>
                   Project, available with team environments
                 </SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-xs text-muted-foreground">Saving the trigger or the thread makes you the member it runs as, on the CLI profile picked above.</p>
           </div>
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
@@ -357,8 +388,10 @@ function AutomationForm({
   );
 }
 
-/** The Trigger and Action pickers. One entry each until later slices add more, so a plain select with icons. */
-function CatalogSelect<T extends string>({
+type TriggerItem = { value: AutomationTriggerKind; label: string; icon: LucideIcon; group: string };
+
+/** Searchable and grouped, as the list grows with every integration; planned Triggers show disabled with a Soon tag. */
+function TriggerPicker({
   id,
   items,
   value,
@@ -366,7 +399,88 @@ function CatalogSelect<T extends string>({
   disabled,
 }: {
   id: string;
+  items: TriggerItem[];
+  value: AutomationTriggerKind;
+  onChange: (value: AutomationTriggerKind) => void;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const all: (Omit<TriggerItem, "value"> & { value: AutomationTriggerKind | null })[] = [...items, ...PLANNED_TRIGGERS.map((item) => ({ ...item, value: null }))];
+  const matches = all.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(needle));
+  const current = items.find((item) => item.value === value);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button id={id} type="button" variant="outline" disabled={disabled} className="w-full justify-between gap-1.5 font-normal">
+          {current ? <IconLabel icon={current.icon}>{current.label}</IconLabel> : null}
+          <ChevronDown className="size-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-64 p-0">
+        <SearchablePicker query={query} onQueryChange={setQuery} placeholder="Search triggers..." listClassName="max-h-80">
+          {[...new Set(matches.map((item) => item.group))].map((group) => (
+            <div key={group}>
+              <div className="px-2 pb-1 pt-2 text-xs text-muted-foreground">{group}</div>
+              {matches
+                .filter((item) => item.group === group)
+                .map((item) => (
+                  <SearchablePickerItem
+                    key={item.label}
+                    checked={item.value === value}
+                    disabled={item.value === null}
+                    className="disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
+                    onClick={() => {
+                      if (!item.value) return;
+                      onChange(item.value);
+                      setOpen(false);
+                    }}
+                  >
+                    <IconLabel icon={item.icon}>{item.label}</IconLabel>
+                    {item.value === null ? (
+                      <Badge variant="secondary" className="ml-auto text-xs">
+                        Soon
+                      </Badge>
+                    ) : null}
+                  </SearchablePickerItem>
+                ))}
+            </div>
+          ))}
+          {matches.length ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">No triggers found.</div>}
+        </SearchablePicker>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function IconLabel({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <Icon className="size-4 shrink-0 text-muted-foreground" />
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+/** The Action picker: a plain select with icons, and the planned entries disabled with a Soon tag. */
+function CatalogSelect<T extends string>({
+  id,
+  items,
+  planned,
+  value,
+  onChange,
+  disabled,
+}: {
+  id: string;
   items: { value: T; label: string; icon: LucideIcon }[];
+  planned: readonly { label: string; icon: LucideIcon }[];
   value: T;
   onChange: (value: T) => void;
   disabled: boolean;
@@ -382,6 +496,17 @@ function CatalogSelect<T extends string>({
             <span className="flex items-center gap-2">
               <item.icon className="size-4 text-muted-foreground" />
               {item.label}
+            </span>
+          </SelectItem>
+        ))}
+        {planned.map((item) => (
+          <SelectItem key={item.label} value={`planned:${item.label}`} disabled className="*:[span]:last:flex-1">
+            <span className="flex w-full items-center gap-2">
+              <item.icon className="size-4 text-muted-foreground" />
+              {item.label}
+              <Badge variant="secondary" className="ml-auto text-xs">
+                Soon
+              </Badge>
             </span>
           </SelectItem>
         ))}

@@ -990,6 +990,14 @@ describe("ThreadComposer", () => {
       expect(screen.getByRole("button", { name: "Send" })).toBeDefined();
     });
 
+    // Extends this group: its props select a repo path with no live worktree picker, as config composers do.
+    test("a stored workspace picker takes the summary's place in the context bar", () => {
+      render(<ThreadComposer {...props} workspaceSelector={<button type="button">New worktree</button>} />);
+      expect(screen.queryByLabelText("Worktree: Work locally")).toBeNull();
+      // Right after the working directory, as the live picker sits.
+      expect(screen.getByTestId("working-directory-selector").nextElementSibling).toBe(screen.getByRole("button", { name: "New worktree" }));
+    });
+
     test("collapses the workspace summary to its icon in a narrow bar (OS-2144)", () => {
       render(<ThreadComposer {...props} readOnlyWorkspace={{ kind: "local" }} />);
       const label = screen.getByText("Work locally");

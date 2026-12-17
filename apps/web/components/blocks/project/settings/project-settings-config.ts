@@ -135,7 +135,7 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     id: "automations",
     icon: Zap,
     label: "Automations",
-    description: "When something happens in this project, Convoy does something. Today: start a thread when a pull request opens.",
+    description: "Rules that start an agent thread when something happens, like a pull request opening.",
   },
   {
     id: "pull-requests",

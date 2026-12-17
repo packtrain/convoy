@@ -39,9 +39,13 @@ import { deleteAutomationRuns } from "./lib/automationRunsRepo";
 
 async function toAutomations(ctx: QueryCtx, viewerId: Id<"users">, rows: Doc<"automations">[], canUpdateProject: boolean): Promise<AutomationReturn[]> {
   const users = await getUsersByIds(ctx, [...new Set(rows.map((row) => row.actingUserId))]);
-  const names = new Map(users.flatMap((user) => (user ? [[user._id, user.name ?? user.email ?? "Unknown"] as const] : [])));
+  const people = new Map(
+    users.flatMap((user) =>
+      user ? [[user._id, { name: user.name ?? user.email ?? "Unknown", ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}) }] as const] : []
+    )
+  );
   return rows.map((row) =>
-    toAutomation(row, { actingUserName: names.get(row.actingUserId) ?? "Unknown", canManage: canUpdateProject || row.actingUserId === viewerId })
+    toAutomation(row, { actingUser: people.get(row.actingUserId) ?? { name: "Unknown" }, canManage: canUpdateProject || row.actingUserId === viewerId })
   );
 }
 

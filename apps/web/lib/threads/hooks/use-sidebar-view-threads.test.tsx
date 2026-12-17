@@ -1,18 +1,25 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SIDEBAR_VIEW_THREADS_PAGE_SIZE } from "@/lib/threads/constants";
-import { useSidebarViewThreads } from "./use-sidebar-view-threads";
+import { useSidebarViewFromUrl, useSidebarViewThreads } from "./use-sidebar-view-threads";
 
 const mocks = vi.hoisted(() => ({
   usePaginatedQuery: vi.fn<
     (query: unknown, args: unknown, options: unknown) => unknown
   >(),
   loadMore: vi.fn(),
+  location: { pathname: "/o/acme/WEB/threads", search: "", hash: "" },
+  replace: vi.fn(),
+}));
+
+vi.mock("@/lib/navigation", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useNavigation: () => ({ location: mocks.location, push: vi.fn(), replace: mocks.replace }),
 }));
 
 vi.mock("convex/react", () => ({
@@ -127,5 +134,33 @@ describe("useSidebarViewThreads (OS-1576, OS-2513)", () => {
 
     expect(queryArgs()["cli/threads/lists:listByProject"]).toBe("skip");
     expect(result.current.isLoading).toBe(false);
+  });
+});
+
+// New describe: the hooks above read threads; this one owns the view's `?sidebar=` link (OS-3010 follow-up).
+describe("useSidebarViewFromUrl", () => {
+  afterEach(() => {
+    mocks.replace.mockReset();
+    mocks.location.search = "";
+  });
+
+  test("opens the linked view and drops ?sidebar= so closing it leaves a clean URL", () => {
+    mocks.location.search = "?sidebar=background&task=WEB-1";
+    const { result } = renderHook(() => useSidebarViewFromUrl());
+
+    expect(result.current[0]).toBe("background");
+    expect(mocks.replace).toHaveBeenCalledTimes(1);
+    expect(mocks.replace.mock.calls[0][0]).toMatchObject({ pathname: "/o/acme/WEB/threads" });
+    expect(mocks.replace.mock.calls[0][0].query.toString()).toBe("task=WEB-1");
+
+    act(() => result.current[1](null));
+    expect(result.current[0]).toBeNull();
+  });
+
+  test("leaves the URL alone without the parameter", () => {
+    const { result } = renderHook(() => useSidebarViewFromUrl());
+
+    expect(result.current[0]).toBeNull();
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 });

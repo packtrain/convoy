@@ -12,14 +12,14 @@ export const automationReturnValidator = v.object({
   runAs: automationRunAsValidator,
   trigger: automationTriggerValidator,
   actions: v.array(automationActionValidator),
-  actingUser: v.object({ _id: v.id("users"), name: v.string() }),
+  actingUser: v.object({ _id: v.id("users"), name: v.string(), avatarUrl: v.optional(v.string()) }),
   /** The caller may pause, resume, rename, and delete it: they are its Acting user or a project admin. */
   canManage: v.boolean(),
   createdAt: v.number(),
 });
 export type AutomationReturn = Infer<typeof automationReturnValidator>;
 
-export function toAutomation(row: Doc<"automations">, extra: { actingUserName: string; canManage: boolean }): AutomationReturn {
+export function toAutomation(row: Doc<"automations">, extra: { actingUser: { name: string; avatarUrl?: string }; canManage: boolean }): AutomationReturn {
   return {
     _id: row._id,
     projectId: row.projectId,
@@ -29,7 +29,7 @@ export function toAutomation(row: Doc<"automations">, extra: { actingUserName: s
     runAs: row.runAs,
     trigger: row.trigger,
     actions: row.actions,
-    actingUser: { _id: row.actingUserId, name: extra.actingUserName },
+    actingUser: { _id: row.actingUserId, ...extra.actingUser },
     canManage: extra.canManage,
     createdAt: row._creationTime,
   };

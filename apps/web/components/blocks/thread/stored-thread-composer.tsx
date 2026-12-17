@@ -153,7 +153,7 @@ const NOOP_SUBMIT = () => {};
 /**
  * The real thread composer in config mode, as Workflow Prompt steps use it (workflow-step-prompt-composer.tsx),
  * plus the working directory, the workspace and the agent. Shared by Recurrences and Automations.
- * Without `onWorkflowChange` it offers no Workflow.
+ * Without `onWorkflowChange` it offers no Workflow. `compactSelectors` shows the agent and model as icons, for narrow hosts.
  */
 export function StoredThreadComposer({
   projectId,
@@ -165,6 +165,7 @@ export function StoredThreadComposer({
   onProjectAgentChange,
   onWorkflowChange,
   placeholder,
+  compactSelectors = true,
 }: {
   projectId: Id<"projects">;
   profiles: WorkingDirectorySelectorProfile[];
@@ -175,6 +176,7 @@ export function StoredThreadComposer({
   onProjectAgentChange: (projectAgentId: string | undefined) => void;
   onWorkflowChange?: (workflow: ComposerWorkflowSelection | null) => void;
   placeholder: string;
+  compactSelectors?: boolean;
 }) {
   const orgProject = useOptionalCurrentOrgProject();
   // Seeded once on mount; the editor owns the content afterwards.
@@ -213,13 +215,13 @@ export function StoredThreadComposer({
         profiles,
         profileId: value.profileId,
         pathId: value.pathId,
-        compact: true,
+        compact: compactSelectors,
         onPathChange: (profileId, pathId) => patch({ profileId, pathId }),
         projectAgents,
         projectAgentId,
         onProjectAgentChange,
       }}
-      extraSelectorTools={
+      workspaceSelector={
         canHoldWorktree(value, profiles) ? (
           <WorkspacePreferenceSelector value={value.workspace ?? "local"} disabled={false} onChange={(workspace) => patch({ workspace })} />
         ) : null

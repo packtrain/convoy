@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { parseThreadSidebarView, routeTarget, useNavigation } from "@/lib/navigation";
+import type { ThreadSidebarView } from "@/lib/navigation/routes";
 import { SIDEBAR_VIEW_THREADS_PAGE_SIZE } from "@/lib/threads/constants";
 
 /** A separate list the thread sidebar swaps in from its settings menu. Spec: cli-thread-list.md. */
-export type ThreadSidebarView = "shared" | "background";
+export type { ThreadSidebarView };
 
 type ViewThread = FunctionReturnType<typeof api.cli.threads.lists.listSharedByProject>["page"][number];
 
@@ -53,4 +55,18 @@ export function useSidebarViewThreads(
     hasMore: status === "CanLoadMore" || status === "LoadingMore",
     loadMore: loadMorePage,
   };
+}
+
+/** The open view, starting from `?sidebar=`, which it then drops so closing the view leaves a clean URL. */
+export function useSidebarViewFromUrl() {
+  const navigation = useNavigation();
+  const [view, setView] = useState(() => parseThreadSidebarView(navigation.location.search));
+  const { pathname, search, hash } = navigation.location;
+  useEffect(() => {
+    const query = new URLSearchParams(search);
+    if (!query.has("sidebar")) return;
+    query.delete("sidebar");
+    navigation.replace(routeTarget(pathname, { query, hash, scroll: false }));
+  }, [navigation, pathname, search, hash]);
+  return [view, setView] as const;
 }

@@ -36,13 +36,13 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
     initialInput,
     onInputChange,
     selectorsProps,
-    extraSelectorTools,
+    workspaceSelector,
     workflowSelector,
   }: {
     initialInput: string;
     onInputChange: (text: string) => void;
     selectorsProps: { onPathChange: (profileId: string, pathId: string) => void; projectAgentId?: string; onProjectAgentChange: (id: string | undefined) => void };
-    extraSelectorTools: React.ReactNode;
+    workspaceSelector: React.ReactNode;
     workflowSelector: React.ReactNode;
   }) => (
     <div>
@@ -52,7 +52,7 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
       <button type="button" onClick={() => selectorsProps.onPathChange("profile_1", "path_1")}>Pick path</button>
       <button type="button" onClick={() => selectorsProps.onPathChange("profile_1", "folder_1")}>Pick folder</button>
       <button type="button" onClick={() => selectorsProps.onProjectAgentChange("agent_b")}>Pick Builder</button>
-      {extraSelectorTools}
+      {workspaceSelector}
       {workflowSelector}
     </div>
   ),

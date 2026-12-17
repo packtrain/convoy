@@ -339,7 +339,10 @@ agent automation and Workflow Prompt steps do. It holds:
 - the prompt, which may be empty;
 - the CLI profile and working path;
 - the workspace: Work locally (the path as is) or New worktree, the choice
-  agent automation offers (`WorkspacePreferenceSelector`). New worktree creates
+  agent automation offers (`WorkspacePreferenceSelector`). It sits in the
+  composer's context bar after the working path, where the new-thread
+  composer has its live picker, and replaces the read-only workspace chip that
+  would otherwise say how the path itself is checked out. New worktree creates
   a fresh worktree for every Occurrence off the repository's default branch,
   on a branch named after the Occurrence. A named new branch is not offered,
   because the same name cannot be created twice, and no base branch is stored,

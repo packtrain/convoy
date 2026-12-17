@@ -428,7 +428,8 @@ holds:
   starts;
 - the CLI profile and Working path;
 - CLI type, model, effort, and mode;
-- the workspace: a new worktree, which is the default, or the path as is;
+- the workspace: a new worktree, which is the default, or the path as is,
+  picked in the context bar as in a Recurrence;
 - an optional Project agent, bound to the thread as in a new thread.
 
 The Automation keeps these values. It reads nothing from the Project agent's
@@ -724,7 +725,10 @@ form as the user changes it.
 - **When:** the Trigger and its conditions. The Trigger and the Action are
   each picked from a searchable dropdown with an icon per item, as the task
   type selector is, because both lists grow with every integration. Triggers
-  are grouped by what they are about. "Add condition" lists the fields of
+  are grouped by what they are about: Pull requests, GitHub Issues, Tasks,
+  and Checks. Until their slice lands, the
+  Triggers and Actions of later slices are listed after the built ones,
+  disabled, with a Soon tag. "Add condition" lists the fields of
   the chosen Trigger that are not used yet, each with its icon. Each condition is one row: the field, its operator, and the value.
   A value is picked, not typed: a searchable dropdown that shows each option
   as the rest of the app does (a label with its color, a status with its
@@ -734,15 +738,17 @@ form as the user changes it.
   switch under its conditions, with its warning
   ([Rules every event passes](#rules-every-event-passes)).
 - **Do:** the Action, from the ones that fit the Trigger, and its settings:
-  the real thread composer in config mode and the Background thread switch
-  for Start a thread, with the **Runs in** list under the composer
-  ([Which checkout](#which-checkout)), the List selector and the task type selector that the
-  task sidebar uses and the "Start a thread on the new task" checkbox for
-  Create a task, and the composer's selectors without a prompt for Generate
+  for Start a thread, the real thread composer in config mode with its agent
+  and model selectors labeled, the **Runs in** list under it
+  ([Which checkout](#which-checkout)), and the Background thread switch,
+  whose description links to Watch Tower and the Background threads view;
+  for Create a task, the List selector and the task type selector that the
+  task sidebar uses and the "Start a thread on the new task" checkbox; and the composer's selectors without a prompt for Generate
   a PR Guide.
   Changing the Trigger drops the conditions it does not have and falls back
   to Start a thread when the Action no longer fits.
-- **Run as:** Me, and Project once it exists.
+- **Run as:** the Acting user's avatar and name (the viewer's on a new
+  Automation), and Project once it exists.
 - **Runs:** the recent runs, newest first, a page at a time with "Load
   more". Each has what the event was about, the outcome, and a link to its
   thread or task. A skipped run says why. A member sees a thread link only for their own threads, since threads

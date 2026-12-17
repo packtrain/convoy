@@ -10,7 +10,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { NEW_THREAD_HOTKEY } from "@/lib/browser/hotkeys";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCliThreads } from "@/lib/threads/hooks/use-cli-threads";
-import { useSidebarViewThreads, type ThreadSidebarView } from "@/lib/threads/hooks/use-sidebar-view-threads";
+import { useSidebarViewFromUrl, useSidebarViewThreads } from "@/lib/threads/hooks/use-sidebar-view-threads";
 import { useUserPreferences } from "@/lib/preferences/use-user-preferences";
 import { buildProjectDraftStorageKey } from "@/lib/threads/draft-storage";
 import {
@@ -110,7 +110,7 @@ function ThreadSidebarContainer({
   // deliberately not a stored preference — it is a place you visit, not a way
   // you like your list. The main list's queries stay mounted underneath so
   // leaving the view restores it with its loaded pages.
-  const [sidebarView, setSidebarView] = useState<ThreadSidebarView | null>(null);
+  const [sidebarView, setSidebarView] = useSidebarViewFromUrl();
 
   // Switching projects leaves the view, the way it resets multiselect (the
   // sidebar is keyed on `projectId` for that). This container is not keyed, so
@@ -128,7 +128,7 @@ function ThreadSidebarContainer({
     hasMore: hasMoreView,
     loadMore: loadMoreView,
   } = useSidebarViewThreads(projectId, sidebarView);
-  const handleCloseView = useCallback(() => setSidebarView(null), []);
+  const handleCloseView = useCallback(() => setSidebarView(null), [setSidebarView]);
 
   const getThreadSidebarWidthFromPointer = useCallback(
     ({ clientX, containerRect }: { clientX: number; containerRect: DOMRect }) => clientX - containerRect.left,

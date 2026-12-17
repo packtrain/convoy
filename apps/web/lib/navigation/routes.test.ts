@@ -8,6 +8,7 @@ import {
   ORGANIZATION_SETTINGS_SECTIONS,
   isNewThreadComposerTarget,
   parseWorktreeChangesTarget,
+  parseThreadSidebarView,
 } from "@/lib/navigation";
 
 describe("appRoute", () => {
@@ -99,6 +100,14 @@ describe("appRoute", () => {
     expect(parseWorktreeChangesTarget("?profileId=profile_1&pathId=path_1")).toBeNull();
     expect(parseWorktreeChangesTarget("?view=changes&profileId=profile_1")).toBeNull();
     expect(parseWorktreeChangesTarget("")).toBeNull();
+  });
+
+  test("the Background threads view has a URL", () => {
+    const route = href(appRoute.projectThreadsView("acme", "app", "background"));
+    expect(route).toBe("/o/acme/app/threads?sidebar=background");
+    expect(parseThreadSidebarView(`?${route.split("?")[1]}`)).toBe("background");
+    expect(parseThreadSidebarView("?sidebar=other")).toBeNull();
+    expect(parseWorktreeChangesTarget(`?${route.split("?")[1]}`)).toBeNull();
   });
 
   test("a multi-repo folder's page carries the repo it shows", () => {
