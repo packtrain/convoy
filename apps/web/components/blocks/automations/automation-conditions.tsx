@@ -10,26 +10,28 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   CONDITION_FIELDS,
+  TEXT_OPERATORS,
   TRIGGER_CATALOG,
   type AutomationCondition,
   type AutomationConditionField,
+  type AutomationConditionOperator,
   type AutomationTriggerKind,
 } from "@/convex/lib/contracts/automations";
 import type { ConditionOptions } from "@/convex/automations/lib/validators";
-import { CONDITION_UI } from "./automation-catalog";
+import { CONDITION_UI, operatorLabel } from "./automation-catalog";
 
 type Option = { value: string; label: string };
 
-/** The picks a field offers; null for "contains", which takes typed text. */
-function optionsFor(field: AutomationConditionField, options: ConditionOptions, repositoryNames: ReadonlyMap<string, string> | null | undefined): Option[] | null {
+/** The picks a field offers; title and description take only typed text. */
+function optionsFor(field: AutomationConditionField, options: ConditionOptions, repositoryNames: ReadonlyMap<string, string> | null | undefined): Option[] {
   const names = (values: string[]) => values.map((value) => ({ value, label: value }));
-  const byField: Record<AutomationConditionField, Option[] | null> = {
+  const byField: Record<AutomationConditionField, Option[]> = {
     repository: [...(repositoryNames ?? new Map<string, string>())].map(([value, label]) => ({ value, label })),
     target_branch: names(options.targetBranches),
     labels: names(options.labels),
     author: names(options.authors),
-    title: null,
-    description: null,
+    title: [],
+    description: [],
   };
   return byField[field];
 }
@@ -61,7 +63,7 @@ export function AutomationConditions({
         const field = condition.field as AutomationConditionField;
         const { label, operators } = CONDITION_FIELDS[field];
         const Icon = CONDITION_UI[field].icon;
-        const picks = optionsFor(field, options, repositoryNames);
+        const operatorName = operatorLabel(field, condition.operator);
         return (
           // On a narrow screen the value takes its own line under the field.
           <div key={condition.field} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
@@ -73,23 +75,30 @@ export function AutomationConditions({
               <Select
                 value={condition.operator}
                 disabled={disabled}
-                onValueChange={(operator) => replace(index, { ...condition, operator: operator as AutomationCondition["operator"] })}
+                // A text operator takes one value, so switching to one keeps the first pick as the text.
+                onValueChange={(value) => {
+                  const operator = value as AutomationConditionOperator;
+                  replace(index, { ...condition, operator, values: TEXT_OPERATORS[operator] ? condition.values.slice(0, 1) : condition.values });
+                }}
               >
-                <SelectTrigger aria-label={`${label} operator`} className="w-24 shrink-0">
+                <SelectTrigger aria-label={`${label} operator`} className="w-32 shrink-0">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="any_of">Any of</SelectItem>
-                  <SelectItem value="all_of">All of</SelectItem>
+                  {operators.map((operator) => (
+                    <SelectItem key={operator} value={operator}>
+                      {operatorLabel(field, operator)}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             ) : (
-              <span className="w-24 shrink-0 text-sm text-muted-foreground">{condition.operator === "contains" ? "contains" : "is"}</span>
+              <span className="w-32 shrink-0 text-sm text-muted-foreground">{operatorName.toLowerCase()}</span>
             )}
             <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
-              {picks === null ? (
+              {TEXT_OPERATORS[condition.operator] ? (
                 <Input
-                  aria-label={`${label} contains`}
+                  aria-label={`${label} ${operatorName.toLowerCase()}`}
                   value={condition.values[0] ?? ""}
                   placeholder="Text"
                   disabled={disabled}
@@ -98,7 +107,7 @@ export function AutomationConditions({
               ) : (
                 <ValuePicker
                   label={label}
-                  options={picks}
+                  options={optionsFor(field, options, repositoryNames)}
                   // A repository is one of the project's; other names may not be on a stored pull request yet.
                   allowTyped={field !== "repository"}
                   values={condition.values}

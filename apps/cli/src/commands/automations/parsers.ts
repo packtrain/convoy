@@ -5,7 +5,10 @@ import { resolveOptionalStringInput } from "../../lib/text-input.js";
 import { buildThreadComposer, type ThreadComposerFlags } from "../tasks/parsers.js";
 
 // Spelled out: the generated API's types do not resolve in the CLI build.
-export type Condition = { field: string; operator: "any_of" | "all_of" | "contains"; values: string[] };
+export type Condition = { field: string; operator: "any_of" | "all_of" | "contains" | "starts_with" | "ends_with"; values: string[] };
+
+/** The sign before a text value, for each text operator. */
+export const TEXT_SIGNS = { "~": "contains", "^=": "starts_with", "$=": "ends_with" } as const;
 type Trigger = { kind: "pull_request.opened"; conditions: Condition[] };
 type Missing = "acting_user" | "cli_profile" | "agent" | "checkout";
 type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed";
@@ -84,16 +87,17 @@ function hasSeparator(text: string, separator: "," | "+"): boolean {
 }
 
 /**
- * One `--where`: `field=value`, `field=a,b` for one of them, `labels=a+b` for all of them, `field~text` for contains
+ * One `--where`: `field=value`, `field=a,b` for one of them, `labels=a+b` for all of them, and `field~text`, `field^=text`,
+ * `field$=text` for contains, starts with, ends with
  * (docs/specs/automations.md#cli). A backslash keeps a literal `,` or `+`. A repository is named `owner/name` and sent as its ID.
  */
 export function parseWhere(value: string, options: ConditionOptions | null): Condition {
-  const match = /^([a-z-]+)\s*([=~])\s*(.*)$/i.exec(value.trim());
-  const invalid = () => new Error(`Invalid --where "${value}". Use field=value, field=a,b, labels=a+b, or field~text.`);
+  const match = /^([a-z-]+)\s*(\^=|\$=|[=~])\s*(.*)$/i.exec(value.trim());
+  const invalid = () => new Error(`Invalid --where "${value}". Use field=value, field=a,b, labels=a+b, field~text, field^=text, or field$=text.`);
   if (!match || !match[3].trim()) throw invalid();
   const [, name, sign, rest] = match;
   const field = name.toLowerCase().replace(/-/g, "_");
-  if (sign === "~") return { field, operator: "contains", values: [rest.trim()] };
+  if (sign !== "=") return { field, operator: TEXT_SIGNS[sign as keyof typeof TEXT_SIGNS], values: [rest.trim()] };
   // `+` is "all of" on labels only; every other field reads it as part of a name.
   const allOf = field === "labels" && hasSeparator(rest, "+");
   if (allOf && hasSeparator(rest, ",")) throw new Error(`Invalid --where "${value}". Use either , (one of) or + (all of), not both.`);

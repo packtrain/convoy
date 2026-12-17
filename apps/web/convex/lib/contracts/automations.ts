@@ -11,15 +11,18 @@ export type AutomationAbout = "pull_request" | "issue" | "task" | "commit";
 export const AUTOMATION_TRIGGER_KINDS = ["pull_request.opened"] as const;
 export type AutomationTriggerKind = (typeof AUTOMATION_TRIGGER_KINDS)[number];
 
-export type AutomationConditionOperator = "any_of" | "all_of" | "contains";
+export const AUTOMATION_CONDITION_OPERATORS = ["any_of", "all_of", "contains", "starts_with", "ends_with"] as const;
+export type AutomationConditionOperator = (typeof AUTOMATION_CONDITION_OPERATORS)[number];
+/** The operators that take one typed text instead of picks. */
+export const TEXT_OPERATORS: Record<AutomationConditionOperator, boolean> = { any_of: false, all_of: false, contains: true, starts_with: true, ends_with: true };
 
 /** The fields a condition can test, with the operators each takes (docs/specs/automations.md#conditions). */
 export const CONDITION_FIELDS = {
   repository: { label: "Repository", operators: ["any_of"] },
-  target_branch: { label: "Target branch", operators: ["any_of"] },
+  target_branch: { label: "Target branch", operators: ["any_of", "starts_with", "contains"] },
   labels: { label: "Labels", operators: ["any_of", "all_of"] },
   author: { label: "Author", operators: ["any_of"] },
-  title: { label: "Title", operators: ["contains"] },
+  title: { label: "Title", operators: ["contains", "starts_with", "ends_with"] },
   description: { label: "Description", operators: ["contains"] },
 } as const satisfies Record<string, { label: string; operators: readonly AutomationConditionOperator[] }>;
 export type AutomationConditionField = keyof typeof CONDITION_FIELDS;
@@ -59,12 +62,12 @@ export function actionFits(action: AutomationActionKind, trigger: AutomationTrig
 
 export const automationConditionValidator = v.object({
   field: v.string(),
-  operator: v.union(v.literal("any_of"), v.literal("all_of"), v.literal("contains")),
+  operator: v.union(...AUTOMATION_CONDITION_OPERATORS.map((operator) => v.literal(operator))),
   values: v.array(v.string()),
 });
 export type AutomationCondition = Infer<typeof automationConditionValidator>;
 
-/** An event's value for each field: a list for the picked fields, the text for "contains". */
+/** An event's value for each field: a list for the picked fields, the text for title and description. */
 export type AutomationFieldValues = Partial<Record<AutomationConditionField, readonly string[] | string>>;
 
 export const automationTriggerValidator = v.object({

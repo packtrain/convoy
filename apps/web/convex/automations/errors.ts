@@ -20,8 +20,8 @@ export const errors = {
   automationLimitReached: (max: number) => `A project can have up to ${max} automations`,
   automationConditionUnknown: (field: string, trigger: string) => `${trigger} has no condition "${field}"`,
   automationConditionOperator: (label: string, operator: string) => `${label} does not take "${operator}"`,
-  automationConditionValues: (label: string, contains: boolean) =>
-    contains
+  automationConditionValues: (label: string, text: boolean) =>
+    text
       ? `${label} needs one text of at most ${MAX_CONDITION_VALUE_LENGTH} characters`
       : `${label} needs 1 to ${MAX_CONDITION_VALUES} values of at most ${MAX_CONDITION_VALUE_LENGTH} characters each`,
   /** The fit rule's refusal names both halves. */

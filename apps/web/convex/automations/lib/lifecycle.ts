@@ -8,11 +8,13 @@ import { ensure } from "../../lib/shared/ensure";
 import {
   ACTION_CATALOG,
   CONDITION_FIELDS,
+  TEXT_OPERATORS,
   TRIGGER_CATALOG,
   actionFits,
   type AutomationAction,
   type AutomationCondition,
   type AutomationConditionField,
+  type AutomationConditionOperator,
   type AutomationFieldValues,
   type AutomationMissing,
   type AutomationTrigger,
@@ -58,7 +60,7 @@ export function requireStoredSize(automation: Omit<Doc<"automations">, "_id" | "
   ensure(getDocumentSize(rule)).lte(MAX_AUTOMATION_BYTES - AUTOMATION_RUNTIME_RESERVE, errors.AUTOMATION_TOO_LARGE);
 }
 
-/** A field the Trigger has, an operator the field takes, and values trimmed: one text for "contains", else 1 to MAX_CONDITION_VALUES picks. */
+/** A field the Trigger has, an operator the field takes, and values trimmed: one text for a text operator, else 1 to MAX_CONDITION_VALUES picks. */
 function requireValidCondition(trigger: AutomationTrigger, condition: AutomationCondition): AutomationCondition {
   const field = TRIGGER_CATALOG[trigger.kind].fields.find((name) => name === condition.field);
   if (field === undefined) throw new ConvexError(errors.automationConditionUnknown(condition.field, TRIGGER_CATALOG[trigger.kind].label));
@@ -68,8 +70,9 @@ function requireValidCondition(trigger: AutomationTrigger, condition: Automation
   // Matching ignores case, so `Main` and `main` are one value; the first spelling stays.
   const trimmed = condition.values.map((value) => value.trim()).filter(Boolean);
   const values = trimmed.filter((value, index) => trimmed.findIndex((other) => other.toLowerCase() === value.toLowerCase()) === index);
-  const count = condition.operator === "contains" ? values.length === 1 : values.length >= 1 && values.length <= MAX_CONDITION_VALUES;
-  ensure(count && values.every((value) => value.length <= MAX_CONDITION_VALUE_LENGTH)).isTrue(errors.automationConditionValues(label, condition.operator === "contains"));
+  const text = TEXT_OPERATORS[operator];
+  const count = text ? values.length === 1 : values.length >= 1 && values.length <= MAX_CONDITION_VALUES;
+  ensure(count && values.every((value) => value.length <= MAX_CONDITION_VALUE_LENGTH)).isTrue(errors.automationConditionValues(label, text));
   return { field, operator, values };
 }
 
@@ -105,15 +108,22 @@ export async function findUnavailable(ctx: QueryCtx | MutationCtx, automation: D
   return null;
 }
 
-/** Every condition passes. Matching ignores case; "contains" is plain text, no patterns (docs/specs/automations.md#conditions). */
+/** How each operator tests an event's values, lowercased, against the condition's. */
+const MATCHES: Record<AutomationConditionOperator, (has: readonly string[], wanted: readonly string[]) => boolean> = {
+  any_of: (has, wanted) => wanted.some((item) => has.includes(item)),
+  all_of: (has, wanted) => wanted.every((item) => has.includes(item)),
+  contains: (has, [text = ""]) => has.some((item) => item.includes(text)),
+  starts_with: (has, [text = ""]) => has.some((item) => item.startsWith(text)),
+  ends_with: (has, [text = ""]) => has.some((item) => item.endsWith(text)),
+};
+
+/** Every condition passes. Matching ignores case; text is plain, no patterns (docs/specs/automations.md#conditions). */
 export function conditionsPass(conditions: readonly AutomationCondition[], fields: AutomationFieldValues): boolean {
   return conditions.every(({ field, operator, values }) => {
     const value = fields[field as AutomationConditionField];
     if (value === undefined) return false;
-    const wanted = values.map((item) => item.toLowerCase());
-    if (operator === "contains") return typeof value === "string" && value.toLowerCase().includes(wanted[0] ?? "");
-    const has = new Set((typeof value === "string" ? [value] : value).map((item) => item.toLowerCase()));
-    return operator === "all_of" ? wanted.every((item) => has.has(item)) : wanted.some((item) => has.has(item));
+    const has = (typeof value === "string" ? [value] : value).map((item) => item.toLowerCase());
+    return MATCHES[operator](has, values.map((item) => item.toLowerCase()));
   });
 }
 

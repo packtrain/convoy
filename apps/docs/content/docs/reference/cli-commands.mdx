@@ -718,7 +718,9 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
   agent, and `--no-foreground` moves threads back to Background threads.
 - `--where` adds a condition, and every condition must pass. `field=value`
   matches one value, `field=a,b` any of them, `labels=a+b` all of them, and
-  `field~text` text in the title or description. In a `=` value, `\,`, `\+`,
+  `field~text`, `field^=text`, and `field$=text` text it contains, starts
+  with, or ends with. The target branch takes `~` and `^=`, the title all
+  three, and the description `~`. In a `=` value, `\,`, `\+`,
   and `\\` stand for a literal comma, plus, and backslash, so
   `--where 'labels=c\+\+'` matches `c++` and `--where 'labels=team\\ops'`
   matches `team\ops`. A backslash before any other character is part of the

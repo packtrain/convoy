@@ -80,6 +80,9 @@ const stored = {
 
 describe("AutomationSettingsPage", () => {
   beforeAll(() => {
+    // Radix Select uses pointer capture and scrollIntoView, which jsdom lacks.
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.scrollIntoView ??= () => {};
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -257,5 +260,22 @@ describe("AutomationSettingsPage", () => {
     fireEvent.click(screen.getByLabelText("Target branch values"));
     await screen.findByRole("button", { name: "release" });
     expect(screen.getAllByRole("button", { name: /^main$/i }).map((button) => [button.textContent, button.getAttribute("data-checked")])).toEqual([["Main", "true"]]);
+  });
+
+  test("a branch switched to Starts with keeps its first pick as the text, and the description says so", async () => {
+    // Closest: the case test above, which stays on Is.
+    live.automation = { ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "target_branch", operator: "any_of", values: ["release/", "main"] }] } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    const operator = screen.getByRole("combobox", { name: "Target branch operator" });
+    expect(operator.textContent).toBe("Is");
+    fireEvent.keyDown(operator, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Starts with" }));
+    expect((screen.getByLabelText("Target branch starts with") as HTMLInputElement).value).toBe("release/");
+    expect(screen.getByText("When a pull request opens into a branch starting with release/, start a thread.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenCalledWith({
+      automationId: "auto_1",
+      trigger: { kind: "pull_request.opened", conditions: [{ field: "target_branch", operator: "starts_with", values: ["release/"] }] },
+    });
   });
 });

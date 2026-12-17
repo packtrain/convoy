@@ -317,6 +317,23 @@ describe("conditions", () => {
     expect(await setup.t.run((run) => run.db.query("automationRuns").collect())).toHaveLength(1);
   });
 
+  test("Starts with, Ends with, and Contains match text ignoring case", async () => {
+    // Closest: the test above, whose rule fixes the branch with Is.
+    const setup = await connectedProject();
+    await addAutomation(setup, setup.project._id, {
+      conditions: [
+        { field: "target_branch", operator: "starts_with", values: ["release/"] },
+        { field: "title", operator: "ends_with", values: ["FIX"] },
+      ],
+    });
+    openPull(setup.github, 3, { baseRef: "main", title: "Login fix" });
+    openPull(setup.github, 4, { baseRef: "Release/2.4", title: "Fix login" });
+    openPull(setup.github, 5, { baseRef: "Release/2.4", title: "Login fix" });
+    for (const number of [3, 4, 5]) await signedWebhook(setup.t, "pull_request", pullRequestWebhook(number));
+    await drain(setup.t, 20_000);
+    expect((await threads(setup)).map((thread) => thread.attachedPullRequest?.number)).toEqual([5]);
+  });
+
   test("labels Any of passes with one of them, and the condition pickers offer what the repository's pull requests use", async () => {
     const setup = await connectedProject();
     await addAutomation(setup, setup.project._id, { conditions: [{ field: "labels", operator: "any_of", values: ["bug", "ui"] }] });

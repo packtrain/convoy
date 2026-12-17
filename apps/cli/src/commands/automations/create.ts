@@ -29,7 +29,7 @@ export function addAutomationOptions(command: Command): Command {
     .option("--do <action>", `Action: ${Object.keys(ACTION_FLAGS).join(", ")}`)
     .option(
       "--where <condition>",
-      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text (contains). Fields: repository, target-branch, labels, author, title, description",
+      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Fields: repository, target-branch, labels, author, title, description",
       // After --no-where the value is false, and the list starts again.
       (value: string, previous: string[] | false | undefined) => [...(Array.isArray(previous) ? previous : []), value]
     )

@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext, buildPathEntry } from "../../convex-testing";
-import { TRIGGER_CATALOG, type AutomationAction } from "../lib/contracts/automations";
+import { TRIGGER_CATALOG, type AutomationAction, type AutomationCondition } from "../lib/contracts/automations";
 import { errors } from "./errors";
 import { getDocumentSize } from "convex/values";
 import { AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_AUTOMATIONS_PER_PROJECT, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./lib/constants";
@@ -82,7 +82,7 @@ describe("automations CRUD", () => {
 
   test("conditions are stored trimmed; an unknown field, a wrong operator, a repeated field, and a blank value are refused", async () => {
     const { asUser, project, action } = await setup();
-    const save = (conditions: { field: string; operator: "any_of" | "all_of" | "contains"; values: string[] }[]) =>
+    const save = (conditions: AutomationCondition[]) =>
       asUser.mutation(api.automations.core.create, { projectId: project._id, name: "Review", trigger: { ...TRIGGER, conditions }, actions: [action] });
     const automationId = await save([
       { field: "target_branch", operator: "any_of", values: [" main ", "Main", "release"] },
@@ -94,6 +94,14 @@ describe("automations CRUD", () => {
       { field: "labels", operator: "all_of", values: ["bug", "ui"] },
       { field: "title", operator: "contains", values: ["login"] },
     ]);
+    // Branch and title take the text operators too; each takes one text.
+    await save([
+      { field: "target_branch", operator: "starts_with", values: ["release/"] },
+      { field: "title", operator: "ends_with", values: ["fix"] },
+    ]);
+    await expect(save([{ field: "labels", operator: "starts_with", values: ["b"] }])).rejects.toThrow(errors.automationConditionOperator("Labels", "starts_with"));
+    await expect(save([{ field: "description", operator: "ends_with", values: ["b"] }])).rejects.toThrow(errors.automationConditionOperator("Description", "ends_with"));
+    await expect(save([{ field: "target_branch", operator: "contains", values: ["a", "b"] }])).rejects.toThrow(errors.automationConditionValues("Target branch", true));
     await expect(save([{ field: "status", operator: "any_of", values: ["Done"] }])).rejects.toThrow(errors.automationConditionUnknown("status", "Pull request opened"));
     await expect(save([{ field: "author", operator: "all_of", values: ["alice"] }])).rejects.toThrow(errors.automationConditionOperator("Author", "all_of"));
     await expect(save([{ field: "title", operator: "contains", values: ["a", "b"] }])).rejects.toThrow(errors.automationConditionValues("Title", true));

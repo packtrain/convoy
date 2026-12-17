@@ -122,7 +122,7 @@ so nothing needs a migration.
 | `paused`, `pauseReason` | `pauseReason` is `run_limit` when the run limit paused it |
 | `actingUserId` | The member who last saved it |
 | `runAs` | `member` or `project` |
-| `trigger` | `kind`, named as the bus event is (`pull_request.opened`), `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`), and `values`, and for an issue Trigger `outsideAuthors` |
+| `trigger` | `kind`, named as the bus event is (`pull_request.opened`), `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`, `starts_with`, `ends_with`), and `values`, and for an issue Trigger `outsideAuthors` |
 | `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type and label. `generate_pr_guide` holds the stored composer with an empty prompt |
 | `runWindow` | When the current hour started and how many runs it has had |
 | `runCount` | How many run rows are kept, so the oldest is deleted past 100 |
@@ -172,23 +172,27 @@ All conditions that are set must pass. A field left empty means any.
 
 | Trigger | Conditions |
 |---|---|
-| Pull request opened, merged, closed | repository, target branch, labels, author, title contains, description contains |
-| Issue opened, closed | repository, labels, author, title contains, description contains |
-| Label added to an issue | repository, which label, title contains, description contains |
-| Task created | List, task type, label, title contains, description contains |
-| Task status changed | new status, old status, List, task type, label, title contains, description contains |
+| Pull request opened, merged, closed | repository, target branch, labels, author, title, description contains |
+| Issue opened, closed | repository, labels, author, title, description contains |
+| Label added to an issue | repository, which label, title, description contains |
+| Task created | List, task type, label, title, description contains |
+| Task status changed | new status, old status, List, task type, label, title, description contains |
 
 - Repository, target branch, author, List, task type, and the statuses take
-  one or more values, and one of them must match.
+  one or more values, and one of them must match. The target branch can
+  instead take one text: **Starts with** (`release/`) or **Contains**.
+- The title takes one text and **Contains**, **Starts with**, or **Ends
+  with**. The description takes **Contains** only: the start or end of a
+  pull request's body rarely means anything.
 - Labels take one or more labels and a choice: **Any of** passes when the
   pull request or issue has at least one of them, **All of** when it has
   every one.
-- "Contains" ignores case and matches plain text. No patterns. The picked
+- The text operators ignore case and match plain text. No patterns. The picked
   values ignore case too, so `Main` matches a pull request into `main`.
 - A repository is stored by its `integrationRepositories` id. Branches,
   labels, and authors are stored by name.
-- A condition holds 1 to 20 values of at most 100 characters, and "contains"
-  exactly one. A Trigger takes one condition per field.
+- A condition holds 1 to 20 values of at most 100 characters, and a text
+  operator exactly one. A Trigger takes one condition per field.
 - A whole stored rule is at most 32 KiB, measured with Convex's
   `getDocumentSize`. Save measures the rule without what runs add (the run
   count, the last run, the hour, the pause reason) and keeps 512 bytes free
@@ -724,7 +728,8 @@ convoy automations limit [<runsPerHour>]
 - `--where` is one condition and repeats. On `update` the `--where` flags
   replace the stored conditions, and `--no-where` drops them all. `field=value` passes when the
   field is the value, `field=a,b` when it is one of them, `labels=a+b` when
-  it has all of them, and `field~text` when it contains the text. `--where "target-branch=main" --where
+  it has all of them, and `field~text`, `field^=text`, `field$=text` when it
+  contains, starts with, or ends with the text. `--where "target-branch^=release/" --where
   "title~login"`.
 - `--outside-authors` is for the issue Triggers. It turns on "Also run for
   issues from people outside the repository".
@@ -793,7 +798,9 @@ The list:
 
 An Automation's page, for New and Edit, is a settings edit page with a back
 link to the list. Its description is the rule in words, which follows the
-form as the user changes it.
+form as the user changes it. It names the repository and the target branch
+("into main or release", "into a branch starting with release/") and counts
+the other conditions ("and 2 more conditions pass").
 
 - **Details:** the name.
 - **When:** the Trigger and its conditions. The Trigger and the Action are
@@ -807,8 +814,10 @@ form as the user changes it.
   A value is picked, not typed: a searchable dropdown that shows each option
   as the rest of the app does (a label with its color, a status with its
   badge, a List with its icon), with several picks where the field allows
-  them. Labels have an Any of or All of select as their operator. Only
-  "contains" takes typed text. An issue Trigger has the outside authors
+  them. A field with more than one operator has a select for it: Any of or
+  All of on Labels, Is, Starts with, or Contains on the target branch, and
+  Contains, Starts with, or Ends with on the title. The text operators take
+  typed text, and switching to one keeps the first pick as the text. An issue Trigger has the outside authors
   switch under its conditions, with its warning
   ([Rules every event passes](#rules-every-event-passes)).
 - **Do:** the Action, from the ones that fit the Trigger, and its settings:

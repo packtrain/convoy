@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import type { Automation, AutomationRun, Condition, ConditionOptions } from "./parsers.js";
+import { TEXT_SIGNS, type Automation, type AutomationRun, type Condition, type ConditionOptions } from "./parsers.js";
 
 const WHEN = { "pull_request.opened": "a pull request opens" } satisfies Record<Automation["trigger"]["kind"], string>;
 const DO = { start_thread: "start a thread" } satisfies Record<Automation["actions"][number]["kind"], string>;
@@ -19,7 +19,8 @@ export function formatRule(automation: Automation): string {
 /** As `--where` takes it, so it can be pasted back: `target-branch=main,release`, `labels=bug+ui`, `title~login`. */
 export function formatCondition(condition: Condition, repositories: ConditionOptions["repositories"] = []): string {
   const field = condition.field.replace(/_/g, "-");
-  if (condition.operator === "contains") return `${field}~${condition.values[0] ?? ""}`;
+  const sign = Object.entries(TEXT_SIGNS).find(([, operator]) => operator === condition.operator)?.[0];
+  if (sign) return `${field}${sign}${condition.values[0] ?? ""}`;
   const names = condition.values.map((value) => (field === "repository" ? (repositories.find((repository) => repository.id === value)?.name ?? value) : value));
   return `${field}=${names.map((value) => value.replace(/[\\,+]/g, "\\$&")).join(condition.operator === "all_of" ? "+" : ",")}`;
 }

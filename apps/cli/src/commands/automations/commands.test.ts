@@ -195,11 +195,16 @@ describe("automations commands", () => {
       { field: "labels", operator: "all_of" as const, values: ["c++", "a,b"] },
       { field: "target_branch", operator: "any_of" as const, values: ["release+hotfix", "main"] },
       { field: "title", operator: "contains" as const, values: ["a, b + c"] },
+      { field: "title", operator: "ends_with" as const, values: ["fix"] },
+      { field: "target_branch", operator: "starts_with" as const, values: ["release/"] },
+      { field: "target_branch", operator: "contains" as const, values: ["hot"] },
       { field: "repository", operator: "any_of" as const, values: ["repo_1"] },
     ]) {
       expect(parseWhere(formatCondition(condition, options.repositories), options)).toEqual(condition);
     }
     expect(formatCondition({ field: "repository", operator: "any_of", values: ["repo_1"] }, options.repositories)).toBe("repository=acme/web");
+    expect(parseWhere("target-branch^=release/", options)).toEqual({ field: "target_branch", operator: "starts_with", values: ["release/"] });
+    expect(parseWhere("title$=fix", options)).toEqual({ field: "title", operator: "ends_with", values: ["fix"] });
   });
 
   it("Commander collects repeated --where; --no-where is on update only and drops the conditions", async () => {

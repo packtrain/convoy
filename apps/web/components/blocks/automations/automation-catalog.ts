@@ -21,6 +21,7 @@ import type {
   AutomationActionKind,
   AutomationCondition,
   AutomationConditionField,
+  AutomationConditionOperator,
   AutomationLastRun,
   AutomationMissing,
   AutomationTriggerKind,
@@ -62,6 +63,19 @@ export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }
   description: { icon: AlignLeft },
 };
 
+/** The operator's name in the form; Labels reads "Any of", the single-valued fields "Is". */
+export function operatorLabel(field: AutomationConditionField, operator: AutomationConditionOperator): string {
+  const labels: Record<AutomationConditionOperator, string> = { any_of: field === "labels" ? "Any of" : "Is", all_of: "All of", contains: "Contains", starts_with: "Starts with", ends_with: "Ends with" };
+  return labels[operator];
+}
+
+/** The branch phrase for each operator the branch takes; any other is counted as one more condition. */
+const BRANCH_WORDS: Partial<Record<AutomationConditionOperator, (values: readonly string[]) => string>> = {
+  any_of: (values) => `into ${values.join(" or ")}`,
+  starts_with: ([text]) => `into a branch starting with ${text}`,
+  contains: ([text]) => `into a branch containing ${text}`,
+};
+
 /**
  * "When a pull request opens in acme/web into main, start a thread" (docs/specs/automations.md#ui).
  * `repositoryNames` maps ids to `owner/name`; without it the repository is left out of the words.
@@ -75,10 +89,11 @@ export function ruleInWords(
   const or = (values: readonly string[]) => values.join(" or ");
   const repository = repositoryNames && conditions.find((condition) => condition.field === "repository");
   const branch = conditions.find((condition) => condition.field === "target_branch");
+  const branchWords = branch && BRANCH_WORDS[branch.operator];
   // "in acme/web into main", whichever was added first.
   const phrases = [
     ...(repository ? [`in ${or(repository.values.map((id) => repositoryNames.get(id) ?? "a disconnected repository"))}`] : []),
-    ...(branch ? [`into ${or(branch.values)}`] : []),
+    ...(branch && branchWords ? [branchWords(branch.values)] : []),
   ];
   const more = conditions.length - phrases.length;
   const when = [TRIGGER_UI[trigger].when, ...phrases].join(" ");
