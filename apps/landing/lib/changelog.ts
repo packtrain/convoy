@@ -16,6 +16,41 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-17",
+    title: "Artifacts for the whole project",
+    summary:
+      "Plans, runbooks and PRDs no longer need a task. Each project has an Artifacts page, with pins, private drafts and version history.",
+    image: {
+      src: "/images/changelog/2026-12-17-project-artifacts.png",
+      alt: "The Lumen Web Artifacts page as a grid of document cards, with two pinned documents listed under Artifacts in the sidebar and a lock on a private one",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Open Artifacts under a project's Threads to search and filter its documents as cards or a list.",
+          "Pick Private document from the New document menu to keep a draft to yourself. The Team/Private menu in its header switches it later.",
+          "Pin an artifact to list it in the sidebar. Drag a task's artifact onto Artifacts to move it to the project.",
+          "Version history in the artifact header shows earlier versions, and you can restore any of them.",
+          "Agents get the same with `convoy artifacts` and the MCP artifact tools.",
+          "Automations can start a thread when a pull request merges or closes. Conditions narrow it by branch, labels, author or title.",
+          "An Automation's page lists its recent runs. Runs per hour pauses one that fires too often.",
+          "A recurring task can run each occurrence in a background thread. Turn on Run in a background thread under Start a thread.",
+          "`convoy tasks move` takes `--after`, `--before` or `--first` to place tasks in their list. The MCP `move_task` tool can too.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Clicking a thread image opens the annotator. Arrows and the left and right keys move between the message's images.",
+          "When Send is blocked, a warning icon in the composer says why, such as a Convoy CLI that needs updating.",
+          "Automation and recurring task composers have the Work locally / New worktree picker, and show model and mode names.",
+          "On mobile, Automation pickers open as bottom drawers.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-16",
     title: "Mark up images for the agent",
     summary:
