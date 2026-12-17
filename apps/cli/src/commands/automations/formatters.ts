@@ -1,24 +1,63 @@
 import chalk from "chalk";
-import type { Automation } from "./parsers.js";
+import type { Automation, AutomationRun, Condition, ConditionOptions } from "./parsers.js";
 
 const WHEN = { "pull_request.opened": "a pull request opens" } satisfies Record<Automation["trigger"]["kind"], string>;
 const DO = { start_thread: "start a thread" } satisfies Record<Automation["actions"][number]["kind"], string>;
+
+const MISSING = {
+  acting_user: (name?: string) => `${name ?? "The member it ran as"} can no longer start threads in this project`,
+  cli_profile: (name?: string) => (name ? `${name}'s CLI profile is gone` : "The CLI profile is gone"),
+  agent: () => "The project agent is gone",
+  checkout: () => "The CLI profile has no checkout of the repository",
+} satisfies Record<NonNullable<AutomationRun["missing"]>, (name?: string) => string>;
 
 /** "When a pull request opens, start a thread" (docs/specs/automations.md#ui). */
 export function formatRule(automation: Automation): string {
   return `When ${WHEN[automation.trigger.kind]}, ${automation.actions.map((action) => DO[action.kind]).join(" and ")}`;
 }
 
-export function formatAutomationRow(automation: Automation): string {
-  const state = automation.paused ? chalk.yellow(" paused") : "";
-  return `${automation._id}  ${automation.name}${state}\n    ${chalk.dim(formatRule(automation))}`;
+/** As `--where` takes it, so it can be pasted back: `target-branch=main,release`, `labels=bug+ui`, `title~login`. */
+export function formatCondition(condition: Condition, repositories: ConditionOptions["repositories"] = []): string {
+  const field = condition.field.replace(/_/g, "-");
+  if (condition.operator === "contains") return `${field}~${condition.values[0] ?? ""}`;
+  const names = condition.values.map((value) => (field === "repository" ? (repositories.find((repository) => repository.id === value)?.name ?? value) : value));
+  return `${field}=${names.map((value) => value.replace(/[\\,+]/g, "\\$&")).join(condition.operator === "all_of" ? "+" : ",")}`;
 }
 
-export function printAutomation(automation: Automation): void {
+/** The warning that takes the last result's place, or null (docs/specs/automations.md#ui). */
+export function formatProblem(automation: Automation): string | null {
+  if (automation.pauseReason === "run_limit") return `Paused after ${automation.runWindow?.count ?? "too many"} runs in an hour`;
+  const { lastRun } = automation;
+  if (lastRun?.reason === "unavailable" && lastRun.missing) return MISSING[lastRun.missing](automation.actingUser.name);
+  return lastRun?.reason === "failed" ? "The last run could not start a thread. See `automations runs`" : null;
+}
+
+/** It names the member the run ran as, who may no longer be the Acting user. */
+export function formatRunOutcome(run: AutomationRun): string {
+  if (run.outcome === "ran") return "ran";
+  if (run.reason === "unavailable") return `skipped: ${run.missing ? MISSING[run.missing](run.actingUserName) : "unavailable"}`;
+  if (run.reason === "run_limit") return "skipped: Runs per hour reached, paused";
+  if (run.reason === "round_limit") return "skipped: round limit reached";
+  return `failed: ${run.error ?? "the thread did not start"}`;
+}
+
+export function formatAutomationRow(automation: Automation, repositories: ConditionOptions["repositories"] = []): string {
+  const state = automation.paused ? chalk.yellow(" paused") : "";
+  const problem = formatProblem(automation);
+  const where = automation.trigger.conditions.map((condition) => formatCondition(condition, repositories)).join(" ");
+  const last = automation.lastRun ? ` · last ${automation.lastRun.outcome === "ran" ? "ran" : "skipped"} ${new Date(automation.lastRun.at).toLocaleString()}` : "";
+  const rule = `${formatRule(automation)}${where ? ` where ${where}` : ""}`;
+  return `${automation._id}  ${automation.name}${state}\n    ${chalk.dim(rule)}${problem ? chalk.yellow(` · ${problem}`) : chalk.dim(last)}`;
+}
+
+export function printAutomation(automation: Automation, repositories: ConditionOptions["repositories"] = []): void {
   console.log(`${automation.name}${automation.paused ? chalk.yellow(" (paused)") : ""}`);
   console.log(`  ID: ${automation._id}`);
   console.log(`  Rule: ${formatRule(automation)}`);
   console.log(`  Runs as: ${automation.actingUser.name}`);
+  for (const condition of automation.trigger.conditions) console.log(`  Where: ${formatCondition(condition, repositories)}`);
+  const problem = formatProblem(automation);
+  if (problem) console.log(chalk.yellow(`  Warning: ${problem}`));
   for (const action of automation.actions) {
     const { composer } = action;
     const runtime = [composer.cliType, composer.cliModel, composer.cliEffort, composer.mode].filter(Boolean).join(" ");

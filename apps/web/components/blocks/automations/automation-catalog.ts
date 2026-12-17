@@ -1,5 +1,10 @@
 import {
+  AlignLeft,
+  BookMarked,
   BookOpen,
+  GitBranch,
+  Heading,
+  UserRound,
   CircleCheck,
   CircleDot,
   CircleX,
@@ -12,7 +17,14 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react";
-import type { AutomationActionKind, AutomationTriggerKind } from "@/convex/lib/contracts/automations";
+import type {
+  AutomationActionKind,
+  AutomationCondition,
+  AutomationConditionField,
+  AutomationLastRun,
+  AutomationMissing,
+  AutomationTriggerKind,
+} from "@/convex/lib/contracts/automations";
 
 // The catalogs' looks; what each Trigger is about and what each Action needs live in the contract.
 
@@ -41,7 +53,60 @@ export const PLANNED_ACTIONS: readonly { label: string; icon: LucideIcon }[] = [
   { label: "Generate a PR Guide", icon: BookOpen },
 ];
 
-/** "When a pull request opens, start a thread" (docs/specs/automations.md#ui). */
-export function ruleInWords(trigger: AutomationTriggerKind, actions: readonly AutomationActionKind[]): string {
-  return `When ${TRIGGER_UI[trigger].when}, ${actions.map((action) => ACTION_UI[action].does).join(" and ")}`;
+export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }> = {
+  repository: { icon: BookMarked },
+  target_branch: { icon: GitBranch },
+  labels: { icon: Tag },
+  author: { icon: UserRound },
+  title: { icon: Heading },
+  description: { icon: AlignLeft },
+};
+
+/**
+ * "When a pull request opens in acme/web into main, start a thread" (docs/specs/automations.md#ui).
+ * `repositoryNames` maps ids to `owner/name`; without it the repository is left out of the words.
+ */
+export function ruleInWords(
+  trigger: AutomationTriggerKind,
+  actions: readonly AutomationActionKind[],
+  conditions: readonly AutomationCondition[] = [],
+  repositoryNames?: ReadonlyMap<string, string>
+): string {
+  const or = (values: readonly string[]) => values.join(" or ");
+  const repository = repositoryNames && conditions.find((condition) => condition.field === "repository");
+  const branch = conditions.find((condition) => condition.field === "target_branch");
+  // "in acme/web into main", whichever was added first.
+  const phrases = [
+    ...(repository ? [`in ${or(repository.values.map((id) => repositoryNames.get(id) ?? "a disconnected repository"))}`] : []),
+    ...(branch ? [`into ${or(branch.values)}`] : []),
+  ];
+  const more = conditions.length - phrases.length;
+  const when = [TRIGGER_UI[trigger].when, ...phrases].join(" ");
+  const extra = more > 0 ? ` and ${more} more ${more === 1 ? "condition passes" : "conditions pass"}` : "";
+  return `When ${when}${extra}, ${actions.map((action) => ACTION_UI[action].does).join(" and ")}`;
+}
+
+/** What an `unavailable` skip found gone (docs/specs/automations.md#automation-runs). `actingUserName` is who it ran as, when known. */
+export function missingText(missing: AutomationMissing, actingUserName?: string): string {
+  const text: Record<AutomationMissing, string> = {
+    acting_user: `${actingUserName ?? "The member it ran as"} can no longer start threads in this project`,
+    cli_profile: actingUserName ? `${actingUserName}'s CLI profile is gone` : "The CLI profile is gone",
+    agent: "The project agent is gone",
+    checkout: "The CLI profile has no checkout of the repository",
+  };
+  return text[missing];
+}
+
+/** The warning a row shows in place of its last result, or null when there is none. */
+export function automationProblem(automation: {
+  pauseReason?: "run_limit";
+  runWindow?: { count: number };
+  lastRun?: AutomationLastRun;
+  actingUser: { name: string };
+}): string | null {
+  if (automation.pauseReason === "run_limit") return `Paused after ${automation.runWindow?.count ?? "too many"} runs in an hour`;
+  const { lastRun } = automation;
+  if (lastRun?.reason === "unavailable" && lastRun.missing) return missingText(lastRun.missing, automation.actingUser.name);
+  if (lastRun?.reason === "failed") return "The last run could not start a thread. See its runs";
+  return null;
 }

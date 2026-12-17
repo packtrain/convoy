@@ -9,7 +9,17 @@ import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
 import { CLI_TYPES } from "../threads/parsers.js";
 import { printAutomation } from "./formatters.js";
 import { requireAutomation } from "./get.js";
-import { ACTION_FLAGS, TRIGGER_FLAGS, buildStartThreadAction, parseActionKind, parseTrigger, resolveProjectAgentId, type AutomationFlags } from "./parsers.js";
+import {
+  ACTION_FLAGS,
+  TRIGGER_FLAGS,
+  buildStartThreadAction,
+  parseActionKind,
+  parseTrigger,
+  parseWheres,
+  repositoriesFor,
+  resolveProjectAgentId,
+  type AutomationFlags,
+} from "./parsers.js";
 
 /** The flags `create` and `update` share (docs/specs/automations.md#cli). */
 export function addAutomationOptions(command: Command): Command {
@@ -17,6 +27,12 @@ export function addAutomationOptions(command: Command): Command {
     .option("--name <name>", "The automation's name")
     .option("--on <trigger>", `Trigger: ${Object.keys(TRIGGER_FLAGS).join(", ")}`)
     .option("--do <action>", `Action: ${Object.keys(ACTION_FLAGS).join(", ")}`)
+    .option(
+      "--where <condition>",
+      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text (contains). Fields: repository, target-branch, labels, author, title, description",
+      // After --no-where the value is false, and the list starts again.
+      (value: string, previous: string[] | false | undefined) => [...(Array.isArray(previous) ? previous : []), value]
+    )
     .option("--profile-id <profileId>", "Your CLI profile to start threads on (see `profiles list`); makes you the member it runs as")
     .option("--path-id <pathId>", "Working path on that profile")
     .option("--cli-type <type>", `Runtime: ${CLI_TYPES.join(", ")}`)
@@ -44,8 +60,10 @@ export const createAutomationCommand = addGlobalOptions(
     if (!options.on) throw new Error("--on is required.");
     if (!options.do) throw new Error("--do is required.");
     parseActionKind(options.do);
-    const trigger = parseTrigger(options.on);
+    parseTrigger(options.on);
     const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
+    const parsed = await parseWheres(client, projectId, options.where || []);
+    const trigger = parseTrigger(options.on, parsed.conditions);
     const agentId = typeof options.agent === "string" ? await resolveProjectAgentId(client, projectId, options.agent) : undefined;
     // Without --prompt the server stores the Trigger's default prompt; without --workspace, a worktree per run.
     const action = buildStartThreadAction({ ...options, workspace: options.workspace ?? "worktree" }, undefined, agentId);
@@ -56,9 +74,10 @@ export const createAutomationCommand = addGlobalOptions(
       actions: action ? [action] : [],
     });
     const automation = await requireAutomation(client, automationId);
+    const repositories = await repositoriesFor(client, [automation], resolveOutputMode(options), parsed.repositories);
     printOutput(resolveOutputMode(options), automation, (value) => {
       console.log(chalk.green("✓") + " Automation created");
-      printAutomation(value);
+      printAutomation(value, repositories);
     });
   });
 });

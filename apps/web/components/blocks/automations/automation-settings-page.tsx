@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronDown, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ChevronDown, type LucideIcon } from "lucide-react";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { NotFoundState } from "@/components/blocks/not-found-state";
 import {
@@ -38,6 +38,7 @@ import {
   ACTION_CATALOG,
   TRIGGER_CATALOG,
   type AutomationActionKind,
+  type AutomationCondition,
   type AutomationTriggerKind,
   type StartThreadAction,
 } from "@/convex/lib/contracts/automations";
@@ -47,7 +48,10 @@ import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
-import { ACTION_UI, PLANNED_ACTIONS, PLANNED_TRIGGERS, TRIGGER_UI, ruleInWords } from "./automation-catalog";
+import { ACTION_UI, PLANNED_ACTIONS, PLANNED_TRIGGERS, TRIGGER_UI, automationProblem, ruleInWords } from "./automation-catalog";
+import { AutomationConditions } from "./automation-conditions";
+import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
+import { useConditionOptions, useRepositoryNames } from "./use-condition-options";
 
 type Props = { mode: "create" } | { mode: "detail"; automationId: string };
 
@@ -63,7 +67,7 @@ export function AutomationSettingsPage(props: Props) {
   if (project === undefined || (props.mode === "detail" && automation === undefined)) {
     return (
       <main className={PAGE_CLASS}>
-        <AutomationPageSkeleton />
+        <AutomationPageSkeleton withRuns={props.mode === "detail"} />
       </main>
     );
   }
@@ -88,6 +92,8 @@ export function AutomationSettingsPage(props: Props) {
         projectId={project._id}
         automation={automation ?? null}
         listHref={listHref}
+        organizationSlug={organizationSlug}
+        projectAlias={projectAlias ?? ""}
         integrationsHref={appRoute.projectSettings(organizationSlug, projectAlias ?? "", "integrations")}
         watchTowerHref={appRoute.projectWatchTower(organizationSlug, projectAlias ?? "")}
         backgroundThreadsHref={appRoute.projectThreadsView(organizationSlug, projectAlias ?? "", "background")}
@@ -106,6 +112,8 @@ function AutomationForm({
   projectId,
   automation,
   listHref,
+  organizationSlug,
+  projectAlias,
   integrationsHref,
   watchTowerHref,
   backgroundThreadsHref,
@@ -113,6 +121,8 @@ function AutomationForm({
   projectId: Id<"projects">;
   automation: AutomationReturn | null;
   listHref: ReturnType<typeof appRoute.projectSettings>;
+  organizationSlug: string;
+  projectAlias: string;
   integrationsHref: ReturnType<typeof appRoute.projectSettings>;
   watchTowerHref: ReturnType<typeof appRoute.projectWatchTower>;
   backgroundThreadsHref: ReturnType<typeof appRoute.projectThreadsView>;
@@ -125,6 +135,7 @@ function AutomationForm({
     return {
       name: automation?.name ?? "",
       triggerKind: automation?.trigger.kind ?? DEFAULT_TRIGGER,
+      conditions: automation?.trigger.conditions ?? ([] as AutomationCondition[]),
       actionKind: stored?.kind ?? ("start_thread" as AutomationActionKind),
       draft: stored ? toThreadDraft(stored.composer) : newDraft(),
       agentId: stored?.projectAgentId as string | undefined,
@@ -133,6 +144,9 @@ function AutomationForm({
   });
   const [name, setName] = useState(initial.name);
   const [triggerKind, setTriggerKind] = useState<AutomationTriggerKind>(initial.triggerKind);
+  const [conditions, setConditions] = useState<AutomationCondition[]>(initial.conditions);
+  const conditionOptions = useConditionOptions(projectId);
+  const repositoryNames = useRepositoryNames(projectId);
   const [actionKind, setActionKind] = useState<AutomationActionKind>(initial.actionKind);
   const [draft, setDraft] = useState<ThreadDraft>(initial.draft);
   const [agentId, setAgentId] = useState<string | undefined>(initial.agentId);
@@ -163,7 +177,8 @@ function AutomationForm({
   const isNew = automation === null;
   // The user's edits, before the fallback above: a path a rescan turned into a folder is no edit.
   const actionChanged = isNew || threadDraftKey(draft) !== threadDraftKey(initial.draft) || agentId !== initial.agentId || background !== initial.background;
-  const triggerChanged = !isNew && triggerKind !== initial.triggerKind;
+  const triggerChanged = !isNew && (triggerKind !== initial.triggerKind || JSON.stringify(conditions) !== JSON.stringify(initial.conditions));
+  const conditionProblem = conditions.some((condition) => !condition.values.some((value) => value.trim())) ? "Pick a value for each condition, or remove it" : null;
   const nameChanged = isNew || name.trim() !== initial.name;
   // Saving the thread makes the saver the Acting user, so it needs their own profile and path.
   const profileProblem = (actionChanged || triggerChanged) && !profilesLoading && !isOwnTarget(draft, profiles) ? "Pick your CLI profile and path in the composer" : null;
@@ -198,11 +213,11 @@ function AutomationForm({
         await update({
           automationId: automation._id,
           ...(nameChanged ? { name } : {}),
-          ...(triggerChanged ? { trigger: { kind: triggerKind, conditions: [] } } : {}),
+          ...(triggerChanged ? { trigger: { kind: triggerKind, conditions } } : {}),
           ...(actionChanged ? { actions: [action()] } : {}),
         });
       } else {
-        await create({ projectId, name, trigger: { kind: triggerKind, conditions: [] }, actions: [action()] });
+        await create({ projectId, name, trigger: { kind: triggerKind, conditions }, actions: [action()] });
       }
       navigation.push(listHref);
     } catch (error) {
@@ -222,6 +237,18 @@ function AutomationForm({
     }
   };
 
+  const setPaused = useMutation(api.automations.core.setPaused);
+  const resume = async () => {
+    if (!automation) return;
+    try {
+      await setPaused({ automationId: automation._id, paused: false });
+    } catch (error) {
+      showConvexErrorToast(error, "Could not resume the automation");
+    }
+  };
+  // The live row, not the form's snapshot: a resume elsewhere clears the warning.
+  const problem = automation ? automationProblem(automation) : null;
+
   const triggerItems = Object.entries(TRIGGER_CATALOG).map(([kind, entry]) => ({ value: kind as AutomationTriggerKind, label: entry.label, ...TRIGGER_UI[kind as AutomationTriggerKind] }));
   const actionItems = Object.entries(ACTION_CATALOG).map(([kind, entry]) => ({ value: kind as AutomationActionKind, label: entry.label, icon: ACTION_UI[kind as AutomationActionKind].icon }));
 
@@ -229,9 +256,21 @@ function AutomationForm({
     <SettingsPageContainer className="flex flex-col gap-6">
       <SettingsPageHeader
         title={automation ? automation.name : "New automation"}
-        description={`${ruleInWords(triggerKind, [actionKind])}.`}
+        description={`${ruleInWords(triggerKind, [actionKind], conditions, repositoryNames ?? undefined)}.`}
         backLink={{ href: listHref, label: "Back to automations" }}
       />
+
+      {problem ? (
+        <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
+          <span className="flex-1">{automation?.pauseReason === "run_limit" ? `${problem}. Events that arrived while it was paused are gone.` : problem}</span>
+          {automation?.pauseReason === "run_limit" && automation.canManage ? (
+            <Button size="sm" variant="outline" onClick={() => void resume()}>
+              Resume
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       <SettingsTwoColumnSection title="Details">
         <SettingsFormGrid>
@@ -246,7 +285,17 @@ function AutomationForm({
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-trigger">Trigger</Label>
-            <TriggerPicker id="automation-trigger" items={triggerItems} value={triggerKind} onChange={setTriggerKind} disabled={!canEditRule} />
+            <TriggerPicker
+              id="automation-trigger"
+              items={triggerItems}
+              value={triggerKind}
+              onChange={(next) => {
+                // A condition the new Trigger has no field for is dropped (docs/specs/automations.md#ui).
+                setConditions((current) => current.filter((condition) => TRIGGER_CATALOG[next].fields.some((field) => field === condition.field)));
+                setTriggerKind(next);
+              }}
+              disabled={!canEditRule}
+            />
             {hasRepository === false ? (
               <p className="text-xs text-muted-foreground">
                 No repository is connected yet.{" "}
@@ -256,6 +305,19 @@ function AutomationForm({
                 .
               </p>
             ) : null}
+          </div>
+          <div className="col-span-full space-y-2">
+            <Label>Conditions</Label>
+            <p className="text-sm text-muted-foreground">All that are set must pass. None means every pull request.</p>
+            <AutomationConditions
+              triggerKind={triggerKind}
+              conditions={conditions}
+              onChange={setConditions}
+              options={conditionOptions}
+              repositoryNames={repositoryNames}
+              disabled={!canEditRule}
+            />
+            {conditionProblem && canEditRule ? <p className="text-xs text-destructive">{conditionProblem}</p> : null}
           </div>
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
@@ -354,6 +416,16 @@ function AutomationForm({
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
 
+      {automation ? (
+        <SettingsTwoColumnSection title="Runs" description="The recent runs, newest first.">
+          <SettingsFormGrid>
+            <div className="col-span-full">
+              <AutomationRuns automationId={automation._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+            </div>
+          </SettingsFormGrid>
+        </SettingsTwoColumnSection>
+      ) : null}
+
       <SettingsActions
         start={
           automation?.canManage ? (
@@ -368,7 +440,7 @@ function AutomationForm({
         </Button>
         <Button
           disabled={
-            readOnly || saving || unchanged || !name.trim() || profileProblem !== null || promptProblem !== null || worktreeProblem !== null || ((actionChanged || triggerChanged) && profilesLoading)
+            readOnly || saving || unchanged || !name.trim() || profileProblem !== null || promptProblem !== null || worktreeProblem !== null || conditionProblem !== null || ((actionChanged || triggerChanged) && profilesLoading)
           }
           onClick={() => void save()}
         >
@@ -515,8 +587,8 @@ function CatalogSelect<T extends string>({
   );
 }
 
-/** The page's shape: header, the four sections at their heights, and the footer (AGENTS.md rule 18). */
-function AutomationPageSkeleton() {
+/** The page's shape: header, the sections at their heights (Runs on an existing one), and the footer (AGENTS.md rule 18). */
+function AutomationPageSkeleton({ withRuns }: { withRuns: boolean }) {
   const field = <Skeleton className="h-[3.75rem] w-full rounded-md sm:col-span-4" />;
   const section = (key: string, content: ReactNode) => (
     <section key={key} className="grid grid-cols-1 gap-x-8 gap-y-10 border-b border-border pb-8 md:grid-cols-3">
@@ -535,7 +607,13 @@ function AutomationPageSkeleton() {
         <Skeleton className="h-5 w-72 max-w-full rounded-sm" />
       </div>
       {section("details", field)}
-      {section("when", field)}
+      {section(
+        "when",
+        <>
+          {field}
+          <Skeleton className="col-span-full h-16 rounded-md" />
+        </>
+      )}
       {section(
         "do",
         <>
@@ -545,6 +623,7 @@ function AutomationPageSkeleton() {
         </>
       )}
       {section("run-as", field)}
+      {withRuns ? section("runs", <div className="col-span-full"><AutomationRunsSkeleton /></div>) : null}
       <div className="flex items-center justify-between gap-3">
         <Skeleton className="h-9 w-20 rounded-md" />
         <div className="flex items-center gap-2">

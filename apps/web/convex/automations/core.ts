@@ -1,4 +1,8 @@
 import { v } from "convex/values";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
+import { EMPTY_PAGE } from "../lib/shared/pagination";
+import { updateProject } from "../projects/lib/projectsRepo";
+import { listNewestPullRequests } from "../integrations/github/lib/integrationPullRequestsRepo";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -7,6 +11,8 @@ import { authorizeProjectAccess, hasAuthorizedProjectPermission, requireAuthoriz
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
 import {
+  DEFAULT_RUNS_PER_HOUR,
+  MAX_RUNS_PER_HOUR,
   TRIGGER_CATALOG,
   automationActionValidator,
   automationTriggerValidator,
@@ -19,10 +25,18 @@ import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/
 import { errors } from "./errors";
 import { MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
 import { normalizeAutomationName } from "./lib/naming";
-import { requireOwnThreadAction, requireValidRule } from "./lib/lifecycle";
+import { requireOwnThreadAction, requireStoredSize, requireValidRule } from "./lib/lifecycle";
 import { findRepositoryCheckout, getCliProfileById } from "../cli/lib/cliProfilesRepo";
 import { getRepositoryById } from "../integrations/github/lib/integrationRepositoriesRepo";
-import { automationReturnValidator, toAutomation, type AutomationReturn } from "./lib/validators";
+import {
+  automationReturnValidator,
+  automationRunReturnValidator,
+  conditionOptionsValidator,
+  connectedRepositoryValidator,
+  toAutomation,
+  toAutomationRun,
+  type AutomationReturn,
+} from "./lib/validators";
 import {
   deleteAutomation,
   getAutomationById,
@@ -31,9 +45,10 @@ import {
   normalizeAutomationId,
   patchAutomation,
   takeAutomationsByProject,
+  type AutomationInsert,
   type AutomationPatch,
 } from "./lib/automationsRepo";
-import { deleteAutomationRuns } from "./lib/automationRunsRepo";
+import { deleteAutomationRuns, paginateAutomationRuns } from "./lib/automationRunsRepo";
 
 // Callables the settings section and `convoy automations` use (docs/specs/automations.md#permissions).
 
@@ -128,6 +143,93 @@ export const getName = query({
   },
 });
 
+/** The Automation's runs, newest first, a page at a time. Empty without `PROJECT_VIEW`. */
+export const runs = query({
+  args: { automationId: v.string(), paginationOpts: paginationOptsValidator, apiKey: v.optional(v.string()) },
+  returns: paginationResultValidator(automationRunReturnValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const automationId = normalizeAutomationId(ctx, args.automationId);
+    const row = auth && automationId ? await getAutomationById(ctx, automationId) : null;
+    if (!auth || !row || !(await authorizeProjectAccess(ctx, auth.principal, row.projectId, ProjectPermission.PROJECT_VIEW))) return EMPTY_PAGE;
+    const page = await paginateAutomationRuns(ctx, row._id, args.paginationOpts);
+    // Each run names the member it ran as, who may no longer be the Acting user.
+    const ids = [...new Set(page.page.flatMap((run) => (run.actingUserId ? [run.actingUserId] : [])))];
+    const names = new Map((await getUsersByIds(ctx, ids)).flatMap((user) => (user ? [[user._id, user.name ?? user.email ?? "Unknown"] as const] : [])));
+    return { ...page, page: page.page.map((run) => toAutomationRun(run, auth.user._id, run.actingUserId ? names.get(run.actingUserId) : undefined)) };
+  },
+});
+
+/** The project's Runs per hour, for each Automation on its own; null without `PROJECT_VIEW`. */
+export const runLimit = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.union(v.object({ runsPerHour: v.number(), canChange: v.boolean() }), v.null()),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const access = auth && (await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW));
+    if (!access) return null;
+    return {
+      runsPerHour: access.project.automations?.runsPerHour ?? DEFAULT_RUNS_PER_HOUR,
+      canChange: hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE),
+    };
+  },
+});
+
+export const setRunLimit = mutation({
+  args: { projectId: v.id("projects"), runsPerHour: v.number(), apiKey: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.PROJECT_UPDATE);
+    ensure(Number.isInteger(args.runsPerHour) && args.runsPerHour >= 1 && args.runsPerHour <= MAX_RUNS_PER_HOUR).isTrue(errors.RUNS_PER_HOUR_INVALID);
+    await updateProject(ctx, args.projectId, { automations: { runsPerHour: args.runsPerHour } });
+    return null;
+  },
+});
+
+/** Repositories whose recent pull requests offer condition values: each stored row carries its whole description. */
+const OPTION_REPOSITORIES = 5;
+const OPTION_PULL_REQUESTS = 20;
+
+/** The project's Connected repositories, for naming a repository condition and resolving `owner/name`. Empty without `PROJECT_VIEW`. */
+export const repositories = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.array(connectedRepositoryValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return [];
+    return (await listConnectedRepositories(ctx, args.projectId)).map((repository) => ({ id: repository._id, name: `${repository.owner}/${repository.name}` }));
+  },
+});
+
+async function listConnectedRepositories(ctx: QueryCtx, projectId: Id<"projects">) {
+  const links = await listActiveRepositoryLinksForProject(ctx, projectId);
+  return (await Promise.all(links.map((link) => getRepositoryById(ctx, link.repositoryId)))).flatMap((row) => (row ? [row] : []));
+}
+
+/**
+ * The values the condition pickers offer (docs/specs/automations.md#conditions). Read once when the form opens, not
+ * subscribed: a sync rewrites pull request rows often. Null without `PROJECT_VIEW`.
+ */
+// ponytail: values come from the 20 newest stored PRs of the first 5 repositories; the picker takes typed values for the rest.
+export const conditionOptions = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.union(conditionOptionsValidator, v.null()),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return null;
+    // The links carry the repository ids, so no repository row is read here.
+    const links = (await listActiveRepositoryLinksForProject(ctx, args.projectId)).slice(0, OPTION_REPOSITORIES);
+    const pullRequests = (await Promise.all(links.map((link) => listNewestPullRequests(ctx, link.repositoryId, OPTION_PULL_REQUESTS)))).flat();
+    const distinct = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
+    return {
+      targetBranches: distinct(pullRequests.map((pullRequest) => pullRequest.baseRef)),
+      labels: distinct(pullRequests.flatMap((pullRequest) => pullRequest.labels)),
+      authors: distinct(pullRequests.map((pullRequest) => pullRequest.author)),
+    };
+  },
+});
+
 /** Saving the Trigger or Actions needs `CLI_THREAD` and the caller's own profile, and makes them the Acting user. */
 async function requireRule(
   ctx: MutationCtx,
@@ -135,10 +237,13 @@ async function requireRule(
   projectId: Id<"projects">,
   trigger: AutomationTrigger,
   actions: AutomationAction[]
-): Promise<AutomationAction[]> {
+): Promise<{ trigger: AutomationTrigger; actions: AutomationAction[] }> {
   await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.CLI_THREAD);
-  requireValidRule(trigger, actions);
-  return Promise.all(actions.map((action) => requireOwnThreadAction(ctx, action, { userId: principal.userId, projectId })));
+  const validTrigger = requireValidRule(trigger, actions);
+  return {
+    trigger: validTrigger,
+    actions: await Promise.all(actions.map((action) => requireOwnThreadAction(ctx, action, { userId: principal.userId, projectId }))),
+  };
 }
 
 export const create = mutation({
@@ -156,18 +261,20 @@ export const create = mutation({
     const prompted = args.actions.map((action) =>
       action.composer.prompt.displayContent.trim() ? action : { ...action, composer: { ...action.composer, prompt: { displayContent: TRIGGER_CATALOG[args.trigger.kind].prompt } } }
     );
-    const actions = await requireRule(ctx, principal, args.projectId, args.trigger, prompted);
+    const { trigger, actions } = await requireRule(ctx, principal, args.projectId, args.trigger, prompted);
     const existing = await listAutomationsByProject(ctx, args.projectId);
     ensure(existing.length).lt(MAX_AUTOMATIONS_PER_PROJECT, errors.automationLimitReached(MAX_AUTOMATIONS_PER_PROJECT));
-    return insertAutomation(ctx, {
+    const automation: AutomationInsert = {
       projectId: args.projectId,
       name: normalizeAutomationName(args.name),
       paused: false,
       actingUserId: principal.userId,
       runAs: "member",
-      trigger: args.trigger,
+      trigger,
       actions,
-    });
+    };
+    requireStoredSize(automation);
+    return insertAutomation(ctx, automation);
   },
 });
 
@@ -199,28 +306,35 @@ export const update = mutation({
     await requireAuthorizedProject(ctx, principal, row.projectId, ProjectPermission.PROJECT_VIEW, { convexErrorMessage: errors.AUTOMATION_NOT_FOUND });
     const patch: AutomationPatch = {};
     if (args.trigger || args.actions) {
-      const trigger = args.trigger ?? row.trigger;
       // The stored profile is the Acting user's, so another member passes their own.
-      patch.actions = await requireRule(ctx, principal, row.projectId, trigger, args.actions ?? row.actions);
-      patch.trigger = trigger;
+      const rule = await requireRule(ctx, principal, row.projectId, args.trigger ?? row.trigger, args.actions ?? row.actions);
+      patch.actions = rule.actions;
+      patch.trigger = rule.trigger;
       patch.actingUserId = principal.userId;
+      // A new Acting user, profile, path, or agent can fix what an `unavailable` skip found gone; a prompt or condition cannot.
+      const target = (actions: AutomationAction[]) => actions.map((action) => [action.composer.profileId, action.composer.pathId, action.projectAgentId ?? ""].join(" ")).join();
+      const retargeted = row.actingUserId !== principal.userId || target(row.actions) !== target(rule.actions);
+      if (row.lastRun?.reason === "unavailable" && retargeted) patch.lastRun = undefined;
     } else {
       await requireManaged(ctx, principal, row._id);
     }
     if (args.name !== undefined) patch.name = normalizeAutomationName(args.name);
+    requireStoredSize({ ...row, ...patch });
     await patchAutomation(ctx, row._id, patch);
     return null;
   },
 });
 
-/** Resume clears the run limit's reason. Pausing keeps the Acting user. */
+/** Resume clears the run limit's reason and starts a new hour, so it reacts to the next event. Pausing keeps the Acting user. */
 export const setPaused = mutation({
   args: { automationId: v.id("automations"), paused: v.boolean(), apiKey: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const row = await requireManaged(ctx, principal, args.automationId);
-    await patchAutomation(ctx, row._id, { paused: args.paused, pauseReason: undefined });
+    // A repeated Resume or Pause changes nothing: only a paused Automation's resume starts a new hour.
+    if (row.paused === args.paused) return null;
+    await patchAutomation(ctx, row._id, args.paused ? { paused: true } : { paused: false, pauseReason: undefined, runWindow: undefined });
     return null;
   },
 });

@@ -5,7 +5,10 @@ import { resolveOptionalStringInput } from "../../lib/text-input.js";
 import { buildThreadComposer, type ThreadComposerFlags } from "../tasks/parsers.js";
 
 // Spelled out: the generated API's types do not resolve in the CLI build.
-type Trigger = { kind: "pull_request.opened"; conditions: [] };
+export type Condition = { field: string; operator: "any_of" | "all_of" | "contains"; values: string[] };
+type Trigger = { kind: "pull_request.opened"; conditions: Condition[] };
+type Missing = "acting_user" | "cli_profile" | "agent" | "checkout";
+type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed";
 type Action = {
   kind: "start_thread";
   composer: {
@@ -29,7 +32,22 @@ export type Automation = {
   trigger: Trigger;
   actions: Action[];
   actingUser: { _id: Id<"users">; name: string };
+  pauseReason?: "run_limit";
+  lastRun?: { at: number; outcome: "ran" | "skipped"; reason?: SkipReason; missing?: Missing };
+  runWindow?: { startedAt: number; count: number };
 };
+export type AutomationRun = {
+  _id: string;
+  at: number;
+  aboutLabel: string;
+  outcome: "ran" | "skipped";
+  reason?: SkipReason;
+  missing?: Missing;
+  error?: string;
+  threadId?: string;
+  actingUserName?: string;
+};
+export type ConditionOptions = { repositories: { id: string; name: string }[] };
 
 /** `--on` values, one per Trigger; each arrives in its slice (docs/specs/automations.md#cli). */
 export const TRIGGER_FLAGS = { "pr-opened": "pull_request.opened" } as const satisfies Record<string, Trigger["kind"]>;
@@ -42,8 +60,89 @@ function parseFlag<T extends Record<string, string>>(table: T, flag: string, val
   return match[1] as T[keyof T];
 }
 
-export function parseTrigger(value: string): Trigger {
-  return { kind: parseFlag(TRIGGER_FLAGS, "--on", value), conditions: [] };
+export function parseTrigger(value: string, conditions: Condition[] = []): Trigger {
+  return { kind: parseFlag(TRIGGER_FLAGS, "--on", value), conditions };
+}
+
+const ESCAPABLE = new Set([",", "+", "\\"]);
+
+/** Splits on `separator` where no backslash escapes it, then drops those escapes. A backslash before anything else stays. */
+function splitEscaped(text: string, separator: "," | "+"): string[] {
+  const parts: string[] = [""];
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char === "\\" && ESCAPABLE.has(text[index + 1] ?? "")) parts[parts.length - 1] += text[++index];
+    else if (char === separator) parts.push("");
+    else parts[parts.length - 1] += char;
+  }
+  return parts.map((part) => part.trim());
+}
+
+/** An unescaped `separator` in `text`. */
+function hasSeparator(text: string, separator: "," | "+"): boolean {
+  return splitEscaped(text, separator).length > 1;
+}
+
+/**
+ * One `--where`: `field=value`, `field=a,b` for one of them, `labels=a+b` for all of them, `field~text` for contains
+ * (docs/specs/automations.md#cli). A backslash keeps a literal `,` or `+`. A repository is named `owner/name` and sent as its ID.
+ */
+export function parseWhere(value: string, options: ConditionOptions | null): Condition {
+  const match = /^([a-z-]+)\s*([=~])\s*(.*)$/i.exec(value.trim());
+  const invalid = () => new Error(`Invalid --where "${value}". Use field=value, field=a,b, labels=a+b, or field~text.`);
+  if (!match || !match[3].trim()) throw invalid();
+  const [, name, sign, rest] = match;
+  const field = name.toLowerCase().replace(/-/g, "_");
+  if (sign === "~") return { field, operator: "contains", values: [rest.trim()] };
+  // `+` is "all of" on labels only; every other field reads it as part of a name.
+  const allOf = field === "labels" && hasSeparator(rest, "+");
+  if (allOf && hasSeparator(rest, ",")) throw new Error(`Invalid --where "${value}". Use either , (one of) or + (all of), not both.`);
+  const values = splitEscaped(rest, allOf ? "+" : ",");
+  if (values.some((item) => !item)) throw invalid();
+  if (field !== "repository") return { field, operator: allOf ? "all_of" : "any_of", values };
+  return { field, operator: "any_of", values: values.map((repository) => resolveRepositoryId(repository, options)) };
+}
+
+function resolveRepositoryId(value: string, options: ConditionOptions | null): string {
+  const repositories = options?.repositories ?? [];
+  const found = repositories.find((repository) => repository.id === value || repository.name.toLowerCase() === value.toLowerCase());
+  if (!found) {
+    const known = repositories.map((repository) => repository.name).join(", ");
+    throw new Error(`Repository "${value}" is not connected to this project${known ? `. Connected: ${known}` : ""}.`);
+  }
+  return found.id;
+}
+
+/** The project's Connected repositories, read only when a condition names one. */
+export async function readRepositories(client: ConvoyClient, projectId: Id<"projects">): Promise<ConditionOptions["repositories"]> {
+  return client.query(api.automations.core.repositories, { projectId });
+}
+
+/**
+ * Names for printing these Automations' repository conditions. No read for JSON, when `known` has them, or when no
+ * condition names a repository; a failed read prints the IDs, since what it decorates already succeeded.
+ */
+export async function repositoriesFor(
+  client: ConvoyClient,
+  automations: Automation[],
+  mode: "text" | "json",
+  known?: ConditionOptions["repositories"]
+): Promise<ConditionOptions["repositories"]> {
+  const named = automations.find((automation) => automation.trigger.conditions.some((condition) => condition.field === "repository"));
+  if (mode === "json" || !named) return [];
+  if (known) return known;
+  return readRepositories(client, named.projectId).catch(() => []);
+}
+
+/** Each `--where`, parsed, and the repositories read for them: only when one names a repository. */
+export async function parseWheres(
+  client: ConvoyClient,
+  projectId: Id<"projects">,
+  wheres: string[]
+): Promise<{ conditions: Condition[]; repositories: ConditionOptions["repositories"] | undefined }> {
+  const needsRepositories = wheres.some((where) => /^\s*repository\s*=/i.test(where));
+  const repositories = needsRepositories ? await readRepositories(client, projectId) : undefined;
+  return { conditions: wheres.map((where) => parseWhere(where, repositories ? { repositories } : null)), repositories };
 }
 
 export function parseActionKind(value: string): Action["kind"] {
@@ -59,6 +158,8 @@ export interface AutomationFlags extends ThreadComposerFlags {
   agent?: string | false;
   // true for --foreground, false for --no-foreground.
   foreground?: boolean;
+  // Repeated --where; false for --no-where.
+  where?: string[] | false;
 }
 
 /** A Project agent of the project by ID or by name, ignoring case. */

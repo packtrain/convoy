@@ -321,6 +321,8 @@ both steps.
 | `automations update <automationId>` | Change an Automation; flags left out keep their value |
 | `automations pause\|resume <automationId>` | Stop or restart an Automation |
 | `automations delete <automationId>` | Delete an Automation. The threads it started stay |
+| `automations runs <automationId>` | List an Automation's recent runs, newest first, and why a skipped one was skipped |
+| `automations limit [<runsPerHour>]` | Print the project's Runs per hour, or set it |
 | `lists list` | List project Lists (Backlog and friends) |
 | `lists create` | Create a project List |
 | `lists update <list>` | Rename, re-ref, recolor, or set the default view of a project List |
@@ -698,6 +700,7 @@ resolution and support `--output <text|json>`.
 
 ```bash
 convoy automations create --name "Review PRs" --on pr-opened --do thread \
+  [--where <condition>]... \
   --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
   [--prompt <text> | --prompt-file <path>] [--workspace worktree|local] \
   [--agent <id|name>] [--foreground]
@@ -713,6 +716,28 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
   `--foreground` keeps them in the list.
 - `update` keeps every flag you leave out. `--no-agent` drops the Project
   agent, and `--no-foreground` moves threads back to Background threads.
+- `--where` adds a condition, and every condition must pass. `field=value`
+  matches one value, `field=a,b` any of them, `labels=a+b` all of them, and
+  `field~text` text in the title or description. In a `=` value, `\,`, `\+`,
+  and `\\` stand for a literal comma, plus, and backslash, so
+  `--where 'labels=c\+\+'` matches `c++` and `--where 'labels=team\\ops'`
+  matches `team\ops`. A backslash before any other character is part of the
+  name: `--where 'labels=team\ops'` also matches `team\ops`. The fields are
+  `repository` (as `owner/name`), `target-branch`, `labels`, `author`,
+  `title`, and `description`. Matching ignores case. On `update`, `--where`
+  replaces the stored conditions and `--no-where` drops them.
+
+  ```bash
+  convoy automations update <automationId> --where "target-branch=main" --where "title~login"
+  ```
+
+- Each Automation runs at most the project's Runs per hour. After that many
+  runs in an hour, its next matching event pauses it, and the member it runs
+  as gets a notification. Resume it with
+  `convoy automations resume`. `convoy automations limit 50` sets the number,
+  which needs project admin rights.
+- `convoy automations runs <automationId> [--limit <n>]` lists up to 100 recent
+  runs.
 
 ## Prompts
 

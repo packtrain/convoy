@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../../_generated/dataModel";
-import type { MutationCtx } from "../../_generated/server";
+import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { PaginationOptions, PaginationResult } from "convex/server";
 import { MAX_AUTOMATION_RUNS } from "./constants";
 
 export type AutomationRunInsert = Omit<Doc<"automationRuns">, "_id" | "_creationTime">;
@@ -23,4 +24,17 @@ export async function deleteAutomationRuns(ctx: MutationCtx, automationId: Id<"a
     .withIndex("by_automationId", (q) => q.eq("automationId", automationId))
     .take(MAX_AUTOMATION_RUNS + 1);
   for (const row of rows) await ctx.db.delete("automationRuns", row._id);
+}
+
+/** The Automation's runs, newest first. */
+export async function paginateAutomationRuns(
+  ctx: QueryCtx,
+  automationId: Id<"automations">,
+  paginationOpts: PaginationOptions
+): Promise<PaginationResult<Doc<"automationRuns">>> {
+  return ctx.db
+    .query("automationRuns")
+    .withIndex("by_automationId", (q) => q.eq("automationId", automationId))
+    .order("desc")
+    .paginate(paginationOpts);
 }

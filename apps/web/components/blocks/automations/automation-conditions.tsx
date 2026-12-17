@@ -1,0 +1,215 @@
+"use client";
+
+import { useState } from "react";
+import { ChevronDown, Plus, X } from "lucide-react";
+import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  CONDITION_FIELDS,
+  TRIGGER_CATALOG,
+  type AutomationCondition,
+  type AutomationConditionField,
+  type AutomationTriggerKind,
+} from "@/convex/lib/contracts/automations";
+import type { ConditionOptions } from "@/convex/automations/lib/validators";
+import { CONDITION_UI } from "./automation-catalog";
+
+type Option = { value: string; label: string };
+
+/** The picks a field offers; null for "contains", which takes typed text. */
+function optionsFor(field: AutomationConditionField, options: ConditionOptions, repositoryNames: ReadonlyMap<string, string> | null | undefined): Option[] | null {
+  const names = (values: string[]) => values.map((value) => ({ value, label: value }));
+  const byField: Record<AutomationConditionField, Option[] | null> = {
+    repository: [...(repositoryNames ?? new Map<string, string>())].map(([value, label]) => ({ value, label })),
+    target_branch: names(options.targetBranches),
+    labels: names(options.labels),
+    author: names(options.authors),
+    title: null,
+    description: null,
+  };
+  return byField[field];
+}
+
+/** The Trigger's conditions: all that are set must pass (docs/specs/automations.md#conditions). */
+export function AutomationConditions({
+  triggerKind,
+  conditions,
+  onChange,
+  options,
+  repositoryNames,
+  disabled,
+}: {
+  triggerKind: AutomationTriggerKind;
+  conditions: AutomationCondition[];
+  onChange: (conditions: AutomationCondition[]) => void;
+  options: ConditionOptions;
+  /** Undefined while loading, null after a failed read. */
+  repositoryNames: ReadonlyMap<string, string> | null | undefined;
+  disabled: boolean;
+}) {
+  const unused = TRIGGER_CATALOG[triggerKind].fields.filter((field) => !conditions.some((condition) => condition.field === field));
+  const replace = (index: number, next: AutomationCondition | null) =>
+    onChange(next ? conditions.map((condition, at) => (at === index ? next : condition)) : conditions.filter((_, at) => at !== index));
+
+  return (
+    <div className="space-y-2">
+      {conditions.map((condition, index) => {
+        const field = condition.field as AutomationConditionField;
+        const { label, operators } = CONDITION_FIELDS[field];
+        const Icon = CONDITION_UI[field].icon;
+        const picks = optionsFor(field, options, repositoryNames);
+        return (
+          // On a narrow screen the value takes its own line under the field.
+          <div key={condition.field} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+            <span className="flex min-w-0 flex-1 items-center gap-2 text-sm sm:w-36 sm:flex-none">
+              <Icon className="size-4 shrink-0 text-muted-foreground" />
+              <span className="truncate">{label}</span>
+            </span>
+            {operators.length > 1 ? (
+              <Select
+                value={condition.operator}
+                disabled={disabled}
+                onValueChange={(operator) => replace(index, { ...condition, operator: operator as AutomationCondition["operator"] })}
+              >
+                <SelectTrigger aria-label={`${label} operator`} className="w-24 shrink-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="any_of">Any of</SelectItem>
+                  <SelectItem value="all_of">All of</SelectItem>
+                </SelectContent>
+              </Select>
+            ) : (
+              <span className="w-24 shrink-0 text-sm text-muted-foreground">{condition.operator === "contains" ? "contains" : "is"}</span>
+            )}
+            <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
+              {picks === null ? (
+                <Input
+                  aria-label={`${label} contains`}
+                  value={condition.values[0] ?? ""}
+                  placeholder="Text"
+                  disabled={disabled}
+                  onChange={(event) => replace(index, { ...condition, values: event.target.value ? [event.target.value] : [] })}
+                />
+              ) : (
+                <ValuePicker
+                  label={label}
+                  options={picks}
+                  // A repository is one of the project's; other names may not be on a stored pull request yet.
+                  allowTyped={field !== "repository"}
+                  values={condition.values}
+                  // "Disconnected" only after a read that worked; a failed one cannot tell.
+                  unknownLabel={field === "repository" ? (repositoryNames ? "Disconnected repository" : repositoryNames === null ? "Unknown repository" : "Loading…") : undefined}
+                  disabled={disabled}
+                  onChange={(values) => replace(index, { ...condition, values })}
+                />
+              )}
+            </div>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${label}`} disabled={disabled} onClick={() => replace(index, null)}>
+              <X />
+            </Button>
+          </div>
+        );
+      })}
+      {unused.length > 0 ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="outline" size="sm" disabled={disabled}>
+              <Plus className="size-4" />
+              Add condition
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {unused.map((field) => {
+              const Icon = CONDITION_UI[field].icon;
+              return (
+                <DropdownMenuItem key={field} onSelect={() => onChange([...conditions, { field, operator: CONDITION_FIELDS[field].operators[0], values: [] }])}>
+                  <Icon className="size-4 text-muted-foreground" />
+                  {CONDITION_FIELDS[field].label}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </div>
+  );
+}
+
+/** A searchable multi-pick; `allowTyped` offers the search text as a value of its own. */
+function ValuePicker({
+  label,
+  options,
+  allowTyped,
+  values,
+  unknownLabel,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  options: Option[];
+  allowTyped: boolean;
+  /** How a picked value no option names reads; the value itself when absent. */
+  unknownLabel?: string;
+  values: string[];
+  disabled: boolean;
+  onChange: (values: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const needle = query.trim();
+  // Names match ignoring case, as conditions do, and keep the saved spelling; repository ids match exactly.
+  const key = (value: string) => (allowTyped ? value.toLowerCase() : value);
+  const picked = (value: string) => values.some((item) => key(item) === key(value));
+  const shown = options.map((option) => {
+    const saved = allowTyped ? values.find((item) => key(item) === key(option.value)) : undefined;
+    return saved ? { value: saved, label: saved } : option;
+  });
+  // Picked values a stored pull request no longer offers stay listed, so they can be removed.
+  const all = [...shown, ...values.filter((value) => !options.some((option) => key(option.value) === key(value))).map((value) => ({ value, label: unknownLabel ?? value }))];
+  const matches = all.filter((option) => option.label.toLowerCase().includes(needle.toLowerCase()));
+  const typed = allowTyped && needle && !all.some((option) => option.label.toLowerCase() === needle.toLowerCase()) ? needle : null;
+  const toggle = (value: string) => onChange(picked(value) ? values.filter((item) => key(item) !== key(value)) : [...values, value]);
+  const labels = values.map((value) => all.find((option) => option.value === value)?.label ?? value);
+  const addTyped = () => {
+    if (!typed) return;
+    onChange([...values, typed]);
+    setQuery("");
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" aria-label={`${label} values`} disabled={disabled} className="w-full justify-between gap-1.5 font-normal">
+          <span className={labels.length ? "truncate" : "truncate text-muted-foreground"}>{labels.length ? labels.join(", ") : `Pick ${label.toLowerCase()}`}</span>
+          <ChevronDown className="size-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-64 p-0">
+        <SearchablePicker query={query} onQueryChange={setQuery} placeholder={`Search ${label.toLowerCase()}...`} onInputEnter={addTyped}>
+          {matches.map((option) => (
+            <SearchablePickerItem key={option.value} checked={picked(option.value)} onClick={() => toggle(option.value)}>
+              <span className="truncate">{option.label}</span>
+            </SearchablePickerItem>
+          ))}
+          {typed ? (
+            <SearchablePickerItem checked={false} onClick={addTyped}>
+              <span className="truncate">Use &ldquo;{typed}&rdquo;</span>
+            </SearchablePickerItem>
+          ) : null}
+          {matches.length === 0 && !typed ? <div className="px-2 py-2.5 text-sm text-muted-foreground">Nothing found.</div> : null}
+        </SearchablePicker>
+      </PopoverContent>
+    </Popover>
+  );
+}

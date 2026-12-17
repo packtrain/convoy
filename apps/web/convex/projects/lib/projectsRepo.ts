@@ -141,6 +141,8 @@ export type ProjectUpdatePatch = {
   // The project-wide default List pointer. Use `setProjectDefaultList` for the
   // creation path (no `updatedAt` stamp); use this when a user changes it.
   defaultListId?: Id<"taskLists">;
+  // Runs per hour for each Automation (docs/specs/automations.md#the-run-limit).
+  automations?: NonNullable<Doc<"projects">["automations"]>;
 };
 
 /** A visit, not a settings edit, so `updatedAt` stays. */

@@ -1,5 +1,7 @@
 "use client";
 
+import { NOTIFICATION_TYPES } from "@/convex/lib/contracts/notifications";
+import { notificationTarget } from "./notification-target";
 import * as React from "react";
 import { useQuery } from "convex/react";
 import { toast } from "sonner";
@@ -14,6 +16,9 @@ import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context"
 import { assertNever } from "@/lib/type-guards";
 
 type ToastFeedItem = FunctionReturnType<typeof api.notifications.core.recent>["items"][number];
+
+/** Every type this build draws, so the server sends no row it cannot render. */
+const RENDERED_TYPES = [...NOTIFICATION_TYPES];
 
 /**
  * Toast headline. Task rows are plain "{actor} {verb}"; thread rows swap the
@@ -67,6 +72,8 @@ function toastVerb(item: ToastFeedItem): string {
       return item.snapshot.threadStoppedByAgent ? "was stopped by another agent" : "failed";
     case "thread.waiting_input":
       return "is waiting for your input";
+    case "automation.paused":
+      return `was paused after ${item.snapshot.automationRuns ?? "too many"} runs in an hour`;
     default:
       return assertNever(item.type);
   }
@@ -145,7 +152,7 @@ export function freshToastItems<T extends { read: boolean; readAt?: number; _cre
  */
 export function NotificationToasts() {
   const { organizationId } = useCurrentOrgProject();
-  const feed = useQuery(api.notifications.core.recent, { organizationId });
+  const feed = useQuery(api.notifications.core.recent, { organizationId, renders: RENDERED_TYPES });
   const { push } = useNavigation();
   const { pathname } = useNavigationLocation();
   const cursorRef = React.useRef<number | null>(null);
@@ -165,12 +172,7 @@ export function NotificationToasts() {
       if (item.orgSlug === undefined || item.projectAlias === undefined) {
         continue;
       }
-      const target =
-        item.subject.kind === "thread"
-          ? appRoute.projectThreadDetail(item.orgSlug, item.projectAlias, item.subject.id)
-          : item.snapshot.taskRef
-            ? appRoute.projectTaskPage(item.orgSlug, item.projectAlias, item.snapshot.taskRef)
-            : appRoute.project(item.orgSlug, item.projectAlias);
+      const target = notificationTarget(item) ?? appRoute.project(item.orgSlug, item.projectAlias);
       // The user is already looking at that thread — the reply is on screen.
       // A visible tab consumes the row, or a frozen sibling replays it on wake;
       // a hidden one leaves it for the tab the user is actually in.
@@ -207,6 +209,8 @@ export function NotificationToasts() {
                     </span>
                   )}
                 </>
+              ) : item.subject.kind === "automation" ? (
+                "Open it to resume."
               ) : (
                 item.snapshot.taskTitle
               )}

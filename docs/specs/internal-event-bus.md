@@ -84,6 +84,7 @@ the same key, the new one is dropped: no row, and no handler sees it.
 | `thread.completed` | `{ messageId? }` | `cli/messages.ts` `complete` (run ended with no queued input) |
 | `thread.waiting_input` | `{ messageId? }` | `cli/messages.ts` `complete` (run ended awaiting input — skipped when a still-pending interaction request already emitted for the same wait), `cli/interactionRequests.ts` `create` (new mid-run approval/question; lease refreshes don't re-emit) |
 | `pull_request.opened` | `{}`, with the key `pull_request.opened:<pull request id>` | `integrations/github/sync.ts` `commitSync` (a fresh open, non-draft row, or a draft marked ready) |
+| `automation.paused` | `{ runs, actingUserId }`: the runs it had in the hour, and who it ran as | `automations/runs.ts` `run`, when [the run limit](automations.md#the-run-limit) pauses an Automation |
 | `thread.failed` | `{ messageId? }` | `cli/messages.ts` `fail`, `cli/threads/runControl.ts` `failStreamingChat` (claim release, watchdog, session disconnect, thread delete) and `cancelProcessing` — only when the thread lands in `failed` (not requeued as `pending`) |
 
 `messageId` is the run's assistant message (`cliMessages`): the notifications
@@ -103,7 +104,7 @@ Events from outside Convoy go through the bus too
 ([ADR 0021](../adr/0021-trigger-events-arrive-on-the-internal-event-bus.md)).
 The GitHub sync emits pull request events where it writes the stored rows,
 with the `pull_request` subject kind, and Automations is registered as the
-second handler (`automations/runs.ts`). `pull_request.opened` is built; the
+second handler (`automations/fanout.ts`). `pull_request.opened` is built; the
 other types are listed in
 [Automations → GitHub transitions](automations.md#github-transitions).
 

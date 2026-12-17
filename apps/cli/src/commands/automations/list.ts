@@ -6,6 +6,7 @@ import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
 import { formatAutomationRow } from "./formatters.js";
+import { repositoriesFor, type Automation } from "./parsers.js";
 
 export const listAutomationsCommand = addGlobalOptions(
   addOutputOptions(
@@ -14,10 +15,11 @@ export const listAutomationsCommand = addGlobalOptions(
 ).action(async (options: OutputOptions & { org?: string }, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
     const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
-    const automations = await client.query(api.automations.core.list, { projectId });
+    const automations: Automation[] = await client.query(api.automations.core.list, { projectId });
+    const repositories = await repositoriesFor(client, automations, resolveOutputMode(options));
     printOutput(resolveOutputMode(options), automations, (rows) => {
       if (rows.length === 0) console.log(chalk.dim("No automations."));
-      for (const row of rows) console.log(formatAutomationRow(row));
+      for (const row of rows) console.log(formatAutomationRow(row, repositories));
     });
   });
 });

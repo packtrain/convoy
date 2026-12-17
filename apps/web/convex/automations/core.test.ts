@@ -5,7 +5,8 @@ import type { Id } from "../_generated/dataModel";
 import { createTestContext, buildPathEntry } from "../../convex-testing";
 import { TRIGGER_CATALOG, type AutomationAction } from "../lib/contracts/automations";
 import { errors } from "./errors";
-import { MAX_AUTOMATION_PROMPT_LENGTH, MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
+import { getDocumentSize } from "convex/values";
+import { AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_AUTOMATIONS_PER_PROJECT, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./lib/constants";
 
 // docs/specs/automations.md#permissions and #stored-shape.
 
@@ -79,16 +80,90 @@ describe("automations CRUD", () => {
     ).rejects.toThrow(errors.AUTOMATION_WORKTREE_PATH);
   });
 
-  test("conditions are refused until they arrive", async () => {
+  test("conditions are stored trimmed; an unknown field, a wrong operator, a repeated field, and a blank value are refused", async () => {
     const { asUser, project, action } = await setup();
+    const save = (conditions: { field: string; operator: "any_of" | "all_of" | "contains"; values: string[] }[]) =>
+      asUser.mutation(api.automations.core.create, { projectId: project._id, name: "Review", trigger: { ...TRIGGER, conditions }, actions: [action] });
+    const automationId = await save([
+      { field: "target_branch", operator: "any_of", values: [" main ", "Main", "release"] },
+      { field: "labels", operator: "all_of", values: ["bug", "ui"] },
+      { field: "title", operator: "contains", values: ["login"] },
+    ]);
+    expect((await asUser.query(api.automations.core.get, { automationId }))?.trigger.conditions).toEqual([
+      { field: "target_branch", operator: "any_of", values: ["main", "release"] },
+      { field: "labels", operator: "all_of", values: ["bug", "ui"] },
+      { field: "title", operator: "contains", values: ["login"] },
+    ]);
+    await expect(save([{ field: "status", operator: "any_of", values: ["Done"] }])).rejects.toThrow(errors.automationConditionUnknown("status", "Pull request opened"));
+    await expect(save([{ field: "author", operator: "all_of", values: ["alice"] }])).rejects.toThrow(errors.automationConditionOperator("Author", "all_of"));
+    await expect(save([{ field: "title", operator: "contains", values: ["a", "b"] }])).rejects.toThrow(errors.automationConditionValues("Title", true));
+    await expect(save([{ field: "labels", operator: "any_of", values: [" "] }])).rejects.toThrow(errors.automationConditionValues("Labels", false));
+    // Past the per-condition caps.
+    const many = Array.from({ length: MAX_CONDITION_VALUES + 1 }, (_, index) => `label-${index}`);
+    await expect(save([{ field: "labels", operator: "any_of", values: many }])).rejects.toThrow(errors.automationConditionValues("Labels", false));
+    await expect(save([{ field: "author", operator: "any_of", values: ["x".repeat(MAX_CONDITION_VALUE_LENGTH + 1)] }])).rejects.toThrow(
+      errors.automationConditionValues("Author", false)
+    );
     await expect(
-      asUser.mutation(api.automations.core.create, {
-        projectId: project._id,
-        name: "Review",
-        trigger: { ...TRIGGER, conditions: [{ field: "targetBranch", operator: "any_of", values: ["main"] }] },
-        actions: [action],
+      save([
+        { field: "labels", operator: "any_of", values: ["bug"] },
+        { field: "labels", operator: "all_of", values: ["ui"] },
+      ])
+    ).rejects.toThrow(errors.AUTOMATION_CONDITION_REPEATED);
+  });
+
+  // Closest: "a blank prompt…" checks the prompt's character cap; this is the whole rule's stored size.
+  test("a rule whose stored size passes the byte budget is refused, so 200 of them fit in one read", async () => {
+    const { t, org, user, asUser, project, action } = await setup();
+    const commandId = await t.run((run) =>
+      run.db.insert("slashCommands", {
+        scope: "organization", organizationId: org._id, key: "triage", content: "Triage", autoExpand: false,
+        createdBy: user._id, updatedBy: user._id, createdAt: 1, updatedAt: 1, isDeleted: false,
       })
-    ).rejects.toThrow(errors.AUTOMATION_CONDITIONS_UNSUPPORTED);
+    );
+    // Inside every character cap, but three bytes a character.
+    const ref = { type: "slash-command" as const, id: commandId, scope: "organization" as const, key: "triage", canonicalKey: "org:triage", displayLabel: "€".repeat(30_000) };
+    const heavy = { ...action, composer: { ...action.composer, prompt: { displayContent: "€".repeat(MAX_AUTOMATION_PROMPT_LENGTH), composerDocument: { version: 1 as const, refs: [ref] } } } };
+    const conditions = (["target_branch", "labels", "author"] as const).map((field) => ({
+      field,
+      operator: "any_of" as const,
+      values: Array.from({ length: MAX_CONDITION_VALUES }, (_, index) => `${index}`.padEnd(MAX_CONDITION_VALUE_LENGTH, "€")),
+    }));
+    await expect(
+      asUser.mutation(api.automations.core.create, { projectId: project._id, name: "Heavy", trigger: { ...TRIGGER, conditions }, actions: [heavy] })
+    ).rejects.toThrow(errors.AUTOMATION_TOO_LARGE);
+    // Every cap at its limit in plain text still saves.
+    const plain = { ...action, composer: { ...action.composer, prompt: { displayContent: "x".repeat(MAX_AUTOMATION_PROMPT_LENGTH) } } };
+    const plainConditions = conditions.map((condition) => ({ ...condition, values: condition.values.map((value) => value.replace(/€/g, "x")) }));
+    const automationId = await asUser.mutation(api.automations.core.create, { projectId: project._id, name: "Plain", trigger: { ...TRIGGER, conditions: plainConditions }, actions: [plain] });
+    const stored = await t.run((run) => run.db.get("automations", automationId));
+    expect(getDocumentSize(stored!)).toBeLessThan(MAX_AUTOMATION_BYTES);
+    expect(MAX_AUTOMATIONS_PER_PROJECT * MAX_AUTOMATION_BYTES).toBeLessThan(16 * 1024 * 1024);
+  });
+
+  // Closest: "a viewer reads the list and cannot create…" covers who reads Automations; Runs per hour is a project setting.
+  test("Runs per hour defaults to 100; a project admin sets it, a member cannot, and it must be 1 to 10,000", async () => {
+    const { asUser, project, org, member } = await setup();
+    expect(await asUser.query(api.automations.core.runLimit, { projectId: project._id })).toEqual({ runsPerHour: 100, canChange: true });
+    await asUser.mutation(api.automations.core.setRunLimit, { projectId: project._id, runsPerHour: 2 });
+    // The project's own reads return the doc with the new field.
+    expect((await asUser.query(api.projects.core.listByOrganization, { organizationId: org._id })).find((row) => row._id === project._id)?.automations).toEqual({ runsPerHour: 2 });
+    const other = await member("member");
+    expect(await other.asMember.query(api.automations.core.runLimit, { projectId: project._id })).toEqual({ runsPerHour: 2, canChange: false });
+    await expect(other.asMember.mutation(api.automations.core.setRunLimit, { projectId: project._id, runsPerHour: 50 })).rejects.toThrow();
+    for (const runsPerHour of [0, 1.5, 10_001]) {
+      await expect(asUser.mutation(api.automations.core.setRunLimit, { projectId: project._id, runsPerHour })).rejects.toThrow(errors.RUNS_PER_HOUR_INVALID);
+    }
+  });
+
+  // Closest: "pause, rename, and delete…" pauses one Automation by hand; archiving pauses them all.
+  test("archiving the project pauses its Automations, and unarchiving resumes none", async () => {
+    const { asUser, project, create } = await setup();
+    const automationId = await create();
+    await asUser.mutation(api.projects.core.setArchived, { id: project._id, isArchived: true });
+    expect((await asUser.query(api.automations.core.get, { automationId }))?.paused).toBe(true);
+    await asUser.mutation(api.projects.core.setArchived, { id: project._id, isArchived: false });
+    expect((await asUser.query(api.automations.core.get, { automationId }))?.paused).toBe(true);
   });
 
   test("a project holds at most 200 Automations", async () => {
@@ -111,6 +186,25 @@ describe("automations CRUD", () => {
     const saved = await asUser.query(api.automations.core.get, { automationId });
     expect(saved).toMatchObject({ name: "Review PRs", actingUser: { _id: other.user._id } });
     expect(saved?.actions[0].composer.profileId).toBe(other.action.composer.profileId);
+  });
+
+  // Closest: "update keeps what is left out…" covers the handover; this is which edit clears an `unavailable` warning.
+  test("an unavailable warning stays through edits that cannot fix it, and goes when the thread's target changes", async () => {
+    const { t, asUser, create, ctx, user, project } = await setup();
+    const automationId = await create();
+    const warn = (missing: "checkout") =>
+      t.run((run) => run.db.patch("automations", automationId as Id<"automations">, { lastRun: { at: 1, outcome: "skipped", reason: "unavailable", missing } }));
+    const lastRun = async () => (await asUser.query(api.automations.core.get, { automationId }))?.lastRun;
+    await warn("checkout");
+    await asUser.mutation(api.automations.core.update, { automationId, trigger: { ...TRIGGER, conditions: [{ field: "title", operator: "contains", values: ["fix"] }] } });
+    expect(await lastRun()).toMatchObject({ missing: "checkout" });
+    const [stored] = (await asUser.query(api.automations.core.get, { automationId }))!.actions;
+    await asUser.mutation(api.automations.core.update, { automationId, actions: [{ ...stored, composer: { ...stored.composer, prompt: { displayContent: "Look again." } } }] });
+    expect(await lastRun()).toMatchObject({ missing: "checkout" });
+    const otherPath = buildPathEntry({ kind: "repo" });
+    const otherProfile = await ctx.cliProfile(user._id, project._id, { paths: [otherPath] });
+    await asUser.mutation(api.automations.core.update, { automationId, actions: [{ ...stored, composer: { ...stored.composer, profileId: otherProfile._id, pathId: otherPath.id } }] });
+    expect(await lastRun()).toBeUndefined();
   });
 
   test("pause, rename, and delete take the Acting user or a project admin; a member who is neither is refused", async () => {
@@ -153,5 +247,57 @@ describe("automations CRUD", () => {
     await expect(asUser.mutation(api.automations.core.update, { automationId, actions: [blank] })).rejects.toThrow(errors.AUTOMATION_PROMPT_REQUIRED);
     const long = { ...action, composer: { ...action.composer, prompt: { displayContent: "x".repeat(MAX_AUTOMATION_PROMPT_LENGTH + 1) } } };
     await expect(create({ actions: [long] })).rejects.toThrow(errors.automationPromptTooLong(MAX_AUTOMATION_PROMPT_LENGTH));
+  });
+
+  // Closest: "a rule whose stored size passes the byte budget is refused…" checks the save; this runs the rule's life at the
+  // budget under Convex's real transaction limits: runs add fields, then a rename, then an archive that reads all 200.
+  test("a rule at the byte budget renames after its runs add their fields, and archiving 200 of them fits one transaction", async () => {
+    const ctx = createTestContext({ transactionLimits: true });
+    const { t, org, user, asUser, project } = await ctx.setupProject();
+    const path = buildPathEntry({ kind: "repo" });
+    const profile = await ctx.cliProfile(user._id, project._id, { paths: [path] });
+    const commandId = await t.run((run) =>
+      run.db.insert("slashCommands", {
+        scope: "organization", organizationId: org._id, key: "triage", content: "Triage", autoExpand: false,
+        createdBy: user._id, updatedBy: user._id, createdAt: 1, updatedAt: 1, isDeleted: false,
+      })
+    );
+    const withLabel = (displayLabel: string): AutomationAction => ({
+      ...threadAction(profile._id, path.id),
+      composer: {
+        ...threadAction(profile._id, path.id).composer,
+        prompt: { displayContent: "Review it.", composerDocument: { version: 1, refs: [{ type: "slash-command", id: commandId, scope: "organization", key: "triage", canonicalKey: "org:triage", displayLabel }] } },
+      },
+    });
+    const create = (name: string, displayLabel: string) =>
+      asUser.mutation(api.automations.core.create, { projectId: project._id, name, trigger: TRIGGER, actions: [withLabel(displayLabel)] });
+    const small = await create("Small", "a");
+    const base = getDocumentSize((await t.run((run) => run.db.get("automations", small)))!);
+    // Three bytes a character: fill the rule to just under what a save allows.
+    const fill = Math.floor((MAX_AUTOMATION_BYTES - AUTOMATION_RUNTIME_RESERVE - base) / 3) - 4;
+    await expect(create("Too big", `a${"€".repeat(fill + 10)}`)).rejects.toThrow(errors.AUTOMATION_TOO_LARGE);
+    const full = await create("Full", `a${"€".repeat(fill)}`);
+    await t.run((run) =>
+      run.db.patch("automations", full, {
+        runCount: 100,
+        runWindow: { startedAt: Date.now(), count: 10_000 },
+        lastRun: { at: Date.now(), outcome: "skipped", reason: "unavailable", missing: "acting_user" },
+      })
+    );
+    await asUser.mutation(api.automations.core.update, { automationId: full, name: "Full, renamed" });
+
+    const row = (await t.run((run) => run.db.get("automations", full)))!;
+    expect(getDocumentSize(row)).toBeLessThanOrEqual(MAX_AUTOMATION_BYTES);
+    const { _id, _creationTime, ...copy } = row;
+    void [_id, _creationTime];
+    for (let batch = 0; batch < 4; batch++) {
+      await t.run(async (run) => {
+        for (let index = 0; index < (batch === 3 ? 48 : 50); index++) await run.db.insert("automations", { ...copy, lastRun: undefined });
+      });
+    }
+    await asUser.mutation(api.projects.core.setArchived, { id: project._id, isArchived: true });
+    const rows = await t.run((run) => run.db.query("automations").collect());
+    expect(rows).toHaveLength(MAX_AUTOMATIONS_PER_PROJECT);
+    expect(rows.every((automation) => automation.paused)).toBe(true);
   });
 });

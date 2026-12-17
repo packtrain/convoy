@@ -83,6 +83,28 @@ describe("NotificationsSubpage", () => {
     expect(container.querySelector(".bg-destructive\\/5")).toBeNull();
   });
 
+  // docs/specs/notifications.md#automation-paused. Extends the agent-write test: another subject kind's icon and link.
+  test("an Automation the run limit paused shows the Automations icon and links to its page", () => {
+    resultsMock.current = [{
+      _id: "notification_1",
+      _creationTime: Date.now(),
+      userId: "user_1",
+      type: "automation.paused",
+      projectId: "proj_1",
+      subject: { kind: "automation", id: "auto_1" },
+      read: false,
+      snapshot: { actorName: "Review PRs", automationRuns: 100 },
+      orgSlug: "acme",
+      projectAlias: "OS",
+    }];
+    const { container } = renderSubpage();
+
+    expect(container.textContent).toContain("Review PRs");
+    expect(container.textContent).toContain("was paused after 100 runs in an hour");
+    expect(container.querySelector("[data-slot='avatar-fallback'] svg")).not.toBeNull();
+    expect(container.querySelector("a[href='/o/acme/OS/settings/automations/auto_1']")).not.toBeNull();
+  });
+
   test("an empty unread inbox is the shared empty state, centered in the panel", () => {
     const { container } = renderSubpage();
 

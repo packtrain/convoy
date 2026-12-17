@@ -23,6 +23,8 @@ export type FakePullRequest = {
   labels: string[];
   headRef: string;
   headSha: string;
+  /** The target branch; main by default. */
+  baseRef?: string;
   baseSha: string;
   createdAt: number;
   updatedAt: number;
@@ -323,7 +325,7 @@ export function createFakeGithub() {
       user: pr.author ? { ...githubUser(pr.author.login), ...pr.author } : { id: fakeUserId("octocat"), login: "octocat" },
       author_association: pr.authorAssociation ?? "MEMBER",
       head: { ref: pr.headRef, sha: pr.headSha },
-      base: { ref: "main", sha: pr.baseSha },
+      base: { ref: pr.baseRef ?? "main", sha: pr.baseSha },
       created_at: new Date(pr.createdAt).toISOString(),
       updated_at: new Date(pr.updatedAt).toISOString(),
       changed_files: pr.files.length,
