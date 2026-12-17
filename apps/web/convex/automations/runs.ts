@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
-import { DEFAULT_RUNS_PER_HOUR } from "../lib/contracts/automations";
+import { DEFAULT_RUNS_PER_HOUR, automationTriggerValidator } from "../lib/contracts/automations";
 import { emitEvent } from "../lib/events";
 import { getProjectById } from "../projects/lib/projectsRepo";
 import { isTrustedAuthor } from "../lib/contracts/github";
@@ -12,9 +12,6 @@ import { getRepositoryLinkById } from "../integrations/github/lib/integrationRep
 import { getAutomationById, patchAutomation, type AutomationPatch } from "./lib/automationsRepo";
 import { insertAutomationRun, type AutomationRunInsert } from "./lib/automationRunsRepo";
 import { conditionsPass, findUnavailable, pullRequestFields, startAutomationThread, type AutomationEvent } from "./lib/lifecycle";
-
-// Slice 1 scheduled fan-out jobs here; this name keeps jobs queued before the move running. Remove in slice 3.
-export { fanOut } from "./fanout";
 
 const HOUR_MS = 60 * 60_000;
 
@@ -28,11 +25,14 @@ export const run = internalMutation({
     pullRequestId: v.id("integrationPullRequests"),
     eventId: v.id("events"),
     linkId: v.id("integrationRepositoryLinks"),
+    // The event's kind; jobs queued before slice 3 lack it and were all `pull_request.opened`. Required from slice 4.
+    triggerKind: v.optional(automationTriggerValidator.fields.kind),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const automation = await getAutomationById(ctx, args.automationId);
-    if (!automation || automation.paused) return null;
+    // A Trigger changed after the fan-out no longer matches the event.
+    if (!automation || automation.paused || automation.trigger.kind !== (args.triggerKind ?? "pull_request.opened")) return null;
     const pullRequest = await getPullRequestById(ctx, args.pullRequestId);
     if (!pullRequest || !isTrustedAuthor({ association: pullRequest.authorAssociation, isBot: pullRequest.authorIsBot === true })) return null;
     if (!conditionsPass(automation.trigger.conditions, pullRequestFields(pullRequest))) return null;

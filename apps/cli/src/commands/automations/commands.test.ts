@@ -85,6 +85,20 @@ describe("automations commands", () => {
     expect(mutation.mock.lastCall?.[1].actions).toEqual([
       { kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "local" }, background: true },
     ]);
+
+    // Slice 3's Triggers (docs/specs/automations.md#cli).
+    for (const [on, kind, words] of [
+      ["pr-merged", "pull_request.merged", "When a pull request is merged, start a thread"],
+      ["pr-closed", "pull_request.closed", "When a pull request is closed without merging, start a thread"],
+    ] as const) {
+      query.mockImplementation(async (fn: FunctionReference<"query">) =>
+        getFunctionName(fn) === getFunctionName(api.automations.core.get) ? { ...stored, trigger: { kind, conditions: [] } } : projects
+      );
+      mutation.mockResolvedValueOnce("auto_1");
+      await invoke(createAutomationCommand, { name: "On finish", on, do: "thread", profileId: "profile_1", pathId: "path_1" });
+      expect(mutation.mock.lastCall?.[1].trigger).toEqual({ kind, conditions: [] });
+      expect(output()).toContain(`Rule: ${words}`);
+    }
   });
 
   it("update keeps the stored composer, and a new runtime drops the old model", async () => {

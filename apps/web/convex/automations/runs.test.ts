@@ -1,12 +1,11 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { makeFunctionReference } from "convex/server";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { authorizedSetup, connectedProject, drain, fakePullRequest, signedWebhook, stubGithubAppEnv, type FakeGithub } from "../../convex-testing/github";
 import { buildPathEntry } from "../../convex-testing";
-import type { AutomationCondition } from "../lib/contracts/automations";
+import type { AutomationCondition, AutomationTriggerKind } from "../lib/contracts/automations";
 import { NOTIFICATION_TYPES } from "../lib/contracts/notifications";
 
 // docs/specs/automations.md: Pull request opened → Start a thread, end to end through the webhook, the sync, and the bus.
@@ -31,6 +30,7 @@ function pullRequestWebhook(number: number, action = "opened") {
 const REMOTE = "git@github.com:acme/repo-1.git";
 
 type AutomationOptions = {
+  kind?: AutomationTriggerKind;
   workspace?: "worktree";
   background?: boolean;
   name?: string;
@@ -46,7 +46,7 @@ async function addAutomation(setup: Awaited<ReturnType<typeof connectedProject>>
   const automationId = await setup.asUser.mutation(api.automations.core.create, {
     projectId,
     name: options.name ?? "Review PRs",
-    trigger: { kind: "pull_request.opened", conditions: options.conditions ?? [] },
+    trigger: { kind: options.kind ?? "pull_request.opened", conditions: options.conditions ?? [] },
     actions: [
       {
         kind: "start_thread",
@@ -287,6 +287,99 @@ describe("pull request opened starts a thread", () => {
   });
 });
 
+// docs/specs/automations.md#github-transitions. Closest: "an old pull request, one from outside the repository, and a reopened
+// one start nothing" covers opened only; these need a stored open row that finishes.
+describe("pull request merged and closed", () => {
+  /** Move a stored pull request to `state` on GitHub, now, and deliver its webhook; `overrides` change in the same read. */
+  async function finish(setup: Setup, number: number, state: "merged" | "closed", updatedAt = Date.now(), overrides: { draft?: boolean } = {}) {
+    const pr = setup.github.state.pulls.get(REPOSITORY_ID)!.find((candidate) => candidate.number === number)!;
+    Object.assign(pr, { state: "closed", merged: state === "merged", updatedAt, ...overrides });
+    await signedWebhook(setup.t, "pull_request", pullRequestWebhook(number, "closed"));
+    await drain(setup.t, 20_000);
+  }
+
+  async function threadsBy(setup: Setup) {
+    return (await threads(setup)).map((thread) => ({ automationId: thread.automationId, number: thread.attachedPullRequest?.number }));
+  }
+
+  test("merging runs only the merged Automations, and closing without merging only the closed ones", async () => {
+    const setup = await automationProject({ name: "On open" });
+    const merged = await addAutomation(setup, setup.project._id, { kind: "pull_request.merged", name: "On merge" });
+    const closed = await addAutomation(setup, setup.project._id, { kind: "pull_request.closed", name: "On close" });
+
+    await finish(setup, 1, "merged");
+    expect(await threadsBy(setup)).toEqual([{ automationId: merged.automationId, number: 1 }]);
+    const text = await setup.t.run(async (run) => (await run.db.query("cliMessageChunks").collect()).map((chunk) => chunk.data).join(""));
+    expect(text).toContain("Event for the automation \"On merge\"");
+    expect(text).toContain("Event: Pull request merged");
+
+    await finish(setup, 2, "closed");
+    expect(await threadsBy(setup)).toEqual([
+      { automationId: merged.automationId, number: 1 },
+      { automationId: closed.automationId, number: 2 },
+    ]);
+    // The same close delivered again and a reopen add nothing; closing again runs once more: closed has no key.
+    await signedWebhook(setup.t, "pull_request", pullRequestWebhook(2, "closed"));
+    await drain(setup.t, 20_000);
+    const pr = setup.github.state.pulls.get(REPOSITORY_ID)!.find((candidate) => candidate.number === 2)!;
+    Object.assign(pr, { state: "open", updatedAt: Date.now() });
+    await signedWebhook(setup.t, "pull_request", pullRequestWebhook(2, "reopened"));
+    await drain(setup.t, 20_000);
+    expect(await threads(setup)).toHaveLength(2);
+    await finish(setup, 2, "closed");
+    const runs = await setup.t.run((run) => run.db.query("automationRuns").collect());
+    expect(runs.map((run) => run.automationId)).toEqual([merged.automationId, closed.automationId, closed.automationId]);
+    expect(await threads(setup)).toHaveLength(3);
+  });
+
+  test("a pull request first seen merged or closed, an old close, and a closed draft start nothing", async () => {
+    const setup = await automationProject({ kind: "pull_request.closed" });
+    await addAutomation(setup, setup.project._id, { kind: "pull_request.merged" });
+    openPull(setup.github, 3, { state: "closed", merged: true });
+    openPull(setup.github, 4, { state: "closed" });
+    openPull(setup.github, 5, { draft: true });
+    await signedWebhook(setup.t, "pull_request", pullRequestWebhook(3, "closed"));
+    await signedWebhook(setup.t, "pull_request", pullRequestWebhook(4, "closed"));
+    await signedWebhook(setup.t, "pull_request", pullRequestWebhook(5));
+    await drain(setup.t, 20_000);
+    expect(await setup.t.run((run) => run.db.query("integrationPullRequests").collect())).toHaveLength(5);
+
+    await finish(setup, 1, "merged", Date.now() - 61 * 60_000);
+    // Written, so judged stale rather than dropped as older than the stored row.
+    expect(await setup.t.run(async (run) => (await run.db.query("integrationPullRequests").collect()).find((row) => row.number === 1)?.state)).toBe("merged");
+    await finish(setup, 5, "closed");
+    // A ready pull request turned into a draft and closed before the next read closed as a draft.
+    await finish(setup, 2, "closed", Date.now(), { draft: true });
+    expect(await threads(setup)).toHaveLength(0);
+  });
+
+  test("a stored draft marked ready and merged before the next read runs the merged Automations", async () => {
+    const setup = await automationProject({ kind: "pull_request.merged" });
+    openPull(setup.github, 3, { draft: true });
+    await signedWebhook(setup.t, "pull_request", pullRequestWebhook(3));
+    await drain(setup.t, 20_000);
+    await finish(setup, 3, "merged", Date.now(), { draft: false });
+    expect((await threads(setup)).map((thread) => thread.attachedPullRequest?.number)).toEqual([3]);
+  });
+
+  test("a merged or closed pull request's worktree starts from the target branch, since its branch may be deleted", async () => {
+    const setup = await automationProject({ kind: "pull_request.merged", workspace: "worktree" });
+    await finish(setup, 1, "merged");
+    const [thread] = await threads(setup);
+    expect(thread.git?.worktree).toMatchObject({ baseRef: "main", startFromOrigin: true });
+  });
+
+  test("a run whose Automation changed Trigger after the fan-out starts nothing", async () => {
+    const setup = await automationProject({ kind: "pull_request.merged" });
+    const pullRequestId = await setup.t.run(async (run) => (await run.db.query("integrationPullRequests").first())!._id);
+    const args = { automationId: setup.automationId, pullRequestId, eventId: await anEventId(setup), linkId: setup.repositoryLinkId };
+    await setup.t.mutation(internal.automations.runs.run, { ...args, triggerKind: "pull_request.closed" });
+    expect(await threads(setup)).toHaveLength(0);
+    await setup.t.mutation(internal.automations.runs.run, { ...args, triggerKind: "pull_request.merged" });
+    expect(await threads(setup)).toHaveLength(1);
+  });
+});
+
 // docs/specs/automations.md#conditions. Closest: "an old pull request, one from outside the repository…" drops events
 // by the fixed rules; these need an Automation that stores conditions.
 describe("conditions", () => {
@@ -482,13 +575,11 @@ describe("which project and checkout", () => {
     expect(projectJobs).toHaveLength(101);
   });
 
-  // Extends the fan-out tests: a job queued under slice 1's name, before this deploy, still runs.
-  test("a fan-out job queued under its old name runs the Automations", async () => {
+  // A run job queued before slice 3 carries no Trigger kind; they were all Pull request opened.
+  test("a run job queued without its Trigger kind runs a Pull request opened Automation", async () => {
     const setup = await automationProject();
     const pullRequestId = await setup.t.run(async (run) => (await run.db.query("integrationPullRequests").first())!._id);
-    const legacy = makeFunctionReference<"mutation">("automations/runs:fanOut");
-    await setup.t.mutation(legacy, { triggerKind: "pull_request.opened", pullRequestId, eventId: await anEventId(setup), linkId: setup.repositoryLinkId });
-    await drain(setup.t, 5_000);
+    await setup.t.mutation(internal.automations.runs.run, { automationId: setup.automationId, pullRequestId, eventId: await anEventId(setup), linkId: setup.repositoryLinkId });
     expect(await threads(setup)).toHaveLength(1);
   });
 

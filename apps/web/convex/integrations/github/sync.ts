@@ -20,7 +20,7 @@ import {
   paginateRepositoriesByProviderIdentity,
   updateRepositorySync,
 } from "./lib/integrationRepositoriesRepo";
-import { markWatchesPushed, pullRequestOpenedEvent, refreshLinkedIssues, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
+import { markWatchesPushed, pullRequestEvent, refreshLinkedIssues, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
 import { emitEvents } from "../../lib/events";
 import type { AppEvent } from "../../lib/contracts/appEvents";
 import { listWatchesForHead, listWatchesForPullRequest } from "./lib/integrationPullRequestWatchesRepo";
@@ -223,8 +223,8 @@ export const commitSync = internalMutation({
       if (!result.written) continue;
       if (pullRequest.number <= countedThrough) pullRequestCounts.move(result.previous?.state ?? null, pullRequest.state);
       await refreshLinkedIssues(ctx, job.repositoryId, result.previous, pullRequest);
-      const opened = pullRequestOpenedEvent(result, pullRequest, live.link.projectId, Date.now());
-      if (opened) events.push(opened);
+      const event = pullRequestEvent(result, pullRequest, live.link.projectId, Date.now());
+      if (event) events.push(event);
     }
     await emitEvents(ctx, events);
     // Issues count the same way, and add closed rows only once their history started.

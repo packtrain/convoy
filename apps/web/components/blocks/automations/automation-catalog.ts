@@ -31,6 +31,8 @@ import type {
 
 export const TRIGGER_UI: Record<AutomationTriggerKind, { icon: LucideIcon; group: string; when: string }> = {
   "pull_request.opened": { icon: GitPullRequest, group: "Pull requests", when: "a pull request opens" },
+  "pull_request.merged": { icon: GitMerge, group: "Pull requests", when: "a pull request is merged" },
+  "pull_request.closed": { icon: GitPullRequestClosed, group: "Pull requests", when: "a pull request is closed without merging" },
 };
 
 export const ACTION_UI: Record<AutomationActionKind, { icon: LucideIcon; does: string }> = {
@@ -39,8 +41,6 @@ export const ACTION_UI: Record<AutomationActionKind, { icon: LucideIcon; does: s
 
 /** Catalog entries a later slice builds, listed disabled with a Soon tag (docs/specs/automations.md#ui). */
 export const PLANNED_TRIGGERS: readonly { label: string; icon: LucideIcon; group: string }[] = [
-  { label: "Pull request merged", icon: GitMerge, group: "Pull requests" },
-  { label: "Pull request closed", icon: GitPullRequestClosed, group: "Pull requests" },
   { label: "Issue opened", icon: CircleDot, group: "GitHub Issues" },
   { label: "Issue closed", icon: CircleCheck, group: "GitHub Issues" },
   { label: "Label added to an issue", icon: Tag, group: "GitHub Issues" },

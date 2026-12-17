@@ -693,9 +693,10 @@ cannot make one run. There is no approve command.
 
 ## Automations
 
-An Automation starts a thread when something happens in the project. The first
-Trigger is a pull request opening in a connected repository, and the first
-Action is Start a thread. The commands use the standard `--project` / `--org`
+An Automation starts a thread when something happens in the project. The
+Triggers are a pull request in a connected repository opening (`pr-opened`),
+being merged (`pr-merged`), or being closed without merging (`pr-closed`), and
+the Action is Start a thread. The commands use the standard `--project` / `--org`
 resolution and support `--output <text|json>`.
 
 ```bash
@@ -711,11 +712,15 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
   of its own repository, found by its `origin` remote. A repository with no
   checkout on the profile is skipped.
 - Without `--prompt`, the Trigger's default prompt is stored. Without
-  `--workspace`, each run gets a new worktree from the pull request's branch.
+  `--workspace`, each run gets a new worktree: from the pull request's branch
+  when it opens, and from its target branch when it is merged or closed, since
+  its branch may be deleted by then.
 - Threads stay out of the thread list and show under Background threads.
   `--foreground` keeps them in the list.
 - `update` keeps every flag you leave out. `--no-agent` drops the Project
-  agent, and `--no-foreground` moves threads back to Background threads.
+  agent, and `--no-foreground` moves threads back to Background threads. One
+  exception: `--on` swaps the old Trigger's default prompt, if you never
+  edited it, for the new Trigger's.
 - `--where` adds a condition, and every condition must pass. `field=value`
   matches one value, `field=a,b` any of them, `labels=a+b` all of them, and
   `field~text`, `field^=text`, and `field$=text` text it contains, starts
