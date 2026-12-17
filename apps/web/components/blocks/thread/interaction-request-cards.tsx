@@ -154,27 +154,13 @@ function safeJsonParse(value: string): unknown {
   }
 }
 
-/**
-* Caps the scrollable body of a question card.
-*
-* These cards sit in an auto-height row *outside* the scrolling conversation, so nothing
-* upstream bounds them and a tall question set grows the thread column past its host — in the
-* mini preview that clamped the composer (OS-1602). Only the option list scrolls: a question
-* whose `Send answers` button is offscreen is unanswerable.
-*
-* The rem term is 3.5 option rows, not 4, on purpose — a half-row cap always leaves a row
-* visibly cut, which is the affordance that more options exist (`frontend-development.md`).
-*/
-const QUESTION_BODY_SCROLL = "max-h-[min(32vh,13.125rem)] overflow-y-auto";
-
-/** One question's option list, capped and faded toward whichever edge has more. */
 function QuestionBodyScrollArea({ children }: { children: React.ReactNode }) {
   const [ref, { atTop, atBottom }] = useScrollEdges();
 
   return (
     <div
       ref={ref}
-      className={cn(QUESTION_BODY_SCROLL, scrollEdgeFadeClass(atTop, atBottom))}
+      className={cn("min-h-0 flex-1 overflow-y-auto", scrollEdgeFadeClass(atTop, atBottom))}
     >
       {children}
     </div>
@@ -182,18 +168,20 @@ function QuestionBodyScrollArea({ children }: { children: React.ReactNode }) {
 }
 
 function CardShell({
+  className,
   icon,
   title,
   children,
   toolbar,
 }: {
+  className?: string;
   icon: React.ReactNode;
   title: string;
   children: React.ReactNode;
   toolbar?: React.ReactNode;
 }) {
   return (
-    <div className="group/card min-w-0 rounded-lg border border-border bg-card p-3">
+    <div className={cn("group/card min-w-0 rounded-lg border border-border bg-card p-3", className)}>
       <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
           {icon}
@@ -477,6 +465,7 @@ function QuestionCard({
   if (questions.length <= 1) {
     return (
       <CardShell
+        className="flex h-full flex-col"
         icon={<MessageCircleQuestion className="size-4 shrink-0" />}
         title={title}
         toolbar={<CopyQuestionsToolbar questions={questions} />}
@@ -503,6 +492,7 @@ function QuestionCard({
 
   return (
     <CardShell
+      className="flex h-full flex-col"
       icon={<MessageCircleQuestion className="size-4 shrink-0" />}
       title={title}
       toolbar={
@@ -513,7 +503,7 @@ function QuestionCard({
       }
     >
       <Tabs
-        className="gap-0"
+        className="min-h-0 flex-1 gap-0"
         value={String(activeIndex)}
         onValueChange={(value) => setActiveIndex(Number(value))}
       >
@@ -548,7 +538,7 @@ function QuestionCard({
         </div>
 
         {questions.map((question, index) => (
-          <TabsContent key={index} value={String(index)} className="pt-3">
+          <TabsContent key={index} value={String(index)} className="min-h-0 flex-col pt-3 data-[state=active]:flex">
             <QuestionBodyScrollArea>
               <QuestionFields
                 question={question}
@@ -656,6 +646,7 @@ export function InteractionRequestCards({
       noun={cards.every(request => request.kind === "question" && parsePayload(request).elicitation !== true) ? "questions" : "requests"}
       items={cards.map((request, index) => ({
         id: request.requestId,
+        fullHeight: request.kind === "question" && parsePayload(request).elicitation !== true,
         label: requestLabel(request, index),
         render: (inactive) => {
           const disabled = inactive || respondingIds.has(request.requestId);

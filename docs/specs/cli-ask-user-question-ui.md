@@ -86,24 +86,15 @@ tool part (`message-parts/ask-user-question-part.tsx`).
   exist. This is required because the card also renders inside narrow mini
   previews, where it must shrink rather than widen its host (see
   `cli-thread-embeddable-view.md`).
-- Vertical overflow: the interaction card's **question body is height-capped and
-  scrolls internally**; the header, tab strip, and action row stay pinned
-  outside the scroller. The card sits in an auto-height row *outside* the
-  scrolling conversation, so nothing upstream bounds it — unbounded, a long
-  option set grew the mini preview's fixed-height column past the viewport and
-  clamped the composer (OS-1602). The cap mixes a `vh` and a `rem` term so it
-  stays honest on short viewports. `Send answers` must never live inside the
-  scroller: pushed offscreen, the question becomes unanswerable.
-  The append-only tool part needs no such cap — it renders *inside* the
-  conversation scroller.
-- A capped body must signal that it scrolls, with **both** affordances:
-  - **Peek.** The `rem` cap is a half-multiple of the option row pitch
-    (3.75rem: a described row plus the list gap), so the cut always lands
-    mid-row. A whole-number cap lands cleanly between rows and the list reads
-    as finished — the failure mode users actually reported.
-  - **Fade.** The edge fades via `mask-image`, the same language the tab strip
-    uses on its trailing edge, rotated. In a narrow mini preview the peek alone
-    is too weak: a cut row can pass for a cramped row.
+- Vertical overflow (OS-3071): an active mid-run question fills the main
+  thread panel in both the workspace and mini preview. The question card
+  keeps its border but casts no shadow. The transcript stays
+  mounted but hidden until the question closes or the user switches to an
+  approval or MCP form. The queue and composer stay below the panel. This
+  layout change adds no CLI command. Append-only tool parts stay inline.
+- The question body takes the remaining panel height and scrolls internally.
+  The header, tabs and actions stay outside the scroller. Use `mask-image`
+  to signal overflow:
   - The fade **follows scroll position**, fading only edges that still have
     content past them: bottom at the top of the list, both mid-scroll, top at
     the end, and **none when the content fits**. Every state is load-bearing —

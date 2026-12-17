@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 type StackItem = {
   id: string;
   label: string;
+  fullHeight: boolean;
   render: (inactive: boolean) => ReactNode;
 };
 
@@ -39,7 +40,11 @@ function RequestStackCard({
       hidden={!visible}
       aria-hidden={!present || !visible}
       inert={!present || !visible}
-      className={cn("min-w-0 origin-top rounded-lg bg-card shadow-sm", active ? "relative" : "absolute inset-0")}
+      className={cn(
+        "min-h-0 min-w-0 origin-top rounded-lg bg-card",
+        (depth > 0 || !item.fullHeight) && "shadow-sm",
+        active ? "relative" : "absolute inset-0",
+      )}
       style={{ zIndex: 10 - depth, gridArea: "1 / 1" }}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1, y: -Math.min(depth, 4) * (expanded ? 44 : 12), scale: 1 - Math.min(depth, 4) * (expanded ? 0.012 : 0.025) }}
@@ -57,7 +62,7 @@ function RequestStackCard({
         </div>
       ) : null}
       <div ref={registerBody} role="group" aria-label={`Pending request: ${item.label}`}
-        data-request-body hidden={!active} inert={!active} tabIndex={-1} className="outline-none">
+        data-request-body hidden={!active} inert={!active} tabIndex={-1} className="h-full outline-none">
         {item.render(!active)}
       </div>
     </motion.div>
@@ -77,7 +82,10 @@ export function InteractionRequestStack({ items, noun, className }: {
   const bodies = useRef(new Map<string, HTMLDivElement>());
   const pickerSelection = useRef<string | null>(null);
   const reducedMotion = useReducedMotion() === true;
-  const activeId = items.find(item => item.id === selectedId)?.id ?? items[0]?.id;
+  const active = items.find(item => item.id === selectedId) ?? items[0];
+  const activeId = active?.id;
+  const fullHeight = active?.fullHeight;
+  const previewCount = Math.min(3, Math.max(0, items.length - 1));
   const ordered = [activeId, ...items.filter(item => item.id !== activeId).map(item => item.id)];
   const expanded = hovered || items.some(item => item.id === focusedPreviewId && item.id !== activeId);
 
@@ -94,11 +102,13 @@ export function InteractionRequestStack({ items, noun, className }: {
   }
 
   return (
-    <section aria-label="Pending requests" className={cn("relative min-w-0", className)}>
-      <div data-testid="request-deck" data-expanded={expanded} className="relative isolate"
-        style={{ paddingTop: Math.min(3, Math.max(0, items.length - 1)) * 12 }}
+    <section aria-label="Pending requests" data-question-panel={fullHeight || undefined}
+      className={cn("relative min-w-0", className, fullHeight && "col-start-1 row-start-1 flex min-h-0 flex-col overflow-hidden pt-2")}>
+      <div data-testid="request-deck" data-expanded={expanded} className="relative isolate flex min-h-0 flex-1 flex-col"
+        style={{ paddingTop: previewCount * 12 }}
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
-        <div className="relative grid min-w-0">
+        <div className="relative grid min-h-0 min-w-0 flex-1 motion-safe:transition-[margin]"
+          style={{ marginTop: fullHeight && expanded ? previewCount * 32 : 0 }}>
           <AnimatePresence initial={false}>
             {items.map(item => (
               <RequestStackCard key={item.id} item={item} depth={ordered.indexOf(item.id)}
