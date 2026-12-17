@@ -307,12 +307,10 @@ is not required before release. Existing bounded scans remain unchanged.
   - `cliContext.continuationId`
 - `cliMessages.complete` and `cliMessages.fail` must preserve an already stored
   `cliContext.continuationId` when called without `cliContext`.
-- Before each Thread run, CLI resolves the latest continuation from the newest
-  assistant message, including failed or streaming assistant turns, via:
-  - `cliMessages.getLatestContinuationForThread`
-- No fallback to chunk storage or older assistant rows is required. If the
-  newest assistant message has no persisted continuation id, the thread is not
-  resumable.
+- Before each thread run, the CLI calls `cliMessages.getResumeHandleForThread`.
+  See [message context](cli-message-context.md#claude-resume-after-stop-os-3084)
+  for the fallback order when Stop interrupts a Claude fork before it writes
+  a transcript. Resolve the session before submitting the prompt or command once.
 - Claude follow-up runs use the Agent SDK `resume: <continuationId>` +
   `forkSession: true` options (equivalent to `--resume … --fork-session`).
 - If a Claude run reports completed status but no `session_id`/`sessionId` is observed in output, run completion must fail.

@@ -77,6 +77,7 @@ export interface RunnerExecutionOptions {
   /** Signed CLI thread context from run start; set on the runtime as CONVOY_THREAD_CONTEXT. Absent when attribution is off. */
   threadContext?: string;
   continuationId?: string;
+  claudeResumeFallbacks?: (string | null)[];
   /** Codex: `continuationId` is another thread's session; fork it through this turn instead of resuming (OS-2073). */
   forkTurnId?: string;
   cliMode?: CliMode;

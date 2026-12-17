@@ -23,7 +23,7 @@ import {
   claudeAuthEnv,
 } from "../../../lib/config/provider-keys.js";
 import type { ClaudeAuth } from "../../../lib/config/credentials/validators.js";
-import { extractClaudeCodeContinuationId } from "./continuation.js";
+import { extractClaudeCodeContinuationId, hasClaudeSession } from "./continuation.js";
 import { createClaudeCanUseTool, createClaudeOnElicitation, toClaudePermissionMode } from "./interactions.js";
 import { PLAN_MODE_SYSTEM_PROMPT } from "./prompts.js";
 import { isSilentThinkingFrame } from "./streaming.js";
@@ -984,6 +984,7 @@ export function createFileStreamRunner(
 export type CreateClaudeQuery = typeof query;
 
 export interface ClaudeCodeRunnerOptions {
+  hasSession?: (sessionId: string, directory: string) => Promise<boolean>;
   /** Test seam: replaces the Agent SDK `query` entry point. */
   createQuery?: CreateClaudeQuery;
   /** Emit `stream_event` partial messages for live token streaming. */
@@ -1056,6 +1057,7 @@ export function createClaudeCodeRunner(
   runnerOptions?: ClaudeCodeRunnerOptions
 ): CliRuntimeRunner {
   const createQuery = runnerOptions?.createQuery ?? query;
+  const hasSession = runnerOptions?.hasSession ?? hasClaudeSession;
   sweepStaleSettingsDirs();
   let runtimeExited: Promise<void> = Promise.resolve();
   let activeChild: ChildProcess | null = null;
@@ -1165,6 +1167,11 @@ export function createClaudeCodeRunner(
 
       try {
         const executable = await resolveClaudeExecutablePath();
+        for (const fallback of options.claudeResumeFallbacks ?? []) {
+          if (!options.continuationId || await hasSession(options.continuationId, workingDirectory)) break;
+          options = { ...options, continuationId: fallback ?? undefined };
+        }
+        if (usageCommand) continuationId = options.continuationId;
 
         const bootstrapMessages =
           options.inputFormat === "stream-json"

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -257,7 +257,12 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     await runner.shutdown();
   });
 
-  it("streams SDK messages as chunks and returns the continuation id", async () => {
+  it.each([
+    { prompt: "prompt", fallbacks: undefined, readable: false, resume: "session-prev" },
+    { prompt: "/compact", fallbacks: ["older-stop", "saved"], readable: false, resume: "saved" },
+    { prompt: "follow up", fallbacks: ["saved"], readable: true, resume: "session-prev" },
+    { prompt: "first follow up", fallbacks: [null], readable: false, resume: undefined },
+  ])("streams SDK messages and resumes $resume for $prompt", async ({ prompt, fallbacks, readable, resume }) => {
     const { createQuery, calls } = createQueryMock({
       messages: [
         SESSION_MESSAGE,
@@ -266,12 +271,14 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       ],
     });
 
-    const runner = createClaudeCodeRunner({ createQuery });
+    const hasSession = vi.fn().mockResolvedValue(readable);
+    const runner = createClaudeCodeRunner({ createQuery, hasSession });
     const { chunks, result } = await drain(
-      runner.execute("/repo", "prompt", {
+      runner.execute("/repo", prompt, {
         threadId: "thread_test",
         cliType: "claude-code",
         continuationId: "session-prev",
+        claudeResumeFallbacks: fallbacks,
       })
     );
 
@@ -282,18 +289,46 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     expect(result?.continuationId).toBe("session-123");
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.prompt).toBe("prompt");
+    expect(calls[0]?.prompt).toBe(prompt);
+    expect(calls[0]?.options?.resume).toBe(resume);
+    expect(calls[0]?.options?.forkSession).toBe(resume ? true : undefined);
+    if (fallbacks) expect(hasSession).toHaveBeenCalledWith("session-prev", "/repo");
+    else expect(hasSession).not.toHaveBeenCalled();
     expect(calls[0]?.options).toMatchObject({
       cwd: "/repo",
       pathToClaudeCodeExecutable: "/mock/claude",
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
-      resume: "session-prev",
-      forkSession: true,
       settingSources: ["user", "project", "local"],
       systemPrompt: { type: "preset", preset: "claude_code" },
       tools: { type: "preset", preset: "claude_code" },
     });
+  });
+
+  // Unlike the mocked resume cases, exercise the SDK's empty result on a filesystem error.
+  it.each(["missing", "unreadable"])("handles a %s Claude session store after Stop", async (store) => {
+    const { createQuery, calls } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
+    const runner = createClaudeCodeRunner({ createQuery });
+    const config = mkdtempSync(join(tmpdir(), "convoy-claude-store-"));
+    vi.stubEnv("CLAUDE_CONFIG_DIR", store === "missing" ? config : join(process.cwd(), "package.json"));
+    try {
+      const run = drain(runner.execute(process.cwd(), "follow up", {
+        threadId: "thread_test", cliType: "claude-code",
+        continuationId: "11111111-1111-4111-8111-111111111111", claudeResumeFallbacks: [null],
+      }));
+      if (store === "missing") {
+        await run;
+        expect(calls).toHaveLength(1);
+        expect(calls[0].options?.resume).toBeUndefined();
+      } else {
+        await expect(run).rejects.toThrow(/ENOTDIR/);
+        expect(calls).toHaveLength(0);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(config, { recursive: true, force: true });
+      await runner.shutdown();
+    }
   });
 
   it("drops thinking_tokens frames and empty thinking deltas", async () => {

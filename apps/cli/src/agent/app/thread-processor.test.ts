@@ -10,6 +10,7 @@ import {
   createMessageHandler,
   sliceRunMessagesAtSoloRunBoundary,
   type PendingChat,
+  type ThreadResumeHandle,
   type SteerRequestedUserMessage,
   type UnprocessedUserMessage,
 } from "./thread-processor.js";
@@ -134,7 +135,7 @@ describe("message-handler", () => {
 
   function setQueryResponses(params: {
     pendingRuns?: UnprocessedUserMessage[][];
-    continuationIds?: Array<string | null | { continuationId: string; forkTurnId?: string }>;
+    continuationIds?: Array<string | ThreadResumeHandle>;
   }): void {
     const sequence: Array<{ kind: "pending" | "continuation"; value: unknown }> = [];
     const pendingRuns = [...(params.pendingRuns ?? [])];
@@ -480,12 +481,14 @@ describe("message-handler", () => {
       runtimeCommand: true, content: [{ type: "text", data: "/old-command", timestamp: 1000 }] });
     const command = makeUserMessage({ runtimeCommand: true, content: [{ type: "text", data: "/compact", timestamp: 2000 }] });
     const next = makeUserMessage({ content: [{ type: "text", data: "Continue the conversation", timestamp: 3000 }] });
-    setQueryResponses({ pendingRuns: [[history, command, next], [history, next], []], continuationIds: ["previous", "after-command"] });
+    const previous = cliType === "claude-code" ? { continuationId: "stopped", claudeResumeFallbacks: ["previous"] } : "previous";
+    setQueryResponses({ pendingRuns: [[history, command, next], [history, next], []], continuationIds: [previous, "after-command"] });
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat({ cliType }));
     await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
     const calls = vi.mocked(mockRunner.execute).mock.calls;
     expect(calls[0][1]).toBe("/compact");
+    expect(calls[0][2].claudeResumeFallbacks).toEqual(cliType === "claude-code" ? ["previous"] : undefined);
     expect(calls[1][1]).toContain("Interrupted conversation history");
     expect(calls[1][1]).toContain("/old-command");
     expect(calls[1][2].runtimeCommand).toBeUndefined();

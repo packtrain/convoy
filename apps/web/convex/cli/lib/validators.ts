@@ -35,6 +35,7 @@ import { isThreadDone } from "./watchStatus";
 /** What the next run resumes; `forkTurnId` when Codex must fork another thread's session (OS-2073). */
 export const cliResumeHandleValidator = v.object({
   continuationId: v.string(),
+  claudeResumeFallbacks: v.optional(v.array(v.union(v.string(), v.null()))),
   forkTurnId: v.optional(v.string()),
 });
 export type CliResumeHandle = Infer<typeof cliResumeHandleValidator>;

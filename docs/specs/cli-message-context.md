@@ -83,7 +83,7 @@ tail** (below). No fallback to chunk metadata is required; if no assistant row
 carries a continuation id, the thread is non-resumable.
 
 The CLI reads `cliMessages.getResumeHandleForThread`, which returns
-`{ continuationId, forkTurnId? } | null`. `forkTurnId` is set when the session
+`{ continuationId, forkTurnId?, claudeResumeFallbacks? } | null`. `forkTurnId` is set when the session
 belongs to another thread and Codex must fork it through that turn instead of
 resuming it (OS-2073): the handle is a fork's copied reply (`runId` equals
 `forkedFrom.runId`) that carries a `turnId`, or the fork seed with
@@ -91,6 +91,23 @@ resuming it (OS-2073): the handle is a fork's copied reply (`runId` equals
 0.84.0 and the local resume command. It returns null when the handle must be
 forked, so an old CLI opens a fresh session rather than appending the branch
 to the parent's.
+
+### Claude resume after Stop (OS-3084)
+
+Claude can announce a fork ID before writing its transcript. When the newest
+resume point is a user-stopped Claude turn, keep that ID first. Return older
+stopped IDs in `claudeResumeFallbacks`, newest first, then the first ordinary
+checkpoint. Skip failed attempts reporting `No conversation found with session ID:`.
+Their initialization IDs do not identify a conversation. Only at the start of
+history may the list end with a fork seed or, without a seed, `null` for a fresh
+start. Never cross a completed or streaming turn without an ID or the scan limit.
+
+The CLI checks each stopped ID before moving to the next candidate. A readable
+transcript wins. The SDK can also return no messages on a read error, so the
+CLI checks the local Claude store for a nonempty transcript before falling back.
+Leave ambiguous transcripts to Claude and surface filesystem errors. Never skip
+an ordinary checkpoint. This lookup does not change which prompts are pending.
+`/compact` runs alone and the next ordinary send carries stopped input as history.
 
 ## Stranded Tail Rule (OS-1672)
 

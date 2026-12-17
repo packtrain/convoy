@@ -829,6 +829,7 @@ export function createMessageHandler(
               threadId: chat._id as string,
               threadContext: started.threadContext,
               continuationId: resume?.continuationId,
+              claudeResumeFallbacks: resume?.claudeResumeFallbacks,
               forkTurnId: resume?.forkTurnId,
               cliMode,
               cliModel,

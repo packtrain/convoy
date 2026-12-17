@@ -1599,6 +1599,16 @@ describe("cliMessages", () => {
       expect(await asUser.query(api.cli.messages.getLatestContinuationForThread, { threadId: fork._id })).toBe("session-seed");
       // A Claude seed resumes with forkSession, so nothing to fork through.
       expect(await asUser.query(api.cli.messages.getResumeHandleForThread, { threadId: fork._id })).toEqual({ continuationId: "session-seed" });
+      const fresh = await ctx.cliThread(user._id, project._id, profile._id);
+      for (const thread of [fork, fresh]) {
+        await ctx.cliMessage(thread._id, profile._id, {
+          role: "assistant", status: "failed", errorMessage: "Response stopped by user",
+          cliContext: { continuationId: "stopped" },
+        });
+        expect(await asUser.query(api.cli.messages.getResumeHandleForThread, { threadId: thread._id })).toEqual({
+          continuationId: "stopped", claudeResumeFallbacks: [thread === fork ? "session-seed" : null],
+        });
+      }
     });
 
     test("never resumes another thread's Codex session without the turn to fork through (OS-2073)", async () => {
@@ -1758,6 +1768,19 @@ describe("cliMessages", () => {
       });
 
       expect(continuationId).toBe("session-failed");
+
+      const handle = () => asUser.query(api.cli.messages.getResumeHandleForThread, { threadId: chat._id });
+      expect(await handle()).toEqual({ continuationId: "session-failed" });
+      for (const [index, session] of ["stop-one", "stop-two", "rejected-init"].entries()) {
+        await ctx.cliMessage(chat._id, profile._id, {
+          role: "assistant", cliType: "claude-code", status: "failed", content: [], createdAt: 3000 + index,
+          cliContext: { continuationId: session },
+          errorMessage: index === 2 ? "No conversation found with session ID: stop-two" : "Response stopped by user",
+        });
+        if (index >= 1) expect.soft(await handle()).toEqual({
+          continuationId: "stop-two", claudeResumeFallbacks: ["stop-one", "session-failed"],
+        });
+      }
     });
 
     // A turn with no persisted continuation is stranded, not a dead end: resume

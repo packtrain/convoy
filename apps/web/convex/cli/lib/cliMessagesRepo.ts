@@ -100,8 +100,11 @@ export async function scanStrandedTail(
   ctx: Ctx,
   threadId: Id<"cliThreads">,
   /** Exclusive `createdAt` cutoff: a fork seeds from the parent's previous turn (OS-1397). */
-  before?: number
+  before?: number,
+  collectClaudeFallbacks = false
 ): Promise<{
+  stoppedClaudeSessions: string[];
+  reachedStart?: boolean;
   strandedRunIds: Set<string>;
   continuationId: string | null;
   /** The run and Codex turn of the row that carries `continuationId`. */
@@ -116,24 +119,32 @@ export async function scanStrandedTail(
     .order("desc");
 
   const strandedRunIds = new Set<string>();
+  const stoppedClaudeSessions: string[] = [];
   let scanned = 0;
   for await (const assistant of assistants) {
     if (scanned++ >= STRANDED_ASSISTANT_SCAN_LIMIT) {
       console.warn(
         `scanStrandedTail: no settled assistant within ${STRANDED_ASSISTANT_SCAN_LIMIT} rows for thread ${threadId}; treating tail as settled`
       );
-      return { strandedRunIds: new Set(), continuationId: null, resumable: null };
+      return { strandedRunIds: new Set(), continuationId: null, resumable: null, stoppedClaudeSessions };
     }
     // A script turn (OS-1886) never touches the agent session; look past it.
     if (assistant.scriptResult !== undefined) {
       continue;
     }
     const continuationId = assistant.cliContext?.continuationId;
+    if (collectClaudeFallbacks && assistant.cliType === "claude-code" && assistant.status === "failed") {
+      if (assistant.errorMessage?.startsWith("No conversation found with session ID: ")) continue;
+      if (continuationId && assistant.errorMessage === STREAM_CANCELLED_BY_USER_REASON) {
+        stoppedClaudeSessions.push(continuationId);
+        continue;
+      }
+    }
     if (continuationId !== undefined) {
-      return { strandedRunIds, continuationId, resumable: { runId: assistant.runId, turnId: assistant.cliContext?.turnId } };
+      return { strandedRunIds, continuationId, stoppedClaudeSessions, resumable: { runId: assistant.runId, turnId: assistant.cliContext?.turnId } };
     }
     if (assistant.status === "completed" || assistant.status === "streaming") {
-      return { strandedRunIds, continuationId: null, resumable: null };
+      return { strandedRunIds, continuationId: null, resumable: null, stoppedClaudeSessions };
     }
     // Stop must not replay cancelled work on the next send (OS-2046).
     if (assistant.errorMessage === STREAM_CANCELLED_BY_USER_REASON &&
@@ -143,7 +154,7 @@ export async function scanStrandedTail(
       strandedRunIds.add(runId);
     }
   }
-  return { strandedRunIds, continuationId: null, resumable: null };
+  return { strandedRunIds, continuationId: null, resumable: null, stoppedClaudeSessions, reachedStart: true };
 }
 
 /**
@@ -151,8 +162,14 @@ export async function scanStrandedTail(
  * another thread's and Codex must fork it first (OS-2073, cli-thread-fork.md).
  */
 export async function resolveResumeHandle(ctx: Ctx, chat: Doc<"cliThreads">): Promise<CliResumeHandle | null> {
-  const { continuationId, resumable } = await scanStrandedTail(ctx, chat._id);
+  const { continuationId, resumable, stoppedClaudeSessions: stopped, reachedStart } =
+    await scanStrandedTail(ctx, chat._id, undefined, chat.cliType === "claude-code");
   const { forkedFrom } = chat;
+  if (stopped.length) {
+    const claudeResumeFallbacks: (string | null)[] = stopped.slice(1);
+    if (continuationId || reachedStart) claudeResumeFallbacks.push(continuationId ?? forkedFrom?.continuationId ?? null);
+    return { continuationId: stopped[0], claudeResumeFallbacks };
+  }
   if (continuationId !== null) {
     const copied = forkedFrom?.runId !== undefined && resumable?.runId === forkedFrom.runId;
     return copied ? borrowedHandle(chat.cliType, continuationId, resumable?.turnId) : { continuationId };
