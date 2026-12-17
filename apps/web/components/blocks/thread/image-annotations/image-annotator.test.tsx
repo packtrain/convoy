@@ -65,6 +65,13 @@ test("the viewer opens with its tools ready; tool keys never reach the page's ow
   document.removeEventListener("keydown", pageShortcut);
   expect(screen.queryByRole("button", { name: "Annotate" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  const image = document.querySelector("svg image")!;
+  fireEvent.click(image);
+  fireEvent.click(arrow);
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(image.closest("svg")!.parentElement!.parentElement!);
+  expect(onClose).toHaveBeenCalledOnce();
+  onClose.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(onClose).toHaveBeenCalledOnce();
 });
@@ -88,6 +95,9 @@ test("Save stays dimmed until the marks change; closing with unsaved marks asks 
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(save.hasAttribute("disabled")).toBe(false);
 
+  fireEvent.click(save.parentElement!.parentElement!);
+  expect(await screen.findByText("Discard changes?")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(await screen.findByText("Discard changes?")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));

@@ -33,7 +33,8 @@ to them.
   zoom, because they fight drawing. The toolbar sits in a band at the top, with
   Save at its end. The bottom band shows "N/M" (when the message has
   more than one such image), the file name, and the caption. An X in the
-  top-right corner, like the lightbox's, closes the annotator without saving.
+  top-right corner closes the annotator. Clicking or tapping the black backdrop
+  around the image, toolbar, or file name does the same.
   Save stays dimmed until the marks differ from the last save. Closing with
   unsaved marks asks "Discard changes?" first: Keep editing or Discard.
 - Arrows at the sides (and ← →) move to the message's other images that can be

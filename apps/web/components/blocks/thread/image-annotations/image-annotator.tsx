@@ -50,7 +50,11 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: typeof MapPin }[] =
 ];
 /** The annotator portals out of a composer pill, but React events still bubble to the composer's form and handlers. */
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
-const stopBubbling = { onClick: stop, onSubmit: stop, onPointerDown: stop, onMouseDown: stop, onFocus: stop, onBlur: stop };
+const stopBubbling = { onSubmit: stop, onPointerDown: stop, onMouseDown: stop, onFocus: stop, onBlur: stop };
+const backdropClick = (close: () => void) => (event: React.MouseEvent) => {
+  event.stopPropagation();
+  if (event.target === event.currentTarget) close();
+};
 /** The toolbar's band above the image and the file name's below it. */
 const TOP_BAND = 64;
 const BOTTOM_BAND = 64;
@@ -97,7 +101,7 @@ export function ImageAnnotator({
         {size && size !== "error" ? (
           <AnnotatorContent src={src} fileName={fileName} size={size} initial={initial} saveLabel={saveLabel} onSave={onSave} onClose={onClose} {...nav} />
         ) : (
-          <DialogPrimitive.Content aria-describedby={undefined} onKeyDown={(e) => e.stopPropagation()} {...stopBubbling} className="fixed inset-0 z-50 flex items-center justify-center bg-black outline-none">
+          <DialogPrimitive.Content aria-describedby={undefined} onKeyDown={(e) => e.stopPropagation()} {...stopBubbling} onClick={backdropClick(onClose)} className="fixed inset-0 z-50 flex items-center justify-center bg-black outline-none">
             <DialogTitle className="sr-only">{fileName}</DialogTitle>
             {size === "error" ? (
               <div className="flex flex-col items-center gap-3 text-sm text-white/80">
@@ -161,6 +165,7 @@ function AnnotatorContent({
   const unsaved = marksSignature({ shapes, frames, whole }) !== savedSignature;
   const [confirmClose, setConfirmClose] = useState(false);
   const requestClose = () => (unsaved ? setConfirmClose(true) : onClose());
+  const onBackdropClick = backdropClick(requestClose);
   // Shown in view mode too, so an annotated image always shows what will be sent.
   const showFrames = tall && !whole && shapes.length > 0;
   const openNote = shapes.find((s): s is Extract<Shape, { kind: "note" }> => s.id === openNoteId && s.kind === "note") ?? null;
@@ -320,6 +325,7 @@ function AnnotatorContent({
       className="fixed inset-0 z-50 bg-black text-white outline-none"
       onKeyDown={onKeyDown}
       {...stopBubbling}
+      onClick={onBackdropClick}
       // Escape closes an open comment or drops the selection, then closes the viewer (asking first if marks are unsaved).
       onEscapeKeyDown={(e) => {
         if (!selectedId && !openNoteId && !unsaved) return;
@@ -329,7 +335,7 @@ function AnnotatorContent({
       }}
     >
       {/* A tall image scrolls at a readable width instead of shrinking to fit the screen. */}
-      <div ref={scrollRef} className={cn("absolute inset-x-0 flex justify-center px-4", tall ? "items-start overflow-y-auto" : "items-center")} style={{ top: TOP_BAND, bottom: BOTTOM_BAND }}>
+      <div ref={scrollRef} onClick={onBackdropClick} className={cn("absolute inset-x-0 flex justify-center px-4", tall ? "items-start overflow-y-auto" : "items-center")} style={{ top: TOP_BAND, bottom: BOTTOM_BAND }}>
         <div
           className={cn("relative", tall && "mb-6", tool !== "select" ? "cursor-crosshair" : "cursor-default")}
           style={{ width: tall ? "min(100%, 48rem)" : `min(100%, ${size.width}px, calc((100vh - ${TOP_BAND + BOTTOM_BAND + 16}px) * ${size.width / size.height}))` }}
@@ -352,7 +358,7 @@ function AnnotatorContent({
         </div>
       </div>
 
-      <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-center px-16" style={{ height: TOP_BAND }}>
+      <div onClick={onBackdropClick} className="absolute inset-x-0 top-0 z-10 flex items-center justify-center px-16" style={{ height: TOP_BAND }}>
         <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-background/90 p-1 text-foreground shadow-sm backdrop-blur-sm">
           {TOOLS.map(({ tool: t, label, key, icon: Icon }) => (
             <button
@@ -399,7 +405,7 @@ function AnnotatorContent({
           </Button>
         </div>
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-center px-4" style={{ height: BOTTOM_BAND }}>
+      <div onClick={onBackdropClick} className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-center px-4" style={{ height: BOTTOM_BAND }}>
         <div className="flex max-w-[min(80vw,40rem)] items-baseline gap-2 rounded-lg border border-border bg-background/90 px-4 py-2 text-sm text-foreground shadow-sm backdrop-blur-sm">
           {position ? <span className="shrink-0 tabular-nums text-muted-foreground">{position}</span> : null}
           <DialogTitle className="truncate text-sm font-normal">{name}</DialogTitle>
