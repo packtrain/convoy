@@ -17,6 +17,11 @@ Terms to add to `CONTEXT.md`:
   can be viewed and restored.
 - **Artifact pin**: a team-wide shortcut to an artifact in the project's
   sidebar.
+- **Artifact preview**: an artifact's plain-text card summary (see `preview`
+  below).
+
+OS-2860 added Project artifact, Private artifact, and Artifact preview. The
+version and pin terms land with their slices.
 
 ## Data model
 
@@ -71,24 +76,42 @@ Fields that change from `taskArtifacts`:
     one.
   - **No UI for editing it.** An HTML upload from the UI has no preview, and
     its card shows only the name and time.
+  - **Derivation:** the first 4,000 characters go through the editor's
+    Markdown parser, and the preview is the text the editor shows, one line per
+    block (a table row is one line). A leading H1 is dropped (cards show the
+    name already), as are images and blank lines. Code keeps its text and
+    spacing, entities decode, and raw HTML stays text as in the editor. The
+    result is cut at 500 characters. A writer's preview is trimmed and cut at
+    500.
+  - `migrations:backfillArtifactPreviews` derives it for Markdown saved before
+    previews existed.
 - **Owner** is `createdBy`. An agent's artifact belongs to the person whose CLI
   profile or API key ran the agent, the same as agent attribution
   ([agent-attribution.md](agent-attribution.md)). Ownership does not transfer
   in v1.
 
+- `nameSortKey?: string`: the lowercased name, written on create and rename,
+  so the Name sort ignores case. Every project artifact has it; task artifacts
+  created before OS-2860 don't, and no list sorts them by name.
+
 Indexes. Each list index exists once per sort key `S`: `updatedAt`,
-`createdAt`, `name`.
+`createdAt`, `nameSortKey`.
 
 - `[projectId, visibility, S]`: the team list. "Shared with you" filters it to
   other owners.
 - `[projectId, createdBy, visibility, S]`: Private and Shared by you.
 - "Owned by anyone" (team plus your private) and "Owned by you" (your team plus
   your private) merge two ranges with `mergedStream`, then paginate.
-- `[projectId, taskId, fileName]`: fileName uniqueness. `by_task_and_fileName`
-  with `taskId` absent would span every project; it stays until `projectId` is
-  required.
+- `[projectId, taskId, fileName]`: fileName uniqueness, within a task or
+  among the project's own artifacts. `projectId` is already required, so it
+  replaced `by_task_and_fileName`.
 - `search_name` on `name`, filter fields `projectId`, `visibility`,
-  `createdBy`: name search, one team search plus one private search.
+  `createdBy`, `contentType`: name search, one team search plus one private
+  search. A search ranks by relevance, so the sort is ignored while it runs.
+  The server keeps the query's first 16 runs of letters and digits, the terms
+  Convex reads and its limit. A query of only punctuation lists everything.
+- OS-2860 ships the team index per sort key. The `createdBy` indexes come with
+  Private artifacts, the first reader of them.
 - a task's artifacts: unchanged, `by_task_and_updatedAt`.
 
 The Type filter is a stream filter, not an index field.
@@ -118,11 +141,22 @@ and `createdAt`.
 `taskId` was only a permission anchor. It is replaced by `projectId`, plus the
 artifact's visibility check. Comment rows keep everything else.
 
+- OS-2860 widens both: `projectId` is optional until
+  `migrations:backfillArtifactCommentProjects` has run on every install, and
+  `taskId` is optional (absent on project artifacts' comments). New comments
+  store `projectId`, and `taskId` when the artifact has a task.
+- Every comment check loads the comment's artifact and runs the artifact's
+  check, so a project artifact's comments need no task and no stored anchor.
+- Dropping the comment `taskId` comes later, behind an upgrade stop. Its
+  readers come with later slices: comment notifications
+  ([OS-2866](#notifications)) find a project's comments by `projectId`.
+
 ## Permissions
 
 - **Team artifacts** use the existing project permissions: `TASK_VIEW` to read
-  and comment, `TASK_UPDATE` to create, edit, move, and delete. There are
-  no new permission keys.
+  and resolve comments, `COMMENT_CREATE` to post and reply (viewers can't, as
+  in [artifact comments](artifact-comments.md)), `TASK_UPDATE` to create, edit,
+  move, and delete. There are no new permission keys.
 - **A private artifact** is visible only to its owner, who must also hold
   `TASK_VIEW`. Project and org admins cannot read it. Agents acting as the
   owner have the owner's access. Every other caller gets "not found", never
@@ -162,6 +196,8 @@ Rules:
 
 ## Lifecycle
 
+- Projects are only soft-deleted today, which hides their artifacts with them;
+  a permanent project delete has to cascade them when it arrives.
 - Permanently deleting a task deletes the artifacts it owns.
 - Deleting an artifact deletes its content, versions, and comments.
 - The archived-task read-only rule applies only to task artifacts.
@@ -195,7 +231,10 @@ Route: `/o/<org>/<alias>/artifacts`, built with `appRoute` (hard rule 17). The
 sidebar's **Artifacts** sub-item sits under Threads.
 
 - **Pagination:** the grid and the list load pages as you scroll
-  (`usePaginatedQuery`). Sort, owner, type and search run on the server.
+  (`usePaginatedQuery`). Sort, owner, type and search run on the server. A
+  type filter reads at most 500 rows a page, so a page can come back empty
+  with more to read: the page keeps loading and says "No artifacts match"
+  only once the list ends.
 - **Toolbar** sits under the page header, aligned with the grid, and uses the
   app's standard controls:
   - search on name, on the left;
@@ -220,6 +259,15 @@ sidebar's **Artifacts** sub-item sits under Threads.
   Delete….
 - **Opening an artifact** uses the existing full-page route. Its "Back to task"
   button reads "Back to artifacts" for project artifacts.
+- **Images** pasted into any artifact upload against its project
+  (`projects/files` takes `projectId` or `taskId`), so project artifacts take
+  images too.
+- **HTML artifacts** open on the full page read-only, as on a task: they are
+  renamed there, their content changes through the CLI or MCP, and they take
+  no comments ([task artifacts](task-artifacts.md)).
+- OS-2860 ships search, the layout toggle, Type, Sort, New document, and
+  Upload. Viewers see no create actions. The owner filter, Private document, pins, and the `...` menu come
+  with their slices.
 - **The header** shows the Private/Team menu (owner only), pin,
   version history, comments, Download, and Send to thread.
 
@@ -266,6 +314,19 @@ alias for existing scripts.
 - `create [--task <ref> | --project] [--private|--team] --name … (--content … | --content-file …) [--content-type markdown|html] [--preview …]`
 - `update <id> [--name …] [--content … | --content-file …] [--preview …] [--private|--team]`
 - `--preview` is rejected for Markdown artifacts, whose preview is derived.
+- On `create`, `--project` takes an optional value (`--project [id]`), so a
+  bare `--project` parses before the next option. Every other command still
+  needs the value. A bare `--project` keeps a project named earlier, before
+  the subcommand or on it (`--project OTHER … --project`). An empty value
+  (`--project ""`, `--project=`) fails instead of meaning the configured
+  project. With a task (`<taskId>` or
+  `--task`), `--project` only scopes the ref as before. Without one, it names
+  the project the artifact goes to: the configured project when bare.
+- Until the agent defaults ship with Private artifacts, `create` with neither
+  a task nor `--project` fails and says to pass one.
+- `list` without a task reads every page of the team list.
+- `upload-image` still takes a task: project files belong to the project, so
+  any task of it works for a project artifact's images.
 - `replace <id> …` (unchanged rules)
 - `move <id> (--to-task <ref> | --to-project)`
 - `pin <id>`, `unpin <id>`
@@ -285,9 +346,13 @@ agent context, and agents already know these names.
   caller can see.
 - `get_task_artifact` adds `versionId`.
 - `update_task_artifact` adds `visibility` and `preview`.
-- `list_task_artifacts` returns `preview` in each summary, so agents can scan
-  artifacts without fetching content.
+- `list_task_artifacts` returns `preview` in each summary that has one, so
+  agents can scan artifacts without fetching content.
 - `move_task_artifact`: `taskId: null` moves to the project.
+- OS-2860 ships `create_task_artifact`'s `project` and `preview`, `preview` on
+  `update_task_artifact`, and the project list, which returns its first 100
+  artifacts. Until the agent defaults ship, `create_task_artifact` needs
+  `taskId` or `project: true`.
 - New tool: `list_task_artifact_versions { artifactId }`.
 - **No MCP tools for pins or restore.** Pinning arranges the sidebar for
   people, and restore is a human decision after reading history. Both stay

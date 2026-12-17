@@ -7,6 +7,11 @@ export const artifactContentTypeValidator = v.union(v.literal("markdown"), v.lit
 
 export type TaskArtifactContentType = Infer<typeof artifactContentTypeValidator>;
 
+export const artifactVisibilityValidator = v.union(v.literal("private"), v.literal("team"));
+
+export const artifactListSortValidator = v.union(v.literal("updatedAt"), v.literal("createdAt"), v.literal("name"));
+export type ArtifactListSort = Infer<typeof artifactListSortValidator>;
+
 /** Only Markdown artifacts get a live doc (docs/specs/task-artifacts.md#live-editing); HTML never does. */
 export function canHaveLiveDoc(artifact: Pick<Doc<"artifacts">, "contentType">): boolean {
   return artifact.contentType === "markdown";
@@ -15,9 +20,12 @@ export function canHaveLiveDoc(artifact: Pick<Doc<"artifacts">, "contentType">):
 export const taskArtifactSummaryValidator = v.object({
   _id: v.id("artifacts"),
   _creationTime: v.number(),
-  taskId: v.id("tasks"),
+  projectId: v.id("projects"),
+  taskId: v.optional(v.id("tasks")),
+  visibility: v.optional(artifactVisibilityValidator),
   name: v.string(),
   fileName: v.string(),
+  preview: v.optional(v.string()),
   contentType: artifactContentTypeValidator,
   source: artifactSourceValidator,
   runId: v.optional(v.string()),
@@ -30,9 +38,12 @@ export const taskArtifactSummaryValidator = v.object({
 export const taskArtifactValidator = v.object({
   _id: v.id("artifacts"),
   _creationTime: v.number(),
-  taskId: v.id("tasks"),
+  projectId: v.id("projects"),
+  taskId: v.optional(v.id("tasks")),
+  visibility: v.optional(artifactVisibilityValidator),
   name: v.string(),
   fileName: v.string(),
+  preview: v.optional(v.string()),
   content: v.string(),
   contentType: artifactContentTypeValidator,
   source: artifactSourceValidator,
@@ -43,12 +54,12 @@ export const taskArtifactValidator = v.object({
   updatedAt: v.number(),
 });
 
-/** The artifact as list reads return it: attribution is recorded, not shown (docs/specs/agent-attribution.md). */
+/** The artifact as list reads return it: attribution is recorded, not shown (docs/specs/agent-attribution.md); the sort key is internal. */
 export function toTaskArtifactSummary(artifact: Doc<"artifacts">) {
-  const { createdAttribution: _created, updatedAttribution: _updated, projectId: _projectId, ...summary } = artifact;
+  const { createdAttribution: _created, updatedAttribution: _updated, nameSortKey: _sortKey, ...summary } = artifact;
   void _created;
   void _updated;
-  void _projectId;
+  void _sortKey;
   return summary;
 }
 

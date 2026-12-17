@@ -293,6 +293,8 @@ export const appRoute = {
     projectAlias: string,
     threadId: string
   ) => routeTarget(`/o/${organizationSlug}/${projectAlias}/threads/${threadId}`),
+  projectArtifacts: (organizationSlug: string, projectAlias: string) =>
+    routeTarget(`/o/${organizationSlug}/${projectAlias}/artifacts`),
   projectArtifact: (
     organizationSlug: string,
     projectAlias: string,

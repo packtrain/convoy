@@ -588,7 +588,8 @@ describe("MCP tools", () => {
     const tool = tools.find((t) => t.name === "list_task_artifacts");
 
     expect(tool).toBeDefined();
-    expect(tool?.inputSchema.required).toContain("taskId");
+    // Without taskId it lists the project's artifacts (docs/specs/project-artifacts.md#mcp).
+    expect(tool?.inputSchema.required ?? []).not.toContain("taskId");
     const taskId = tool?.inputSchema.properties.taskId as {
       description?: string;
     };
@@ -608,10 +609,11 @@ describe("MCP tools", () => {
     const tool = tools.find((t) => t.name === "create_task_artifact");
 
     expect(tool).toBeDefined();
-    expect(tool?.inputSchema.required).toContain("taskId");
-    expect(tool?.inputSchema.required).toContain("name");
+    expect(tool?.inputSchema.required).toEqual(["name"]);
     expect(tool?.inputSchema.properties).toHaveProperty("content");
     expect(tool?.inputSchema.properties).toHaveProperty("runId");
+    expect(tool?.inputSchema.properties).toHaveProperty("project");
+    expect(tool?.inputSchema.properties).toHaveProperty("preview");
     const taskId = tool?.inputSchema.properties.taskId as {
       description?: string;
     };

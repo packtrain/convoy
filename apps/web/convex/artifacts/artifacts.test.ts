@@ -4,6 +4,8 @@ import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
 import { errors } from "./errors";
+import { normalizeArtifactSearch } from "./lib/normalize";
+import { artifactContentCodec } from "../lib/contracts/taskDescription";
 
 
 type TestConvex = ReturnType<typeof createTestContext>["t"];
@@ -56,6 +58,211 @@ describe("artifacts", () => {
       });
 
       expect(artifacts).toEqual([]);
+    });
+  });
+
+  // docs/specs/project-artifacts.md: team artifacts owned by the project, listed a page at a time.
+  describe("project artifacts", () => {
+    const page = { numItems: 20, cursor: null };
+
+    test("a team document has no task, a derived preview, and lists without content", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "On a task", content: "x" });
+
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
+        projectId: project._id,
+        name: "Runbook",
+        content: "# Runbook\n\n## Deploy\n\n- [ ] Run **migrations** with [the script](https://x.dev)\n\n```sh\npnpm deploy\n```\n",
+      });
+
+      const stored = await t.run((run) => run.db.get("artifacts", artifactId));
+      expect(stored).toMatchObject({ projectId: project._id, visibility: "team", fileName: "runbook.md" });
+      expect(stored?.taskId).toBeUndefined();
+      expect(stored?.preview).toBe("Deploy\nRun migrations with the script\npnpm deploy");
+
+      const listed = await asUser.query(api.artifacts.artifacts.listProjectArtifacts, { projectId: project._id, paginationOpts: page });
+      expect(listed.page.map((artifact) => artifact.name)).toEqual(["Runbook"]);
+      expect(listed.page[0]).not.toHaveProperty("content");
+      expect(listed.page[0].preview).toBe(stored?.preview);
+
+      const full = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId });
+      expect(full?.content).toContain("## Deploy");
+      // The task stays untouched: no count, no activity.
+      expect((await t.run((run) => run.db.get("tasks", task._id)))?.artifactCount).toBe(1);
+    });
+
+    test("previews keep technical text, read CRLF, and never split a surrogate pair", async () => {
+      const ctx = createTestContext();
+      const { project, asUser, t } = await ctx.setupProject();
+      const previewOf = async (content: string, contentType: "markdown" | "html" = "markdown", preview?: string) => {
+        const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
+          projectId: project._id,
+          name: "Doc",
+          content,
+          contentType,
+          ...(preview !== undefined && { preview }),
+        });
+        return (await t.run((run) => run.db.get("artifacts", artifactId)))?.preview;
+      };
+
+      expect(await previewOf("Use `API_BASE_URL` when 2 < 3 and 5 > 4.")).toBe("Use API_BASE_URL when 2 < 3 and 5 > 4.");
+      expect(await previewOf('Returns Promise<Doc<"artifacts">> when a < b and c > d.')).toBe('Returns Promise<Doc<"artifacts">> when a < b and c > d.');
+      expect(await previewOf("Cost is 2 * 3 * 4; config lives in ~/.convoy.")).toBe("Cost is 2 * 3 * 4; config lives in ~/.convoy.");
+      // Raw HTML stays text, as the editor shows it.
+      expect(await previewOf("**Bold** and _em_ and ~~gone~~ and <b>tag</b>")).toBe("Bold and em and gone and <b>tag</b>");
+      expect(await previewOf("# Title\r\n\r\n```js\r\nrun()\r\n```\r\n| a | b |\r\n|---|---|\r\n| 1 | 2 |")).toBe("run()\na b\n1 2");
+      // Code is literal: no tag, emphasis, or table cleanup inside spans or fences.
+      expect(await previewOf("Use `Promise<Result>` and `Array<string>`.")).toBe("Use Promise<Result> and Array<string>.");
+      expect(await previewOf("Use `__init__` or `__name__`")).toBe("Use __init__ or __name__");
+      expect(await previewOf("```ts\nconst result = new Map<string, number>();\n| keep | pipes |\n---\n```\nAfter")).toBe(
+        "const result = new Map<string, number>();\n| keep | pipes |\n---\nAfter"
+      );
+      // What the editor saves: escaped entities, code inside a link, a longer fence around a shorter one, code spacing.
+      const saved = (markdown: string) => artifactContentCodec().serialize(artifactContentCodec().parse(markdown));
+      expect(await previewOf(saved("Build & deploy when 1 < 2."))).toBe("Build & deploy when 1 < 2.");
+      expect(await previewOf(saved("See [`routes.ts`](https://example.org/repo/routes.ts)"))).toBe("See routes.ts");
+      expect(await previewOf(saved("````md\n```ts\nlet x: Array<string>\n```\n````"))).toBe("```ts\nlet x: Array<string>\n```");
+      expect(await previewOf(saved('```py\nif x:\n    print("a  b")\n```'))).toBe('if x:\n    print("a  b")');
+      // Convex rejects a lone surrogate, so a cut at 500 must not split one.
+      const emoji = "\u{1F600}";
+      expect(await previewOf(`${"a".repeat(499)}${emoji}`)).toBe("a".repeat(499));
+      expect(await previewOf("<p>x</p>", "html", `${"a".repeat(499)}${emoji}`)).toBe("a".repeat(499));
+    });
+
+    test("takes exactly one of taskId or projectId", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      await expect(asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { name: "Neither" })).rejects.toThrow(errors.ARTIFACT_TARGET_REQUIRED);
+      await expect(
+        asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { name: "Both", taskId: task._id, projectId: project._id })
+      ).rejects.toThrow(errors.ARTIFACT_TARGET_REQUIRED);
+    });
+
+    test("HTML keeps the writer's preview until a new one; Markdown rejects one and re-derives on save", async () => {
+      const ctx = createTestContext();
+      const { project, asUser, t } = await ctx.setupProject();
+      const htmlId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
+        projectId: project._id,
+        name: "Report",
+        content: "<h1>Report</h1>",
+        contentType: "html",
+        preview: `  ${"a".repeat(600)}  `,
+      });
+      const preview = async (id: Id<"artifacts">) => (await t.run((run) => run.db.get("artifacts", id)))?.preview;
+      expect(await preview(htmlId)).toBe("a".repeat(500));
+
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: htmlId, content: "<p>v2</p>" });
+      expect(await preview(htmlId)).toBe("a".repeat(500));
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: htmlId, preview: "Week 51 numbers" });
+      expect(await preview(htmlId)).toBe("Week 51 numbers");
+
+      await expect(
+        asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Doc", preview: "No" })
+      ).rejects.toThrow(errors.ARTIFACT_PREVIEW_MARKDOWN);
+      const docId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Doc", content: "one" });
+      await expect(asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: docId, preview: "No" })).rejects.toThrow(
+        errors.ARTIFACT_PREVIEW_MARKDOWN
+      );
+      await asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, { artifactId: docId, oldString: "one", newString: "two" });
+      expect(await preview(docId)).toBe("two");
+    });
+
+    test("sorts, filters by type, and searches names on the server", async () => {
+      vi.useFakeTimers();
+      try {
+        const ctx = createTestContext();
+        const { project, asUser } = await ctx.setupProject();
+        const create = async (name: string, contentType: "markdown" | "html" = "markdown") => {
+          vi.advanceTimersByTime(1000);
+          return asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name, contentType });
+        };
+        const betaId = await create("Beta plan");
+        await create("Alpha report", "html");
+        await create("Gamma plan");
+        await create("api notes");
+        vi.advanceTimersByTime(1000);
+        await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: betaId, content: "edited" });
+        const names = async (args: { sort?: "updatedAt" | "createdAt" | "name"; contentType?: "markdown" | "html"; search?: string }) =>
+          (await asUser.query(api.artifacts.artifacts.listProjectArtifacts, { projectId: project._id, paginationOpts: page, ...args })).page.map(
+            (artifact) => artifact.name
+          );
+
+        expect(await names({})).toEqual(["Beta plan", "api notes", "Gamma plan", "Alpha report"]);
+        expect(await names({ sort: "createdAt" })).toEqual(["api notes", "Gamma plan", "Alpha report", "Beta plan"]);
+        // Name sorts case-insensitively.
+        expect(await names({ sort: "name" })).toEqual(["Alpha report", "api notes", "Beta plan", "Gamma plan"]);
+        expect(await names({ contentType: "html" })).toEqual(["Alpha report"]);
+        expect((await names({ search: "plan" })).sort()).toEqual(["Beta plan", "Gamma plan"]);
+        expect(await names({ search: "plan", contentType: "html" })).toEqual([]);
+        // A pasted title past Convex's 16-term limit still searches, on its first 16 terms.
+        expect((await names({ search: `  plan ${"x ".repeat(20)}` })).sort()).toEqual(["Beta plan", "Gamma plan"]);
+        expect(normalizeArtifactSearch(` a  ${"b ".repeat(20)}`)?.split(" ")).toHaveLength(16);
+        // Convex splits on punctuation too, so a slug or path counts each word.
+        const slug = Array.from({ length: 18 }, (_, i) => `name${i}`).join("-");
+        expect(normalizeArtifactSearch(slug)).toBe(Array.from({ length: 16 }, (_, i) => `name${i}`).join(" "));
+        expect(normalizeArtifactSearch("docs/specs/plan_v2.md")).toBe("docs specs plan v2 md");
+        expect(normalizeArtifactSearch(" -- / ")).toBeUndefined();
+        expect(await names({ search: "   " })).toEqual(["Beta plan", "api notes", "Gamma plan", "Alpha report"]);
+
+        // The type filter pages through the stream: one row a page still yields every match, in order.
+        const pagedNames: string[] = [];
+        let cursor: string | null = null;
+        for (let done = false; !done; ) {
+          const result: { page: { name: string }[]; isDone: boolean; continueCursor: string } = await asUser.query(
+            api.artifacts.artifacts.listProjectArtifacts,
+            { projectId: project._id, contentType: "markdown", paginationOpts: { numItems: 1, cursor } }
+          );
+          pagedNames.push(...result.page.map((artifact) => artifact.name));
+          done = result.isDone;
+          cursor = result.continueCursor;
+        }
+        expect(pagedNames).toEqual(["Beta plan", "api notes", "Gamma plan"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("non-members get nothing: an empty list, null on read, an error on write", async () => {
+      const ctx = createTestContext();
+      const { project, org, asUser } = await ctx.setupProject();
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Secret" });
+      const outsider = await ctx.user();
+      await ctx.orgMember(org._id, outsider._id, "member");
+      const asOutsider = ctx.asUser(outsider);
+
+      const listed = await asOutsider.query(api.artifacts.artifacts.listProjectArtifacts, { projectId: project._id, paginationOpts: page });
+      expect(listed.page).toEqual([]);
+      expect(await asOutsider.query(api.artifacts.artifacts.getTaskArtifact, { artifactId })).toBeNull();
+      await expect(asOutsider.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, name: "Mine" })).rejects.toThrow();
+      await expect(
+        asOutsider.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Mine" })
+      ).rejects.toThrow();
+    });
+
+    test("updates, renames within the project's own names, and deletes", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      // A task artifact's file name doesn't collide with a project artifact's.
+      await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Notes" });
+      await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Notes" });
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Draft" });
+
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, name: "Notes", content: "Body" });
+      expect(await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId })).toMatchObject({
+        fileName: "notes-2.md",
+        content: "Body",
+        preview: "Body",
+      });
+      await expect(asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: task._id })).rejects.toThrow(
+        errors.ARTIFACT_NOT_ON_TASK
+      );
+
+      await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
+      expect(await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId })).toBeNull();
     });
   });
 

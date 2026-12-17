@@ -85,6 +85,24 @@ describe("tasks artifacts list command", () => {
     });
   });
 
+  it("without a task lists the project's artifacts, every page", async () => {
+    query.mockReset();
+    query
+      .mockResolvedValueOnce(accessibleProjects)
+      .mockResolvedValueOnce({ page: [{ _id: "a1" }], isDone: false, continueCursor: "c1" })
+      .mockResolvedValueOnce({ page: [{ _id: "a2" }], isDone: true, continueCursor: "c2" });
+    listTaskArtifactsCommand.setOptionValue("json", true);
+    const log = vi.spyOn(console, "log");
+
+    await Reflect.get(listTaskArtifactsCommand, "_actionHandler").call(listTaskArtifactsCommand, [undefined]);
+
+    expect(query.mock.calls.slice(1).map((call) => call[1])).toEqual([
+      { projectId: "proj_default", paginationOpts: { numItems: 100, cursor: null } },
+      { projectId: "proj_default", paginationOpts: { numItems: 100, cursor: "c1" } },
+    ]);
+    expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual([{ _id: "a1" }, { _id: "a2" }]);
+  });
+
   it("resolves a bare task ref before listing", async () => {
     Reflect.set(listTaskArtifactsCommand, "optsWithGlobals", () => ({ project: "WEB" }));
     query.mockReset();

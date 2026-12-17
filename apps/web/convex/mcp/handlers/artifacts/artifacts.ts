@@ -5,13 +5,24 @@ import { resolveTaskIdOrRef } from "../../lib/tasks/resolution";
 import type { ToolHandler, ToolResult } from "../context";
 import { fetchArtifactCommentThreads } from "./artifactComments";
 
+const MAX_LISTED_PROJECT_ARTIFACTS = 100;
+
 export const handleListTaskArtifacts: ToolHandler = async ({
   ctx,
   apiKey,
   args,
   getProjectId,
 }) => {
-  const taskIdentifier = should.beString(args, "taskId");
+  const taskIdentifier = should.beOptionalString(args, "taskId");
+  if (taskIdentifier === undefined) {
+    const { page } = await ctx.runQuery(api.artifacts.artifacts.listProjectArtifacts, {
+      projectId: await getProjectId(),
+      // ponytail: first page only; add a cursor arg when projects outgrow it.
+      paginationOpts: { numItems: MAX_LISTED_PROJECT_ARTIFACTS, cursor: null },
+      apiKey,
+    });
+    return page;
+  }
   const taskId = await resolveTaskIdOrRef(
     ctx,
     apiKey,
@@ -24,6 +35,7 @@ export const handleListTaskArtifacts: ToolHandler = async ({
     apiKey,
   });
 };
+
 
 export const handleGetTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) => {
   const artifactId = should.beId<"artifacts">(args, "artifactId");
@@ -54,22 +66,22 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
   args,
   getProjectId,
 }) => {
-  const taskIdentifier = should.beString(args, "taskId");
-  const taskId = await resolveTaskIdOrRef(
-    ctx,
-    apiKey,
-    taskIdentifier,
-    "taskId",
-    getProjectId
-  );
+  const taskIdentifier = should.beOptionalString(args, "taskId");
+  const project = should.beOptionalBoolean(args, "project") === true;
+  if (project === (taskIdentifier !== undefined)) throwInvalidParams("Pass taskId, or project: true, but not both");
+  const target = project
+    ? { projectId: await getProjectId() }
+    : { taskId: await resolveTaskIdOrRef(ctx, apiKey, taskIdentifier!, "taskId", getProjectId) };
   const name = should.beTrimmedString(args, "name");
   const content = should.beOptionalString(args, "content");
   const contentType = should.beOptionalEnum(args, "contentType", ["markdown", "html"] as const);
+  const preview = should.beOptionalString(args, "preview");
   const runId = should.beOptionalString(args, "runId");
 
   return ctx.runMutation(api.artifacts.artifacts.createTaskArtifact, {
-    taskId,
+    ...target,
     name,
+    ...(preview !== undefined && { preview }),
     ...(content !== undefined && { content }),
     ...(contentType !== undefined && { contentType }),
     ...(runId !== undefined && { runId }),
@@ -82,6 +94,7 @@ export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attri
   const artifactId = should.beId<"artifacts">(args, "artifactId");
   const name = should.beOptionalString(args, "name");
   const content = should.beOptionalString(args, "content");
+  const preview = should.beOptionalString(args, "preview");
   const runId = should.beNullableString(args, "runId");
 
   return retryOnWriteConflict(() =>
@@ -89,6 +102,7 @@ export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attri
       artifactId,
       ...(name !== undefined && { name }),
       ...(content !== undefined && { content }),
+      ...(preview !== undefined && { preview }),
       ...(runId !== undefined && { runId }),
       apiKey,
       attributionToken,

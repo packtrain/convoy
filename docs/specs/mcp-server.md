@@ -442,10 +442,10 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
 | `delete_task` | Soft-delete a task | Sometimes** |
 | `run_recurring_task` | Run now: create an Occurrence of a Recurring task immediately | Sometimes** |
-| `list_task_artifacts` | List document artifacts (markdown or html) for a task | Sometimes** |
+| `list_task_artifacts` | List a task's document artifacts, or without `taskId` the project's own (first 100); each with its `preview`, if any | Sometimes** |
 | `get_task_artifact` | Get one artifact by ID, optionally with comment threads | No |
-| `create_task_artifact` | Create a document artifact (markdown or html) on a task | Sometimes** |
-| `update_task_artifact` | Update artifact name/content metadata | No |
+| `create_task_artifact` | Create a document artifact (markdown or html) on a task, or with `project: true` on the project; `preview` for html | Sometimes** |
+| `update_task_artifact` | Update artifact name, content, and html `preview` | No |
 | `replace_in_task_artifact` | Replace an exact string in artifact content | No |
 | `move_task_artifact` | Move an artifact to another task in the same project | Sometimes** |
 | `delete_task_artifact` | Delete an artifact | No |

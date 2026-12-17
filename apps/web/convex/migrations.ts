@@ -6,6 +6,7 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import schema from "./schema";
 import { mergeThreadStreamMetadata, syncThreadAccess } from "./cli/threads/lib/cliThreadsRepo";
 import { toThreadStreamMetadata } from "./lib/contracts/validators";
+import { readDerivedArtifactPreview } from "./artifacts/lib/artifactsRepo";
 
 /** Define data migrations here with `migrations.define` and list them in `runAll`. */
 export const migrations = new Migrations<DataModel, typeof schema>(components.migrations, {
@@ -34,9 +35,34 @@ export const moveThreadStreamMetadata = migrations.define({
   },
 });
 
+/** OS-2860: derive `preview` for Markdown artifacts saved before previews existed. */
+export const backfillArtifactPreviews = migrations.define({
+  table: "artifacts",
+  // Each row reads its whole body (up to 1 MiB), so small batches keep a batch inside the read limit.
+  batchSize: 8,
+  migrateOne: async (ctx, artifact) => {
+    if (artifact.contentType !== "markdown" || artifact.preview !== undefined) return undefined;
+    return { preview: await readDerivedArtifactPreview(ctx, artifact) };
+  },
+});
+
+/** OS-2860: copy each comment's project from its artifact, the permission anchor that replaces `taskId`. */
+export const backfillArtifactCommentProjects = migrations.define({
+  table: "artifactComments",
+  // A comment holds its full selection and body, so batches stay small too.
+  batchSize: 8,
+  migrateOne: async (ctx, comment) => {
+    if (comment.projectId !== undefined) return undefined;
+    const artifact = await ctx.db.get("artifacts", comment.artifactId);
+    return artifact ? { projectId: artifact.projectId } : undefined;
+  },
+});
+
 const RUN_ALL = [
   internal.migrations.backfillThreadAccess,
   internal.migrations.moveThreadStreamMetadata,
+  internal.migrations.backfillArtifactPreviews,
+  internal.migrations.backfillArtifactCommentProjects,
 ];
 
 /** Every deploy calls this (docs/specs/automatic-migrations.md). An empty list throws, so keep one entry. */

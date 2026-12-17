@@ -25,6 +25,6 @@ export const { getSnapshot, submitSnapshot, latestVersion, getSteps, submitSteps
     if (content === (await readArtifactContent(ctx, artifact))) return;
     // A snapshot can cover several people's steps, and agents' too; its sender is logged as the editor.
     await updateArtifact(ctx, artifact, { content }, user._id);
-    await logArtifactActivity(ctx, "artifact_updated", { taskId: artifact.taskId, userId: user._id, attribution: undefined, fileName: artifact.fileName });
+    if (artifact.taskId) await logArtifactActivity(ctx, "artifact_updated", { taskId: artifact.taskId, userId: user._id, attribution: undefined, fileName: artifact.fileName });
   },
 });

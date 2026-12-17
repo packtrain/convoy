@@ -64,7 +64,7 @@ describe("ArtifactDocEditor", () => {
     const renderEditor = (sourceMode: boolean) => (
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content={"# Goals\n\nShip it.\n\n## \n\n## Steps\n\n- one"}
         title="Plan"
         readOnly
@@ -113,7 +113,7 @@ describe("ArtifactDocEditor", () => {
     render(
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content={"# Goals\n\nShip it.\n\n## Steps\n\n- one"}
         title="Plan"
         readOnly
@@ -138,7 +138,7 @@ describe("ArtifactDocEditor", () => {
     const renderEditor = (readOnly: boolean) => (
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content={"# Goals\n\n## Steps"}
         title="Plan"
         readOnly={readOnly}
@@ -172,7 +172,7 @@ describe("ArtifactDocEditor", () => {
     const renderEditor = (sourceMode: boolean) => (
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content={"# Goals\n\n## Steps"}
         title="Plan"
         readOnly={false}
@@ -204,7 +204,7 @@ describe("ArtifactDocEditor", () => {
     const view = render(
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content={"# Goals\n\nShip it."}
         title="Plan"
         readOnly
@@ -254,7 +254,7 @@ describe("ArtifactDocEditor", () => {
     const renderEditor = (sourceMode: boolean) => (
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content={"# Goals"}
         title="Plan"
         readOnly
@@ -286,7 +286,7 @@ describe("ArtifactDocEditor", () => {
     render(
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content={"# Goals\n\n## Scope"}
         title="Plan"
         readOnly
@@ -311,7 +311,7 @@ describe("ArtifactDocEditor", () => {
     const editorAt = () => (
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content={"# Goals\n\n## Scope"}
         title="Plan"
         readOnly
@@ -342,7 +342,7 @@ describe("ArtifactDocEditor", () => {
     const { container } = render(
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content="Text"
         title="Plan"
         readOnly={false}
@@ -357,9 +357,9 @@ describe("ArtifactDocEditor", () => {
     fireEvent.change(input, { target: { files: [new File(["png"], "shot.png", { type: "image/png" })] } });
 
     await waitFor(() =>
-      expect(mutation("projects/files:createProjectFile")).toHaveBeenCalledWith({ taskId: "task_1", storageId: "storage_1", fileName: "shot.png" })
+      expect(mutation("projects/files:createProjectFile")).toHaveBeenCalledWith({ projectId: "project_1", storageId: "storage_1", fileName: "shot.png" })
     );
-    expect(mutation("projects/files:generateUploadUrl")).toHaveBeenCalledWith({ taskId: "task_1" });
+    expect(mutation("projects/files:generateUploadUrl")).toHaveBeenCalledWith({ projectId: "project_1" });
     expect(fetchMock).toHaveBeenCalledWith("https://upload.example/u", expect.objectContaining({ method: "POST" }));
     expect(mutation("tasks/attachments:registerPendingUploadedAttachment")).not.toHaveBeenCalled();
     await waitFor(() => expect(container.querySelector('img[src="/files/file_1"]')).not.toBeNull());
@@ -371,7 +371,7 @@ describe("ArtifactDocEditor", () => {
     render(
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content="Text"
         title="Plan"
         readOnly={false}
@@ -399,7 +399,7 @@ describe("ArtifactDocEditor", () => {
     const renderEditor = (readOnly: boolean) => (
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content="Text"
         title="Plan"
         readOnly={readOnly}
@@ -456,7 +456,7 @@ describe("ArtifactDocEditor", () => {
     render(
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content="Initial"
         title="Plan"
         readOnly={false}
@@ -499,7 +499,7 @@ describe("ArtifactDocEditor", () => {
     const { container } = render(
       <ArtifactDocEditor
         artifactId={"artifact_1" as Id<"artifacts">}
-        taskId={"task_1" as Id<"tasks">}
+        projectId={"project_1" as Id<"projects">}
         content="Text"
         title="Plan"
         readOnly={false}

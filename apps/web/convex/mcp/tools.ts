@@ -1634,14 +1634,16 @@ export function getToolDefinitions(
     },
     {
       name: "list_task_artifacts",
-      description: "List document artifacts (markdown or html) associated with a task",
+      description:
+        "List document artifacts (markdown or html) of a task, or without taskId the project's own team artifacts (most recently updated first, at most 100). " +
+        "Most summaries have a plain-text preview, so you can scan artifacts without fetching their content; html uploaded in the app has none.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: {
             type: "string",
             description:
-              "Task ID or ref (e.g. 'ABC-5').",
+              "Task ID or ref (e.g. 'ABC-5'). Omit to list project artifacts.",
           },
           projectId: {
             type: "string",
@@ -1649,7 +1651,6 @@ export function getToolDefinitions(
               "Project ID. Optional if configured via ?project= URL parameter.",
           },
         },
-        required: ["taskId"],
       },
     },
     {
@@ -1680,14 +1681,25 @@ export function getToolDefinitions(
     },
     {
       name: "create_task_artifact",
-      description: "Create a document artifact (markdown or html) for a task",
+      description:
+        "Create a document artifact (markdown or html) on a task, or with project: true a team artifact owned by the project. " +
+        "Pass the task when the user mentions one; pass project: true for a document that belongs to the whole project.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: {
             type: "string",
             description:
-              "Task ID or ref (e.g. 'ABC-5').",
+              "Task ID or ref (e.g. 'ABC-5'). Required unless project is true.",
+          },
+          project: {
+            type: "boolean",
+            description: "Create a team artifact owned by the project instead of a task. Don't pass taskId with it.",
+          },
+          preview: {
+            type: "string",
+            description:
+              "Plain-text summary shown on the artifact's card (at most 500 characters). Always pass it for html; Markdown derives its own and rejects it.",
           },
           projectId: {
             type: "string",
@@ -1714,7 +1726,7 @@ export function getToolDefinitions(
             description: "Optional run identifier for provenance",
           },
         },
-        required: ["taskId", "name"],
+        required: ["name"],
       },
     },
     {
@@ -1738,6 +1750,11 @@ export function getToolDefinitions(
               "New artifact content (the artifact's content type cannot be changed). " +
               "This replaces the whole content: a block someone edited since you read it goes back to your copy. " +
               "To change part of it, use replace_in_task_artifact.",
+          },
+          preview: {
+            type: "string",
+            description:
+              "New plain-text card summary (at most 500 characters), html only. Pass it with new html content; without one the old preview stays.",
           },
           runId: {
             type: ["string", "null"],

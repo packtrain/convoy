@@ -501,7 +501,7 @@ function TaskArtifactPanelContent({
             >
               <ArtifactDocEditor
                 artifactId={artifact._id}
-                taskId={artifact.taskId}
+                projectId={artifact.projectId}
                 content={artifact.content}
                 title={artifact.name}
                 readOnly={disabled}

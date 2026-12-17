@@ -22,7 +22,7 @@ export default function ArtifactFullPage() {
   const updateArtifact = useUpdateTaskArtifact();
   // Owning task context: archived-task read-only parity with the sidebar
   // panel, plus the back-to-task link and thread-handoff wiring.
-  const { task, isReadOnly } = useArtifactOwningTask(artifact?.taskId);
+  const { task, isReadOnly } = useArtifactOwningTask(artifact);
   const noop = useCallback(() => undefined, []);
 
   if (artifact === undefined) {
@@ -41,16 +41,18 @@ export default function ArtifactFullPage() {
     );
   }
 
-  // Back to the artifact opened over the task sidebar on the project list view.
-  const backTarget = task
-    ? withProjectTaskArtifact(
-        appRoute.project(organizationSlug, projectAlias).pathname,
-        {},
-        task.refId,
-        artifact._id,
-        task.isArchived ? true : undefined
-      )
-    : undefined;
+  // Back to the artifact opened over the task sidebar on the project list view, or to the project's artifacts.
+  const backTarget = !artifact.taskId
+    ? appRoute.projectArtifacts(organizationSlug, projectAlias)
+    : task
+      ? withProjectTaskArtifact(
+          appRoute.project(organizationSlug, projectAlias).pathname,
+          {},
+          task.refId,
+          artifact._id,
+          task.isArchived ? true : undefined
+        )
+      : undefined;
 
   return (
     <TaskArtifactPanel
@@ -61,7 +63,7 @@ export default function ArtifactFullPage() {
       onInvalidSelection={noop}
       onUpdateArtifact={updateArtifact}
       disabled={isReadOnly !== false}
-      projectId={task?.projectId}
+      projectId={artifact.projectId}
       taskId={task?._id}
       taskRefId={task?.refId}
     />

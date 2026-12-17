@@ -24,6 +24,7 @@ import {
   type UseArtifactNameAutosaveArgs,
 } from "@/lib/artifacts/hooks/use-artifact-name-autosave";
 import { cn } from "@/lib/utils";
+import type { Id } from "@/convex/_generated/dataModel";
 
 /** The artifact panel's header: the name, which autosaves, its save status, and the panel's actions. */
 export function TaskArtifactPanelHeader({
@@ -48,7 +49,8 @@ export function TaskArtifactPanelHeader({
   onClose,
   taskBreadcrumb,
   taskRefId,
-}: UseArtifactNameAutosaveArgs & {
+}: Omit<UseArtifactNameAutosaveArgs, "artifact"> & {
+  artifact: UseArtifactNameAutosaveArgs["artifact"] & { taskId?: Id<"tasks"> };
   isHtml: boolean;
   isSourceMode: boolean;
   onToggleSourceMode: () => void;
@@ -69,6 +71,8 @@ export function TaskArtifactPanelHeader({
   taskRefId?: string;
 }) {
   const { nameInputValue, setNameInputValue, saveState, saveStatusText } = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
+  // A project artifact's page came from the Artifacts page (docs/specs/project-artifacts.md#artifacts-page).
+  const backLabel = artifact.taskId ? "Back to task" : "Back to artifacts";
 
   return (
     <div className="flex items-center justify-between border-b border-border px-4 py-1">
@@ -162,13 +166,13 @@ export function TaskArtifactPanelHeader({
           </TooltipExt>
         ) : null}
         {fullPage && backTarget ? (
-          <TooltipExt content="Back to task">
+          <TooltipExt content={backLabel}>
             <Button
               variant="ghost"
               size="icon-sm"
               className="cursor-pointer"
               asChild
-              aria-label="Back to task"
+              aria-label={backLabel}
             >
               <AppLink href={backTarget}>
                 <Minimize2 />

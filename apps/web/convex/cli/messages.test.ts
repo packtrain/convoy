@@ -5495,6 +5495,11 @@ describe("cliMessages", () => {
         projectId: task.projectId, taskId: task._id, name: "Plan", fileName: "plan.md", contentType: "markdown",
         source: "user", createdBy: user._id, updatedBy: user._id, createdAt: Date.now(), updatedAt: Date.now(),
       }));
+      // A project artifact has no task to check (docs/specs/project-artifacts.md).
+      const projectArtifactId = await t.run((runCtx) => runCtx.db.insert("artifacts", {
+        projectId: task.projectId, visibility: "team", name: "Runbook", fileName: "runbook.md", contentType: "markdown",
+        source: "user", createdBy: user._id, updatedBy: user._id, createdAt: Date.now(), updatedAt: Date.now(),
+      }));
       let storageId!: Id<"_storage">;
       await t.run(async (runCtx) => {
         storageId = await runCtx.storage.store(new Blob(["img"]));
@@ -5504,7 +5509,7 @@ describe("cliMessages", () => {
         threadId: chat._id,
         content: "with file",
         attachments: [{ storageId, fileName: "f.png", fileSize: 3, contentType: "image/png" }],
-        artifactIds: [artifactId],
+        artifactIds: [artifactId, projectArtifactId],
       });
 
       const restored = await asUser.mutation(api.cli.messages.removeQueued, {
@@ -5514,7 +5519,7 @@ describe("cliMessages", () => {
 
       // Edit restores this text, not the client's possibly unloaded copy (OS-2422).
       expect(restored.text).toBe("with file");
-      expect(restored.artifacts).toEqual([{ artifactId, name: "Plan" }]);
+      expect(restored.artifacts).toEqual([{ artifactId, name: "Plan" }, { artifactId: projectArtifactId, name: "Runbook" }]);
       expect(restored.attachments).toHaveLength(1);
       expect(restored.attachments[0]).toMatchObject({
         storageId,

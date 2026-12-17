@@ -43,7 +43,9 @@ artifacts: {
 
 Indexes:
 - `by_task_and_updatedAt` on `taskId`, `updatedAt`
-- `by_task_and_fileName` on `taskId`, `fileName`
+- `by_project_and_task_and_fileName` on `projectId`, `taskId`, `fileName`
+  (project artifacts have no `taskId`; see
+  [Project artifacts](project-artifacts.md#artifacts))
 
 The markdown or HTML source lives in `artifactContents { artifactId, content }`
 (index `by_artifact`), one row per artifact, so list reads don't load bodies.
@@ -90,7 +92,8 @@ copy: the artifact leaves the source task.
   filenames using the same collision suffixes as create (`plan.md` →
   `plan-2.md`). `name` never changes.
 - Every comment on the artifact has its denormalized `taskId` re-anchored to the
-  target task, so comment permissions resolve against the new owner.
+  target task. Comment permissions resolve through the artifact's `projectId`
+  ([Project artifacts → Permissions](project-artifacts.md#permissions)).
 - Both tasks' `artifactCount` are adjusted (source clamped at zero) without
   bumping `updatedAt`.
 - Activity: `artifact_removed` on the source task, `artifact_added` on the

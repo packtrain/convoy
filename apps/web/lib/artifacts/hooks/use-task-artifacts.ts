@@ -19,6 +19,20 @@ interface UpdateArtifactArgs {
   name: string;
 }
 
+export type ArtifactFileContentType = "markdown" | "html";
+
+const ARTIFACT_FILE_EXTENSION_REGEX = /\.(md|html?)$/i;
+
+/** Markdown and HTML files upload as artifacts; anything else isn't one. */
+export function getArtifactFileContentType(file: File): ArtifactFileContentType | null {
+  const extension = file.name.match(ARTIFACT_FILE_EXTENSION_REGEX)?.[1]?.toLowerCase();
+  if (extension === "md") return "markdown";
+  if (extension === "htm" || extension === "html") return "html";
+  return null;
+}
+
+export const artifactNameFromFile = (file: File) => file.name.replace(ARTIFACT_FILE_EXTENSION_REGEX, "").trim() || "Untitled";
+
 export function useTaskArtifacts(taskId: Id<"tasks"> | undefined) {
   const artifacts = useQuery(
     api.artifacts.artifacts.listTaskArtifactsByTask,
@@ -82,15 +96,19 @@ export function useUpdateTaskArtifact() {
 
 /**
  * Owning-task context for surfaces that render an artifact without a task
- * sidebar (full page): the task itself (for back links and thread handoff)
- * plus whether artifacts must render read-only (parity with the sidebar panel).
- * `isReadOnly` is `undefined` while the task or role is loading; treat that as
- * read-only until resolved.
+ * sidebar (full page): the task (null for a project artifact) for back links
+ * and thread handoff, plus whether the artifact must render read-only (parity
+ * with the sidebar panel). `isReadOnly` is `undefined` while loading; treat
+ * that as read-only until resolved.
  */
-export function useArtifactOwningTask(taskId: Id<"tasks"> | undefined) {
+export function useArtifactOwningTask(artifact: { taskId?: Id<"tasks">; projectId: Id<"projects"> } | null | undefined) {
+  const taskId = artifact?.taskId;
   const task = useQuery(api.tasks.core.getById, taskId ? { id: taskId } : "skip");
   // Same rule as the sidebar panel: archived or no task write access.
-  const { myRole, readOnlyReason } = useProjectPermissions(task?.projectId ?? null);
+  const { myRole, readOnlyReason } = useProjectPermissions(artifact?.projectId ?? null);
+  if (artifact && !taskId) {
+    return { task: null, isReadOnly: myRole === undefined ? undefined : readOnlyReason !== null };
+  }
   return {
     task,
     // A null task (deleted/inaccessible) stays read-only defensively; the

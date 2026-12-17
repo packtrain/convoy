@@ -894,16 +894,19 @@ Create a markdown comment on a task.
 ## Artifacts
 
 Artifacts are durable document deliverables (markdown or html) attached to a task
-(plans, reviews, handoff docs). Distinct from comments and attachments
+(plans, reviews, handoff docs), or owned by the project itself (runbooks, reports). Distinct from comments and attachments
 — see [Using Convoy](/docs/using) for the product-level distinction.
 
 ### `list_task_artifacts`
 
-List artifacts for a task.
+List artifacts for a task, or without `taskId` the project's own artifacts,
+most recently updated first (at most 100). A summary carries `preview` when it
+has one, a plain-text summary of up to 500 characters, so you can scan
+artifacts without fetching their content. HTML uploaded in the app has none.
 
 | Argument | Type | Required |
 |---|---|---|
-| `taskId` | `string` | Yes |
+| `taskId` | `string` | No |
 
 ### `get_task_artifact`
 
@@ -919,11 +922,14 @@ includes their latest typing.
 
 ### `create_task_artifact`
 
-Create a document artifact on a task.
+Create a document artifact on a task, or with `project: true` a team artifact
+owned by the project.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
-| `taskId` | `string` | Yes | |
+| `taskId` | `string` | Unless `project` | Task ID or ref. |
+| `project` | `boolean` | No | `true` creates a project artifact. Don't pass `taskId` with it. |
+| `preview` | `string` | No | Plain-text card summary, up to 500 characters. Pass it for `html`; Markdown derives its own and rejects one. |
 | `name` | `string` | Yes | Artifact title. |
 | `content` | `string` | No | Artifact body. Default empty string. Markdown shows an image as `![alt](/files/<id>)`, from `convoy tasks artifacts upload-image`. A `data:` image URL in Markdown is rejected, here and in every artifact write. |
 | `contentType` | `string` | No | `markdown` (default) or `html`. Immutable after creation. `html` artifacts render read-only in the UI. |
@@ -938,6 +944,7 @@ Patch an existing artifact. Only provided fields are changed.
 | `artifactId` | `string` | Yes | |
 | `name` | `string` | No | |
 | `content` | `string` | No | |
+| `preview` | `string` | No | New card summary, `html` only. Without one, new content keeps the old preview. |
 | `runId` | `string` \| `null` | No | `null` clears an existing `runId`. |
 
 When people are editing a Markdown artifact in the web app at the same time,

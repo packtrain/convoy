@@ -194,6 +194,7 @@ describe("TaskArtifactPanel", () => {
   test("renders the live artifact editor in editor-first mode", () => {
     useTaskArtifactMock.mockReturnValue({
       _id: "artifact_1",
+      projectId: "project_1",
       taskId: "task_1",
       name: "Implementation Plan",
       content: "# Plan",
@@ -212,7 +213,7 @@ describe("TaskArtifactPanel", () => {
     expect(screen.getByTestId("live-artifact-editor")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Edit artifact" })).toBeNull();
     expect(liveEditorMocks.editor).toHaveBeenCalledWith(
-      expect.objectContaining({ artifactId: "artifact_1", taskId: "task_1", content: "# Plan", title: "Implementation Plan", readOnly: false })
+      expect.objectContaining({ artifactId: "artifact_1", projectId: "project_1", content: "# Plan", title: "Implementation Plan", readOnly: false })
     );
   });
 
@@ -1351,6 +1352,7 @@ describe("TaskArtifactPanel", () => {
   test("full-page mode swaps open-full-page and close for a back-to-task link", () => {
     useTaskArtifactMock.mockReturnValue({
       _id: "artifact_1",
+      taskId: "task_1",
       name: "Implementation Plan",
       fileName: "implementation-plan.md",
       content: "# Plan",
@@ -1384,6 +1386,24 @@ describe("TaskArtifactPanel", () => {
     // Comments and download stay available on the full page.
     expect(screen.getByRole("button", { name: "Show comments" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Download artifact" })).toBeDefined();
+  });
+
+  test("a project artifact's full page links back to the Artifacts page", () => {
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", projectId: "project_1", name: "Runbook", fileName: "runbook.md", content: "# Runbook" });
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_1"
+        fullPage
+        backTarget={{ pathname: "/o/acme/ABC/artifacts" }}
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: "Back to artifacts" }).getAttribute("href")).toBe("/o/acme/ABC/artifacts");
+    expect(screen.queryByRole("link", { name: "Back to task" })).toBeNull();
   });
 
   test("full-page mode never wraps in the mobile drawer", () => {

@@ -38,17 +38,17 @@ function docHeadings(doc: ProseMirrorNode): TocHeading[] {
 }
 
 /** Uploads an image as a project file and returns its `/files/<id>` link (docs/specs/project-files.md). */
-function useProjectImageUpload(taskId: Id<"tasks">) {
+function useProjectImageUpload(projectId: Id<"projects">) {
   const generateUploadUrl = useMutation(api.projects.files.generateUploadUrl);
   const createProjectFile = useMutation(api.projects.files.createProjectFile);
   return useCallback(
     async (file: File) => {
-      const storageId = await uploadToStorage(await generateUploadUrl({ taskId }), file, getContentType(file));
-      const result = await createProjectFile({ taskId, storageId, fileName: file.name || "image" });
+      const storageId = await uploadToStorage(await generateUploadUrl({ projectId }), file, getContentType(file));
+      const result = await createProjectFile({ projectId, storageId, fileName: file.name || "image" });
       if (!result.ok) throw new ConvexError(result.error);
       return result.url;
     },
-    [createProjectFile, generateUploadUrl, taskId]
+    [createProjectFile, generateUploadUrl, projectId]
   );
 }
 
@@ -86,7 +86,7 @@ const sameHeadings = (a: TocHeading[], b: TocHeading[]) =>
  */
 export function ArtifactDocEditor(props: {
   artifactId: Id<"artifacts">;
-  taskId: Id<"tasks">;
+  projectId: Id<"projects">;
   content: string;
   title: string;
   readOnly: boolean;
@@ -100,9 +100,9 @@ export function ArtifactDocEditor(props: {
   /** Whether the narrow measure can bind, i.e. the text column is wider than it; the width toggle hides when not. */
   onCanNarrowChange?: (canNarrow: boolean) => void;
 }) {
-  const { artifactId, taskId, content, title, readOnly, fullWidth, scrollContainerRef, markdownRef, onEditor, sourceMode = false } = props;
+  const { artifactId, projectId, content, title, readOnly, fullWidth, scrollContainerRef, markdownRef, onEditor, sourceMode = false } = props;
   const isMobile = useIsMobile();
-  const uploadImage = useProjectImageUpload(taskId);
+  const uploadImage = useProjectImageUpload(projectId);
   const rootRef = useRef<HTMLDivElement>(null);
   const ownFlushSourceRef = useRef<(() => boolean) | null>(null);
   const flushSourceRef = props.flushSourceRef ?? ownFlushSourceRef;

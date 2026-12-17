@@ -41,13 +41,15 @@ Commands covered:
 - `convoy tasks attachments download <taskId> <attachmentId> [--output <path>] [--force]`
 - `convoy tasks attachments move <taskId> <attachmentId> --to-task <taskId>`
 - `convoy tasks attachments delete <taskId> <attachmentId> [--yes]`
-- `convoy tasks artifacts list <taskId|ref>`
-- `convoy tasks artifacts get <artifactId>`
-- `convoy tasks artifacts create <taskId|ref> ...`
-- `convoy tasks artifacts update <artifactId> ...`
-- `convoy tasks artifacts move <artifactId> --to-task <taskId|ref>`
-- `convoy tasks artifacts delete <artifactId>`
-- `convoy tasks artifacts upload-image <taskId|ref> <file>`
+- `convoy artifacts list [<taskId|ref> | --task <ref>]`
+- `convoy artifacts get <artifactId>`
+- `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] ...`
+- `convoy artifacts update <artifactId> ...`
+- `convoy artifacts move <artifactId> --to-task <taskId|ref>`
+- `convoy artifacts delete <artifactId>`
+- `convoy artifacts upload-image <taskId|ref> <file>`
+- `convoy tasks artifacts ...` is an alias that hands its arguments to
+  `convoy artifacts` ([project artifacts](project-artifacts.md#cli)).
 - `convoy tasks create ...`
 - `convoy tasks update <taskId> ...`
 - `convoy tasks move <taskId> ...`
@@ -597,42 +599,48 @@ does not repeat". `--limit` takes a whole number from 1.
 - Prompts for confirmation by default. `--yes` skips confirmation.
 - JSON output returns `{ taskId, attachmentId, deleted }`.
 
-### `tasks artifacts list`
+### `artifacts list`
 
-- Calls `artifacts.artifacts.listTaskArtifactsByTask`.
-- `<taskId>` accepts a task ID or ref, resolved like `tasks get` (`--project`, `--org`).
-- Returns artifact summaries only (no markdown content).
+- With a task (`<taskId>` or `--task`), calls `artifacts.artifacts.listTaskArtifactsByTask`.
+  The task accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
+- Without one, reads every page of `artifacts.artifacts.listProjectArtifacts` for the
+  project (`--project`, else the configured one).
+- Returns artifact summaries only (no content). `--json` includes each `preview` there is; the text output shows names and IDs.
+- An empty task value fails instead of listing the project.
 
-### `tasks artifacts get`
+### `artifacts get`
 
 - Calls `artifacts.artifacts.getTaskArtifact`.
 - Returns the full artifact including markdown content.
 
-### `tasks artifacts create`
+### `artifacts create`
 
 - Calls `artifacts.artifacts.createTaskArtifact`, then refetches via `artifacts.artifacts.getTaskArtifact`.
-- `<taskId>` accepts a task ID or ref, resolved like `tasks get` (`--project`, `--org`).
-- Supports `--name`, `--content`, `--content-file`, and `--run-id`.
+- The task (`<taskId>` or `--task`) accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
+- Without a task, `--project` (bare or with an ID or alias) creates a team project artifact.
+  Neither fails, and so does an empty task value.
+- Supports `--name`, `--content`, `--content-file`, `--content-type`, `--preview`, and `--run-id`.
+  The server rejects `--preview` for Markdown.
 - `--content` and `--content-file` are mutually exclusive.
 
-### `tasks artifacts update`
+### `artifacts update`
 
 - Calls `artifacts.artifacts.updateTaskArtifact`, then refetches via `artifacts.artifacts.getTaskArtifact`.
-- Supports `--name`, `--content`, `--content-file`, `--clear-content`, `--run-id`, and `--clear-run-id`.
+- Supports `--name`, `--content`, `--content-file`, `--clear-content`, `--preview` (html only), `--run-id`, and `--clear-run-id`.
 - `--content`, `--content-file`, and `--clear-content` are mutually exclusive.
 - `--run-id` and `--clear-run-id` are mutually exclusive.
 - Empty updates fail fast.
 - `--content` replaces the whole content. A block someone edited since you read the artifact goes back to your copy, so the help points at `replace` for part of it.
 
-### `tasks artifacts move`
+### `artifacts move`
 
 - Calls `artifacts.artifacts.moveTaskArtifact`.
-- Usage: `convoy tasks artifacts move <artifactId> --to-task <taskId>`.
+- Usage: `convoy artifacts move <artifactId> --to-task <taskId>`.
 - `--to-task` is required and accepts a task ID or ref, resolved like
   `tasks get` (`--project`, `--org`).
 - JSON output returns `{ artifactId, taskId }`.
 
-### `tasks artifacts delete`
+### `artifacts delete`
 
 - Calls `artifacts.artifacts.deleteTaskArtifact`.
 

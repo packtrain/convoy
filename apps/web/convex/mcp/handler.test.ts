@@ -4866,6 +4866,54 @@ describe("handleMcpRequest artifact tools", () => {
     });
   });
 
+  test("list_task_artifacts without taskId lists the project's artifacts, first page only", async () => {
+    const runQuery = vi.fn().mockResolvedValue({ page: [{ _id: "artifact_1", preview: "Steps" }], isDone: true, continueCursor: "" });
+    const ctx = { runQuery, runMutation: vi.fn() } as unknown as ActionCtx;
+
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      { jsonrpc: "2.0", id: 20.7, method: "tools/call", params: { name: "list_task_artifacts", arguments: {} } },
+      `${BASE_URL}?project=url_project_456`
+    );
+
+    expect(response?.error).toBeUndefined();
+    expect(runQuery).toHaveBeenCalledWith(api.artifacts.artifacts.listProjectArtifacts, {
+      projectId: "url_project_456",
+      paginationOpts: { numItems: 100, cursor: null },
+      apiKey: "sk_user_test",
+    });
+    expect(JSON.parse((response?.result as { content: { text: string }[] }).content[0].text)).toEqual([{ _id: "artifact_1", preview: "Steps" }]);
+  });
+
+  test("create_task_artifact with project: true creates a project artifact with its preview", async () => {
+    const runMutation = vi.fn().mockResolvedValue("artifact_new");
+    const ctx = { runQuery: vi.fn(), runMutation } as unknown as ActionCtx;
+    const call = (args: Record<string, unknown>) =>
+      handleMcpRequest(
+        ctx,
+        "sk_user_test",
+        { jsonrpc: "2.0", id: 22.7, method: "tools/call", params: { name: "create_task_artifact", arguments: { name: "Report", ...args } } },
+        `${BASE_URL}?project=url_project_456`
+      );
+
+    const response = await call({ project: true, contentType: "html", content: "<p>Hi</p>", preview: "Weekly numbers" });
+    expect(response?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
+      projectId: "url_project_456",
+      name: "Report",
+      preview: "Weekly numbers",
+      content: "<p>Hi</p>",
+      contentType: "html",
+      apiKey: "sk_user_test",
+    });
+
+    runMutation.mockClear();
+    expect((await call({}))?.error?.code).toBe(-32602);
+    expect((await call({ project: true, taskId: "task_1" }))?.error?.code).toBe(-32602);
+    expect(runMutation).not.toHaveBeenCalled();
+  });
+
   test("get_task_artifact calls getTaskArtifact with apiKey", async () => {
     const mockResult = { _id: "artifact_1", name: "Plan", content: "# Plan" };
     const { ctx, runQuery } = createActionCtx(mockResult);
@@ -5021,6 +5069,7 @@ describe("handleMcpRequest artifact tools", () => {
           artifactId: "artifact_1",
           name: "Updated Name",
           content: "Updated",
+          preview: "Short",
         },
       },
     });
@@ -5030,6 +5079,7 @@ describe("handleMcpRequest artifact tools", () => {
       artifactId: "artifact_1",
       name: "Updated Name",
       content: "Updated",
+      preview: "Short",
       apiKey: "sk_user_test",
     });
   });

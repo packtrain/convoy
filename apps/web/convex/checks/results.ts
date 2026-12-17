@@ -85,7 +85,7 @@ export const recordGithubPublishError = internalMutation({
   },
 });
 
-/** Any task's artifact in the result's project that the thread owner can read (docs/specs/task-checks.md → Reporting). */
+/** Any artifact in the result's project that the thread owner can read (docs/specs/task-checks.md → Reporting). */
 async function requireReportableArtifact(
   ctx: MutationCtx,
   rawId: string,
@@ -93,12 +93,13 @@ async function requireReportableArtifact(
 ): Promise<Doc<"artifacts">> {
   const id = normalizeArtifactId(ctx, rawId);
   const artifact = id ? await getArtifactById(ctx, id) : null;
-  const task = artifact ? await getActiveTaskById(ctx, artifact.taskId) : null;
+  // Mirrors artifacts/lib/permissions getReadableArtifact, which this domain can't import; keep the two in step.
+  const onLiveTask = artifact && (!artifact.taskId || (await getActiveTaskById(ctx, artifact.taskId)));
   // Readability first, so the project error never confirms an artifact the owner cannot see.
-  if (!artifact || !task || !(await hasProjectAccess(ctx, owner.threadOwnerId, task.projectId, ProjectPermission.TASK_VIEW))) {
+  if (!artifact || !onLiveTask || !(await hasProjectAccess(ctx, owner.threadOwnerId, artifact.projectId, ProjectPermission.TASK_VIEW))) {
     throw new ConvexError(errors.checkArtifactNotFound(rawId));
   }
-  ensure(task.projectId === owner.projectId).isTrue(errors.CHECK_ARTIFACT_DIFFERENT_PROJECT);
+  ensure(artifact.projectId === owner.projectId).isTrue(errors.CHECK_ARTIFACT_DIFFERENT_PROJECT);
   return artifact;
 }
 

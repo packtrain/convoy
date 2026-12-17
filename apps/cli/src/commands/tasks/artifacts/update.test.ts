@@ -73,6 +73,7 @@ describe("tasks artifacts update command", () => {
     updateTaskArtifactCommand.setOptionValue("clearContent", false);
     updateTaskArtifactCommand.setOptionValue("runId", undefined);
     updateTaskArtifactCommand.setOptionValue("clearRunId", false);
+    updateTaskArtifactCommand.setOptionValue("preview", undefined);
     updateTaskArtifactCommand.setOptionValue("json", false);
     updateTaskArtifactCommand.setOptionValue("output", "text");
   });
@@ -85,6 +86,7 @@ describe("tasks artifacts update command", () => {
     updateTaskArtifactCommand.setOptionValue("clearContent", false);
     updateTaskArtifactCommand.setOptionValue("runId", undefined);
     updateTaskArtifactCommand.setOptionValue("clearRunId", true);
+    updateTaskArtifactCommand.setOptionValue("preview", "New summary");
     updateTaskArtifactCommand.setOptionValue("json", true);
 
     await Reflect.get(updateTaskArtifactCommand, "_actionHandler").call(
@@ -97,6 +99,7 @@ describe("tasks artifacts update command", () => {
       artifactId: "artifact_1",
       name: "Updated Plan",
       content: "# File plan",
+      preview: "New summary",
       runId: null,
       attributionToken: "signed.context",
     });

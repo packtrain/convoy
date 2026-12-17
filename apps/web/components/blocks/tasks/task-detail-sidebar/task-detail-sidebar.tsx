@@ -22,7 +22,7 @@ import type { TaskAssigneeChange } from "@/lib/tasks/assignees";
 import type { Status as TaskStatus } from "@/lib/tasks/status";
 import type { TaskTableColumnId } from "@/lib/tasks/task-table-columns";
 import { useTaskAttachments } from "@/lib/tasks/hooks/use-task-attachments";
-import { useTaskArtifacts } from "@/lib/artifacts/hooks/use-task-artifacts";
+import { artifactNameFromFile, getArtifactFileContentType, useTaskArtifacts, type ArtifactFileContentType } from "@/lib/artifacts/hooks/use-task-artifacts";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { getClipboardImageFiles } from "@/lib/browser/clipboard";
 import { cn } from "@/lib/utils";
@@ -150,25 +150,6 @@ function scheduleIdleOrTimeout(
       clearTimeout(timeoutId);
     }
   };
-}
-
-type ArtifactFileContentType = "markdown" | "html";
-
-const ARTIFACT_FILE_EXTENSION_REGEX = /\.(md|html?)$/i;
-
-function getArtifactFileContentType(
-  file: File
-): ArtifactFileContentType | null {
-  const extension = file.name
-    .match(ARTIFACT_FILE_EXTENSION_REGEX)?.[1]
-    ?.toLowerCase();
-  if (extension === "md") {
-    return "markdown";
-  }
-  if (extension === "htm" || extension === "html") {
-    return "html";
-  }
-  return null;
 }
 
 export interface TaskOperations {
@@ -406,9 +387,7 @@ export function TaskDetailSidebar({
       return null;
     }
 
-    const name =
-      file.name.replace(ARTIFACT_FILE_EXTENSION_REGEX, "").trim() ||
-      "Untitled";
+    const name = artifactNameFromFile(file);
     try {
       return await createArtifact({ name, content, contentType });
     } catch (error) {

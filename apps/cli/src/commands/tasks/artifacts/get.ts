@@ -65,7 +65,7 @@ export const getTaskArtifactCommand = addGlobalOptions(
       (value) => {
         console.log(chalk.bold(`\n${value.name}`));
         console.log(`  ID: ${value._id}`);
-        console.log(`  Task ID: ${value.taskId}`);
+        console.log(value.taskId ? `  Task ID: ${value.taskId}` : "  Project artifact");
         console.log(`  File: ${value.fileName}`);
         console.log(`  Type: ${value.contentType ?? "markdown"}`);
         console.log(`  Source: ${value.source}`);

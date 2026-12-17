@@ -20,7 +20,13 @@ const taskId = "task_1" as Id<"tasks">;
 function renderOwningTask(role: ProjectRole | null | undefined, isArchived = false) {
   const task = { _id: taskId, projectId: "project_1", isArchived };
   useQueryMock.mockImplementation(withProjectRole(role, () => task));
-  return renderHook(() => useArtifactOwningTask(taskId)).result.current;
+  return renderHook(() => useArtifactOwningTask({ taskId, projectId: "project_1" as Id<"projects"> })).result.current;
+}
+
+// A project artifact has no task: the project role alone decides (docs/specs/project-artifacts.md#permissions).
+function renderProjectArtifact(role: ProjectRole | null | undefined) {
+  useQueryMock.mockImplementation(withProjectRole(role, () => undefined));
+  return renderHook(() => useArtifactOwningTask({ projectId: "project_1" as Id<"projects"> })).result.current;
 }
 
 afterEach(() => {
@@ -42,5 +48,11 @@ describe("useArtifactOwningTask", () => {
 
   test("is unresolved while the role loads", () => {
     expect(renderOwningTask(undefined).isReadOnly).toBeUndefined();
+  });
+
+  test("a project artifact has no task; members edit it, viewers read it", () => {
+    expect(renderProjectArtifact("member")).toEqual({ task: null, isReadOnly: false });
+    expect(renderProjectArtifact("viewer").isReadOnly).toBe(true);
+    expect(renderProjectArtifact(undefined).isReadOnly).toBeUndefined();
   });
 });

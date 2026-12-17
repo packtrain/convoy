@@ -62,11 +62,11 @@ of the table into "Document not found". A handler provides:
 | Handler | Tasks (`convex/tasks/sync.ts`) | Artifacts (`convex/artifacts/artifactSync.ts`) |
 |---|---|---|
 | `normalizeId` | `normalizeTaskId` | `normalizeArtifactId` |
-| `checkRead` / `checkWrite` | `TASK_VIEW` / `TASK_UPDATE` on the task's project | `TASK_VIEW` / `TASK_UPDATE` on the owning task's project; `checkWrite` also rejects HTML artifacts and archived tasks |
+| `checkRead` / `checkWrite` | `TASK_VIEW` / `TASK_UPDATE` on the task's project | `TASK_VIEW` / `TASK_UPDATE` on the artifact's project; `checkWrite` also rejects HTML artifacts and a task artifact on an archived task |
 | `codec` | `TASK_DESCRIPTION_SCHEMA_EXTENSIONS` and its Markdown form | `ARTIFACT_SCHEMA_EXTENSIONS` (the description list for now) and its Markdown form |
 | `initialContent` | `tasks.description`, parsed; legacy plain text becomes a paragraph | the `artifactContents` row, parsed |
 | `checkContent` (optional) | none | refuses a step or snapshot holding a `data:` image ([Task artifacts → Images](task-artifacts.md#images)) |
-| `onSnapshot` | writes `tasks.description` and its search text, logs `description_edited` | writes `content` as Markdown, `updatedAt` and `updatedBy`, logs `artifact_updated`; a catch-up writes `content` only |
+| `onSnapshot` | writes `tasks.description` and its search text, logs `description_edited` | writes `content` as Markdown, the derived `preview`, `updatedAt` and `updatedBy`, logs `artifact_updated` on a task artifact; a catch-up writes `content` and `preview` only |
 
 The client APIs are `api.tasks.sync.*` and `api.artifacts.artifactSync.*`.
 

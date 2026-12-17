@@ -194,7 +194,8 @@ vi.mock("@/lib/tasks/hooks/use-task-attachments", () => ({
   }),
 }));
 
-vi.mock("@/lib/artifacts/hooks/use-task-artifacts", () => ({
+vi.mock("@/lib/artifacts/hooks/use-task-artifacts", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/artifacts/hooks/use-task-artifacts")>()),
   useTaskArtifacts: () => ({
     artifacts: [],
     createArtifact: createArtifactMock,

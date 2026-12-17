@@ -24,12 +24,12 @@ deletes them or claims them a second time.
 
 ## Upload
 
-Two calls in `convex/projects/files.ts`, both scoped by a task: the caller
-needs `TASK_UPDATE` on the task's project, the permission that edits its
-artifacts. The row stores only the project.
+Two calls in `convex/projects/files.ts`, both scoped by exactly one of
+`taskId` or `projectId`: the caller needs `TASK_UPDATE` on that project, the
+permission that edits its artifacts. The row stores only the project.
 
-1. `generateUploadUrl({ taskId })` returns a storage upload URL.
-2. After the upload, `createProjectFile({ taskId, storageId, fileName })`
+1. `generateUploadUrl({ taskId } | { projectId })` returns a storage upload URL.
+2. After the upload, `createProjectFile({ taskId | projectId, storageId, fileName })`
    records the row and returns `{ ok: true, fileId, url }`, with `url` the
    `/files/<fileId>` link.
    - A missing blob, or one any table already claims, throws
@@ -40,7 +40,8 @@ artifacts. The row stores only the project.
 
 Callers:
 
-- The live artifact editor, for paste, the image button and drag-and-drop.
+- The live artifact editor, for paste, the image button and drag-and-drop. It
+  passes the artifact's `projectId`, so project artifacts take images too.
 - `convoy tasks artifacts upload-image <taskId> <file>`. It checks the size,
   the file name and that the extension is an image type before any request,
   then prints the Markdown line that shows the image, `![<name>](/files/<id>)`,

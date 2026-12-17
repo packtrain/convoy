@@ -9,8 +9,10 @@ import { deleteTaskArtifactCommand } from "./delete.js";
 import { artifactCommentsCommand } from "./comments/index.js";
 import { uploadArtifactImageCommand } from "./upload-image.js";
 
-export const taskArtifactsCommand = new Command("artifacts")
-  .description("Task artifact commands")
+/** `convoy artifacts`: task and project artifacts (docs/specs/project-artifacts.md#cli). */
+export const artifactsCommand = new Command("artifacts")
+  .alias("artifact")
+  .description("Artifact commands: documents on a task or owned by the project")
   .addCommand(listTaskArtifactsCommand)
   .addCommand(getTaskArtifactCommand)
   .addCommand(createTaskArtifactCommand)
@@ -20,3 +22,17 @@ export const taskArtifactsCommand = new Command("artifacts")
   .addCommand(deleteTaskArtifactCommand)
   .addCommand(uploadArtifactImageCommand)
   .addCommand(artifactCommentsCommand);
+
+/**
+ * `convoy tasks artifacts`, kept for existing scripts: hands its arguments to `convoy artifacts`.
+ * Program `preAction` hooks run for this command and again for the forwarded one.
+ */
+export const taskArtifactsAliasCommand = new Command("artifacts")
+  .description("Alias of `convoy artifacts`")
+  .helpOption(false)
+  .allowUnknownOption()
+  .allowExcessArguments()
+  .argument("[args...]")
+  .action(async (args: string[]) => {
+    await artifactsCommand.parseAsync(args, { from: "user" });
+  });

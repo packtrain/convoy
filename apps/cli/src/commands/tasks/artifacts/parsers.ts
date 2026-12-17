@@ -43,3 +43,12 @@ export function resolveArtifactContent(options: ArtifactContentOptions, allowCle
 export function validateRunIdOptions(options: ArtifactRunIdOptions): void {
   validateNoConflict(options.clearRunId === true, options.runId !== undefined, "Cannot use --run-id and --clear-run-id together");
 }
+
+/** The task from `<taskId>` or `--task`; undefined means the project's own artifacts. */
+export function resolveTaskArgument(positional: string | undefined, option: string | undefined): string | undefined {
+  validateNoConflict(positional !== undefined, option !== undefined, "Pass the task once: as <taskId> or with --task");
+  const task = positional ?? option;
+  // An empty "$TASK" must fail, not quietly mean the project.
+  if (task !== undefined && task.trim() === "") throw new Error("The task is empty. Pass a task ID or ref, or leave it out for the project.");
+  return task;
+}

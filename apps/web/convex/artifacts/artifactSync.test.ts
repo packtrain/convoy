@@ -29,11 +29,12 @@ async function storedArtifact(db: DatabaseReader, id: Id<"artifacts">) {
 }
 const FIVE = "one\n\ntwo\n\nthree\n\nfour\n\nfive";
 
-async function setup(content = FIVE, taskOverrides: { isArchived?: boolean } = {}) {
+async function setup(content = FIVE, taskOverrides: { isArchived?: boolean } = {}, owner: "task" | "project" = "task") {
   const ctx = createTestContext();
   const { project, user, asUser, t, org } = await ctx.setupProject();
   const task = await ctx.task(project._id, user._id, taskOverrides);
-  const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan", content });
+  const target = owner === "task" ? { taskId: task._id } : { projectId: project._id };
+  const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { ...target, name: "Plan", content });
   return { ctx, project, user, asUser, t, org, task, artifactId };
 }
 
@@ -208,8 +209,9 @@ describe("artifacts.artifactSync", () => {
     expect(Object.keys(artifactContentCodec().schema.marks)).toEqual(Object.keys(getSchema(ARTIFACT_SCHEMA_EXTENSIONS).marks));
   });
 
-  test("a snapshot writes content, updatedBy and updatedAt, logs artifact_updated, and checks access once", async () => {
-    const { asUser, artifactId, task, t, user } = await setup("hello");
+  // A project artifact has no task, so its save logs no activity (docs/specs/project-artifacts.md#artifacts).
+  test.each(["task", "project"] as const)("a %s artifact's snapshot writes content, preview, updatedBy and updatedAt, logs activity only on a task, and checks access once", async (owner) => {
+    const { asUser, artifactId, project, t, user } = await setup("hello", {}, owner);
     await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
     await submitTyping(asUser, artifactId, 1, insertText(6, " world"));
     const { doc, version } = await loadDoc(asUser, artifactId);
@@ -222,10 +224,12 @@ describe("artifacts.artifactSync", () => {
     expect(getAuthenticatedAccess).toHaveBeenCalledTimes(1);
 
     const stored = await t.run((runCtx) => storedArtifact(runCtx.db, artifactId));
-    expect(stored).toMatchObject({ content: "hello world", updatedBy: user._id });
+    expect(stored).toMatchObject({ content: "hello world", preview: "hello world", updatedBy: user._id });
     expect(stored!.updatedAt).toBeGreaterThanOrEqual(before!.updatedAt);
-    const logs = await asUser.query(api.tasks.activity.listByTask, { taskId: task._id, paginationOpts: { numItems: 10, cursor: null } });
-    expect(logs.page.some((log) => log.eventType === "artifact_updated")).toBe(true);
+    const listed = await asUser.query(api.artifacts.artifacts.listProjectArtifacts, { projectId: project._id, paginationOpts: { numItems: 10, cursor: null } });
+    expect(listed.page.map((artifact) => artifact.preview)).toEqual(owner === "project" ? ["hello world"] : []);
+    const logs = await t.run((run) => run.db.query("taskActivityLogs").collect());
+    expect(logs.filter((log) => log.eventType === "artifact_updated")).toHaveLength(owner === "task" ? 1 : 0);
   });
 
   test("open catches up a snapshot the last editor never sent", async () => {
@@ -237,6 +241,8 @@ describe("artifacts.artifactSync", () => {
 
     const stored = await t.run((runCtx) => storedArtifact(runCtx.db, artifactId));
     expect(stored!.content).toBe("hello again");
+    // The card reads the preview, so catching up refreshes it too (docs/specs/project-artifacts.md#artifacts).
+    expect(stored!.preview).toBe("hello again");
   });
 
   test("an agent rewrite keeps a user's concurrent typing in a paragraph it left alone, and stores the doc's Markdown", async () => {

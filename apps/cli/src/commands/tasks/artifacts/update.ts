@@ -20,6 +20,7 @@ interface UpdateTaskArtifactOptions extends OutputOptions {
   content?: string;
   contentFile?: string;
   clearContent?: boolean;
+  preview?: string;
   runId?: string;
   clearRunId?: boolean;
 }
@@ -33,6 +34,7 @@ export const updateTaskArtifactCommand = addGlobalOptions(
       .option("--content <content>", "Whole artifact content; for part of it, use replace")
       .option("--content-file <path>", "Read the whole artifact content from a file")
       .option("--clear-content", "Clear artifact content")
+      .option("--preview <text>", "New plain-text card summary, up to 500 characters; html only")
       .option("--run-id <id>", "Optional run identifier")
       .option("--clear-run-id", "Clear run identifier")
   )
@@ -45,6 +47,7 @@ export const updateTaskArtifactCommand = addGlobalOptions(
     const updates = {
       ...(options.name !== undefined && { name: options.name }),
       ...(content !== undefined && { content }),
+      ...(options.preview !== undefined && { preview: options.preview }),
       ...(options.runId !== undefined && { runId: options.runId }),
       ...(options.clearRunId === true && { runId: null }),
     };

@@ -288,7 +288,7 @@ export async function requireAccessibleCliTask(
   return task;
 }
 
-/** A message's artifacts (OS-3036): each once, of the thread's project, on a live task the principal can view. */
+/** A message's artifacts (OS-3036): each once, of the thread's project the principal can view; a task artifact's task must be live. */
 export async function requireMessageArtifacts(
   ctx: MutationCtx,
   principal: ProjectAccessPrincipal,
@@ -304,8 +304,8 @@ export async function requireMessageArtifacts(
   const fetched = await Promise.all(uniqueIds.map((artifactId) => getArtifactById(ctx, artifactId)));
   const artifacts = fetched.filter((artifact): artifact is Doc<"artifacts"> => artifact?.projectId === expectedProjectId);
   ensure(artifacts.length === uniqueIds.length).isTrue(errors.MESSAGE_ARTIFACT_NOT_FOUND);
-  // Several artifacts of one task share its read.
-  const taskIds = [...new Set(artifacts.map((artifact) => artifact.taskId))];
+  // Mirrors artifacts/lib/permissions getReadableArtifact, batched: several artifacts of one task share its read.
+  const taskIds = [...new Set(artifacts.flatMap((artifact) => (artifact.taskId ? [artifact.taskId] : [])))];
   const tasks = await Promise.all(taskIds.map((taskId) => getActiveTaskById(ctx, taskId)));
   ensure(tasks.every((task) => task && !task.isDeleted)).isTrue(errors.MESSAGE_ARTIFACT_NOT_FOUND);
   return artifacts.map((artifact) => ({ artifactId: artifact._id, name: artifact.name }));

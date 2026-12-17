@@ -9,36 +9,54 @@ import {
   resolveOutputMode,
   type OutputOptions,
 } from "../../../lib/output.js";
-import { formatArtifactSummaryLine } from "../formatters.js";
+import { formatArtifactSummaryLine, type TaskArtifactSummary } from "../formatters.js";
 import { resolveTaskIdForCommand } from "../resolve.js";
+import { resolveProjectFromCommand } from "../../../lib/project-resolution.js";
+import { resolveTaskArgument } from "./parsers.js";
 
 interface ListTaskArtifactsOptions extends OutputOptions {
   org?: string;
+  task?: string;
 }
+
+const PROJECT_PAGE_SIZE = 100;
 
 export const listTaskArtifactsCommand = addGlobalOptions(
   addOutputOptions(
     new Command("list")
-      .description("List document artifacts for a task")
-      .argument("<taskId>", "Task ID or ref")
+      .description("List a task's artifacts, or without a task the project's own artifacts")
+      .argument("[taskId]", "Task ID or ref (same as --task)")
+      .option("--task <ref>", "Task ID or ref")
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
   )
-).action(async (taskId: string, options: ListTaskArtifactsOptions, cmd: Command) => {
+).action(async (taskId: string | undefined, options: ListTaskArtifactsOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
     const outputMode = resolveOutputMode(options);
-    const resolvedTaskId = await resolveTaskIdForCommand({
-      client,
-      config,
-      cmd,
-      taskIdOrRef: taskId,
-      org: options.org,
-    });
-    const artifacts = await client.query(api.artifacts.artifacts.listTaskArtifactsByTask, {
-      taskId: resolvedTaskId,
-    });
+    const taskRef = resolveTaskArgument(taskId, options.task);
+    let artifacts: TaskArtifactSummary[];
+    let title: string;
+    if (taskRef) {
+      const resolvedTaskId = await resolveTaskIdForCommand({ client, config, cmd, taskIdOrRef: taskRef, org: options.org });
+      artifacts = await client.query(api.artifacts.artifacts.listTaskArtifactsByTask, { taskId: resolvedTaskId });
+      title = `Artifacts for ${taskRef}`;
+    } else {
+      const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
+      artifacts = [];
+      let cursor: string | null = null;
+      for (;;) {
+        const result: { page: TaskArtifactSummary[]; isDone: boolean; continueCursor: string } = await client.query(
+          api.artifacts.artifacts.listProjectArtifacts,
+          { projectId, paginationOpts: { numItems: PROJECT_PAGE_SIZE, cursor } }
+        );
+        artifacts.push(...result.page);
+        if (result.isDone) break;
+        cursor = result.continueCursor;
+      }
+      title = "Project artifacts";
+    }
 
     printOutput(outputMode, artifacts, (value) => {
-      console.log(chalk.bold(`\nArtifacts for ${taskId}`));
+      console.log(chalk.bold(`\n${title}`));
       if (value.length === 0) {
         console.log("  (none)");
         console.log();

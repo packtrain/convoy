@@ -1,4 +1,5 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -20,6 +21,7 @@ import {
   listArtifactsByTaskNewestFirst,
   moveArtifactToTask,
   normalizeArtifactId,
+  paginateProjectArtifacts,
   readArtifactContent,
   readArtifactMarkdown,
   updateArtifact,
@@ -29,10 +31,13 @@ import { artifactContentCodec } from "../lib/contracts/taskDescription";
 import {
   ensureNoNewDataImage,
   normalizeArtifactName,
+  normalizeArtifactPreview,
   normalizeArtifactRunId,
+  normalizeArtifactSearch,
 } from "./lib/normalize";
 import {
   artifactContentTypeValidator,
+  artifactListSortValidator,
   canHaveLiveDoc,
   taskArtifactSummaryValidator,
   taskArtifactValidator,
@@ -41,7 +46,8 @@ import {
 } from "./lib/validators";
 import { exactReplaceResultValidator, type ExactReplaceResult } from "../lib/contracts/validators";
 import { errors as taskErrors } from "../tasks/errors";
-import { requireArtifactAccess, requireWritableArtifact } from "./lib/permissions";
+import { getReadableArtifact, requireArtifactAccess, requireWritableArtifact } from "./lib/permissions";
+import { errors } from "./errors";
 
 /**
  * View access: empty/null when unauthenticated, the task is missing or
@@ -89,18 +95,8 @@ async function getViewableArtifact(
     return null;
   }
 
-  const artifact = await getArtifactById(ctx, artifactId);
+  const artifact = (await getReadableArtifact(ctx, auth.principal, await getArtifactById(ctx, artifactId)))?.artifact;
   if (!artifact) {
-    return null;
-  }
-
-  const task = await getActiveTaskById(ctx, artifact.taskId);
-  if (!task) {
-    return null;
-  }
-
-  const hasAccess = await hasProjectAccess(ctx, auth.principal, task.projectId, ProjectPermission.TASK_VIEW);
-  if (!hasAccess) {
     return null;
   }
 
@@ -117,6 +113,31 @@ export const listTaskArtifactsByTask = query({
   handler: async (ctx, args) => {
     const artifacts = await getViewableArtifacts(ctx, args.taskId, args.apiKey);
     return artifacts.map(toTaskArtifactSummary);
+  },
+});
+
+/** The project's own team artifacts, a page at a time, without content (docs/specs/project-artifacts.md#artifacts-page). */
+export const listProjectArtifacts = query({
+  args: {
+    projectId: v.id("projects"),
+    paginationOpts: paginationOptsValidator,
+    sort: v.optional(artifactListSortValidator),
+    contentType: v.optional(artifactContentTypeValidator),
+    search: v.optional(v.string()),
+    apiKey: v.optional(v.string()),
+  },
+  returns: paginationResultValidator(taskArtifactSummaryValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await hasProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW))) {
+      return { page: [], isDone: true, continueCursor: "" };
+    }
+    const result = await paginateProjectArtifacts(
+      ctx,
+      { projectId: args.projectId, sort: args.sort ?? "updatedAt", contentType: args.contentType, search: normalizeArtifactSearch(args.search) },
+      args.paginationOpts
+    );
+    return { ...result, page: result.page.map(toTaskArtifactSummary) };
   },
 });
 
@@ -147,12 +168,15 @@ export const getTaskArtifactSafe = query({
   },
 });
 
+/** Creates a task artifact, or a team project artifact when `projectId` is given instead of `taskId`. */
 export const createTaskArtifact = mutation({
   args: {
-    taskId: v.id("tasks"),
+    taskId: v.optional(v.id("tasks")),
+    projectId: v.optional(v.id("projects")),
     name: v.string(),
     content: v.optional(v.string()),
     contentType: v.optional(artifactContentTypeValidator),
+    preview: v.optional(v.string()),
     runId: v.optional(v.string()),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
@@ -160,29 +184,35 @@ export const createTaskArtifact = mutation({
   returns: v.id("artifacts"),
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    ensure((args.taskId === undefined) !== (args.projectId === undefined)).isTrue(errors.ARTIFACT_TARGET_REQUIRED);
 
-    const task = await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
+    const task = args.taskId ? await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND) : null;
+    const projectId = task?.projectId ?? args.projectId!;
 
-    await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
+    await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_UPDATE);
 
     const name = normalizeArtifactName(args.name);
     // No length cap: Convex's 1 MB document limit bounds the row, and the sync component's bounds a live doc.
     const content = args.content ?? "";
     const contentType = args.contentType ?? "markdown";
     ensureNoNewDataImage(content, "", contentType);
+    const preview = mapDefined(args.preview, (raw) => normalizeArtifactPreview(raw, contentType));
     const runId = normalizeArtifactRunId(args.runId);
-    const fileName = await generateUniqueArtifactFileName(ctx, args.taskId, name, contentType);
+    const owner = task ? { projectId, taskId: task._id } : { projectId };
+    const fileName = await generateUniqueArtifactFileName(ctx, owner, name, contentType);
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
 
     const artifactId = await insertArtifact(
       ctx,
       {
-        projectId: task.projectId,
-        taskId: args.taskId,
+        ...owner,
+        // Project artifacts always store visibility; the list indexes rely on it.
+        ...(!task && { visibility: "team" as const }),
         name,
         fileName,
         content,
         contentType,
+        preview,
         source: args.apiKey ? "agent" : "user",
         ...(runId !== undefined && { runId }),
       },
@@ -190,17 +220,19 @@ export const createTaskArtifact = mutation({
       attribution
     );
 
+    if (!task) return artifactId;
+
     // Maintain the denormalized counter (OS-882). No `updatedAt` bump on
     // purpose: artifact changes are already recorded via activity logs.
     await patchTask(
       ctx,
-      args.taskId,
+      task._id,
       { artifactCount: (task.artifactCount ?? 0) + 1 },
       { bumpUpdatedAt: false }
     );
 
     await logArtifactActivity(ctx, "artifact_added", {
-      taskId: args.taskId,
+      taskId: task._id,
       userId: user._id,
       attribution,
       fileName,
@@ -225,6 +257,8 @@ export const updateTaskArtifact = mutation({
     artifactId: v.id("artifacts"),
     name: v.optional(v.string()),
     content: v.optional(v.string()),
+    /** Non-Markdown only; an update without one keeps the stored preview. */
+    preview: v.optional(v.string()),
     runId: v.optional(v.union(v.string(), v.null())),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
@@ -239,7 +273,7 @@ export const updateTaskArtifact = mutation({
         ? undefined
         : await generateUniqueArtifactFileName(
             ctx,
-            artifact.taskId,
+            artifact,
             name,
             artifact.contentType,
             artifact._id
@@ -250,18 +284,21 @@ export const updateTaskArtifact = mutation({
       // contentType is immutable; renames keep the artifact's extension.
       fileName,
       content: await resolveContentWrite(ctx, artifact, args.content),
+      preview: mapDefined(args.preview, (raw) => normalizeArtifactPreview(raw, artifact.contentType)),
       runId: mapClearable(args.runId, normalizeArtifactRunId),
     });
 
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
     await updateArtifact(ctx, artifact, patch, user._id, attribution);
 
-    await logArtifactActivity(ctx, "artifact_updated", {
-      taskId: artifact.taskId,
-      userId: user._id,
-      attribution,
-      fileName: patch.fileName ?? artifact.fileName,
-    });
+    if (artifact.taskId) {
+      await logArtifactActivity(ctx, "artifact_updated", {
+        taskId: artifact.taskId,
+        userId: user._id,
+        attribution,
+        fileName: patch.fileName ?? artifact.fileName,
+      });
+    }
 
     return null;
   },
@@ -298,12 +335,14 @@ export const replaceInTaskArtifact = mutation({
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
     await updateArtifact(ctx, artifact, { content }, user._id, attribution);
 
-    await logArtifactActivity(ctx, "artifact_updated", {
-      taskId: artifact.taskId,
-      userId: user._id,
-      attribution,
-      fileName: artifact.fileName,
-    });
+    if (artifact.taskId) {
+      await logArtifactActivity(ctx, "artifact_updated", {
+        taskId: artifact.taskId,
+        userId: user._id,
+        attribution,
+        fileName: artifact.fileName,
+      });
+    }
 
     return { ok: true as const };
   },
@@ -319,6 +358,8 @@ export const moveTaskArtifact = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { user, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
+    // Moves to and from the project come with docs/specs/project-artifacts.md#moving.
+    if (!task) throw new ConvexError(errors.ARTIFACT_NOT_ON_TASK);
 
     if (artifact.taskId === args.taskId) {
       return null;
@@ -332,7 +373,7 @@ export const moveTaskArtifact = mutation({
     // `fileName` is unique per task, so the move reallocates it.
     const fileName = await generateUniqueArtifactFileName(
       ctx,
-      args.taskId,
+      { projectId: target.projectId, taskId: args.taskId },
       artifact.name,
       artifact.contentType
     );
@@ -373,6 +414,7 @@ export const deleteTaskArtifact = mutation({
     const { user, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
 
     await deleteArtifact(ctx, artifact);
+    if (!task) return null;
 
     // Clamped at zero so defensive cleanup/retry paths can't go negative.
     await patchTask(
@@ -383,7 +425,7 @@ export const deleteTaskArtifact = mutation({
     );
 
     await logArtifactActivity(ctx, "artifact_removed", {
-      taskId: artifact.taskId,
+      taskId: task._id,
       userId: user._id,
       attribution: await verifyThreadContext(args.attributionToken, user._id),
       fileName: artifact.fileName,

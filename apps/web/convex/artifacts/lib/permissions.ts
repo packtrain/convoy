@@ -1,16 +1,24 @@
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { getAuthenticatedAccess } from "../../lib/access/auth";
-import { requireAuthorizedProject } from "../../lib/access/permissions";
+import {
+  authorizeProjectAccess,
+  requireAuthorizedProject,
+  type AuthorizedProjectAccess,
+  type ProjectAccessPrincipal,
+} from "../../lib/access/permissions";
 import { ensure } from "../../lib/shared/ensure";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { errors } from "../errors";
 import { errors as taskErrors } from "../../tasks/errors";
 import { getArtifactById } from "./artifactsRepo";
-import { getTaskById } from "../../tasks/lib/tasksRepo";
+import { getActiveTaskById, getTaskById } from "../../tasks/lib/tasksRepo";
 import { canHaveLiveDoc } from "./validators";
 
-/** Throws unless the artifact and its task exist and the principal has `permission` on the task's project. */
+/**
+ * Throws unless the artifact exists (on a live task, for a task artifact) and the principal has `permission`
+ * on its project (docs/specs/project-artifacts.md#permissions). `task` is null for a project artifact.
+ */
 export async function requireArtifactAccess(
   ctx: QueryCtx | MutationCtx,
   artifactId: Id<"artifacts">,
@@ -18,16 +26,41 @@ export async function requireArtifactAccess(
   apiKey?: string
 ) {
   const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
+  return { user, ...(await requireArtifactAccessAs(ctx, principal, artifactId, permission)) };
+}
+
+/** `requireArtifactAccess` for a principal already resolved, so a batch signs in once. */
+export async function requireArtifactAccessAs(
+  ctx: QueryCtx | MutationCtx,
+  principal: ProjectAccessPrincipal,
+  artifactId: Id<"artifacts">,
+  permission: ProjectPermission
+) {
   const artifact = await ensure(getArtifactById(ctx, artifactId)).notNull(errors.ARTIFACT_NOT_FOUND);
-  const task = await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
-  await requireAuthorizedProject(ctx, principal, task.projectId, permission);
-  return { user, artifact, task };
+  const task = artifact.taskId ? await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND) : null;
+  await requireAuthorizedProject(ctx, principal, artifact.projectId, permission);
+  return { artifact, task };
+}
+
+/**
+ * Read access without throwing: null when the artifact, its live task, or `TASK_VIEW` on its project is missing.
+ * `access` is the project authorization, for callers that check more permissions on it.
+ */
+export async function getReadableArtifact(
+  ctx: QueryCtx | MutationCtx,
+  principal: ProjectAccessPrincipal,
+  artifact: Doc<"artifacts"> | null
+): Promise<{ artifact: Doc<"artifacts">; access: AuthorizedProjectAccess } | null> {
+  if (!artifact) return null;
+  if (artifact.taskId && !(await getActiveTaskById(ctx, artifact.taskId))) return null;
+  const access = await authorizeProjectAccess(ctx, principal, artifact.projectId, ProjectPermission.TASK_VIEW);
+  return access ? { artifact, access } : null;
 }
 
 /** Edit access to the artifact itself: an archived task's artifacts are read-only (docs/specs/task-artifacts.md#live-editing). */
 export async function requireWritableArtifact(ctx: MutationCtx, artifactId: Id<"artifacts">, apiKey?: string) {
   const found = await requireArtifactAccess(ctx, artifactId, ProjectPermission.TASK_UPDATE, apiKey);
-  ensure(found.task.isArchived).isFalse(errors.ARTIFACT_ARCHIVED_READ_ONLY);
+  ensure(found.task?.isArchived ?? false).isFalse(errors.ARTIFACT_ARCHIVED_READ_ONLY);
   return found;
 }
 
@@ -35,6 +68,6 @@ export async function requireWritableArtifact(ctx: MutationCtx, artifactId: Id<"
 export async function requireLiveEditableArtifact(ctx: MutationCtx, artifactId: Id<"artifacts">) {
   const found = await requireArtifactAccess(ctx, artifactId, ProjectPermission.TASK_UPDATE);
   ensure(canHaveLiveDoc(found.artifact)).isTrue(errors.ARTIFACT_LIVE_MARKDOWN_ONLY);
-  ensure(found.task.isArchived).isFalse(errors.ARTIFACT_ARCHIVED_READ_ONLY);
+  ensure(found.task?.isArchived ?? false).isFalse(errors.ARTIFACT_ARCHIVED_READ_ONLY);
   return found;
 }

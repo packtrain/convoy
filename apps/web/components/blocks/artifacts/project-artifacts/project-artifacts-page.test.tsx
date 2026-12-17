@@ -1,0 +1,179 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { api } from "@/convex/_generated/api";
+import { appRoute } from "@/lib/navigation";
+import { withProjectRole } from "@/test-utils/project-role";
+import { clearLastResolvedValueCacheForTests } from "@/hooks/react/use-last-resolved-value";
+import { ProjectArtifactsPage } from "./index";
+
+let results: unknown[] = [];
+let pageStatus = "Exhausted";
+let role: "member" | "viewer" = "member";
+const paginatedArgs = vi.fn();
+const loadMore = vi.fn();
+const createArtifact = vi.fn<(args: unknown) => Promise<string>>(async () => "artifact_new");
+const toastError = vi.fn();
+vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(...args), success: vi.fn() } }));
+const push = vi.fn();
+
+vi.mock("convex/react", () => ({
+  useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) =>
+    getFunctionName(fn) === getFunctionName(api.projects.core.getByAlias) ? { _id: "project_1" } : withProjectRole(role)(fn, args),
+  usePaginatedQuery: (_fn: unknown, args: unknown) => {
+    paginatedArgs(args);
+    return { results, status: pageStatus, loadMore };
+  },
+  useMutation: () => createArtifact,
+}));
+vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
+vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
+vi.mock("@/hooks/react/use-debounce", () => ({ useDebounce: <T,>(value: T) => value }));
+vi.mock("@/lib/navigation", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/navigation")>()),
+  useRouteParams: () => ({ organizationSlug: "org", projectAlias: "WEB" }),
+  useNavigation: () => ({ location: { pathname: "/o/org/WEB/artifacts", search: "", hash: "" }, push }),
+}));
+
+afterEach(() => {
+  cleanup();
+  results = [];
+  pageStatus = "Exhausted";
+  role = "member";
+  vi.clearAllMocks();
+  localStorage.clear();
+  clearLastResolvedValueCacheForTests();
+});
+
+const artifact = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  _id: id,
+  name,
+  contentType: "markdown",
+  updatedAt: Date.now(),
+  ...extra,
+});
+
+describe("ProjectArtifactsPage", () => {
+  test("cards show name, time, and the stored preview, and link to the full page", () => {
+    results = [artifact("a1", "Runbook", { preview: "Deploy steps" }), artifact("a2", "Report", { contentType: "html" })];
+    render(<ProjectArtifactsPage />);
+
+    const runbook = screen.getByRole("link", { name: /Runbook/ });
+    expect(runbook.textContent).toContain("Updated just now");
+    expect(runbook.textContent).toContain("Deploy steps");
+    expect(runbook.getAttribute("href")).toBe(appRoute.projectArtifact("org", "WEB", "a1").pathname);
+    expect(screen.getByRole("link", { name: /Report/ })).toBeTruthy();
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", sort: "updatedAt" });
+  });
+
+  test("type, sort, and search go to the server", async () => {
+    results = [artifact("a1", "Runbook")];
+    render(<ProjectArtifactsPage />);
+
+    const pick = async (trigger: string, item: string) => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: trigger }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitemradio", { name: item }));
+    };
+    await pick("Filter by type", "HTML");
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", sort: "updatedAt", contentType: "html" });
+    await pick("Sort", "Name");
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", sort: "name", contentType: "html" });
+    await pick("Filter by type", "All types");
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: " run " } });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", sort: "name", search: "run" });
+    // Search ranks by relevance, so Sort waits until it clears.
+    expect(screen.getByRole("button", { name: "Sort" }).hasAttribute("disabled")).toBe(true);
+
+    // Punctuation holds no search terms, so the server lists everything sorted.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "-- /" } });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", sort: "name" });
+    expect(screen.getByRole("button", { name: "Sort" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  test("the layout toggle switches to rows and is remembered", () => {
+    results = [artifact("a1", "Runbook")];
+    const { unmount } = render(<ProjectArtifactsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");
+    unmount();
+
+    render(<ProjectArtifactsPage />);
+    expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("New document creates a team document on the project and opens it", async () => {
+    render(<ProjectArtifactsPage />);
+    expect(screen.getByText("No artifacts yet")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /New document/ }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith(appRoute.projectArtifact("org", "WEB", "artifact_new")));
+    expect(createArtifact).toHaveBeenCalledWith({ projectId: "project_1", name: "Untitled" });
+  });
+
+  test("a double click creates one document", async () => {
+    let finish!: (id: string) => void;
+    createArtifact.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    render(<ProjectArtifactsPage />);
+    const button = screen.getByRole("button", { name: /New document/ });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(createArtifact).toHaveBeenCalled());
+    finish("artifact_new");
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    expect(createArtifact).toHaveBeenCalledTimes(1);
+  });
+
+  test("Upload makes an artifact from a .md or .html file; a failed read says so and creates nothing", async () => {
+    const { container } = render(<ProjectArtifactsPage />);
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File(["<p>Hi</p>"], "Weekly report.html", { type: "text/html" });
+    file.text = () => Promise.resolve("<p>Hi</p>");
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() =>
+      expect(createArtifact).toHaveBeenCalledWith({ projectId: "project_1", name: "Weekly report", content: "<p>Hi</p>", contentType: "html" })
+    );
+
+    createArtifact.mockClear();
+    const unreadable = new File(["x"], "notes.md");
+    unreadable.text = () => Promise.reject(new Error("gone"));
+    fireEvent.change(input, { target: { files: [unreadable] } });
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(createArtifact).not.toHaveBeenCalled();
+  });
+
+  test("viewers see no create actions", () => {
+    role = "viewer";
+    render(<ProjectArtifactsPage />);
+    expect(screen.queryByRole("button", { name: /New document/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More ways to create an artifact" })).toBeNull();
+  });
+
+  test("the first page loads as card-shaped skeletons", () => {
+    pageStatus = "LoadingFirstPage";
+    render(<ProjectArtifactsPage />);
+    expect(screen.getByLabelText("Loading artifacts").children).toHaveLength(12);
+  });
+
+  // A Type filter can read a full page of other types and find no match yet.
+  test("an empty page with more to read keeps loading instead of saying nothing matches", () => {
+    // An earlier empty result is cached; it must not stand in for this one.
+    const { rerender } = render(<ProjectArtifactsPage />);
+    expect(screen.getByText("No artifacts yet")).toBeTruthy();
+    pageStatus = "CanLoadMore";
+    rerender(<ProjectArtifactsPage />);
+    expect(screen.queryByText(/No artifacts/)).toBeNull();
+    expect(screen.getByLabelText("Loading artifacts")).toBeTruthy();
+    expect(loadMore).toHaveBeenCalledWith(40);
+
+    results = [artifact("a1", "Runbook")];
+    pageStatus = "Exhausted";
+    rerender(<ProjectArtifactsPage />);
+    expect(screen.getByRole("link", { name: /Runbook/ })).toBeTruthy();
+    expect(screen.queryByLabelText("Loading artifacts")).toBeNull();
+  });
+});

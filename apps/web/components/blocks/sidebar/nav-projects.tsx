@@ -42,6 +42,7 @@ import { showConvexErrorToast } from "@/lib/errors";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import {
   BotMessageSquare,
+  FileText,
   TowerControl,
   GitPullRequest,
   Github,
@@ -318,6 +319,7 @@ function ProjectPinnedLists({
 function ProjectPinnedListsDropdown({
   project,
   threadsHref,
+  artifactsHref,
   watchTowerHref,
   pullRequestsHref,
   issuesHref,
@@ -329,6 +331,7 @@ function ProjectPinnedListsDropdown({
   project: ProjectItemProps["project"];
   /** Null when the caller has no threads access in this project. */
   threadsHref: string | null;
+  artifactsHref: string;
   watchTowerHref: string | null;
   pullRequestsHref: string;
   issuesHref: string | null;
@@ -366,6 +369,12 @@ function ProjectPinnedListsDropdown({
             </AppLink>
           </DropdownMenuItem>
         ) : null}
+        <DropdownMenuItem asChild className="cursor-pointer gap-2">
+          <AppLink href={artifactsHref}>
+            <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">Artifacts</span>
+          </AppLink>
+        </DropdownMenuItem>
         {watchTowerHref ? (
           <DropdownMenuItem asChild className="cursor-pointer gap-2">
             <AppLink href={watchTowerHref}>
@@ -425,6 +434,7 @@ interface ProjectItemProps {
   projectPath: string;
   isActive: boolean;
   isThreadsActive: boolean;
+  isArtifactsActive: boolean;
   isWatchTowerActive: boolean;
   isPullRequestsActive: boolean;
   isIssuesActive: boolean;
@@ -449,6 +459,7 @@ const ProjectItem = memo(
     projectPath,
     isActive,
     isThreadsActive,
+    isArtifactsActive,
     isWatchTowerActive,
     isPullRequestsActive,
     isIssuesActive,
@@ -495,6 +506,8 @@ const ProjectItem = memo(
     const watchTowerHref = canUseThreads
       ? href(appRoute.projectWatchTower(organizationSlug, project.alias))
       : null;
+    // Every member reads the project's artifacts (docs/specs/project-artifacts.md#artifacts-page).
+    const artifactsHref = href(appRoute.projectArtifacts(organizationSlug, project.alias));
     // Every member reads PRs, viewers included (docs/specs/github-integration.md).
     const pullRequestsHref = href(appRoute.projectPullRequests(organizationSlug, project.alias));
     // Off until an admin turns Issues on (docs/specs/github-issues.md#turning-issues-on).
@@ -556,6 +569,7 @@ const ProjectItem = memo(
             <ProjectPinnedListsDropdown
               project={project}
               threadsHref={threadsHref}
+              artifactsHref={artifactsHref}
               watchTowerHref={watchTowerHref}
               pullRequestsHref={pullRequestsHref}
               issuesHref={issuesHref}
@@ -615,6 +629,14 @@ const ProjectItem = memo(
                   </SidebarMenuSubButton>
                 </SidebarMenuSubItem>
               ) : null}
+              <SidebarMenuSubItem className={isArtifactsActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}>
+                <SidebarMenuSubButton asChild isActive={isArtifactsActive} className={SUB_ITEM_BUTTON_CLASS}>
+                  <AppLink href={artifactsHref} aria-current={isArtifactsActive ? "page" : undefined} className="cursor-pointer">
+                    <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">Artifacts</span>
+                  </AppLink>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
               {watchTowerHref ? (
                 <SidebarMenuSubItem
                   className={isWatchTowerActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}
@@ -701,6 +723,7 @@ const ProjectItem = memo(
     prevProps.projectPath === nextProps.projectPath &&
     prevProps.isActive === nextProps.isActive &&
     prevProps.isThreadsActive === nextProps.isThreadsActive &&
+    prevProps.isArtifactsActive === nextProps.isArtifactsActive &&
     prevProps.isWatchTowerActive === nextProps.isWatchTowerActive &&
     prevProps.isPullRequestsActive === nextProps.isPullRequestsActive &&
     prevProps.isIssuesActive === nextProps.isIssuesActive &&
@@ -728,6 +751,7 @@ interface ProjectViewModel {
   projectPath: string;
   isActive: boolean;
   isThreadsActive: boolean;
+  isArtifactsActive: boolean;
   isWatchTowerActive: boolean;
   isPullRequestsActive: boolean;
   isIssuesActive: boolean;
@@ -932,6 +956,7 @@ const NavProjectsContent = memo(function NavProjectsContent({
           isPullRequestsActive ||
           isIssuesActive,
         isThreadsActive: isChatActive,
+        isArtifactsActive,
         isWatchTowerActive,
         isPullRequestsActive,
         isIssuesActive,
@@ -979,6 +1004,7 @@ const NavProjectsContent = memo(function NavProjectsContent({
                   projectPath={projectRow.projectPath}
                   isActive={projectRow.isActive}
                   isThreadsActive={projectRow.isThreadsActive}
+                  isArtifactsActive={projectRow.isArtifactsActive}
                   isWatchTowerActive={projectRow.isWatchTowerActive}
                   isPullRequestsActive={projectRow.isPullRequestsActive}
                   isIssuesActive={projectRow.isIssuesActive}

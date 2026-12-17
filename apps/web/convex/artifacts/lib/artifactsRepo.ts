@@ -6,7 +6,11 @@ import { deleteDocPresence, deleteSyncedDoc, readSyncedDoc } from "../../lib/col
 import { artifactContentCodec } from "../../lib/contracts/taskDescription";
 import type { Attribution } from "../../lib/contracts/attribution";
 import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
-import { canHaveLiveDoc, type TaskArtifactContentType } from "./validators";
+import { canHaveLiveDoc, type ArtifactListSort, type TaskArtifactContentType } from "./validators";
+import { deriveMarkdownPreview } from "./normalize";
+import type { PaginationOptions, PaginationResult } from "convex/server";
+import { stream } from "convex-helpers/server/stream";
+import schema from "../../schema";
 
 const ARTIFACT_FILE_EXTENSIONS: Record<TaskArtifactContentType, string> = {
   markdown: "md",
@@ -31,16 +35,60 @@ export async function listArtifactsByTaskNewestFirst(ctx: Ctx, taskId: Id<"tasks
     .collect();
 }
 
+const LIST_INDEX = {
+  updatedAt: "by_project_and_visibility_and_updatedAt",
+  createdAt: "by_project_and_visibility_and_createdAt",
+  name: "by_project_and_visibility_and_nameSortKey",
+} as const satisfies Record<ArtifactListSort, string>;
+
+/** A page of the project's team artifacts; a search ranks by relevance and ignores `sort`. */
+export async function paginateProjectArtifacts(
+  ctx: Ctx,
+  {
+    projectId,
+    sort,
+    contentType,
+    search,
+  }: { projectId: Id<"projects">; sort: ArtifactListSort; contentType?: TaskArtifactContentType; search?: string },
+  paginationOpts: PaginationOptions
+): Promise<PaginationResult<Doc<"artifacts">>> {
+  if (search) {
+    return ctx.db
+      .query("artifacts")
+      .withSearchIndex("search_name", (q) => {
+        const scoped = q.search("name", search).eq("projectId", projectId).eq("visibility", "team");
+        return contentType ? scoped.eq("contentType", contentType) : scoped;
+      })
+      .paginate(paginationOpts);
+  }
+  const ordered = stream(ctx.db, schema)
+    .query("artifacts")
+    .withIndex(LIST_INDEX[sort], (q) => q.eq("projectId", projectId).eq("visibility", "team"))
+    .order(sort === "name" ? "asc" : "desc");
+  if (!contentType) return ordered.paginate(paginationOpts);
+  // The Type filter is a stream filter with a read budget; a sparse type returns short pages, not a long scan.
+  return ordered
+    .filterWith(async (artifact) => artifact.contentType === contentType)
+    .paginate({ ...paginationOpts, maximumRowsRead: FILTERED_MAX_ROWS_READ });
+}
+
+const FILTERED_MAX_ROWS_READ = 500;
+
+/** fileName is unique within a task, or among the project's own artifacts when `taskId` is absent. */
 async function findArtifactByFileName(
   ctx: Ctx,
-  taskId: Id<"tasks">,
+  owner: ArtifactOwner,
   fileName: string
 ): Promise<Doc<"artifacts"> | null> {
   return ctx.db
     .query("artifacts")
-    .withIndex("by_task_and_fileName", (q) => q.eq("taskId", taskId).eq("fileName", fileName))
+    .withIndex("by_project_and_task_and_fileName", (q) =>
+      q.eq("projectId", owner.projectId).eq("taskId", owner.taskId).eq("fileName", fileName)
+    )
     .unique();
 }
+
+export type ArtifactOwner = { projectId: Id<"projects">; taskId?: Id<"tasks"> };
 
 function getContentRow(ctx: Ctx, artifactId: Id<"artifacts">) {
   return ctx.db
@@ -53,12 +101,26 @@ export async function readArtifactContent(ctx: Ctx, artifact: Doc<"artifacts">):
   return (await getContentRow(ctx, artifact._id))?.content ?? "";
 }
 
-/** Writes the read copy of a live doc's content without stamping an editor, for a snapshot the server caught up. */
+/** A Markdown artifact's preview derived from its stored content, for a backfill. */
+export async function readDerivedArtifactPreview(ctx: Ctx, artifact: Doc<"artifacts">): Promise<string> {
+  return deriveMarkdownPreview(await readArtifactContent(ctx, artifact));
+}
+
+/**
+ * Writes the read copy of the content, and a Markdown artifact's derived preview, without stamping an editor:
+ * a snapshot the server caught up uses it directly.
+ */
 export async function patchArtifactContentCopy(ctx: MutationCtx, artifact: Doc<"artifacts">, content: string): Promise<void> {
   const row = await getContentRow(ctx, artifact._id);
   if (row) await ctx.db.patch("artifactContents", row._id, { content });
   else await ctx.db.insert("artifactContents", { artifactId: artifact._id, content });
+  if (canHaveLiveDoc(artifact)) {
+    const preview = deriveMarkdownPreview(content);
+    if (preview !== artifact.preview) await ctx.db.patch("artifacts", artifact._id, { preview });
+  }
 }
+
+const toArtifactNameSortKey = (name: string) => name.toLowerCase();
 
 function toArtifactFileNameBase(name: string): string {
   const slug = name
@@ -70,12 +132,12 @@ function toArtifactFileNameBase(name: string): string {
 
 /**
  * Allocates the first free `<slug>.<ext>` / `<slug>-N.<ext>` filename within
- * the task (extension follows the artifact's content type), optionally
+ * the owner (extension follows the artifact's content type), optionally
  * treating one existing artifact (a rename) as free.
  */
 export async function generateUniqueArtifactFileName(
   ctx: Ctx,
-  taskId: Id<"tasks">,
+  owner: ArtifactOwner,
   name: string,
   contentType: TaskArtifactContentType,
   artifactIdToExclude?: Id<"artifacts">
@@ -85,7 +147,7 @@ export async function generateUniqueArtifactFileName(
 
   for (let suffix = 1; suffix < 10_000; suffix += 1) {
     const candidate = suffix === 1 ? `${base}.${extension}` : `${base}-${suffix}.${extension}`;
-    const existing = await findArtifactByFileName(ctx, taskId, candidate);
+    const existing = await findArtifactByFileName(ctx, owner, candidate);
     if (!existing || existing._id === artifactIdToExclude) {
       return candidate;
     }
@@ -98,13 +160,15 @@ export async function generateUniqueArtifactFileName(
 /** Insert an artifact, stamping `createdBy`/`updatedBy`/`createdAt`/`updatedAt`. */
 export async function insertArtifact(
   ctx: MutationCtx,
-  { content, ...props }: {
+  { content, preview, ...props }: {
     projectId: Id<"projects">;
-    taskId: Id<"tasks">;
+    taskId?: Id<"tasks">;
+    visibility?: "team";
     name: string;
     fileName: string;
     content: string;
     contentType: TaskArtifactContentType;
+    preview?: string;
     source: "user" | "agent";
     runId?: string;
   },
@@ -114,6 +178,9 @@ export async function insertArtifact(
   const now = Date.now();
   const artifactId = await ctx.db.insert("artifacts", {
     ...props,
+    // Markdown derives its own (docs/specs/project-artifacts.md#artifacts).
+    preview: props.contentType === "markdown" ? deriveMarkdownPreview(content) : preview,
+    nameSortKey: toArtifactNameSortKey(props.name),
     createdBy: userId,
     updatedBy: userId,
     createdAttribution: attribution,
@@ -129,6 +196,8 @@ export type TaskArtifactPatch = {
   name?: string;
   fileName?: string;
   content?: string;
+  /** Non-Markdown only; Markdown derives it from `content` in `patchArtifactContentCopy`. */
+  preview?: string;
   // An explicitly `undefined` runId clears the field (Convex removes fields
   // patched to `undefined`).
   runId?: string;
@@ -138,13 +207,16 @@ export type TaskArtifactPatch = {
 export async function updateArtifact(
   ctx: MutationCtx,
   artifact: Doc<"artifacts">,
-  { content, ...patch }: TaskArtifactPatch,
+  { content, preview, ...patch }: TaskArtifactPatch,
   userId: Id<"users">,
   attribution?: Attribution
 ): Promise<void> {
+  // The copy write derives a Markdown preview; a non-Markdown one comes from the writer or stays.
   if (content !== undefined) await patchArtifactContentCopy(ctx, artifact, content);
   await ctx.db.patch("artifacts", artifact._id, {
     ...patch,
+    ...(patch.name !== undefined && { nameSortKey: toArtifactNameSortKey(patch.name) }),
+    ...(preview !== undefined && { preview }),
     updatedBy: userId,
     // Undefined clears it: the member made this change themselves.
     updatedAttribution: attribution,
@@ -173,8 +245,8 @@ export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"artifacts"
 }
 
 /**
- * Re-owns an artifact, re-anchoring its comments' denormalized `taskId` (the
- * permission anchor — a stale copy resolves against the old task).
+ * Re-owns an artifact, keeping its comments' denormalized `taskId` in step. Access resolves through the
+ * artifact now; the copy stays true until it is dropped (docs/specs/project-artifacts.md#artifactcomments-changed).
  */
 export async function moveArtifactToTask(
   ctx: MutationCtx,

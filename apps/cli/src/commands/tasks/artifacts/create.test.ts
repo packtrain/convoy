@@ -83,6 +83,8 @@ describe("tasks artifacts create command", () => {
     createTaskArtifactCommand.setOptionValue("contentFile", undefined);
     createTaskArtifactCommand.setOptionValue("contentType", undefined);
     createTaskArtifactCommand.setOptionValue("runId", undefined);
+    createTaskArtifactCommand.setOptionValue("preview", undefined);
+    createTaskArtifactCommand.setOptionValue("task", undefined);
     createTaskArtifactCommand.setOptionValue("json", false);
     createTaskArtifactCommand.setOptionValue("output", "text");
   });
@@ -135,6 +137,43 @@ describe("tasks artifacts create command", () => {
       content: "# Plan",
     });
     Reflect.deleteProperty(createTaskArtifactCommand, "optsWithGlobals");
+  });
+
+  // docs/specs/project-artifacts.md#cli: a bare --project parses as true.
+  it("with --project and no task, creates a project artifact with its preview", async () => {
+    const run = async (project: string | true) => {
+      Reflect.set(createTaskArtifactCommand, "optsWithGlobals", () => ({ project }));
+      query.mockReset();
+      query.mockResolvedValueOnce(accessibleProjects).mockResolvedValueOnce({ _id: "artifact_1", name: "Report" });
+      mutation.mockReset().mockResolvedValueOnce("artifact_1");
+      await Reflect.get(createTaskArtifactCommand, "_actionHandler").call(createTaskArtifactCommand, [undefined]);
+      return mutation.mock.calls[0]?.[1];
+    };
+    createTaskArtifactCommand.setOptionValue("name", "Report");
+    createTaskArtifactCommand.setOptionValue("content", "<p>hi</p>");
+    createTaskArtifactCommand.setOptionValue("contentType", "html");
+    createTaskArtifactCommand.setOptionValue("preview", "Weekly numbers");
+    createTaskArtifactCommand.setOptionValue("json", true);
+
+    const expected = { name: "Report", content: "<p>hi</p>", contentType: "html", preview: "Weekly numbers" };
+    expect(await run(true)).toEqual({ projectId: "proj_default", ...expected });
+    expect(await run("WEB")).toEqual({ projectId: "proj_web_1", ...expected });
+    Reflect.deleteProperty(createTaskArtifactCommand, "optsWithGlobals");
+  });
+
+  it("needs a task or --project, once, and never an empty one", async () => {
+    createTaskArtifactCommand.setOptionValue("name", "Plan");
+    createTaskArtifactCommand.setOptionValue("json", true);
+    const run = (taskId?: string) => Reflect.get(createTaskArtifactCommand, "_actionHandler").call(createTaskArtifactCommand, [taskId]);
+
+    await expect(run()).rejects.toThrow("Pass a task (<taskId> or --task <ref>), or --project for a project artifact.");
+    // An empty "$TASK" with --project must not fall through to the project.
+    Reflect.set(createTaskArtifactCommand, "optsWithGlobals", () => ({ project: "WEB" }));
+    await expect(run("")).rejects.toThrow("The task is empty");
+    Reflect.deleteProperty(createTaskArtifactCommand, "optsWithGlobals");
+    createTaskArtifactCommand.setOptionValue("task", "task_2");
+    await expect(run("task_1")).rejects.toThrow("Pass the task once");
+    expect(mutation).not.toHaveBeenCalled();
   });
 
   it("passes --content-type html through to the mutation", async () => {

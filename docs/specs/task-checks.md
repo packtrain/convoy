@@ -122,8 +122,9 @@ convoy threads attach debug.png    # plain evidence, no check
   type, unit, or threshold.
 - `--artifact <artifactId>` takes an ID, never a name, since names are unique
   only within a task and the ID survives rename and move. The artifact may be
-  on any task in the result's project, not only the result's own task, and
-  its task must be readable by the thread owner. The result snapshots the
+  on any task in the result's project, not only the result's own task, or a
+  project artifact of it. The thread owner must be able to read it: its task
+  when it has one, and its project. The result snapshots the
   artifact's name, like `threadTitle`, so reads never join artifacts. A
   renamed artifact keeps its old name on older results; a moved one still
   resolves. Deleting the artifact or its task leaves the result alone, and

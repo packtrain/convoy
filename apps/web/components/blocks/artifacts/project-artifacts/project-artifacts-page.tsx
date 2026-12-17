@@ -1,0 +1,330 @@
+"use client";
+
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { usePaginatedQuery, useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { ArrowDownWideNarrow, ChevronDown, FileCode, FileText, LayoutGrid, List, Plus } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { NoAccess } from "@/components/blocks/no-access";
+import { EmptyState } from "@/components/custom/empty-state";
+import { SearchInput } from "@/components/custom/search-input";
+import { TooltipExt } from "@/components/custom/tooltip-ext";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useDebounce } from "@/hooks/react/use-debounce";
+import { useLastResolvedValue } from "@/hooks/react/use-last-resolved-value";
+import { useAppConvexAuth } from "@/lib/auth/hooks";
+import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
+import { artifactNameFromFile, getArtifactFileContentType } from "@/lib/artifacts/hooks/use-task-artifacts";
+import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
+import { showConvexErrorToast } from "@/lib/errors";
+import { formatCompactRelativeTime } from "@/lib/format-relative-time";
+import { AppLink, appRoute, useNavigation, useRouteParams } from "@/lib/navigation";
+import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
+import { cn } from "@/lib/utils";
+
+const PAGE_SIZE = 40;
+const LAYOUT_STORAGE_KEY = "project-artifacts-layout";
+
+const LAYOUTS = { grid: { label: "Grid", icon: LayoutGrid }, list: { label: "List", icon: List } } as const;
+type Layout = keyof typeof LAYOUTS;
+const TYPES = { all: "All types", markdown: "Markdown", html: "HTML" } as const;
+type TypeFilter = keyof typeof TYPES;
+const SORTS = { updatedAt: "Last updated", createdAt: "Date created", name: "Name" } as const;
+type Sort = keyof typeof SORTS;
+
+const readLayout = (): Layout => (readLocalString(LAYOUT_STORAGE_KEY) === "list" ? "list" : "grid");
+
+type ArtifactSummary = FunctionReturnType<typeof api.artifacts.artifacts.listProjectArtifacts>["page"][number];
+
+/** The project's own artifacts (docs/specs/project-artifacts.md#artifacts-page): a paginated grid or list. */
+export function ProjectArtifactsPage() {
+  const { organizationSlug, projectAlias } = useRouteParams<{ organizationSlug: string; projectAlias: string }>();
+  const { organizationId } = useCurrentOrgProject();
+  const { isAuthenticated } = useAppConvexAuth();
+  const project = useQuery(api.projects.core.getByAlias, isAuthenticated ? { organizationId, alias: projectAlias } : "skip");
+  const projectId = project?._id;
+  const { myRole, readOnlyReason } = useProjectPermissions(projectId ?? null);
+  const navigation = useNavigation();
+  const createArtifact = useMutation(api.artifacts.artifacts.createTaskArtifact);
+
+  const [layout, setLayout] = useState<Layout>(readLayout);
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState<TypeFilter>("all");
+  const [sort, setSort] = useState<Sort>("updatedAt");
+  // The server searches letter and digit runs only (normalizeArtifactSearch); punctuation alone is no search.
+  const search = useDebounce(/[\p{L}\p{N}]/u.test(query) ? query.trim() : "", 200);
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.artifacts.artifacts.listProjectArtifacts,
+    projectId
+      ? { projectId, sort, ...(type !== "all" && { contentType: type }), ...(search && { search }) }
+      : "skip",
+    { initialNumItems: PAGE_SIZE }
+  );
+  // A new search or filter keeps the last cards up until its first match or its end.
+  const isPending = status === "LoadingFirstPage" || (results.length === 0 && status !== "Exhausted");
+  const shown = useLastResolvedValue({
+    cacheKey: projectId ? `project-artifacts:${projectId}` : null,
+    enabled: true,
+    value: isPending ? undefined : results,
+  });
+
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (status !== "CanLoadMore") return;
+    // A filter that matched nothing yet shows no sentinel, so read on.
+    if (results.length === 0) {
+      loadMore(PAGE_SIZE);
+      return;
+    }
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMore(PAGE_SIZE);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [status, loadMore, results.length]);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  // Viewers get no create actions (docs/specs/read-only-viewer-ux.md); while the role loads they show disabled.
+  const showCreate = myRole === undefined || readOnlyReason === null;
+  const canCreate = projectId !== undefined && readOnlyReason === null && !isCreating;
+  const open = (artifactId: Id<"artifacts">) => navigation.push(appRoute.projectArtifact(organizationSlug, projectAlias, artifactId));
+  const create = async (args: () => Promise<{ name: string; content?: string; contentType?: "markdown" | "html" }>, failure: string) => {
+    if (!projectId || isCreating) return;
+    setIsCreating(true);
+    try {
+      open(await createArtifact({ projectId, ...(await args()) }));
+    } catch (error) {
+      showConvexErrorToast(error, failure);
+    } finally {
+      setIsCreating(false);
+    }
+  };
+  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    const contentType = file && getArtifactFileContentType(file);
+    if (!file || !contentType) return;
+    await create(async () => ({ name: artifactNameFromFile(file), content: await file.text(), contentType }), `Could not upload "${file.name}"`);
+  };
+  const chooseLayout = (next: Layout) => {
+    setLayout(next);
+    writeLocalString(LAYOUT_STORAGE_KEY, next);
+  };
+
+  if (project === null) {
+    return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this project." />;
+  }
+
+  const isFiltered = search !== "" || type !== "all";
+  return (
+    <main className="flex min-h-screen flex-col bg-background text-foreground">
+      <header className="flex h-14 shrink-0 items-center border-b px-4">
+        <h1 className="min-w-0 truncate text-sm font-medium">Artifacts</h1>
+      </header>
+      <div className="flex flex-1 flex-col overflow-y-auto">
+        <div className="mx-auto w-full max-w-6xl px-5 py-6 max-md:pb-(--mobile-nav-clearance) md:px-8">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <SearchInput
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search artifacts"
+              aria-label="Search artifacts"
+              showClearButton={query !== ""}
+              onClear={() => setQuery("")}
+              className="mr-auto w-64"
+            />
+            {/* The project header's List/Board switch. */}
+            <div role="group" aria-label="Layout" className="flex w-fit items-center gap-0.5">
+              {(Object.keys(LAYOUTS) as Layout[]).map((key) => {
+                const { label, icon: Icon } = LAYOUTS[key];
+                return (
+                  <TooltipExt key={key} content={label} delayDuration={500}>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={label}
+                      aria-pressed={layout === key}
+                      onClick={() => chooseLayout(key)}
+                      className={cn("size-7 rounded-md text-muted-foreground", layout === key && "bg-muted text-foreground hover:bg-muted")}
+                    >
+                      <Icon className="size-3.5" />
+                    </Button>
+                  </TooltipExt>
+                );
+              })}
+            </div>
+            <RadioDropdown label="Filter by type" options={TYPES} value={type} onChange={setType} />
+            <RadioDropdown label="Sort" options={SORTS} value={sort} onChange={setSort} icon={<ArrowDownWideNarrow />} disabled={search !== ""} />
+            {showCreate ? (
+              <ButtonGroup className="shrink-0">
+                <Button variant="outline" size="settings" disabled={!canCreate} onClick={() => void create(async () => ({ name: "Untitled" }), "Could not create the document")}>
+                  <Plus />
+                  New document
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="settings" className="px-2" aria-label="More ways to create an artifact" disabled={!canCreate}>
+                      <ChevronDown />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                      <FileCode /> Upload .md or .html
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </ButtonGroup>
+            ) : null}
+            <input ref={fileInputRef} type="file" accept=".md,.html,.htm" className="hidden" onChange={(event) => void upload(event)} />
+          </div>
+          {shown === undefined || (isPending && shown.length === 0) ? (
+            <ArtifactsSkeleton layout={layout} />
+          ) : shown.length === 0 ? (
+            <EmptyState
+              icon={FileText}
+              title={isFiltered ? "No artifacts match" : "No artifacts yet"}
+              description={isFiltered ? "Try another name or type." : "Documents the team and its agents write for the whole project show up here."}
+            />
+          ) : layout === "grid" ? (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
+              {shown.map((artifact) => (
+                <ArtifactCard key={artifact._id} artifact={artifact} href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)} />
+              ))}
+            </div>
+          ) : (
+            <div className="divide-y rounded-lg border edge-quiet">
+              {shown.map((artifact) => (
+                <ArtifactRow key={artifact._id} artifact={artifact} href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)} />
+              ))}
+            </div>
+          )}
+          <div ref={sentinelRef} className="h-px" />
+          {status === "LoadingMore" && !isPending ? <ArtifactsSkeleton layout={layout} count={layout === "grid" ? 6 : 3} className="mt-3" /> : null}
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function RadioDropdown<K extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  icon,
+  disabled,
+}: {
+  label: string;
+  options: Record<K, string>;
+  value: K;
+  onChange: (value: K) => void;
+  icon?: React.ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="settings" aria-label={label} disabled={disabled}>
+          {icon}
+          {options[value]}
+          <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as K)}>
+          {(Object.keys(options) as K[]).map((key) => (
+            <DropdownMenuRadioItem key={key} value={key}>
+              {options[key]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ArtifactIcon({ contentType, className }: { contentType: ArtifactSummary["contentType"]; className?: string }) {
+  const Icon = contentType === "html" ? FileCode : FileText;
+  return <Icon className={cn("size-4 shrink-0 text-muted-foreground", className)} aria-hidden="true" />;
+}
+
+function updatedLabel(updatedAt: number) {
+  const ago = formatCompactRelativeTime(updatedAt);
+  return ago === "now" ? "Updated just now" : `Updated ${ago} ago`;
+}
+
+type ItemProps = { artifact: ArtifactSummary; href: ReturnType<typeof appRoute.projectArtifact> };
+
+/** A card, clickable anywhere: name, "Updated …", and the preview fading out. */
+function ArtifactCard({ artifact, href }: ItemProps) {
+  return (
+    <AppLink
+      href={href}
+      aria-label={artifact.name}
+      className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <ArtifactIcon contentType={artifact.contentType} />
+      <span title={artifact.name} className="mt-2.5 line-clamp-2 text-sm font-medium">
+        {artifact.name}
+      </span>
+      <span className="mt-0.5 text-xs text-muted-foreground">{updatedLabel(artifact.updatedAt)}</span>
+      {artifact.preview ? (
+        <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground/70 mask-b-from-20%">{artifact.preview}</p>
+      ) : null}
+    </AppLink>
+  );
+}
+
+function ArtifactRow({ artifact, href }: ItemProps) {
+  return (
+    <AppLink href={href} className="flex items-center gap-3 px-4 py-3 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
+      <ArtifactIcon contentType={artifact.contentType} />
+      <span className="min-w-0 flex-1 truncate text-sm font-medium">{artifact.name}</span>
+      <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{formatCompactRelativeTime(artifact.updatedAt)}</span>
+    </AppLink>
+  );
+}
+
+/** Cards or rows at their loaded size (hard rule 18). */
+function ArtifactsSkeleton({ layout, count, className }: { layout: Layout; count?: number; className?: string }) {
+  if (layout === "list") {
+    return (
+      <div className={cn("divide-y rounded-lg border edge-quiet", className)} aria-label="Loading artifacts">
+        {Array.from({ length: count ?? 8 }, (_, index) => (
+          <div key={index} className="flex items-center gap-3 px-4 py-3">
+            <Skeleton className="size-4 rounded-sm" />
+            <Skeleton className="h-4 w-56 max-w-full rounded-sm" />
+            <Skeleton className="ml-auto h-3 w-8 rounded-sm" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className={cn("grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3", className)} aria-label="Loading artifacts">
+      {Array.from({ length: count ?? 12 }, (_, index) => (
+        <div key={index} className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5">
+          <Skeleton className="size-4 rounded-sm" />
+          <Skeleton className="mt-2.5 h-4 w-3/4 rounded-sm" />
+          <Skeleton className="mt-1.5 h-3 w-1/2 rounded-sm" />
+          <Skeleton className="mt-3.5 h-3 w-full rounded-sm" />
+          <Skeleton className="mt-1.5 h-3 w-5/6 rounded-sm" />
+        </div>
+      ))}
+    </div>
+  );
+}
