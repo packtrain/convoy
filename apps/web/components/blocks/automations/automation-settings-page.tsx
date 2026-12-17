@@ -341,7 +341,6 @@ function AutomationForm({
                 projectAgentId={agentId}
                 onProjectAgentChange={changeAgent}
                 placeholder="Prompt for every thread. Type / to insert a saved prompt."
-                compactSelectors={false}
               />
             </div>
             {(profileProblem ?? worktreeProblem ?? promptProblem) && canEditRule ? (
