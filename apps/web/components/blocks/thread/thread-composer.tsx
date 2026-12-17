@@ -49,6 +49,7 @@ import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { MiddleTruncate } from "@/components/ui/middle-truncate";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Pill, PillAction, PillContent, PillIcon, PillText } from "@/components/ui/pill";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { Id } from "@/convex/_generated/dataModel";
 import { api } from "@/convex/_generated/api";
 import { OrgPermission, ProjectPermission, hasOrgPermission, hasProjectPermission } from "@/lib/authz/permissions";
@@ -508,6 +509,30 @@ function ThreadComposerTiptapInputBase({
 
 function isTiptapDocJsonContent(value: ThreadComposerSerializedContent | undefined): value is JSONContent {
   return isRecord(value) && value.type === "doc";
+}
+
+/** Why Send is disabled (an old CLI, too many crops), behind one warning icon. */
+function SendBlockedWarning({ reasons }: { reasons: (string | null)[] }) {
+  const shown = reasons.filter((reason): reason is string => reason !== null);
+  if (!shown.length) return null;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="Why Send is disabled"
+          className="flex size-7 cursor-pointer items-center justify-center rounded-md text-warning hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <TriangleAlert className="size-4" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" side="top" className="w-auto max-w-80 gap-1 px-3 py-2 text-xs">
+        {shown.map((reason) => (
+          <p key={reason}>{reason}</p>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 function AttachmentPill({
@@ -1007,12 +1032,16 @@ function AttachmentsDisplay({
         <AttachedPullRequestPill pullRequest={attachedPullRequest} projectId={projectId} onRemove={onRemovePullRequest} />
       ) : null}
       {attachedIssue ? <AttachedIssuePill issue={attachedIssue} projectId={projectId} onRemove={onRemoveIssue} /> : null}
-      {issueBlocked ? <span className="text-xs text-muted-foreground">Update the Convoy CLI to {ATTACHED_ISSUE_MIN_CLI_VERSION} to send an issue.</span> : null}
       {attachedArtifacts.map((artifact) => (
         <ThreadArtifactPill key={artifact.artifactId} artifact={artifact} onRemove={onRemoveArtifact ? () => onRemoveArtifact(artifact.artifactId) : undefined} />
       ))}
-      {artifactsBlocked ? <span className="text-xs text-muted-foreground">Update the Convoy CLI to {MESSAGE_ARTIFACTS_MIN_CLI_VERSION} to send artifacts.</span> : null}
-      {annotations.block ? <span className="text-xs text-muted-foreground">{annotations.block}</span> : null}
+      <SendBlockedWarning
+        reasons={[
+          issueBlocked ? `Update the Convoy CLI to ${ATTACHED_ISSUE_MIN_CLI_VERSION} to send an issue.` : null,
+          artifactsBlocked ? `Update the Convoy CLI to ${MESSAGE_ARTIFACTS_MIN_CLI_VERSION} to send artifacts.` : null,
+          annotations.block,
+        ]}
+      />
       {hasReferencePills && displayItems.length > 0 ? (
         <div className="mx-2 flex h-7 items-center">
           <div aria-hidden="true" className="bg-border h-5 w-px" />

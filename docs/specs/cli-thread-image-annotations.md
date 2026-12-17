@@ -267,7 +267,7 @@ and `editLastResend`
 - This needs a CLI minor version bump. `ANNOTATED_IMAGE_MIN_CLI_VERSION` in
   `apps/web/lib/threads/cli-version.ts` is set to it. When the selected
   profile's CLI is older and the composer has an annotated pill, Send is
-  disabled and the composer says to update the CLI, the same way an attached
+  disabled and the composer's warning icon popover says to update the CLI, the same way an attached
   issue is blocked today (`supportsAttachedIssue`). An older CLI would send the
   crops without their notes.
 

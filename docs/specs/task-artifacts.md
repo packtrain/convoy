@@ -162,7 +162,8 @@ copy: the artifact leaves the source task.
   or `get_task_artifact`, so edits made after sending reach it. Sending
   checks that each artifact belongs to the thread's project and that the
   sender can view its tasks. The composer won't send artifacts to a CLI older
-  than 0.240.0, which would drop the lines. A message with artifacts is never
+  than 0.240.0, which would drop the lines; a warning icon's popover says
+  to update. A message with artifacts is never
   sent as a raw runtime command. The CLI folds line breaks in a name to
   spaces, so a name can't forge another header line.
 - Edit and resend keeps the message's artifacts: the edit form shows them as

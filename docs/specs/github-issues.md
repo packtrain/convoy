@@ -489,8 +489,9 @@ How it's built:
   `owner/name#number`. A fork copies the thread's and each message's Issue.
   Editing the last message keeps its Issue as a locked pill; unlike a PR, it
   can't be swapped or removed. The `issue(github):` line needs CLI 0.228.0:
-  an older CLI drops the field, so the composer disables Send and says to
-  update while the selected profile runs an older one. A message with an Issue
+  an older CLI drops the field, so the composer disables Send and shows a
+  warning icon whose popover says to update, while the selected profile runs
+  an older one. A message with an Issue
   is never sent as a native runtime command: a raw command skips the
   message envelope, so the agent would not see the `issue(github):` line.
 - The Runs popover's new thread opens `/threads?attachedIssue=owner/name%23412`. The
