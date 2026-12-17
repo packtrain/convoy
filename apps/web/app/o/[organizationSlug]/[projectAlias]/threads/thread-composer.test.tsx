@@ -1374,7 +1374,8 @@ describe("ThreadComposer", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "1 more attachment" }), { button: 0 });
     fireEvent.click(screen.getByRole("button", { name: "Preview c.png" }));
 
-    expect(await screen.findByRole("button", { name: "Annotate" })).toBeDefined();
+    // It opens straight in the annotator; the lightbox has no Annotate button (OS-3077).
+    expect(await screen.findByRole("button", { name: /Arrow/ })).toBeDefined();
     expect(screen.getByRole("dialog", { name: "c.png" })).toBeDefined();
     vi.unstubAllGlobals();
   });

@@ -347,8 +347,8 @@ Rules:
   never covers Back to current or Restore. The rail stays mounted while you
   step through versions, so keyboard focus stays on the row. Escape goes back
   to current, ahead of closing the panel or the mobile drawer; focus on the
-  banner moves to the rail's rows, or to the history toggle when the rail is
-  closed. Picking a version from a floating rail closes it and moves focus to
+  banner moves to the rail's rows, or to the header's `...` menu, which
+  opens the rail, when the rail is closed. Picking a version from a floating rail closes it and moves focus to
   the banner's Back to current. The banner leads with the version's time and
   author; on phones its buttons read "Back" and "Restore". While a version
   is viewed, Download, print, and the source and width toggles are off: they
@@ -402,7 +402,8 @@ sidebar's **Artifacts** sub-item sits under Threads.
 - **Toolbar** sits under the page header, aligned with the grid, and uses the
   app's standard controls:
   - search on name, on the left; short of room, search and New document share
-    the first row and the other controls wrap under it;
+    the first row and the other controls wrap under it, kept to the right
+    edge;
   - grid/list toggle, first in the right-hand group: the same ghost icon pair
     as the project header's List/Board switch, remembered in browser-local
     preferences;
@@ -432,8 +433,9 @@ sidebar's **Artifacts** sub-item sits under Threads.
   document" (members); a filter or search with no match offers "Clear
   filters", which resets search, Type, and owner, keeps the sort, and moves
   focus to the search box.
-- **The `...` menu:** Send to thread, Pin/Unpin, Copy ID,
-  Delete….
+- **The `...` menu:** Send to thread, Pin/Unpin, Copy link, Copy ID,
+  Delete…. Delete is for members. It asks first, since there is no undo, and
+  says the artifact's version history and comments go with it.
 - **Opening an artifact** uses the existing full-page route. A project
   artifact has no "Back to task" button: the name is followed by an
   "Artifacts" breadcrumb, where a task artifact shows its task ref, and that is
@@ -452,11 +454,14 @@ sidebar's **Artifacts** sub-item sits under Threads.
 - OS-2860 shipped search, the layout toggle, Type, Sort, New document, and
   Upload; OS-2861 the owner filter, Private document, the lock, and the
   header's Private/Team menu. Viewers see no create actions. OS-2863 added
-  pins and the `...` menu with Pin/Unpin and Copy ID; Send to thread and
-  Delete… join it with their slices.
+  pins and the `...` menu with Pin/Unpin and Copy ID. Delete… followed the
+  epic's first PR; Send to thread joins with OS-2865.
 - **The header** shows the Private/Team menu (owner only) as the first
-  control of its right-hand group, then pin, version history, comments,
-  Download, and Send to thread.
+  control of its right-hand group, then pin, comments, and the `...` menu
+  ([task artifacts](task-artifacts.md#task-sidebar-behavior)), then Send to thread. Members
+  get Delete… at the bottom of that menu; everyone gets Copy link.
+  Deleting from the full page goes to the Artifacts page before the delete
+  is sent, so the page never shows "Artifact not found".
 
 ## Threads
 

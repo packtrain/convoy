@@ -142,6 +142,10 @@ describe("ProjectArtifactsPage", () => {
     expect(screen.queryByRole("menuitem", { name: /Pin/ })).toBeNull();
     fireEvent.click(await screen.findByRole("menuitem", { name: "Copy ID" }));
     expect(writeText).toHaveBeenCalledWith("a3");
+    // Copy link hands over the full page's absolute URL.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Notes" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/o/org/WEB/artifacts/a3`);
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not copy the artifact ID"));
     expect(toastSuccess).not.toHaveBeenCalledWith("Artifact ID copied to clipboard");
 
@@ -150,6 +154,29 @@ describe("ProjectArtifactsPage", () => {
     pinnedIds = null;
     render(<ProjectArtifactsPage />);
     expect(screen.queryByRole("button", { name: /sidebar/ })).toBeNull();
+  });
+
+  // docs/specs/project-artifacts.md#artifacts-page. The pin test above covers the menu's pins; a delete adds its confirm.
+  test("the ... menu deletes an artifact after a confirm; viewers get no Delete", async () => {
+    results = [artifact("a1", "Runbook", { projectId: "project_1" })];
+    render(<ProjectArtifactsPage />);
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Runbook" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete artifact?" });
+    // No undo, so it says what goes with it.
+    expect(dialog.textContent).toContain("version history and comments");
+    expect(mutate).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifacts.deleteTaskArtifact), { artifactId: "a1" });
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith("Artifact deleted"));
+
+    cleanup();
+    role = "viewer";
+    render(<ProjectArtifactsPage />);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Runbook" }), { button: 0, ctrlKey: false });
+    await screen.findByRole("menuitem", { name: "Copy ID" });
+    expect(screen.queryByRole("menuitem", { name: /Delete/ })).toBeNull();
   });
 
   test("type, sort, and search go to the server", async () => {

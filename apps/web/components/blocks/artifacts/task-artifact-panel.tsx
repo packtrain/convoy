@@ -470,7 +470,7 @@ function TaskArtifactPanelContent({
 
   // Closing the rail keeps a viewed version; its banner's Back to current leaves it.
   const toggleHistory = () => setIsHistoryOpen(!isHistoryOpen);
-  // Focus on the banner would drop to the page: hand it to the open rail's rows, else the history toggle.
+  // Focus on the banner would drop to the page: hand it to the open rail's rows, else the menu that opens it.
   const backToCurrent = useCallback(() => {
     const active = document.activeElement;
     const hadBannerFocus = active === document.body || active?.closest("[data-artifact-version-view]") != null;
@@ -480,7 +480,7 @@ function TaskArtifactPanelContent({
       const container = commentsContainerRef.current;
       const target =
         container?.querySelector<HTMLElement>('aside[aria-label="Version history"] button') ??
-        container?.parentElement?.querySelector<HTMLElement>('button[aria-label="Version history"]');
+        container?.parentElement?.querySelector<HTMLElement>('button[aria-label="More actions"]');
       target?.focus();
     });
   }, []);
