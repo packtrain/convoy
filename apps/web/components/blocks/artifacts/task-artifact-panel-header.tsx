@@ -1,9 +1,11 @@
 "use client";
 
 import {
+  ArrowLeft,
   ChevronLeft,
   ChevronDown,
   Download,
+  FileCode,
   FileCode2,
   FilePenLine,
   FileText,
@@ -21,6 +23,7 @@ import {
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { showConvexErrorToast } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 import { Spinner } from "@/components/custom/spinner";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,7 +41,7 @@ import {
   useArtifactNameAutosave,
   type UseArtifactNameAutosaveArgs,
 } from "@/lib/artifacts/hooks/use-artifact-name-autosave";
-import { useProjectArtifactPins, type PinnableArtifact } from "@/lib/artifacts/hooks/use-artifact-pin";
+import { useProjectArtifactPins, type ArtifactPin, type PinnableArtifact } from "@/lib/artifacts/hooks/use-artifact-pin";
 import { cn } from "@/lib/utils";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 
@@ -69,7 +72,8 @@ export function TaskArtifactPanelHeader({
   taskBreadcrumb,
   taskRefId,
 }: Omit<UseArtifactNameAutosaveArgs, "artifact"> & {
-  artifact: UseArtifactNameAutosaveArgs["artifact"] & PinnableArtifact & { projectId: Id<"projects">; createdBy: Id<"users"> };
+  artifact: UseArtifactNameAutosaveArgs["artifact"] &
+    PinnableArtifact & { projectId: Id<"projects">; createdBy: Id<"users">; content?: string };
   isHtml: boolean;
   isSourceMode: boolean;
   onToggleSourceMode: () => void;
@@ -96,33 +100,45 @@ export function TaskArtifactPanelHeader({
   const { nameInputValue, setNameInputValue, saveState, saveStatusText } = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
   // A project artifact's page came from the Artifacts page (docs/specs/project-artifacts.md#artifacts-page).
   const backLabel = artifact.taskId ? "Back to task" : "Back to artifacts";
+  const pinFor = useProjectArtifactPins(artifact.projectId, { canEdit: !disabled });
+  const pin = pinFor?.(artifact) ?? null;
+  // A private project artifact keeps the pin's slot, disabled, so the header doesn't shift on a switch.
+  const showDisabledPin = pinFor !== null && !artifact.taskId && artifact.visibility === "private";
+  // A new, empty document starts in its name, as in Notion and Linear.
+  const startInName = !disabled && artifact.name === UNTITLED_ARTIFACT_NAME && !artifact.content;
 
   return (
     <div className="flex items-center justify-between border-b border-border px-4 py-1">
       {/* Baseline alignment keeps the task ref's text level with the name input's. */}
       <div className="flex min-w-0 flex-1 items-baseline gap-2 pr-2">
-        <FileText className="size-4 self-center text-muted-foreground" />
+        {isHtml ? (
+          <FileCode className="size-4 self-center text-muted-foreground" />
+        ) : (
+          <FileText className="size-4 self-center text-muted-foreground" />
+        )}
         <input
           type="text"
+          autoFocus={startInName}
           value={nameInputValue}
           onChange={(event) => setNameInputValue(event.target.value)}
           disabled={disabled}
           placeholder={UNTITLED_ARTIFACT_NAME}
           className={cn(
-            "h-8 min-w-0 bg-transparent text-sm font-medium text-foreground outline-none placeholder:text-muted-foreground",
-            // The input hugs the name so the task ref sits right after it.
-            taskBreadcrumb ? "field-sizing-content" : "flex-1"
+            // A floor, so a narrow header never squeezes the name to nothing.
+            "h-8 min-w-20 bg-transparent text-sm font-medium text-ellipsis text-foreground outline-none placeholder:text-muted-foreground",
+            // The input hugs the name so the breadcrumb sits right after it; the project one hides on phones.
+            taskRefId ? "field-sizing-content" : taskBreadcrumb ? "flex-1 md:flex-none md:field-sizing-content" : "flex-1"
           )}
           aria-label="Artifact name"
         />
         {taskBreadcrumb ? (
           <>
-            <ChevronLeft aria-hidden className="size-3.5 shrink-0 self-center text-muted-foreground" />
+            <ChevronLeft aria-hidden className={cn("size-3.5 shrink-0 self-center text-muted-foreground", !taskRefId && "max-md:hidden")} />
             <AppLink
               href={taskBreadcrumb}
-              className="shrink-0 text-sm font-medium text-muted-foreground hover:text-foreground"
+              className={cn("shrink-0 text-sm font-medium text-muted-foreground hover:text-foreground", !taskRefId && "max-md:hidden")}
             >
-              {taskRefId}
+              {taskRefId ?? "Artifacts"}
             </AppLink>
           </>
         ) : null}
@@ -197,16 +213,29 @@ export function TaskArtifactPanelHeader({
               asChild
               aria-label={backLabel}
             >
-              <AppLink href={backTarget}>
-                <Minimize2 />
-              </AppLink>
+              {/* A task artifact's page shrinks back into its panel; a project artifact goes back to the list. */}
+              <AppLink href={backTarget}>{artifact.taskId ? <Minimize2 /> : <ArrowLeft />}</AppLink>
             </Button>
           </TooltipExt>
         ) : null}
         {!disabled && !artifact.taskId && artifact.visibility ? (
-          <ArtifactVisibilityMenu artifactId={artifact._id} visibility={artifact.visibility} ownerId={artifact.createdBy} />
+          <ArtifactVisibilityMenu
+            artifactId={artifact._id}
+            visibility={artifact.visibility}
+            ownerId={artifact.createdBy}
+            isPinned={pin?.isPinned ?? false}
+          />
         ) : null}
-        <ArtifactPinButton artifact={artifact} canEdit={!disabled} />
+        {pin ? (
+          <ArtifactPinButton pin={pin} />
+        ) : showDisabledPin ? (
+          // aria-disabled keeps it focusable, so the reason reaches the keyboard too.
+          <TooltipExt content="Only Team artifacts can be pinned">
+            <Button variant="ghost" size="icon-sm" aria-disabled="true" aria-label="Pin to sidebar" className="cursor-not-allowed opacity-50 hover:bg-transparent">
+              <Pin />
+            </Button>
+          </TooltipExt>
+        ) : null}
         {/* PDF goes through the print dialog (docs/specs/task-artifacts.md#download-as-pdf). */}
         <DropdownMenu>
           <TooltipExt content="Download artifact">
@@ -279,14 +308,31 @@ const VISIBILITY = {
 } as const satisfies Record<ArtifactVisibility, unknown>;
 
 /** A project artifact's Private/Team switch, for its owner only (docs/specs/project-artifacts.md#visibility). */
-function ArtifactVisibilityMenu({ artifactId, visibility, ownerId }: { artifactId: Id<"artifacts">; visibility: ArtifactVisibility; ownerId: Id<"users"> }) {
+function ArtifactVisibilityMenu({
+  artifactId,
+  visibility,
+  ownerId,
+  isPinned,
+}: {
+  artifactId: Id<"artifacts">;
+  visibility: ArtifactVisibility;
+  ownerId: Id<"users">;
+  isPinned: boolean;
+}) {
   const viewer = useQuery(api.users.core.current);
   const updateArtifact = useMutation(api.artifacts.artifacts.updateTaskArtifact);
   if (viewer?._id !== ownerId) return null;
   const { label, icon: Icon } = VISIBILITY[visibility];
   const choose = (next: ArtifactVisibility) => {
     if (next === visibility) return;
-    updateArtifact({ artifactId, visibility: next }).catch((error) => showConvexErrorToast(error, "Could not change who can see this artifact"));
+    // It changes who sees the artifact, so it says so (docs/specs/project-artifacts.md#visibility).
+    const done =
+      next === "team"
+        ? "Now Team: everyone in the project can see it"
+        : `Now Private${isPinned ? " and unpinned" : ""}: only you and your agents can see it`;
+    updateArtifact({ artifactId, visibility: next })
+      .then(() => toast.success(done))
+      .catch((error) => showConvexErrorToast(error, "Could not change who can see this artifact"));
   };
   return (
     <DropdownMenu>
@@ -320,9 +366,7 @@ function ArtifactVisibilityMenu({ artifactId, visibility, ownerId }: { artifactI
 }
 
 /** Pins a project's Team artifact to the sidebar for the team (docs/specs/project-artifacts.md#pins). */
-function ArtifactPinButton({ artifact, canEdit }: { artifact: PinnableArtifact & { projectId: Id<"projects"> }; canEdit: boolean }) {
-  const pin = useProjectArtifactPins(artifact.projectId, { canEdit })?.(artifact) ?? null;
-  if (!pin) return null;
+function ArtifactPinButton({ pin }: { pin: ArtifactPin }) {
   return (
     <TooltipExt content={pin.label}>
       <Button

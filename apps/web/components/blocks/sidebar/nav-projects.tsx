@@ -101,6 +101,8 @@ import {
 import { useSidebarTaskDrop } from "./use-sidebar-task-drop";
 import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
 import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
+import { ARTIFACT_UNPINNED_TOAST } from "@/lib/artifacts/hooks/use-artifact-pin";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 interface NavProjectsProps {
@@ -226,7 +228,8 @@ function ProjectPinnedArtifacts({
         <SidebarMenuSubButton
           asChild
           isActive={isActive}
-          className={cn(SUB_ITEM_BUTTON_CLASS, canMove && UNPIN_ROOM_CLASS)}
+          // One step in from Artifacts, so a pin reads as its child rather than another fixed item.
+          className={cn(SUB_ITEM_BUTTON_CLASS, "pl-5", canMove && UNPIN_ROOM_CLASS)}
         >
           <AppLink
             href={getArtifactHref(artifact._id)}
@@ -235,7 +238,7 @@ function ProjectPinnedArtifacts({
             {...(canMove && {
               draggable: true,
               onDragStart: (event: DragEvent<HTMLElement>) => {
-                setResourceDragPayload(event.dataTransfer, { kind: "artifact", projectId, resourceId: artifact._id, name: artifact.name });
+                setResourceDragPayload(event.dataTransfer, { kind: "artifact", projectId, resourceId: artifact._id, name: artifact.name, isPinned: true });
                 event.dataTransfer.effectAllowed = "move";
               },
             })}
@@ -247,7 +250,11 @@ function ProjectPinnedArtifacts({
         {canMove ? (
           <SidebarUnpinAction
             name={artifact.name}
-            onUnpin={() => unpin({ artifactId: artifact._id }).catch((error) => showConvexErrorToast(error, "Could not unpin the artifact"))}
+            onUnpin={() =>
+              unpin({ artifactId: artifact._id })
+                .then(() => toast.success(ARTIFACT_UNPINNED_TOAST))
+                .catch((error) => showConvexErrorToast(error, "Could not unpin the artifact"))
+            }
           />
         ) : null}
       </SidebarMenuSubItem>

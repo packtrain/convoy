@@ -58,7 +58,8 @@ export function ArtifactVersionsRail({
         {status === "LoadingFirstPage" ? (
           <VersionRowsSkeleton />
         ) : results.length === 0 ? (
-          <li className="px-2 py-3 text-xs text-muted-foreground">No history yet. Versions start with the next edit.</li>
+          // The comments rail's empty state.
+          <li className="px-3 pt-4 text-center text-sm text-muted-foreground">No history yet. Versions start with the next edit.</li>
         ) : (
           results.map((version, index) => {
             const isCurrent = index === 0;

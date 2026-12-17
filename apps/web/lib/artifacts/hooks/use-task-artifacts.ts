@@ -1,5 +1,6 @@
 "use client";
 
+import { clampChars } from "@/convex/lib/shared/strings";
 import { useCallback } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -31,7 +32,10 @@ export function getArtifactFileContentType(file: File): ArtifactFileContentType 
   return null;
 }
 
-export const artifactNameFromFile = (file: File) => file.name.replace(ARTIFACT_FILE_EXTENSION_REGEX, "").trim() || "Untitled";
+// The server's name limit (convex/artifacts/lib/normalize.ts): a long file name is cut rather than failing the upload.
+const MAX_ARTIFACT_NAME_LENGTH = 120;
+export const artifactNameFromFile = (file: File) =>
+  clampChars(file.name.replace(ARTIFACT_FILE_EXTENSION_REGEX, "").trim(), MAX_ARTIFACT_NAME_LENGTH).trim() || "Untitled";
 
 export function useTaskArtifacts(taskId: Id<"tasks"> | undefined) {
   const artifacts = useQuery(

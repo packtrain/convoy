@@ -78,6 +78,8 @@ describe("useArtifactMoveDrop", () => {
 
     drop(privateArtifact);
     expect(screen.getByRole("dialog").textContent).toContain("It's private now. It leaves the project's artifacts for OS-2's Resources");
+    // Only project artifacts are pinned, so a pinned one leaves the sidebar too.
+    expect(screen.getByRole("dialog").textContent).toContain("If it's pinned, it leaves the sidebar.");
     fireEvent.click(screen.getByRole("button", { name: "Move to OS-2" }));
     await waitFor(() => expect(moveMock).toHaveBeenCalledWith({ artifactId: "artifact_private", taskId: "task_2", expectedTaskId: null }));
   });
@@ -86,7 +88,15 @@ describe("useArtifactMoveDrop", () => {
   test("a move into a task states the Team outcome for a Team card too", () => {
     render(<Target to={task} />);
     drop(teamArtifact);
-    expect(screen.getByRole("dialog").textContent).toContain("everyone in the project sees it as a Team artifact");
+    expect(screen.getByRole("dialog").textContent).toContain("where everyone in the project sees it");
+  });
+
+  // A drag from a sidebar pin is known to be pinned, so the dialog doesn't hedge.
+  test("a move from a pinned row says it leaves the sidebar", () => {
+    render(<Target to={task} />);
+    drop({ ...teamArtifact, isPinned: true });
+    expect(screen.getByRole("dialog").textContent).toContain("It leaves the sidebar.");
+    expect(screen.getByRole("dialog").textContent).not.toContain("If it's pinned");
   });
 
   test("with no target it takes nothing, and a target that goes or changes drops the pending move", () => {

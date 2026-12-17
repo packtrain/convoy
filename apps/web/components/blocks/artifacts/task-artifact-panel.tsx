@@ -201,10 +201,14 @@ function TaskArtifactPanelContent({
     setIsSourceMode(false);
     return true;
   };
-  const taskBreadcrumb =
-    fullPage && taskRefId && params.organizationSlug
+  // A task artifact's page names its task; a project artifact's, the Artifacts page.
+  const taskBreadcrumb = !fullPage || !params.organizationSlug
+    ? null
+    : taskRefId
       ? appRoute.task(params.organizationSlug, taskRefId)
-      : null;
+      : !artifact.taskId && params.projectAlias
+        ? appRoute.projectArtifacts(params.organizationSlug, params.projectAlias)
+        : null;
   const fullPageHref =
     params.organizationSlug && params.projectAlias
       ? href(appRoute.projectArtifact(params.organizationSlug, params.projectAlias, artifact._id))
@@ -466,13 +470,33 @@ function TaskArtifactPanelContent({
 
   // Closing the rail keeps a viewed version; its banner's Back to current leaves it.
   const toggleHistory = () => setIsHistoryOpen(!isHistoryOpen);
+  // Focus on the banner would drop to the page: hand it to the open rail's rows, else the history toggle.
+  const backToCurrent = useCallback(() => {
+    const active = document.activeElement;
+    const hadBannerFocus = active === document.body || active?.closest("[data-artifact-version-view]") != null;
+    setViewedVersion(null);
+    if (!hadBannerFocus) return;
+    requestAnimationFrame(() => {
+      const container = commentsContainerRef.current;
+      const target =
+        container?.querySelector<HTMLElement>('aside[aria-label="Version history"] button') ??
+        container?.parentElement?.querySelector<HTMLElement>('button[aria-label="Version history"]');
+      target?.focus();
+    });
+  }, []);
   // Live comments never sit beside an old version.
   const showComments = isCommentsOpen && !isHistoryOpen && !viewedVersion;
   const toggleComments = () => (showComments ? setCommentsOpen(false) : openComments());
   // A floating rail would cover the version's banner, Restore included.
   const selectVersion = (version: ArtifactVersion | null) => {
     setViewedVersion(version);
-    if (version && floatComments) setIsHistoryOpen(false);
+    if (!version || !floatComments) return;
+    // The focused row leaves with the rail: hand focus to the version's banner.
+    const hadRailFocus = document.activeElement?.closest('aside[aria-label="Version history"]') != null;
+    setIsHistoryOpen(false);
+    if (hadRailFocus) {
+      requestAnimationFrame(() => commentsContainerRef.current?.querySelector<HTMLElement>("[data-version-back]")?.focus());
+    }
   };
   const railClassName = cn(
     "shrink-0",
@@ -481,9 +505,24 @@ function TaskArtifactPanelContent({
     isMobile
       ? "h-2/5 w-full border-t border-border"
       : floatComments
-        ? "absolute inset-y-0 right-0 z-20 max-w-[85%] border-l border-border bg-background shadow-lg"
+        ? cn(
+            "absolute right-0 bottom-0 z-20 max-w-[85%] border-l border-border bg-background shadow-lg",
+            // Below a viewed version's banner (h-10), so it never covers Back to current or Restore.
+            viewedVersion ? "top-10" : "top-0"
+          )
         : "border-l border-border"
   );
+  const historyRail = isHistoryOpen ? (
+    <ArtifactVersionsRail
+      artifactId={artifact._id}
+      selectedId={viewedVersion?._id ?? null}
+      onSelect={selectVersion}
+      // Its border meets the toolbar's, or a viewed version's banner (h-10).
+      headerHeight={isMobile ? undefined : viewedVersion ? 40 : isHtml ? undefined : toolbarHeight}
+      style={isMobile ? undefined : { width: VERSIONS_RAIL_WIDTH }}
+      className={railClassName}
+    />
+  ) : null;
   const versionView = viewedVersion ? (
     <ArtifactVersionView
       key={viewedVersion._id}
@@ -492,18 +531,7 @@ function TaskArtifactPanelContent({
       version={viewedVersion}
       canRestore={!disabled}
       fullWidth={isFullWidth}
-      onBack={() => setViewedVersion(null)}
-    />
-  ) : null;
-  const historyRail = isHistoryOpen ? (
-    <ArtifactVersionsRail
-      artifactId={artifact._id}
-      selectedId={viewedVersion?._id ?? null}
-      onSelect={selectVersion}
-      // A viewed version shows a banner, not the toolbar, so there is no line to meet.
-      headerHeight={isMobile || isHtml || viewedVersion ? undefined : toolbarHeight}
-      style={isMobile ? undefined : { width: VERSIONS_RAIL_WIDTH }}
-      className={railClassName}
+      onBack={backToCurrent}
     />
   ) : null;
 
@@ -643,6 +671,7 @@ function ArtifactPanelDrawer({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const contentRef = useRef<HTMLDivElement>(null);
   return (
     <Drawer
       open={true}
@@ -654,6 +683,14 @@ function ArtifactPanelDrawer({
       direction="bottom"
     >
       <DrawerContent
+        ref={contentRef}
+        // The drawer takes Escape first; a viewed version goes back to current before the drawer closes.
+        onEscapeKeyDown={(event) => {
+          const back = contentRef.current?.querySelector<HTMLElement>("[data-artifact-version-view] [data-version-back]");
+          if (!back) return;
+          event.preventDefault();
+          back.click();
+        }}
         data-testid="task-artifact-drawer"
         className="h-[92dvh] overflow-hidden p-0 data-[vaul-drawer-direction=bottom]:max-h-[92dvh] data-[vaul-drawer-direction=bottom]:rounded-t-lg"
       >

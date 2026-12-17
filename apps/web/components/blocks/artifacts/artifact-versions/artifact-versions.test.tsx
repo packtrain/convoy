@@ -95,7 +95,7 @@ describe("artifact versions", () => {
     expect((await screen.findByTestId("version-doc")).textContent).toBe("old text");
     expect(convexMocks.query).toHaveBeenCalledTimes(1);
     expect(convexMocks.query.mock.calls[0][1]).toEqual({ artifactId, versionId: "v1" });
-    expect(document.body.textContent).toMatch(/Viewing the version from .* by Ann\. Read-only\./);
+    expect(document.body.textContent).toMatch(/Version from .* by Ann · Read-only/);
 
     fireEvent.click(screen.getByRole("button", { name: "Restore this version" }));
     await waitFor(() => expect(onBack).toHaveBeenCalled());
@@ -123,5 +123,8 @@ describe("artifact versions", () => {
     expect(screen.queryByRole("button", { name: "Restore this version" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Back to current" }));
     expect(onBack).toHaveBeenCalledTimes(1);
+    // Escape goes back to current too.
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onBack).toHaveBeenCalledTimes(2);
   });
 });

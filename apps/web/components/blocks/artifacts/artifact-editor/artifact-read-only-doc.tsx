@@ -18,7 +18,8 @@ export function ArtifactReadOnlyDoc({ content, fullWidth, ariaLabel }: { content
       schemaExtensions={ARTIFACT_EDITOR_EXTENSIONS}
       ariaLabel={ariaLabel}
       borderless
-      className="flex min-w-0 flex-1 flex-col"
+      // Not the disabled editor's dimming: over the panel it shows as a tinted box, and the banner already says Read-only.
+      className="flex min-w-0 flex-1 flex-col opacity-100"
       editorContentClassName={cn("px-4 py-6 text-base md:py-10 md:pl-19 md:pr-10", !fullWidth && "mx-auto w-full max-w-240")}
     />
   );

@@ -22,8 +22,9 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NavProjects } from "./nav-projects";
 import { withProjectRole } from "@/test-utils/project-role";
-import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
+import { RESOURCE_DRAG_MIME, setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { projectListCollapseStorageKey } from "./project-list-collapse-storage";
+import { toast } from "@/lib/toast";
 
 const pushMock = vi.fn();
 const usePathnameMock = vi.fn();
@@ -795,7 +796,7 @@ describe("NavProjects", () => {
   });
 
   // docs/specs/project-artifacts.md#pins. The drop test above renders no pinned rows, so this one can't extend it.
-  test("pinned artifacts sit under Artifacts, unpin and drag for members only, and are current on their page", () => {
+  test("pinned artifacts sit under Artifacts, unpin and drag for members only, and are current on their page", async () => {
     const projectId = "project_abc" as Id<"projects">;
     const unpin = createMutationMock();
     useMutationMock.mockImplementation((fn: Parameters<typeof getFunctionName>[0]) =>
@@ -840,9 +841,16 @@ describe("NavProjects", () => {
     expect(runbook.getAttribute("aria-current")).toBe("page");
     expect(artifacts.getAttribute("aria-current")).toBeNull();
     expect(runbook.getAttribute("draggable")).toBe("true");
+    // The drag says it's pinned, so the move dialog can say it leaves the sidebar.
+    const written = new Map<string, string>();
+    fireEvent.dragStart(runbook, { dataTransfer: { setData: (type: string, value: string) => written.set(type, value), effectAllowed: "" } });
+    expect(JSON.parse(written.get(RESOURCE_DRAG_MIME) ?? "{}").isPinned).toBe(true);
 
+    const success = vi.spyOn(toast, "success");
     fireEvent.click(screen.getByRole("button", { name: "Unpin Runbook from sidebar" }));
     expect(unpin).toHaveBeenCalledWith({ artifactId: "artifact_1" });
+    // The pin is team-wide, so a one-click unpin says so.
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Unpinned from the sidebar for everyone in the project"));
   });
 
   test("an open delete confirmation closes when the org delete permission goes away", () => {

@@ -4,7 +4,8 @@ import { useCallback } from "react";
 import { NotFoundState } from "@/components/blocks/not-found-state";
 import { TaskArtifactPanel } from "@/components/blocks/artifacts/task-artifact-panel";
 import { TaskArtifactPanelSkeleton } from "@/components/blocks/artifacts/task-artifact-panel-skeleton";
-import { appRoute, useRouteParams, withProjectTaskArtifact } from "@/lib/navigation";
+import { Button } from "@/components/ui/button";
+import { AppLink, appRoute, useRouteParams, withProjectTaskArtifact } from "@/lib/navigation";
 import {
   useArtifactOwningTask,
   useTaskArtifact,
@@ -36,7 +37,14 @@ export default function ArtifactFullPage() {
   if (artifact === null) {
     return (
       <div className="flex h-svh flex-col">
-        <NotFoundState title="Artifact not found" />
+        <NotFoundState
+          title="Artifact not found"
+          action={
+            <Button variant="secondary" asChild>
+              <AppLink href={appRoute.projectArtifacts(organizationSlug, projectAlias)}>Back to artifacts</AppLink>
+            </Button>
+          }
+        />
       </div>
     );
   }

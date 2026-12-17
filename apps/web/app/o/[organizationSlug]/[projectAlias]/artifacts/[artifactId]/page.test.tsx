@@ -3,7 +3,7 @@
  */
 import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { href } from "@/lib/navigation";
+import { appRoute, href } from "@/lib/navigation";
 import ArtifactFullPage from "./page";
 
 const useTaskArtifactMock = vi.fn();
@@ -139,6 +139,10 @@ describe("ArtifactFullPage", () => {
     const heading = screen.getByRole("heading", { level: 1, name: "Artifact not found" });
     expect(heading.closest('[data-slot="empty"]')).not.toBeNull();
     expect(taskArtifactPanelMock).not.toHaveBeenCalled();
+    // A way back from the dead end.
+    expect(screen.getByRole("link", { name: "Back to artifacts" }).getAttribute("href")).toBe(
+      appRoute.projectArtifacts("acme", "ABC").pathname
+    );
   });
 
   test("shows a loading state while the artifact resolves", () => {

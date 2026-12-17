@@ -24,6 +24,8 @@ export interface ResourceDragPayload {
   name: string;
   // A private project artifact, so a move into a task can say it becomes Team.
   isPrivate?: boolean;
+  // Dragged from its sidebar pin, so a move into a task can say it leaves the sidebar.
+  isPinned?: boolean;
 }
 
 // DataTransfer values are unreadable during dragover, so the project scope is
@@ -100,7 +102,7 @@ export function readResourceDragPayload(
     return null;
   }
 
-  const { kind, projectId, resourceId, taskId, taskRef, name, isPrivate } = parsed as Record<
+  const { kind, projectId, resourceId, taskId, taskRef, name, isPrivate, isPinned } = parsed as Record<
     string,
     unknown
   >;
@@ -130,5 +132,6 @@ export function readResourceDragPayload(
     // A missing name only costs the toast its label.
     name: typeof name === "string" && name.length > 0 ? name : kind,
     ...(isPrivate === true && { isPrivate }),
+    ...(isPinned === true && { isPinned }),
   };
 }

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import { appRoute } from "@/lib/navigation";
@@ -90,17 +90,24 @@ describe("ProjectArtifactsPage", () => {
     results = [artifact("a1", "Runbook", { preview: "Deploy steps" }), artifact("a2", "Report", { contentType: "html", visibility: "private" })];
     render(<ProjectArtifactsPage />);
     expect(screen.getAllByLabelText("Private")).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "Report, private" })).toBeTruthy();
+    // The card's name carries the type, so two same-named cards of different types read apart.
+    expect(screen.getByRole("link", { name: "Report, HTML, private" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Runbook, Markdown" })).toBeTruthy();
 
     const runbook = screen.getByRole("link", { name: /Runbook/ });
     expect(runbook.textContent).toContain("Updated just now");
     expect(runbook.textContent).toContain("Deploy steps");
     expect(runbook.getAttribute("href")).toBe(appRoute.projectArtifact("org", "WEB", "a1").pathname);
-    expect(screen.getByRole("link", { name: /Report/ })).toBeTruthy();
+    // The type reads as a badge, as on the Resources pill: the two file icons look alike.
+    expect(within(runbook).getByText("md")).toBeTruthy();
+    // Read aloud as the type's name, not "md".
+    expect(within(runbook).getByText("md").getAttribute("aria-hidden")).toBe("true");
+    expect(within(runbook).getByText("Markdown")).toBeTruthy();
+    expect(within(screen.getByRole("link", { name: /Report/ })).getByText("html")).toBeTruthy();
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt" });
 
     // Cards drag onto a task's Resources; a private one says so, for the "becomes Team" warning.
-    const payload = JSON.parse(dragStart(screen.getByRole("link", { name: "Report, private" })).get(RESOURCE_DRAG_MIME) ?? "");
+    const payload = JSON.parse(dragStart(screen.getByRole("link", { name: "Report, HTML, private" })).get(RESOURCE_DRAG_MIME) ?? "");
     expect(payload).toEqual({ kind: "artifact", projectId: "project_1", resourceId: "a2", name: "Report", isPrivate: true });
   });
 
@@ -113,11 +120,15 @@ describe("ProjectArtifactsPage", () => {
     pinnedIds = ["a2"];
     render(<ProjectArtifactsPage />);
 
-    expect(screen.getAllByRole("button", { name: /^Pin to sidebar/ })).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Pin to sidebar: Runbook" }));
+    // One label form with the sidebar's: "Unpin <name> from sidebar".
+    expect(screen.getAllByRole("button", { name: /^Pin .* to sidebar$/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Pin Runbook to sidebar" }));
     expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifacts.pinArtifact), { artifactId: "a1" });
-    fireEvent.click(screen.getByRole("button", { name: "Unpin from sidebar: Plan" }));
+    // A pin is team-wide, so it says who sees it.
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith("Pinned to the sidebar for everyone in the project"));
+    fireEvent.click(screen.getByRole("button", { name: "Unpin Plan from sidebar" }));
     expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifacts.unpinArtifact), { artifactId: "a2" });
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith("Unpinned from the sidebar for everyone in the project"));
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Plan" }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Unpin from sidebar" }));
@@ -132,7 +143,7 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Copy ID" }));
     expect(writeText).toHaveBeenCalledWith("a3");
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not copy the artifact ID"));
-    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(toastSuccess).not.toHaveBeenCalledWith("Artifact ID copied to clipboard");
 
     // An archived project is out of the sidebar, so its cards offer no pin.
     cleanup();
@@ -153,20 +164,35 @@ describe("ProjectArtifactsPage", () => {
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", contentType: "html" });
     await pick("Sort", "Name");
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", contentType: "html" });
-    await pick("Filter by owner", "Shared with you");
+    // "Shared" read as sharing with chosen people; these are the other members' Team artifacts.
+    await pick("Filter by owner", "Team, by others");
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "sharedWithYou", sort: "name", contentType: "html" });
-    await pick("Filter by owner", "Owned by anyone");
-    await pick("Filter by type", "All types");
+    // Nothing matches: Clear filters resets search, Type, and owner, and keeps the sort.
+    cleanup();
+    results = [];
+    render(<ProjectArtifactsPage />);
+    await pick("Sort", "Name");
+    await pick("Filter by type", "HTML");
+    await pick("Filter by owner", "Team, by you");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "zzz" } });
+    expect(screen.getByText("No artifacts match")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name" });
+    expect((screen.getByRole("searchbox", { name: "Search artifacts" }) as HTMLInputElement).value).toBe("");
+    // The button leaves with the empty state, so focus goes to the search box.
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search artifacts" }));
+    await pick("Sort", "Name");
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: " run " } });
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", search: "run" });
-    // Search ranks by relevance, so Sort waits until it clears.
-    expect(screen.getByRole("button", { name: "Sort" }).hasAttribute("disabled")).toBe(true);
+    // Search ranks by relevance, so Sort says so and waits until it clears; aria-disabled keeps its tooltip on focus.
+    expect(screen.getByRole("button", { name: "Sort" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("button", { name: "Sort" }).textContent).toBe("Relevance");
 
     // Punctuation holds no search terms, so the server lists everything sorted.
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "-- /" } });
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name" });
-    expect(screen.getByRole("button", { name: "Sort" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Sort" }).getAttribute("aria-disabled")).toBeNull();
   });
 
   test("the layout toggle switches to rows and is remembered", () => {
@@ -188,6 +214,10 @@ describe("ProjectArtifactsPage", () => {
 
     await waitFor(() => expect(push).toHaveBeenCalledWith(appRoute.projectArtifact("org", "WEB", "artifact_new")));
     expect(createArtifact).toHaveBeenCalledWith({ projectId: "project_1", name: "Untitled" });
+
+    // The first-use empty state offers the same action, as Watch Tower's does.
+    fireEvent.click(screen.getByRole("button", { name: "Write the first document" }));
+    await waitFor(() => expect(createArtifact).toHaveBeenCalledTimes(2));
   });
 
   test("New → Private document creates a private document and opens it", async () => {
@@ -239,6 +269,10 @@ describe("ProjectArtifactsPage", () => {
     expect(screen.queryByRole("button", { name: "More ways to create an artifact" })).toBeNull();
     // Pins are a team-wide write (docs/specs/project-artifacts.md#pins).
     expect(screen.queryByRole("button", { name: /sidebar/ })).toBeNull();
+    cleanup();
+    results = [];
+    render(<ProjectArtifactsPage />);
+    expect(screen.queryByRole("button", { name: "Write the first document" })).toBeNull();
   });
 
   test("the first page loads as card-shaped skeletons", () => {

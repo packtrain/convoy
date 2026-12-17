@@ -22,7 +22,8 @@ function describeMove(artifact: ResourceDragPayload, to: MoveTo) {
   return {
     title: `Move "${artifact.name}" to ${to.taskRef}?`,
     // Visibility is from drag start and may have changed since, so the Team outcome is always stated.
-    text: `${artifact.isPrivate ? "It's private now. " : ""}It leaves the project's artifacts for ${to.taskRef}'s Resources, where everyone in the project sees it as a Team artifact.`,
+    // Only project artifacts are pinned, so a move into a task clears a pin (docs/specs/project-artifacts.md#moving).
+    text: `${artifact.isPrivate ? "It's private now. " : ""}It leaves the project's artifacts for ${to.taskRef}'s Resources, where everyone in the project sees it. ${artifact.isPinned ? "It leaves the sidebar." : "If it's pinned, it leaves the sidebar."}`,
     confirm: `Move to ${to.taskRef}`,
   };
 }

@@ -5,11 +5,16 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { showConvexErrorToast } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 
 export type PinnableArtifact = Pick<Doc<"artifacts">, "_id" | "taskId" | "visibility">;
 
 export type ArtifactPin = { isPinned: boolean; label: string; toggle: () => void };
+
+// Pins are team-wide, so the toast says who sees the change (docs/specs/project-artifacts.md#pins).
+export const ARTIFACT_PINNED_TOAST = "Pinned to the sidebar for everyone in the project";
+export const ARTIFACT_UNPINNED_TOAST = "Unpinned from the sidebar for everyone in the project";
 
 /**
  * A project's pin toggles (docs/specs/project-artifacts.md#pins): pass an artifact, get its toggle, or null when it's
@@ -36,9 +41,9 @@ export function useProjectArtifactPins(projectId: Id<"projects"> | undefined, { 
         isPinned,
         label: isPinned ? "Unpin from sidebar" : "Pin to sidebar",
         toggle: () => {
-          (isPinned ? unpin : pin)({ artifactId: artifact._id }).catch((error) =>
-            showConvexErrorToast(error, isPinned ? "Could not unpin the artifact" : "Could not pin the artifact")
-          );
+          (isPinned ? unpin : pin)({ artifactId: artifact._id })
+            .then(() => toast.success(isPinned ? ARTIFACT_UNPINNED_TOAST : ARTIFACT_PINNED_TOAST))
+            .catch((error) => showConvexErrorToast(error, isPinned ? "Could not unpin the artifact" : "Could not pin the artifact"));
         },
       };
     };

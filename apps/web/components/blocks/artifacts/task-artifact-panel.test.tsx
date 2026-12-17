@@ -97,14 +97,14 @@ vi.mock("@/components/blocks/artifacts/artifact-comments/send-comments-to-thread
 
 // The rail and the version view have their own test; here only how the panel mounts them.
 vi.mock("@/components/blocks/artifacts/artifact-versions", () => ({
-  ArtifactVersionsRail: ({ onSelect }: { onSelect: (version: { _id: string } | null) => void }) => (
-    <aside aria-label="Version history">
+  ArtifactVersionsRail: ({ onSelect, className }: { onSelect: (version: { _id: string } | null) => void; className?: string }) => (
+    <aside aria-label="Version history" className={className}>
       <button type="button" onClick={() => onSelect({ _id: "version_1" })}>Older version</button>
     </aside>
   ),
   ArtifactVersionView: ({ canRestore, onBack }: { canRestore: boolean; onBack: () => void }) => (
-    <div data-testid="version-view" data-can-restore={String(canRestore)}>
-      <button type="button" onClick={onBack}>Back to current</button>
+    <div data-testid="version-view" data-artifact-version-view data-can-restore={String(canRestore)}>
+      <button type="button" data-version-back onClick={onBack}>Back to current</button>
     </div>
   ),
 }));
@@ -346,6 +346,12 @@ describe("TaskArtifactPanel", () => {
     const nameInput = screen.getByRole("textbox", { name: "Artifact name" }) as HTMLInputElement;
     expect(nameInput.value).toBe("");
     expect(nameInput.placeholder).toBe("Untitled");
+    // A new, empty document starts in its name; one with content doesn't take focus.
+    expect(document.activeElement).toBe(nameInput);
+    cleanup();
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_untitled", name: "Untitled", content: "# Notes" });
+    render(<TaskArtifactPanel selectedArtifactId="artifact_untitled" onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn().mockResolvedValue(undefined)} />);
+    expect(document.activeElement).not.toBe(screen.getByRole("textbox", { name: "Artifact name" }));
   });
 
   test("without a live doc, downloads the stored markdown with the artifact filename", () => {
@@ -469,7 +475,7 @@ describe("TaskArtifactPanel", () => {
     expect(copyArtifactDocOnPrintMock).not.toHaveBeenCalled();
   });
 
-  test("a markdown artifact opens the live editor with its comments rail and downloads the live doc", () => {
+  test("a markdown artifact opens the live editor with its comments rail and downloads the live doc", async () => {
     localStorage.setItem("task-artifact-comment-prefs", JSON.stringify({ isOpen: true }));
     commentMocks.threads = [OPEN_THREAD];
     useTaskArtifactMock.mockReturnValue({
@@ -503,15 +509,21 @@ describe("TaskArtifactPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
     expect(screen.getByText("Why?").closest(".hidden")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Show comments" })).toBeDefined();
+    const rail = screen.getByRole("complementary", { name: "Version history" });
     fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    // The rail stays mounted, so keyboard focus stays on the row picked.
+    expect(screen.getByRole("complementary", { name: "Version history" })).toBe(rail);
     expect(screen.getByTestId("version-view").dataset.canRestore).toBe("false");
     expect(screen.getByTestId("live-artifact-editor").closest(".hidden")).not.toBeNull();
     // Download and source mode would act on the hidden current doc, not the version on screen.
     expect(screen.getByRole("button", { name: "Download artifact" }).hasAttribute("disabled")).toBe(true);
     expect(screen.queryByRole("button", { name: "Markdown source" })).toBeNull();
+    screen.getByRole("button", { name: "Back to current" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Back to current" }));
     expect(screen.queryByTestId("version-view")).toBeNull();
     expect(screen.getByTestId("live-artifact-editor").closest(".hidden")).toBeNull();
+    // Focus leaves with the banner; it lands in the open rail, not on the page.
+    await waitFor(() => expect(rail.contains(document.activeElement)).toBe(true));
 
     fireEvent.click(screen.getByRole("button", { name: "Older version" }));
     fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
@@ -793,7 +805,9 @@ describe("TaskArtifactPanel", () => {
     expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
   });
 
-  test("an html artifact still renders in its frame", () => {
+  test("an html artifact still renders in its frame", async () => {
+    // The history toggle takes focus at the end, which opens its tooltip.
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     useTaskArtifactMock.mockReturnValue({
       _id: "artifact_html",
       name: "Status Report",
@@ -821,8 +835,11 @@ describe("TaskArtifactPanel", () => {
     // Closing the rail keeps the version on screen; Back to current leaves it.
     fireEvent.click(screen.getByRole("button", { name: "Hide version history" }));
     expect(screen.getByTestId("version-view")).toBeDefined();
+    screen.getByRole("button", { name: "Back to current" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Back to current" }));
     expect(screen.getByTitle("Status Report")).toBeDefined();
+    // With the rail closed, focus goes back to the history toggle.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Version history" })));
   });
 
   // docs/specs/project-artifacts.md#visibility
@@ -836,11 +853,29 @@ describe("TaskArtifactPanel", () => {
       render(<TaskArtifactPanel selectedArtifactId="artifact_p" onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn().mockResolvedValue(undefined)} />);
     };
 
+    const success = vi.spyOn(toast, "success");
     renderPanel({ ...projectArtifact, createdBy: "user_owner" });
-    expect(screen.queryByRole("button", { name: /sidebar/ })).toBeNull();
+    // A private artifact keeps the pin's slot, disabled, so the header doesn't shift when it turns Team.
+    // aria-disabled, not disabled: it stays focusable, so its tooltip reaches the keyboard too.
+    const disabledPin = screen.getByRole("button", { name: "Pin to sidebar" });
+    expect(disabledPin.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(disabledPin);
+    expect(pinMock).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByRole("button", { name: "Visibility: Private" }), { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("menuitemradio", { name: /Team/ }));
     expect(updateArtifactMock).toHaveBeenCalledWith({ artifactId: "artifact_p", visibility: "team" });
+    // The switch changes who sees it, so it says so.
+    await waitFor(() => expect(success).toHaveBeenLastCalledWith("Now Team: everyone in the project can see it"));
+
+    // Team → Private also drops the team's pin, and says that too.
+    pinned.ids = ["artifact_p"];
+    renderPanel({ ...projectArtifact, createdBy: "user_owner", visibility: "team" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Visibility: Team" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /Private/ }));
+    await waitFor(() =>
+      expect(success).toHaveBeenLastCalledWith("Now Private and unpinned: only you and your agents can see it")
+    );
+    pinned.ids = [];
 
     renderPanel({ ...projectArtifact, createdBy: "user_other", visibility: "team" });
     expect(screen.queryByRole("button", { name: /Visibility/ })).toBeNull();
@@ -917,7 +952,7 @@ describe("TaskArtifactPanel", () => {
     expect(frame.className).toContain("flex-1");
   });
 
-  test("compact mode floats the comments rail over the editor without a resize handle", () => {
+  test("compact mode floats the comments rail over the editor without a resize handle", async () => {
     useTaskArtifactMock.mockReturnValue({
       _id: "artifact_1",
       name: "Implementation Plan",
@@ -941,15 +976,19 @@ describe("TaskArtifactPanel", () => {
     expect(railRoot.className).toContain("absolute");
     expect(screen.queryByLabelText("Resize comments panel")).toBeNull();
 
-    // A floating history rail would cover the version's Restore, so picking one closes it and keeps the version;
+    // A floating history rail would cover the version, so picking one closes it and keeps the version;
     // the comments rail doesn't take its place over an old version.
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    screen.getByRole("button", { name: "Older version" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    // The focused row went with the rail, so focus moves to the banner.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to current" })));
     expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
     expect(screen.getByText("Comments").closest(".hidden")).not.toBeNull();
     expect(screen.getByTestId("version-view")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
-    expect(screen.getByRole("complementary", { name: "Version history" })).toBeDefined();
+    // Reopened, it floats below the version's banner instead of over Restore.
+    expect(screen.getByRole("complementary", { name: "Version history" }).className).toContain("top-10");
     expect(screen.getByTestId("version-view")).toBeDefined();
     // Show comments goes back to current.
     fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
@@ -1162,6 +1201,22 @@ describe("TaskArtifactPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Dismiss drawer" }));
 
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // The drawer takes Escape first (document capture); a viewed version must get it before the drawer closes.
+  test("on mobile, Escape leaves a viewed version first and closes the drawer second", () => {
+    useIsMobileMock.mockReturnValue(true);
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
+    const onClose = vi.fn();
+    render(<TaskArtifactPanel selectedArtifactId="artifact_1" onClose={onClose} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn().mockResolvedValue(undefined)} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByTestId("version-view")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -1540,6 +1595,8 @@ describe("TaskArtifactPanel", () => {
     );
 
     expect(screen.getByRole("link", { name: "Back to artifacts" }).getAttribute("href")).toBe("/o/acme/ABC/artifacts");
+    // A breadcrumb beside the name, as a task artifact's page shows its task ref.
+    expect(screen.getByRole("link", { name: "Artifacts" }).getAttribute("href")).toBe("/o/acme/OS/artifacts");
     expect(screen.queryByRole("link", { name: "Back to task" })).toBeNull();
   });
 

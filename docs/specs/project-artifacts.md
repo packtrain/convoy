@@ -97,9 +97,9 @@ Fields that change from `taskArtifacts`:
 Indexes. Each list index exists once per sort key `S`: `updatedAt`,
 `createdAt`, `nameSortKey`.
 
-- `[projectId, visibility, S]`: the team list. "Shared with you" filters it to
+- `[projectId, visibility, S]`: the team list. "Team, by others" filters it to
   other owners.
-- `[projectId, createdBy, visibility, S]`: Private and Shared by you.
+- `[projectId, createdBy, visibility, S]`: Private and "Team, by you".
 - "Owned by anyone" (team plus your private) and "Owned by you" (your team plus
   your private) merge two ranges with `mergedStream`, then paginate.
 - `[projectId, taskId, fileName]`: fileName uniqueness, within a task or
@@ -108,7 +108,7 @@ Indexes. Each list index exists once per sort key `S`: `updatedAt`,
 - `search_name` on `name`, filter fields `projectId`, `visibility`,
   `createdBy`, `contentType`: name search, one search per range above. A
   search is a single page: each range's best 100 matches by relevance, your
-  private matches first, then the team's. "Shared with you" drops your own
+  private matches first, then the team's. "Team, by others" drops your own
   rows from its 100. The sort is ignored while it runs.
   The server keeps the query's first 16 runs of letters and digits, the terms
   Convex reads and its limit. A query of only punctuation lists everything.
@@ -238,6 +238,9 @@ artifact's visibility check. Comment rows keep everything else.
 - A switch isn't an edit: it changes who sees the artifact, not what it says,
   so `updatedAt` and `updatedBy` stay and the card keeps its place under "Last
   updated". Sending the current visibility changes nothing.
+- A switch from the header confirms with a toast that says who sees it now:
+  "Now Team: …", "Now Private: …", or "Now Private and unpinned: …" for a
+  pinned one.
 - **Team → Private** keeps comments. Other members lose access, and their
   comments stay stored. It clears the pin ([Pins](#pins)).
 - **Private → Team** makes the artifact, its comments, and its whole version
@@ -271,7 +274,8 @@ Rules:
   server rejects the move and asks for a new drag.
 - `artifactCount` drops on the task it leaves and rises on the task it joins.
 - A move into a task clears the pin: only project artifacts are pinned. The
-  confirm dialog doesn't mention it.
+  confirm dialog says a pinned one leaves the sidebar; dragged from its
+  sidebar pin, it says so without the "if".
 - A drop target accepts only the other direction: the Artifacts page and the
   sidebar item take a task artifact, a task's Resources a project artifact.
   Task rows in a table keep taking task artifacts only, with no dialog
@@ -336,7 +340,15 @@ Rules:
   beside an old version. While history holds the slot, the comments rail stays
   mounted but hidden, so a draft keeps its text. Closing the rail keeps a
   viewed version; where the rail floats (compact and narrow panels), picking a
-  version closes it so it doesn't cover the banner. While a version
+  version closes it so it doesn't cover the version. A viewed version's banner
+  is one line at a fixed height, and a floating rail starts below it, so it
+  never covers Back to current or Restore. The rail stays mounted while you
+  step through versions, so keyboard focus stays on the row. Escape goes back
+  to current, ahead of closing the panel or the mobile drawer; focus on the
+  banner moves to the rail's rows, or to the history toggle when the rail is
+  closed. Picking a version from a floating rail closes it and moves focus to
+  the banner's Back to current. The banner leads with the version's time and
+  author; on phones its buttons read "Back" and "Restore". While a version
   is viewed, Download, print, and the source and width toggles are off: they
   would act on the hidden current doc. HTML artifacts have history too.
 - An agent write without a thread context (an API key alone) records no
@@ -358,6 +370,13 @@ Rules:
 - Members pin and unpin from a card's or row's pin button and `...` menu, the
   artifact header's pin button, and the sidebar row. Pinning a pinned
   artifact, or unpinning one that isn't, changes nothing.
+- A pin or unpin confirms with a toast that names the scope ("for everyone in
+  the project"). A private artifact's header shows the pin disabled
+  (`aria-disabled`, still focusable), with "Only Team artifacts can be pinned".
+  Card and row pin buttons read "Pin <name> to sidebar" / "Unpin <name> from
+  sidebar", as the sidebar row does; the header's, beside the name, reads
+  "Pin to sidebar".
+- Pinned rows sit one step in from the Artifacts item, as its children.
 - Hover-only controls (the card pin, `...`, the sidebar Unpin) hide only where
   the input can hover; on touch they stay in view.
 - At most 20 pins per project; the 21st fails with a message to unpin one.
@@ -380,29 +399,46 @@ sidebar's **Artifacts** sub-item sits under Threads.
   only once the list ends.
 - **Toolbar** sits under the page header, aligned with the grid, and uses the
   app's standard controls:
-  - search on name, on the left;
+  - search on name, on the left; short of room, search and New document share
+    the first row and the other controls wrap under it;
   - grid/list toggle, first in the right-hand group: the same ghost icon pair
     as the project header's List/Board switch, remembered in browser-local
     preferences;
   - **Type** dropdown (outline, `settings` size): All types, Markdown, HTML;
-  - **owner** dropdown, same style: Owned by anyone, Owned by you, Shared with
-    you, Shared by you, Private;
-  - **sort** dropdown, same style: Last updated, Date created, Name;
+  - **owner** dropdown, same style: Owned by anyone, Owned by you, Team, by
+    others, Team, by you, Private. v1 shares with the whole team only, so the
+    labels don't say "shared";
+  - **sort** dropdown, same style: Last updated, Date created, Name. While a
+    search runs it reads "Relevance", off (`aria-disabled`, still focusable),
+    with the tooltip "Search results sort by relevance";
   - **New document** (Team) as an outline button group whose chevron offers
     Private document and Upload .md or .html.
 - **Grid cards** (~11rem wide, 11rem tall) show:
-  - type icon, plus a lock if private;
+  - type icon and the Resources pill's `md`/`html` badge, plus a lock if
+    private;
   - name, up to two lines;
   - "Updated …";
-  - the `preview`, fading out.
+  - the `preview` in muted text, fading out over its last lines.
 
   Pin and `...` appear on hover; a pinned artifact keeps its pin in view.
-- **List rows** show icon, name, lock, and the relative time, with the same pin
-  and `...` at the end.
+- **List rows** show icon, name, type badge, lock, and the relative time, with
+  the same pin and `...` at the end.
+- **Empty states:** a project with no artifacts offers "Write the first
+  document" (members); a filter or search with no match offers "Clear
+  filters", which resets search, Type, and owner, keeps the sort, and moves
+  focus to the search box.
 - **The `...` menu:** Send to thread, Pin/Unpin, Copy ID,
   Delete….
 - **Opening an artifact** uses the existing full-page route. Its "Back to task"
-  button reads "Back to artifacts" for project artifacts.
+  button reads "Back to artifacts" for project artifacts, with a back arrow
+  instead of the task's minimize icon, and the name is followed by an
+  "Artifacts" breadcrumb where a task artifact shows its task ref (hidden on
+  phones, where the name needs the room). A new, empty Untitled document opens
+  with focus in its name. An artifact that isn't found, or isn't yours to see,
+  shows "Artifact not found" with a "Back to artifacts" link.
+- **Upload** names the artifact after the file, cut to the 120-character name
+  limit without splitting an emoji.
+- A card's accessible name is its name, type, and "private" if it is.
 - **Images** pasted into any artifact upload against its project
   (`projects/files` takes `projectId` or `taskId`), so project artifacts take
   images too.

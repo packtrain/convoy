@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ProjectRole } from "@/lib/authz/roles";
 import { withProjectRole } from "@/test-utils/project-role";
-import { useArtifactOwningTask } from "./use-task-artifacts";
+import { artifactNameFromFile, useArtifactOwningTask } from "./use-task-artifacts";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 
@@ -54,5 +54,17 @@ describe("useArtifactOwningTask", () => {
     expect(renderProjectArtifact("member")).toEqual({ task: null, isReadOnly: false });
     expect(renderProjectArtifact("viewer").isReadOnly).toBe(true);
     expect(renderProjectArtifact(undefined).isReadOnly).toBeUndefined();
+  });
+});
+
+// No test covered the upload name; the hooks above don't touch it.
+describe("artifactNameFromFile", () => {
+  test("drops the extension, and cuts a long name to the 120-character limit instead of failing the upload", () => {
+    expect(artifactNameFromFile(new File([""], "Plan.md"))).toBe("Plan");
+    expect(artifactNameFromFile(new File([""], ".md"))).toBe("Untitled");
+    expect(artifactNameFromFile(new File([""], `${"a".repeat(130)}.md`))).toBe("a".repeat(120));
+    // An emoji across the cap is dropped whole, never cut to a lone surrogate.
+    expect(artifactNameFromFile(new File([""], `${"a".repeat(119)}😀.md`))).toBe("a".repeat(119));
+    expect(artifactNameFromFile(new File([""], `${"a".repeat(118)}😀.md`))).toBe(`${"a".repeat(118)}😀`);
   });
 });

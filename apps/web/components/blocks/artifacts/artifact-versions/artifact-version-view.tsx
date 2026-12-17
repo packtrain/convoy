@@ -57,6 +57,17 @@ export function ArtifactVersionView({
     };
   }, [convex, artifactId, version._id]);
 
+  // Escape goes back to current, unless something on top (a menu, the ToC) claimed it.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      onBack();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onBack]);
+
   const content = loaded?.versionId === version._id ? loaded.content : undefined;
 
   const handleRestore = async () => {
@@ -76,23 +87,24 @@ export function ArtifactVersionView({
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted px-4 py-2 text-xs">
-        <span className="min-w-0 flex-1">
-          Viewing the version from{" "}
-          <time title={formatAbsoluteTime(version.createdAt)}>{formatRelativeTime(version.createdAt)}</time> by{" "}
-          {getAuthorLabel(version.authorName, version.attribution)}. Read-only.
+    <div data-artifact-version-view className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* One line at a fixed height: a floating history rail starts just below it (top-10). */}
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted px-4 text-xs">
+        {/* Short, time first: at phone widths the buttons leave it little room. */}
+        <span className="min-w-0 flex-1 truncate">
+          Version from <time title={formatAbsoluteTime(version.createdAt)}>{formatRelativeTime(version.createdAt)}</time> by{" "}
+          {getAuthorLabel(version.authorName, version.attribution)} · Read-only
         </span>
-        <Button size="xs" variant="ghost" className="cursor-pointer" onClick={onBack}>
-          Back to current
+        <Button size="xs" variant="ghost" className="cursor-pointer" data-version-back aria-label="Back to current" onClick={onBack}>
+          Back<span className="max-sm:hidden"> to current</span>
         </Button>
         {canRestore ? (
-          <Button size="xs" className="cursor-pointer" onClick={handleRestore} disabled={isRestoring || content == null}>
-            <RotateCcw /> Restore this version
+          <Button size="xs" className="cursor-pointer" aria-label="Restore this version" onClick={handleRestore} disabled={isRestoring || content == null}>
+            <RotateCcw /> Restore<span className="max-sm:hidden"> this version</span>
           </Button>
         ) : null}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
         {content === undefined && contentType === "html" ? (
           // The frame fills the pane.
           <Skeleton aria-label="Loading version" className="m-4 flex-1 rounded-md" />

@@ -51,8 +51,9 @@ type Sort = keyof typeof SORTS;
 const OWNERS = {
   anyone: "Owned by anyone",
   you: "Owned by you",
-  sharedWithYou: "Shared with you",
-  sharedByYou: "Shared by you",
+  // Other members' Team artifacts, and yours: v1 shares with the whole team only.
+  sharedWithYou: "Team, by others",
+  sharedByYou: "Team, by you",
   private: "Private",
 } as const;
 type Owner = keyof typeof OWNERS;
@@ -112,6 +113,7 @@ export function ProjectArtifactsPage() {
   }, [status, loadMore, results.length]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [isCreating, setIsCreating] = useState(false);
   // Viewers get no create actions (docs/specs/read-only-viewer-ux.md); while the role loads they show disabled.
   const showCreate = myRole === undefined || readOnlyReason === null;
@@ -168,6 +170,14 @@ export function ProjectArtifactsPage() {
   }
 
   const isFiltered = search !== "" || type !== "all" || owner !== "anyone";
+  const clearFilters = () => {
+    setQuery("");
+    setType("all");
+    setOwner("anyone");
+    // The button leaves with the empty state.
+    searchRef.current?.focus();
+  };
+  const createDocument = () => void create(async () => ({ name: "Untitled" }), "Could not create the document");
   return (
     <main
       {...moveDrop.dropProps}
@@ -179,65 +189,81 @@ export function ProjectArtifactsPage() {
       </header>
       <div className="flex flex-1 flex-col overflow-y-auto">
         <div className="mx-auto w-full max-w-6xl px-5 py-6 max-md:pb-(--mobile-nav-clearance) md:px-8">
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <SearchInput
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search artifacts"
-              aria-label="Search artifacts"
-              showClearButton={query !== ""}
-              onClear={() => setQuery("")}
-              className="mr-auto w-64"
-            />
-            {/* The project header's List/Board switch. */}
-            <div role="group" aria-label="Layout" className="flex w-fit items-center gap-0.5">
-              {(Object.keys(LAYOUTS) as Layout[]).map((key) => {
-                const { label, icon: Icon } = LAYOUTS[key];
-                return (
-                  <TooltipExt key={key} content={label} delayDuration={500}>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={label}
-                      aria-pressed={layout === key}
-                      onClick={() => chooseLayout(key)}
-                      className={cn("size-7 rounded-md text-muted-foreground", layout === key && "bg-muted text-foreground hover:bg-muted")}
-                    >
-                      <Icon className="size-3.5" />
+          {/* Short of room, search and New share the first row and the controls wrap under it. */}
+          <div className="@container mb-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchInput
+                ref={searchRef}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search artifacts"
+                aria-label="Search artifacts"
+                showClearButton={query !== ""}
+                onClear={() => setQuery("")}
+                className="order-1 w-auto flex-1 @5xl:mr-auto @5xl:w-64 @5xl:flex-none"
+              />
+              <div className="order-3 flex w-full flex-wrap items-center gap-2 @5xl:order-2 @5xl:w-auto">
+                {/* The project header's List/Board switch. */}
+                <div role="group" aria-label="Layout" className="flex w-fit items-center gap-0.5">
+                  {(Object.keys(LAYOUTS) as Layout[]).map((key) => {
+                    const { label, icon: Icon } = LAYOUTS[key];
+                    return (
+                      <TooltipExt key={key} content={label} delayDuration={500}>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={label}
+                          aria-pressed={layout === key}
+                          onClick={() => chooseLayout(key)}
+                          className={cn("size-7 rounded-md text-muted-foreground", layout === key && "bg-muted text-foreground hover:bg-muted")}
+                        >
+                          <Icon className="size-3.5" />
+                        </Button>
+                      </TooltipExt>
+                    );
+                  })}
+                </div>
+                <RadioDropdown label="Filter by type" options={TYPES} value={type} onChange={setType} />
+                <RadioDropdown label="Filter by owner" options={OWNERS} value={owner} onChange={setOwner} />
+                {search !== "" ? (
+                  // aria-disabled keeps it focusable, so the tooltip reaches the keyboard too.
+                  <TooltipExt content="Search results sort by relevance">
+                    <Button variant="outline" size="settings" aria-label="Sort" aria-disabled="true" className="cursor-not-allowed opacity-50 hover:bg-transparent">
+                      <ArrowDownWideNarrow />
+                      Relevance
                     </Button>
                   </TooltipExt>
-                );
-              })}
+                ) : (
+                  <RadioDropdown label="Sort" options={SORTS} value={sort} onChange={setSort} icon={<ArrowDownWideNarrow />} />
+                )}
+              </div>
+              {showCreate ? (
+                <ButtonGroup className="order-2 shrink-0 @5xl:order-3">
+                  <Button variant="outline" size="settings" disabled={!canCreate} onClick={createDocument}>
+                    <Plus />
+                    New document
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="settings" className="px-2" aria-label="More ways to create an artifact" disabled={!canCreate}>
+                        <ChevronDown />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-52">
+                      <DropdownMenuItem
+                        onSelect={() => void create(async () => ({ name: "Untitled", visibility: "private" }), "Could not create the document")}
+                      >
+                        <FileLock /> Private document
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                        <FileCode /> Upload .md or .html
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </ButtonGroup>
+              ) : null}
+              <input ref={fileInputRef} type="file" accept=".md,.html,.htm" className="hidden" onChange={(event) => void upload(event)} />
             </div>
-            <RadioDropdown label="Filter by type" options={TYPES} value={type} onChange={setType} />
-            <RadioDropdown label="Filter by owner" options={OWNERS} value={owner} onChange={setOwner} />
-            <RadioDropdown label="Sort" options={SORTS} value={sort} onChange={setSort} icon={<ArrowDownWideNarrow />} disabled={search !== ""} />
-            {showCreate ? (
-              <ButtonGroup className="shrink-0">
-                <Button variant="outline" size="settings" disabled={!canCreate} onClick={() => void create(async () => ({ name: "Untitled" }), "Could not create the document")}>
-                  <Plus />
-                  New document
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="settings" className="px-2" aria-label="More ways to create an artifact" disabled={!canCreate}>
-                      <ChevronDown />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-52">
-                    <DropdownMenuItem
-                      onSelect={() => void create(async () => ({ name: "Untitled", visibility: "private" }), "Could not create the document")}
-                    >
-                      <FileLock /> Private document
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-                      <FileCode /> Upload .md or .html
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </ButtonGroup>
-            ) : null}
-            <input ref={fileInputRef} type="file" accept=".md,.html,.htm" className="hidden" onChange={(event) => void upload(event)} />
           </div>
           {shown === undefined || (isPending && shown.length === 0) ? (
             <ArtifactsSkeleton layout={layout} />
@@ -246,6 +272,17 @@ export function ProjectArtifactsPage() {
               icon={FileText}
               title={isFiltered ? "No artifacts match" : "No artifacts yet"}
               description={isFiltered ? "Try another name, type, or owner." : "Documents the team and its agents write for the whole project show up here."}
+              action={
+                isFiltered ? (
+                  <Button variant="secondary" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                ) : showCreate ? (
+                  <Button variant="secondary" disabled={!canCreate} onClick={createDocument}>
+                    Write the first document
+                  </Button>
+                ) : null
+              }
             />
           ) : layout === "grid" ? (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
@@ -322,6 +359,18 @@ function ArtifactIcon({ contentType, className }: { contentType: ArtifactSummary
   return <Icon className={cn("size-4 shrink-0 text-muted-foreground", className)} aria-hidden="true" />;
 }
 
+const TYPE_NAMES = { markdown: "Markdown", html: "HTML" } as const satisfies Record<ArtifactSummary["contentType"], string>;
+
+/** The Resources pill's type badge: the two file icons look alike at this size. */
+function TypeBadge({ contentType }: { contentType: ArtifactSummary["contentType"] }) {
+  return (
+    <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+      <span aria-hidden="true">{contentType === "html" ? "html" : "md"}</span>
+      <span className="sr-only">{TYPE_NAMES[contentType]}</span>
+    </span>
+  );
+}
+
 function PrivateLock({ artifact }: { artifact: ArtifactSummary }) {
   if (artifact.visibility !== "private") return null;
   return (
@@ -367,7 +416,7 @@ function ArtifactActions({ artifact, pin, className }: { artifact: ArtifactSumma
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`${pin.label}: ${artifact.name}`}
+            aria-label={pin.isPinned ? `Unpin ${artifact.name} from sidebar` : `Pin ${artifact.name} to sidebar`}
             onClick={pin.toggle}
             className={cn("size-7 text-muted-foreground", !pin.isPinned && !isMenuOpen && HOVER_ONLY)}
           >
@@ -403,19 +452,21 @@ function ArtifactCard({ artifact, pin, href, dragProps }: ItemProps) {
       <AppLink
         href={href}
         {...dragProps}
-        aria-label={artifact.visibility === "private" ? `${artifact.name}, private` : artifact.name}
+        // The explicit label overrides the badge's text, so it carries the type itself.
+        aria-label={[artifact.name, TYPE_NAMES[artifact.contentType], artifact.visibility === "private" && "private"].filter(Boolean).join(", ")}
         className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex items-center gap-1.5">
           <ArtifactIcon contentType={artifact.contentType} />
+          <TypeBadge contentType={artifact.contentType} />
           <PrivateLock artifact={artifact} />
         </span>
-        <span title={artifact.name} className="mt-2.5 line-clamp-2 text-sm font-medium">
+        <span title={artifact.name} className="mt-2.5 line-clamp-2 text-sm font-medium wrap-anywhere">
           {artifact.name}
         </span>
         <span className="mt-0.5 text-xs text-muted-foreground">{updatedLabel(artifact.updatedAt)}</span>
         {artifact.preview ? (
-          <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground/70 mask-b-from-20%">{artifact.preview}</p>
+          <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground mask-b-from-60%">{artifact.preview}</p>
         ) : null}
       </AppLink>
       <ArtifactActions artifact={artifact} pin={pin} className="absolute top-2 right-2" />
@@ -431,6 +482,7 @@ function ArtifactRow({ artifact, pin, href, dragProps }: ItemProps) {
         <ArtifactIcon contentType={artifact.contentType} />
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>
+          <TypeBadge contentType={artifact.contentType} />
           <PrivateLock artifact={artifact} />
         </span>
         <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{formatCompactRelativeTime(artifact.updatedAt)}</span>
