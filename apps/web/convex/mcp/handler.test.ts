@@ -4147,14 +4147,10 @@ describe("handleMcpRequest URL-based default projectId", () => {
 
     expect(response?.error).toBeUndefined();
     expect(runQuery).not.toHaveBeenCalled();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toParent, {
-      id: "task_123",
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: ["task_123"],
       parentId: "task_parent_456",
       apiKey: "sk_user_test",
-    });
-    expect(parseToolContentJson(response)).toEqual({
-      taskId: "task_123",
-      parentId: "task_parent_456",
     });
   });
 
@@ -4167,10 +4163,6 @@ describe("handleMcpRequest URL-based default projectId", () => {
             ref: "OS-667",
             task: { _id: "task_123", refId: "OS-667" },
           },
-        ],
-      })
-      .mockResolvedValueOnce({
-        results: [
           {
             ref: "OS-100",
             task: { _id: "task_parent_456", refId: "OS-100" },
@@ -4199,18 +4191,14 @@ describe("handleMcpRequest URL-based default projectId", () => {
     );
 
     expect(response?.error).toBeUndefined();
-    expect(runQuery).toHaveBeenNthCalledWith(1, api.tasks.core.getByRefs, {
-      refs: ["OS-667"],
+    expect(runQuery).toHaveBeenCalledTimes(1);
+    expect(runQuery).toHaveBeenCalledWith(api.tasks.core.getByRefs, {
+      refs: ["OS-667", "OS-100"],
       projectId: "url_project_456",
       apiKey: "sk_user_test",
     });
-    expect(runQuery).toHaveBeenNthCalledWith(2, api.tasks.core.getByRefs, {
-      refs: ["OS-100"],
-      projectId: "url_project_456",
-      apiKey: "sk_user_test",
-    });
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toParent, {
-      id: "task_123",
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: ["task_123"],
       parentId: "task_parent_456",
       apiKey: "sk_user_test",
     });
@@ -4253,15 +4241,85 @@ describe("handleMcpRequest URL-based default projectId", () => {
       projectId: "project_123",
       apiKey: "sk_user_test",
     });
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toParent, {
-      id: "task_123",
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: ["task_123"],
       parentId: null,
       apiKey: "sk_user_test",
     });
-    expect(parseToolContentJson(response)).toEqual({
-      taskId: "task_123",
-      parentId: null,
+  });
+
+  test("move_task places several tasks after an anchor and returns the mutation result", async () => {
+    const runMutation = vi.fn().mockResolvedValue({ taskIds: ["task_1", "task_2"], parentId: "task_parent" });
+    const ctx = { runQuery: vi.fn(), runMutation } as unknown as ActionCtx;
+
+    const response = await handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0",
+      id: 35.1,
+      method: "tools/call",
+      params: {
+        name: "move_task",
+        arguments: { taskIds: ["task_1", "task_2"], afterTaskId: "task_anchor" },
+      },
     });
+
+    expect(response?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: ["task_1", "task_2"],
+      afterTaskId: "task_anchor",
+      apiKey: "sk_user_test",
+    });
+    expect(parseToolContentJson(response)).toEqual({ taskIds: ["task_1", "task_2"], parentId: "task_parent" });
+  });
+
+  test("move_task batches ref lookups in chunks of 25 and keeps the order", async () => {
+    const runQuery = vi.fn().mockImplementation(async (_query, args: { refs: string[] }) => ({
+      results: args.refs.map((ref) => ({ ref, task: { _id: `task_${ref}`, refId: ref } })),
+    }));
+    const runMutation = vi.fn().mockResolvedValue({ taskIds: [], parentId: null });
+    const ctx = { runQuery, runMutation } as unknown as ActionCtx;
+    const refs = Array.from({ length: 25 }, (_, index) => `OS-${25 - index}`);
+
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      {
+        jsonrpc: "2.0",
+        id: 35.15,
+        method: "tools/call",
+        params: { name: "move_task", arguments: { taskIds: refs, beforeTaskId: "OS-99" } },
+      },
+      `${BASE_URL}?project=url_project_456`
+    );
+
+    expect(response?.error).toBeUndefined();
+    expect(runQuery.mock.calls.map(([, args]) => args.refs)).toEqual([refs, ["OS-99"]]);
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: refs.map((ref) => `task_${ref}`),
+      beforeTaskId: "task_OS-99",
+      apiKey: "sk_user_test",
+    });
+  });
+
+  test("move_task passes afterTaskId null through as first, and rejects taskId with taskIds", async () => {
+    const runMutation = vi.fn().mockResolvedValue({ taskIds: ["task_1"], parentId: null });
+    const ctx = { runQuery: vi.fn(), runMutation } as unknown as ActionCtx;
+    const call = (args: Record<string, unknown>) =>
+      handleMcpRequest(ctx, "sk_user_test", {
+        jsonrpc: "2.0",
+        id: 35.2,
+        method: "tools/call",
+        params: { name: "move_task", arguments: args },
+      });
+
+    expect((await call({ taskId: "task_1", afterTaskId: null }))?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: ["task_1"],
+      afterTaskId: null,
+      apiKey: "sk_user_test",
+    });
+
+    const both = await call({ taskId: "task_1", taskIds: ["task_2"], parentId: null });
+    expect(JSON.stringify(both)).toContain("exactly one of taskId or taskIds");
   });
 
   test("move_tasks_to_list resolves task refs and passes List identifiers", async () => {

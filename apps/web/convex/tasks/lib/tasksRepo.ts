@@ -169,6 +169,27 @@ export async function getRootTaskAtRankBoundary(
     .first();
 }
 
+/** A sibling group of active tasks: a parent's children, or the roots of one List. */
+export type SiblingGroup = { projectId: Id<"projects">; parentId: Id<"tasks"> | null; listKey: string | undefined };
+
+/**
+ * A sibling group's tasks by rank, optionally narrowed to ranks `lt`/`eq`/`gt` a bound.
+ * The root group reads the List's rank index, so it also yields subtasks for the caller to skip.
+ */
+export function querySiblingsByRank(ctx: Ctx, group: SiblingGroup, range?: { op: "lt" | "eq" | "gt"; rank: string }) {
+  const { parentId } = group;
+  if (parentId) {
+    return ctx.db.query("tasks").withIndex("by_parent_and_isDeleted_and_rank", (q) => {
+      const base = q.eq("parentId", parentId).eq("isDeleted", false);
+      return range ? base[range.op]("rank", range.rank) : base;
+    });
+  }
+  return ctx.db.query("tasks").withIndex("by_project_and_isDeleted_and_isArchived_and_listKey_and_rank", (q) => {
+    const base = q.eq("projectId", group.projectId).eq("isDeleted", false).eq("isArchived", false).eq("listKey", group.listKey);
+    return range ? base[range.op]("rank", range.rank) : base;
+  });
+}
+
 /** Last (highest-ranked) active (non-deleted, non-archived) task in a List, or null. */
 export async function getLastActiveTaskInListByRank(ctx: Ctx, projectId: Id<"projects">, listKey: string): Promise<Doc<"tasks"> | null> {
   return ctx.db

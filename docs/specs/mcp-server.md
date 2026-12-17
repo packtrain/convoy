@@ -1205,16 +1205,26 @@ Semantics:
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
-| `taskId` | string | Yes | Task ID or ref (e.g. `ABC-5`) |
-| `parentId` | string \| null | Yes | Target parent document ID/ref, or `null` to move the task to top-level |
+| `taskId` | string | One of `taskId` / `taskIds` | Task ID or ref (e.g. `ABC-5`) |
+| `taskIds` | string[] | One of `taskId` / `taskIds` | Task IDs or refs, max 25, placed in this order |
+| `parentId` | string \| null | No | Target parent document ID/ref, or `null` for top-level |
+| `afterTaskId` | string \| null | No | Place after this task; `null` places first in the group |
+| `beforeTaskId` | string | No | Place before this task |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
+
+Pass at least one of `parentId`, `afterTaskId` or `beforeTaskId`, and at most
+one of `afterTaskId` / `beforeTaskId`. A task ID in `afterTaskId` or
+`beforeTaskId` rejects `parentId`, because the anchor task sets the group.
+`afterTaskId: null` matches the CLI's `--first`. Archived tasks are rejected.
+Refs resolve in one `getByRefs` call per 25. Placement rules:
+[Placing tasks](task-lists.md#placing-tasks-os-3050).
 
 Rank behavior:
 
 - `move_task` does **not** accept external LexoRank input.
-- The server computes the destination rank internally.
-- Default placement appends the moved task to the end of the destination sibling list.
-- Existing internal web UI callers may still use `tasks.updateParent` with an explicit rank for precise placement semantics.
+- The handler calls `tasks.core.move.toPosition` once; the server computes every rank.
+- With only `parentId`, the tasks go to the end of the destination sibling list.
+- Returns `{ taskIds, parentId }`.
 
 #### move_tasks_to_list
 

@@ -2,6 +2,8 @@ import { LexoRank } from "lexorank";
 
 type RankedTask = { _id: string; rank: string };
 
+export type RankUpdate<TId extends string = string> = { id: TId; rank: string };
+
 export type DuplicateRankRun<T extends RankedTask> = {
   duplicateRank: string;
   startIndex: number;
@@ -136,6 +138,30 @@ export function redistributeRanks(
     rank = rank.genNext();
   }
   return ranks;
+}
+
+/**
+ * Ranks for `movedIds` inserted at `insertIndex` of `siblings` (moved tasks excluded).
+ * When the insert point sits inside a duplicate-rank run, the whole run is reranked too.
+ */
+export function planRankInsert<TId extends string>(
+  siblings: readonly { _id: TId; rank: string }[],
+  insertIndex: number,
+  movedIds: readonly TId[]
+): RankUpdate<TId>[] {
+  const run = detectDuplicateRankRun(siblings, insertIndex);
+  if (!run) {
+    const ranks = redistributeRanks(siblings[insertIndex - 1]?.rank, siblings[insertIndex]?.rank, movedIds.length);
+    return movedIds.map((id, index) => ({ id, rank: ranks[index] }));
+  }
+
+  const ids = [
+    ...run.tasks.slice(0, run.insertOffset).map((task) => task._id),
+    ...movedIds,
+    ...run.tasks.slice(run.insertOffset).map((task) => task._id),
+  ];
+  const ranks = redistributeRanks(run.prevDistinctRank, run.nextDistinctRank, ids.length);
+  return ids.map((id, index) => ({ id, rank: ranks[index] }));
 }
 
 export function resolveInsertIndex(

@@ -26,6 +26,7 @@ import { MAX_CLOSED_TASKS_LIMIT } from "../../../lib/constants";
 import { retryOnWriteConflict } from "../../../lib/collaboration/sync";
 import {
   resolveTaskIdOrRef,
+  resolveTaskIdsOrRefs,
   resolveTasksByIdentifiers,
 } from "../../lib/tasks/resolution";
 import {
@@ -423,41 +424,38 @@ export const handleMoveTask: ToolHandler = async ({
   args,
   getProjectId,
 }) => {
-  const taskIdentifier = should.beString(args, "taskId");
-  const parentIdentifier = should.beNullableString(args, "parentId");
-  if (parentIdentifier === undefined) {
-    throwInvalidParams("parentId is required and must be a string or null");
+  const single = should.beOptionalString(args, "taskId");
+  const many = args.taskIds === undefined ? undefined : should.beStringArray(args, "taskIds", 25);
+  if ((single === undefined) === (many === undefined)) {
+    throwInvalidParams("Pass exactly one of taskId or taskIds");
   }
+  const parentIdentifier = should.beNullableString(args, "parentId");
+  const afterIdentifier = should.beNullableString(args, "afterTaskId");
+  const beforeIdentifier = should.beOptionalString(args, "beforeTaskId");
+  const taskValues = (many ?? [single!]).map((value) => ({ value, label: "taskIds" }));
+  const optional = [
+    { value: parentIdentifier, label: "parentId" },
+    { value: afterIdentifier, label: "afterTaskId" },
+    { value: beforeIdentifier, label: "beforeTaskId" },
+  ].filter((item): item is { value: string; label: string } => typeof item.value === "string");
+  const ids = await resolveTaskIdsOrRefs(ctx, apiKey, [...taskValues, ...optional], getProjectId);
+  const idByLabel = new Map(optional.map((item, index) => [item.label, ids[taskValues.length + index]]));
+  const idFor = <T extends null | undefined>(label: string, value: string | T) =>
+    typeof value === "string" ? idByLabel.get(label)! : value;
 
-  const taskId = await resolveTaskIdOrRef(
-    ctx,
-    apiKey,
-    taskIdentifier,
-    "taskId",
-    getProjectId
-  );
-  const parentId =
-    parentIdentifier === null
-      ? null
-      : await resolveTaskIdOrRef(
-          ctx,
-          apiKey,
-          parentIdentifier,
-          "parentId",
-          getProjectId
-        );
+  const taskIds = ids.slice(0, taskValues.length);
+  const parentId = idFor("parentId", parentIdentifier);
+  const afterTaskId = idFor("afterTaskId", afterIdentifier);
+  const beforeTaskId = idFor("beforeTaskId", beforeIdentifier);
 
-  await ctx.runMutation(api.tasks.core.move.toParent, {
-    id: taskId,
-    parentId,
+  return ctx.runMutation(api.tasks.core.move.toPosition, {
+    taskIds,
+    ...(parentId !== undefined && { parentId }),
+    ...(afterTaskId !== undefined && { afterTaskId }),
+    ...(beforeTaskId !== undefined && beforeTaskId !== null && { beforeTaskId }),
     apiKey,
     attributionToken,
   });
-
-  return {
-    taskId,
-    parentId,
-  };
 };
 
 export const handleDeleteTask: ToolHandler = async ({

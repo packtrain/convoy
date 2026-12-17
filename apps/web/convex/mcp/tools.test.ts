@@ -523,9 +523,10 @@ describe("MCP tools", () => {
     const moveTask = tools.find((t) => t.name === "move_task");
 
     expect(moveTask).toBeDefined();
-    expect(moveTask?.inputSchema.required).toContain("taskId");
-    expect(moveTask?.inputSchema.required).toContain("parentId");
-    expect(moveTask?.inputSchema.properties).toHaveProperty("projectId");
+    expect(moveTask?.inputSchema.required ?? []).toEqual([]);
+    expect(Object.keys(moveTask?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["taskId", "taskIds", "afterTaskId", "beforeTaskId", "projectId"])
+    );
     expect(moveTask?.inputSchema.properties).not.toHaveProperty("rank");
 
     const taskId = moveTask?.inputSchema.properties.taskId as {

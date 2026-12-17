@@ -472,10 +472,24 @@ edit merges into the live document, like `update --description`.
 No match, or several matches without `--replace-all`, exits with an error and
 leaves the description unchanged.
 
-### `convoy tasks move <task>`
+### `convoy tasks move <tasks...>`
 
-Move a task (ID or ref) to a new parent (`--parent <task>`) or to
-top-level (`--top-level`).
+Move 1-25 tasks (IDs or refs) to a new parent or to top-level, or place them
+at a position in their List. The tasks keep the order you list them in.
+
+| Flag | Purpose |
+|---|---|
+| `--parent <task>` | Make the tasks subtasks of this task |
+| `--top-level` | Make the tasks top-level |
+| `--after <task>` | Place the tasks right after this task, under its parent |
+| `--before <task>` | Place the tasks right before this task, under its parent |
+| `--first` | Place the tasks first in the group from `--parent` or `--top-level`, or in their current group |
+
+Pass at least one flag. `--after` and `--before` can't be combined with
+`--parent` or `--top-level`, because the anchor task sets the parent. With only
+`--parent` or `--top-level`, the tasks go to the end of that group. The tasks
+must be in the same List, and archived tasks can't be placed. To move tasks to
+another List, use `move-to-list`.
 
 ### `convoy tasks move-to-list <tasks...>`
 

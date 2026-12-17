@@ -805,15 +805,24 @@ URLs must be http(s). Tasks hold at most 20 links.
 
 ### `move_task`
 
-Move a task under a new parent, or back to top-level.
+Move tasks under a new parent or back to top-level, or place them after or
+before a task, or first in their group. The tasks stay in their List.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
-| `taskId` | `string` | Yes | Task document ID, bare ref, or scoped ref like `org-slug/ABC-5`. |
-| `parentId` | `string` \| `null` | Yes | New parent ref or ID; `null` moves the task to top-level. |
+| `taskId` | `string` | One of `taskId` / `taskIds` | Task document ID, bare ref, or scoped ref like `org-slug/ABC-5`. |
+| `taskIds` | `string[]` | One of `taskId` / `taskIds` | Up to 25 tasks, placed in this order. |
+| `parentId` | `string` \| `null` | No | New parent ref or ID; `null` for top-level. Alone, the tasks go to the end of that group. |
+| `afterTaskId` | `string` \| `null` | No | Place right after this task, under its parent. `null` places the tasks first in the group. |
+| `beforeTaskId` | `string` | No | Place right before this task, under its parent. |
 | `projectId` | `string` | When using bare refs without URL-configured project | |
 
-LexoRank generation stays server-side — callers don't pass a rank.
+Pass at least one of `parentId`, `afterTaskId` or `beforeTaskId`, and at most
+one of `afterTaskId` / `beforeTaskId`. A task in `afterTaskId` or
+`beforeTaskId` can't be combined with `parentId`, because that task sets the
+parent. The tasks must be in the same List, and archived tasks can't be
+placed. Returns `{ taskIds, parentId }`. LexoRank generation stays
+server-side, so callers don't pass a rank.
 
 ### `move_tasks_to_list`
 

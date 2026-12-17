@@ -52,3 +52,14 @@ export async function getRootTask(ctx: MutationCtx, task: Doc<"tasks">): Promise
   }
   return root;
 }
+
+/** IDs above `task`, nearest parent first. */
+export async function getAncestorIds(ctx: MutationCtx, task: Doc<"tasks">): Promise<Id<"tasks">[]> {
+  const ids: Id<"tasks">[] = [];
+  let parentId = task.parentId;
+  while (parentId) {
+    ids.push(parentId);
+    parentId = (await getTaskById(ctx, parentId))?.parentId;
+  }
+  return ids;
+}
