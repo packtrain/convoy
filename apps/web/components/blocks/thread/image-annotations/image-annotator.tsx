@@ -1,9 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, MousePointer2, PenLine, Trash2, Undo2 } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, MousePointer2, PenLine, Trash2, Undo2, X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Spinner } from "@/components/custom/spinner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
@@ -149,6 +159,8 @@ function AnnotatorContent({
   const scrollRef = useRef<HTMLDivElement>(null);
   const crops = cropsFor(size, { shapes, frames, whole });
   const unsaved = marksSignature({ shapes, frames, whole }) !== savedSignature;
+  const [confirmClose, setConfirmClose] = useState(false);
+  const requestClose = () => (unsaved ? setConfirmClose(true) : onClose());
   // Shown in view mode too, so an annotated image always shows what will be sent.
   const showFrames = tall && !whole && shapes.length > 0;
   const openNote = shapes.find((s): s is Extract<Shape, { kind: "note" }> => s.id === openNoteId && s.kind === "note") ?? null;
@@ -185,7 +197,7 @@ function AnnotatorContent({
   // On the dialog, not the window: stopping the event here keeps the page's own shortcuts (N, D…) out.
   const onKeyDown = (e: ReactKeyboardEvent) => {
     e.stopPropagation();
-    if (e.target instanceof HTMLTextAreaElement) return;
+    if (confirmClose || e.target instanceof HTMLTextAreaElement) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       undo();
@@ -308,11 +320,12 @@ function AnnotatorContent({
       className="fixed inset-0 z-50 bg-black text-white outline-none"
       onKeyDown={onKeyDown}
       {...stopBubbling}
-      // Escape closes an open comment or drops the selection, then closes the viewer.
+      // Escape closes an open comment or drops the selection, then closes the viewer (asking first if marks are unsaved).
       onEscapeKeyDown={(e) => {
-        if (!selectedId && !openNoteId) return;
+        if (!selectedId && !openNoteId && !unsaved) return;
         e.preventDefault();
-        deselect();
+        if (selectedId || openNoteId) deselect();
+        else setConfirmClose(true);
       }}
     >
       {/* A tall image scrolls at a readable width instead of shrinking to fit the screen. */}
@@ -339,7 +352,7 @@ function AnnotatorContent({
         </div>
       </div>
 
-      <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-center px-4" style={{ height: TOP_BAND }}>
+      <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-center px-16" style={{ height: TOP_BAND }}>
         <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-background/90 p-1 text-foreground shadow-sm backdrop-blur-sm">
           {TOOLS.map(({ tool: t, label, key, icon: Icon }) => (
             <button
@@ -381,10 +394,7 @@ function AnnotatorContent({
               <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
             </>
           ) : null}
-          <Button type="button" variant="ghost" size="sm" className="h-8 px-3" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" size="sm" className="h-8 px-3" disabled={!shapes.length && !initial.shapes.length} onClick={save}>
+          <Button type="button" size="sm" className="h-8 px-3" disabled={!unsaved} onClick={save}>
             {saveLabel}
           </Button>
         </div>
@@ -405,6 +415,9 @@ function AnnotatorContent({
           ) : null}
         </div>
       </div>
+      <button type="button" aria-label="Close" title="Close (Esc)" onClick={requestClose} className="absolute top-3 right-3 z-10 flex size-10 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white">
+        <X className="size-5" strokeWidth={1.75} />
+      </button>
       {onPrev ? (
         <button type="button" aria-label="Previous image" title={navTitle} disabled={unsaved} onClick={onPrev} className={cn(navButton, "left-3")}>
           <ChevronLeft className="size-6" strokeWidth={1.75} />
@@ -415,6 +428,20 @@ function AnnotatorContent({
           <ChevronRight className="size-6" strokeWidth={1.75} />
         </button>
       ) : null}
+      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard changes?</AlertDialogTitle>
+            <AlertDialogDescription>Your marks on this image will be lost.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={onClose}>
+              Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </DialogPrimitive.Content>
   );
 }

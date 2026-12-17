@@ -31,9 +31,11 @@ to them.
   `AttachmentLightbox`.
 - The annotator is an overlay with the lightbox's black look. It has no swipe or
   zoom, because they fight drawing. The toolbar sits in a band at the top, with
-  Cancel and Save at its end. The bottom band shows "N/M" (when the message has
-  more than one such image), the file name, and the caption. Cancel closes the
-  annotator without saving; there's no separate close button.
+  Save at its end. The bottom band shows "N/M" (when the message has
+  more than one such image), the file name, and the caption. An X in the
+  top-right corner, like the lightbox's, closes the annotator without saving.
+  Save stays dimmed until the marks differ from the last save. Closing with
+  unsaved marks asks "Discard changes?" first: Keep editing or Discard.
 - Arrows at the sides (and ← →) move to the message's other images that can be
   annotated. While the current image has unsaved marks they're disabled: save
   or undo first, so nothing is lost by moving on.
@@ -44,7 +46,7 @@ to them.
   Delete (⌫).
   - Each tool is an icon button with its key in small type in the bottom-right
     corner; the name shows on hover. The toolbar, its buttons and the file-name
-    box have rounded corners, not pill ends. Cancel and Save are as tall as the
+    box have rounded corners, not pill ends. Save is as tall as the
     tool buttons, so the toolbar's padding is the same on every side.
   - Note: click to drop a numbered dot. Its comment box opens above the dot
     (below it near the top edge) on mouse up, and only if the press didn't drag.
@@ -64,7 +66,7 @@ to them.
     and a mark always drags.
 - An image that can't load says so, with Close, instead of a spinner.
 - Esc closes an open comment box or drops the selection first, then closes the
-  viewer without saving.
+  viewer like the X does, asking first when marks are unsaved.
 - Undo takes back one action at a time: adding, moving or deleting a mark,
   moving one arrow end, one comment edit (from opening its box to closing it),
   resizing a crop frame, and flipping Send whole image. Opening a comment box

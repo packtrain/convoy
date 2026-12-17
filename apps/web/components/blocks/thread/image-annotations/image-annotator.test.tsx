@@ -48,7 +48,7 @@ test("a note's Done closes its comment box and never submits the composer the vi
   expect(submit).not.toHaveBeenCalled();
 });
 
-test("the viewer opens with its tools ready; tool keys never reach the page's own shortcuts (N opens a new thread there); Cancel closes it", async () => {
+test("the viewer opens with its tools ready; tool keys never reach the page's own shortcuts (N opens a new thread there); the corner X closes it", async () => {
   stubImage();
   const pageShortcut = vi.fn();
   const onClose = vi.fn();
@@ -64,7 +64,38 @@ test("the viewer opens with its tools ready; tool keys never reach the page's ow
   expect(pageShortcut).not.toHaveBeenCalled();
   document.removeEventListener("keydown", pageShortcut);
   expect(screen.queryByRole("button", { name: "Annotate" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+// Its own test: the X test above has no marks and no pointer stubs to edit one.
+test("Save stays dimmed until the marks change; closing with unsaved marks asks before discarding them", async () => {
+  stubImage();
+  vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
+  Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
+  Object.assign(Element.prototype, { setPointerCapture: () => {} });
+  const onClose = vi.fn();
+  const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 100, y: 100 }, comment: "Owner" }] };
+
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} saveLabel="Save" onSave={vi.fn()} onClose={onClose} />);
+  const save = await screen.findByRole("button", { name: "Save" });
+  expect(save.hasAttribute("disabled")).toBe(true);
+  const dot = document.querySelector("svg g circle")!;
+  fireEvent.pointerDown(dot, { clientX: 100, clientY: 100 });
+  fireEvent.pointerUp(dot.closest("svg")!, { clientX: 100, clientY: 100 });
+  fireEvent.change(await screen.findByRole("textbox", { name: "Comment" }), { target: { value: "Owner name" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(save.hasAttribute("disabled")).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(await screen.findByText("Discard changes?")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  expect(screen.queryByText("Discard changes?")).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
   expect(onClose).toHaveBeenCalledOnce();
 });
 

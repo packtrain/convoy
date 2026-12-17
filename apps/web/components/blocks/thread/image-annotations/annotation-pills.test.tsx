@@ -67,8 +67,10 @@ test("reopening a sent crop edits the composer pill it already has, newer marks 
   );
   fireEvent.click(screen.getByRole("button", { name: "Open first" }));
 
-  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
-  expect(value.saveThreadImage).toHaveBeenCalledWith(expect.objectContaining({ storageId: "shot" }), expect.objectContaining({ shapes: [expect.objectContaining({ id: "a" }), expect.objectContaining({ id: "b" })] }));
+  // Both of the pill's notes are drawn, and Save waits for a change to them.
+  const save = await screen.findByRole("button", { name: "Save" });
+  expect([...document.querySelectorAll("svg g text")].map((t) => t.textContent)).toEqual(["1", "2"]);
+  expect(save.hasAttribute("disabled")).toBe(true);
 });
 
 test("a thread image opens ready to draw; Add to message says so and stays open; Next moves on once nothing is unsaved", async () => {
