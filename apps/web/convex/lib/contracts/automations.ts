@@ -8,7 +8,7 @@ import { storedComposerValidator } from "./storedComposer";
 export type AutomationAbout = "pull_request" | "issue" | "task" | "commit";
 
 /** Trigger kinds, named as their bus events. Each arrives in its spec slice. */
-export const AUTOMATION_TRIGGER_KINDS = ["pull_request.opened"] as const;
+export const AUTOMATION_TRIGGER_KINDS = ["pull_request.opened", "pull_request.merged", "pull_request.closed"] as const;
 export type AutomationTriggerKind = (typeof AUTOMATION_TRIGGER_KINDS)[number];
 
 export const AUTOMATION_CONDITION_OPERATORS = ["any_of", "all_of", "contains", "starts_with", "ends_with"] as const;
@@ -27,6 +27,9 @@ export const CONDITION_FIELDS = {
 } as const satisfies Record<string, { label: string; operators: readonly AutomationConditionOperator[] }>;
 export type AutomationConditionField = keyof typeof CONDITION_FIELDS;
 
+/** The fields the pull request Triggers' conditions test. */
+const PULL_REQUEST_FIELDS = ["repository", "target_branch", "labels", "author", "title", "description"] as const;
+
 /**
  * `prompt` is a new Automation's default, which the user edits freely (docs/specs/automations.md#default-prompts).
  * `fields` are the ones its conditions can test.
@@ -35,16 +38,45 @@ export const TRIGGER_CATALOG: Record<AutomationTriggerKind, { label: string; abo
   "pull_request.opened": {
     label: "Pull request opened",
     about: "pull_request",
-    fields: ["repository", "target_branch", "labels", "author", "title", "description"],
+    fields: PULL_REQUEST_FIELDS,
     prompt: [
       "A pull request was opened in this repository. The details are below this prompt.",
       "",
-      "1. Read the pull request and its diff with `gh pr view` and `gh pr diff`.",
+      "1. Read the pull request and its diff with `gh pr view <link>` and `gh pr diff <link>`, with the link from the Pull request line below.",
       "2. Review the change for bugs and for breaks of this repository's rules.",
-      "3. Post what you find as one review with `gh pr review --comment`. Do not push to the pull request's branch.",
+      "3. Post what you find as one review with `gh pr review <link> --comment`. Do not push to the pull request's branch.",
+    ].join("\n"),
+  },
+  "pull_request.merged": {
+    label: "Pull request merged",
+    about: "pull_request",
+    fields: PULL_REQUEST_FIELDS,
+    prompt: [
+      "A pull request was merged in this repository. The details are below this prompt.",
+      "",
+      "1. Read the pull request and its diff with `gh pr view <link>` and `gh pr diff <link>`, with the link from the Pull request line below.",
+      "2. Find what the change leaves to do: docs, a changelog entry, or follow-up work its description or review mentions.",
+      "3. Report what you find in this thread. Do not push to the target branch.",
+    ].join("\n"),
+  },
+  "pull_request.closed": {
+    label: "Pull request closed",
+    about: "pull_request",
+    fields: PULL_REQUEST_FIELDS,
+    prompt: [
+      "A pull request was closed without merging in this repository. The details are below this prompt.",
+      "",
+      "1. Read the pull request, its comments, and its diff with `gh pr view <link> --comments` and `gh pr diff <link>`, with the link from the Pull request line below.",
+      "2. Find out why it was closed, and whether any of its work should be kept.",
+      "3. Report what you find in this thread. Do not reopen the pull request or push to its branch.",
     ].join("\n"),
   },
 };
+
+/** The Trigger's default prompt, unedited and without slash command refs: a new Trigger swaps it for its own. */
+export function isDefaultPrompt(prompt: { displayContent: string; composerDocument?: unknown }, trigger: AutomationTriggerKind): boolean {
+  return !prompt.composerDocument && prompt.displayContent.trim() === TRIGGER_CATALOG[trigger].prompt;
+}
 
 export const AUTOMATION_ACTION_KINDS = ["start_thread"] as const;
 export type AutomationActionKind = (typeof AUTOMATION_ACTION_KINDS)[number];

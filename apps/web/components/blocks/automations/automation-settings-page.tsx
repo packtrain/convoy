@@ -37,6 +37,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import {
   ACTION_CATALOG,
   TRIGGER_CATALOG,
+  isDefaultPrompt,
   type AutomationActionKind,
   type AutomationCondition,
   type AutomationTriggerKind,
@@ -176,7 +177,9 @@ function AutomationForm({
   );
   const isNew = automation === null;
   // The user's edits, before the fallback above: a path a rescan turned into a folder is no edit.
-  const actionChanged = isNew || threadDraftKey(draft) !== threadDraftKey(initial.draft) || agentId !== initial.agentId || background !== initial.background;
+  // Swapping an unedited default prompt is the server's on a Trigger change too, so the swap alone is no edit.
+  const initialDraft = isDefaultPrompt(toStoredComposer(initial.draft).prompt, initial.triggerKind) ? { ...initial.draft, text: TRIGGER_CATALOG[triggerKind].prompt } : initial.draft;
+  const actionChanged = isNew || threadDraftKey(draft) !== threadDraftKey(initialDraft) || agentId !== initial.agentId || background !== initial.background;
   const triggerChanged = !isNew && (triggerKind !== initial.triggerKind || JSON.stringify(conditions) !== JSON.stringify(initial.conditions));
   const conditionProblem = conditions.some((condition) => !condition.values.some((value) => value.trim())) ? "Pick a value for each condition, or remove it" : null;
   const nameChanged = isNew || name.trim() !== initial.name;
@@ -292,6 +295,11 @@ function AutomationForm({
               onChange={(next) => {
                 // A condition the new Trigger has no field for is dropped (docs/specs/automations.md#ui).
                 setConditions((current) => current.filter((condition) => TRIGGER_CATALOG[next].fields.some((field) => field === condition.field)));
+                // An unedited default prompt follows the Trigger (docs/specs/automations.md#default-prompts).
+                if (isDefaultPrompt(toStoredComposer(draft).prompt, triggerKind)) {
+                  setDraft({ ...draft, text: TRIGGER_CATALOG[next].prompt });
+                  setComposerKey((key) => key + 1);
+                }
                 setTriggerKind(next);
               }}
               disabled={!canEditRule}

@@ -25,7 +25,7 @@ import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/
 import { errors } from "./errors";
 import { MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
 import { normalizeAutomationName } from "./lib/naming";
-import { requireOwnThreadAction, requireStoredSize, requireValidRule } from "./lib/lifecycle";
+import { requireOwnThreadAction, requireStoredSize, requireValidRule, swapDefaultPrompts } from "./lib/lifecycle";
 import { findRepositoryCheckout, getCliProfileById } from "../cli/lib/cliProfilesRepo";
 import { getRepositoryById } from "../integrations/github/lib/integrationRepositoriesRepo";
 import {
@@ -307,7 +307,9 @@ export const update = mutation({
     const patch: AutomationPatch = {};
     if (args.trigger || args.actions) {
       // The stored profile is the Acting user's, so another member passes their own.
-      const rule = await requireRule(ctx, principal, row.projectId, args.trigger ?? row.trigger, args.actions ?? row.actions);
+      const trigger = args.trigger ?? row.trigger;
+      const actions = swapDefaultPrompts(args.actions ?? row.actions, row.trigger.kind, trigger.kind);
+      const rule = await requireRule(ctx, principal, row.projectId, trigger, actions);
       patch.actions = rule.actions;
       patch.trigger = rule.trigger;
       patch.actingUserId = principal.userId;

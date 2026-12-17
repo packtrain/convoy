@@ -9,7 +9,7 @@ export type Condition = { field: string; operator: "any_of" | "all_of" | "contai
 
 /** The sign before a text value, for each text operator. */
 export const TEXT_SIGNS = { "~": "contains", "^=": "starts_with", "$=": "ends_with" } as const;
-type Trigger = { kind: "pull_request.opened"; conditions: Condition[] };
+type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS]; conditions: Condition[] };
 type Missing = "acting_user" | "cli_profile" | "agent" | "checkout";
 type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed";
 type Action = {
@@ -53,7 +53,7 @@ export type AutomationRun = {
 export type ConditionOptions = { repositories: { id: string; name: string }[] };
 
 /** `--on` values, one per Trigger; each arrives in its slice (docs/specs/automations.md#cli). */
-export const TRIGGER_FLAGS = { "pr-opened": "pull_request.opened" } as const satisfies Record<string, Trigger["kind"]>;
+export const TRIGGER_FLAGS = { "pr-opened": "pull_request.opened", "pr-merged": "pull_request.merged", "pr-closed": "pull_request.closed" } as const;
 /** `--do` values, one per Action. */
 export const ACTION_FLAGS = { thread: "start_thread" } as const satisfies Record<string, Action["kind"]>;
 

@@ -1,7 +1,11 @@
 import chalk from "chalk";
 import { TEXT_SIGNS, type Automation, type AutomationRun, type Condition, type ConditionOptions } from "./parsers.js";
 
-const WHEN = { "pull_request.opened": "a pull request opens" } satisfies Record<Automation["trigger"]["kind"], string>;
+const WHEN = {
+  "pull_request.opened": "a pull request opens",
+  "pull_request.merged": "a pull request is merged",
+  "pull_request.closed": "a pull request is closed without merging",
+} satisfies Record<Automation["trigger"]["kind"], string>;
 const DO = { start_thread: "start a thread" } satisfies Record<Automation["actions"][number]["kind"], string>;
 
 const MISSING = {

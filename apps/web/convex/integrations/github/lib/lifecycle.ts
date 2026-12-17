@@ -17,27 +17,28 @@ import { deleteWatch, listWatchesForProjectRepository, patchWatch } from "./inte
 export const RECONCILE_MARGIN_MS = 5 * 60_000;
 
 /**
- * `pull_request.opened` when this write opened the PR: first stored open and not a draft, or a stored
- * draft marked ready. Only a fresh one (docs/specs/automations.md#github-transitions).
+ * The Trigger event this write is, if any (docs/specs/automations.md#github-transitions): opened when first stored
+ * open and not a draft, or a stored draft marked ready; merged or closed when a stored open row becomes so, unless
+ * it closed as a draft. Only a fresh one.
  */
-export function pullRequestOpenedEvent(
+export function pullRequestEvent(
   write: { id: Id<"integrationPullRequests">; previous: LinkedPullRequest | null },
   incoming: NormalizedPullRequest,
   projectId: Id<"projects">,
   now: number
 ): AppEvent | null {
-  if (incoming.state !== "open" || incoming.draft) return null;
   const { previous } = write;
-  // A draft marked ready opened when it was last updated.
-  const openedAt = previous === null ? incoming.providerCreatedAt : previous.state === "open" && previous.draft ? incoming.providerUpdatedAt : null;
-  if (openedAt === null || now - openedAt > TRIGGER_EVENT_FRESH_MS) return null;
-  return {
-    type: "pull_request.opened",
-    projectId,
-    subject: { kind: "pull_request", id: write.id },
-    key: `pull_request.opened:${write.id}`,
-    payload: {},
-  };
+  const subject = { kind: "pull_request" as const, id: write.id };
+  if (incoming.state === "open") {
+    if (incoming.draft) return null;
+    // A draft marked ready opened when it was last updated.
+    const openedAt = previous === null ? incoming.providerCreatedAt : previous.state === "open" && previous.draft ? incoming.providerUpdatedAt : null;
+    if (openedAt === null || now - openedAt > TRIGGER_EVENT_FRESH_MS) return null;
+    return { type: "pull_request.opened", projectId, subject, key: `pull_request.opened:${write.id}`, payload: {} };
+  }
+  // GitHub never merges a draft, and one closed as a draft never opened; a row first seen finished is no event either.
+  if (previous?.state !== "open" || incoming.draft || now - incoming.providerUpdatedAt > TRIGGER_EVENT_FRESH_MS) return null;
+  return { type: incoming.state === "merged" ? "pull_request.merged" : "pull_request.closed", projectId, subject, payload: {} };
 }
 
 /**

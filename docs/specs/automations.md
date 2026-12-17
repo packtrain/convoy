@@ -5,9 +5,10 @@ something. "When a pull request opens in contoso/convoy, start a thread that
 reviews it." "When an issue gets the label bug, create a task in the Bugs
 list and start a thread on it."
 
-Tracking: OS-2801. Status: slices 1 and 2 built. Slice 1 (OS-3010): Pull
+Tracking: OS-2801. Status: slices 1 to 3 built. Slice 1 (OS-3010): Pull
 request opened, Start a thread, the settings section, and the CLI. Slice 2
-(OS-3011): conditions, run history, and the run limit. This spec replaces the
+(OS-3011): conditions, run history, and the run limit. Slice 3 (OS-3012): Pull
+request merged and Pull request closed. This spec replaces the
 Triggers design (OS-2643), which was never built.
 
 Vocabulary is in [CONTEXT.md](../../CONTEXT.md): Automation, Trigger, Action,
@@ -268,7 +269,7 @@ as an action with the sync backoff, as the old design's evaluation did.
 |---|---|
 | `pull_request.opened` | A row is first written as open and not a draft, or a stored draft becomes ready for review |
 | `pull_request.merged` | A stored open row becomes merged |
-| `pull_request.closed` | A stored open row becomes closed |
+| `pull_request.closed` | A stored open row becomes closed, unless it closed as a draft |
 | `issue.opened` | A row is first written as open |
 | `issue.closed` | A stored open row becomes closed |
 | `issue.labeled` | A stored row gains a label, once per label |
@@ -277,7 +278,14 @@ as an action with the sync backoff, as the old design's evaluation did.
 - The sync emits only a fresh transition ([rule 2](#rules-every-event-passes)),
   so importing a repository's history writes no bus rows.
 - A draft emits nothing while it is a draft. Marked ready, it counts as
-  opened.
+  opened. A draft closed as a draft never opened, so it emits no
+  `pull_request.closed` either. The read decides, not the stored row: a draft
+  marked ready and merged between two reads emits `pull_request.merged`.
+- Merged and closed carry no key: a pull request closed, reopened, and closed
+  again runs a closed Automation twice ([Repeats](#rules-every-event-passes)).
+  The sync drops a read older than the stored row, so one close emits once.
+- The run job carries the event's kind, and a run whose Automation changed
+  Trigger since the fan-out does nothing.
 - The events carry ids only: the stored row, and for `issue.labeled` the
   label. The handler loads the row.
 - Each stored pull request and issue row keeps GitHub's `author_association`
@@ -313,7 +321,10 @@ before Convoy learned of it. That covers connecting a repository, loading
 its history, and catching up after an outage. "Opened" compares the time
 the pull request or issue was created, or for a draft marked ready the time
 it was last updated. Every other GitHub event compares the time the row was
-last updated on GitHub.
+last updated on GitHub. So a row left open in Convoy long after its pull
+request merged, across a disconnect or an outage, fires Pull request merged
+once a later comment moves that time into the hour. If that shows up, merged
+and closed compare GitHub's `closed_at` instead.
 
 **Author.** Only a pull request from the repository's people and its
 installed Apps sets off an Automation: `author_association` is `OWNER`,
@@ -565,7 +576,10 @@ stores its purpose and the row's badge reads "Automation".
 - No Pull request watch starts, so later comments and checks do not wake the
   thread. A prompt that wants that runs `convoy threads watch-pr`.
 - With the worktree workspace and a pull request, the worktree starts from
-  the remote's copy of the pull request's branch. The new branch is
+  the remote's copy of the pull request's branch. For Pull request merged and
+  Pull request closed it starts from the target branch instead, since GitHub
+  often deletes the branch then; the agent reads the change with
+  `gh pr diff`. The new branch is
   `automation/<name>-<number>-<head commit>-<id>`, for example
   `automation/review-prs-482-1a2b3c4-k57a`. The last part is four
   characters hashed from the Automation's id and the bus event's id, so two
@@ -614,13 +628,48 @@ edited it. For Pull request opened:
 A pull request was opened in this repository. The details are below this
 prompt.
 
-1. Read the pull request and its diff with `gh pr view` and `gh pr diff`.
+1. Read the pull request and its diff with `gh pr view <link>` and
+   `gh pr diff <link>`, with the link from the Pull request line below.
 2. Review the change for bugs and for breaks of this repository's rules.
-3. Post what you find as one review with `gh pr review --comment`. Do not
+3. Post what you find as one review with `gh pr review <link> --comment`. Do not
    push to the pull request's branch.
 ```
 
-Each later Trigger's prompt is written in its slice.
+For Pull request merged:
+
+```text
+A pull request was merged in this repository. The details are below this
+prompt.
+
+1. Read the pull request and its diff with `gh pr view <link>` and
+   `gh pr diff <link>`, with the link from the Pull request line below.
+2. Find what the change leaves to do: docs, a changelog entry, or follow-up
+   work its description or review mentions.
+3. Report what you find in this thread. Do not push to the target branch.
+```
+
+For Pull request closed:
+
+```text
+A pull request was closed without merging in this repository. The details
+are below this prompt.
+
+1. Read the pull request, its comments, and its diff with
+   `gh pr view <link> --comments` and `gh pr diff <link>`, with the link
+   from the Pull request line below.
+2. Find out why it was closed, and whether any of its work should be kept.
+3. Report what you find in this thread. Do not reopen the pull request or
+   push to its branch.
+```
+
+A new Trigger swaps the prompt only while it equals the old Trigger's default
+and holds no slash command refs (`isDefaultPrompt`). The form shows the swap,
+and `automations.core.update` makes it on every saved Action, sent or stored,
+so `convoy automations update --on` swaps it with any other flag. The form
+counts the swap alone as no Action edit and sends only the Trigger, so an
+Action another tab saved meanwhile stays. A prompt saved as the default
+before slice 3 changed the default's wording no longer matches and stays. Each later Trigger's prompt is written
+in its slice.
 
 ## Create a task
 
@@ -743,9 +792,10 @@ convoy automations limit [<runsPerHour>]
 - `--profile-id` and `--path-id` must be the caller's own, so the caller
   becomes the Acting user. On `update` they are needed only when the caller
   is not the Acting user.
-- `update` keeps the stored value of every flag that is left out.
-  `--no-agent` drops the Project agent, and `--no-foreground` turns the
-  Background thread toggle back on.
+- `update` keeps the stored value of every flag that is left out, except
+  that `--on` swaps an unedited default prompt for the new Trigger's
+  ([Default prompts](#default-prompts)). `--no-agent` drops the Project
+  agent, and `--no-foreground` turns the Background thread toggle back on.
 - `limit` prints the project's Runs per hour, or sets it.
 - `runs` prints the newest 20 runs, or `--limit` up to 100: what each was
   about, the outcome, and the thread for your own runs. A skipped run names

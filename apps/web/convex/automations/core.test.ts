@@ -246,13 +246,24 @@ describe("automations CRUD", () => {
   });
 
   // Closest: "create refuses another member's profile…", which covers who and where, not the prompt.
-  test("a blank prompt takes the default on create and is refused on update; a long prompt is refused", async () => {
+  test("a blank prompt takes the default on create and is refused on update; a new Trigger swaps an unedited default; a long prompt is refused", async () => {
     const { asUser, create, action } = await setup();
     const blank = { ...action, composer: { ...action.composer, prompt: { displayContent: "  " } } };
     const automationId = await create({ actions: [blank] });
     const saved = await asUser.query(api.automations.core.get, { automationId });
     expect(saved?.actions[0].composer.prompt.displayContent).toBe(TRIGGER_CATALOG["pull_request.opened"].prompt);
     await expect(asUser.mutation(api.automations.core.update, { automationId, actions: [blank] })).rejects.toThrow(errors.AUTOMATION_PROMPT_REQUIRED);
+    // A new Trigger swaps an unedited default prompt, as the form does; an edited one stays.
+    const prompt = async () => (await asUser.query(api.automations.core.get, { automationId }))?.actions[0].composer.prompt.displayContent;
+    await asUser.mutation(api.automations.core.update, { automationId, trigger: { kind: "pull_request.merged", conditions: [] } });
+    expect(await prompt()).toBe(TRIGGER_CATALOG["pull_request.merged"].prompt);
+    // An Action sent with the Trigger that carries the old default, as `update --on --workspace local` does, swaps too.
+    const [merged] = (await asUser.query(api.automations.core.get, { automationId }))!.actions;
+    await asUser.mutation(api.automations.core.update, { automationId, trigger: { kind: "pull_request.closed", conditions: [] }, actions: [{ ...merged, composer: { ...merged.composer, workspace: "local" } }] });
+    expect(await prompt()).toBe(TRIGGER_CATALOG["pull_request.closed"].prompt);
+    const edited = await create();
+    await asUser.mutation(api.automations.core.update, { automationId: edited, trigger: { kind: "pull_request.closed", conditions: [] } });
+    expect((await asUser.query(api.automations.core.get, { automationId: edited }))?.actions[0].composer.prompt.displayContent).toBe(action.composer.prompt.displayContent);
     const long = { ...action, composer: { ...action.composer, prompt: { displayContent: "x".repeat(MAX_AUTOMATION_PROMPT_LENGTH + 1) } } };
     await expect(create({ actions: [long] })).rejects.toThrow(errors.automationPromptTooLong(MAX_AUTOMATION_PROMPT_LENGTH));
   });

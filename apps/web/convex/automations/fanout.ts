@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { EventHandler } from "../lib/eventRegistry";
-import { automationTriggerValidator } from "../lib/contracts/automations";
+import { automationTriggerValidator, type AutomationTriggerKind } from "../lib/contracts/automations";
 import { getPullRequestById } from "../integrations/github/lib/integrationPullRequestsRepo";
 import { getRepositoryLinkById, paginateActiveRepositoryLinksForRepository } from "../integrations/github/lib/integrationRepositoryLinksRepo";
 import { listActiveAutomationsForTrigger } from "./lib/automationsRepo";
@@ -10,7 +10,7 @@ import { listActiveAutomationsForTrigger } from "./lib/automationsRepo";
 // How an event reaches an Automation (docs/specs/automations.md#how-an-event-reaches-an-automation).
 
 /** The bus handler: one fan-out job per event, so a sync batch never nears the scheduler's per-mutation limit. */
-export const automationsHandler: EventHandler<"pull_request.opened"> = {
+export const automationsHandler: EventHandler<AutomationTriggerKind> = {
   name: "automations",
   async handle(ctx, event) {
     await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { triggerKind: event.type, pullRequestId: event.subject.id, eventId: event.eventId });
@@ -38,7 +38,13 @@ export const fanOut = internalMutation({
       const link = await getRepositoryLinkById(ctx, linkId);
       if (link?.status !== "active") return null;
       for (const automation of await listActiveAutomationsForTrigger(ctx, link.projectId, args.triggerKind)) {
-        await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, pullRequestId: args.pullRequestId, eventId: args.eventId, linkId });
+        await ctx.scheduler.runAfter(0, internal.automations.runs.run, {
+          automationId: automation._id,
+          pullRequestId: args.pullRequestId,
+          eventId: args.eventId,
+          linkId,
+          triggerKind: args.triggerKind,
+        });
       }
       return null;
     }

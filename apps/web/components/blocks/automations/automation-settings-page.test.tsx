@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
 import { AutomationSettingsPage } from "./automation-settings-page";
 
 // New file: no test renders the Automation page. Which fields Save sends decides who the Acting user becomes.
@@ -161,6 +162,30 @@ describe("AutomationSettingsPage", () => {
     fireEvent.change(screen.getByPlaceholderText("Search triggers..."), { target: { value: "merged" } });
     expect(screen.queryByRole("button", { name: /Issue opened/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Pull request merged/ })).toBeTruthy();
+  });
+
+  // The picker test above uses an edited prompt; this one needs a stored row with the default prompt.
+  test("picking another Trigger swaps in its default prompt while the prompt is unedited, and keeps an edited one", () => {
+    live.automation = { ...stored, actions: [{ ...stored.actions[0], composer: { ...composer, prompt: { displayContent: TRIGGER_CATALOG["pull_request.opened"].prompt } } }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    const pick = (label: string) => {
+      fireEvent.click(screen.getByLabelText("Trigger"));
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(label) }));
+    };
+    pick("Pull request merged");
+    expect(screen.getByText("When a pull request is merged, start a thread.")).toBeTruthy();
+    // The swap alone is no Action edit: the server swaps against the stored row, so another tab's newer Action stays.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenCalledWith({ automationId: "auto_1", trigger: { kind: "pull_request.merged", conditions: [] } });
+    cleanup();
+    updateMock.mockReset();
+
+    live.automation = stored;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    pick("Pull request closed");
+    expect(screen.getByText("When a pull request is closed without merging, start a thread.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenCalledWith({ automationId: "auto_1", trigger: { kind: "pull_request.closed", conditions: [] } });
   });
 
   test("lists where each repository's pull requests run", () => {

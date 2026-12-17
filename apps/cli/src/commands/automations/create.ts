@@ -41,7 +41,7 @@ export function addAutomationOptions(command: Command): Command {
     .option("--cli-mode <mode>", "Mode, e.g. plan")
     .option("--prompt <text>", "The thread's prompt; the event's details are added below it")
     .option("--prompt-file <path>", "Read the prompt from a file")
-    .option("--workspace <workspace>", "worktree: a new worktree per run, from the pull request's branch; local: the path as is")
+    .option("--workspace <workspace>", "worktree: a new worktree per run, from the pull request's branch when it opens, else its target branch; local: the path as is")
     .option("--agent <agent>", "Project agent (ID or name) the thread runs as")
     .option("--no-agent", "Run without a Project agent")
     .option("--foreground", "Show the threads in the thread list, not only in Background threads")

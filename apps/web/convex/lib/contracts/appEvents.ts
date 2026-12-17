@@ -76,6 +76,9 @@ export const appEventValidator = v.union(
   v.object({ ...threadBase, type: v.literal("thread.waiting_input"), payload: threadLifecyclePayload }),
   // GitHub transitions the sync sees as it writes the stored row (docs/specs/automations.md#github-transitions).
   v.object({ ...pullRequestBase, type: v.literal("pull_request.opened"), payload: v.object({}) }),
+  v.object({ ...pullRequestBase, type: v.literal("pull_request.merged"), payload: v.object({}) }),
+  // Closed without merging.
+  v.object({ ...pullRequestBase, type: v.literal("pull_request.closed"), payload: v.object({}) }),
   // The run limit paused it after `runs` runs; the Acting user is who it ran as then (docs/specs/automations.md#the-run-limit).
   v.object({ ...automationBase, type: v.literal("automation.paused"), payload: v.object({ runs: v.number(), actingUserId: v.id("users") }) })
 );

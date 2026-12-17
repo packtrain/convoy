@@ -39,6 +39,8 @@ const registry: { readonly [T in AppEventType]?: readonly HandlerSlot<T>[] } = {
   "thread.failed": [notificationsFanout],
   "thread.waiting_input": [notificationsFanout],
   "pull_request.opened": [automationsHandler],
+  "pull_request.merged": [automationsHandler],
+  "pull_request.closed": [automationsHandler],
   "automation.paused": [notificationsFanout],
 };
 
